@@ -1,0 +1,578 @@
+import {
+  UsersIcon,
+  GitBranchIcon,
+  BellRingIcon,
+  MessageSquareTextIcon,
+  ActivityIcon,
+  BotIcon,
+  BookCheckIcon,
+  AppWindowIcon,
+  BrainIcon,
+  Code2Icon,
+  CpuIcon,
+  FileJson2Icon,
+  GitMergeIcon,
+  GitPullRequestIcon,
+  ScrollTextIcon,
+  GaugeIcon,
+  InboxIcon,
+  KeyRoundIcon,
+  LayoutDashboardIcon,
+  PlugIcon,
+  RocketIcon,
+  SettingsIcon,
+  ShieldCheckIcon,
+  TargetIcon,
+  TerminalSquareIcon,
+  TimerIcon,
+  ImportIcon,
+  MonitorPlayIcon,
+  PackageIcon,
+  RadioTowerIcon,
+  BoxesIcon,
+  PaletteIcon,
+  WorkflowIcon,
+  SkullIcon,
+  type LucideIcon,
+} from "lucide-react"
+
+export const SITE_URL = "https://gittem.com"
+export const SOURCE_URL = "https://github.com/picolayer/gittem"
+/** A page of the docs (`docs/<path>`) on GitHub, e.g. `guide/in-flight.md#watches`. */
+export const docsUrl = (path: string) =>
+  `https://github.com/picolayer/gittem/blob/main/docs/${path}`
+export const VISION_URL =
+  "https://github.com/picolayer/gittem/blob/main/docs/VISION.md"
+
+export interface NavItem {
+  title: string
+  to: string
+  icon: LucideIcon
+  /** One line: what the page answers. Shown in the palette and on the roadmap. */
+  description?: string
+  preview?: boolean
+  keywords?: string[]
+}
+
+export interface NavGroup {
+  label: string
+  hint?: string
+  items: NavItem[]
+}
+
+/** The home page sits above the groups. */
+export const HOME: NavItem = {
+  title: "Home",
+  to: "/",
+  description: "What needs attention across everything below",
+  icon: LayoutDashboardIcon,
+  keywords: ["overview", "attention", "dashboard", "home"],
+}
+
+/**
+ * The sidebar, grouped by the job a developer is doing: what's in flight, understanding the
+ * codebase, making it healthier, and the machines underneath. Only working pages are here;
+ * previews (sample data) are in ROADMAP. See docs/ux/user-stories.md for why.
+ */
+export const NAV: NavGroup[] = [
+  {
+    label: "In flight",
+    hint: "Work happening right now",
+    items: [
+      {
+        title: "Worktrees",
+        to: "/worktrees",
+        description: "Every checkout and the agent working in it",
+        icon: GitBranchIcon,
+        keywords: [
+          "branches",
+          "checkouts",
+          "agents",
+          "parallel",
+          "dirty",
+          "changes",
+        ],
+      },
+      {
+        title: "Team",
+        to: "/team",
+        description:
+          "Teammates' work and agents, the shared board, messages and cache",
+        icon: UsersIcon,
+        keywords: [
+          "people",
+          "coworkers",
+          "teammates",
+          "messages",
+          "inbox",
+          "board",
+          "tasks",
+          "claim",
+          "leases",
+          "cache",
+          "invite",
+        ],
+      },
+      {
+        title: "Pull requests",
+        to: "/pulls",
+        description: "Pull requests, issues and projects, mirrored from GitHub",
+        icon: GitPullRequestIcon,
+        keywords: [
+          "github",
+          "pull requests",
+          "prs",
+          "issues",
+          "projects",
+          "board",
+          "origin",
+          "mirror",
+        ],
+      },
+      {
+        title: "Conflicts",
+        to: "/conflicts",
+        description: "Work that will collide before it merges",
+        icon: GitMergeIcon,
+        keywords: ["merge", "overlap", "rebase", "hotspots", "collisions"],
+      },
+      {
+        title: "Watches",
+        to: "/watches",
+        description: "Wake an agent when a PR merges or CI fails",
+        icon: BellRingIcon,
+        keywords: ["wake", "notify", "merged", "ci", "events", "wait"],
+      },
+      {
+        title: "Jobs",
+        to: "/jobs",
+        description: "Commands on your machines and GitHub Actions runs",
+        icon: TerminalSquareIcon,
+        keywords: ["run", "command", "ci", "cd", "actions", "workflow runs"],
+      },
+    ],
+  },
+  {
+    label: "Codebase",
+    hint: "Understand what exists",
+    items: [
+      {
+        title: "Code",
+        to: "/code",
+        description: "Symbols, files and the dependency graph",
+        icon: Code2Icon,
+        keywords: ["symbols", "graph", "files", "index", "search", "history"],
+      },
+      {
+        title: "Services",
+        to: "/services",
+        description: "Apps, services, lambdas and how they connect",
+        icon: WorkflowIcon,
+        keywords: [
+          "system map",
+          "architecture",
+          "topology",
+          "apps",
+          "lambdas",
+          "apis",
+          "microservices",
+          "infrastructure",
+          "compose",
+          "docker",
+          "connections",
+        ],
+      },
+      {
+        title: "Dependencies",
+        to: "/dependencies",
+        description: "Packages, licenses, vulnerabilities, SBOM",
+        icon: BoxesIcon,
+        keywords: [
+          "packages",
+          "licenses",
+          "license",
+          "sbom",
+          "cyclonedx",
+          "spdx",
+          "vulnerabilities",
+          "cve",
+          "osv",
+          "outdated",
+          "lockfile",
+          "npm",
+          "pypi",
+          "cargo",
+          "nuget",
+        ],
+      },
+      {
+        title: "Design system",
+        to: "/design",
+        description: "Tokens, components and variants",
+        icon: PaletteIcon,
+        keywords: [
+          "components",
+          "tokens",
+          "colors",
+          "theme",
+          "preview",
+          "storybook",
+          "shadcn",
+          "ui",
+          "variants",
+          "design.md",
+          "style guide",
+        ],
+      },
+    ],
+  },
+  {
+    label: "Health",
+    hint: "Make it better",
+    items: [
+      {
+        title: "Agent context",
+        to: "/context",
+        description: "Rules, MCP servers and how good your agents' context is",
+        icon: BookCheckIcon,
+        keywords: [
+          "agent rules",
+          "quality",
+          "score",
+          "context size",
+          "tokens",
+          "checks",
+          "stale",
+          "claude.md",
+          "agents.md",
+          "cursor rules",
+          "copilot instructions",
+          "gemini.md",
+          "mcp",
+          "mcp servers",
+          "instructions",
+          "consistency",
+        ],
+      },
+      {
+        title: "Dead code",
+        to: "/dead-code",
+        description: "Symbols and files nothing uses",
+        icon: SkullIcon,
+        keywords: [
+          "unused",
+          "unreachable",
+          "orphan",
+          "delete",
+          "cleanup",
+          "knip",
+        ],
+      },
+      {
+        title: "Comments",
+        to: "/comments",
+        description: "TODOs, commented-out code, suppressions, docs coverage",
+        icon: MessageSquareTextIcon,
+        keywords: [
+          "todo",
+          "fixme",
+          "hack",
+          "commented out",
+          "placeholders",
+          "suppressions",
+          "eslint-disable",
+          "noqa",
+          "docs",
+          "documentation",
+        ],
+      },
+    ],
+  },
+  {
+    label: "System",
+    items: [
+      {
+        title: "Nodes",
+        to: "/nodes",
+        description: "Your machines, as one fabric",
+        icon: CpuIcon,
+        keywords: ["devices", "machines", "fabric"],
+      },
+      {
+        title: "Settings",
+        to: "/settings",
+        description: "Hub, appearance, previews, sign out",
+        icon: SettingsIcon,
+        keywords: [
+          "sign out",
+          "theme",
+          "dark mode",
+          "previews",
+          "token",
+          "policy",
+          "config",
+          "yaml",
+        ],
+      },
+    ],
+  },
+]
+
+/** Preview pages with sample data: hidden unless Settings → Show previews is on. */
+export const ROADMAP: NavGroup[] = [
+  {
+    label: "Work",
+    items: [
+      {
+        title: "Intents",
+        to: "/intents",
+        icon: TargetIcon,
+        preview: true,
+        keywords: ["pull request", "pr", "work"],
+      },
+      {
+        title: "Inbox",
+        to: "/inbox",
+        icon: InboxIcon,
+        preview: true,
+        keywords: ["notifications", "mentions"],
+      },
+      {
+        title: "Agents",
+        to: "/agents",
+        icon: BotIcon,
+        preview: true,
+        keywords: ["bots", "sessions", "evals", "eval suites", "models"],
+      },
+      {
+        title: "Memory",
+        to: "/memory",
+        icon: BrainIcon,
+        preview: true,
+        keywords: ["decisions", "knowledge"],
+      },
+    ],
+  },
+  {
+    label: "Quality",
+    items: [
+      {
+        title: "Review & Health",
+        to: "/health",
+        icon: GaugeIcon,
+        preview: true,
+        keywords: ["complexity", "duplication", "ratchet"],
+      },
+      {
+        title: "Security",
+        to: "/security",
+        icon: ShieldCheckIcon,
+        preview: true,
+        keywords: ["semgrep", "osv", "findings"],
+      },
+      {
+        title: "Benchmarks",
+        to: "/benchmarks",
+        icon: TimerIcon,
+        preview: true,
+        keywords: [
+          "perf",
+          "performance",
+          "criterion",
+          "regression",
+          "k6",
+          "hyperfine",
+        ],
+      },
+      {
+        title: "Contracts & APIs",
+        to: "/contracts",
+        icon: FileJson2Icon,
+        preview: true,
+        keywords: [
+          "schema",
+          "migrations",
+          "openapi",
+          "protobuf",
+          "zod",
+          "postman",
+          "api testing",
+          "drizzle",
+          "sqlx",
+          "breaking changes",
+        ],
+      },
+      {
+        title: "UI tests & perf",
+        to: "/ui-tests",
+        icon: MonitorPlayIcon,
+        preview: true,
+        keywords: [
+          "playwright",
+          "e2e",
+          "browser",
+          "performance",
+          "interaction budget",
+          "flaky",
+          "web vitals",
+          "trace",
+        ],
+      },
+    ],
+  },
+  {
+    label: "Ship",
+    items: [
+      {
+        title: "Environments",
+        to: "/environments",
+        icon: RocketIcon,
+        preview: true,
+        keywords: ["deploys", "previews", "neon"],
+      },
+      {
+        title: "Promotion & Flags",
+        to: "/promotion",
+        icon: GitMergeIcon,
+        preview: true,
+        keywords: [
+          "develop",
+          "staging",
+          "production",
+          "promote",
+          "hotfix",
+          "reset",
+          "feature flags",
+          "launchdarkly",
+          "openfeature",
+          "rollout",
+        ],
+      },
+      {
+        title: "Observability",
+        to: "/observability",
+        icon: ActivityIcon,
+        preview: true,
+        keywords: ["sentry", "errors", "logs"],
+      },
+      {
+        title: "Apps & Artifacts",
+        to: "/apps",
+        icon: AppWindowIcon,
+        preview: true,
+        keywords: [
+          "dashboards",
+          "internal tools",
+          "reports",
+          "hosting",
+          "share",
+        ],
+      },
+      {
+        title: "Releases & Deploy",
+        to: "/releases",
+        icon: PackageIcon,
+        preview: true,
+        keywords: [
+          "release",
+          "deploy",
+          "ota",
+          "firmware",
+          "robots",
+          "fleet",
+          "rollout",
+          "kubernetes",
+          "ecs",
+          "mender",
+          "balena",
+          "app store",
+          "sbom",
+        ],
+      },
+      {
+        title: "Devices & Logs",
+        to: "/telemetry",
+        icon: RadioTowerIcon,
+        preview: true,
+        keywords: [
+          "telemetry",
+          "logs",
+          "metrics",
+          "devices",
+          "robots",
+          "edge",
+          "datadog",
+          "loki",
+          "cloudwatch",
+          "agent access",
+        ],
+      },
+      {
+        title: "Import CI/CD",
+        to: "/ci-import",
+        icon: ImportIcon,
+        preview: true,
+        keywords: [
+          "jenkins",
+          "github actions",
+          "gitlab ci",
+          "migrate",
+          "pipelines",
+          "parity",
+          "workflows",
+          "jenkinsfile",
+        ],
+      },
+    ],
+  },
+  {
+    label: "Platform",
+    items: [
+      {
+        title: "Secrets & Env",
+        to: "/secrets",
+        icon: KeyRoundIcon,
+        preview: true,
+        keywords: [
+          "env",
+          "variables",
+          "vault",
+          "aws secrets manager",
+          "1password",
+          "doppler",
+          "rotation",
+        ],
+      },
+      {
+        title: "Integrations",
+        to: "/integrations",
+        icon: PlugIcon,
+        preview: true,
+        keywords: ["github", "slack", "linear"],
+      },
+      {
+        title: "Event log & Backups",
+        to: "/events",
+        icon: ScrollTextIcon,
+        preview: true,
+        keywords: [
+          "audit",
+          "events",
+          "backup",
+          "restore",
+          "disaster recovery",
+          "point in time",
+        ],
+      },
+    ],
+  },
+]
+
+export const ALL_NAV = [HOME, ...NAV.flatMap((g) => g.items)]
+export const ALL_ROADMAP = ROADMAP.flatMap((g) => g.items)
+
+/** Old URLs that moved, so links and bookmarks keep working. */
+export const REDIRECTS: Record<string, string> = {
+  "/forge": "/pulls",
+  "/rules": "/context",
+}

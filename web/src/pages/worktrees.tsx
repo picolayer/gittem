@@ -1,0 +1,348 @@
+import { useMemo, useState } from "react"
+import { Link, useSearchParams } from "react-router"
+import {
+  ConflictBadge,
+  useConflictRisk,
+  WatchButton,
+} from "@/components/app/work"
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ChevronRightIcon,
+  ExternalLinkIcon,
+  GitBranchIcon,
+  GitMergeIcon,
+  GitPullRequestIcon,
+} from "lucide-react"
+
+import { useHub } from "@/api/store"
+import type { Worktree } from "@/api/types"
+import { EmptyState, Mono, Page, PageHeader, Stat } from "@/components/app/page"
+import { StatusDot } from "@/components/app/status"
+import { Badge } from "@/components/ui/badge"
+import { Input } from "@/components/ui/input"
+import { num, timeAgo } from "@/lib/format"
+import { useNow } from "@/lib/use-now"
+import { cn } from "@/lib/utils"
+
+type Filter = "all" | "active" | "changed" | "merged"
+
+const FILTERS: { id: Filter; label: string; test: (w: Worktree) => boolean }[] =
+  [
+    { id: "all", label: "All", test: () => true },
+    { id: "active", label: "Active now", test: (w) => w.active },
+    { id: "changed", label: "Uncommitted changes", test: (w) => w.changed > 0 },
+    {
+      id: "merged",
+      label: "PR merged",
+      test: (w) => !w.main && w.pr?.state === "merged",
+    },
+  ]
+
+function home(path: string) {
+  return path.replace(/^\/Users\/[^/]+/, "~").replace(/^\/home\/[^/]+/, "~")
+}
+
+export function WorktreesPage() {
+  const all = useHub((s) => s.worktrees)
+  const now = useNow(5000)
+  const [params, setParams] = useSearchParams()
+  const filter = (params.get("filter") as Filter) ?? "all"
+  const [query, setQuery] = useState(params.get("q") ?? "")
+  const risk = useConflictRisk()
+  const [open, setOpen] = useState<string | null>(null)
+
+  const list = useMemo(
+    () =>
+      Object.values(all).sort(
+        (a, b) =>
+          Number(b.main) - Number(a.main) ||
+          Number(b.active) - Number(a.active) ||
+          (b.last_activity ?? b.head_time) - (a.last_activity ?? a.head_time)
+      ),
+    [all]
+  )
+  const ql = query.trim().toLowerCase()
+  const shown = list.filter(
+    (w) =>
+      FILTERS.find((f) => f.id === filter)!.test(w) &&
+      (!ql ||
+        [w.branch, w.path, w.agent, w.head_subject, w.pr?.title].some((x) =>
+          x?.toLowerCase().includes(ql)
+        ))
+  )
+  const count = (f: Filter) =>
+    list.filter(FILTERS.find((x) => x.id === f)!.test).length
+
+  return (
+    <Page>
+      <PageHeader title="Worktrees" />
+      {list.length === 0 ? (
+        <EmptyState icon={GitBranchIcon} title="Reading worktrees…">
+          The hub lists the project's git worktrees and watches them for
+          changes.
+        </EmptyState>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Stat
+              label="Worktrees"
+              value={num(list.length)}
+              hint={`${num(list.filter((w) => w.agent).length)} made by agents`}
+            />
+            <Stat
+              label="Active now"
+              value={num(count("active"))}
+              hint="written to in the last 2 min"
+              tone={count("active") ? "success" : "default"}
+            />
+            <Stat
+              label="Uncommitted changes"
+              value={num(count("changed"))}
+              hint={`${num(list.reduce((n, w) => n + w.changed, 0))} files in all`}
+            />
+            <Stat
+              label="PR merged"
+              value={num(count("merged"))}
+              hint="done: safe to remove once you've checked them"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() =>
+                  setParams(
+                    (p) => {
+                      if (f.id === "all") p.delete("filter")
+                      else p.set("filter", f.id)
+                      return p
+                    },
+                    { replace: true }
+                  )
+                }
+                className={cn(
+                  "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                  filter === f.id
+                    ? "border-foreground bg-foreground text-background"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                )}
+              >
+                {f.label}{" "}
+                <span className="tabular-nums opacity-70">{count(f.id)}</span>
+              </button>
+            ))}
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter by branch, path, agent, PR"
+              className="ml-auto h-8 w-64"
+            />
+          </div>
+          <div className="overflow-hidden rounded-xl border">
+            {shown.map((w) => (
+              <WorktreeRow
+                key={w.path}
+                w={w}
+                risk={risk.byWorktree.get(w.path)}
+                now={now}
+                open={open === w.path}
+                onToggle={() => setOpen(open === w.path ? null : w.path)}
+              />
+            ))}
+            {shown.length === 0 && (
+              <div className="px-4 py-8 text-center text-sm text-muted-foreground">
+                No worktrees match.
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </Page>
+  )
+}
+
+function PrBadge({ pr }: { pr: NonNullable<Worktree["pr"]> }) {
+  const Icon = pr.state === "merged" ? GitMergeIcon : GitPullRequestIcon
+  return (
+    <Link
+      to={`/pulls?q=${pr.number}${pr.state === "open" || pr.state === "draft" ? "" : "&state=recent"}`}
+      onClick={(e) => e.stopPropagation()}
+      title={pr.title}
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] tabular-nums hover:bg-muted",
+        pr.state === "merged" && "text-violet-600 dark:text-violet-400",
+        pr.state === "open" && "text-emerald-600 dark:text-emerald-400",
+        (pr.state === "closed" || pr.state === "draft") &&
+          "text-muted-foreground"
+      )}
+    >
+      <Icon className="size-3" />#{pr.number} {pr.state}
+    </Link>
+  )
+}
+
+function WorktreeRow({
+  w,
+  risk,
+  now,
+  open,
+  onToggle,
+}: {
+  w: Worktree
+  risk: Parameters<typeof ConflictBadge>[0]["risk"]
+  now: number
+  open: boolean
+  onToggle: () => void
+}) {
+  const activity = w.last_activity ?? w.head_time
+  return (
+    <div className="border-b last:border-b-0">
+      {/* A div, not a button: the row holds links and the watch button. */}
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={onToggle}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault()
+            onToggle()
+          }
+        }}
+        className="flex w-full min-w-0 cursor-pointer items-center gap-3 px-4 py-2.5 text-left outline-hidden hover:bg-muted/50 focus-visible:bg-muted/50"
+      >
+        <ChevronRightIcon
+          className={cn(
+            "size-3.5 shrink-0 text-muted-foreground transition-transform",
+            open && "rotate-90"
+          )}
+        />
+        <span className="w-2 shrink-0">
+          {w.active ? (
+            <StatusDot tone="success" pulse />
+          ) : w.error ? (
+            <StatusDot tone="destructive" />
+          ) : null}
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <Mono className="truncate text-[13px] font-medium">
+              {w.branch ?? `detached at ${w.head.slice(0, 8)}`}
+            </Mono>
+            {w.main && <Badge variant="outline">main checkout</Badge>}
+            {w.agent && <Badge variant="secondary">{w.agent}</Badge>}
+            {w.pr && <PrBadge pr={w.pr} />}
+            <ConflictBadge risk={risk} />
+          </div>
+          <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+            <span className="truncate">{w.head_subject || "—"}</span>
+            <span className="shrink-0">· {home(w.path)}</span>
+          </div>
+        </div>
+        <div className="hidden shrink-0 items-center gap-3 text-xs text-muted-foreground tabular-nums md:flex">
+          {w.base && (w.ahead > 0 || w.behind > 0) && (
+            <span title={`vs ${w.base}`} className="flex items-center gap-1.5">
+              <span className="flex items-center">
+                <ArrowUpIcon className="size-3" />
+                {num(w.ahead)}
+              </span>
+              <span className="flex items-center">
+                <ArrowDownIcon className="size-3" />
+                {num(w.behind)}
+              </span>
+            </span>
+          )}
+          <span
+            className={cn(
+              "w-24 text-right",
+              w.changed > 0 && "text-foreground"
+            )}
+          >
+            {w.changed > 0 ? `${num(w.changed)} changed` : "clean"}
+          </span>
+          <span
+            className="w-20 text-right"
+            title={w.last_activity ? "last write" : "last commit"}
+          >
+            {timeAgo(activity, now)}
+          </span>
+        </div>
+        {!w.main && (
+          <WatchButton
+            worktree={w.path}
+            branch={w.branch}
+            label={w.branch ?? home(w.path)}
+          />
+        )}
+      </div>
+      {open && (
+        <div className="flex flex-col gap-2 border-t bg-muted/20 px-4 py-3 pl-14 text-xs">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+            <span>
+              <Mono>{w.path}</Mono>
+            </span>
+            <span>HEAD {w.head.slice(0, 10)}</span>
+            {w.base && (
+              <span>
+                {num(w.ahead)} ahead, {num(w.behind)} behind {w.base}
+              </span>
+            )}
+            {w.staged > 0 && <span>{num(w.staged)} staged</span>}
+            {w.untracked > 0 && <span>{num(w.untracked)} untracked</span>}
+            {w.conflicted > 0 && (
+              <span className="text-destructive">
+                {num(w.conflicted)} conflicted
+              </span>
+            )}
+            {w.locked && <span>locked</span>}
+            {w.error && <span className="text-destructive">{w.error}</span>}
+            <span>checked {timeAgo(w.checked_at, now)}</span>
+            {w.pr && (
+              <a
+                href={w.pr.url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-1 text-foreground hover:underline"
+              >
+                {w.pr.title} <ExternalLinkIcon className="size-3" />
+              </a>
+            )}
+          </div>
+          {w.files.length > 0 ? (
+            <div className="flex flex-col">
+              {w.files.map((f) => (
+                <div
+                  key={f.path}
+                  className="flex min-w-0 items-center gap-2 py-0.5"
+                >
+                  <span
+                    className={cn(
+                      "w-20 shrink-0",
+                      f.status === "conflicted"
+                        ? "text-destructive"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    {f.status}
+                    {f.staged ? " ·s" : ""}
+                  </span>
+                  <Mono className="truncate">{f.path}</Mono>
+                </div>
+              ))}
+              {w.changed > w.files.length && (
+                <div className="pt-1 text-muted-foreground">
+                  and {num(w.changed - w.files.length)} more
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="text-muted-foreground">No uncommitted changes.</div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

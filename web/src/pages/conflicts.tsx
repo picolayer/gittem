@@ -1,0 +1,446 @@
+import { useMemo } from "react"
+import { Link, useSearchParams } from "react-router"
+import { workHref } from "@/components/app/work"
+import {
+  BotIcon,
+  CircleAlertIcon,
+  FlameIcon,
+  GitMergeIcon,
+  GitPullRequestIcon,
+  Loader2Icon,
+  RefreshCcwIcon,
+  SplitIcon,
+  type LucideIcon,
+} from "lucide-react"
+
+import { api } from "@/api/client"
+import { currentProjectId, useHub } from "@/api/store"
+import type { ConflictReport, ConflictWork, FileOverlap } from "@/api/types"
+import { useApi } from "@/api/use-api"
+import {
+  EmptyState,
+  Mono,
+  Page,
+  PageHeader,
+  SectionTitle,
+  Stat,
+} from "@/components/app/page"
+import { Badge } from "@/components/ui/badge"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { num, timeAgo } from "@/lib/format"
+import { cn } from "@/lib/utils"
+import { fileHref } from "@/pages/code/shared"
+
+type Tab = "likely" | "rebase" | "hotspots" | "work"
+
+const KIND_LABEL: Record<FileOverlap["kind"], string> = {
+  lines: "same lines",
+  added: "both add",
+  rebase: "rebase first",
+  file: "same file",
+}
+
+function WorkChip({ w }: { w: ConflictWork | undefined }) {
+  // "Active" changes by the minute; the report is cached, so read it from the live worktrees.
+  const live = useHub((s) => (w ? s.worktrees[w.id]?.active : undefined))
+  if (!w) return <span className="text-muted-foreground">gone</span>
+  const active = w.kind === "worktree" ? (live ?? false) : w.active
+  const Icon: LucideIcon =
+    w.kind === "pull_request" ? GitPullRequestIcon : SplitIcon
+  return (
+    <span className="flex max-w-full min-w-0 items-center gap-1.5">
+      <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+      <Link
+        to={workHref(w)}
+        className="min-w-0 truncate hover:underline"
+        title={w.kind === "worktree" ? w.id : w.label}
+      >
+        {w.label}
+      </Link>
+      {w.agent && (
+        <Badge variant="secondary" className="shrink-0 gap-1 text-[10px]">
+          <BotIcon className="size-3" />
+          {w.agent}
+        </Badge>
+      )}
+      {active && (
+        <span
+          className="size-1.5 shrink-0 rounded-full bg-emerald-500"
+          title="Being edited right now"
+        />
+      )}
+    </span>
+  )
+}
+
+function ranges(f: FileOverlap) {
+  if (!f.ranges.length) return null
+  const [a0, a1, b0, b1] = f.ranges[0]
+  const r = (x: number, y: number) => (x === y ? `${x}` : `${x}–${y}`)
+  return `lines ${r(a0, a1)} / ${r(b0, b1)}${f.ranges.length > 1 ? ` +${f.ranges.length - 1}` : ""}`
+}
+
+function FileRow({ f }: { f: FileOverlap }) {
+  return (
+    <li className="flex items-baseline gap-3 text-[12px]">
+      <Badge
+        variant={
+          f.kind === "lines" || f.kind === "added" ? "default" : "outline"
+        }
+        className="w-24 shrink-0 justify-center text-[10px]"
+      >
+        {KIND_LABEL[f.kind]}
+      </Badge>
+      <Link
+        to={fileHref(f.path, f.ranges[0]?.[0] ?? 1)}
+        className="min-w-0 flex-1 truncate text-left font-mono text-muted-foreground [direction:rtl] hover:text-foreground"
+        title={f.path}
+      >
+        {f.path}
+      </Link>
+      {ranges(f) && (
+        <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+          {ranges(f)}
+        </span>
+      )}
+    </li>
+  )
+}
+
+function Body({
+  r,
+  tab,
+  focus,
+}: {
+  r: ConflictReport
+  tab: Tab
+  focus: string | null
+}) {
+  const byId = useMemo(() => new Map(r.work.map((w) => [w.id, w])), [r.work])
+  // `?work=` (from a worktree or PR badge) narrows the lists to that piece of work.
+  const overlaps = focus
+    ? r.overlaps.filter((o) => o.a === focus || o.b === focus)
+    : r.overlaps
+
+  if (tab === "likely") {
+    const high = overlaps.filter((o) => o.risk === "high")
+    const low = overlaps.filter((o) => o.risk === "low")
+    if (!high.length && !low.length)
+      return (
+        <Empty>No two pieces of in-flight work change the same files.</Empty>
+      )
+    return (
+      <div className="flex flex-col gap-6">
+        {high.length > 0 ? (
+          <ul className="flex flex-col divide-y rounded-xl border bg-card">
+            {high.map((o) => (
+              <li
+                key={`${o.a}|${o.b}`}
+                className="flex flex-col gap-2 px-4 py-3"
+              >
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+                  <WorkChip w={byId.get(o.a)} />
+                  <span className="text-muted-foreground">and</span>
+                  <WorkChip w={byId.get(o.b)} />
+                </div>
+                <ul className="flex flex-col gap-1">
+                  {o.files.slice(0, 8).map((f) => (
+                    <FileRow key={f.path} f={f} />
+                  ))}
+                  {o.files.length > 8 && (
+                    <li className="text-xs text-muted-foreground">
+                      {o.files.length - 8} more files
+                    </li>
+                  )}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Empty>
+            Nothing changes the same lines. {low.length} pairs touch the same
+            files in different places, which git merges on its own.
+          </Empty>
+        )}
+        {low.length > 0 && high.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            {num(low.length)} more pairs touch the same files in different
+            places; git merges those on its own.
+          </p>
+        )}
+      </div>
+    )
+  }
+  if (tab === "rebase") {
+    const items = r.work.filter(
+      (w) => w.base_conflicts.length > 0 && (!focus || w.id === focus)
+    )
+    if (!items.length)
+      return (
+        <Empty>
+          No work conflicts with what has landed on its target since it started.
+        </Empty>
+      )
+    return (
+      <ul className="flex flex-col divide-y rounded-xl border bg-card">
+        {items.map((w) => (
+          <li key={w.id} className="flex flex-col gap-2 px-4 py-3">
+            <div className="flex min-w-0 items-center gap-3 text-[13px]">
+              <WorkChip w={w} />
+              <span className="flex-1" />
+              <span className="shrink-0 text-xs text-muted-foreground">
+                onto <Mono className="text-[11px]">{w.target}</Mono>
+                {w.behind > 0 && ` · ${num(w.behind)} behind`}
+              </span>
+            </div>
+            <ul className="flex flex-col gap-1">
+              {w.base_conflicts.slice(0, 8).map((p) => (
+                <li key={p} className="min-w-0">
+                  <Link
+                    to={fileHref(p, 1)}
+                    className="block truncate text-left font-mono text-[12px] text-muted-foreground [direction:rtl] hover:text-foreground"
+                  >
+                    {p}
+                  </Link>
+                </li>
+              ))}
+              {w.base_conflicts.length > 8 && (
+                <li className="text-xs text-muted-foreground">
+                  {w.base_conflicts.length - 8} more files
+                </li>
+              )}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  if (tab === "hotspots") {
+    if (!r.hotspots.length)
+      return (
+        <Empty>No file is being changed by three or more pieces of work.</Empty>
+      )
+    return (
+      <ul className="flex flex-col divide-y rounded-xl border bg-card">
+        {r.hotspots.map((h) => (
+          <li key={h.path} className="flex flex-col gap-1.5 px-4 py-3">
+            <div className="flex min-w-0 items-baseline gap-3">
+              <Link
+                to={fileHref(h.path, 1)}
+                className="min-w-0 truncate font-mono text-[13px] hover:underline"
+              >
+                {h.path}
+              </Link>
+              <Badge variant="outline" className="shrink-0 text-[10px]">
+                {h.kind}
+              </Badge>
+              <span className="flex-1" />
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {h.work.length} pieces of work
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">{h.advice}</p>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  return (
+    <div className="overflow-x-auto rounded-xl border bg-card">
+      <table className="w-full text-[13px]">
+        <thead className="text-left text-xs text-muted-foreground">
+          <tr className="border-b">
+            <th className="px-4 py-2 font-normal">Work</th>
+            <th className="px-3 py-2 font-normal whitespace-nowrap">
+              Merges into
+            </th>
+            <th className="px-3 py-2 text-right font-normal">Files</th>
+            <th className="px-3 py-2 text-right font-normal">Behind</th>
+            <th className="px-4 py-2 text-right font-normal whitespace-nowrap">
+              Rebase conflicts
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {r.work.map((w) => (
+            <tr key={w.id}>
+              {/* Work takes the free width; the other columns size to their content. */}
+              <td className="w-full max-w-0 px-4 py-2">
+                <WorkChip w={w} />
+              </td>
+              <td
+                className="max-w-56 truncate px-3 py-2 font-mono text-xs whitespace-nowrap text-muted-foreground"
+                title={w.target}
+              >
+                {w.target.replace(/^origin\//, "")}
+              </td>
+              <td className="px-3 py-2 text-right font-mono">
+                {w.mass_change ? (
+                  <span title="Too many files to compare line by line">
+                    {num(w.files)}*
+                  </span>
+                ) : (
+                  num(w.files)
+                )}
+              </td>
+              <td className="px-3 py-2 text-right font-mono text-muted-foreground">
+                {w.behind || ""}
+              </td>
+              <td
+                className={cn(
+                  "px-4 py-2 text-right font-mono",
+                  w.base_conflicts.length > 0 && "text-destructive"
+                )}
+              >
+                {w.base_conflicts.length || ""}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function Empty({ children }: { children: React.ReactNode }) {
+  return (
+    <EmptyState icon={GitMergeIcon} title="All clear">
+      {children}
+    </EmptyState>
+  )
+}
+
+export function ConflictsPage() {
+  const [params, setParams] = useSearchParams()
+  const tab = (params.get("tab") as Tab) ?? "likely"
+  const focus = params.get("work")
+  const projectId = useHub(currentProjectId)
+  const version = useHub((s) => s.conflictsVersion)
+  const res = useApi(() => api.conflicts(projectId), [projectId, version])
+  const r =
+    res.data &&
+    !res.data.pending &&
+    res.data.project === (projectId ?? res.data.project)
+      ? res.data
+      : null
+
+  const high = r?.overlaps.filter((o) => o.risk === "high").length ?? 0
+  const rebase = r?.work.filter((w) => w.base_conflicts.length).length ?? 0
+  const prs = r?.work.filter((w) => w.kind === "pull_request").length ?? 0
+
+  const tabs: { id: Tab; label: string; count?: number }[] = [
+    { id: "likely", label: "Likely conflicts", count: r ? high : undefined },
+    { id: "rebase", label: "Needs a rebase", count: r ? rebase : undefined },
+    { id: "hotspots", label: "Hotspots", count: r?.hotspots.length },
+    { id: "work", label: "In flight", count: r?.work.length },
+  ]
+
+  return (
+    <Page>
+      <PageHeader title="Conflicts" />
+
+      {res.error && !r && (
+        <EmptyState icon={CircleAlertIcon} title="Couldn't compare work">
+          {res.error}
+        </EmptyState>
+      )}
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Stat
+          label="In flight"
+          icon={SplitIcon}
+          value={r ? num(r.work.length) : "—"}
+          hint={
+            r ? `${r.work.length - prs} worktrees · ${prs} pull requests` : "—"
+          }
+        />
+        <Stat
+          label="Likely conflicts"
+          icon={GitMergeIcon}
+          tone={high > 0 ? "warning" : "default"}
+          value={r ? num(high) : "—"}
+          hint="pairs changing the same lines"
+        />
+        <Stat
+          label="Needs a rebase"
+          icon={RefreshCcwIcon}
+          tone={rebase > 0 ? "warning" : "default"}
+          value={r ? num(rebase) : "—"}
+          hint={r ? `target changed the same lines` : "—"}
+        />
+        <Stat
+          label="Hotspots"
+          icon={FlameIcon}
+          value={r ? num(r.hotspots.length) : "—"}
+          hint="files 3+ pieces of work change"
+        />
+      </div>
+
+      <Tabs
+        value={tab}
+        onValueChange={(v) => {
+          const next = new URLSearchParams(params)
+          next.set("tab", String(v))
+          setParams(next, { replace: true })
+        }}
+      >
+        <TabsList>
+          {tabs.map((x) => (
+            <TabsTrigger key={x.id} value={x.id}>
+              {x.label}
+              {x.count !== undefined && (
+                <span className="ml-1.5 font-mono text-[11px] text-muted-foreground">
+                  {num(x.count)}
+                </span>
+              )}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+
+      {r ? (
+        <>
+          {focus && (
+            <div className="-mt-3 flex items-center gap-2 text-[13px]">
+              <span className="text-muted-foreground">Only</span>
+              <WorkChip w={r.work.find((w) => w.id === focus)} />
+              <button
+                type="button"
+                onClick={() => {
+                  const next = new URLSearchParams(params)
+                  next.delete("work")
+                  setParams(next, { replace: true })
+                }}
+                className="rounded-md px-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                Show all
+              </button>
+            </div>
+          )}
+          <Body r={r} tab={tab} focus={focus} />
+          <SectionTitle className="mt-2">How this works</SectionTitle>
+          <p className="max-w-3xl text-xs leading-relaxed text-muted-foreground">
+            Every worktree (uncommitted edits included) and open pull request is
+            compared with the branch it merges into, line by line, in that
+            branch's current numbering. Two changes to the same or touching
+            lines conflict; the same edit on both sides doesn't. Agents ask
+            through the MCP tool <Mono>conflicts</Mono> before they edit, and
+            can be woken by a{" "}
+            <Link to="/watches" className="underline">
+              watch
+            </Link>{" "}
+            when a new one appears. Compared {timeAgo(r.computed_at)} in{" "}
+            {num(r.duration_ms)} ms.
+          </p>
+        </>
+      ) : (
+        !res.error && (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2Icon className="size-4 animate-spin" /> Comparing in-flight
+            work…
+          </div>
+        )
+      )}
+    </Page>
+  )
+}

@@ -1,0 +1,257 @@
+//! `gm hub`: serves the web GUI, the REST/SSE API, and the node WebSocket.
+
+mod api;
+pub mod deps;
+pub mod design;
+pub mod projects;
+pub mod state;
+pub mod conflicts;
+pub mod context_quality;
+pub mod watch;
+pub mod watches;
+pub mod worktrees;
+pub mod team;
+mod team_api;
+pub mod cache;
+pub mod diag;
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use axum::{
+    Router,
+    body::Body,
+    extract::{Request, State},
+    http::{HeaderValue, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+};
+use rust_embed::RustEmbed;
+
+use crate::sysdetect::gittem_dir;
+pub use state::{Hub, SharedHub};
+
+#[derive(RustEmbed)]
+#[folder = "../../web/dist"]
+#[allow_missing = true]
+struct Assets;
+
+pub struct HubArgs {
+    pub listen: SocketAddr,
+    pub repo: Option<PathBuf>,
+    pub token: Option<String>,
+    pub name: String,
+    /// Where teammates' hubs reach this one (only the signed `/team/*` routes are served there).
+    pub team_listen: Option<SocketAddr>,
+    /// The URL teammates use, when it differs from http://<team_listen>.
+    pub team_url: Option<String>,
+}
+
+pub fn load_or_create_token(explicit: Option<String>) -> anyhow::Result<String> {
+    if let Some(t) = explicit.or_else(|| std::env::var("GITTEM_TOKEN").ok()) {
+        return Ok(t);
+    }
+    let dir = gittem_dir();
+    let path = dir.join("hub.token");
+    if let Ok(t) = std::fs::read_to_string(&path) {
+        let t = t.trim().to_string();
+        if !t.is_empty() {
+            return Ok(t);
+        }
+    }
+    std::fs::create_dir_all(&dir)?;
+    let t = format!("gt_{}", uuid::Uuid::new_v4().simple());
+    std::fs::write(&path, &t)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(t)
+}
+
+pub async fn run(args: HubArgs) -> anyhow::Result<()> {
+    let token = load_or_create_token(args.token)?;
+    let hub = Hub::new(args.name, token.clone(), Some(gittem_dir().join("hub-projects.json")));
+    hub.load_projects();
+    hub.load_state();
+    // `--repo` makes sure that repo is a project, and the default one.
+    let repo = match args.repo {
+        Some(p) => {
+            let abs = if p.is_absolute() { p } else { std::env::current_dir()?.join(p) };
+            let proj = hub.add_project(&abs.to_string_lossy(), None, true).map_err(|e| anyhow::anyhow!("--repo: {e}"))?;
+            hub.set_default_project(&proj.id);
+            Some(proj.path.clone())
+        }
+        None => None,
+    };
+    // Default project first, so the GUI's first screen is ready soonest.
+    let mut order = hub.projects();
+    let default = hub.default_project_id();
+    order.sort_by_key(|p| Some(&p.id) != default.as_ref());
+    hub.spawn_index(order);
+
+    // Teams: advertise where teammates reach us, pull their parse caches before the first index.
+    if let Some(u) = args.team_url.clone().or_else(|| args.team_listen.map(|a| format!("http://{a}"))) {
+        *hub.team.url.write().unwrap() = Some(u);
+    }
+    team::spawn(hub.clone());
+    cache::pull_parse_packs(&hub, std::time::Duration::from_secs(20)).await;
+    let api = api::router().merge(team_api::local_router()).merge(team_api::cache_router()).layer(middleware::from_fn_with_state(hub.clone(), auth));
+    let app = Router::new().nest("/api", api).fallback(static_files).with_state(hub.clone());
+
+    // Read each project's forge (GitHub PRs, runs, issues) in the background, so the page is instant.
+    for p in hub.projects.read().unwrap().iter() {
+        hub.forge.spawn_refresh(&p.id, &p.path);
+    }
+    // Watch projects and their worktrees: reindex on change, keep worktree status current.
+    watch::spawn(hub.clone());
+    // Predict conflicts between in-flight work; turn PR, CI, conflict and job changes into events.
+    watches::spawn_conflicts(hub.clone());
+    watches::spawn(hub.clone());
+    if let Some(addr) = args.team_listen {
+        let peers = team_api::peer_router().with_state(hub.clone());
+        let l = tokio::net::TcpListener::bind(addr).await?;
+        println!("  team:   teammates reach this hub at {} (signed requests only)", hub.team.url.read().unwrap().clone().unwrap_or_default());
+        tokio::spawn(async move {
+            let _ = axum::serve(l, peers).await;
+        });
+    }
+    let listener = tokio::net::TcpListener::bind(args.listen).await?;
+    let addr = listener.local_addr()?;
+    let host = if addr.ip().is_unspecified() { "127.0.0.1".to_string() } else { addr.ip().to_string() };
+    println!();
+    println!("  gittem hub \"{}\" listening on http://{addr}", hub.name);
+    if let Some(r) = &repo {
+        println!("  repo:   {}", r.display());
+    }
+    let others = hub.projects().len() - usize::from(repo.is_some());
+    if others > 0 {
+        println!("  also:   {others} more project(s) from {}", gittem_dir().join("hub-projects.json").display());
+    }
+    println!("  GUI:    http://{host}:{}/?token={token}", addr.port());
+    println!("  join:   gm node --hub http://{host}:{} --token {token}", addr.port());
+    if !addr.ip().is_loopback() {
+        println!("  note:   listening beyond localhost; anyone with the token can run jobs on your nodes");
+    }
+    println!();
+    // Child processes the hub started (component previews) stop with it. Not a graceful
+    // shutdown: live event streams never finish, so waiting for connections would hang.
+    let on_stop = hub.clone();
+    tokio::spawn(async move {
+        let term = async {
+            #[cfg(unix)]
+            if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                s.recv().await;
+                return;
+            }
+            std::future::pending::<()>().await
+        };
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term => {}
+        }
+        on_stop.previews.stop_all().await;
+        std::process::exit(0);
+    });
+    axum::serve(listener, app).await?;
+    Ok(())
+}
+
+async fn auth(State(hub): State<SharedHub>, req: Request, next: Next) -> Response {
+    let header_ok = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(|t| constant_eq(t, &hub.token))
+        .unwrap_or(false);
+    let query_ok = req
+        .uri()
+        .query()
+        .map(|q| {
+            q.split('&')
+                .filter_map(|kv| kv.split_once('='))
+                .any(|(k, v)| k == "token" && constant_eq(v, &hub.token))
+        })
+        .unwrap_or(false);
+    if header_ok || query_ok {
+        next.run(req).await
+    } else {
+        (StatusCode::UNAUTHORIZED, axum::Json(serde_json::json!({ "error": "missing or invalid token" }))).into_response()
+    }
+}
+
+fn constant_eq(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+async fn static_files(req: Request) -> Response {
+    let path = req.uri().path().trim_start_matches('/');
+    let path = if path.is_empty() { "index.html" } else { path };
+    let (file, name) = match Assets::get(path) {
+        Some(f) => (f, path),
+        None => match Assets::get("index.html") {
+            Some(f) => (f, "index.html"),
+            None => {
+                return (
+                    StatusCode::OK,
+                    [(header::CONTENT_TYPE, HeaderValue::from_static("text/html"))],
+                    "<h1>gittem hub</h1><p>The web GUI is not built. Run <code>pnpm -C web build</code> and rebuild <code>gm</code>.</p>",
+                )
+                    .into_response();
+            }
+        },
+    };
+    let mime = mime_guess::from_path(name).first_or_octet_stream();
+    let cache = if name == "index.html" { "no-cache" } else { "public, max-age=31536000, immutable" };
+    let accepts_gzip = req
+        .headers()
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("gzip"));
+    let compressible = matches!(mime.type_(), mime_guess::mime::TEXT)
+        || matches!(mime.subtype().as_str(), "javascript" | "json" | "svg+xml" | "wasm");
+    let builder = Response::builder()
+        .header(header::CONTENT_TYPE, mime.as_ref())
+        .header(header::CACHE_CONTROL, cache)
+        .header(header::VARY, "accept-encoding");
+    if accepts_gzip && compressible && file.data.len() > 1024 {
+        return builder
+            .header(header::CONTENT_ENCODING, "gzip")
+            .body(Body::from(gzipped(name, &file.data)))
+            .unwrap();
+    }
+    builder.body(Body::from(file.data.into_owned())).unwrap()
+}
+
+/// Embedded assets never change at runtime, so each is compressed once and kept.
+fn gzipped(name: &str, data: &[u8]) -> bytes::Bytes {
+    use std::collections::HashMap;
+    use std::io::Write;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<String, bytes::Bytes>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(b) = cache.lock().unwrap().get(name) {
+        return b.clone();
+    }
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    enc.write_all(data).expect("in-memory write");
+    let out = bytes::Bytes::from(enc.finish().expect("in-memory gzip"));
+    cache.lock().unwrap().insert(name.to_string(), out.clone());
+    out
+}
+
+/// The rules report and whole-tree check run for a project, from the index snapshot's cache
+/// (computed by the warm-up after each reindex) when there is one.
+pub fn context_quality_inputs(hub: &state::Hub, p: &projects::Project) -> anyhow::Result<(serde_json::Value, Option<std::sync::Arc<serde_json::Value>>)> {
+    let _ = hub;
+    match p.index() {
+        Some(idx) => {
+            let rules = idx.derived("rules", || crate::rules::scan_with(&p.path, Some(&idx)).ok().and_then(|r| serde_json::to_value(r).ok())).ok_or_else(|| anyhow::anyhow!("rules scan failed"))?;
+            let checks = idx.derived("checks:tree", || crate::checks::run(&p.path, crate::checks::Mode::Tree, None).ok().and_then(|r| serde_json::to_value(&r).ok()));
+            Ok(((*rules).clone(), checks))
+        }
+        None => Ok((serde_json::to_value(crate::rules::scan(&p.path)?)?, None)),
+    }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "gittem-perf",
+  "private": true,
+  "description": "Performance tests: interactions must feel instant in the hub GUI, the desktop app and the website.",
+  "scripts": {
+    "test": "playwright test",
+    "test:throttled": "PERF_CPU_THROTTLE=4 playwright test",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "playwright": "^1.65.2"
+  }
+}

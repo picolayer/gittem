@@ -1,0 +1,164 @@
+# gittem spec — Roadmap and targets
+
+Part of the [gittem spec](../VISION.md) · Draft v0.4
+
+## 14. Roadmap
+
+The roadmap follows the [adoption path](../VISION.md#adoption-path-local-first-github-alongside-then-the-cloud). Each stage must be valuable on its own: people use gittem locally and next to GitHub first, then switch to gittem cloud.
+
+### Stage 1 (v0): local, across your machines, GitHub stays
+
+**Promise:** install `gm`, keep using GitHub, and your agents, builds and checks get faster and safer across all your machines.
+
+1. **`gm` binary in local, node and hub modes.** `gm node add` for laptops and a home or office machine; personal hub (memory, inbox, events, cache index).
+2. **Code intelligence locally:**
+   - Semantic store: canonical parsers for Rust, Python, TS and Go, plus tree-sitter
+   - Knowledge graph (`context`, `impact`, `query`, `detect_changes`)
+   - LSP for agents
+   - MCP server
+3. **Agent integrations.**
+   - Claude Code (MCP, hooks, plugin)
+   - Codex adapter
+   - The context delivery protocol ([§11.5](07-integrations.md#115-context-tool-platform-f5)), with one reference plugin
+   - The sgx notes importer
+4. **Memory v1 and inbox v1** on the hub. Spec adapters: AEL and the gittem default.
+5. **Same environment everywhere:**
+   - `env.yaml`
+   - `gm run`, `gm up`, `gm shell`
+   - The smart cache, shared peer-to-peer across your machines
+   - Container builds with a shared layer cache
+   - Importers for devcontainer and docker-compose
+6. **Quality, security and structure checks locally:**
+   - Clone detection, complexity, dead code
+   - SAST, dependency scanning with reachability, secret scanning
+   - Structure rules
+
+   They run in git hooks, as live feedback in agents' worktrees, and as findings.
+7. **Device fabric v1.** Presence, continuous worktree sync to the hub, follow-me sessions between your machines, placement policy. No mobile app yet. On the go, people use what they already have: Rex paired devices ([§11.7](07-integrations.md#117-terminal-multiplexers-rex-f2)), the T3 Code and Orca mobile apps, and the hub's web inbox, which works in a phone browser.
+8. **GitHub integration:**
+   - Works on any clone
+   - Your machines as Actions self-hosted runners with a warm cache
+   - Findings posted as checks and PR comments
+   - GitHub events in the inbox
+9. **Rex integration:** `gm open`, machines as Rex hosts, events both ways.
+10. **MCP 2026-07-28** (stateless) for `gm mcp`, plus a Streamable HTTP endpoint on the hub.
+11. **Disk and workspace hygiene v1:**
+    - per-node disk and gittem usage
+    - `gm clean` with dry run
+    - cleanup policy
+12. **Env and secrets v1:**
+    - `env.yaml` secrets by name
+    - pull from AWS Secrets Manager and 1Password
+    - injection into local runs, jobs and agents without exposing values
+13. **Projects:**
+    - add local repos to a hub
+    - per-project index and jobs
+    - project switcher in the GUI and MCP
+14. **Agent rules and MCP detection:**
+    - find every agent instruction file and MCP config
+    - coverage matrix and consistency findings
+15. **Desktop app:**
+    - native window for the hub GUI
+    - menu bar presence that keeps this machine a node
+    - starts a hub or node on demand
+    - bundles `gm`
+16. **Security baseline:** scoped grants, audit log, isolated execution of jobs, secret scanning on agent output, untrusted-content labeling.
+17. **Workflow benchmarks:** a set of user stories (`bench/`) timed against the standard git workflow; their results decide what to optimize next.
+18. **Onboarding:** `gm init` starts a new project (git, `.gittem/` settings and checks, `AGENTS.md` + `CLAUDE.md`, added to the hub); `gm onboard` brings an existing repository in, reporting what it already has (languages, tests, CI, agent rules, services, its GitHub origin) and writing only `.gittem/project.yaml`. *(built)*
+19. **GitHub mirror mode:** pull requests, CI/CD runs, issues and project boards from the origin, in the GUI and the `github` MCP tool ([§11.8.1](07-integrations.md#1181-mirror-mode-built)). *(built; GitLab and others next)*
+20. **Terminal UI (`gm tui`):** the hub in a terminal, for SSH sessions and people who live there: nodes with usage graphs, jobs with live logs, code search and impact, services, PRs and CI runs, the inbox. Same API as the GUI, keyboard-first, works over the Rex link ([§11.7](07-integrations.md#117-terminal-multiplexers-rex-f2)).
+21. **Cloud computers for agents:** sandbox, desktop and browser providers as ephemeral nodes ([§11.6.1](07-integrations.md#1161-cloud-computers-for-ai-agents)): Docker first, then E2B and Daytona.
+
+**Stage 1 benchmark:** the **Rust 10x** claim, measured on a real project using GitHub Actions with `gm` runners and cache vs stock runners.
+
+### Stage 2 (v1): team hub as a sidecar to GitHub
+
+**Promise:** the whole team's machines and agents work as one, still on GitHub.
+
+- **Team hub**, self-hosted or in gittem cloud. SSO, org policy, risk zones, provenance.
+- **Shared memory, inboxes**, @-mentionable bots, standing orders, leases and dedup.
+- **Agent overlap detection** and the agent-to-agent channel.
+- **Team devices as a runner pool**, with a team-wide distributed cache. Affected-only CI and test tiers.
+- **Intents over GitHub PRs**, with the layered review posted to GitHub:
+  - intent conformance
+  - specialized reviewer agents, including security
+  - health ratchets
+  - change feeds and digests
+- **Ephemeral environments and previews** (Neon plus Cloudflare, Vercel, Fly or Lambda). DAST and API fuzzing against them.
+- **Deploy tracking**, health gates, auto-rollback via revert PRs.
+- **Observability** providers: BetterStack and Sentry first.
+- **Slack and Linear**.
+- **Agent registry and runtime** (Orca bots, Agent SDK agents). T3 Code and Orca through the ADE backend API.
+- **Compute broker** with gittem native, boat, Blacksmith, E2B and self-hosted.
+- **Native mobile app v1:**
+  - inbox with push notifications
+  - agent steering across all nodes
+  - guided review
+  - deploy and rollback
+  - variant compare
+- **Context plugin catalog.** Docs generation. More spec adapters.
+- **Benchmarks:**
+  - language-pack suites on pinned node classes
+  - regression gates in layered review
+  - trends
+- **Contracts v1:**
+  - Postgres schema and OpenAPI as sources
+  - generated TS, Python, Go and Rust types
+  - drift and breaking-change detection
+  - migration linting
+- **API testing v1:** collections from OpenAPI, `gm api run`, MCP tool for agents.
+- **Visual changes v1:** before and after screenshots per affected route in ephemeral environments.
+- **Branch per environment:** environment chain, what's-where view, one-step promotion, scheduled resets.
+- **Feature flags:** OpenFeature integration, flags on intents, stale flag cleanup.
+- **Agent evals v1:** eval suites in the repo, gates on playbook and model changes.
+- **Search across repos and history**, and semantic diffs.
+- **Event log, backups and tested restore** for team hubs.
+- **Unified rules v1:** `.gittem/rules` as one source, generated per-agent files, rule effectiveness tracking.
+- **MCP registry and gateway:** the same tools for local and cloud agents, brokered credentials.
+- **CI/CD import:** GitHub Actions and GitLab CI first, then Jenkins, with parity reports and shadow mode.
+- **UI tests and perf on every merge:** agent-written Playwright tests, run in real browsers, per-merge interaction timing diffs with budgets.
+- **Releases and deploy targets:** staged rollouts through integrations, device fleets, telemetry for agents.
+- **Internal apps and artifacts v1:** `gm publish`, team sharing with SSO, read-only data connectors.
+- **Secrets sync** with Vault, Doppler, GCP and Vercel/Cloudflare/Fly env, including push, two-way sync and drift detection. `gm clean --all-nodes`.
+
+### Stage 3 (v2): gittem cloud
+
+**Promise:** one command moves you off GitHub when you're ready, and unlocks everything that needs to own the repo.
+
+- **Git hosting** over HTTPS and SSH. `gm migrate --to cloud` with a two-way GitHub mirror. Importer for GitHub Actions and GitLab CI.
+- **Native intents** with server-side changes and stacks, `refs/for/<intent>`, and a merge queue. Multi-repo intents.
+- **Server-side workspaces** (clone-free) at scale. Structure and security enforcement on push.
+- **Deploy-aware branches** that move back automatically. Registries, mirrors and releases.
+- **Variants** with side-by-side compare on masked real data. Mobile previews and mobile e2e.
+- **Playbooks.** ADE embed components and LSP over WebSocket.
+- **More integrations:** Datadog and Firebase, Teams and Discord, Jira, the integration catalog, and tool "cloud mode" upstreaming.
+- **System architecture graph:** services, data stores, queues and external APIs, built from contracts, infra configs and traces; declared vs observed drift.
+- **Advanced review and testing:** audit sampling and per-agent track records, mutation testing and hotspots, continuous fuzzing.
+- **Compliance:** compliance platform integrations and customer-managed keys.
+
+---
+
+## 15. Targets
+
+| Metric | Target |
+|---|---|
+| Agent credential setup | 1 command, under 30 s |
+| `workspace.create` (p50 / p99) | 50 ms / 300 ms |
+| Graph `context` / `impact` query (p50) | Under 150 ms |
+| LSP references or definition via the agent API (p50) | Under 100 ms |
+| Cold first diagnostics on a large repo | Under 2 s |
+| Rust CI, typical incremental change vs a cold baseline | **10x faster** |
+| Python / TS / Go lint and type check on a typical change | Under 10% of the time from a cold checkout |
+| Tests run on a typical change | Under 10% of the suite, with 0 failures missed by the periodic full run |
+| Variant previews ready after the agent finishes | Under 3 min |
+| New developer: clone → running stack with passing tests | Under 10 min |
+| `gm up` on a prebuilt environment | Under 30 s |
+| Local run vs CI run of the same job | Identical results (same inputs, same image digest) |
+| Failed deploy → branch rolled back | Under 2 min |
+| Push → event delivered (p99) | Under 1 s |
+| Stock `git` compatibility suite | 100% |
+| Stage 1: install `gm` → agent gets graph, LSP and memory in an existing GitHub clone | Under 5 min |
+| Stage 1: machine registered as a warm GitHub Actions runner | 1 command |
+| Hub → cloud migration | 1 command, no data loss, reversible |
+
+---

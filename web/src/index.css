@@ -1,0 +1,332 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono:
+    "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-frame: var(--frame);
+  --color-term: var(--term);
+  --color-term-border: var(--term-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  /* window frame (behind sidebar and panels) */
+  --frame: oklch(0.955 0 0);
+  --panel-shadow:
+    0 1px 2px oklch(0 0 0 / 5%), 0 4px 16px -6px oklch(0 0 0 / 6%);
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.165 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.165 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.165 0 0);
+  --primary: oklch(0.175 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.962 0 0);
+  --secondary-foreground: oklch(0.2 0 0);
+  --muted: oklch(0.965 0 0);
+  --muted-foreground: oklch(0.5 0 0);
+  --accent: oklch(0.955 0 0);
+  --accent-foreground: oklch(0.2 0 0);
+  --destructive: oklch(0.56 0.16 27);
+  --success: oklch(0.57 0.11 155);
+  --warning: oklch(0.68 0.11 70);
+  --info: oklch(0.42 0 0);
+  --border: oklch(0 0 0 / 8.5%);
+  --input: oklch(0 0 0 / 12%);
+  --ring: oklch(0 0 0 / 28%);
+  --chart-1: oklch(0.2 0 0);
+  --chart-2: oklch(0.38 0 0);
+  --chart-3: oklch(0.5 0 0);
+  --chart-4: oklch(0.62 0 0);
+  --chart-5: oklch(0.74 0 0);
+  --radius: 0.625rem;
+  --sidebar: var(--frame);
+  --sidebar-foreground: oklch(0.3 0 0);
+  --sidebar-primary: oklch(0.175 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0 0 0 / 5.5%);
+  --sidebar-accent-foreground: oklch(0.14 0 0);
+  --sidebar-border: oklch(0 0 0 / 8%);
+  --sidebar-ring: oklch(0 0 0 / 28%);
+  /* terminal surfaces (job output, logs) */
+  --term: oklch(0.17 0 0);
+  --term-border: oklch(0 0 0 / 10%);
+}
+
+.dark {
+  --frame: oklch(0.145 0 0);
+  --panel-shadow: 0 1px 2px oklch(0 0 0 / 30%);
+  --background: oklch(0.185 0 0);
+  --foreground: oklch(0.955 0 0);
+  --card: oklch(0.2 0 0);
+  --card-foreground: oklch(0.955 0 0);
+  --popover: oklch(0.215 0 0);
+  --popover-foreground: oklch(0.955 0 0);
+  --primary: oklch(0.965 0 0);
+  --primary-foreground: oklch(0.165 0 0);
+  --secondary: oklch(0.25 0 0);
+  --secondary-foreground: oklch(0.955 0 0);
+  --muted: oklch(0.235 0 0);
+  --muted-foreground: oklch(0.65 0 0);
+  --accent: oklch(0.255 0 0);
+  --accent-foreground: oklch(0.965 0 0);
+  --destructive: oklch(0.68 0.15 22);
+  --success: oklch(0.74 0.12 155);
+  --warning: oklch(0.8 0.11 78);
+  --info: oklch(0.82 0 0);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: oklch(1 0 0 / 35%);
+  --chart-1: oklch(0.94 0 0);
+  --chart-2: oklch(0.8 0 0);
+  --chart-3: oklch(0.68 0 0);
+  --chart-4: oklch(0.56 0 0);
+  --chart-5: oklch(0.45 0 0);
+  --sidebar: var(--frame);
+  --sidebar-foreground: oklch(0.78 0 0);
+  --sidebar-primary: oklch(0.965 0 0);
+  --sidebar-primary-foreground: oklch(0.165 0 0);
+  --sidebar-accent: oklch(1 0 0 / 7%);
+  --sidebar-accent-foreground: oklch(0.97 0 0);
+  --sidebar-border: oklch(1 0 0 / 8%);
+  --sidebar-ring: oklch(1 0 0 / 35%);
+  --term: oklch(0.135 0 0);
+  --term-border: oklch(1 0 0 / 8%);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-frame text-foreground;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+
+@layer base {
+  /* The app is a fixed frame: the window itself never scrolls or rubber-bands, only the panels inside. */
+  html,
+  body {
+    overscroll-behavior: none;
+    overflow: hidden;
+    height: 100%;
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv11", "ss01";
+    font-size: 14px;
+  }
+}
+
+@keyframes gm-pulse-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  80%,
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+.gm-pulse::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: gm-pulse-ring 1.8s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+
+.gm-grid-bg {
+  background-image: radial-gradient(
+    color-mix(in oklch, var(--foreground) 9%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 18px 18px;
+}
+
+.gm-scroll {
+  overscroll-behavior: contain;
+}
+.gm-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.gm-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in oklch, var(--foreground) 14%, transparent);
+  border-radius: 9999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+.gm-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ── Panels ──────────────────────────────────────────────────────────────
+   The window background is the frame; content sits in rounded, inset panels. */
+.gm-panel {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--background);
+  box-shadow: var(--panel-shadow);
+}
+
+/* ── Desktop (Electron) shell ────────────────────────────────────────────
+   main.tsx adds .desktop and .platform-<os> on <html> when window.gittemDesktop exists. */
+html.desktop,
+html.desktop body {
+  background: transparent;
+}
+html.desktop body {
+  background: color-mix(in oklch, var(--frame) 80%, transparent);
+}
+html.desktop [data-slot="sidebar-wrapper"],
+html.desktop [data-drag] {
+  -webkit-app-region: drag;
+}
+html.desktop .gm-panel,
+html.desktop [data-slot="sidebar-menu"],
+html.desktop [data-slot="sidebar-footer"] {
+  -webkit-app-region: no-drag;
+}
+html.desktop .gm-panel [data-drag] {
+  -webkit-app-region: drag;
+}
+html.desktop
+  :is(
+    button,
+    a,
+    input,
+    textarea,
+    select,
+    label,
+    summary,
+    [role="button"],
+    [role="tab"],
+    [role="menu"],
+    [role="menuitem"],
+    [role="combobox"],
+    [role="switch"],
+    [role="checkbox"],
+    [contenteditable="true"],
+    [data-no-drag]
+  ) {
+  -webkit-app-region: no-drag;
+}
+/* macOS traffic lights (hidden title bar) sit on the logo row: the expanded sidebar leaves room
+   to their right; the collapsed rail is too narrow, so its content starts below them. */
+html.desktop.platform-darwin [data-slot="sidebar-top"] {
+  padding-left: 84px;
+}
+html.desktop.platform-darwin
+  [data-collapsible="icon"]
+  [data-slot="sidebar-top"] {
+  padding-left: 0.5rem;
+}
+html.desktop.platform-darwin
+  [data-collapsible="icon"]
+  [data-slot="sidebar-container"] {
+  padding-top: 40px;
+}
+html.desktop [data-slot="sidebar-wrapper"] {
+  user-select: none;
+}
+html.desktop .gm-panel {
+  user-select: text;
+}
+
+/* Native feel in the desktop app: macOS apps use the arrow cursor on controls, not the hand.
+   Text fields keep the I-beam; links that open outside the app keep the hand. */
+html.desktop *,
+html.desktop *::before,
+html.desktop *::after {
+  cursor: default !important;
+}
+html.desktop
+  :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    textarea,
+    [contenteditable="true"]
+  ) {
+  cursor: text !important;
+}
+html.desktop a[target="_blank"] {
+  cursor: pointer !important;
+}
+html.desktop :is(button, [role="button"]):disabled {
+  cursor: default !important;
+}
+
+@keyframes gm-appear {
+  to {
+    opacity: 1;
+  }
+}

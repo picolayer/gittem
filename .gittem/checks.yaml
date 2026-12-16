@@ -1,0 +1,68 @@
+# Enforced rules for gittem itself. Checked by `gm check` (git hook / CI), the hub
+# (Agent context → Checks) and the `check_changes` MCP tool. Format: docs/reference/checks.md
+version: 1
+base: main
+
+checks:
+  - id: no-console-log
+    description: No console.log or console.debug in the web GUI (tests and tooling excepted)
+    kind: forbid_pattern
+    pattern: 'console\.(log|debug)\('
+    paths: 'web/src/**/*.{ts,tsx}'
+    except: ['**/*.test.{ts,tsx}', '**/*.spec.{ts,tsx}']
+
+  - id: ui-kit-stays-generic
+    description: Components never import from pages (pages compose components, not the other way round)
+    kind: forbid_import
+    paths: 'web/src/components/**'
+    modules: ['web/src/pages']
+    aliases: { '@/': 'web/src/' }
+
+  - id: rust-not-coupled-to-web
+    description: Rust code in crates/ never imports or includes files from web/ (the GUI is embedded only from web/dist)
+    kind: forbid_import
+    paths: 'crates/**/*.rs'
+    modules: ['web', 'web/**']
+
+  - id: pnpm-only
+    description: Use pnpm, not npm or yarn (no npm/yarn lockfiles)
+    kind: forbid_file
+    paths: ['package-lock.json', 'yarn.lock']
+
+  - id: no-dotenv
+    description: Never commit .env files
+    kind: forbid_file
+    paths: ['.env', '.env.*']
+    except: ['**/.env.example']
+
+  - id: crate-manifest
+    description: Every crate has a Cargo.toml
+    kind: require_file
+    dirs: 'crates/*'
+    file: Cargo.toml
+
+  - id: rust-module-docs
+    description: Every Rust module starts with a //! doc comment saying what it is for
+    kind: require_pattern
+    pattern: '^//!'
+    within_lines: 1
+    paths: 'crates/**/src/**/*.rs'
+
+  - id: file-size
+    description: Keep source files under 1000 lines; split big modules
+    kind: max_lines
+    max: 1000
+    severity: warn
+    paths: ['crates/**/*.rs', 'web/src/**/*.{ts,tsx}']
+
+  - id: frozen-specs
+    description: Released spec chapters are not edited in place; add a new chapter instead
+    kind: immutable
+    severity: warn
+    paths: 'docs/spec/released/**'
+
+  - id: clippy
+    description: cargo clippy passes with no warnings
+    kind: command
+    run: cargo clippy --all-targets -- -D warnings
+    enabled: true

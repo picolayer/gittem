@@ -1,0 +1,178 @@
+[
+ {
+  "kind": "read",
+  "q": "python: show _async_engine",
+  "base_tokens": 13346,
+  "base_ms": 669,
+  "base_calls": 2,
+  "g_tokens": 634,
+  "g_ms": 30,
+  "g_calls": 1,
+  "note": "or a 120-line window: ~1524 tokens, may cut the function"
+ },
+ {
+  "kind": "read",
+  "q": "python: show Detector.on_flag",
+  "base_tokens": 10649,
+  "base_ms": 320,
+  "base_calls": 2,
+  "g_tokens": 535,
+  "g_ms": 20,
+  "g_calls": 1,
+  "note": "or a 120-line window: ~1532 tokens, may cut the function"
+ },
+ {
+  "kind": "read",
+  "q": "ts: show groupRow",
+  "base_tokens": 5155,
+  "base_ms": 320,
+  "base_calls": 2,
+  "g_tokens": 335,
+  "g_ms": 15,
+  "g_calls": 1,
+  "note": "or a 120-line window: ~1054 tokens, may cut the function"
+ },
+ {
+  "kind": "read",
+  "q": "ts: show loadShared",
+  "base_tokens": 11846,
+  "base_ms": 315,
+  "base_calls": 2,
+  "g_tokens": 330,
+  "g_ms": 20,
+  "g_calls": 1,
+  "note": "or a 120-line window: ~999 tokens, may cut the function"
+ },
+ {
+  "kind": "read",
+  "q": "tsx: show LiveDatabase",
+  "base_tokens": 8340,
+  "base_ms": 318,
+  "base_calls": 2,
+  "g_tokens": 539,
+  "g_ms": 16,
+  "g_calls": 1,
+  "note": "or a 120-line window: ~853 tokens, may cut the function"
+ },
+ {
+  "kind": "read",
+  "q": "c#: show GetFlowCoTimingHistory",
+  "base_tokens": 35046,
+  "base_ms": 320,
+  "base_calls": 2,
+  "g_tokens": 595,
+  "g_ms": 51,
+  "g_calls": 1,
+  "note": "or a 120-line window: ~1524 tokens, may cut the function"
+ },
+ {
+  "kind": "read",
+  "q": "c#: show GetModbusNotesValveCommand",
+  "base_tokens": 49496,
+  "base_ms": 315,
+  "base_calls": 2,
+  "g_tokens": 863,
+  "g_ms": 42,
+  "g_calls": 1,
+  "note": "or a 120-line window: ~1463 tokens, may cut the function"
+ },
+ {
+  "kind": "callers",
+  "q": "who calls groupRow",
+  "base_tokens": 718,
+  "base_ms": 312,
+  "base_calls": 3,
+  "g_tokens": 126,
+  "g_ms": 129,
+  "g_calls": 1,
+  "note": "5 grep hits in 2 files"
+ },
+ {
+  "kind": "callers",
+  "q": "who calls formatDurationFromSeconds",
+  "base_tokens": 23688,
+  "base_ms": 329,
+  "base_calls": 62,
+  "g_tokens": 2582,
+  "g_ms": 9,
+  "g_calls": 1,
+  "note": "154 grep hits in 61 files"
+ },
+ {
+  "kind": "callers",
+  "q": "who calls _async_engine",
+  "base_tokens": 2094,
+  "base_ms": 310,
+  "base_calls": 6,
+  "g_tokens": 423,
+  "g_ms": 12,
+  "g_calls": 1,
+  "note": "22 grep hits in 5 files"
+ },
+ {
+  "kind": "callers",
+  "q": "who calls GetFlowCoTimingHistory",
+  "base_tokens": 2243,
+  "base_ms": 319,
+  "base_calls": 7,
+  "g_tokens": 527,
+  "g_ms": 10,
+  "g_calls": 1,
+  "note": "11 grep hits in 6 files"
+ },
+ {
+  "kind": "callers",
+  "q": "who calls binding_problem",
+  "base_tokens": 2502,
+  "base_ms": 316,
+  "base_calls": 7,
+  "g_tokens": 268,
+  "g_ms": 10,
+  "g_calls": 1,
+  "note": "18 grep hits in 6 files"
+ },
+ {
+  "kind": "search",
+  "q": "ts: effects that run once",
+  "base_tokens": 25382,
+  "base_ms": 122,
+  "base_calls": 1,
+  "g_tokens": 3144,
+  "g_ms": 59,
+  "g_calls": 1,
+  "note": "grep 1076 lines; ast 93 matches"
+ },
+ {
+  "kind": "search",
+  "q": "python: naive datetime.now()",
+  "base_tokens": 4382,
+  "base_ms": 110,
+  "base_calls": 1,
+  "g_tokens": 725,
+  "g_ms": 119,
+  "g_calls": 1,
+  "note": "grep 139 lines; ast 115 matches"
+ },
+ {
+  "kind": "search",
+  "q": "python: swallowed exceptions",
+  "base_tokens": 29811,
+  "base_ms": 112,
+  "base_calls": 1,
+  "g_tokens": 744,
+  "g_ms": 50,
+  "g_calls": 1,
+  "note": "grep 1225 lines; ast 14 matches"
+ },
+ {
+  "kind": "search",
+  "q": "c#: empty catch blocks",
+  "base_tokens": 118208,
+  "base_ms": 114,
+  "base_calls": 1,
+  "g_tokens": 2238,
+  "g_ms": 143,
+  "g_calls": 1,
+  "note": "grep 3787 lines; ast 190 matches"
+ }
+]

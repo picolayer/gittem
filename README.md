@@ -1,0 +1,50 @@
+# gittem: Agentic Codebase
+
+gittem is an open-source code platform built for AI coding agents and developer tooling first. It runs on the machines you already own, next to GitHub. A hub indexes your repositories and watches every worktree and pull request in flight. It shows people what is happening in a web GUI, and gives agents the same knowledge over MCP: who else is changing a file, what a change breaks, which rules apply, and when CI finishes.
+
+Status: proof of concept. License: MIT. Website: [gittem.com](https://gittem.com).
+
+## Features
+
+The list follows the GUI's sidebar.
+
+**Home:** what needs attention across everything below.
+
+**In flight** ([guide](docs/guide/in-flight.md))
+- [Worktrees](docs/guide/in-flight.md#worktrees): every checkout, which agent made it, whether it is active, and its PR.
+- [Team](docs/guide/team.md): teammates' hubs see each other's work and agents; a shared board with claims, messages that wake agents, path leases, and a shared build and index cache.
+- [Pull requests](docs/guide/in-flight.md#pull-requests): a GitHub mirror of PRs, issues and project boards, with conflict risk on every PR.
+- [Conflicts](docs/guide/in-flight.md#conflicts): merge conflicts between in-flight work, predicted before anyone merges.
+- [Watches](docs/guide/in-flight.md#watches): wake a person or an agent when a PR merges, CI fails or a conflict appears.
+- [Jobs](docs/guide/in-flight.md#jobs): everything that ran, whether on your machines or in GitHub Actions; run commands, or only the affected tests, on the best machine.
+
+**Codebase** ([guide](docs/guide/codebase.md))
+- [Code](docs/guide/codebase.md#code): symbols, references, blast radius and the dependency graph. Agents read code by symbol and search by syntax ([`read_symbol`, `find_references`, `ast_search`, `repo_map`](docs/reference/mcp.md#code-from-syntax-trees)), with 87–97% fewer tokens than grep and whole-file reads.
+- [Services](docs/guide/codebase.md#services): the deployable units and which calls which.
+- [Dependencies](docs/guide/codebase.md#dependencies): licenses, vulnerabilities, outdated packages and SBOMs.
+- [Design system](docs/guide/codebase.md#design-system): components, tokens, drift, live previews and a DESIGN.md for agents.
+
+**Health** ([guide](docs/guide/health.md))
+- [Agent context](docs/guide/health.md#agent-context): the quality of CLAUDE.md, AGENTS.md and friends, and the checks that enforce them.
+- [Dead code](docs/guide/health.md#dead-code): code nothing uses.
+- [Comments](docs/guide/health.md#comments): TODOs, placeholders, commented-out code and suppressions.
+
+**System** ([guide](docs/guide/system.md))
+- [Nodes](docs/guide/system.md#nodes): your laptop, always-on machines and cloud containers as one pool.
+- [Settings](docs/guide/system.md#settings): hub info, appearance, previews.
+
+**For agents:** an [MCP server](docs/reference/mcp.md) with 19 tools, and a [CLI](docs/reference/cli.md) (`gm check`, `gm test --affected`, `gm wait`, ...). See the [agent workflow](docs/guide/agents.md).
+
+## Quick start
+
+```sh
+(cd web && pnpm install && pnpm build) && cargo build --release
+scripts/demo.sh                     # hub + this machine as a node; opens the GUI
+claude mcp add gittem -- target/release/gm mcp --hub http://127.0.0.1:7420 --token <token>
+```
+
+`scripts/demo.sh` builds both parts itself and prints the MCP command with your token. Details in [getting started](docs/guide/getting-started.md).
+
+## Documentation
+
+[docs/README.md](docs/README.md) is the index: the guide (one page per sidebar group), the reference (CLI, MCP, API, checks), the [demo](docs/demo/README.md), the [vision](docs/VISION.md) and the [specs](docs/spec/).

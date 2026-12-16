@@ -1,0 +1,93 @@
+# Enforced rules reference (`.gittem/checks.yaml`)
+
+Teams write rules in CLAUDE.md and AGENTS.md: "no `console.log` in src", "use pnpm, not npm", "never edit migrations". An agent can skip a sentence. It can't skip a check. Put the rules you want guaranteed in `.gittem/checks.yaml`, and gittem verifies them on every change, whoever made it (an agent or a person):
+
+- `gm check`: the CLI. Use it as a git hook or in CI.
+- `GET /api/checks`: the hub. In the GUI, open **Agent context → Checks** (`/context`).
+- `check_changes`: the MCP tool. Agents call it before they say they're done.
+
+## File
+
+```yaml
+version: 1          # optional, must be 1
+base: main          # optional: default base for "the change" (else main, master, origin/main, HEAD)
+checks:
+  - id: no-console-log                 # unique; letters, digits, - _ .
+    description: No console.log in web/src   # the rule in words, ideally the prose rule
+    kind: forbid_pattern
+    severity: error                    # error (default) fails `gm check`; warn reports only
+    paths: 'web/src/**/*.{ts,tsx}'     # string or list; default '**'
+    except: ['**/*.test.ts']           # optional
+    source: AGENTS.md:12               # optional: links the check to the prose rule
+    message: Use the logger instead    # optional: replaces the default violation message
+    enabled: true                      # optional
+    pattern: 'console\.log'            # kind-specific fields follow
+```
+
+Globs are relative to the project root. `*` stays inside one directory. `**` crosses directories. `{a,b}` gives alternatives. A pattern without a `/` matches at any depth, the way .gitignore does: `.env` is the same as `**/.env`. A pattern ending in `/` means everything under that directory. Files ignored by .gitignore are never checked, and neither are `node_modules`, `target`, `dist`, `build`, `vendor` and `.venv`, nor the checks file itself.
+
+## Kinds
+
+| kind | fields | fails when |
+|---|---|---|
+| `forbid_pattern` | `pattern` (regex), `ignore_case`, `code_only` | a line of a file in `paths` matches. Each matching line is reported with its excerpt. With `code_only: true`, comments are ignored (`//`, `/* */`, `#`, `<!-- -->` by file type); strings still count. |
+| `require_pattern` | `pattern`, `within_lines` | a file in `paths` doesn't match, or doesn't match within its first N lines (license headers, module docs) |
+| `forbid_import` | `modules` (list), `aliases` (map) | a file in `paths` imports a module in `modules` (details below) |
+| `require_file` | `dirs` (glob), `file` (name or list of alternatives; globs allowed) | a directory matching `dirs` has none of the `file` names. `dirs: .` is the project root. |
+| `forbid_file` (alias `forbid_path`) | `paths` | a file matching `paths` exists. Use it for `package-lock.json` in a pnpm repo, or a committed `.env`. |
+| `max_lines` | `max` | a file in `paths` has more than `max` lines |
+| `immutable` | `paths` | a file that exists in the base commit was modified or deleted since then. Adding new files is fine, so `migrations/**` stays append-only. Needs git. |
+| `command` | `run` | **planned**. These checks will run as node jobs. They are listed, but the hub never runs them on request. |
+
+How `forbid_import` reads imports (line-based, no build needed):
+- Rust: `use` and `extern crate`, plus `include!`, `include_str!` and `include_bytes!`, and `#[path]`.
+- TS/JS: `import ... from`, bare `import "x"`, `export ... from`, `require()` and `import()`.
+- Python: `import` and `from ... import`, relative imports included.
+- Go: `import` lines and blocks.
+
+Each entry in `modules` matches whole segments: `lodash` matches `lodash/fp` but not `lodash-es`, and `crate::hub` matches `crate::hub::state`. Entries can also be globs. Relative imports are resolved to a repo path before matching, so `../pages/x` from `web/src/components` matches `web/src/pages`. `aliases: { '@/': 'web/src/' }` does the same for path aliases.
+
+To allow one line on purpose, put `gittem-allow: <check id>` in a comment on that line or the line above. `gittem-allow: all` covers every check.
+
+## Tree vs change
+
+- **Whole tree** (`gm check --all`, `mode=tree`) checks every file.
+- **Change** (`gm check`, `mode=change`, the default for the CLI and MCP) checks only the files changed against the base. That covers files committed since the merge-base of `--base` (or `base:`) and HEAD, plus staged, unstaged and untracked (not ignored) files. `require_file` checks only directories that contain a changed file. In a repo with no commits yet, every file counts as changed. Outside git, the change mode falls back to the whole tree and says so in `base_note`.
+
+`immutable` always compares to the base, in both modes. `forbid_pattern` in change mode reports every matching line of a changed file, not only the lines that changed.
+
+## CLI, hooks and CI
+
+```sh
+gm check                      # the change vs main (or `base:`); human-readable
+gm check --base origin/main   # CI on a branch
+gm check --all --json         # whole tree, JSON (same shape as GET /api/checks)
+gm check --repo path/to/repo
+```
+
+Exit codes: `0` means OK (warnings allowed, or there is no checks file), `1` means an `error` check failed, `2` means the checks file is invalid.
+
+Git hook (`.git/hooks/pre-commit`, then `chmod +x`):
+
+```sh
+#!/bin/sh
+exec gm check --base HEAD
+```
+
+For a pre-push hook, use `gm check --base origin/main`.
+
+## Suggestions from prose rules
+
+`GET /api/rules` drafts a check for each prose rule that can be checked by machine, under `suggested_checks`. It recognizes these kinds of rule:
+- package managers ("use pnpm, not npm")
+- file length ("keep files under 400 lines")
+- immutable paths ("never edit migrations")
+- import boundaries ("`crates/` must not import from `web/`")
+- required files ("every package has a README")
+- files that must not be committed ("never commit .env files")
+- forbidden code ("no `console.log` in `src/`")
+- license headers
+
+Each draft is a YAML item to review and paste. A prose rule counts as enforced (`enforced_by` on each rule) when a check's `source` names its file and line, or when the check's `description` says the same thing.
+
+This repository has its own `.gittem/checks.yaml` as a working example.
