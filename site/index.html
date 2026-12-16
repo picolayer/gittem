@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>gittem: Agentic Codebase</title>
-  <meta name="description" content="gittem is the open-source code platform built for coding agents. It runs on the machines you already own, next to GitHub, and gives every agent a codebase it understands." />
+  <meta name="description" content="gittem is an open-source hub for teams that write code with AI agents. It understands your codebase, sees all the work in flight and runs it on your own machines." />
   <meta property="og:title" content="gittem: Agentic Codebase" />
   <meta property="og:description" content="The open-source code platform built for coding agents." />
   <meta property="og:url" content="https://gittem.com" />
@@ -85,13 +85,14 @@
     section { padding: 64px 0 8px; }
     h2 { font-size: 28px; letter-spacing: -0.02em; margin: 0 0 24px; }
     .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .what { max-width: 760px; font-size: 18px; color: var(--ink-2); margin: 0; }
+    .what + .what { margin-top: 14px; }
+    pre { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; overflow-x: auto; font: 13.5px/1.7 var(--mono); color: var(--ink-2); }
+    pre .c { color: var(--muted); }
+    .note { color: var(--muted); font-size: 14px; margin: 14px 0 0; }
     .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
     .card h3 { margin: 0 0 8px; font-size: 17px; }
     .card p { margin: 0; color: var(--ink-2); font-size: 15px; }
-    .stage { position: relative; }
-    .stage .n { font: 12px var(--mono); color: var(--muted); }
-    .stage.now { border-color: var(--ink-2); }
-    .stage.now .n::after { content: "  · now"; color: var(--ink); }
     code { font: 13.5px var(--mono); background: var(--panel-2); padding: 2px 6px; border-radius: 6px; }
 
     footer { margin-top: 80px; padding: 28px 0 40px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 14px; }
@@ -112,28 +113,29 @@
         <svg viewBox="30 -750 2820 930" role="img" aria-label="gittem"><path fill="currentColor" d="M210 -210V-180H330V-210H360V-450H210V-420H180V-210ZM180 0V30H210V60H330V30H360V-90H330V-60H150V-90H90V-120H60V-180H30V-450H60V-510H90V-540H150V-570H510V60H480V120H450V150H390V180H150V150H90V120H60V60H30V0ZM780 -750V-630H630V-750ZM780 -540V0H630V-540ZM1080 -150V-120H1170V0H1020V-30H960V-60H930V-120H900V-420H840V-540H900V-600H930V-630H960V-660H990V-690H1020V-720H1050V-540H1170V-420H1050V-150ZM1440 -150V-120H1530V0H1380V-30H1320V-60H1290V-120H1260V-420H1200V-540H1260V-600H1290V-630H1320V-660H1350V-690H1380V-720H1410V-540H1530V-420H1410V-150ZM1770 -150V-120H1890V-150H1920V-180H2070V-120H2040V-60H2010V-30H1950V0H1710V-30H1650V-60H1620V-120H1590V-450H1620V-510H1650V-540H1710V-570H1950V-540H2010V-510H2040V-450H2070V-240H1740V-150ZM1740 -420V-330H1920V-420H1890V-450H1770V-420ZM2340 -450V-420H2310V0H2160V-570H2310V-540H2340V-570H2490V-540H2520V-510H2550V-540H2580V-570H2730V-540H2790V-510H2820V-450H2850V0H2700V-420H2670V-450H2610V-420H2580V0H2430V-420H2400V-450Z"/></svg>
       </a>
       <div class="links">
-        <a class="hide-sm" href="#how">How it works</a>
-        <a class="hide-sm" href="#stages">Adoption</a>
-        <a href="https://github.com/picolayer/gittem/blob/main/docs/VISION.md">Vision</a>
-        <a href="https://github.com/picolayer/gittem">GitHub</a>
+        <a class="hide-sm" href="#what">What it is</a>
+        <a class="hide-sm" href="#features">Features</a>
+        <a class="hide-sm" href="#start">Get started</a>
+        <a href="https://github.com/picolayer/gittem">Source</a>
       </div>
     </nav>
 
     <header>
       <h1>Agentic Codebase.<br /><span>For the way code gets written now.</span></h1>
       <p class="lede">
-        gittem is the open-source code platform built for coding agents. It runs on the machines you already own, next to
-        GitHub, and gives every agent a codebase it actually understands: the code, the memory, the machines and the
-        guardrails.
+        gittem is an open-source hub for teams that write code with AI agents. It understands your codebase, sees all the
+        work in flight, and runs it on your own machines, so every agent works with the full picture and uses a fraction
+        of the tokens.
       </p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/picolayer/gittem">View on GitHub</a>
+        <a class="btn primary" href="#start">Get started</a>
+        <a class="btn" href="https://github.com/picolayer/gittem">Source code</a>
       </div>
     </header>
 
     <!-- The one diagram -->
-    <div class="diagram" id="how" role="img" aria-label="Diagram: coding agents connect to gittem over MCP. gittem holds code intelligence, memory and inbox, environments and cache, and review, security and benchmarks. It runs jobs across your laptop, an always-on machine and the cloud, and integrates with GitHub and the rest of your stack.">
-      <svg viewBox="0 0 1010 560" xmlns="http://www.w3.org/2000/svg">
+    <div class="diagram" id="how" role="img" aria-label="Diagram: coding agents connect to gittem over MCP. gittem holds code intelligence, memory and inbox, environments and cache, and review, security and benchmarks. It runs jobs across your laptop, an always-on machine and the cloud.">
+      <svg viewBox="0 0 780 560" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0 0L10 5L0 10z" class="d-arrow" />
@@ -190,63 +192,65 @@
         <text class="d-h" x="538" y="494">When you need more</text>
         <text class="d-t" x="538" y="516">runners · sandboxes</text>
 
-        <!-- stack -->
-        <rect class="d-box" x="790" y="150" width="196" height="386" rx="14" />
-        <text class="d-s" x="810" y="180">YOUR STACK</text>
-        <text class="d-h" x="810" y="214">GitHub</text>
-        <text class="d-s" x="810" y="234">stays your host</text>
-        <text class="d-h" x="810" y="274">Slack · Linear</text>
-        <text class="d-s" x="810" y="294">work comes in</text>
-        <text class="d-h" x="810" y="334">Vercel · CF · Fly</text>
-        <text class="d-s" x="810" y="354">previews &amp; deploys</text>
-        <text class="d-h" x="810" y="394">Sentry · BetterStack</text>
-        <text class="d-s" x="810" y="414">production context</text>
-        <text class="d-h" x="810" y="454">AWS Secrets · Vault</text>
-        <text class="d-s" x="810" y="474">env &amp; secrets sync</text>
-        <text class="d-s" x="810" y="514">+ any integration</text>
-
-        <line class="d-line" x1="742" y1="268" x2="788" y2="268" marker-start="url(#arr)" marker-end="url(#arr)" />
       </svg>
     </div>
-    <p class="caption">Agents get a codebase they understand. You keep your machines, your GitHub and your stack.</p>
+    <p class="caption">One hub between your agents and your machines: it knows the code, tracks the work and runs the jobs.</p>
 
-    <section>
-      <h2>What gittem does</h2>
+    <section id="what">
+      <h2>What it is</h2>
+      <p class="what">
+        <code>gm</code> is a single binary. Run it as a <strong>hub</strong> and it indexes your repositories and watches
+        every worktree, branch and pull request. Run it as a <strong>node</strong> on each machine you want to use and
+        those machines share one job pool and one build cache. Run it as an <strong>MCP server</strong> and any coding
+        agent can ask the hub what it knows.
+      </p>
+      <p class="what">
+        People get a web dashboard of everything happening in the codebase. Agents get the same knowledge as tools: who
+        else is changing a file, what a change breaks, which rules apply, and when CI finishes.
+      </p>
+    </section>
+
+    <section id="features">
+      <h2>What you get</h2>
       <div class="grid">
         <div class="card">
-          <h3>Understands the code</h3>
-          <p>Syntax trees, a knowledge graph and language servers, precomputed and served to every agent, so they stop grepping and start knowing.</p>
+          <h3>Agents that read less and know more</h3>
+          <p>Agents look up code by symbol, find every caller and search by syntax, using 87–97% fewer tokens than grep and whole-file reads.</p>
         </div>
         <div class="card">
-          <h3>Runs on all your machines</h3>
-          <p>Your laptop, an always-on Mac mini and the cloud act as one fabric with one environment and one cache. Agents keep working when the lid closes.</p>
+          <h3>Conflicts before they happen</h3>
+          <p>Every worktree and pull request in flight, which agent made it, and the merge conflicts between them, predicted before anyone merges.</p>
         </div>
         <div class="card">
-          <h3>Keeps agents honest</h3>
-          <p>Layered review, security scanning, benchmarks and health ratchets that agents can't skip. Humans review by exception, not by habit.</p>
+          <h3>Know what a change breaks</h3>
+          <p>Blast radius, the dependency graph and the services that call each other, so you can run only the tests a change affects.</p>
+        </div>
+        <div class="card">
+          <h3>Your machines as one pool</h3>
+          <p>Your laptop, an always-on Mac mini and cloud containers share one environment and one build cache. Agents keep working when the lid closes.</p>
+        </div>
+        <div class="card">
+          <h3>Agents that wake on events</h3>
+          <p>Watches wake a person or an agent when a pull request merges, CI fails or a conflict appears. Teammates' agents can claim work and message each other.</p>
+        </div>
+        <div class="card">
+          <h3>A codebase that stays healthy</h3>
+          <p>Checks agents can't skip, plus the quality of your agent instructions, dead code, stale TODOs, dependency licenses and vulnerabilities.</p>
         </div>
       </div>
     </section>
 
-    <section id="stages">
-      <h2>Start local. Keep GitHub. Move when it's obvious.</h2>
-      <div class="grid">
-        <div class="card stage now">
-          <div class="n">01</div>
-          <h3>Across your machines</h3>
-          <p>Install <code>gm</code> on your laptop and a home machine. Agents get code intelligence, memory and fast, identical runs. GitHub stays your host.</p>
-        </div>
-        <div class="card stage">
-          <div class="n">02</div>
-          <h3>Team hub next to GitHub</h3>
-          <p>Shared memory, inboxes and coordinated agents. A team runner pool and cache, and intents layered over your pull requests.</p>
-        </div>
-        <div class="card stage">
-          <div class="n">03</div>
-          <h3>gittem cloud</h3>
-          <p>One reversible command moves your repos when you're ready, and unlocks everything that needs to own the codebase.</p>
-        </div>
-      </div>
+    <section id="start">
+      <h2>Get started</h2>
+<pre><span class="c"># build the hub and the dashboard</span>
+(cd web &amp;&amp; pnpm install &amp;&amp; pnpm build) &amp;&amp; cargo build --release
+
+<span class="c"># start a hub with this machine as a node, and open the dashboard</span>
+scripts/demo.sh
+
+<span class="c"># connect your agent (the demo prints your token)</span>
+claude mcp add gittem -- target/release/gm mcp --hub http://127.0.0.1:7420 --token &lt;token&gt;</pre>
+      <p class="note">gittem is an early proof of concept, MIT licensed. Works with any agent that speaks MCP.</p>
     </section>
 
     <footer>
