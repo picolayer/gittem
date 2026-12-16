@@ -137,7 +137,7 @@ fn tools() -> Value {
         },
         {
             "name": "check_changes",
-            "description": "Verify your change against the team's enforced rules (.gittem/checks.yaml): forbidden patterns and imports, required files, file size limits, immutable paths. Checks the files changed vs the base branch (committed, staged, unstaged and untracked). Call it before you say you are done and fix every `error` violation; `warn` ones are advisory.",
+            "description": "Verify your change against the team's enforced rules (.gittem/checks.yaml): forbidden patterns and imports, required files, file size limits, immutable paths; also reports how many new type-check and lint errors the change has (see diagnostics). Checks the files changed vs the base branch (committed, staged, unstaged and untracked). Call it before you say you are done and fix every `error` violation; `warn` ones are advisory.",
             "inputSchema": { "type": "object", "properties": {
                 "project": project,
                 "base": { "type": "string", "description": "Base revision to compare with (default: the file's `base:`, else main/master)." },
@@ -1095,7 +1095,21 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
                 q.push_str(&format!("&base={}", urlencode(&s("base"))));
             }
             q.push_str(&proj(args, false));
-            check_view(&c.get(&q).await?)
+            let mut v = check_view(&c.get(&q).await?);
+            // The type checkers' and linters' verdict on the same change, from the hub's warm checkers.
+            if let Some(root) = local_root() {
+                if let Ok(d) = c.get(&format!("/diagnostics?path={}&wait=120", urlencode(&root.to_string_lossy()))).await {
+                    let new = d["report"]["new"].as_array().map(|a| a.iter().filter(|x| x["severity"] == "error").count()).unwrap_or(0);
+                    if !d["report"].is_null() {
+                        v["type_and_lint_errors"] = json!(new);
+                        if new > 0 {
+                            v["ok"] = json!(false);
+                            v["hint"] = json!(format!("{new} new type or lint errors: call diagnostics for the list. {}", v["hint"].as_str().unwrap_or("")));
+                        }
+                    }
+                }
+            }
+            v
         }
         "diagnostics" => {
             let root = local_root().ok_or_else(|| anyhow::anyhow!("run this from inside a git checkout"))?;

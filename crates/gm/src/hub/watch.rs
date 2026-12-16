@@ -155,6 +155,8 @@ fn refresh_worktrees(hub: &SharedHub, rt: &tokio::runtime::Handle, project: &str
 }
 
 fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
+    super::diag::share_through_team_cache(&hub, rt.clone());
+    super::diag::reap_leftovers();
     let (tx, rx) = channel::<notify::Event>();
     let mut watcher = match notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if let Ok(e) = res {
@@ -269,7 +271,9 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             let now = Instant::now();
             for path in &ev.paths {
                 classify(path, &projects, now, &mut pending_src, &mut pending_wt, &mut relist, &mut activity);
-                if !path.components().any(|c| c.as_os_str() == ".git") {
+                // Source and config files only: checkers write their own state (tsbuildinfo, caches).
+                let source = crate::diagnostics::file_lang(&path.to_string_lossy()).is_some() || path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e, "json" | "jsonc" | "toml" | "yaml" | "yml" | "cfg" | "ini" | "csproj" | "props"));
+                if source && !path.components().any(|c| c.as_os_str() == ".git") {
                     for (k, (_, last)) in pending_wt.iter() {
                         if *last == now && !k.1.as_os_str().is_empty() && path.starts_with(&k.1) {
                             pending_diag.insert(k.clone(), now);

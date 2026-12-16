@@ -71,7 +71,7 @@ pub fn run(root: &Path, r: &Resolved, unit: &str, files: Option<&[String]>) -> (
     let mut tr = ToolRun { tool: r.tool.into(), job: r.job.clone(), lang: r.lang.clone(), unit: unit.into(), status: "ran".into(), ms: 0, errors: 0, warnings: 0, detail: None };
     let Some(bin) = crate::toolchain::locate(root, unit, def.bin) else {
         tr.status = "missing".into();
-        tr.detail = Some(format!("`{}` not found; add it with: {}", def.bin, def.install));
+        tr.detail = Some(format!("`{}` isn't installed: {}", def.bin, r.install));
         return (tr, Vec::new());
     };
     let unit_dir = root.join(unit);
@@ -160,7 +160,15 @@ fn sev(s: &str) -> String {
     }
 }
 
+/// Remove terminal control sequences (colors, and the clear-screen a watch mode prints before
+/// each pass even into a pipe).
+pub fn strip_ansi(s: &str) -> std::borrow::Cow<'_, str> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])").unwrap()).replace_all(s, "")
+}
+
 pub fn parse(def: &ToolDef, text: &str, root: &Path, unit: &str) -> Vec<Diag> {
+    let text = &*strip_ansi(text);
     let mut out = Vec::new();
     let tool = def.name.to_string();
     match def.output {
@@ -341,6 +349,13 @@ mod tests {
     }
 
     #[test]
+    fn strips_screen_clears() {
+        let ty = crate::toolchain::def("ty").unwrap();
+        let v = parse(ty, "\x1b[H\x1b[2J\x1b[3Jsrc/a.py:21:31: error[invalid-return-type] Return type does not match\nFound 1 diagnostic\n", Path::new("/r"), "");
+        assert_eq!((v.len(), v[0].path.as_str(), v[0].line), (1, "src/a.py", 21));
+    }
+
+    #[test]
     fn parses_each_format() {
         let root = Path::new("/r");
         let concise = crate::toolchain::def("ty").unwrap();
@@ -482,6 +497,32 @@ pub struct Baseline {
     pub diags: Vec<Diag>,
 }
 
+/// Where base results are shared beyond this machine (the hub's team cache): `get(key)` and
+/// `put(key, bytes)`. A base result depends only on the commit, the tool and its version, and the
+/// unit, so a teammate's is as good as one's own.
+pub struct SharedStore {
+    pub get: Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>,
+    pub put: Box<dyn Fn(&str, &[u8]) + Send + Sync>,
+}
+pub static SHARED: std::sync::OnceLock<SharedStore> = std::sync::OnceLock::new();
+
+/// A tool's version line (cached per executable).
+fn tool_version(root: &Path, unit: &str, def: &ToolDef) -> String {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<std::path::PathBuf, String>>> = std::sync::OnceLock::new();
+    let Some(bin) = crate::toolchain::locate(root, unit, def.bin) else { return String::new() };
+    let mut c = CACHE.get_or_init(Default::default).lock().unwrap();
+    c.entry(bin.clone())
+        .or_insert_with(|| {
+            let out = Command::new(&bin).arg("--version").current_dir(root.join(unit)).stdin(Stdio::null()).output();
+            out.map(|o| String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").trim().to_string()).unwrap_or_default()
+        })
+        .clone()
+}
+
+fn shared_key(commit: &str, t: &Resolved, unit: &str, version: &str) -> String {
+    blake3::hash(format!("gittem-diag-base-v1\0{commit}\0{}\0{unit}\0{version}", t.tool).as_bytes()).to_hex().to_string()
+}
+
 /// The base commit's diagnostics for these (tool, unit) pairs: each from the cache, or by running
 /// it on a snapshot of the commit. Different tools run at once; one tool's units one at a time
 /// (a type checker can take gigabytes).
@@ -492,8 +533,19 @@ pub fn baseline(root: &Path, commit: &str, pairs: &[(&Resolved, String)]) -> any
     let mut b = Baseline { commit: commit.into(), ..Default::default() };
     let mut todo: Vec<(&Resolved, String)> = Vec::new();
     for (t, u) in pairs {
-        match std::fs::read(file(t, u)).ok().and_then(|x| serde_json::from_slice::<(ToolRun, Vec<Diag>)>(&x).ok()) {
-            Some((r, d)) => {
+        let local = std::fs::read(file(t, u)).ok();
+        // Not here: a teammate may have checked this commit already.
+        let from_team = || {
+            let shared = SHARED.get()?;
+            let def = crate::toolchain::def(t.tool)?;
+            let x = (shared.get)(&shared_key(commit, t, u, &tool_version(root, u, def)))?;
+            let _ = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(file(t, u), &x));
+            tracing::info!("diagnostics: base for {} in {} from the team cache", t.tool, if u.is_empty() { "." } else { u });
+            Some(x)
+        };
+        match local.or_else(from_team).and_then(|x| serde_json::from_slice::<(ToolRun, Vec<Diag>)>(&x).ok()) {
+            Some((mut r, d)) => {
+                r.status = "ran".into();
                 b.runs.push(r);
                 b.diags.extend(d);
             }
@@ -520,7 +572,11 @@ pub fn baseline(root: &Path, commit: &str, pairs: &[(&Resolved, String)]) -> any
                             let r = run(snap, t, u, None);
                             // A tool that couldn't run says nothing about the base: don't cache that.
                             if r.0.status == "ran" {
-                                let _ = std::fs::write(file(t, u), serde_json::to_vec(&r).unwrap_or_default());
+                                let bytes = serde_json::to_vec(&r).unwrap_or_default();
+                                let _ = std::fs::write(file(t, u), &bytes);
+                                if let (Some(shared), Some(def)) = (SHARED.get(), crate::toolchain::def(t.tool)) {
+                                    (shared.put)(&shared_key(commit, t, u, &tool_version(root, u, def)), &bytes);
+                                }
                             }
                             r
                         })

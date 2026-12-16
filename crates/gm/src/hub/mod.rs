@@ -137,6 +137,7 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     println!();
     // Child processes the hub started (component previews) stop with it. Not a graceful
     // shutdown: live event streams never finish, so waiting for connections would hang.
+    let _ = diag::HUB_PORT.set(args.listen.port());
     let on_stop = hub.clone();
     tokio::spawn(async move {
         let term = async {
@@ -152,6 +153,7 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
             _ = term => {}
         }
         on_stop.previews.stop_all().await;
+        on_stop.diag.stop_all();
         std::process::exit(0);
     });
     axum::serve(listener, app).await?;
