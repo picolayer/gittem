@@ -59,7 +59,14 @@
 
     header { padding: 72px 0 40px; }
     h1 { font-size: clamp(44px, 7vw, 84px); line-height: 1; letter-spacing: -0.04em; margin: 18px 0 0; font-weight: 700; }
-    h1 span { color: var(--muted); }
+    h1 span { display: block; color: var(--muted); font-size: clamp(26px, 4.6vw, 52px); letter-spacing: -0.03em; margin-top: 14px; }
+    .groups { display: grid; gap: 16px; }
+    .group { display: grid; grid-template-columns: 260px 1fr; gap: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 26px; }
+    .group .k { font: 12px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    .group h3 { margin: 8px 0 0; font-size: 20px; letter-spacing: -0.01em; line-height: 1.25; }
+    .items { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 28px; }
+    .items b { display: block; font-size: 15px; }
+    .items span { color: var(--muted); font-size: 14px; }
     .lede { max-width: 640px; font-size: 19px; color: var(--ink-2); margin: 24px 0 0; }
     .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
     .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 10px; font-size: 15px; font-weight: 550; text-decoration: none; border: 1px solid var(--line); background: var(--panel); }
@@ -102,6 +109,8 @@
 
     @media (max-width: 820px) {
       .grid { grid-template-columns: 1fr; }
+      .group { grid-template-columns: 1fr; gap: 18px; }
+      .items { grid-template-columns: 1fr; }
       .stats { grid-template-columns: 1fr 1fr; }
       header { padding-top: 40px; }
       .links .hide-sm { display: none; }
@@ -116,13 +125,14 @@
       </a>
       <div class="links">
         <a class="hide-sm" href="#how">How it works</a>
+        <a class="hide-sm" href="#features">Features</a>
         <a class="hide-sm" href="#start">Try it</a>
         <a href="https://github.com/picolayer/gittem">Source</a>
       </div>
     </nav>
 
     <header>
-      <h1>Agentic Codebase.<br /><span>One hub for all your coding agents.</span></h1>
+      <h1>Agentic Codebase.<span>One hub for all your coding agents.</span></h1>
       <p class="lede">gittem gives every agent the full picture of your code and runs their work on your own machines.</p>
       <div class="cta">
         <a class="btn primary" href="#start">Try it</a>
@@ -214,6 +224,57 @@
         <line class="d-line" x1="742" y1="268" x2="788" y2="268" marker-start="url(#arr)" marker-end="url(#arr)" />
       </svg>
     </div>
+
+    <section id="features">
+      <h2>What you get</h2>
+      <div class="groups">
+        <div class="group">
+          <div><div class="k">In flight</div><h3>See all the work. Stop collisions before they happen.</h3></div>
+          <div class="items">
+            <div><b>Worktrees</b><span>Every checkout, which agent made it, and its pull request.</span></div>
+            <div><b>Conflicts</b><span>Predicted between in-flight work, before anyone merges.</span></div>
+            <div><b>Watches</b><span>Wake a person or an agent when a PR merges or CI fails.</span></div>
+            <div><b>Team</b><span>A shared board, claims, and messages that wake agents.</span></div>
+          </div>
+        </div>
+        <div class="group">
+          <div><div class="k">Codebase</div><h3>Agents read by symbol, not by file.</h3></div>
+          <div class="items">
+            <div><b>Code</b><span>Symbols, callers and blast radius, with 87–97% fewer tokens.</span></div>
+            <div><b>Services</b><span>The deployable units and which one calls which.</span></div>
+            <div><b>Dependencies</b><span>Licenses, vulnerabilities, outdated packages and SBOMs.</span></div>
+            <div><b>Design system</b><span>Components, tokens and drift, so agents stay on-system.</span></div>
+          </div>
+        </div>
+        <div class="group">
+          <div><div class="k">Machines &amp; jobs</div><h3>Your machines work as one.</h3></div>
+          <div class="items">
+            <div><b>Nodes</b><span>Laptop, always-on Mac mini and cloud containers in one pool.</span></div>
+            <div><b>Jobs</b><span>Run any command on the best free machine.</span></div>
+            <div><b>Affected tests</b><span>Run only the tests a change can break.</span></div>
+            <div><b>Shared cache</b><span>One build and index cache across every machine.</span></div>
+          </div>
+        </div>
+        <div class="group">
+          <div><div class="k">Health</div><h3>A codebase that gets better, not worse.</h3></div>
+          <div class="items">
+            <div><b>Agent context</b><span>How good your CLAUDE.md and AGENTS.md are, and what enforces them.</span></div>
+            <div><b>Checks</b><span>Gates agents can't skip before their work lands.</span></div>
+            <div><b>Dead code</b><span>Code nothing uses, found across the whole repo.</span></div>
+            <div><b>Comments</b><span>TODOs, placeholders, commented-out code and suppressions.</span></div>
+          </div>
+        </div>
+        <div class="group">
+          <div><div class="k">For agents</div><h3>Every feature as an MCP tool, plus a CLI.</h3></div>
+          <div class="items">
+            <div><b>Read by symbol</b><span><code>read_symbol</code>, <code>find_references</code>, <code>ast_search</code>, <code>repo_map</code>.</span></div>
+            <div><b>Wait, don't poll</b><span><code>gm wait</code> sleeps until CI finishes, then wakes the agent.</span></div>
+            <div><b>Check before done</b><span><code>gm check</code> runs the rules that apply to a change.</span></div>
+            <div><b>Any agent</b><span>Claude Code, Codex or your own bot, over MCP.</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <section id="who">
       <h2>Built for</h2>
