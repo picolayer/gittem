@@ -18,7 +18,8 @@ use serde::Serialize;
 use super::state::SharedHub;
 use crate::diagnostics::{Diag, Report};
 
-const MAX_WARM: usize = 2;
+/// Resident checkers at once (a worktree typically has one per language).
+const MAX_WARM: usize = 4;
 const WARM_IDLE: Duration = Duration::from_secs(20 * 60);
 const MAX_CONCURRENT: usize = 2;
 /// How long a check waits for a resident checker's pass before running the tool itself.
@@ -46,9 +47,10 @@ struct Warm {
 
 #[derive(Default)]
 struct WarmOut {
-    /// When the pass being run started (ms), and the last finished pass: (started ms, diags).
+    /// When the pass being run started (ms), and the last finished pass: (started ms, ended ms,
+    /// diags). A checker that doesn't announce passes (ty) has no start.
     current_start: Option<u64>,
-    last: Option<(u64, Vec<Diag>)>,
+    last: Option<(Option<u64>, u64, Vec<Diag>)>,
     dead: bool,
 }
 
@@ -61,6 +63,19 @@ pub struct Diags {
 }
 
 impl Diags {
+    /// Stop every resident checker (the hub is stopping).
+    pub fn stop_all(&self) {
+        for (_, mut w) in self.warm.lock().unwrap().drain() {
+            let _ = w.child.kill();
+        }
+        let _ = std::fs::remove_file(pid_file());
+    }
+
+    fn record_pids(&self) {
+        let pids: Vec<String> = self.warm.lock().unwrap().values().map(|w| w.child.id().to_string()).collect();
+        let _ = std::fs::write(pid_file(), pids.join("\n"));
+    }
+
     pub fn get(&self, wt: &Path) -> Option<WtState> {
         self.state.lock().unwrap().get(wt).cloned()
     }
@@ -75,6 +90,47 @@ impl Drop for Diags {
             let _ = w.child.kill();
         }
     }
+}
+
+fn pid_file() -> PathBuf {
+    let dir = crate::sysdetect::gittem_dir().join("run");
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join(format!("warm-checkers-{}.pids", HUB_PORT.get().copied().unwrap_or(0)))
+}
+
+/// The hub's port, so two hubs sharing a data dir keep separate pid files.
+pub static HUB_PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+
+/// Checkers a previous hub left running (it was killed, or crashed): stop them. Only processes
+/// whose command line is still a checker's watch mode, so a reused pid is never hit.
+pub fn reap_leftovers() {
+    let Ok(text) = std::fs::read_to_string(pid_file()) else { return };
+    for pid in text.lines().filter_map(|l| l.trim().parse::<u32>().ok()) {
+        let Ok(o) = Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output() else { continue };
+        let cmd = String::from_utf8_lossy(&o.stdout);
+        if cmd.contains("--watch") && (cmd.contains("tsc") || cmd.contains("ty check")) {
+            let _ = Command::new("kill").arg(pid.to_string()).status();
+            tracing::info!("diagnostics: stopped a checker left by a previous hub (pid {pid})");
+        }
+    }
+    let _ = std::fs::remove_file(pid_file());
+}
+
+/// Share base results through the team cache (signed entries; see `hub::cache`).
+pub fn share_through_team_cache(hub: &SharedHub, rt: tokio::runtime::Handle) {
+    let (h1, h2, rt1, rt2) = (hub.clone(), hub.clone(), rt.clone(), rt);
+    let _ = crate::diagnostics::SHARED.set(crate::diagnostics::SharedStore {
+        get: Box::new(move |key| {
+            let e = rt1.block_on(super::cache::ac_get(&h1, key))?;
+            let o = e.outputs.first()?;
+            rt1.block_on(h1.cache.cas_read_local(&o.digest))
+        }),
+        put: Box::new(move |key, bytes| {
+            let Ok(digest) = rt2.block_on(h2.cache.cas_write(bytes)) else { return };
+            let e = super::cache::AcEntry { key: key.to_string(), outputs: vec![super::cache::Output { path: "diagnostics.json".into(), digest, size: bytes.len() as u64, exec: false }], meta: serde_json::json!({ "kind": "diagnostics base" }), at: 0, signer: String::new(), sig: String::new() };
+            let _ = super::cache::ac_put(&h2, e);
+        }),
+    });
 }
 
 /// Whether edits trigger checks: on unless `.gittem/project.yaml` says `diagnostics: off`
@@ -127,6 +183,7 @@ pub fn changed(hub: &SharedHub, project: &str, wt: &Path) {
             true
         }
     };
+    tracing::debug!("diagnostics: {} changed ({})", wt.display(), if start { "checking" } else { "queued after the running check" });
     if start {
         let (hub, project, wt) = (hub.clone(), project.to_string(), wt.to_path_buf());
         std::thread::spawn(move || run_loop(hub, project, wt));
@@ -142,7 +199,9 @@ fn run_loop(hub: SharedHub, project: String, wt: PathBuf) {
             }
             *n += 1;
         }
+        let t0 = Instant::now();
         let result = check_now(&hub, &project, &wt);
+        tracing::debug!("diagnostics: {} checked in {} ms", wt.display(), t0.elapsed().as_millis());
         *hub.diag.running.lock().unwrap() -= 1;
         hub.diag.slots.notify_one();
         let again = {
@@ -184,11 +243,15 @@ fn errors(r: &Report) -> usize {
 }
 
 fn check_now(hub: &SharedHub, project: &str, wt: &Path) -> anyhow::Result<Report> {
+    let t = Instant::now();
     let p = hub.project(Some(project)).map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let langs = p.index().map(|i| i.summary().languages.into_iter().collect()).unwrap_or_default();
+    let t_idx = t.elapsed().as_millis();
     let tc = crate::toolchain::resolve(wt, &langs);
+    let t_tc = t.elapsed().as_millis();
     // A resident checker's pass counts if it started after the last edit of a file it checks.
     let dirty = dirty_files(wt);
+    tracing::debug!("diagnostics: index {t_idx} ms, toolchain {} ms, git status {} ms", t_tc - t_idx, t.elapsed().as_millis() - t_tc);
     let warm = |tool: &str, unit: &str| -> Option<Vec<Diag>> {
         let def = crate::toolchain::def(tool)?;
         if def.watch.is_empty() {
@@ -245,27 +308,49 @@ fn warm_result(hub: &SharedHub, wt: &Path, tool: &str, unit: &str, since_ms: u64
             }
             let w = start_warm(wt, tool, unit)?;
             warm.insert(key.clone(), w);
+            drop(warm);
+            hub.diag.record_pids();
+            warm = hub.diag.warm.lock().unwrap();
         }
         let w = warm.get_mut(&key)?;
         w.last_used = Instant::now();
         w.shared.clone()
     };
     let (lock, cv) = &*shared;
+    let asked = crate::sysdetect::now_ms();
     let deadline = Instant::now() + WARM_WAIT;
+    // Without pass markers: the next pass to end must end after this and after the edit settled.
+    let quiet_deadline = Instant::now() + Duration::from_secs(6);
     let mut out = lock.lock().unwrap();
     loop {
-        // The last finished pass, if it started after the newest edit and no newer pass is
-        // running. (The checker sees an edit a few ms before or after git status reads its mtime.)
-        if let Some((start, d)) = &out.last {
-            if out.current_start.is_none() && *start + 300 >= since_ms {
-                return Some(d.clone());
+        if let Some((start, end, d)) = &out.last {
+            match start {
+                // The last finished pass, if it started after the newest edit and no newer pass
+                // is running. (The checker sees an edit a few ms before or after git status reads
+                // its mtime.)
+                Some(start) => {
+                    if out.current_start.is_none() && *start + 300 >= since_ms {
+                        return Some(d.clone());
+                    }
+                }
+                // A pass that ended well after the edit includes it; one that ended after we
+                // asked and after the edit settled does too.
+                None => {
+                    if *end >= since_ms + 1500 || (*end >= asked && *end >= since_ms + 700) {
+                        return Some(d.clone());
+                    }
+                    if Instant::now() >= quiet_deadline {
+                        // No pass came: the edit's pass ended before we asked.
+                        return (*end >= since_ms).then(|| d.clone());
+                    }
+                }
             }
         }
         if out.dead {
             return None;
         }
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        let left = deadline.saturating_duration_since(Instant::now()).min(Duration::from_millis(500));
+        if deadline <= Instant::now() {
             return None;
         }
         out = cv.wait_timeout(out, left).unwrap().0;
@@ -284,17 +369,20 @@ fn start_warm(wt: &Path, tool: &str, unit: &str) -> Option<Warm> {
         let mut buf = String::new();
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
+            let line = crate::diagnostics::strip_ansi(&line).into_owned();
+            // tsc announces each pass; ty only ends one ("Found 3 diagnostics" / "All checks passed!").
             if line.contains("Starting compilation") || line.contains("File change detected") {
                 buf.clear();
                 s2.0.lock().unwrap().current_start = Some(crate::sysdetect::now_ms());
                 continue;
             }
-            if line.contains("Watching for file changes") {
+            let ends = line.contains("Watching for file changes") || line.starts_with("All checks passed") || (line.starts_with("Found ") && line.contains("diagnostic"));
+            if ends {
                 let mut diags = crate::diagnostics::parse(def, &buf, &root, &unit);
                 crate::diagnostics::fill_text(&root, &mut diags);
                 let mut o = s2.0.lock().unwrap();
-                let start = o.current_start.take().unwrap_or_else(crate::sysdetect::now_ms);
-                o.last = Some((start, diags));
+                let start = o.current_start.take();
+                o.last = Some((start, crate::sysdetect::now_ms(), diags));
                 s2.1.notify_all();
                 buf.clear();
                 continue;
