@@ -1,0 +1,12 @@
+/target
+node_modules/
+/web/dist/
+.DS_Store
+__pycache__/
+*.pyc
+
+# Benchmark output and harnesses run against private repositories: kept local only
+/bench/results/
+/bench/mono_testenv.sh
+/bench/monotest/
+/bench/affected_real.py

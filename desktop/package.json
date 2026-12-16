@@ -1,0 +1,54 @@
+{
+  "name": "gittem-desktop",
+  "productName": "gittem",
+  "version": "0.1.0",
+  "description": "gittem: Agentic Codebase. Desktop app for your hub and this machine's node.",
+  "homepage": "https://gittem.com",
+  "repository": "https://github.com/picolayer/gittem",
+  "license": "MIT",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "prestart": "node scripts/brand-dev.js",
+    "start": "electron .",
+    "icons": "electron scripts/render-icons.js",
+    "dist": "pnpm icons && cargo build --release --manifest-path ../Cargo.toml && electron-builder --mac --dir",
+    "dist:dmg": "pnpm icons && cargo build --release --manifest-path ../Cargo.toml && electron-builder --mac dmg"
+  },
+  "build": {
+    "appId": "com.gittem.desktop",
+    "productName": "gittem",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**",
+      "assets/**"
+    ],
+    "extraResources": [
+      {
+        "from": "../target/release/gm",
+        "to": "bin/gm"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.png",
+      "identity": null,
+      "target": [
+        "dir"
+      ]
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "target": [
+        "AppImage"
+      ]
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  }
+}

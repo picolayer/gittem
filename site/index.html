@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>gittem: Agentic Codebase</title>
+  <meta name="description" content="gittem is the open-source code platform built for coding agents. It runs on the machines you already own, next to GitHub, and gives every agent a codebase it understands." />
+  <meta property="og:title" content="gittem: Agentic Codebase" />
+  <meta property="og:description" content="The open-source code platform built for coding agents." />
+  <meta property="og:url" content="https://gittem.com" />
+  <link rel="icon" href="favicon.svg?v=3" type="image/svg+xml" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=3" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3" />
+  <style>
+    :root {
+      --bg: #ececeb;
+      --panel: #f6f6f5;
+      --panel-2: #e2e2e0;
+      --line: #c9c9c6;
+      --ink: #1b1b1a;
+      --ink-2: #3a3a38;
+      --muted: #6e6e6a;
+      --accent: #2a2a28;
+      --accent-ink: #f6f6f5;
+      --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+      --sans: ui-sans-serif, -apple-system, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #141414;
+        --panel: #1d1d1c;
+        --panel-2: #262625;
+        --line: #3a3a38;
+        --ink: #ededeb;
+        --ink-2: #c8c8c5;
+        --muted: #8c8c88;
+        --accent: #e6e6e3;
+        --accent-ink: #141414;
+      }
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 16px/1.55 var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+    nav { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: -0.01em; text-decoration: none; font-size: 18px; }
+    .brand svg { height: 22px; width: auto; display: block; }
+    .links { display: flex; gap: 22px; font-size: 14px; color: var(--muted); }
+    .links a { text-decoration: none; }
+    .links a:hover { color: var(--ink); }
+
+    header { padding: 72px 0 40px; }
+    .eyebrow { font: 12px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    h1 { font-size: clamp(44px, 7vw, 84px); line-height: 1; letter-spacing: -0.04em; margin: 18px 0 0; font-weight: 700; }
+    h1 span { color: var(--muted); }
+    .lede { max-width: 640px; font-size: 19px; color: var(--ink-2); margin: 24px 0 0; }
+    .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
+    .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 10px; font-size: 15px; font-weight: 550; text-decoration: none; border: 1px solid var(--line); background: var(--panel); }
+    .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+    .btn:hover { filter: brightness(0.97); }
+    .meta { margin-top: 18px; font: 13px/1.4 var(--mono); color: var(--muted); }
+
+    .diagram { margin: 40px 0 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px; }
+    .diagram svg { display: block; width: 100%; height: auto; }
+    .caption { text-align: center; color: var(--muted); font-size: 14px; margin: 12px 0 0; }
+
+    /* diagram styling */
+    .d-box { fill: var(--panel); stroke: var(--line); stroke-width: 1.2; }
+    .d-core { fill: var(--panel-2); stroke: var(--ink-2); stroke-width: 1.6; }
+    .d-tile { fill: var(--panel); stroke: var(--line); stroke-width: 1; }
+    .d-h { fill: var(--ink); font: 600 15px var(--sans); }
+    .d-h-big { fill: var(--ink); font: 700 22px var(--sans); letter-spacing: -0.02em; }
+    .d-t { fill: var(--ink-2); font: 13px var(--sans); }
+    .d-s { fill: var(--muted); font: 11.5px var(--mono); letter-spacing: 0.02em; }
+    .d-line { stroke: var(--muted); stroke-width: 1.4; fill: none; }
+    .d-label { fill: var(--muted); font: 11px var(--mono); }
+    .d-arrow { fill: var(--muted); }
+
+    section { padding: 64px 0 8px; }
+    h2 { font-size: 28px; letter-spacing: -0.02em; margin: 0 0 24px; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+    .card h3 { margin: 0 0 8px; font-size: 17px; }
+    .card p { margin: 0; color: var(--ink-2); font-size: 15px; }
+    .stage { position: relative; }
+    .stage .n { font: 12px var(--mono); color: var(--muted); }
+    .stage.now { border-color: var(--ink-2); }
+    .stage.now .n::after { content: "  · now"; color: var(--ink); }
+    code { font: 13.5px var(--mono); background: var(--panel-2); padding: 2px 6px; border-radius: 6px; }
+
+    footer { margin-top: 80px; padding: 28px 0 40px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 14px; }
+    footer a { text-decoration: none; }
+    footer a:hover { color: var(--ink); }
+
+    @media (max-width: 820px) {
+      .grid { grid-template-columns: 1fr; }
+      header { padding-top: 40px; }
+      .links .hide-sm { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="/" aria-label="gittem home">
+        <svg viewBox="30 -750 2820 930" role="img" aria-label="gittem"><path fill="currentColor" d="M210 -210V-180H330V-210H360V-450H210V-420H180V-210ZM180 0V30H210V60H330V30H360V-90H330V-60H150V-90H90V-120H60V-180H30V-450H60V-510H90V-540H150V-570H510V60H480V120H450V150H390V180H150V150H90V120H60V60H30V0ZM780 -750V-630H630V-750ZM780 -540V0H630V-540ZM1080 -150V-120H1170V0H1020V-30H960V-60H930V-120H900V-420H840V-540H900V-600H930V-630H960V-660H990V-690H1020V-720H1050V-540H1170V-420H1050V-150ZM1440 -150V-120H1530V0H1380V-30H1320V-60H1290V-120H1260V-420H1200V-540H1260V-600H1290V-630H1320V-660H1350V-690H1380V-720H1410V-540H1530V-420H1410V-150ZM1770 -150V-120H1890V-150H1920V-180H2070V-120H2040V-60H2010V-30H1950V0H1710V-30H1650V-60H1620V-120H1590V-450H1620V-510H1650V-540H1710V-570H1950V-540H2010V-510H2040V-450H2070V-240H1740V-150ZM1740 -420V-330H1920V-420H1890V-450H1770V-420ZM2340 -450V-420H2310V0H2160V-570H2310V-540H2340V-570H2490V-540H2520V-510H2550V-540H2580V-570H2730V-540H2790V-510H2820V-450H2850V0H2700V-420H2670V-450H2610V-420H2580V0H2430V-420H2400V-450Z"/></svg>
+      </a>
+      <div class="links">
+        <a class="hide-sm" href="#how">How it works</a>
+        <a class="hide-sm" href="#stages">Adoption</a>
+        <a href="https://github.com/picolayer/gittem/blob/main/docs/VISION.md">Vision</a>
+        <a href="https://github.com/picolayer/gittem">GitHub</a>
+      </div>
+    </nav>
+
+    <header>
+      <div class="eyebrow">Open source · MIT · Rust</div>
+      <h1>Agentic Codebase.<br /><span>For the way code gets written now.</span></h1>
+      <p class="lede">
+        gittem is the open-source code platform built for coding agents. It runs on the machines you already own, next to
+        GitHub, and gives every agent a codebase it actually understands: the code, the memory, the machines and the
+        guardrails.
+      </p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/picolayer/gittem">View on GitHub</a>
+        <a class="btn" href="https://github.com/picolayer/gittem/blob/main/docs/VISION.md">Read the vision</a>
+      </div>
+      <div class="meta">gm hub · gm node · gm mcp: one binary, your machines, any agent</div>
+    </header>
+
+    <!-- The one diagram -->
+    <div class="diagram" id="how" role="img" aria-label="Diagram: coding agents connect to gittem over MCP. gittem holds code intelligence, memory and inbox, environments and cache, and review, security and benchmarks. It runs jobs across your laptop, an always-on machine and the cloud, and integrates with GitHub and the rest of your stack.">
+      <svg viewBox="0 0 1010 560" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0L10 5L0 10z" class="d-arrow" />
+          </marker>
+        </defs>
+
+        <!-- agents -->
+        <rect class="d-box" x="40" y="24" width="700" height="76" rx="14" />
+        <text class="d-s" x="64" y="52">YOUR AGENTS &amp; TOOLS</text>
+        <text class="d-h" x="64" y="80">Claude Code · Codex · T3 Code · Orca · Rex · your own bots</text>
+
+        <!-- agents <-> core -->
+        <line class="d-line" x1="390" y1="102" x2="390" y2="146" marker-start="url(#arr)" marker-end="url(#arr)" />
+        <text class="d-label" x="402" y="130">MCP · events · context</text>
+
+        <!-- core -->
+        <rect class="d-core" x="40" y="150" width="700" height="236" rx="18" />
+        <text class="d-h-big" x="64" y="188">gittem</text>
+        <text class="d-t" x="150" y="187">the agentic codebase: one hub for code, memory, machines and guardrails</text>
+
+        <rect class="d-tile" x="64" y="210" width="324" height="74" rx="10" />
+        <text class="d-h" x="82" y="240">Code intelligence</text>
+        <text class="d-s" x="82" y="264">syntax trees · graph · LSP · blast radius</text>
+
+        <rect class="d-tile" x="392" y="210" width="324" height="74" rx="10" />
+        <text class="d-h" x="410" y="240">Memory &amp; inbox</text>
+        <text class="d-s" x="410" y="264">decisions · handoffs · event bots</text>
+
+        <rect class="d-tile" x="64" y="290" width="324" height="74" rx="10" />
+        <text class="d-h" x="82" y="320">Same env, smart cache</text>
+        <text class="d-s" x="82" y="344">gm run anywhere · shared build cache</text>
+
+        <rect class="d-tile" x="392" y="290" width="324" height="74" rx="10" />
+        <text class="d-h" x="410" y="320">Review, security, benchmarks</text>
+        <text class="d-s" x="410" y="344">gates agents can't skip · health ratchets</text>
+
+        <!-- core <-> machines -->
+        <line class="d-line" x1="390" y1="388" x2="390" y2="436" marker-start="url(#arr)" marker-end="url(#arr)" />
+        <text class="d-label" x="402" y="418">jobs · sync · cache</text>
+
+        <!-- machines -->
+        <rect class="d-box" x="40" y="440" width="224" height="96" rx="14" />
+        <text class="d-s" x="62" y="468">LAPTOP</text>
+        <text class="d-h" x="62" y="494">Where you work</text>
+        <text class="d-t" x="62" y="516">interactive agents</text>
+
+        <rect class="d-box" x="278" y="440" width="224" height="96" rx="14" />
+        <text class="d-s" x="300" y="468">MAC MINI / SERVER</text>
+        <text class="d-h" x="300" y="494">Always on</text>
+        <text class="d-t" x="300" y="516">agents keep going</text>
+
+        <rect class="d-box" x="516" y="440" width="224" height="96" rx="14" />
+        <text class="d-s" x="538" y="468">CLOUD</text>
+        <text class="d-h" x="538" y="494">When you need more</text>
+        <text class="d-t" x="538" y="516">runners · sandboxes</text>
+
+        <!-- stack -->
+        <rect class="d-box" x="790" y="150" width="196" height="386" rx="14" />
+        <text class="d-s" x="810" y="180">YOUR STACK</text>
+        <text class="d-h" x="810" y="214">GitHub</text>
+        <text class="d-s" x="810" y="234">stays your host</text>
+        <text class="d-h" x="810" y="274">Slack · Linear</text>
+        <text class="d-s" x="810" y="294">work comes in</text>
+        <text class="d-h" x="810" y="334">Vercel · CF · Fly</text>
+        <text class="d-s" x="810" y="354">previews &amp; deploys</text>
+        <text class="d-h" x="810" y="394">Sentry · BetterStack</text>
+        <text class="d-s" x="810" y="414">production context</text>
+        <text class="d-h" x="810" y="454">AWS Secrets · Vault</text>
+        <text class="d-s" x="810" y="474">env &amp; secrets sync</text>
+        <text class="d-s" x="810" y="514">+ any integration</text>
+
+        <line class="d-line" x1="742" y1="268" x2="788" y2="268" marker-start="url(#arr)" marker-end="url(#arr)" />
+      </svg>
+    </div>
+    <p class="caption">Agents get a codebase they understand. You keep your machines, your GitHub and your stack.</p>
+
+    <section>
+      <h2>What gittem does</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>Understands the code</h3>
+          <p>Syntax trees, a knowledge graph and language servers, precomputed and served to every agent, so they stop grepping and start knowing.</p>
+        </div>
+        <div class="card">
+          <h3>Runs on all your machines</h3>
+          <p>Your laptop, an always-on Mac mini and the cloud act as one fabric with one environment and one cache. Agents keep working when the lid closes.</p>
+        </div>
+        <div class="card">
+          <h3>Keeps agents honest</h3>
+          <p>Layered review, security scanning, benchmarks and health ratchets that agents can't skip. Humans review by exception, not by habit.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="stages">
+      <h2>Start local. Keep GitHub. Move when it's obvious.</h2>
+      <div class="grid">
+        <div class="card stage now">
+          <div class="n">01</div>
+          <h3>Across your machines</h3>
+          <p>Install <code>gm</code> on your laptop and a home machine. Agents get code intelligence, memory and fast, identical runs. GitHub stays your host.</p>
+        </div>
+        <div class="card stage">
+          <div class="n">02</div>
+          <h3>Team hub next to GitHub</h3>
+          <p>Shared memory, inboxes and coordinated agents. A team runner pool and cache, and intents layered over your pull requests.</p>
+        </div>
+        <div class="card stage">
+          <div class="n">03</div>
+          <h3>gittem cloud</h3>
+          <p>One reversible command moves your repos when you're ready, and unlocks everything that needs to own the codebase.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <span>gittem · Agentic Codebase · MIT licensed</span>
+      <span><a href="https://github.com/picolayer/gittem">github.com/picolayer/gittem</a> · <a href="https://gittem.com">gittem.com</a></span>
+    </footer>
+  </div>
+</body>
+</html>

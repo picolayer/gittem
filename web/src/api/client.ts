@@ -1,0 +1,307 @@
+import { getToken } from "./token"
+import type {
+  TeamOverview,
+  TeamMessage,
+  TeamTask,
+  TeamLease,
+  CheckReport,
+  CodeFile,
+  CodeFileInfo,
+  CodeGraph,
+  CodeSummary,
+  CodeSymbol,
+  CreateJobRequest,
+  HubInfo,
+  DepsInventory,
+  DesignGuide,
+  DesignSystem,
+  DepsPackage,
+  Job,
+  SkippedJob,
+  JobLogLine,
+  McpReport,
+  Node,
+  Project,
+  RulesReport,
+  SymbolDetail,
+  Topology,
+  ForgeView,
+  ModuleGraph,
+  Worktree,
+  CommentsReport,
+  ConflictReport,
+  ContextQuality,
+  DeadCodeReport,
+  Watch,
+  WatchesView,
+  Attention,
+  ConflictSummary,
+} from "./types"
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+type Listener = () => void
+let onUnauthorized: Listener = () => {}
+let onNetworkError: Listener = () => {}
+
+export function setApiHandlers(h: {
+  unauthorized: Listener
+  networkError: Listener
+}) {
+  onUnauthorized = h.unauthorized
+  onNetworkError = h.networkError
+}
+
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getToken()
+  const headers: Record<string, string> = {}
+  if (token) headers.Authorization = `Bearer ${token}`
+  if (init?.body) headers["Content-Type"] = "application/json"
+  let res: Response
+  try {
+    res = await fetch(path, {
+      ...init,
+      headers: { ...headers, ...(init?.headers as Record<string, string>) },
+    })
+  } catch {
+    onNetworkError()
+    throw new ApiError(0, "The hub is unreachable")
+  }
+  if (res.status === 401) {
+    onUnauthorized()
+    throw new ApiError(401, "Unauthorized")
+  }
+  if (!res.ok) {
+    let message = res.statusText
+    try {
+      const body = (await res.json()) as { error?: string }
+      if (body.error) message = body.error
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(res.status, message)
+  }
+  return (await res.json()) as T
+}
+
+const q = (v: string) => encodeURIComponent(v)
+
+/**
+ * The project code requests target. The store sets it; `null` means the hub's default project,
+ * which keeps the API calls identical to hubs older than projects.
+ */
+let currentProject: string | null = null
+export function setApiProject(id: string | null) {
+  currentProject = id
+}
+/** Appends `project=` to a path when a project is selected. */
+function scoped(path: string, project = currentProject): string {
+  if (!project) return path
+  return `${path}${path.includes("?") ? "&" : "?"}project=${q(project)}`
+}
+
+export const api = {
+  hub: () => request<HubInfo>("/api/hub"),
+  nodes: () => request<Node[]>("/api/nodes"),
+  jobs: () => request<Job[]>("/api/jobs"),
+  job: (id: string) =>
+    request<{ job: Job; logs: JobLogLine[] }>(`/api/jobs/${q(id)}`),
+  createJob: (body: CreateJobRequest) =>
+    request<Job | SkippedJob>("/api/jobs", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deps: (rescan = false) =>
+    request<DepsInventory>(scoped(`/api/deps${rescan ? "?rescan=true" : ""}`)),
+  depsPackage: (purl: string) =>
+    request<DepsPackage>(scoped(`/api/deps/package?purl=${q(purl)}`)),
+  /** The SBOM as text (fetched with auth, then saved by the caller). */
+  depsSbom: async (format: "cyclonedx" | "spdx") => {
+    const token = getToken()
+    const res = await fetch(scoped(`/api/deps/sbom?format=${format}`), {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+    if (!res.ok) throw new Error(`SBOM: HTTP ${res.status}`)
+    const name =
+      /filename="([^"]+)"/.exec(
+        res.headers.get("content-disposition") ?? ""
+      )?.[1] ?? `sbom.${format}.json`
+    return { name, blob: await res.blob() }
+  },
+  cancelJob: (id: string) =>
+    request<Job>(`/api/jobs/${q(id)}/cancel`, { method: "POST" }),
+  codeSummary: () => request<CodeSummary>(scoped("/api/code/summary")),
+  codeFiles: (tests = true) =>
+    request<CodeFileInfo[]>(scoped(`/api/code/files?tests=${tests}`)),
+  codeFile: (path: string) =>
+    request<CodeFile>(scoped(`/api/code/file?path=${q(path)}`)),
+  symbols: (query: string, limit = 50, tests = true) =>
+    request<CodeSymbol[]>(
+      scoped(`/api/code/symbols?q=${q(query)}&limit=${limit}&tests=${tests}`)
+    ),
+  symbol: (id: string) =>
+    request<SymbolDetail>(scoped(`/api/code/symbols/${q(id)}`)),
+  graph: () => request<CodeGraph>(scoped("/api/code/graph")),
+  moduleGraph: (dir: string, tests = true) =>
+    request<ModuleGraph>(
+      scoped(`/api/code/graph?dir=${q(dir)}&tests=${tests}`)
+    ),
+  reindex: () =>
+    request<CodeSummary>(scoped("/api/code/reindex"), { method: "POST" }),
+  design: () => request<DesignSystem>(scoped("/api/design")),
+  services: () => request<Topology>(scoped("/api/services")),
+  worktrees: () =>
+    request<{ project: string; worktrees: Worktree[]; active: number }>(
+      scoped("/api/worktrees")
+    ),
+  forge: (refresh = false) =>
+    request<ForgeView>(scoped(`/api/forge${refresh ? "?refresh=true" : ""}`)),
+  designGuide: (app?: string) =>
+    request<DesignGuide>(
+      scoped(`/api/design/guide${app !== undefined ? `?app=${q(app)}` : ""}`)
+    ),
+  writeDesignGuide: () =>
+    request<{ path: string }>(scoped("/api/design/guide"), { method: "POST" }),
+  startPreview: (app: string) =>
+    request<{ url: string; startup_ms?: number }>(
+      scoped(`/api/design/preview?app=${q(app)}`),
+      { method: "POST" }
+    ),
+  stopPreview: (app: string) =>
+    request<{ stopped: boolean }>(scoped(`/api/design/preview?app=${q(app)}`), {
+      method: "DELETE",
+    }),
+  projects: () =>
+    request<{ default: string | null; projects: Project[] }>("/api/projects"),
+  addProject: (body: { path: string; name?: string }) =>
+    request<Project>("/api/projects", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  removeProject: (id: string) =>
+    request<Project>(`/api/projects/${q(id)}`, { method: "DELETE" }),
+  reindexProject: (id: string) =>
+    request<Project>(`/api/projects/${q(id)}/reindex`, { method: "POST" }),
+  conflicts: (project?: string | null) =>
+    request<ConflictReport>(
+      scoped("/api/conflicts", project ?? currentProject)
+    ),
+  conflictSummary: (project?: string | null) =>
+    request<ConflictSummary>(
+      scoped("/api/conflicts", project ?? currentProject) +
+        (scoped("/api/conflicts", project ?? currentProject).includes("?")
+          ? "&"
+          : "?") +
+        "summary=true"
+    ),
+  deadcode: (project?: string | null) =>
+    request<DeadCodeReport>(scoped("/api/deadcode", project ?? currentProject)),
+  contextQuality: (project?: string | null) =>
+    request<ContextQuality>(
+      scoped("/api/context-quality", project ?? currentProject)
+    ),
+  attention: (project?: string | null) =>
+    request<Attention>(scoped("/api/attention", project ?? currentProject)),
+  watches: (project?: string | null) =>
+    request<WatchesView>(scoped("/api/watches", project ?? currentProject)),
+  addWatch: (body: {
+    project?: string | null
+    pr?: number
+    branch?: string
+    worktree?: string
+    events?: string[]
+    wake?: string
+    hours?: number
+    once?: boolean
+    label?: string
+  }) =>
+    request<Watch>("/api/watches", {
+      method: "POST",
+      body: JSON.stringify({
+        ...body,
+        project: body.project ?? currentProject,
+      }),
+    }),
+  team: () => request<TeamOverview>("/api/team"),
+  teamInvite: () =>
+    request<{ invite: string; expires_at: number; url: string }>(
+      "/api/team/invite",
+      { method: "POST" }
+    ),
+  teamJoin: (invite: string) =>
+    request<{ joined: string; hub: string; introduced_to: number }>(
+      "/api/team/join",
+      { method: "POST", body: JSON.stringify({ invite }) }
+    ),
+  teamTrust: (id: string, trust_builds: boolean) =>
+    request<{ ok: boolean }>(`/api/team/peers/${q(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ trust_builds }),
+    }),
+  teamRemove: (id: string) =>
+    request<{ removed: boolean }>(`/api/team/peers/${q(id)}`, {
+      method: "DELETE",
+    }),
+  teamSettings: (s: { share_paths: boolean; private_repos: string[] }) =>
+    request<{ ok: boolean }>("/api/team/settings", {
+      method: "POST",
+      body: JSON.stringify(s),
+    }),
+  teamPost: (body: {
+    kind: "msg" | "task" | "claim" | "update" | "lease" | "release"
+    to?: string
+    re?: string
+    title?: string
+    text?: string
+    status?: string
+    paths?: string[]
+    minutes?: number
+  }) =>
+    request<{ id: string }>("/api/team/events", {
+      method: "POST",
+      body: JSON.stringify({ ...body, project: currentProject, agent: null }),
+    }),
+  teamMessages: () =>
+    request<{ messages: TeamMessage[]; unread: number; next: number }>(
+      scoped("/api/team/messages?limit=300", currentProject)
+    ),
+  teamRead: (upto: number) =>
+    request<{ ok: boolean }>("/api/team/read", {
+      method: "POST",
+      body: JSON.stringify({ reader: "me", upto }),
+    }),
+  teamBoard: () =>
+    request<{ tasks: TeamTask[]; leases: TeamLease[] }>(
+      scoped("/api/team/board", currentProject)
+    ),
+  removeWatch: (id: string) =>
+    request<{ removed: string }>(`/api/watches/${q(id)}`, { method: "DELETE" }),
+  comments: (project?: string | null) =>
+    request<CommentsReport>(scoped("/api/comments", project ?? currentProject)),
+  rules: (project?: string | null) =>
+    request<RulesReport>(scoped("/api/rules", project ?? currentProject)),
+  mcp: (project?: string | null) =>
+    request<McpReport>(scoped("/api/mcp", project ?? currentProject)),
+  checks: (opts: {
+    project?: string | null
+    mode: "tree" | "change"
+    base?: string
+  }) =>
+    request<CheckReport>(
+      scoped(
+        `/api/checks?mode=${opts.mode}${opts.base ? `&base=${q(opts.base)}` : ""}`,
+        opts.project ?? currentProject
+      )
+    ),
+}
+
+export function eventsUrl(): string {
+  const token = getToken()
+  return `/api/events${token ? `?token=${q(token)}` : ""}`
+}

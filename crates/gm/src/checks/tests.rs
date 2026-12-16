@@ -1,0 +1,234 @@
+//! Tests for the checks engine: every rule kind, YAML errors, change mode.
+
+use super::*;
+use std::path::PathBuf;
+use std::process::Command;
+
+struct Repo(PathBuf);
+impl Repo {
+    fn new(name: &str) -> Repo {
+        let p = std::env::temp_dir().join(format!("gm-checks-{name}-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&p).unwrap();
+        Repo(p.canonicalize().unwrap())
+    }
+    fn write(&self, rel: &str, s: &str) -> &Self {
+        let p = self.0.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, s).unwrap();
+        self
+    }
+    fn git(&self, args: &[&str]) {
+        let ok = Command::new("git")
+            .arg("-C")
+            .arg(&self.0)
+            .args(["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(ok.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&ok.stderr));
+    }
+    fn run(&self, mode: Mode, base: Option<&str>) -> CheckReport {
+        run(&self.0, mode, base).unwrap()
+    }
+}
+impl Drop for Repo {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn one(r: &CheckReport, id: &str) -> CheckResult {
+    r.checks.iter().find(|c| c.def.id == id).unwrap_or_else(|| panic!("no check {id}: {:?}", r.parse_errors)).clone()
+}
+
+#[test]
+fn forbid_pattern_with_except_and_allow() {
+    let r = Repo::new("fp");
+    r.write(".gittem/checks.yaml", "version: 1\nchecks:\n  - id: no-console\n    kind: forbid_pattern\n    pattern: 'console\\.log'\n    paths: 'src/**/*.{ts,tsx}'\n    except: ['**/*.test.ts']\n")
+        .write("src/a.ts", "const x = 1\nconsole.log(x)\n")
+        .write("src/a.test.ts", "console.log(1)\n")
+        .write("src/b.tsx", "// gittem-allow: no-console\nconsole.log(2)\n")
+        .write("other/c.ts", "console.log(3)\n");
+    let rep = r.run(Mode::Tree, None);
+    let c = one(&rep, "no-console");
+    assert_eq!(c.status, "fail");
+    assert_eq!(c.violation_count, 1);
+    assert_eq!((c.violations[0].path.as_str(), c.violations[0].line), ("src/a.ts", Some(2)));
+    assert_eq!(c.violations[0].excerpt.as_deref(), Some("console.log(x)"));
+    assert!(!rep.ok);
+}
+
+#[test]
+fn require_pattern_header() {
+    let r = Repo::new("rp");
+    r.write(".gittem/checks.yaml", "checks:\n  - id: header\n    kind: require_pattern\n    pattern: '^// SPDX-License-Identifier'\n    within_lines: 2\n    paths: '*.rs'\n    severity: warn\n")
+        .write("a.rs", "// SPDX-License-Identifier: MIT\nfn a() {}\n")
+        .write("x/b.rs", "fn b() {}\n// SPDX-License-Identifier: MIT\n// late\n")
+        .write("x/c.rs", "\n\n\n// SPDX-License-Identifier: MIT\n");
+    let rep = r.run(Mode::Tree, None);
+    let c = one(&rep, "header");
+    assert_eq!(c.violation_count, 1, "{:?}", c.violations);
+    assert_eq!(c.violations[0].path, "x/c.rs");
+    assert!(rep.ok, "warn severity does not fail");
+    assert_eq!(rep.summary.warnings, 1);
+}
+
+#[test]
+fn forbid_import_boundaries() {
+    let r = Repo::new("fi");
+    r.write(
+        ".gittem/checks.yaml",
+        r#"checks:
+  - id: ui-no-pages
+    kind: forbid_import
+    paths: 'web/src/components/**'
+    modules: ['web/src/pages', 'lodash']
+    aliases: { '@/': 'web/src/' }
+  - id: core-no-hub
+    kind: forbid_import
+    paths: 'crates/core/**'
+    modules: ['crate::hub', 'web/**']
+"#,
+    )
+    .write("web/src/components/a.tsx", "import { X } from \"@/pages/x\"\nimport y from '../lib/y'\nimport {\n  z,\n} from '../pages/z'\nconst l = require('lodash/fp')\nimport ok from 'lodash-es'\n")
+    .write("crates/core/src/lib.rs", "use crate::hubs::X;\nuse crate::hub::{a, b};\n// use crate::hub::c;\nconst S: &str = include_str!(\"../../../web/dist/index.html\");\n")
+    .write("crates/core/src/x.py", "from ..hub import a\n");
+    let rep = r.run(Mode::Tree, None);
+    let c = one(&rep, "ui-no-pages");
+    let got: Vec<_> = c.violations.iter().map(|v| (v.line.unwrap(), v.message.clone())).collect();
+    assert_eq!(got.len(), 3, "{got:?}");
+    assert_eq!(got[0].0, 1);
+    assert_eq!(got[1].0, 5);
+    assert_eq!(got[2].0, 6);
+    let c = one(&rep, "core-no-hub");
+    let lines: Vec<_> = c.violations.iter().map(|v| v.line.unwrap()).collect();
+    assert_eq!(lines, vec![2, 4]);
+}
+
+#[test]
+fn import_extraction_per_language() {
+    let py = imports("pkg/mod/a.py", "import os, sys.path\nfrom . import b\nfrom ..core.db import x\n");
+    assert_eq!(py.iter().map(|i| i.spec.as_str()).collect::<Vec<_>>(), vec!["os", "sys.path", ".", "..core.db"]);
+    assert_eq!(py[3].resolved.as_deref(), Some("pkg/core/db"));
+    let go = imports("a/main.go", "package main\nimport \"fmt\"\nimport (\n  \"os\"\n  h \"example.com/x/hub\"\n)\n");
+    assert_eq!(go.iter().map(|i| i.spec.as_str()).collect::<Vec<_>>(), vec!["fmt", "os", "example.com/x/hub"]);
+    let rs = imports("src/a.rs", "pub(crate) use super::x;\nuse ::std::fmt;\nextern crate serde;\n");
+    assert_eq!(rs.iter().map(|i| i.spec.as_str()).collect::<Vec<_>>(), vec!["super::x", "std::fmt", "serde"]);
+    assert_eq!(join_norm("a/b", "../../../c"), "../c");
+}
+
+#[test]
+fn require_file_and_forbid_file() {
+    let r = Repo::new("rf");
+    r.write(".gittem/checks.yaml", "checks:\n  - id: readme\n    kind: require_file\n    dirs: 'packages/*'\n    file: [README.md, README]\n  - id: no-npm-lock\n    kind: forbid_file\n    paths: [package-lock.json, '.env']\n  - id: has-license\n    kind: require_file\n    dirs: '.'\n    file: 'LICENSE*'\n")
+        .write("packages/a/README.md", "a")
+        .write("packages/b/index.ts", "b")
+        .write("packages/c/README", "c")
+        .write("web/package-lock.json", "{}")
+        .write("LICENSE-MIT", "mit");
+    let rep = r.run(Mode::Tree, None);
+    let c = one(&rep, "readme");
+    assert_eq!(c.violations.iter().map(|v| v.path.as_str()).collect::<Vec<_>>(), vec!["packages/b/"]);
+    let c = one(&rep, "no-npm-lock");
+    assert_eq!(c.violations.iter().map(|v| v.path.as_str()).collect::<Vec<_>>(), vec!["web/package-lock.json"]);
+    let c = one(&rep, "has-license");
+    assert_eq!((c.files_checked, c.violation_count), (1, 0));
+}
+
+#[test]
+fn max_lines() {
+    let r = Repo::new("ml");
+    r.write(".gittem/checks.yaml", "checks:\n  - id: short\n    kind: max_lines\n    max: 3\n    paths: '**/*.rs'\n")
+        .write("a.rs", "1\n2\n3\n")
+        .write("b/c.rs", "1\n2\n3\n4\n5\n");
+    let c = one(&r.run(Mode::Tree, None), "short");
+    assert_eq!(c.violation_count, 1);
+    assert_eq!(c.violations[0].message, "5 lines (max 3)");
+    assert_eq!(c.violations[0].line, Some(4));
+}
+
+#[test]
+fn yaml_errors_have_lines() {
+    let cfg = parse("checks:\n  - id: a\n    kind: forbid_pattern\n    pattern: '('\n  - id: b\n    kind: nope\n  - id: c\n    kind: max_lines\n    colour: red\n    max: 3\n  - id: a\n    kind: max_lines\n    max: 1\n  - id: d\n    kind: max_lines\n");
+    let got: Vec<_> = cfg.errors.iter().map(|e| (e.line, e.check.clone().unwrap_or_default())).collect();
+    assert_eq!(
+        got,
+        vec![(Some(4), "a".into()), (Some(6), "b".into()), (Some(9), "c".into()), (Some(11), "a".into()), (Some(14), "d".into())],
+        "{:#?}",
+        cfg.errors
+    );
+    assert!(cfg.errors[0].message.contains("bad pattern"));
+    assert!(cfg.errors[2].message.contains("colour"));
+    assert!(cfg.checks.is_empty());
+
+    let bad = parse("checks:\n  - id: a\n   kind: x\n");
+    assert_eq!(bad.errors.len(), 1);
+    assert_eq!(bad.errors[0].line, Some(3));
+    assert!(parse("").errors.is_empty());
+    assert!(!parse("version: 2\nchecks: []\n").errors.is_empty());
+}
+
+#[test]
+fn change_mode_and_immutable() {
+    let r = Repo::new("diff");
+    r.write(
+        ".gittem/checks.yaml",
+        "checks:\n  - id: no-todo\n    kind: forbid_pattern\n    pattern: TODO\n  - id: migrations\n    kind: immutable\n    paths: 'migrations/**'\n  - id: lint\n    kind: command\n    run: cargo clippy\n",
+    )
+    .write("old.txt", "TODO old\n")
+    .write("migrations/001.sql", "create table a;\n")
+    .write("migrations/002.sql", "create table b;\n");
+    r.git(&["init", "-q", "-b", "main"]);
+
+    // No commits: everything is part of the change; immutable has no base.
+    let rep = r.run(Mode::Change, None);
+    assert_eq!(rep.mode, Mode::Change);
+    assert_eq!(one(&rep, "no-todo").violation_count, 1);
+    assert_eq!(one(&rep, "migrations").status, "skipped");
+    assert_eq!(one(&rep, "lint").status, "planned");
+
+    r.git(&["add", "-A"]);
+    r.git(&["commit", "-q", "-m", "init"]);
+    r.git(&["checkout", "-q", "-b", "feature"]);
+    r.write("new.txt", "TODO new\n").write("migrations/001.sql", "create table a2;\n").write("migrations/003.sql", "x\n");
+    r.git(&["add", "new.txt"]);
+    r.git(&["commit", "-q", "-m", "feature"]);
+    r.write("untracked.txt", "TODO untracked\n");
+    std::fs::remove_file(r.0.join("migrations/002.sql")).unwrap();
+
+    let rep = r.run(Mode::Change, None);
+    assert_eq!(rep.base.base.as_deref(), Some("main"));
+    let ch = rep.changed_files.clone().unwrap();
+    assert!(ch.contains(&"new.txt".to_string()) && ch.contains(&"untracked.txt".to_string()) && !ch.contains(&"old.txt".to_string()), "{ch:?}");
+    let todo = one(&rep, "no-todo");
+    assert_eq!(todo.violations.iter().map(|v| v.path.as_str()).collect::<Vec<_>>(), vec!["new.txt", "untracked.txt"]);
+    let m = one(&rep, "migrations");
+    let got: Vec<_> = m.violations.iter().map(|v| (v.path.as_str(), v.line)).collect();
+    assert_eq!(got, vec![("migrations/001.sql", Some(1)), ("migrations/002.sql", None)]);
+    assert!(!rep.ok);
+
+    // Whole tree finds the old TODO too.
+    let rep = r.run(Mode::Tree, None);
+    assert_eq!(one(&rep, "no-todo").violation_count, 3);
+
+    // Unknown base: falls back to the whole tree and says so.
+    let rep = r.run(Mode::Change, Some("does-not-exist"));
+    assert_eq!(rep.mode, Mode::Tree);
+    assert!(rep.base.note.as_deref().unwrap_or("").contains("not found"));
+}
+
+#[test]
+fn not_git_change_mode_falls_back() {
+    let r = Repo::new("nogit");
+    r.write(".gittem/checks.yaml", "checks:\n  - id: x\n    kind: forbid_file\n    paths: '*.bak'\n").write("a.bak", "");
+    let rep = r.run(Mode::Change, None);
+    assert_eq!(rep.mode, Mode::Tree);
+    assert_eq!(one(&rep, "x").violation_count, 1);
+}
+
+#[test]
+fn missing_config_is_ok() {
+    let r = Repo::new("none");
+    let rep = r.run(Mode::Tree, None);
+    assert!(!rep.config_found && rep.ok && rep.checks.is_empty());
+}

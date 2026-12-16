@@ -1,0 +1,249 @@
+//! Worktree monitoring: every git worktree of a project (agents create many: Claude Code, Codex,
+//! Conductor, pico, …), with its branch, what changed, how far it is from the base branch, whether
+//! something is writing to it right now, and its pull request.
+//!
+//! Read-only: git runs with GIT_OPTIONAL_LOCKS=0, so status never rewrites a worktree's index.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::Serialize;
+
+use crate::sysdetect::now_ms;
+
+/// Activity within this window marks a worktree active.
+pub const ACTIVE_MS: u64 = 120_000;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ChangedFile {
+    /// modified | added | deleted | renamed | untracked | conflicted
+    pub status: &'static str,
+    pub path: String,
+    pub staged: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PullRef {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    pub state: String,
+    pub checks: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Worktree {
+    pub path: String,
+    /// The checkout the project points at.
+    pub main: bool,
+    pub branch: Option<String>,
+    pub head: String,
+    pub head_subject: String,
+    /// Commit time of HEAD, ms.
+    pub head_time: u64,
+    pub detached: bool,
+    pub locked: bool,
+    pub prunable: bool,
+    /// Base the ahead/behind counts are against (the default branch).
+    pub base: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub changed: usize,
+    pub staged: usize,
+    pub untracked: usize,
+    pub conflicted: usize,
+    /// First changed files.
+    pub files: Vec<ChangedFile>,
+    /// Last write seen by the watcher (or, before any, the newest changed file's mtime), ms.
+    pub last_activity: Option<u64>,
+    pub active: bool,
+    /// Tool that made it, from where it lives: Claude Code, Codex, Conductor, pico, Cursor, …
+    pub agent: Option<String>,
+    pub pr: Option<PullRef>,
+    pub checked_at: u64,
+    pub error: Option<String>,
+}
+
+fn git(dir: &Path, args: &[&str]) -> Option<String> {
+    // core.fsmonitor=false: a repo with fsmonitor on would start a monitor daemon in every
+    // worktree we look at; the hub's own watcher already sees the changes.
+    let out = Command::new("git").arg("-C").arg(dir).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// (path, head, branch, detached, locked, prunable) from `git worktree list --porcelain`.
+pub fn list(repo: &Path) -> Vec<(PathBuf, String, Option<String>, bool, bool, bool)> {
+    let Some(text) = git(repo, &["worktree", "list", "--porcelain"]) else { return Vec::new() };
+    let mut out = Vec::new();
+    for block in text.split("\n\n") {
+        let mut path = None;
+        let (mut head, mut branch, mut detached, mut locked, mut prunable, mut bare) = (String::new(), None, false, false, false, false);
+        for l in block.lines() {
+            if let Some(p) = l.strip_prefix("worktree ") {
+                path = Some(PathBuf::from(p));
+            } else if let Some(h) = l.strip_prefix("HEAD ") {
+                head = h.to_string();
+            } else if let Some(b) = l.strip_prefix("branch ") {
+                branch = Some(b.trim_start_matches("refs/heads/").to_string());
+            } else if l == "detached" {
+                detached = true;
+            } else if l.starts_with("locked") {
+                locked = true;
+            } else if l.starts_with("prunable") {
+                prunable = true;
+            } else if l == "bare" {
+                bare = true;
+            }
+        }
+        if let Some(p) = path.filter(|_| !bare) {
+            out.push((p, head, branch, detached, locked, prunable));
+        }
+    }
+    out
+}
+
+/// The default branch: origin/HEAD, else main/master/develop when they exist.
+pub fn default_branch(repo: &Path) -> Option<String> {
+    if let Some(r) = git(repo, &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]) {
+        return Some(r.trim().trim_start_matches("refs/remotes/").to_string());
+    }
+    ["main", "master", "develop"].iter().find(|b| git(repo, &["rev-parse", "--verify", "--quiet", b]).is_some()).map(|b| b.to_string())
+}
+
+/// The commit a ref points at.
+pub fn rev(repo: &Path, r: &str) -> Option<String> {
+    git(repo, &["rev-parse", "--verify", "--quiet", r]).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// A commit's subject line.
+pub fn subject(repo: &Path, sha: &str) -> Option<String> {
+    git(repo, &["log", "-1", "--format=%s", sha]).map(|s| s.trim().to_string())
+}
+
+pub fn agent_for(path: &Path) -> Option<String> {
+    let p = path.to_string_lossy();
+    [
+        ("/.claude/worktrees/", "Claude Code"),
+        ("/.codex/", "Codex"),
+        ("/conductor/workspaces/", "Conductor"),
+        ("/.pico/worktrees/", "pico"),
+        ("/.cursor/", "Cursor"),
+        ("/.windsurf/", "Windsurf"),
+        ("/.gittem/worktrees/", "gittem"),
+        ("/.t3/", "T3 Code"),
+        ("/.orca/", "Orca"),
+        ("/orca/workspaces/", "Orca"),
+    ]
+    .iter()
+    .find(|(m, _)| p.contains(m))
+    .map(|(_, n)| n.to_string())
+}
+
+fn status_code(c: char) -> &'static str {
+    match c {
+        'A' => "added",
+        'D' => "deleted",
+        'R' | 'C' => "renamed",
+        'U' => "conflicted",
+        _ => "modified",
+    }
+}
+
+/// Full status of one worktree. `activity`: last watcher write, if any.
+#[allow(clippy::too_many_arguments)]
+pub fn inspect(path: &Path, main: bool, head: &str, branch: Option<String>, detached: bool, locked: bool, prunable: bool, base: Option<&str>, activity: Option<u64>) -> Worktree {
+    let mut w = Worktree {
+        path: path.to_string_lossy().into_owned(),
+        main,
+        branch,
+        head: head.chars().take(12).collect(),
+        head_subject: String::new(),
+        head_time: 0,
+        detached,
+        locked,
+        prunable,
+        base: base.map(String::from),
+        ahead: 0,
+        behind: 0,
+        changed: 0,
+        staged: 0,
+        untracked: 0,
+        conflicted: 0,
+        files: Vec::new(),
+        last_activity: activity,
+        active: false,
+        agent: agent_for(path),
+        pr: None,
+        checked_at: now_ms(),
+        error: None,
+    };
+    if prunable || !path.is_dir() {
+        w.error = Some("missing on disk (prunable)".into());
+        return w;
+    }
+    if let Some(l) = git(path, &["log", "-1", "--format=%ct%x00%s"]) {
+        let mut it = l.trim_end().splitn(2, '\0');
+        w.head_time = it.next().and_then(|t| t.parse::<u64>().ok()).unwrap_or(0) * 1000;
+        w.head_subject = it.next().unwrap_or("").to_string();
+    }
+    if let Some(b) = base {
+        if let Some(c) = git(path, &["rev-list", "--left-right", "--count", &format!("{b}...HEAD")]) {
+            let mut it = c.split_whitespace().filter_map(|n| n.parse::<u32>().ok());
+            w.behind = it.next().unwrap_or(0);
+            w.ahead = it.next().unwrap_or(0);
+        }
+    }
+    match git(path, &["status", "--porcelain=v1", "-z", "--untracked-files=normal"]) {
+        Some(s) => {
+            let mut newest = 0u64;
+            let mut entries = s.split('\0').filter(|e| !e.is_empty());
+            while let Some(e) = entries.next() {
+                if e.len() < 4 {
+                    continue;
+                }
+                let (x, y) = (e.as_bytes()[0] as char, e.as_bytes()[1] as char);
+                let file = e[3..].to_string();
+                if x == 'R' || x == 'C' {
+                    entries.next(); // the original path
+                }
+                let (status, staged) = if x == '?' {
+                    w.untracked += 1;
+                    ("untracked", false)
+                } else if x == 'U' || y == 'U' || (x == 'A' && y == 'A') || (x == 'D' && y == 'D') {
+                    w.conflicted += 1;
+                    ("conflicted", false)
+                } else {
+                    if x != ' ' {
+                        w.staged += 1;
+                    }
+                    (status_code(if x != ' ' { x } else { y }), x != ' ')
+                };
+                w.changed += 1;
+                if activity.is_none() && w.files.len() < 200 {
+                    if let Ok(m) = std::fs::metadata(path.join(&file)).and_then(|m| m.modified()) {
+                        let t = m.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+                        newest = newest.max(t);
+                    }
+                }
+                if w.files.len() < 50 {
+                    w.files.push(ChangedFile { status, path: file, staged });
+                }
+            }
+            if w.last_activity.is_none() && newest > 0 {
+                w.last_activity = Some(newest);
+            }
+        }
+        None => w.error = Some("git status failed".into()),
+    }
+    w.active = w.last_activity.is_some_and(|t| now_ms().saturating_sub(t) < ACTIVE_MS);
+    w
+}
+
+/// Attach open pull requests by branch name.
+pub fn link_prs(wts: &mut [Worktree], pulls: &[crate::forge::ChangeRequest]) {
+    let by_branch: HashMap<&str, &crate::forge::ChangeRequest> = pulls.iter().map(|p| (p.branch.as_str(), p)).collect();
+    for w in wts {
+        w.pr = w.branch.as_deref().and_then(|b| by_branch.get(b)).map(|p| PullRef { number: p.number, title: p.title.clone(), url: p.url.clone(), state: p.state.clone(), checks: p.checks.clone() });
+    }
+}

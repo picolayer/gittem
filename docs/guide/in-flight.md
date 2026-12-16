@@ -1,0 +1,177 @@
+# In flight: work happening right now
+
+These pages answer "what is being changed, by whom, and is any of it about to go wrong?". They matter most when several agents work in parallel, each in its own git worktree.
+
+| Page | URL | Question it answers |
+|---|---|---|
+| [Worktrees](#worktrees) | `/worktrees` | What is every checkout of this repo doing? |
+| [Pull requests](#pull-requests) | `/pulls` | What is open on GitHub, and is CI green? |
+| [Conflicts](#conflicts) | `/conflicts` | Which pieces of work will collide when they merge? |
+| [Watches](#watches) | `/watches` | Tell me (or my agent) when something happens. |
+| [Jobs](#jobs) | `/jobs` | Run a command on the best machine and see its output. |
+
+The hub keeps all of this current on its own. It watches every project and its git worktrees for file changes (FSEvents / inotify), and reindexes once writes go quiet. Git always runs read-only (`GIT_OPTIONAL_LOCKS=0`, fsmonitor off), so watching someone's checkout never touches it.
+
+## Worktrees
+
+**Question:** what is every checkout of this repo doing right now?
+
+**What you see:** one row per git worktree of the project, with:
+- branch and the subject of its HEAD commit;
+- ahead / behind the default branch;
+- uncommitted changes (the first 50 files);
+- last write, from the file watcher, and **active** if it was written to in the last 2 minutes;
+- the agent that made it, from its location (Claude Code, Codex, Conductor, Cursor, Orca, pico, and others);
+- its pull request (open, draft, merged or closed), looked up by branch name.
+
+Filters: **All**, **Active now**, **Uncommitted changes**, **PR merged**, plus a text filter (`/worktrees?q=<text>` opens it prefilled).
+
+Each row also shows:
+- a **conflict badge** ("2 conflicts" or "rebase") when the worktree will collide with other work or with its target. It opens Conflicts narrowed to that worktree;
+- the **PR chip**, which opens that PR on Pull requests;
+- a **bell**: click to watch the worktree (merged, closed, CI, reviews, new conflicts), click again to stop.
+
+**How to act:** "PR merged" lists worktrees whose work has landed. Those are safe to remove once you have checked they have no uncommitted changes.
+
+**Agent and CLI:** no dedicated tool. The `conflicts` MCP tool includes worktrees as pieces of work. API: `GET /api/worktrees` ([reference](../reference/api.md#worktrees-apiworktrees)).
+
+**Limits:** the PR is matched by branch name, so a worktree whose branch name differs from the PR's head branch shows no PR.
+
+## Pull requests
+
+**Question:** what is open on GitHub, what just merged, and why is CI red?
+
+**What you see:** a mirror of the project's GitHub repository (from its `origin` remote):
+- open pull requests, with checks state, review decision and branch;
+- recently merged or closed pull requests;
+- open issues;
+- project boards, with open items per status column.
+
+Each open PR row also has a **conflict badge** when it will collide with other work, a **bell** to watch it, and, when checks fail, a link from the checks icon to that branch's CI runs on [Jobs](#jobs). `/pulls?q=<text>` opens the list filtered, and `&state=recent` opens the merged-or-closed list.
+
+The old URL `/forge` redirects here.
+
+**How it reads GitHub:** with `GITHUB_TOKEN`, `GH_TOKEN`, or the `gh` CLI's sign-in. The page says which one it used, never the token. Data is cached for 60 seconds and refreshed in the background. If GitHub can't be read, the page shows the error and keeps the last good data. Project boards need the `read:project` scope: `gh auth refresh -s read:project`. Everything else works without it.
+
+**Agent and CLI:** MCP `github {kind?: pulls|runs|issues|boards, q?}`. API: `GET /api/forge` ([reference](../reference/api.md#github-apiforge)).
+
+**Limits:** GitHub only. A clone of a local checkout follows that checkout's `origin`.
+
+## Conflicts
+
+**Question:** which pieces of in-flight work will conflict when they merge, and which need a rebase now?
+
+**What you see:**
+- **Likely conflicts:** pairs of work that change the same lines (risk high), or both add the same file with different content.
+- **Needs a rebase:** work whose target branch already changed the same lines since it started.
+- **Hotspots:** files that three or more pieces of work change, with advice for the kind of file (lockfile, changelog, generated file, registry, migration, plain file).
+- **In flight:** every piece of work and the files it changes, so you can see who is editing a file.
+
+A "piece of work" is a worktree (uncommitted edits and untracked files included) or an open pull request whose branch has been fetched. A worktree whose PR is already merged or closed, and that has no new uncommitted changes, is finished and left out. On the monorepo, that removed 17 finished worktrees and dropped "needs a rebase" from 19 to 11.
+
+Every work name links to its worktree or PR. `/conflicts?work=<id>` (what the badges on Worktrees and Pull requests open) narrows the lists to one piece of work.
+
+### How prediction works
+
+1. **Per-target diffs.** Each piece of work is compared with the branch it merges into. For a PR that is its base branch. For a worktree it is the long-lived branch it started from most recently (`origin/develop`, `origin/main`, ...). Work aimed at different targets is never paired. Diffs come from `git merge-base` and `git diff -U0`.
+2. **Line shifting.** Each hunk is moved into the target's current line numbers, using the target's own changes since the merge base. Two branches that started at different points therefore compare like with like.
+3. **Overlap.** Two changes conflict when their line ranges overlap or touch (git also conflicts on adjacent lines). Changes to different parts of one file are listed as low risk: they merge cleanly.
+4. **Hunk hashes.** Each hunk carries a hash of its text. The same edit on both sides, as with a cherry-pick or a stacked PR, doesn't count as a conflict.
+5. **Rebase marking.** If one side already conflicts with its own target in a file, the overlap in that file is marked `rebase`: rebasing comes first, and it may change the picture.
+
+Each pass is cached per piece of work and per target diff, and reruns only when a worktree, PR or target moves. A piece of work with more than 1,500 changed files (a rename or a reformat) is listed with its files but not compared line by line.
+
+**Measured** on a large production monorepo with 117 pieces of work (33 worktrees, 84 PRs): a cold pass takes 12 s in the background. Scored against real merges (`git merge-tree` in a throwaway mirror: merge A into the target, then B on top) on 69 PR pairs, pair-level precision is 85% and recall is 100%. File-level: 82% precision, 100% recall. In practice it doesn't miss real conflicts, and about one warning in seven is a pair that would have merged cleanly.
+
+**How to act:**
+- A likely conflict: land the smaller change first, or keep edits out of the shared line ranges.
+- Needs a rebase: rebase onto the target now, while the conflict is small.
+- A hotspot: follow the advice shown. For a lockfile, that usually means regenerating it after rebasing, not merging it by hand.
+- To be told when a new conflict appears, add a [watch](#watches) with the `conflict` event.
+
+**Agent and CLI:** MCP `conflicts {paths?}`. Without `paths` it answers for the agent's own work (found from the directory `gm mcp` runs in) plus the top likely conflicts and hotspots. With `paths` it says who is changing each path. API: `GET /api/conflicts?paths=&here=` ([reference](../reference/api.md#conflicts-before-they-happen-apiconflicts)).
+
+**Limits:** conflicts are textual, from diffs. Two changes on different lines that break each other's logic aren't detected. A PR is only compared if its branch has been fetched.
+
+## Watches
+
+**Question:** tell me, or my agent, when something happens to a piece of work, so nobody has to poll.
+
+A watch names a target: a PR number, a branch or a worktree. With no target, it watches the whole project (for project-wide events such as `ci_failed` or `job_failed`). It also names the events it wants:
+
+| Event | Fires when |
+|---|---|
+| `merged`, `closed`, `reopened` | the PR changes state |
+| `ci_failed`, `ci_passed` | the last commit's checks or a workflow run finish |
+| `approved`, `changes_requested` | a review decision changes |
+| `conflict` | a new high-risk overlap or rebase conflict appears for that work |
+| `base_moved` | the target branch moves |
+| `job_failed`, `job_succeeded` | a job finishes |
+| `message` | a teammate or their agent writes to you, or to that branch ([Team](team.md#messages-people-and-agents-talk)) |
+| `board` | a task is added to the team board, or a task you created or hold is claimed or updated |
+
+The default set is `merged, closed, ci_failed, ci_passed, approved, changes_requested, conflict, message`.
+
+**Where events come from:** GitHub events are transitions between snapshots of the PR and its runs. The hub polls GitHub every 30 seconds for projects that have a watch. A watched PR that isn't open is looked up by number, so watching an already-merged PR fires at once. Conflict events come from the conflict report, job events from the job system.
+
+**What you see:** the active watches (target, events, who is watching, expiry), the recent events, a **New watch** form, and a link to this section. The page doesn't repeat the ways to be woken; they are [below](#three-ways-to-be-woken). On Worktrees and Pull requests, the bell on each row watches it in one click.
+
+### Three ways to be woken
+
+1. **`gm wait` (a shell command that exits).** Run it as a background command; the agent resumes when it exits.
+
+   ```sh
+   gm wait --pr 123 --until merged,ci
+   ```
+
+   Exit codes: `0` on the event, `2` if it was a failure (CI failed, changes requested, a conflict, a job failed), `124` on `--timeout`. `--until` accepts the event names plus the shorthands `ci` (both CI events), `review` (both review events) and `any`. It survives hub restarts, because the watch is stored on the hub.
+
+2. **MCP `wait_for` (a long-poll from the agent).** The call blocks until the event, for up to 590 seconds (default 540). On timeout it returns a watch id and a `since` value: call again with them to keep waiting without missing anything in between.
+
+3. **A wake command (a job the hub runs).** Give the watch a `wake` shell command. When the watch fires, the hub runs it as a [job](#jobs). The event is passed in environment variables, never pasted into the command:
+
+   | Variable | Value |
+   |---|---|
+   | `GITTEM_EVENT_KIND` | the event, e.g. `ci_failed` |
+   | `GITTEM_PR` | the PR number, or empty |
+   | `GITTEM_EVENT_SEQ` | the event's sequence number |
+   | `GITTEM_EVENT_B64` | the whole event as base64-encoded JSON |
+
+   For example, to resume a Claude Code session when CI fails:
+
+   ```
+   watch { "pr": 123, "events": ["ci_failed"], "wake": "claude -p 'CI on #$GITTEM_PR: $GITTEM_EVENT_KIND. Fix it.' --resume <session>" }
+   ```
+
+   Wake jobs don't trigger watches themselves, so a wake job that fails can't start a loop.
+
+Watches live in `~/.gittem/hub-watches.json`. They expire after `hours` (default 24, max 168), or after the first event with `once`.
+
+**Measured:** a job failure woke `gm wait` in 0.21 s.
+
+**Agent and CLI:** MCP `watch` and `wait_for`, CLI `gm wait`. API: `POST/GET /api/watches`, `GET /api/watch/events` ([reference](../reference/api.md#watches-wake-an-agent-when-something-happens-apiwatches)).
+
+**Limits:** GitHub events can arrive up to about 30 seconds late, because they come from polling.
+
+## Jobs
+
+**Question:** what ran, did it pass, and can I run this command on the best machine?
+
+**What you see:** one history, newest first, of two kinds of job:
+- **On your machines:** commands run by gittem, with status, node and why that node was picked. Selecting one streams its log.
+- **GitHub Actions:** the project's CI runs, mirrored from GitHub. Selecting one shows its status, duration, trigger, branch and commit, the same workflow's recent runs, and the latest run of every workflow. Full logs open on GitHub.
+
+Filter the history with **All**, **Your machines** or **GitHub Actions**, or by text. `/jobs?source=ci&q=<branch>` opens one branch's CI runs; a PR's failing-checks icon links there. The header shows the CI pass rate over the latest runs. CI runs were on Pull requests before; `/pulls?tab=runs` redirects here.
+
+Jobs run in the project selected in the top bar.
+
+**How to act:** type a command and pick a node, or leave **Auto (placement policy)**. Cancel a running job from its row.
+
+- **Placement.** Auto picks an always-on machine you own (desktop or server) first, then a cloud node, and a laptop last. Among equals, it prefers a node that has a checkout of the project, then the one with fewer running jobs and lower CPU. It skips nodes that don't have the command's tool (`cargo`, `pnpm`, `uv`, `python3`, `go`, `docker`, `git`, ...). Each job records the reason, for example "auto: mac-mini is always-on machine you own (preferred), idle, has `cargo`".
+- **Where it runs.** In the node's `--workdir` if that is the project's checkout. Otherwise the node syncs a snapshot of the project from the hub (only changed files move). `git` commands need a real checkout.
+- **Affected tests.** A job with `affected` runs only the tests the current change affects (see [`gm test`](../reference/cli.md#gm-test)). If nothing is affected, no job is created.
+- **Wake jobs.** Jobs started by a [watch](#watches) are tagged "wake · <event>". Their command starts with `export GITTEM_EVENT_KIND=...`.
+
+**Agent and CLI:** MCP `run_job {command, node?, affected?, base?}` waits up to 10 minutes and returns the job with the last 200 lines of output. MCP `github {kind: "runs", q?}` lists CI runs. CLI `gm test` runs affected tests locally. API: `POST /api/jobs`, `GET /api/jobs/:id?wait=` ([reference](../reference/api.md#routes)).
+
+**Limits:** a job is a shell command; there is no pipeline definition yet. Nodes are described in [system.md](system.md#nodes).

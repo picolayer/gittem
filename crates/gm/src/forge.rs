@@ -1,0 +1,579 @@
+//! Forges: where a project's origin lives (GitHub today; GitLab, Bitbucket and others later).
+//!
+//! gittem can sit next to a forge that stays the origin ("mirror mode"): it reads the project's
+//! pull requests, CI/CD runs, issues and project boards and shows them beside the code. Every
+//! provider maps into the same provider-neutral types below, so the GUI, MCP tools and agents
+//! don't care which forge a project uses.
+//!
+//! Auth never leaves the machine: the token comes from `GITHUB_TOKEN` / `GH_TOKEN` or the
+//! signed-in `gh` CLI, is used only for requests to the forge, and is never returned or stored.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::process::Command;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use serde_json::{json, Value};
+
+/// A project's remote on a forge.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct RepoRef {
+    /// `github` (later: `gitlab`, `bitbucket`, `gitea`).
+    pub provider: &'static str,
+    pub host: String,
+    pub owner: String,
+    pub name: String,
+    pub web_url: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ChangeRequest {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    pub author: String,
+    /// open, draft, merged or closed.
+    pub state: String,
+    pub branch: String,
+    pub base: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub additions: u64,
+    pub deletions: u64,
+    /// approved, changes_requested, review_required or none.
+    pub review: String,
+    /// success, failure, pending or none: the combined checks of the last commit.
+    pub checks: String,
+    pub labels: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PipelineRun {
+    pub id: u64,
+    pub workflow: String,
+    pub title: String,
+    pub url: String,
+    pub branch: String,
+    pub event: String,
+    /// queued, in_progress or completed.
+    pub status: String,
+    /// success, failure, cancelled, skipped… when completed.
+    pub conclusion: Option<String>,
+    pub actor: String,
+    pub sha: String,
+    pub started_at: String,
+    pub updated_at: String,
+    pub number: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Issue {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    pub author: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub labels: Vec<String>,
+    pub assignees: Vec<String>,
+    pub comments: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BoardItem {
+    pub title: String,
+    /// issue, pull_request or draft.
+    pub kind: String,
+    pub number: Option<u64>,
+    pub url: Option<String>,
+    /// open, closed or merged.
+    pub state: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BoardColumn {
+    pub name: String,
+    pub items: Vec<BoardItem>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Board {
+    pub title: String,
+    pub url: String,
+    pub number: u64,
+    pub columns: Vec<BoardColumn>,
+    pub items: u64,
+}
+
+/// Everything gittem shows from the forge for one project.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ForgeView {
+    pub repo: Option<RepoRef>,
+    /// Where the credentials came from (`env` or `gh`); never the token itself.
+    pub auth: Option<&'static str>,
+    pub error: Option<String>,
+    pub fetched_at: u64,
+    pub duration_ms: u64,
+    pub open_pulls: Vec<ChangeRequest>,
+    pub open_pulls_total: u64,
+    pub recent_pulls: Vec<ChangeRequest>,
+    pub runs: Vec<PipelineRun>,
+    pub issues: Vec<Issue>,
+    pub issues_total: u64,
+    pub boards: Vec<Board>,
+}
+
+/// The forge repo of the project at `path`: its `origin` remote. A clone of a local checkout
+/// (origin is a path) follows that checkout's origin.
+pub fn detect(path: &Path) -> Option<RepoRef> {
+    let mut url = remote_url(path)?;
+    // A clone of a local checkout: follow its origin, a few hops at most.
+    for _ in 0..3 {
+        if let Some(r) = parse_remote(&url) {
+            return Some(r);
+        }
+        let local = if url.starts_with('/') { url.clone() } else { url.strip_prefix("file://")?.to_string() };
+        url = remote_url(Path::new(&local))?;
+    }
+    parse_remote(&url)
+}
+
+fn remote_url(path: &Path) -> Option<String> {
+    let out = Command::new("git").arg("-C").arg(path).args(["remote", "get-url", "origin"]).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// `git@github.com:o/r.git`, `ssh://git@github.com/o/r`, `https://github.com/o/r.git`.
+pub fn parse_remote(url: &str) -> Option<RepoRef> {
+    let rest = if let Some(r) = url.strip_prefix("git@") {
+        r.replacen(':', "/", 1)
+    } else if let Some(r) = url.split_once("://").map(|(_, r)| r) {
+        r.rsplit_once('@').map(|(_, h)| h).unwrap_or(r).to_string()
+    } else {
+        return None;
+    };
+    let mut parts = rest.trim_end_matches('/').trim_end_matches(".git").split('/');
+    let host = parts.next()?.split(':').next()?.to_lowercase();
+    let owner = parts.next()?.to_string();
+    let name = parts.next()?.to_string();
+    let provider = match host.as_str() {
+        "github.com" => "github",
+        h if h.starts_with("github.") => "github",
+        // Other forges are recognized, but not read yet.
+        _ => return None,
+    };
+    Some(RepoRef { provider, web_url: format!("https://{host}/{owner}/{name}"), host, owner, name })
+}
+
+/// A GitHub token: `GITHUB_TOKEN`, `GH_TOKEN`, else the `gh` CLI's for this host.
+fn github_token(host: &str) -> Option<(String, &'static str)> {
+    for var in ["GITHUB_TOKEN", "GH_TOKEN"] {
+        if let Ok(t) = std::env::var(var) {
+            if !t.trim().is_empty() {
+                return Some((t.trim().to_string(), "env"));
+            }
+        }
+    }
+    let out = Command::new("gh").args(["auth", "token", "--hostname", host]).output().ok()?;
+    let t = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (out.status.success() && !t.is_empty()).then_some((t, "gh"))
+}
+
+/// Where GitHub credentials would come from (`env` or `gh`), without reading them out.
+pub fn auth_source(host: &str) -> Option<&'static str> {
+    github_token(host).map(|(_, s)| s)
+}
+
+/// Forge views per project. A view older than a minute is served as is while a fresh one is
+/// fetched in the background (forges rate-limit, and a busy repo takes ~2 s to read).
+#[derive(Clone)]
+pub struct ForgeCache {
+    entries: std::sync::Arc<Mutex<HashMap<String, (Instant, ForgeView)>>>,
+    loading: std::sync::Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Pull requests by branch, for worktrees: (fetched, branches asked, result).
+    branches: std::sync::Arc<Mutex<HashMap<String, BranchPulls>>>,
+}
+
+type BranchPulls = (Instant, Vec<String>, HashMap<String, ChangeRequest>);
+
+const TTL: Duration = Duration::from_secs(60);
+
+impl ForgeCache {
+    pub fn new() -> Self {
+        ForgeCache { entries: Default::default(), loading: Default::default(), branches: Default::default() }
+    }
+
+    /// Pull requests for these branches. Cached a minute; a stale or partial answer is served while
+    /// a fresh one loads, and only the very first lookup waits for GitHub.
+    pub async fn branch_pulls(&self, project: &str, path: &Path, branches: Vec<String>) -> HashMap<String, ChangeRequest> {
+        let cached = self.branches.lock().unwrap().get(project).cloned();
+        let key = format!("branches:{project}");
+        match cached {
+            Some((at, asked, m)) => {
+                let covers = branches.iter().all(|b| asked.contains(b));
+                if (at.elapsed() >= TTL || !covers) && self.loading.lock().unwrap().insert(key.clone()) {
+                    let this = self.clone();
+                    let (project, path) = (project.to_string(), path.to_path_buf());
+                    tokio::spawn(async move { this.load_branches(&project, &path, branches, &key).await });
+                }
+                m
+            }
+            None => {
+                if self.loading.lock().unwrap().insert(key.clone()) {
+                    self.load_branches(project, path, branches, &key).await;
+                }
+                self.branches.lock().unwrap().get(project).map(|(_, _, m)| m.clone()).unwrap_or_default()
+            }
+        }
+    }
+
+    async fn load_branches(&self, project: &str, path: &Path, branches: Vec<String>, key: &str) {
+        if let Ok(m) = pulls_for_branches(path, &branches).await {
+            self.branches.lock().unwrap().insert(project.to_string(), (Instant::now(), branches, m));
+        }
+        self.loading.lock().unwrap().remove(key);
+    }
+
+    /// Every pull request known for a project without fetching: open ones, then by-branch lookups
+    /// (later entries win when linking).
+    pub fn known_pulls(&self, project: &str) -> Vec<ChangeRequest> {
+        let mut v = self.peek(project).map(|f| f.open_pulls).unwrap_or_default();
+        if let Some((_, _, m)) = self.branches.lock().unwrap().get(project) {
+            v.extend(m.values().cloned());
+        }
+        v
+    }
+
+    /// The cached view, without fetching (None until the first fetch finished).
+    pub fn peek(&self, project: &str) -> Option<ForgeView> {
+        self.entries.lock().unwrap().get(project).map(|(_, v)| v.clone())
+    }
+
+    pub async fn view(&self, project: &str, path: &Path, refresh: bool) -> ForgeView {
+        let cached = self.entries.lock().unwrap().get(project).cloned();
+        match cached {
+            Some((at, v)) if !refresh => {
+                // A failure with nothing to show is retried soon, not after a full minute.
+                let ttl = if v.error.is_some() && v.open_pulls.is_empty() && v.runs.is_empty() { Duration::from_secs(10) } else { TTL };
+                if at.elapsed() >= ttl {
+                    self.spawn_refresh(project, path);
+                }
+                v
+            }
+            _ => self.load(project, path).await,
+        }
+    }
+
+    /// Fetch now, in the background (e.g. when the hub starts), so the first page view is instant.
+    pub fn spawn_refresh(&self, project: &str, path: &Path) {
+        if !self.loading.lock().unwrap().insert(project.to_string()) {
+            return;
+        }
+        let (me, project, path) = (self.clone(), project.to_string(), path.to_path_buf());
+        tokio::spawn(async move {
+            me.load(&project, &path).await;
+        });
+    }
+
+    async fn load(&self, project: &str, path: &Path) -> ForgeView {
+        self.loading.lock().unwrap().insert(project.to_string());
+        let v = fetch(path).await;
+        self.loading.lock().unwrap().remove(project);
+        // A failed refresh keeps the last good data, with the error.
+        let mut entries = self.entries.lock().unwrap();
+        let v = match (&v.error, entries.get(project)) {
+            (Some(e), Some((_, old))) if old.error.is_none() => ForgeView { error: Some(e.clone()), ..old.clone() },
+            _ => v,
+        };
+        entries.insert(project.to_string(), (Instant::now(), v.clone()));
+        v
+    }
+}
+
+async fn fetch(path: &Path) -> ForgeView {
+    let started = Instant::now();
+    let p = path.to_path_buf();
+    let repo = tokio::task::spawn_blocking(move || detect(&p)).await.ok().flatten();
+    let mut view = ForgeView { repo: repo.clone(), fetched_at: crate::sysdetect::now_ms(), ..Default::default() };
+    let Some(repo) = repo else {
+        view.error = Some("No GitHub remote: the project's `origin` isn't on GitHub.".into());
+        return view;
+    };
+    let host = repo.host.clone();
+    let Some((token, source)) = tokio::task::spawn_blocking(move || github_token(&host)).await.ok().flatten() else {
+        view.error = Some("Not signed in to GitHub: run `gh auth login`, or set GITHUB_TOKEN for the hub.".into());
+        return view;
+    };
+    view.auth = Some(source);
+    // One retry: the first request after start-up or sleep can fail to connect.
+    let mut res = github(&repo, &token).await;
+    if matches!(&res, Err(e) if e.contains("error sending request") || e.contains("timed out")) {
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        res = github(&repo, &token).await;
+    }
+    match res {
+        Ok(v) => {
+            view = ForgeView { repo: view.repo, auth: view.auth, fetched_at: view.fetched_at, ..v };
+        }
+        Err(e) => view.error = Some(e),
+    }
+    view.duration_ms = started.elapsed().as_millis() as u64;
+    view
+}
+
+const PULL_FIELDS: &str = "number title url isDraft state createdAt updatedAt additions deletions reviewDecision \
+    headRefName baseRefName author { login } labels(first: 6) { nodes { name } } \
+    commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }";
+
+fn parse_pull(p: &Value) -> ChangeRequest {
+    let s = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let n = |v: &Value| v.as_u64().unwrap_or(0);
+    let names = |v: &Value, key: &str| -> Vec<String> { v["nodes"].as_array().map(|a| a.iter().map(|x| s(&x[key])).collect()).unwrap_or_default() };
+    ChangeRequest {
+        number: n(&p["number"]),
+        title: s(&p["title"]),
+        url: s(&p["url"]),
+        author: p["author"]["login"].as_str().unwrap_or("ghost").to_string(),
+        state: if p["isDraft"].as_bool() == Some(true) && p["state"] == "OPEN" { "draft".into() } else { s(&p["state"]).to_lowercase() },
+        branch: s(&p["headRefName"]),
+        base: s(&p["baseRefName"]),
+        created_at: s(&p["createdAt"]),
+        updated_at: s(&p["updatedAt"]),
+        additions: n(&p["additions"]),
+        deletions: n(&p["deletions"]),
+        review: p["reviewDecision"].as_str().map(|x| x.to_lowercase()).unwrap_or_else(|| "none".into()),
+        checks: p["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"]
+            .as_str()
+            .map(|x| match x {
+                "SUCCESS" => "success",
+                "FAILURE" | "ERROR" => "failure",
+                _ => "pending",
+            })
+            .unwrap_or("none")
+            .to_string(),
+        labels: names(&p["labels"], "name"),
+    }
+}
+
+/// The latest pull request (open, merged or closed) for each branch: one GraphQL request per 40
+/// branches. Branches without a pull request are left out.
+pub async fn pulls_for_branches(path: &Path, branches: &[String]) -> Result<HashMap<String, ChangeRequest>, String> {
+    let repo = detect(path).ok_or("no GitHub origin")?;
+    let (token, _) = github_token(&repo.host).ok_or("not signed in to GitHub")?;
+    let graphql = if repo.host == "github.com" { "https://api.github.com/graphql".to_string() } else { format!("https://{}/api/graphql", repo.host) };
+    let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).user_agent("gittem (https://gittem.com)").build().map_err(|e| e.to_string())?;
+    let mut out = HashMap::new();
+    for chunk in branches.chunks(40) {
+        let fields: String = chunk
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                // By head branch name: still finds a merged PR after its branch was deleted.
+                let qn = serde_json::to_string(b).unwrap_or_default();
+                format!("b{i}: pullRequests(headRefName: {qn}, first: 1, orderBy: {{field: CREATED_AT, direction: DESC}}) {{ nodes {{ {PULL_FIELDS} }} }} ")
+            })
+            .collect();
+        let query = format!("query($o: String!, $n: String!) {{ repository(owner: $o, name: $n) {{ {fields} }} }}");
+        let v: Value = http
+            .post(&graphql)
+            .bearer_auth(&token)
+            .json(&json!({ "query": query, "variables": { "o": repo.owner, "n": repo.name } }))
+            .send()
+            .await
+            .map_err(|e| e.to_string())?
+            .json()
+            .await
+            .map_err(|e| e.to_string())?;
+        for (i, b) in chunk.iter().enumerate() {
+            if let Some(p) = v["data"]["repository"][format!("b{i}")]["nodes"].get(0) {
+                out.insert(b.clone(), parse_pull(p));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// One pull request by number, whatever its state.
+pub async fn pull_by_number(path: &Path, number: u64) -> Result<ChangeRequest, String> {
+    let p = path.to_path_buf();
+    let repo = tokio::task::spawn_blocking(move || detect(&p)).await.ok().flatten().ok_or("no GitHub origin")?;
+    let (token, _) = github_token(&repo.host).ok_or("not signed in to GitHub")?;
+    let graphql = if repo.host == "github.com" { "https://api.github.com/graphql".to_string() } else { format!("https://{}/api/graphql", repo.host) };
+    let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).user_agent("gittem (https://gittem.com)").build().map_err(|e| e.to_string())?;
+    let query = format!("query($o: String!, $n: String!, $num: Int!) {{ repository(owner: $o, name: $n) {{ pullRequest(number: $num) {{ {PULL_FIELDS} }} }} }}");
+    let v: Value = http
+        .post(&graphql)
+        .bearer_auth(&token)
+        .json(&json!({ "query": query, "variables": { "o": repo.owner, "n": repo.name, "num": number } }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .json()
+        .await
+        .map_err(|e| e.to_string())?;
+    let p = &v["data"]["repository"]["pullRequest"];
+    if p.is_null() {
+        return Err(format!("no pull request #{number}"));
+    }
+    Ok(parse_pull(p))
+}
+
+async fn github(repo: &RepoRef, token: &str) -> Result<ForgeView, String> {
+    let api = if repo.host == "github.com" { "https://api.github.com".to_string() } else { format!("https://{}/api/v3", repo.host) };
+    let graphql = if repo.host == "github.com" { format!("{api}/graphql") } else { format!("https://{}/api/graphql", repo.host) };
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent("gittem (https://gittem.com)")
+        .build()
+        .map_err(|e| e.to_string())?;
+    // One request per section, in parallel: GitHub resolves a combined query's fields one after
+    // another (~6 s on a busy repo), separately they take as long as the slowest (~2 s).
+    let vars = json!({ "o": repo.owner, "n": repo.name });
+    let q = |body: String| format!("query($o: String!, $n: String!) {{ repository(owner: $o, name: $n) {{ {body} }} }}");
+    let ask = |query: String| {
+        http.post(&graphql).bearer_auth(token).json(&json!({ "query": query, "variables": vars })).send()
+    };
+    let open = ask(q(format!("open: pullRequests(states: OPEN, first: 100, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ totalCount nodes {{ {PULL_FIELDS} }} }}")));
+    let recent = ask(q(format!("recent: pullRequests(states: [MERGED, CLOSED], first: 20, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ nodes {{ {PULL_FIELDS} }} }}")));
+    let issues = ask(q("issues(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes { \
+        number title url createdAt updatedAt author { login } comments { totalCount } \
+        labels(first: 6) { nodes { name } } assignees(first: 3) { nodes { login } } } }".into()));
+    // Open items only: a long-lived board holds thousands of done ones.
+    let boards = ask(q("projectsV2(first: 10, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { title url number closed \
+        items(first: 100, query: \"is:open\") { totalCount nodes { \
+            status: fieldValueByName(name: \"Status\") { ... on ProjectV2ItemFieldSingleSelectValue { name } } \
+            content { __typename ... on Issue { title number url state } ... on PullRequest { title number url state } \
+                ... on DraftIssue { title } } } } } }".into()));
+    let runs = http
+        .get(format!("{api}/repos/{}/{}/actions/runs?per_page=50", repo.owner, repo.name))
+        .bearer_auth(token)
+        .header("Accept", "application/vnd.github+json")
+        .send();
+    let (open, recent, issues, boards, runs) = tokio::join!(open, recent, issues, boards, runs);
+    async fn body(r: reqwest::Result<reqwest::Response>) -> Result<Value, String> {
+        let v: Value = r.map_err(|e| {
+            let cause = std::error::Error::source(&e).map(|c| format!(" ({c})")).unwrap_or_default();
+            format!("GitHub: {e}{cause}")
+        })?.json().await.map_err(|e| format!("GitHub: {e}"))?;
+        if let Some(m) = v.get("message").and_then(|m| m.as_str()) {
+            return Err(format!("GitHub: {m}"));
+        }
+        if let Some(errs) = v.get("errors").and_then(|e| e.as_array()) {
+            if v["data"]["repository"].is_null() {
+                let msg = errs.iter().filter_map(|e| e["message"].as_str()).collect::<Vec<_>>().join("; ");
+                return Err(format!("GitHub: {msg}"));
+            }
+        }
+        Ok(v["data"]["repository"].clone())
+    }
+    let (open, recent, issues) = (body(open).await?, body(recent).await?, body(issues).await?);
+    // Boards need the `read:project` scope; without it the rest still works.
+    let boards = body(boards).await.unwrap_or(Value::Null);
+    let mut r = serde_json::Map::new();
+    for v in [open, recent, issues, boards] {
+        if let Value::Object(m) = v {
+            r.extend(m);
+        }
+    }
+    let r = Value::Object(r);
+    let s = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let n = |v: &Value| v.as_u64().unwrap_or(0);
+    let names = |v: &Value, key: &str| -> Vec<String> {
+        v["nodes"].as_array().map(|a| a.iter().map(|x| s(&x[key])).collect()).unwrap_or_default()
+    };
+    let pull = parse_pull;
+    let list = |v: &Value| v["nodes"].as_array().cloned().unwrap_or_default();
+    let r = &r;
+    let mut view = ForgeView {
+        open_pulls: list(&r["open"]).iter().map(pull).collect(),
+        open_pulls_total: n(&r["open"]["totalCount"]),
+        recent_pulls: list(&r["recent"]).iter().map(pull).collect(),
+        issues: list(&r["issues"])
+            .iter()
+            .map(|i| Issue {
+                number: n(&i["number"]),
+                title: s(&i["title"]),
+                url: s(&i["url"]),
+                author: i["author"]["login"].as_str().unwrap_or("ghost").to_string(),
+                created_at: s(&i["createdAt"]),
+                updated_at: s(&i["updatedAt"]),
+                labels: names(&i["labels"], "name"),
+                assignees: names(&i["assignees"], "login"),
+                comments: n(&i["comments"]["totalCount"]),
+            })
+            .collect(),
+        issues_total: n(&r["issues"]["totalCount"]),
+        ..Default::default()
+    };
+    for b in list(&r["projectsV2"]).iter().filter(|b| b["closed"].as_bool() != Some(true)) {
+        let mut columns: Vec<BoardColumn> = Vec::new();
+        for it in list(&b["items"]) {
+            let c = &it["content"];
+            let col = it["status"]["name"].as_str().unwrap_or("No status").to_string();
+            let item = BoardItem {
+                title: s(&c["title"]),
+                kind: match c["__typename"].as_str() {
+                    Some("PullRequest") => "pull_request",
+                    Some("Issue") => "issue",
+                    _ => "draft",
+                }
+                .into(),
+                number: c["number"].as_u64(),
+                url: c["url"].as_str().map(String::from),
+                state: c["state"].as_str().map(|x| x.to_lowercase()),
+            };
+            match columns.iter_mut().find(|x| x.name == col) {
+                Some(x) => x.items.push(item),
+                None => columns.push(BoardColumn { name: col, items: vec![item] }),
+            }
+        }
+        view.boards.push(Board { title: s(&b["title"]), url: s(&b["url"]), number: n(&b["number"]), items: n(&b["items"]["totalCount"]), columns });
+    }
+    // Actions may be disabled or unreadable: then there are just no runs.
+    if let Ok(resp) = runs {
+        if resp.status().is_success() {
+            let v: Value = resp.json().await.unwrap_or(Value::Null);
+            view.runs = v["workflow_runs"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|w| PipelineRun {
+                            id: n(&w["id"]),
+                            workflow: s(&w["name"]),
+                            title: s(&w["display_title"]),
+                            url: s(&w["html_url"]),
+                            branch: s(&w["head_branch"]),
+                            event: s(&w["event"]),
+                            status: s(&w["status"]),
+                            conclusion: w["conclusion"].as_str().map(String::from),
+                            actor: w["actor"]["login"].as_str().unwrap_or("").to_string(),
+                            sha: s(&w["head_sha"]).chars().take(7).collect(),
+                            started_at: w["run_started_at"].as_str().map(String::from).unwrap_or_else(|| s(&w["created_at"])),
+                            updated_at: s(&w["updated_at"]),
+                            number: n(&w["run_number"]),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+        }
+    }
+    Ok(view)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_remotes() {
+        for url in ["git@github.com:acme/app.git", "https://github.com/acme/app.git", "ssh://git@github.com/acme/app", "https://x:y@github.com/acme/app"] {
+            let r = parse_remote(url).unwrap();
+            assert_eq!((r.provider, r.owner.as_str(), r.name.as_str()), ("github", "acme", "app"), "{url}");
+            assert_eq!(r.web_url, "https://github.com/acme/app");
+        }
+        assert!(parse_remote("/Users/me/src/app").is_none());
+        assert!(parse_remote("git@gitlab.com:acme/app.git").is_none());
+    }
+}
