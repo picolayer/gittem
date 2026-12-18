@@ -1,0 +1,672 @@
+[
+ {
+  "file": "common/paths/pathparser.go",
+  "line": 310,
+  "col": 16,
+  "name": "norm",
+  "recv": "Path",
+  "callers": [
+   [
+    "common/paths/pathparser.go",
+    "Container"
+   ],
+   [
+    "common/paths/pathparser.go",
+    "ContainerDir"
+   ],
+   [
+    "common/paths/pathparser.go",
+    "Dir"
+   ],
+   [
+    "common/paths/pathparser.go",
+    "Path"
+   ],
+   [
+    "common/paths/pathparser.go",
+    "Section"
+   ],
+   [
+    "common/paths/pathparser.go",
+    "base"
+   ]
+  ]
+ },
+ {
+  "file": "hugolib/site.go",
+  "line": 425,
+  "col": 21,
+  "name": "fileEventsFilter",
+  "recv": "HugoSites",
+  "callers": [
+   [
+    "hugolib/hugo_sites_build.go",
+    "processPartialFileEvents"
+   ]
+  ]
+ },
+ {
+  "file": "tpl/math/math.go",
+  "line": 232,
+  "col": 22,
+  "name": "Sqrt",
+  "recv": "Namespace",
+  "callers": [
+   [
+    "tpl/math/init.go",
+    "init"
+   ],
+   [
+    "tpl/math/math_test.go",
+    "TestSqrt"
+   ]
+  ]
+ },
+ {
+  "file": "parser/metadecoders/decoder.go",
+  "line": 232,
+  "col": 6,
+  "name": "parseORGDate",
+  "recv": null,
+  "callers": [
+   [
+    "parser/metadecoders/decoder.go",
+    "unmarshalORG"
+   ]
+  ]
+ },
+ {
+  "file": "tpl/transform/transform.go",
+  "line": 46,
+  "col": 6,
+  "name": "New",
+  "recv": null,
+  "callers": [
+   [
+    "tpl/transform/init.go",
+    "init"
+   ],
+   [
+    "tpl/transform/remarshal_test.go",
+    "TestRemarshal"
+   ],
+   [
+    "tpl/transform/transform_test.go",
+    "TestEmojify"
+   ],
+   [
+    "tpl/transform/transform_test.go",
+    "TestHTMLEscape"
+   ],
+   [
+    "tpl/transform/transform_test.go",
+    "TestHTMLUnescape"
+   ],
+   [
+    "tpl/transform/transform_test.go",
+    "TestHighlight"
+   ],
+   [
+    "tpl/transform/transform_test.go",
+    "TestMarkdownify"
+   ],
+   [
+    "tpl/transform/transform_test.go",
+    "TestMarkdownifyBlocksOfText"
+   ],
+   [
+    "tpl/transform/transform_test.go",
+    "TestPlainify"
+   ],
+   [
+    "tpl/transform/unmarshal_test.go",
+    "BenchmarkUnmarshalResource"
+   ],
+   [
+    "tpl/transform/unmarshal_test.go",
+    "BenchmarkUnmarshalString"
+   ],
+   [
+    "tpl/transform/unmarshal_test.go",
+    "TestUnmarshal"
+   ]
+  ]
+ },
+ {
+  "file": "common/maps/params.go",
+  "line": 81,
+  "col": 6,
+  "name": "MergeParamsWithStrategy",
+  "recv": null,
+  "callers": [
+   [
+    "common/maps/params_test.go",
+    "TestParamsSetAndMerge"
+   ],
+   [
+    "config/defaultConfigProvider.go",
+    "Merge"
+   ]
+  ]
+ },
+ {
+  "file": "resources/image.go",
+  "line": 324,
+  "col": 25,
+  "name": "processActionSpec",
+  "recv": "imageResource",
+  "callers": [
+   [
+    "resources/image.go",
+    "Crop"
+   ],
+   [
+    "resources/image.go",
+    "Fill"
+   ],
+   [
+    "resources/image.go",
+    "Fit"
+   ],
+   [
+    "resources/image.go",
+    "Resize"
+   ]
+  ]
+ },
+ {
+  "file": "tpl/internal/go_templates/texttemplate/helper.go",
+  "line": 151,
+  "col": 6,
+  "name": "parseFS",
+  "recv": null,
+  "callers": [
+   [
+    "tpl/internal/go_templates/texttemplate/helper.go",
+    "ParseFS"
+   ]
+  ]
+ },
+ {
+  "file": "source/fileInfo.go",
+  "line": 151,
+  "col": 6,
+  "name": "NewFileInfo",
+  "recv": null,
+  "callers": [
+   [
+    "hugolib/content_map.go",
+    "AddFi"
+   ],
+   [
+    "hugolib/content_map.go",
+    "addPagesFromGoTmplFi"
+   ],
+   [
+    "hugolib/hugo_sites.go",
+    "loadData"
+   ],
+   [
+    "langs/i18n/translationProvider.go",
+    "NewResource"
+   ],
+   [
+    "source/fileInfo.go",
+    "NewFileInfoFrom"
+   ]
+  ]
+ },
+ {
+  "file": "markup/highlight/highlight.go",
+  "line": 344,
+  "col": 32,
+  "name": "WriteString",
+  "recv": "byteCountFlexiWriter",
+  "callers": [
+   [
+    "markup/highlight/highlight.go",
+    "WriteString"
+   ],
+   [
+    "markup/highlight/highlight.go",
+    "writeDivEnd"
+   ],
+   [
+    "markup/highlight/highlight.go",
+    "writeDivStart"
+   ],
+   [
+    "markup/internal/attributes/attributes.go",
+    "RenderASTAttributes"
+   ],
+   [
+    "markup/internal/attributes/attributes.go",
+    "RenderAttributes"
+   ]
+  ]
+ },
+ {
+  "file": "hugolib/page__per_output.go",
+  "line": 219,
+  "col": 31,
+  "name": "Plain",
+  "recv": "pageContentOutput",
+  "callers": [
+   [
+    "hugolib/page_test.go",
+    "TestWordCountWithIsCJKLanguageFalse"
+   ],
+   [
+    "hugolib/page_test.go",
+    "TestWordCountWithMainEnglishWithCJKRunes"
+   ],
+   [
+    "resources/page/page.go",
+    "Plain"
+   ],
+   [
+    "resources/page/page_lazy_contentprovider.go",
+    "Plain"
+   ]
+  ]
+ },
+ {
+  "file": "resources/resource_transformers/cssjs/postcss.go",
+  "line": 130,
+  "col": 33,
+  "name": "Key",
+  "recv": "postcssTransformation",
+  "callers": [
+   [
+    "resources/transform.go",
+    "TransformationKey"
+   ],
+   [
+    "resources/transform.go",
+    "hasTransformationPermalinkHash"
+   ],
+   [
+    "resources/transform.go",
+    "transform"
+   ]
+  ]
+ },
+ {
+  "file": "commands/convert.go",
+  "line": 133,
+  "col": 26,
+  "name": "convertAndSavePage",
+  "recv": "convertCommand",
+  "callers": [
+   [
+    "commands/convert.go",
+    "convertAndSavePage"
+   ],
+   [
+    "commands/convert.go",
+    "convertContents"
+   ]
+  ]
+ },
+ {
+  "file": "config/commonConfig.go",
+  "line": 371,
+  "col": 19,
+  "name": "IsZero",
+  "recv": "Redirect",
+  "callers": [
+   [
+    "commands/server.go",
+    "createEndpoint"
+   ],
+   [
+    "common/hreflect/helpers.go",
+    "IsTruthfulValue"
+   ]
+  ]
+ },
+ {
+  "file": "hugolib/doctree/support.go",
+  "line": 171,
+  "col": 23,
+  "name": "Lock",
+  "recv": "MutableTrees",
+  "callers": [
+   [
+    "hugolib/content_map_page.go",
+    "DeletePageAndResourcesBelow"
+   ],
+   [
+    "hugolib/doctree/support.go",
+    "Lock"
+   ]
+  ]
+ },
+ {
+  "file": "hugolib/pagecollections.go",
+  "line": 46,
+  "col": 22,
+  "name": "getPageRef",
+  "recv": "pageFinder",
+  "callers": [
+   [
+    "hugolib/site.go",
+    "refLink"
+   ]
+  ]
+ },
+ {
+  "file": "tpl/fmt/fmt.go",
+  "line": 28,
+  "col": 6,
+  "name": "New",
+  "recv": null,
+  "callers": [
+   [
+    "tpl/fmt/init.go",
+    "init"
+   ]
+  ]
+ },
+ {
+  "file": "cache/filecache/filecache.go",
+  "line": 91,
+  "col": 6,
+  "name": "NewCache",
+  "recv": null,
+  "callers": [
+   [
+    "cache/filecache/filecache.go",
+    "NewCaches"
+   ],
+   [
+    "cache/filecache/filecache_test.go",
+    "TestFileCacheReadOrCreateErrorInRead"
+   ],
+   [
+    "tpl/data/resources_test.go",
+    "TestScpGetRemote"
+   ]
+  ]
+ },
+ {
+  "file": "hugolib/pages_capture.go",
+  "line": 85,
+  "col": 26,
+  "name": "Collect",
+  "recv": "pagesCollector",
+  "callers": [
+   [
+    "hugolib/hugo_sites_build.go",
+    "processFiles"
+   ]
+  ]
+ },
+ {
+  "file": "metrics/metrics.go",
+  "line": 55,
+  "col": 16,
+  "name": "add",
+  "recv": "diff",
+  "callers": [
+   [
+    "metrics/metrics.go",
+    "TrackValue"
+   ]
+  ]
+ },
+ {
+  "file": "parser/pageparser/item.go",
+  "line": 122,
+  "col": 15,
+  "name": "IsInlineShortcodeName",
+  "recv": "Item",
+  "callers": [
+   [
+    "hugolib/shortcode.go",
+    "extractShortcode"
+   ]
+  ]
+ },
+ {
+  "file": "config/configLoader.go",
+  "line": 69,
+  "col": 6,
+  "name": "FromConfigString",
+  "recv": null,
+  "callers": [
+   [
+    "cache/filecache/filecache_config_test.go",
+    "TestDecodeConfig"
+   ],
+   [
+    "cache/filecache/filecache_config_test.go",
+    "TestDecodeConfigIgnoreCache"
+   ],
+   [
+    "cache/filecache/filecache_test.go",
+    "newPathsSpec"
+   ],
+   [
+    "config/commonConfig_test.go",
+    "TestServer"
+   ],
+   [
+    "config/configLoader.go",
+    "FromTOMLConfigString"
+   ],
+   [
+    "config/privacy/privacyConfig_test.go",
+    "TestDecodeConfigFromTOML"
+   ],
+   [
+    "config/privacy/privacyConfig_test.go",
+    "TestDecodeConfigFromTOMLCaseInsensitive"
+   ],
+   [
+    "config/security/securityConfig_test.go",
+    "TestDecodeConfigFromTOML"
+   ],
+   [
+    "config/services/servicesConfig_test.go",
+    "TestDecodeConfigFromTOML"
+   ],
+   [
+    "deploy/deployconfig/deployConfig_test.go",
+    "TestDecodeConfigFromTOML"
+   ],
+   [
+    "deploy/deployconfig/deployConfig_test.go",
+    "TestEmptyMatcher"
+   ],
+   [
+    "deploy/deployconfig/deployConfig_test.go",
+    "TestEmptyTarget"
+   ],
+   [
+    "deploy/deployconfig/deployConfig_test.go",
+    "TestInvalidMatcherPattern"
+   ],
+   [
+    "deploy/deployconfig/deployConfig_test.go",
+    "TestInvalidOrderingPattern"
+   ],
+   [
+    "modules/config_test.go",
+    "TestDecodeConfig"
+   ],
+   [
+    "modules/config_test.go",
+    "TestDecodeConfigBothOldAndNewProvided"
+   ],
+   [
+    "modules/config_test.go",
+    "TestDecodeConfigTheme"
+   ],
+   [
+    "resources/page/pagemeta/pagemeta_test.go",
+    "TestDecodeBuildConfig"
+   ]
+  ]
+ },
+ {
+  "file": "common/hugo/hugo.go",
+  "line": 403,
+  "col": 6,
+  "name": "deprecationLogLevelFromVersion",
+  "recv": null,
+  "callers": [
+   [
+    "common/hugo/hugo.go",
+    "Deprecate"
+   ],
+   [
+    "common/hugo/hugo_test.go",
+    "TestDeprecationLogLevelFromVersion"
+   ]
+  ]
+ },
+ {
+  "file": "tpl/internal/go_templates/testenv/exec.go",
+  "line": 133,
+  "col": 6,
+  "name": "CommandContext",
+  "recv": null,
+  "callers": [
+   [
+    "tpl/internal/go_templates/testenv/exec.go",
+    "Command"
+   ]
+  ]
+ },
+ {
+  "file": "tpl/internal/go_templates/testenv/testenv.go",
+  "line": 87,
+  "col": 6,
+  "name": "HasParallelism",
+  "recv": null,
+  "callers": [
+   [
+    "tpl/internal/go_templates/testenv/testenv.go",
+    "MustHaveParallelism"
+   ]
+  ]
+ },
+ {
+  "file": "resources/images/exif/exif.go",
+  "line": 56,
+  "col": 19,
+  "name": "shouldExclude",
+  "recv": "Decoder",
+  "callers": [
+   [
+    "resources/images/exif/exif.go",
+    "Decode"
+   ]
+  ]
+ },
+ {
+  "file": "source/fileInfo.go",
+  "line": 183,
+  "col": 18,
+  "name": "IsZero",
+  "recv": "GitInfo",
+  "callers": [
+   [
+    "common/hreflect/helpers.go",
+    "IsTruthfulValue"
+   ],
+   [
+    "hugolib/page__meta.go",
+    "setMetaPostParams"
+   ]
+  ]
+ },
+ {
+  "file": "common/maps/scratch.go",
+  "line": 46,
+  "col": 6,
+  "name": "NewScratcher",
+  "recv": null,
+  "callers": [
+   [
+    "hugolib/page.go",
+    "resetBuildState"
+   ],
+   [
+    "hugolib/page__new.go",
+    "newPage"
+   ]
+  ]
+ },
+ {
+  "file": "hugolib/page__meta.go",
+  "line": 222,
+  "col": 20,
+  "name": "Params",
+  "recv": "pageMeta",
+  "callers": [
+   [
+    "hugolib/cascade_test.go",
+    "TestCascadeConfig"
+   ],
+   [
+    "hugolib/page__menus.go",
+    "init"
+   ],
+   [
+    "hugolib/page__meta.go",
+    "getParam"
+   ],
+   [
+    "resources/page/pagegroup_test.go",
+    "TestGroupByParamCalledWithSomeUnavailableParams"
+   ],
+   [
+    "resources/page/pages_sort_test.go",
+    "TestPageSortByParam"
+   ],
+   [
+    "resources/page/pages_sort_test.go",
+    "TestPageSortByParamNumeric"
+   ],
+   [
+    "resources/resource/params.go",
+    "Param"
+   ],
+   [
+    "resources/resource/resource_helpers.go",
+    "getParam"
+   ],
+   [
+    "resources/resource_metadata.go",
+    "CloneWithMetadataFromMapIfNeeded"
+   ],
+   [
+    "resources/transform.go",
+    "Params"
+   ]
+  ]
+ },
+ {
+  "file": "parser/pageparser/item.go",
+  "line": 162,
+  "col": 15,
+  "name": "IsError",
+  "recv": "Item",
+  "callers": [
+   [
+    "hugolib/page__content.go",
+    "mapFrontMatter"
+   ],
+   [
+    "hugolib/page__content.go",
+    "mapItemsAfterFrontMatter"
+   ],
+   [
+    "hugolib/shortcode.go",
+    "extractShortcode"
+   ]
+  ]
+ }
+]

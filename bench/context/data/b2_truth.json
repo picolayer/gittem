@@ -1,0 +1,716 @@
+[
+ {
+  "file": "modules/caddyhttp/reverseproxy/reverseproxy.go",
+  "line": 574,
+  "col": 6,
+  "name": "unregisterDetachedTunnelTrackers",
+  "recv": null,
+  "callers": [
+   [
+    "modules/caddyhttp/reverseproxy/streaming.go",
+    "cleanupAttachedConnections"
+   ],
+   [
+    "modules/caddyhttp/reverseproxy/streaming.go",
+    "registerConnection"
+   ],
+   [
+    "modules/caddyhttp/reverseproxy/streaming_test.go",
+    "TestDetachedTrackerRemovalAllowsConcurrentConnectionDeletion"
+   ],
+   [
+    "modules/caddyhttp/reverseproxy/streaming_test.go",
+    "TestHandlerCleanupDetachedRemovalWithDelay"
+   ],
+   [
+    "modules/caddyhttp/reverseproxy/streaming_test.go",
+    "TestHandlerCleanupEmptyDetachedTracker"
+   ],
+   [
+    "modules/caddyhttp/reverseproxy/streaming_test.go",
+    "TestUpstreamRemovalUsesOneDeadlineAcrossTrackers"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddyhttp/vars.go",
+  "line": 309,
+  "col": 22,
+  "name": "Provision",
+  "recv": "MatchVarsRE",
+  "callers": [
+   [
+    "admin.go",
+    "newAdminHandler"
+   ],
+   [
+    "context.go",
+    "LoadModuleByID"
+   ],
+   [
+    "modules/caddyhttp/matchers_test.go",
+    "TestVarREMatcher"
+   ],
+   [
+    "modules/caddyhttp/vars.go",
+    "CELLibrary"
+   ],
+   [
+    "modules/caddyhttp/vars_test.go",
+    "TestMatchVarsREDoesNotExpandResolvedValues"
+   ],
+   [
+    "modules/caddyhttp/vars_test.go",
+    "TestVarsMatchersTreatErrorsByType"
+   ],
+   [
+    "modules/caddytls/automation.go",
+    "DefaultIssuersProvisioned"
+   ],
+   [
+    "modules/logging/appendencoder.go",
+    "ConfigureDefaultFormat"
+   ],
+   [
+    "modules/logging/appendencoder.go",
+    "Provision"
+   ],
+   [
+    "modules/logging/filterencoder.go",
+    "ConfigureDefaultFormat"
+   ],
+   [
+    "modules/logging/filterencoder.go",
+    "Provision"
+   ],
+   [
+    "modules/logging/filters_typed_test.go",
+    "TestPrivacyFiltersTypedValues"
+   ],
+   [
+    "modules/logging/journaldencoder.go",
+    "ConfigureDefaultFormat"
+   ],
+   [
+    "modules/logging/journaldencoder.go",
+    "Provision"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddypki/ca.go",
+  "line": 198,
+  "col": 14,
+  "name": "RootKey",
+  "recv": "CA",
+  "callers": [
+   [
+    "modules/caddypki/ca.go",
+    "NewAuthority"
+   ]
+  ]
+ },
+ {
+  "file": "caddyconfig/caddyfile/lexer.go",
+  "line": 553,
+  "col": 16,
+  "name": "Quoted",
+  "recv": "Token",
+  "callers": [
+   [
+    "caddyconfig/caddyfile/formatter.go",
+    "formatTokens"
+   ],
+   [
+    "caddyconfig/httpcaddyfile/httptype.go",
+    "parseMatcherDefinitions"
+   ],
+   [
+    "modules/caddyhttp/matchers.go",
+    "ParseCaddyfileNestedMatcherSet"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddytls/standardstek/stek.go",
+  "line": 45,
+  "col": 32,
+  "name": "Initialize",
+  "recv": "standardSTEKProvider",
+  "callers": [
+   [
+    "modules/caddytls/sessiontickets.go",
+    "start"
+   ]
+  ]
+ },
+ {
+  "file": "caddyconfig/httpcaddyfile/directives.go",
+  "line": 327,
+  "col": 17,
+  "name": "GroupRoutes",
+  "recv": "Helper",
+  "callers": [
+   [
+    "modules/caddyhttp/fileserver/caddyfile.go",
+    "parseTryFiles"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddyhttp/encode/encode.go",
+  "line": 163,
+  "col": 6,
+  "name": "hasNonEmptyValue",
+  "recv": null,
+  "callers": [
+   [
+    "modules/caddyhttp/encode/encode.go",
+    "init"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddyhttp/staticerror.go",
+  "line": 97,
+  "col": 22,
+  "name": "ServeHTTP",
+  "recv": "StaticError",
+  "callers": [
+   [
+    "modules/caddyhttp/routes.go",
+    "wrapMiddleware"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddytls/capools.go",
+  "line": 592,
+  "col": 21,
+  "name": "makeTLSClientConfig",
+  "recv": "TLSConfig",
+  "callers": [
+   [
+    "modules/caddytls/capools.go",
+    "Provision"
+   ],
+   [
+    "modules/caddytls/capools_test.go",
+    "TestTLSConfigServerName"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddytls/tls.go",
+  "line": 770,
+  "col": 6,
+  "name": "OrderedHTTPSRRALPN",
+  "recv": null,
+  "callers": [
+   [
+    "modules/caddyhttp/autohttps.go",
+    "httpsRRALPNs"
+   ],
+   [
+    "modules/caddytls/tls.go",
+    "alpnValuesForServerNames"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddyhttp/fileserver/matcher.go",
+  "line": 136,
+  "col": 21,
+  "name": "UnmarshalCaddyfile",
+  "recv": "MatchFile",
+  "callers": [
+   [
+    "caddyconfig/caddyfile/adapter.go",
+    "UnmarshalModule"
+   ],
+   [
+    "caddyconfig/httpcaddyfile/httptype.go",
+    "parseMatcherDefinitions"
+   ],
+   [
+    "modules/caddyhttp/matchers.go",
+    "ParseCaddyfileNestedMatcherSet"
+   ],
+   [
+    "modules/caddytls/connpolicy.go",
+    "ParseCaddyfileNestedMatcherSet"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddytls/leaffolderloader.go",
+  "line": 40,
+  "col": 25,
+  "name": "CaddyModule",
+  "recv": "LeafFolderLoader",
+  "callers": [
+   [
+    "caddy.go",
+    "CloudEvent"
+   ],
+   [
+    "caddy.go",
+    "finishSettingUp"
+   ],
+   [
+    "caddyconfig/httpcaddyfile/httptype.go",
+    "Setup"
+   ],
+   [
+    "caddyconfig/httpcaddyfile/httptype.go",
+    "serversFromPairings"
+   ],
+   [
+    "caddyconfig/httpcaddyfile/serveroptions.go",
+    "unmarshalCaddyfileServerOptions"
+   ],
+   [
+    "caddyconfig/httpcaddyfile/tlsapp.go",
+    "buildTLSApp"
+   ],
+   [
+    "caddyconfig/httpcaddyfile/tlsapp.go",
+    "fillInGlobalACMEDefaults"
+   ],
+   [
+    "context.go",
+    "Slogger"
+   ],
+   [
+    "logging.go",
+    "Logger"
+   ],
+   [
+    "modules.go",
+    "GetModuleID"
+   ],
+   [
+    "modules.go",
+    "GetModuleName"
+   ],
+   [
+    "modules.go",
+    "RegisterModule"
+   ],
+   [
+    "modules/caddyevents/app.go",
+    "Emit"
+   ],
+   [
+    "modules/caddytls/ech.go",
+    "PublisherKey"
+   ]
+  ]
+ },
+ {
+  "file": "caddyconfig/configadapters.go",
+  "line": 123,
+  "col": 25,
+  "name": "CaddyModule",
+  "recv": "adapterModule",
+  "callers": [
+   [
+    "caddy.go",
+    "CloudEvent"
+   ],
+   [
+    "caddy.go",
+    "finishSettingUp"
+   ],
+   [
+    "caddyconfig/httpcaddyfile/httptype.go",
+    "Setup"
+   ],
+   [
+    "caddyconfig/httpcaddyfile/httptype.go",
+    "serversFromPairings"
+   ],
+   [
+    "caddyconfig/httpcaddyfile/serveroptions.go",
+    "unmarshalCaddyfileServerOptions"
+   ],
+   [
+    "caddyconfig/httpcaddyfile/tlsapp.go",
+    "buildTLSApp"
+   ],
+   [
+    "caddyconfig/httpcaddyfile/tlsapp.go",
+    "fillInGlobalACMEDefaults"
+   ],
+   [
+    "context.go",
+    "Slogger"
+   ],
+   [
+    "logging.go",
+    "Logger"
+   ],
+   [
+    "modules.go",
+    "GetModuleID"
+   ],
+   [
+    "modules.go",
+    "GetModuleName"
+   ],
+   [
+    "modules.go",
+    "RegisterModule"
+   ],
+   [
+    "modules/caddyevents/app.go",
+    "Emit"
+   ],
+   [
+    "modules/caddytls/ech.go",
+    "PublisherKey"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddyhttp/reverseproxy/streaming.go",
+  "line": 766,
+  "col": 6,
+  "name": "maskBytes",
+  "recv": null,
+  "callers": [
+   [
+    "modules/caddyhttp/reverseproxy/streaming.go",
+    "writeCloseControl"
+   ]
+  ]
+ },
+ {
+  "file": "logging.go",
+  "line": 293,
+  "col": 25,
+  "name": "Logger",
+  "recv": "Logging",
+  "callers": [
+   [
+    "context.go",
+    "Logger"
+   ],
+   [
+    "context.go",
+    "Slogger"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddyhttp/caddyhttp.go",
+  "line": 230,
+  "col": 6,
+  "name": "StatusCodeMatches",
+  "recv": null,
+  "callers": [
+   [
+    "modules/caddyhttp/responsematchers.go",
+    "matchStatusCode"
+   ],
+   [
+    "modules/caddyhttp/reverseproxy/healthchecks.go",
+    "doActiveHealthCheck"
+   ],
+   [
+    "modules/caddyhttp/reverseproxy/reverseproxy.go",
+    "recordUpstreamRoundTrip"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddyhttp/headers/headers.go",
+  "line": 91,
+  "col": 18,
+  "name": "ServeHTTP",
+  "recv": "Handler",
+  "callers": [
+   [
+    "modules/caddyhttp/headers/headers_test.go",
+    "TestHandler"
+   ],
+   [
+    "modules/caddyhttp/headers/headers_test.go",
+    "TestPlaceholderInSearchRegexp"
+   ],
+   [
+    "modules/caddyhttp/routes.go",
+    "wrapMiddleware"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddyhttp/httpredirectlistener.go",
+  "line": 63,
+  "col": 39,
+  "name": "WrapListener",
+  "recv": "HTTPRedirectListenerWrapper",
+  "callers": [
+   [
+    "modules/caddyhttp/app.go",
+    "Start"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddypki/ca.go",
+  "line": 345,
+  "col": 14,
+  "name": "loadOrGenIntermediate",
+  "recv": "CA",
+  "callers": [
+   [
+    "modules/caddypki/ca.go",
+    "Provision"
+   ]
+  ]
+ },
+ {
+  "file": "caddyconfig/caddyfile/formatter.go",
+  "line": 438,
+  "col": 6,
+  "name": "hasMessyContinuationFraming",
+  "recv": null,
+  "callers": [
+   [
+    "caddyconfig/caddyfile/formatter.go",
+    "hasUnformattableToken"
+   ]
+  ]
+ },
+ {
+  "file": "modules/logging/filters.go",
+  "line": 107,
+  "col": 39,
+  "name": "AppendString",
+  "recv": "filteredStringArrayEncoder",
+  "callers": [
+   [
+    "modules/logging/encoders.go",
+    "ZapcoreEncoderConfig"
+   ],
+   [
+    "modules/logging/filters.go",
+    "AppendByteString"
+   ],
+   [
+    "modules/logging/filters.go",
+    "AppendString"
+   ]
+  ]
+ },
+ {
+  "file": "admin.go",
+  "line": 964,
+  "col": 23,
+  "name": "checkHost",
+  "recv": "adminHandler",
+  "callers": [
+   [
+    "admin.go",
+    "serveHTTP"
+   ],
+   [
+    "admin_checkhost_case_test.go",
+    "TestAdminHandlerCheckHostCaseInsensitive"
+   ]
+  ]
+ },
+ {
+  "file": "caddyconfig/httpcaddyfile/options.go",
+  "line": 619,
+  "col": 6,
+  "name": "parseOptECH",
+  "recv": null,
+  "callers": [
+   [
+    "caddyconfig/httpcaddyfile/options.go",
+    "init"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddyhttp/reverseproxy/streaming.go",
+  "line": 498,
+  "col": 18,
+  "name": "copyBuffer",
+  "recv": "Handler",
+  "callers": [
+   [
+    "modules/caddyhttp/reverseproxy/streaming.go",
+    "copyResponse"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddyhttp/server.go",
+  "line": 1416,
+  "col": 18,
+  "name": "logRequest",
+  "recv": "Server",
+  "callers": [
+   [
+    "modules/caddyhttp/server.go",
+    "ServeHTTP"
+   ],
+   [
+    "modules/caddyhttp/server_test.go",
+    "BenchmarkServer_LogRequest"
+   ],
+   [
+    "modules/caddyhttp/server_test.go",
+    "BenchmarkServer_LogRequest_NopLogger"
+   ],
+   [
+    "modules/caddyhttp/server_test.go",
+    "BenchmarkServer_LogRequest_WithTrace"
+   ],
+   [
+    "modules/caddyhttp/server_test.go",
+    "TestServerLogLevel"
+   ],
+   [
+    "modules/caddyhttp/server_test.go",
+    "TestServer_LogRequest"
+   ],
+   [
+    "modules/caddyhttp/server_test.go",
+    "TestServer_LogRequest_WithTrace"
+   ],
+   [
+    "modules/caddyhttp/server_test.go",
+    "TestServer_LogRequest_WithWriteError"
+   ]
+  ]
+ },
+ {
+  "file": "modules/logging/filters.go",
+  "line": 755,
+  "col": 6,
+  "name": "replaceSetCookieValue",
+  "recv": null,
+  "callers": [
+   [
+    "modules/logging/filters.go",
+    "filterLine"
+   ]
+  ]
+ },
+ {
+  "file": "modules/logging/appendencoder.go",
+  "line": 322,
+  "col": 25,
+  "name": "EncodeEntry",
+  "recv": "AppendEncoder",
+  "callers": [
+   [
+    "modules/logging/appendencoder.go",
+    "EncodeEntry"
+   ],
+   [
+    "modules/logging/filterencoder.go",
+    "EncodeEntry"
+   ],
+   [
+    "modules/logging/journaldencoder.go",
+    "EncodeEntry"
+   ]
+  ]
+ },
+ {
+  "file": "listeners.go",
+  "line": 211,
+  "col": 26,
+  "name": "IsUnixNetwork",
+  "recv": "NetworkAddress",
+  "callers": [
+   [
+    "admin.go",
+    "allowedOrigins"
+   ],
+   [
+    "admin.go",
+    "newAdminHandler"
+   ],
+   [
+    "cmd/commandfuncs.go",
+    "AdminAPIRequest"
+   ],
+   [
+    "listeners.go",
+    "JoinHostPort"
+   ],
+   [
+    "listeners.go",
+    "Listen"
+   ],
+   [
+    "listeners.go",
+    "isLoopback"
+   ],
+   [
+    "listeners.go",
+    "listen"
+   ],
+   [
+    "modules/caddyhttp/app.go",
+    "Start"
+   ],
+   [
+    "modules/caddyhttp/reverseproxy/healthchecks.go",
+    "doActiveHealthCheckForAllHosts"
+   ],
+   [
+    "modules/caddyhttp/staticresp.go",
+    "cmdRespond"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddyhttp/caddyauth/argon2id.go",
+  "line": 80,
+  "col": 23,
+  "name": "Hash",
+  "recv": "Argon2idHash",
+  "callers": [
+   [
+    "modules/caddyhttp/caddyauth/command.go",
+    "cmdHashPassword"
+   ],
+   [
+    "modules/caddyhttp/caddyauth/command.go",
+    "hashWithModule"
+   ]
+  ]
+ },
+ {
+  "file": "modules/caddytls/ondemand.go",
+  "line": 103,
+  "col": 28,
+  "name": "UnmarshalCaddyfile",
+  "recv": "PermissionByHTTP",
+  "callers": [
+   [
+    "caddyconfig/caddyfile/adapter.go",
+    "UnmarshalModule"
+   ],
+   [
+    "caddyconfig/httpcaddyfile/httptype.go",
+    "parseMatcherDefinitions"
+   ],
+   [
+    "modules/caddyhttp/matchers.go",
+    "ParseCaddyfileNestedMatcherSet"
+   ],
+   [
+    "modules/caddytls/connpolicy.go",
+    "ParseCaddyfileNestedMatcherSet"
+   ]
+  ]
+ }
+]

@@ -1,0 +1,210 @@
+[
+ {
+  "sha": "18c434b520daccef605b749c74dae727dca969c4",
+  "src": [
+   "astropy/modeling/functional_models.py",
+   "astropy/modeling/parameters.py"
+  ],
+  "tests": [
+   "astropy/modeling/tests/test_quantities_parameters.py"
+  ],
+  "subject": "Add test for non dimensionless getter/setter units"
+ },
+ {
+  "sha": "50a4d4fb3261d26b42126d3cad0dddc6a6a98026",
+  "src": [
+   "astropy/modeling/parameters.py"
+  ],
+  "tests": [
+   "astropy/modeling/tests/test_parameters.py",
+   "astropy/modeling/tests/test_quantities_parameters.py"
+  ],
+  "subject": "Bugfix for ufunc getter on parameter with units"
+ },
+ {
+  "sha": "959aff0cf0e53d4bc0aa9d6f34000eb253aa627e",
+  "src": [
+   "astropy/io/fits/column.py"
+  ],
+  "tests": [
+   "astropy/io/fits/tests/test_connect.py",
+   "astropy/io/fits/tests/test_table.py"
+  ],
+  "subject": "Support VLA columns with FITS Unified IO"
+ },
+ {
+  "sha": "e66040f0472d66dff08ce9eda579fab9fd105208",
+  "src": [
+   "astropy/samp/hub.py"
+  ],
+  "tests": [
+   "astropy/samp/tests/test_client.py"
+  ],
+  "subject": "add warning if notify_all did not find receiver"
+ },
+ {
+  "sha": "4c120866b9905c95dad4a7809a6e473593994cdc",
+  "src": [
+   "astropy/coordinates/angles.py"
+  ],
+  "tests": [
+   "astropy/coordinates/tests/test_formatting.py",
+   "astropy/visualization/wcsaxes/tests/test_formatter_locator.py"
+  ],
+  "subject": "Also have extra space for other formats"
+ },
+ {
+  "sha": "6c5e70e7aae609362b3c03adeaf06d63d1f95710",
+  "src": [
+   "astropy/coordinates/angles.py"
+  ],
+  "tests": [
+   "astropy/coordinates/tests/test_angles.py",
+   "astropy/coordinates/tests/test_formatting.py"
+  ],
+  "subject": "added space b/w value and unit"
+ },
+ {
+  "sha": "3ce3f9de07bcac971a7fd1458294265403b47c9b",
+  "src": [
+   "astropy/stats/circstats.py"
+  ],
+  "tests": [
+   "astropy/stats/tests/test_circstats.py"
+  ],
+  "subject": "[pre-commit.ci] auto fixes from pre-commit.com hooks"
+ },
+ {
+  "sha": "47ab1c38f52457a62e529ac2317d15c02f0ff0f5",
+  "src": [
+   "astropy/stats/circstats.py"
+  ],
+  "tests": [
+   "astropy/stats/tests/test_circstats.py"
+  ],
+  "subject": "[ENH]: allow axis and weights parameters in `vonmisesmle`"
+ },
+ {
+  "sha": "ba74c89a4ccb3d118059691aa5abb753f14317ac",
+  "src": [
+   "astropy/io/ascii/qdp.py"
+  ],
+  "tests": [
+   "astropy/io/ascii/tests/test_qdp.py"
+  ],
+  "subject": "Add a test and fix code to pass and add change log"
+ },
+ {
+  "sha": "057e11c7a6afdecc40b65913f69106ab43e15ae9",
+  "src": [
+   "astropy/modeling/functional_models.py"
+  ],
+  "tests": [
+   "astropy/modeling/tests/test_functional_models.py"
+  ],
+  "subject": "Update warning messages"
+ },
+ {
+  "sha": "66d7ce53d35fbb3c67406e960123e903396c1119",
+  "src": [
+   "astropy/units/quantity_helper/function_helpers.py"
+  ],
+  "tests": [
+   "astropy/units/tests/test_quantity_non_ufuncs.py"
+  ],
+  "subject": "Ensure the unit is kept if the output of np.median is nan"
+ },
+ {
+  "sha": "7140e81be393c5008dab8b3153d69f191a590abd",
+  "src": [
+   "astropy/coordinates/earth.py"
+  ],
+  "tests": [
+   "astropy/coordinates/tests/test_intermediate_transformations.py"
+  ],
+  "subject": "Make getting a topocentric ITRS position easier"
+ },
+ {
+  "sha": "29f396c664cf4f67ca7aeb3297cf9b1658df38cc",
+  "src": [
+   "astropy/utils/masked/core.py"
+  ],
+  "tests": [
+   "astropy/utils/masked/tests/test_functions.py"
+  ],
+  "subject": "Ensure masks are propagated correctly for ufunc.outer"
+ },
+ {
+  "sha": "3c303f405883f9df677931314b8348ecec30fb00",
+  "src": [
+   "astropy/time/formats.py"
+  ],
+  "tests": [
+   "astropy/time/tests/test_basic.py"
+  ],
+  "subject": "Disallow the use of quantity input for 'decimalyear' format."
+ },
+ {
+  "sha": "f0ffcd521d1a3e608b9eef755ae1c035b2257595",
+  "src": [
+   "astropy/time/core.py",
+   "astropy/time/formats.py"
+  ],
+  "tests": [
+   "astropy/time/tests/test_basic.py"
+  ],
+  "subject": "Use leap_second_strict with \"raise\", \"warn\" or \"silent\""
+ },
+ {
+  "sha": "e5bf028313b33eb8a92d139983964ccc18987162",
+  "src": [
+   "astropy/time/core.py",
+   "astropy/time/formats.py"
+  ],
+  "tests": [
+   "astropy/time/tests/test_basic.py"
+  ],
+  "subject": "Add strict arg to Time.to_datetime() for leap second handling"
+ },
+ {
+  "sha": "5e1cca7b8574dbf6fa9b43d1bac7b548465910ca",
+  "src": [
+   "astropy/utils/masked/core.py"
+  ],
+  "tests": [
+   "astropy/utils/masked/tests/test_functions.py"
+  ],
+  "subject": "Support masked where in ufuncs"
+ },
+ {
+  "sha": "d909e2c72e2aea53ce1deb5e0a8f21926a0c83c0",
+  "src": [
+   "astropy/io/fits/diff.py"
+  ],
+  "tests": [
+   "astropy/io/fits/tests/test_diff.py"
+  ],
+  "subject": "Fix FITSDiff for Q type VLA"
+ },
+ {
+  "sha": "cbd57cc44d4fbb69e1f9df031c89274f7343365b",
+  "src": [
+   "astropy/io/fits/hdu/image.py"
+  ],
+  "tests": [
+   "astropy/io/fits/tests/test_hdulist.py",
+   "astropy/io/fits/tests/test_image.py"
+  ],
+  "subject": "Fix missing .shape check for array data"
+ },
+ {
+  "sha": "9ee0a32bae0e00a6fec5ebc096ff82fd5435248b",
+  "src": [
+   "astropy/modeling/fitting.py"
+  ],
+  "tests": [
+   "astropy/modeling/tests/test_fitters.py"
+  ],
+  "subject": "fixing propagation of measurement uncertainties into parameter covariances"
+ }
+]

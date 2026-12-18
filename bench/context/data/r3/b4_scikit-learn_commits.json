@@ -1,0 +1,205 @@
+[
+ {
+  "sha": "e886ce4e1444c61b865e7839c9cff5464ee20ace",
+  "src": [
+   "sklearn/neighbors/_base.py"
+  ],
+  "tests": [
+   "sklearn/neighbors/tests/test_neighbors.py",
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.neighbors.sort_graph_by_row_values (#26173)"
+ },
+ {
+  "sha": "10344f9fb4fda5a4aa91231550dbd2282b4da04e",
+  "src": [
+   "sklearn/utils/__init__.py"
+  ],
+  "tests": [
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.utils.resample (#26139)"
+ },
+ {
+  "sha": "d8b05e080e3899809f4ddcba03ede7f9e2bd7599",
+  "src": [
+   "sklearn/datasets/_openml.py"
+  ],
+  "tests": [
+   "sklearn/datasets/tests/test_openml.py"
+  ],
+  "subject": "MNT use api.openml.org URLs for fetch_openml (#26171)"
+ },
+ {
+  "sha": "22ca6ffa29a4fcb2e2e8c9aa4aea63b6d6cb842f",
+  "src": [
+   "sklearn/datasets/_species_distributions.py"
+  ],
+  "tests": [
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.datasets.fetch_species_distributions (#26161)"
+ },
+ {
+  "sha": "d95a841b5aa6ecea3b82b733ee3dd3849210c28d",
+  "src": [
+   "sklearn/metrics/cluster/_supervised.py"
+  ],
+  "tests": [
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.metrics.cluster.entropy (#26162)"
+ },
+ {
+  "sha": "b58f44883c21adeb7ff3d149a95052bf6e6e2a45",
+  "src": [
+   "sklearn/datasets/_base.py"
+  ],
+  "tests": [
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.datasets.load_breast_cancer (#26165)"
+ },
+ {
+  "sha": "c7949ddd8aa1096ce3ab7102d54daf96b525a332",
+  "src": [
+   "sklearn/datasets/_base.py"
+  ],
+  "tests": [
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.datasets.load_diabetes (#26166)"
+ },
+ {
+  "sha": "0f295aa35bdbf95e22e523b992a07f42a03ab194",
+  "src": [
+   "sklearn/datasets/_base.py"
+  ],
+  "tests": [
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.datasets.load_iris (#26177)"
+ },
+ {
+  "sha": "100c11d3e1602647bad0a985987201829bd721ae",
+  "src": [
+   "sklearn/preprocessing/_data.py"
+  ],
+  "tests": [
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.preprocessing.power_transform (#26142)"
+ },
+ {
+  "sha": "d95ecbbccf75cbc7229afd2b536e4d482cbb994f",
+  "src": [
+   "sklearn/utils/_set_output.py"
+  ],
+  "tests": [
+   "sklearn/utils/tests/test_set_output.py"
+  ],
+  "subject": "FIX Keeps namedtuple's class when transform returns a tuple (#26121)"
+ },
+ {
+  "sha": "a790c09fbab756c42b676c1f7d193d01956f35db",
+  "src": [
+   "sklearn/datasets/_arff_parser.py"
+  ],
+  "tests": [
+   "sklearn/datasets/tests/test_openml.py"
+  ],
+  "subject": "MAINT remove deprecated is_categorical_dtype (#26156)"
+ },
+ {
+  "sha": "63297242d02d383c43ea67f8c0bc0d82695f701f",
+  "src": [
+   "sklearn/metrics/cluster/_supervised.py"
+  ],
+  "tests": [
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.metrics.rand_score (#26138)"
+ },
+ {
+  "sha": "861a759f2c529d408b0df7572c459405eff3f42b",
+  "src": [
+   "sklearn/metrics/cluster/_supervised.py"
+  ],
+  "tests": [
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.metrics.cluster.homogeneity_completeness_v_measure (#26137)"
+ },
+ {
+  "sha": "2c242135e2a1b796b98e4747737f7c23da164306",
+  "src": [
+   "sklearn/inspection/_permutation_importance.py"
+  ],
+  "tests": [
+   "sklearn/inspection/tests/test_permutation_importance.py",
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.inspection.permutation_importance (#26145)"
+ },
+ {
+  "sha": "f89af36a999e8e6a2631663ec3d18d551bdb67b1",
+  "src": [
+   "sklearn/metrics/cluster/_unsupervised.py"
+  ],
+  "tests": [
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.metrics.davies_bouldin_score  (#26136)"
+ },
+ {
+  "sha": "e74041fd9d4f8538f7091643d03cad1cb97155cc",
+  "src": [
+   "sklearn/metrics/cluster/_unsupervised.py"
+  ],
+  "tests": [
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.metrics.calinski_harabasz_score  (#26135)"
+ },
+ {
+  "sha": "3023f197f5b3e3bd4f80bbac43246e640eec694a",
+  "src": [
+   "sklearn/metrics/cluster/_supervised.py"
+  ],
+  "tests": [
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.metrics.adjusted_rand_score (#26134)"
+ },
+ {
+  "sha": "c8fb5611823a878cf96236064b0f08dc4f5c5211",
+  "src": [
+   "sklearn/datasets/_rcv1.py"
+  ],
+  "tests": [
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.datasets.fetch_rcv1 (#26126)"
+ },
+ {
+  "sha": "24f68c2a9e6a099e5cf0ccd70d48c392dc90e593",
+  "src": [
+   "sklearn/preprocessing/_data.py"
+  ],
+  "tests": [
+   "sklearn/tests/test_public_functions.py"
+  ],
+  "subject": "MAINT Parameters validation for sklearn.preprocessing.robust_scale (#26086)"
+ },
+ {
+  "sha": "cf3573ee90c541c82d22b80d57c9dec7d99fc58d",
+  "src": [
+   "sklearn/_loss/link.py",
+   "sklearn/_loss/loss.py"
+  ],
+  "tests": [
+   "sklearn/_loss/tests/test_link.py"
+  ],
+  "subject": "ENH add exponential loss (#25965)"
+ }
+]
