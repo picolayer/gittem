@@ -155,7 +155,7 @@ sccache (WebDAV backend), Bazel's and Gradle's HTTP caches can use the same endp
 - A hub that starts with no pack for a repo first takes a teammate's.
 - Parse results are data, not code, so packs need no trust: a stale entry only mislabels symbols until the file changes.
 
-**Measured on the monorepo (22,497 files):**
+**Measured on a production monorepo (22,497 files):**
 
 | Cold index | Time |
 |---|---|

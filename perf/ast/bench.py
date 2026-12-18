@@ -8,7 +8,7 @@ to answer, and how long the calls take:
 
 Sizes are bytes; tokens are estimated at 4 bytes each. Read-only on the repository.
 
-  python3 perf/ast/bench.py --repo <path> --hub http://127.0.0.1:7420 --token <t> --project monorepo
+  python3 perf/ast/bench.py --repo <path> --hub http://127.0.0.1:7420 --token <t> --project <id>
 """
 
 import argparse
@@ -85,7 +85,7 @@ def main():
     ap.add_argument("--repo", required=True)
     ap.add_argument("--hub", default="http://127.0.0.1:7420")
     ap.add_argument("--token", required=True)
-    ap.add_argument("--project", default="monorepo")
+    ap.add_argument("--project", required=True, help="the project id on the hub")
     ap.add_argument("--gm", default=os.path.join(os.path.dirname(__file__), "../../target/release/gm"))
     ap.add_argument("--only-baseline", action="store_true")
     ap.add_argument("--out")
