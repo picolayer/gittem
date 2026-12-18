@@ -22,6 +22,7 @@ mod design;
 mod design_issues;
 mod diagnostics;
 mod docs;
+mod files;
 mod forge;
 mod git;
 mod history;

@@ -280,11 +280,9 @@ impl Hub {
                     .collect(),
             }
         };
-        if let Ok(text) = serde_json::to_string(&saved) {
-            let tmp = path.with_extension("json.tmp");
-            if std::fs::write(&tmp, text).is_ok() {
-                let _ = std::fs::rename(&tmp, &path);
-            }
+        match serde_json::to_string(&saved) {
+            Ok(text) => crate::files::save(&path, text),
+            Err(e) => tracing::warn!("couldn't save the hub's state: {e}"),
         }
     }
 

@@ -49,8 +49,10 @@ pub fn start_full(hub: &SharedHub, project: &str, root: &Path) -> bool {
     std::thread::spawn(move || {
         let tc = toolchain_for(&hub, &project, &root);
         let r = crate::coverage::run(&root, &tc, None);
-        if !r.files.is_empty() {
-            let _ = crate::coverage::store(&root, &r);
+        if !r.files.is_empty()
+            && let Err(e) = crate::coverage::store(&root, &r)
+        {
+            tracing::warn!("couldn't store coverage for {}: {e:#}", root.display());
         }
         hub.cov.tracking.lock().unwrap().remove(&project);
         hub.emit("coverage", &serde_json::json!({ "project": project, "runs": r.runs }));
@@ -80,7 +82,9 @@ pub fn base_moved(hub: &SharedHub, project: &str, root: &Path, head: &str) {
             let tc = toolchain_for(&hub, &project, &root);
             let r = crate::coverage::run(&root, &tc, None);
             if !r.files.is_empty() {
-                let _ = crate::coverage::store(&root, &r);
+                if let Err(e) = crate::coverage::store(&root, &r) {
+                    tracing::warn!("couldn't store coverage for {}: {e:#}", root.display());
+                }
                 tracing::info!(
                     "coverage of {project} at {}: {:.1}% of {} lines ({} ms)",
                     &head[..8.min(head.len())],
@@ -142,8 +146,10 @@ pub fn patch(hub: &SharedHub, project: &str, wt: &Path, wait: Duration) -> Patch
                 } else {
                     crate::coverage::run(&wt, &tc, Some(&tests))
                 };
-                if !r.files.is_empty() {
-                    let _ = crate::coverage::store(&wt, &r);
+                if !r.files.is_empty()
+                    && let Err(e) = crate::coverage::store(&wt, &r)
+                {
+                    tracing::warn!("couldn't store coverage for {}: {e:#}", wt.display());
                 }
                 let p = crate::coverage::patch(&wt, &base, &r);
                 Ok((tests.len(), r, p))

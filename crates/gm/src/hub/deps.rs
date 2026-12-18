@@ -121,12 +121,10 @@ fn spawn_enrich(hub: SharedHub, id: String, root: PathBuf, mut inv: Inventory) {
     tokio::spawn(async move {
         let r = deps::enrich(&mut inv, &root).await;
         let facts = Arc::new(inv.facts());
-        if r.is_ok() {
-            let p = facts_path(&id);
-            let _ = std::fs::create_dir_all(p.parent().unwrap());
-            if let Ok(t) = serde_json::to_string(&*facts) {
-                let _ = std::fs::write(&p, t);
-            }
+        if r.is_ok()
+            && let Ok(t) = serde_json::to_string(&*facts)
+        {
+            crate::files::save(&facts_path(&id), t);
         }
         {
             let mut m = hub.deps.entries.lock().unwrap();

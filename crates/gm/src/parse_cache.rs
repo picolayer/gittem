@@ -12,7 +12,6 @@
 //!          nnames (name)* nocc (name line_delta col)*
 
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
@@ -159,14 +158,7 @@ pub fn put(repo: &str, entries: Pack, force: bool) {
     });
 }
 
-pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    std::fs::File::create(&tmp)?.write_all(bytes)?;
-    std::fs::rename(&tmp, path)
-}
+pub use crate::files::write_atomic;
 
 // --- encoding ---
 
