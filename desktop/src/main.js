@@ -21,6 +21,8 @@ let win = null;
 let tray = null;
 /** @type {import("node:child_process").ChildProcess[]} */
 const children = [];
+/** Set once the app starts quitting, so children that exit then aren't reported as failures. */
+let quitting = false;
 let state = { owned: false, repo: null, error: null };
 
 // ---------- config & paths ----------
@@ -91,7 +93,7 @@ function start(args, label) {
   child.on("exit", (code) => {
     const i = children.indexOf(child);
     if (i >= 0) children.splice(i, 1);
-    if (!app.isQuitting && code !== 0) console.warn(`${label} exited with ${code}`);
+    if (!quitting && code !== 0) console.warn(`${label} exited with ${code}`);
   });
   children.push(child);
   return child;
@@ -320,7 +322,7 @@ if (!app.requestSingleInstanceLock()) {
     if (process.platform !== "darwin") app.quit();
   });
   app.on("before-quit", () => {
-    app.isQuitting = true;
+    quitting = true;
     stopChildren();
   });
 }
