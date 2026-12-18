@@ -230,7 +230,8 @@ export const useHub = create<State & Actions>()((set, get) => {
         if (currentProjectId(get()) === id && r.project === id)
           setWorktrees(Object.fromEntries(r.worktrees.map((w) => [w.path, w])))
       },
-      () => {}
+      // An unreachable hub shows in the connection state; the next worktree event reloads.
+      () => undefined
     )
   }
 
@@ -246,7 +247,8 @@ export const useHub = create<State & Actions>()((set, get) => {
       (s) => {
         if (currentProjectId(get()) === id) set({ code: s })
       },
-      () => {}
+      // The project's summary from the project list stays shown.
+      () => undefined
     )
   }
 

@@ -649,9 +649,9 @@ function Messages({
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" })
   }, [msgs.length])
-  // Seen here = read.
+  // Seen here = read. Best effort: if it fails, the messages stay unread until seen again.
   useEffect(() => {
-    if (unread > 0) void api.teamRead(next)
+    if (unread > 0) api.teamRead(next).catch(() => undefined)
   }, [unread, next])
   const targets = useMemo(
     () => [

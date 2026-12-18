@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useState } from "react"
 import {
   ArchiveRestoreIcon,
   Loader2Icon,
@@ -10,6 +10,7 @@ import { toast } from "sonner"
 
 import { api } from "@/api/client"
 import { currentProjectId, useHub } from "@/api/store"
+import { useApi } from "@/api/use-api"
 import type { Worktree, WorktreeLifecycle } from "@/api/types"
 import { Mono } from "@/components/app/page"
 import { Button } from "@/components/ui/button"
@@ -36,14 +37,8 @@ export function useLifecycle() {
   const version = useHub((s) => s.worktreeLifecycleVersion)
   const project = useHub(currentProjectId)
   const paths = useHub((s) => Object.keys(s.worktrees).sort().join("\n"))
-  const [data, setData] = useState<WorktreeLifecycle | null>(null)
-  const load = useCallback(() => {
-    api.worktreeLifecycle().then(setData, () => {})
-  }, [])
-  useEffect(() => {
-    load()
-  }, [load, version, project, paths])
-  return data
+  // A failed reload keeps what was shown; the next event tries again.
+  return useApi(() => api.worktreeLifecycle(), [version, project, paths]).data
 }
 
 export function NewWorktreeButton({
