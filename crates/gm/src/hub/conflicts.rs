@@ -12,13 +12,14 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Mutex;
 
 use serde::Serialize;
 
 use super::worktrees::Worktree;
 use crate::forge::ChangeRequest;
+use crate::git;
+use crate::text::hash;
 
 /// Above this many changed files a piece of work is a mass change (a rename, a reformat): it's
 /// listed with its files but not diffed line by line.
@@ -93,13 +94,6 @@ pub struct ConflictReport {
 
 type Range = (u32, u32, u64);
 
-fn hash(s: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    s.hash(&mut h);
-    h.finish()
-}
-
 /// One diffed piece of work: changed files → changed base ranges (empty: whole file / added).
 #[derive(Clone, Default)]
 struct Diff {
@@ -132,19 +126,6 @@ fn shift(line: u32, moves: &[(u32, u32, u32, u32)]) -> u32 {
         }
     }
     (line as i64 + delta).max(0) as u32
-}
-
-fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=off"])
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .output()
-        .ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// `@@ -a,b +c,d @@` hunks of a `-U0` diff → per file, base line ranges, each with a hash of
@@ -212,7 +193,7 @@ fn diff_range(dir: &Path, from: &str, to: Option<&str>, paths: &[String]) -> Dif
         args.push("--");
         args.extend(paths.iter().map(|s| s.as_str()));
     }
-    let names = git(dir, &args).unwrap_or_default();
+    let names = git::read(dir, &args).unwrap_or_default();
     let count = names.lines().count();
     if count > MAX_FILES_FOR_HUNKS {
         d.mass = true;
@@ -232,7 +213,7 @@ fn diff_range(dir: &Path, from: &str, to: Option<&str>, paths: &[String]) -> Dif
         args.push("--");
         args.extend(paths.iter().map(|s| s.as_str()));
     }
-    parse_hunks(&git(dir, &args).unwrap_or_default(), &mut d);
+    parse_hunks(&git::read(dir, &args).unwrap_or_default(), &mut d);
     d
 }
 
@@ -362,7 +343,7 @@ pub fn compute(
     // Long-lived branches work can target; a worktree targets the one it branched from most recently.
     let mut targets: Vec<String> = vec![base.to_string()];
     for b in ["origin/main", "origin/master", "origin/develop", "origin/staging", "origin/release"] {
-        if !targets.iter().any(|t| t == b) && git(root, &["rev-parse", "--verify", "--quiet", b]).is_some() {
+        if !targets.iter().any(|t| t == b) && git::read(root, &["rev-parse", "--verify", "--quiet", b]).is_some() {
             targets.push(b.to_string());
         }
     }
@@ -411,16 +392,17 @@ pub fn compute(
     for p in pulls.iter().filter(|p| p.state == "open" || p.state == "draft") {
         let Some(branch) = Some(p.branch.as_str()).filter(|b| !checked_out.contains(b)) else { continue };
         let r = format!("refs/remotes/origin/{branch}");
-        let Some(sha) = git(root, &["rev-parse", "--verify", "--quiet", &r]).map(|s| s.trim().to_string()) else {
+        let Some(sha) = git::read(root, &["rev-parse", "--verify", "--quiet", &r]).map(|s| s.trim().to_string()) else {
             continue;
         };
         let pr_target = format!("origin/{}", p.base);
-        let pr_target =
-            if targets.contains(&pr_target) || git(root, &["rev-parse", "--verify", "--quiet", &pr_target]).is_some() {
-                pr_target
-            } else {
-                base.to_string()
-            };
+        let pr_target = if targets.contains(&pr_target)
+            || git::read(root, &["rev-parse", "--verify", "--quiet", &pr_target]).is_some()
+        {
+            pr_target
+        } else {
+            base.to_string()
+        };
         items.push(Item {
             work: Work {
                 id: format!("pr:{}", p.number),
@@ -469,13 +451,15 @@ pub fn compute(
                     let head = it.from_head.as_deref().unwrap_or("HEAD");
                     // The target, and the merge base with it.
                     let chosen: Option<(String, String)> = match &it.pr_target {
-                        Some(t) => git(&it.dir, &["merge-base", head, t]).map(|m| (t.clone(), m.trim().to_string())),
+                        Some(t) => {
+                            git::read(&it.dir, &["merge-base", head, t]).map(|m| (t.clone(), m.trim().to_string()))
+                        }
                         None => targets
                             .iter()
                             .filter_map(|t| {
-                                let mb = git(&it.dir, &["merge-base", head, t])?.trim().to_string();
+                                let mb = git::read(&it.dir, &["merge-base", head, t])?.trim().to_string();
                                 // Fewest commits of our own on top: the branch we started from.
-                                let n: u64 = git(&it.dir, &["rev-list", "--count", &format!("{mb}..{head}")])?
+                                let n: u64 = git::read(&it.dir, &["rev-list", "--count", &format!("{mb}..{head}")])?
                                     .trim()
                                     .parse()
                                     .ok()?;
@@ -495,7 +479,7 @@ pub fn compute(
                     };
                     if it.from_head.is_none() {
                         // Untracked new files count as added.
-                        if let Some(u) = git(&it.dir, &["ls-files", "--others", "--exclude-standard"]) {
+                        if let Some(u) = git::read(&it.dir, &["ls-files", "--others", "--exclude-standard"]) {
                             for f in u.lines().take(MAX_FILES_FOR_HUNKS) {
                                 d.files.entry(f.to_string()).or_default();
                                 // Unknown content: hash the path with the worktree, so two never match.
@@ -519,7 +503,9 @@ pub fn compute(
     // Cached by (merge base, target commit, work state); 3 git processes at a time.
     let target_sha: HashMap<String, String> = targets
         .iter()
-        .filter_map(|t| Some((t.clone(), git(root, &["rev-parse", "--verify", "--quiet", t])?.trim().to_string())))
+        .filter_map(|t| {
+            Some((t.clone(), git::read(root, &["rev-parse", "--verify", "--quiet", t])?.trim().to_string()))
+        })
         .collect();
     let keys: Vec<Option<String>> = items
         .iter()

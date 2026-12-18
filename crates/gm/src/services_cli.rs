@@ -1,5 +1,6 @@
 //! `gm services`: start, stop and follow this checkout's local services through the hub.
 
+use crate::text::urlencode;
 use anyhow::{Result, anyhow, bail};
 use clap::Subcommand;
 use serde_json::Value;
@@ -57,18 +58,6 @@ impl Hub {
         }
         Ok(v)
     }
-}
-
-fn urlencode(s: &str) -> String {
-    s.bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect()
 }
 
 pub async fn run(hub: String, token: Option<String>, cmd: Option<Cmd>) -> Result<i32> {

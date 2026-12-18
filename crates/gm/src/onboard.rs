@@ -7,9 +7,9 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
 use std::time::Instant;
 
+use crate::git;
 use serde::Serialize;
 
 pub const PROJECT_FILE: &str = ".gittem/project.yaml";
@@ -57,29 +57,24 @@ pub struct HubTarget {
     pub skip: bool,
 }
 
-fn git(path: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new(crate::sysdetect::git()).arg("-C").arg(path).args(args).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
-
 fn git_facts(path: &Path) -> GitFacts {
-    if git(path, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Some("true") {
+    if git::read_trimmed(path, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Some("true") {
         return GitFacts::default();
     }
-    let default_branch = git(path, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+    let default_branch = git::read_trimmed(path, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
         .map(|s| s.trim_start_matches("origin/").to_string())
         .or_else(|| {
             ["main", "master"]
                 .iter()
-                .find(|b| git(path, &["rev-parse", "--verify", "-q", b]).is_some())
+                .find(|b| git::read_trimmed(path, &["rev-parse", "--verify", "-q", b]).is_some())
                 .map(|b| b.to_string())
         });
-    let branch = git(path, &["branch", "--show-current"]).filter(|s| !s.is_empty());
+    let branch = git::read_trimmed(path, &["branch", "--show-current"]).filter(|s| !s.is_empty());
     GitFacts {
         is_repo: true,
         default_branch: default_branch.or_else(|| branch.clone()),
         branch,
-        commits: git(path, &["rev-list", "--count", "HEAD"]).and_then(|s| s.parse().ok()),
+        commits: git::read_trimmed(path, &["rev-list", "--count", "HEAD"]).and_then(|s| s.parse().ok()),
     }
 }
 
@@ -236,18 +231,13 @@ pub async fn init(path: &Path, name: Option<String>, hub: &HubTarget) -> anyhow:
     if root.join(PROJECT_FILE).exists() {
         return Ok((Init::AlreadyProject, onboard(&root, name, false, hub).await?));
     }
-    let existing = git(&root, &["rev-parse", "HEAD"]).is_some()
+    let existing = git::read_trimmed(&root, &["rev-parse", "HEAD"]).is_some()
         || std::fs::read_dir(&root)?.flatten().any(|e| !e.file_name().to_string_lossy().starts_with('.'));
     if existing {
         return Ok((Init::Onboarded, onboard(&root, name, false, hub).await?));
     }
-    if git(&root, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Some("true") {
-        let ok = Command::new(crate::sysdetect::git())
-            .arg("-C")
-            .arg(&root)
-            .args(["init", "-q", "-b", "main"])
-            .status()?
-            .success();
+    if git::read_trimmed(&root, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Some("true") {
+        let ok = crate::git::command(&root).args(["init", "-q", "-b", "main"]).status()?.success();
         anyhow::ensure!(ok, "git init failed");
     }
     let name = name.unwrap_or_else(|| {

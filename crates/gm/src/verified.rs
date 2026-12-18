@@ -14,6 +14,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use crate::git;
+use crate::text;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -158,33 +160,17 @@ pub fn load(commit: &str) -> Option<Record> {
     serde_json::from_slice(&std::fs::read(path_of(commit)).ok()?).ok()
 }
 
-fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
-}
-
 /// The commit and tree `rev` names.
 pub fn resolve(root: &Path, rev: &str) -> Option<(String, String)> {
-    let c = git(root, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")])?;
-    let t = git(root, &["rev-parse", &format!("{c}^{{tree}}")])?;
+    let c = git::read_trimmed(root, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")])?;
+    let t = git::read_trimmed(root, &["rev-parse", &format!("{c}^{{tree}}")])?;
     Some((c, t))
 }
 
 /// Files changed or added and not ignored: what a commit doesn't hold.
 pub fn uncommitted(root: &Path) -> Vec<String> {
-    let o = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--untracked-files=all"])
-        .env("GIT_OPTIONAL_LOCKS", "0")
+    let o = crate::git::read_command(root)
+        .args(["status", "--porcelain=v1", "-z", "--untracked-files=all"])
         .stderr(Stdio::null())
         .output();
     let Ok(o) = o else { return vec!["(git status failed)".into()] };
@@ -386,15 +372,18 @@ pub fn from_outcome(out: &Value, root: &Path, commit: &str, tree: &str, started:
 /// parents), made of every job: what `--since auto` builds on.
 pub fn nearest(root: &Path) -> Option<Record> {
     let ok = |c: &str| load(c.trim()).filter(|r| r.ok && r.job.is_none() && valid(r));
-    let revs = git(root, &["rev-list", "--first-parent", "-n", "30", "HEAD"])?;
+    let revs = git::read_trimmed(root, &["rev-list", "--first-parent", "-n", "30", "HEAD"])?;
     if let Some(r) = revs.lines().find_map(ok) {
         return Some(r);
     }
     // A rebase takes the commits verified before it out of the branch's history; the branch's
     // reflog still has them. The diff from such a commit is everything that differs from it, the
     // base's changes included, so building on it is as sound as building on an ancestor.
-    let branch = git(root, &["symbolic-ref", "-q", "--short", "HEAD"])?;
-    let log = git(root, &["reflog", "show", "--format=%H", "-n", "50", &format!("refs/heads/{}", branch.trim())])?;
+    let branch = git::read_trimmed(root, &["symbolic-ref", "-q", "--short", "HEAD"])?;
+    let log = git::read_trimmed(
+        root,
+        &["reflog", "show", "--format=%H", "-n", "50", &format!("refs/heads/{}", branch.trim())],
+    )?;
     log.lines().find_map(ok)
 }
 
@@ -445,15 +434,8 @@ pub const KEYS_FILE: &str = ".gittem/verified-keys";
 
 fn git_in(root: &Path, args: &[&str], stdin: Option<&[u8]>) -> Result<String, String> {
     use std::io::Write;
-    let mut c = Command::new(crate::sysdetect::git());
-    c.arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    let mut c = crate::git::read_command(root);
+    c.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
     if stdin.is_some() {
         c.stdin(Stdio::piped());
     }
@@ -707,10 +689,6 @@ pub fn ci_check(root: &Path, o: &CiCheck) -> (bool, String) {
     }
 }
 
-fn dur(s: f64) -> String {
-    if s < 60.0 { format!("{s:.1} s") } else { format!("{}m{:02}s", (s / 60.0) as u64, (s % 60.0) as u64) }
-}
-
 /// One line: what passed, how long it took, where.
 pub fn headline(r: &Record) -> String {
     let failed = r.steps.iter().filter(|s| !s.ok && !s.may_fail).count();
@@ -721,7 +699,7 @@ pub fn headline(r: &Record) -> String {
     } else {
         format!("{failed} of {} steps failed", r.steps.len())
     };
-    format!("{what} in {} on {} ({}, {})", dur(r.secs), r.machine.host, r.machine.os, r.machine.arch)
+    format!("{what} in {} on {} ({}, {})", text::secs(r.secs), r.machine.host, r.machine.os, r.machine.arch)
 }
 
 /// The record for a person: `signer` says whose key signed it ("this hub", "teammate ann", …).
@@ -762,7 +740,7 @@ pub fn render(r: &Record, valid: bool, signer: &str) -> String {
             "FAIL"
         };
         let cmd: String = s.command.lines().next().unwrap_or("").chars().take(100).collect();
-        o.push_str(&format!("  {mark} {:<6} {:>8}  {cmd}\n", s.kind, dur(s.secs)));
+        o.push_str(&format!("  {mark} {:<6} {:>8}  {cmd}\n", s.kind, text::secs(s.secs)));
         if !s.failing_tests.is_empty() {
             o.push_str(&format!(
                 "       failing: {}\n",

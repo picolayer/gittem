@@ -26,8 +26,10 @@ use serde_json::{Value, json};
 
 use super::projects::Project;
 use super::state::Hub;
+use crate::git;
 use crate::index::CodeIndex;
 use crate::notes::{Anchor, Note, Relation, State};
+use crate::text::hash;
 
 #[derive(Deserialize, Default, Clone)]
 pub struct Request {
@@ -166,13 +168,6 @@ fn budget_for(moment: &str) -> usize {
         "stop" => 3000,
         _ => 2000,
     }
-}
-
-fn hash(s: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    s.hash(&mut h);
-    h.finish()
 }
 
 impl Engine {
@@ -400,25 +395,12 @@ pub fn why(hub: &Hub, q: &NotesRequest) -> Result<Value, String> {
     // Line numbers are the checkout's; git follows them from HEAD's copy of the file.
     let file = lines.as_ref().map(|x| x.path.clone()).or(a.file().map(str::to_string));
     let dirty = file.as_ref().is_some_and(|f| {
-        std::process::Command::new(crate::sysdetect::git())
-            .arg("-C")
-            .arg(&root)
-            .args(["diff", "--quiet", "HEAD", "--", f])
-            .status()
-            .is_ok_and(|s| !s.success())
+        crate::git::read_command(&root).args(["diff", "--quiet", "HEAD", "--", f]).status().is_ok_and(|s| !s.success())
     });
     let log = |args: Vec<String>| -> Option<String> {
         let r = r2.clone();
         within(Duration::from_secs(10), move || {
-            let o = std::process::Command::new(crate::sysdetect::git())
-                .arg("-C")
-                .arg(&r)
-                .args(["-c", "core.fsmonitor=false"])
-                .args(&args)
-                .env("GIT_OPTIONAL_LOCKS", "0")
-                .stderr(std::process::Stdio::null())
-                .output()
-                .ok()?;
+            let o = crate::git::read_command(&r).args(&args).stderr(std::process::Stdio::null()).output().ok()?;
             o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
         })
         .flatten()
@@ -785,19 +767,6 @@ fn relative(root: &Path, f: &str) -> Option<String> {
     }
 }
 
-fn git(root: &Path, args: &[&str]) -> Option<String> {
-    std::process::Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-}
-
 /// "1 file", "3 files".
 fn count(n: usize, noun: &str) -> String {
     format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
@@ -840,7 +809,11 @@ fn behind(root: &Path, items: &mut Vec<Item>) {
     type Seen = HashMap<PathBuf, (Instant, String, Option<crate::branches::Behind>)>;
     static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
     let s = crate::branches::settings(root);
-    let stamp = format!("{}:{}", git(root, &["rev-parse", "HEAD"]).unwrap_or_default(), crate::branches::fetches());
+    let stamp = format!(
+        "{}:{}",
+        git::read_trimmed(root, &["rev-parse", "HEAD"]).unwrap_or_default(),
+        crate::branches::fetches()
+    );
     let cached = SEEN
         .lock()
         .unwrap()
@@ -875,7 +848,7 @@ fn behind(root: &Path, items: &mut Vec<Item>) {
 }
 
 fn session_where(hub: &Hub, p: &Project, root: &Path, items: &mut Vec<Item>) {
-    let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD");
+    let branch = git::read_trimmed(root, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD");
     let base = crate::checks::resolve_base(root, None, None);
     let changed = crate::checks::changed_files(root, &base).unwrap_or_default();
     let where_ = match &branch {
@@ -2388,7 +2361,7 @@ fn stop(
             });
         }
     }
-    if let Some(b) = git(root, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD") {
+    if let Some(b) = git::read_trimmed(root, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD") {
         let base = crate::checks::resolve_base(root, None, None);
         let changed = crate::checks::changed_files(root, &base).unwrap_or_default();
         inbox(hub, &b, &changed, items);

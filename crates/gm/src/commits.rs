@@ -6,7 +6,6 @@
 //! message being written when `gm check --message-file` is the `commit-msg` git hook.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 use serde::Serialize;
 
@@ -180,13 +179,7 @@ pub struct Logged {
 
 /// The commits in `range` (`a..b`), oldest first, without the ones git wrote itself.
 pub fn log(root: &Path, range: &str, rules: &Rules) -> anyhow::Result<Vec<Logged>> {
-    let o = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["log", "--reverse", "--format=%H%x1f%B%x1e", range, "--"])
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stdin(Stdio::null())
-        .output()?;
+    let o = crate::git::read_command(root).args(["log", "--reverse", "--format=%H%x1f%B%x1e", range, "--"]).output()?;
     if !o.status.success() {
         anyhow::bail!("git log {range}: {}", String::from_utf8_lossy(&o.stderr).trim());
     }
@@ -216,6 +209,7 @@ pub fn bump<'a>(ms: impl IntoIterator<Item = &'a Message>) -> Bump {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     fn ok(s: &str) -> Message {
         parse(s, &Rules::default()).unwrap_or_else(|e| panic!("{s:?}: {e}"))

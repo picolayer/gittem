@@ -10,10 +10,10 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 use serde::Serialize;
 
+use crate::git;
 use crate::impact::{self, Request};
 use crate::index::CodeIndex;
 
@@ -41,24 +41,11 @@ pub struct BaseImpact {
     pub verdict: &'static str,
 }
 
-fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
-}
-
 /// What `base` (a commit) brings to the worktree at `wt`; None when it brings nothing, or the
 /// worktree has no change of its own.
 pub fn assess(wt: &Path, idx: &CodeIndex, base_name: &str, base: &str) -> Option<BaseImpact> {
-    let head = git(wt, &["rev-parse", "HEAD"])?;
-    let mb = git(wt, &["merge-base", &head, base])?;
+    let head = git::read_trimmed(wt, &["rev-parse", "HEAD"])?;
+    let mb = git::read_trimmed(wt, &["merge-base", &head, base])?;
     if mb == base {
         return None;
     }
@@ -71,7 +58,7 @@ pub fn assess(wt: &Path, idx: &CodeIndex, base_name: &str, base: &str) -> Option
     }
     let range = format!("{mb}..{base}");
     let theirs = impact::analyze(wt, idx, &req(None, Some(&range))).ok()?;
-    let commits = git(wt, &["rev-list", "--count", &range]).and_then(|n| n.parse().ok()).unwrap_or(0);
+    let commits = git::read_trimmed(wt, &["rev-list", "--count", &range]).and_then(|n| n.parse().ok()).unwrap_or(0);
     let incoming: Vec<String> = theirs.changed.iter().map(|c| c.path.clone()).collect();
     let ours_files: BTreeSet<&str> = ours.changed.iter().map(|c| c.path.as_str()).collect();
     let same_files: Vec<String> = incoming.iter().filter(|f| ours_files.contains(f.as_str())).cloned().collect();
@@ -92,7 +79,7 @@ pub fn assess(wt: &Path, idx: &CodeIndex, base_name: &str, base: &str) -> Option
     let verified = crate::verified::load(&head).filter(|r| r.ok).map(|r| (r.commit, verdict == "disjoint"));
     Some(BaseImpact {
         worktree: wt.to_string_lossy().into_owned(),
-        branch: git(wt, &["symbolic-ref", "--quiet", "--short", "HEAD"]),
+        branch: git::read_trimmed(wt, &["symbolic-ref", "--quiet", "--short", "HEAD"]),
         base: base_name.to_string(),
         commits,
         incoming,
@@ -167,6 +154,7 @@ pub fn describe(b: &BaseImpact) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     fn sh(dir: &Path, args: &[&str]) {
         let o = Command::new("git")
@@ -221,7 +209,7 @@ mod tests {
         write(&wt, "app/billing.py", "def total(xs):\n    return sum(x for x in xs if x)\n");
         sh(&wt, &["commit", "-qam", "skip zeros"]);
         let idx = CodeIndex::build(&wt).unwrap();
-        let head = |d: &Path| git(d, &["rev-parse", "HEAD"]).unwrap();
+        let head = |d: &Path| git::read_trimmed(d, &["rev-parse", "HEAD"]).unwrap();
 
         // The base changes users: nothing the feature's tests reach.
         write(&main, "app/users.py", "def name(u):\n    return u.get('name', '')\n");

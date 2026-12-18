@@ -4,12 +4,13 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
-use std::process::Command;
 
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::context_health::{Checker, as_repo_path, path_tokens, resolve_up};
+use crate::git;
+use crate::paths::dir_of;
 
 /// Optional settings: which files are architecture docs.
 pub const CONFIG: &str = ".gittem/docs.yaml";
@@ -126,22 +127,9 @@ impl Report {
     }
 }
 
-fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
-}
-
 /// Tracked and untracked (not ignored) files.
 fn files(root: &Path) -> Vec<String> {
-    git(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+    git::read(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
         .unwrap_or_default()
         .split('\0')
         .filter(|f| !f.is_empty())
@@ -166,10 +154,6 @@ pub fn select(root: &Path, files: &[String]) -> Vec<String> {
         })
         .cloned()
         .collect()
-}
-
-fn dir_of(path: &str) -> &str {
-    path.rsplit_once('/').map(|(d, _)| d).unwrap_or("")
 }
 
 /// A path-like reference in a doc: how it's written, and the repository path it names when it is
@@ -248,7 +232,7 @@ fn change(root: &Path, base_sha: &str) -> (HashSet<String>, BTreeMap<String, Str
     let mut deleted = HashSet::new();
     let mut renamed = BTreeMap::new();
     let mut touched = HashSet::new();
-    let out = git(root, &["diff", "--name-status", "-M", "-z", base_sha]).unwrap_or_default();
+    let out = git::read(root, &["diff", "--name-status", "-M", "-z", base_sha]).unwrap_or_default();
     let mut it = out.split('\0').filter(|s| !s.is_empty());
     while let Some(st) = it.next() {
         match st.chars().next() {
@@ -272,7 +256,7 @@ fn change(root: &Path, base_sha: &str) -> (HashSet<String>, BTreeMap<String, Str
             None => break,
         }
     }
-    for f in git(root, &["ls-files", "-z", "--others", "--exclude-standard"])
+    for f in git::read(root, &["ls-files", "-z", "--others", "--exclude-standard"])
         .unwrap_or_default()
         .split('\0')
         .filter(|f| !f.is_empty())
@@ -669,6 +653,7 @@ pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     fn g(dir: &Path, args: &[&str]) {
         let ok = Command::new("git")

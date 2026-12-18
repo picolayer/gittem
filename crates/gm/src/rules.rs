@@ -15,6 +15,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::index::skip_dir;
+use crate::paths;
 
 /// Agents gittem knows about: (id, display name, what it reads).
 pub const AGENTS: &[(&str, &str, &str)] = &[
@@ -577,10 +578,6 @@ fn join_rel(dir: &str, p: &str) -> String {
 // ---------------------------------------------------------------------------------------------
 // Scan
 
-fn rel_of(root: &Path, p: &Path) -> String {
-    p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/")
-}
-
 /// Walk the project for agent instruction files. Respects .gitignore and the index's skip dirs,
 /// but also picks up gitignored CLAUDE.local.md files, which are personal by design.
 fn find_files(root: &Path) -> Vec<(String, PathBuf, bool)> {
@@ -602,7 +599,7 @@ fn find_files(root: &Path) -> Vec<(String, PathBuf, bool)> {
         if ft.map(|t| t.is_dir()).unwrap_or(false) {
             let local = path.join("CLAUDE.local.md");
             if local.is_file() {
-                let rel = rel_of(root, &local);
+                let rel = paths::rel(root, &local);
                 let link = local.symlink_metadata().map(|m| m.file_type().is_symlink()).unwrap_or(false);
                 found.entry(rel).or_insert((local, link));
             }
@@ -612,7 +609,7 @@ fn find_files(root: &Path) -> Vec<(String, PathBuf, bool)> {
         if !is_file {
             continue;
         }
-        let rel = rel_of(root, path);
+        let rel = paths::rel(root, path);
         if classify(&rel).is_some() {
             found.insert(rel, (path.to_path_buf(), is_link));
         }
@@ -638,7 +635,7 @@ pub fn scan_with(root: &Path, idx: Option<&crate::index::CodeIndex>) -> anyhow::
         let symlink_to = if is_link {
             std::fs::canonicalize(&path)
                 .ok()
-                .map(|t| if t.starts_with(&root) { rel_of(&root, &t) } else { t.display().to_string() })
+                .map(|t| if t.starts_with(&root) { paths::rel(&root, &t) } else { t.display().to_string() })
         } else {
             None
         };

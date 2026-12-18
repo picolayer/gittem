@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use crate::git;
 use serde::{Deserialize, Serialize};
 
 pub const FILE: &str = ".gittem/quarantine.yaml";
@@ -38,21 +39,9 @@ pub fn parse(text: &str) -> Result<Quarantine, String> {
     serde_yaml_ng::from_str(text).map_err(|e| format!("{FILE} doesn't parse: {e}"))
 }
 
-fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = std::process::Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
-}
-
 /// The list at `rev`. None when the file isn't there; an error when it doesn't parse.
 pub fn at(root: &Path, rev: &str) -> Result<Option<Quarantine>, String> {
-    match git(root, &["show", &format!("{rev}:{FILE}")]) {
+    match git::read(root, &["show", &format!("{rev}:{FILE}")]) {
         Some(t) => parse(&t).map(Some),
         None => Ok(None),
     }
@@ -153,7 +142,7 @@ pub fn codeowner(root: &Path, path: &str) -> Option<String> {
 
 /// Who changed `path` most in its last 50 commits.
 pub fn frequent_author(root: &Path, path: &str) -> Option<String> {
-    let out = git(root, &["log", "-n", "50", "--format=%an", "--", path])?;
+    let out = git::read(root, &["log", "-n", "50", "--format=%an", "--", path])?;
     let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
     for a in out.lines().filter(|a| !a.is_empty() && !a.contains("[bot]")) {
         *counts.entry(a).or_default() += 1;
@@ -188,7 +177,7 @@ pub fn ci_trusted_rev(root: &Path, base: Option<String>) -> String {
         return "HEAD".into();
     }
     let head = pr["head"]["sha"].as_str().unwrap_or("");
-    let parents: Vec<String> = git(root, &["cat-file", "-p", "HEAD"])
+    let parents: Vec<String> = git::read(root, &["cat-file", "-p", "HEAD"])
         .unwrap_or_default()
         .lines()
         .filter_map(|l| l.strip_prefix("parent ").map(str::to_string))
@@ -198,8 +187,8 @@ pub fn ci_trusted_rev(root: &Path, base: Option<String>) -> String {
     } else {
         pr["base"]["sha"].as_str().unwrap_or("HEAD^1").to_string()
     };
-    if git(root, &["cat-file", "-e", &format!("{rev}^{{commit}}")]).is_none() {
-        let _ = git(root, &["fetch", "--quiet", "--no-tags", "--depth=1", "origin", &rev]);
+    if git::read(root, &["cat-file", "-e", &format!("{rev}^{{commit}}")]).is_none() {
+        let _ = git::read(root, &["fetch", "--quiet", "--no-tags", "--depth=1", "origin", &rev]);
     }
     rev
 }

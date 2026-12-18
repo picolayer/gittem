@@ -637,12 +637,7 @@ impl<'a> Resolver<'a> {
             return r.clone();
         }
         let mut m = HashMap::new();
-        let out = std::process::Command::new(crate::sysdetect::git())
-            .arg("-C")
-            .arg(self.root)
-            .args(["-c", "core.fsmonitor=false", "diff", "-M", "--name-status", "-z", at])
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .output();
+        let out = crate::git::read_command(self.root).args(["diff", "-M", "--name-status", "-z", at]).output();
         if let Some(o) = out.ok().filter(|o| o.status.success()) {
             let s = String::from_utf8_lossy(&o.stdout).into_owned();
             let mut it = s.split('\0').filter(|x| !x.is_empty());
@@ -1152,13 +1147,7 @@ fn slug(s: &str) -> String {
 }
 
 pub fn head(root: &Path) -> Option<String> {
-    let o = std::process::Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["rev-parse", "HEAD"])
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .output()
-        .ok()?;
+    let o = crate::git::read_command(root).args(["rev-parse", "HEAD"]).output().ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 

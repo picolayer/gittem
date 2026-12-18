@@ -1182,9 +1182,7 @@ fn locate_checkout(hub: &SharedHub, path: Option<&str>, project: Option<&str>) -
             }
             // A worktree made a moment ago, before the watcher listed it: ask git which repository it is.
             let repo = crate::worktree::Repo::discover(&p).ok()?;
-            let top = std::process::Command::new(crate::sysdetect::git())
-                .arg("-C")
-                .arg(&p)
+            let top = crate::git::read_command(&p)
                 .args(["rev-parse", "--show-toplevel"])
                 .output()
                 .ok()
@@ -1741,9 +1739,7 @@ fn known_root(hub: &SharedHub, dir: &str) -> Result<std::path::PathBuf, Response
 
 fn known_project(hub: &SharedHub, dir: &str) -> Result<(std::path::PathBuf, std::sync::Arc<Project>), Response> {
     let git = |d: &std::path::Path, args: &[&str]| {
-        std::process::Command::new(crate::sysdetect::git())
-            .arg("-C")
-            .arg(d)
+        crate::git::read_command(d)
             .args(args)
             .output()
             .ok()

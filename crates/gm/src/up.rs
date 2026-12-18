@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::text::urlencode;
 use crate::toolchain::{Resolved, Toolchain};
 
 pub struct UpArgs {
@@ -175,26 +176,8 @@ pub async fn run(a: UpArgs) -> anyhow::Result<()> {
 }
 
 pub fn git_root(p: &Path) -> Option<PathBuf> {
-    let o = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(p)
-        .args(["rev-parse", "--show-toplevel"])
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+    let o = crate::git::read_command(p).args(["rev-parse", "--show-toplevel"]).stderr(Stdio::null()).output().ok()?;
     o.status.success().then(|| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
-}
-
-fn urlencode(s: &str) -> String {
-    s.bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect()
 }
 
 fn short_units(u: &[String]) -> String {

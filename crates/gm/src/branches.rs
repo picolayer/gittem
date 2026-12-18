@@ -8,9 +8,10 @@
 //! threshold the agent working there is told to rebase, with the command.
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use crate::git;
 use serde::{Deserialize, Serialize};
 
 /// `branches:` in .gittem/project.yaml.
@@ -52,35 +53,21 @@ pub fn settings(root: &Path) -> Settings {
     s
 }
 
-fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
-}
-
 fn sha(root: &Path, r: &str) -> Option<String> {
-    git(root, &["rev-parse", "--verify", "--quiet", &format!("{r}^{{commit}}")]).filter(|s| !s.is_empty())
+    git::read_trimmed(root, &["rev-parse", "--verify", "--quiet", &format!("{r}^{{commit}}")]).filter(|s| !s.is_empty())
 }
 
 fn is_ancestor(root: &Path, a: &str, b: &str) -> bool {
-    git(root, &["merge-base", "--is-ancestor", a, b]).is_some()
+    git::read_trimmed(root, &["merge-base", "--is-ancestor", a, b]).is_some()
 }
 
 fn count(root: &Path, range: &str) -> u64 {
-    git(root, &["rev-list", "--count", range]).and_then(|n| n.parse().ok()).unwrap_or(0)
+    git::read_trimmed(root, &["rev-list", "--count", range]).and_then(|n| n.parse().ok()).unwrap_or(0)
 }
 
 /// The remote the important branches come from: `origin`, else the only remote.
 pub fn remote(root: &Path) -> Option<String> {
-    let list = git(root, &["remote"])?;
+    let list = git::read_trimmed(root, &["remote"])?;
     let remotes: Vec<&str> = list.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     if remotes.contains(&"origin") {
         return Some("origin".into());
@@ -91,7 +78,7 @@ pub fn remote(root: &Path) -> Option<String> {
 /// The default branch's short name: the remote's HEAD, else main or master.
 fn default_branch(root: &Path, remote: Option<&str>) -> Option<String> {
     if let Some(r) = remote
-        && let Some(h) = git(root, &["symbolic-ref", "--quiet", &format!("refs/remotes/{r}/HEAD")])
+        && let Some(h) = git::read_trimmed(root, &["symbolic-ref", "--quiet", &format!("refs/remotes/{r}/HEAD")])
     {
         return h.rsplit_once(&format!("refs/remotes/{r}/")).map(|(_, b)| b.to_string());
     }
@@ -144,14 +131,10 @@ pub struct Refresh {
 /// `git fetch` for some branches, with no prompt and a time limit.
 fn fetch(root: &Path, remote: &str, branches: &[String]) -> Result<(), String> {
     let specs: Vec<String> = branches.iter().map(|b| format!("+refs/heads/{b}:refs/remotes/{remote}/{b}")).collect();
-    let mut child = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remote])
+    let mut child = crate::git::command(root)
+        .args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remote])
         .args(&specs)
-        .env("GIT_TERMINAL_PROMPT", "0")
         .env("GCM_INTERACTIVE", "never")
-        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
@@ -184,7 +167,7 @@ fn fetch(root: &Path, remote: &str, branches: &[String]) -> Result<(), String> {
 
 /// Where each branch is checked out.
 fn checked_out(root: &Path) -> Vec<(String, String)> {
-    let Some(out) = git(root, &["worktree", "list", "--porcelain"]) else { return vec![] };
+    let Some(out) = git::read_trimmed(root, &["worktree", "list", "--porcelain"]) else { return vec![] };
     let mut res = Vec::new();
     let mut path = String::new();
     for l in out.lines() {
@@ -244,7 +227,7 @@ pub fn refresh(root: &Path, s: &Settings, update: bool) -> Refresh {
                     None if !update => {
                         kept("behind", behind, Some(format!("`gm base --refresh` fast-forwards it to {remote}/{b}")))
                     }
-                    None => match git(
+                    None => match git::read_trimmed(
                         root,
                         &[
                             "update-ref",
@@ -311,7 +294,7 @@ fn files(out: Option<String>) -> BTreeSet<String> {
 /// `base`: a ref to measure against; default the important branch this one parted from last.
 pub fn behind(root: &Path, s: &Settings, base: Option<&str>) -> Option<Behind> {
     let head = sha(root, "HEAD")?;
-    let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD");
+    let branch = git::read_trimmed(root, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD");
     let remote = remote(root);
     let (base, short) = match base {
         Some(b) => (b.to_string(), b.rsplit('/').next().unwrap_or(b).to_string()),
@@ -325,7 +308,7 @@ pub fn behind(root: &Path, s: &Settings, base: Option<&str>) -> Option<Behind> {
             } else {
                 imp.iter().filter_map(|b| freshest(root, remote.as_deref(), b).map(|r| (r, b.clone()))).min_by_key(
                     |(r, _)| {
-                        git(root, &["merge-base", "HEAD", r])
+                        git::read_trimmed(root, &["merge-base", "HEAD", r])
                             .map(|mb| count(root, &format!("{mb}..HEAD")))
                             .unwrap_or(u64::MAX)
                     },
@@ -334,23 +317,23 @@ pub fn behind(root: &Path, s: &Settings, base: Option<&str>) -> Option<Behind> {
         }
     };
     let base_sha = sha(root, &base)?;
-    let mb = git(root, &["merge-base", &head, &base_sha])?;
+    let mb = git::read_trimmed(root, &["merge-base", &head, &base_sha])?;
     let behind = count(root, &format!("{head}..{base_sha}"));
     let ahead = count(root, &format!("{base_sha}..{head}"));
     let now = crate::sysdetect::now_ms() / 1000;
     let days = if behind == 0 {
         0
     } else {
-        git(root, &["log", "--format=%ct", &format!("{head}..{base_sha}")])
+        git::read_trimmed(root, &["log", "--format=%ct", &format!("{head}..{base_sha}")])
             .and_then(|o| o.lines().last().and_then(|t| t.trim().parse::<u64>().ok()))
             .map(|t| now.saturating_sub(t) / 86_400)
             .unwrap_or(0)
     };
     let mut both_changed = Vec::new();
     if behind > 0 {
-        let theirs = files(git(root, &["diff", "--name-only", "--no-renames", "-z", &mb, &base_sha]));
-        let mut ours = files(git(root, &["diff", "--name-only", "--no-renames", "-z", &mb]));
-        ours.extend(files(git(root, &["ls-files", "-z", "--others", "--exclude-standard"])));
+        let theirs = files(git::read_trimmed(root, &["diff", "--name-only", "--no-renames", "-z", &mb, &base_sha]));
+        let mut ours = files(git::read_trimmed(root, &["diff", "--name-only", "--no-renames", "-z", &mb]));
+        ours.extend(files(git::read_trimmed(root, &["ls-files", "-z", "--others", "--exclude-standard"])));
         both_changed = ours.intersection(&theirs).cloned().collect();
     }
     let on_base = branch.as_deref() == Some(short.as_str());
@@ -365,7 +348,8 @@ pub fn behind(root: &Path, s: &Settings, base: Option<&str>) -> Option<Behind> {
         reasons.push(format!("{} of your changed files also changed on {base}", both_changed.len()));
     }
     let rebase = behind > 0 && !reasons.is_empty();
-    let dirty = git(root, &["status", "--porcelain", "--untracked-files=no"]).is_some_and(|o| !o.is_empty());
+    let dirty =
+        git::read_trimmed(root, &["status", "--porcelain", "--untracked-files=no"]).is_some_and(|o| !o.is_empty());
     let autostash = if dirty { " --autostash" } else { "" };
     let command = rebase.then(|| {
         if on_base { format!("git pull --rebase{autostash}") } else { format!("git rebase{autostash} {base}") }
@@ -451,6 +435,7 @@ pub fn spawn(hub: crate::hub::state::SharedHub) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     fn run(dir: &Path, args: &[&str]) {
         let st = Command::new("git")

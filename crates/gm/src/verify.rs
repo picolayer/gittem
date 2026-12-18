@@ -16,6 +16,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::text::secs;
 use regex::Regex;
 use serde::Serialize;
 use serde_yaml_ng::{Mapping, Value as Y};
@@ -308,13 +309,7 @@ fn repo_slug(root: &Path) -> Option<String> {
         return s;
     }
     let slug = ["upstream", "origin"].iter().find_map(|r| {
-        let o = Command::new(crate::sysdetect::git())
-            .arg("-C")
-            .arg(root)
-            .args(["remote", "get-url", r])
-            .stderr(Stdio::null())
-            .output()
-            .ok()?;
+        let o = crate::git::read_command(root).args(["remote", "get-url", r]).stderr(Stdio::null()).output().ok()?;
         let url = String::from_utf8_lossy(&o.stdout).trim().trim_end_matches(".git").to_string();
         let rest = url.split("github.com").nth(1)?.trim_start_matches([':', '/']).to_string();
         (rest.matches('/').count() == 1).then_some(rest)
@@ -2164,9 +2159,7 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
     wf.sort();
     let changed = plan.changed.clone();
     // The branch pushed (a stand-in name without `/` when detached) and the branch it merges into.
-    let branch = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
+    let branch = crate::git::read_command(root)
         .args(["symbolic-ref", "--quiet", "--short", "HEAD"])
         .stderr(Stdio::null())
         .output()
@@ -2534,11 +2527,8 @@ fn clean_tree_checks(root: &Path, script: &str) -> String {
     if !DIFF_CHECK.is_match(script) {
         return script.to_string();
     }
-    let snap = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false", "stash", "create"])
-        .env("GIT_OPTIONAL_LOCKS", "0")
+    let snap = crate::git::read_command(root)
+        .args(["stash", "create"])
         .output()
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -2682,10 +2672,6 @@ pub fn run(
 }
 
 // ---- output ----
-
-fn secs(s: f64) -> String {
-    if s < 60.0 { format!("{s:.1} s") } else { format!("{}m{:02}s", (s / 60.0) as u64, (s % 60.0) as u64) }
-}
 
 fn first_line(c: &str) -> String {
     let mut ls = c.lines().filter(|l| !l.trim().is_empty());

@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 use super::state::{Hub, SharedHub};
 use crate::sysdetect::gittem_dir;
 use crate::sysdetect::now_ms;
+use crate::text::hex;
 
 const MAX_CLOCK_SKEW_MS: u64 = 5 * 60 * 1000;
 const PULL_EVERY_MS: u64 = 3000;
@@ -61,10 +62,6 @@ impl Identity {
     pub fn sign(&self, msg: &[u8]) -> String {
         hex(&self.key.sign(msg).to_bytes())
     }
-}
-
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 fn unhex(s: &str) -> Option<Vec<u8>> {

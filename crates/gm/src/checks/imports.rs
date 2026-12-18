@@ -1,5 +1,6 @@
 //! Import extraction for boundary checks (`forbid_import`): Rust, TS/JS, Python, Go.
 
+use crate::paths::dir_of;
 use regex::Regex;
 
 #[derive(Debug, PartialEq)]
@@ -12,10 +13,6 @@ pub struct Import {
 
 fn ext(path: &str) -> &str {
     path.rsplit_once('.').map(|(_, e)| e).unwrap_or("")
-}
-
-fn dir_of(path: &str) -> &str {
-    path.rsplit_once('/').map(|(d, _)| d).unwrap_or("")
 }
 
 /// Join and normalize `a/b` + `../c` -> `a/c`. Leading `..` that escape the root are kept.

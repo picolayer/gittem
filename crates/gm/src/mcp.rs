@@ -685,13 +685,7 @@ async fn ci_failure(
     let cwd = std::env::current_dir().ok();
     let branch = match (run, pr, branch) {
         (None, None, None) => cwd.as_ref().and_then(|d| {
-            let o = std::process::Command::new(crate::sysdetect::git())
-                .arg("-C")
-                .arg(d)
-                .args(["rev-parse", "--abbrev-ref", "HEAD"])
-                .env("GIT_OPTIONAL_LOCKS", "0")
-                .output()
-                .ok()?;
+            let o = crate::git::read_command(d).args(["rev-parse", "--abbrev-ref", "HEAD"]).output().ok()?;
             Some(String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|b| o.status.success() && b != "HEAD")
         }),
         (_, _, b) => b,
@@ -951,11 +945,8 @@ fn team_actor(mut body: Value) -> Value {
     };
     body["agent"] = json!(agent);
     if let Ok(dir) = std::env::current_dir() {
-        let br = std::process::Command::new(crate::sysdetect::git())
-            .arg("-C")
-            .arg(&dir)
+        let br = crate::git::read_command(&dir)
             .args(["rev-parse", "--abbrev-ref", "HEAD"])
-            .env("GIT_OPTIONAL_LOCKS", "0")
             .output()
             .ok()
             .filter(|o| o.status.success())
@@ -984,12 +975,8 @@ fn my_changed_paths() -> String {
 fn changed_paths_now() -> String {
     let Ok(dir) = std::env::current_dir() else { return String::new() };
     let git = |a: &[&str]| {
-        std::process::Command::new(crate::sysdetect::git())
-            .arg("-C")
-            .arg(&dir)
-            .args(["-c", "core.fsmonitor=false"])
+        crate::git::read_command(&dir)
             .args(a)
-            .env("GIT_OPTIONAL_LOCKS", "0")
             .output()
             .ok()
             .filter(|o| o.status.success())
@@ -1024,11 +1011,8 @@ fn watch_body(args: &Value, once: bool) -> Value {
         && let Ok(dir) = std::env::current_dir()
     {
         let git = |a: &[&str]| {
-            std::process::Command::new(crate::sysdetect::git())
-                .arg("-C")
-                .arg(&dir)
+            crate::git::read_command(&dir)
                 .args(a)
-                .env("GIT_OPTIONAL_LOCKS", "0")
                 .output()
                 .ok()
                 .filter(|o| o.status.success())
@@ -2473,13 +2457,7 @@ fn local_root() -> Option<std::path::PathBuf> {
     static ROOT: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
     ROOT.get_or_init(|| {
         let dir = std::env::current_dir().ok()?;
-        let o = std::process::Command::new(crate::sysdetect::git())
-            .arg("-C")
-            .arg(&dir)
-            .args(["-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"])
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .output()
-            .ok()?;
+        let o = crate::git::read_command(&dir).args(["rev-parse", "--show-toplevel"]).output().ok()?;
         o.status.success().then(|| std::path::PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
     })
     .clone()

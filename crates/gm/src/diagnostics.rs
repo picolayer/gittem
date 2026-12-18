@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+use crate::git;
 use crate::toolchain::{Output, Resolved, ToolDef};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -527,19 +528,6 @@ const SNAPSHOT_GLOBS: &[&str] = &[
     ".nvmrc",
 ];
 
-fn git(root: &Path, args: &[&str]) -> anyhow::Result<String> {
-    let o = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stderr(Stdio::piped())
-        .output()?;
-    anyhow::ensure!(o.status.success(), "git {}: {}", args.join(" "), String::from_utf8_lossy(&o.stderr).trim());
-    Ok(String::from_utf8_lossy(&o.stdout).to_string())
-}
-
 fn snapshot_matcher() -> globset::GlobSet {
     let mut b = globset::GlobSetBuilder::new();
     for g in SNAPSHOT_GLOBS {
@@ -588,8 +576,8 @@ pub fn snapshot(root: &Path, commit: &str) -> anyhow::Result<std::path::PathBuf>
     let at = std::fs::read_to_string(&marker).ok().map(|s| s.trim().to_string());
     match at {
         Some(c) if c == commit => {}
-        Some(c) if git(root, &["cat-file", "-e", &format!("{c}^{{commit}}")]).is_ok() => {
-            let diff = git(root, &["diff", "--name-status", "--no-renames", &c, commit])?;
+        Some(c) if git::try_read(root, &["cat-file", "-e", &format!("{c}^{{commit}}")]).is_ok() => {
+            let diff = git::try_read(root, &["diff", "--name-status", "--no-renames", &c, commit])?;
             let matcher = snapshot_matcher();
             let mut changed = Vec::new();
             for l in diff.lines() {
@@ -769,7 +757,7 @@ pub fn merge_base(root: &Path, base: Option<&str>) -> anyhow::Result<String> {
         }
     };
     for c in candidates {
-        if let Ok(mb) = git(root, &["merge-base", "HEAD", &c]) {
+        if let Ok(mb) = git::try_read(root, &["merge-base", "HEAD", &c]) {
             return Ok(mb.trim().to_string());
         }
     }
@@ -779,8 +767,13 @@ pub fn merge_base(root: &Path, base: Option<&str>) -> anyhow::Result<String> {
 /// Files changed in the checkout vs `base` (committed, staged, unstaged, untracked).
 pub fn changed_files(root: &Path, base: &str) -> Vec<String> {
     let mut v: Vec<String> =
-        git(root, &["diff", "--name-only", base]).unwrap_or_default().lines().map(String::from).collect();
-    v.extend(git(root, &["ls-files", "--others", "--exclude-standard"]).unwrap_or_default().lines().map(String::from));
+        git::try_read(root, &["diff", "--name-only", base]).unwrap_or_default().lines().map(String::from).collect();
+    v.extend(
+        git::try_read(root, &["ls-files", "--others", "--exclude-standard"])
+            .unwrap_or_default()
+            .lines()
+            .map(String::from),
+    );
     v.sort();
     v.dedup();
     v
