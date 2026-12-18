@@ -10,8 +10,8 @@ use super::register::{clone_image, copy_template, register_copy, register_image,
 use super::setup::{copy_files, run_steps};
 use super::spare::take_spare;
 use super::{
-    Created, Meta, NewOpts, Repo, Step, build_template_with, folder_name, image, lock, refill_in_background, steps,
-    valid_branch_name, write_json,
+    Created, Meta, NewOpts, Repo, Step, build_template_with, folder_name, image, lock, refill_in_background, save_json,
+    steps, valid_branch_name,
 };
 use crate::git;
 use crate::sysdetect::now_ms;
@@ -273,7 +273,7 @@ pub fn new(repo: &Repo, o: &NewOpts, log: &dyn Fn(&str)) -> Result<Created> {
         slot,
         image: img.map(|p| p.to_string_lossy().into_owned()),
     };
-    let _ = write_json(&repo.meta_path(&folder_name(&meta.path)), &meta);
+    save_json(&repo.meta_path(&folder_name(&meta.path)), &meta);
     // The next ready copy, once this one's writes are done (an APFS clone slows writes meanwhile).
     if how == "copy" {
         refill_in_background(repo);

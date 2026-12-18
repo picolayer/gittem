@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use anyhow::Result;
 
-use super::{Config, Created, Meta, Ran, Repo, Step, Template, cow, folder_name, local, lock, steps, write_json};
+use super::{Config, Created, Meta, Ran, Repo, Step, Template, cow, folder_name, local, lock, save_json, steps};
 use crate::git;
 use crate::sysdetect::now_ms;
 
@@ -211,7 +211,7 @@ pub(super) fn setup_in(
             slot,
             image: None,
         };
-        let _ = write_json(&repo.meta_path(&folder_name(&meta.path)), &meta);
+        save_json(&repo.meta_path(&folder_name(&meta.path)), &meta);
     }
     Ok(Created {
         path: top.to_string_lossy().into_owned(),

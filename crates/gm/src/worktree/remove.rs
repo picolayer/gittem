@@ -11,7 +11,8 @@ use super::create::checked_out_at;
 use super::register::unique_admin;
 use super::setup::step_env;
 use super::{
-    Config, Meta, Ran, RemoveOpts, Removed, Repo, Step, TrashEntry, folder_name, image, read_json, steps, write_json,
+    Config, Meta, Ran, RemoveOpts, Removed, Repo, Step, TrashEntry, folder_name, image, read_json, save_json, steps,
+    write_json,
 };
 use crate::git;
 use crate::sysdetect::now_ms;
@@ -205,7 +206,7 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
         write_json(&tdir.join("entry.json"), &e)?;
         // Who made it and how, for `restore` to put back.
         if let Some(m) = &meta {
-            let _ = write_json(&tdir.join("meta.json"), m);
+            save_json(&tdir.join("meta.json"), m);
         }
     }
     if let Some(m) = &meta {
@@ -320,7 +321,7 @@ pub fn restore(repo: &Repo, id: &str) -> Result<PathBuf> {
         if img.is_some() {
             m.image = img;
         }
-        let _ = write_json(&repo.meta_path(&folder_name(&m.path)), &m);
+        save_json(&repo.meta_path(&folder_name(&m.path)), &m);
     }
     let _ = std::fs::remove_dir_all(&tdir);
     // Its services get ports of their own again (its old slot may have been taken since).

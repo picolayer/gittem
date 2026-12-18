@@ -111,6 +111,13 @@ fn lock(path: &Path, exclusive: bool, wait: bool) -> Option<Lock> {
     (unsafe { libc::flock(f.as_raw_fd(), op) } == 0).then_some(Lock { _file: f })
 }
 
+/// [`write_json`] for records whose loss doesn't stop the operation: a failure is logged.
+fn save_json<T: Serialize>(path: &Path, v: &T) {
+    if let Err(e) = write_json(path, v) {
+        tracing::warn!("couldn't save {}: {e:#}", path.display());
+    }
+}
+
 fn write_json<T: Serialize>(path: &Path, v: &T) -> Result<()> {
     if let Some(p) = path.parent() {
         std::fs::create_dir_all(p)?;
@@ -253,7 +260,7 @@ impl Repo {
         let used: std::collections::HashSet<u16> = slots.values().copied().collect();
         let s = (1..u16::MAX).find(|n| !used.contains(n)).unwrap_or(1);
         slots.insert(key, s);
-        let _ = write_json(&file, &slots);
+        save_json(&file, &slots);
         s
     }
 
@@ -270,7 +277,7 @@ impl Repo {
         let _l = lock(&self.state.join("slots.lock"), true, true);
         let mut slots: BTreeMap<String, u16> = read_json(&file).unwrap_or_default();
         if slots.remove(&path.to_string_lossy().into_owned()).is_some() {
-            let _ = write_json(&file, &slots);
+            save_json(&file, &slots);
         }
     }
 

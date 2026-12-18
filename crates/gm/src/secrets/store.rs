@@ -157,7 +157,10 @@ pub(super) fn write_items(root: &Path, stage: &str, items: &BTreeMap<String, Ite
     let d = dir(root);
     std::fs::create_dir_all(&d)?;
     #[cfg(unix)]
-    let _ = std::fs::set_permissions(&d, std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    if let Err(e) = std::fs::set_permissions(&d, std::os::unix::fs::PermissionsExt::from_mode(0o700)) {
+        // The files in it are owner-only and encrypted either way.
+        tracing::warn!("couldn't make {} private to you: {e}", d.display());
+    }
     let blob = seal(&store_key()?, stage, &serde_json::to_vec(items)?)?;
     write_private(&d.join(format!("{stage}.enc")), &blob)?;
     meta.names =
