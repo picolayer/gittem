@@ -1,0 +1,221 @@
+//! `gm notes`: the subcommands and what each prints.
+
+use std::path::Path;
+
+use anyhow::{Context, Result, bail};
+
+use super::import::{Imported, found_adr, found_reverts, found_serena, found_sgx, import};
+use super::{Anchor, DIR, Resolved, Resolver, State, add, anchor_from, clean, follow, load, verify};
+use crate::index::CodeIndex;
+
+#[derive(clap::Subcommand)]
+pub enum Cmd {
+    /// Write a note. ANCHOR is `.` (the repository), a folder, a file, `path#Class.method`, or
+    /// `path:LINE` for the block or function at that line.
+    Add {
+        anchor: String,
+        /// The note: the first line is its title.
+        #[arg(short, long)]
+        message: String,
+        /// decision, rule, gotcha, concept, question or lesson.
+        #[arg(long, default_value = "gotcha")]
+        kind: String,
+        /// What makes it need a look: body, surface or none.
+        #[arg(long)]
+        watch: Option<String>,
+    },
+    /// The notes for a path (a file or folder, with what holds it and what's inside), or all.
+    List {
+        path: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check every note against the code: current, moved, needs a look, or orphaned. Exits 1 when
+    /// a note needs a look or is orphaned. --fix follows moved notes.
+    Check {
+        #[arg(long)]
+        fix: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Record that a note still holds for the code as it is now (and accept a proposed one).
+    Verify { id: String },
+    /// Bring in notes written for other tools: sgx's `.sgx/notes/`, Serena's `.serena/memories/`
+    /// and architecture decision records (`docs/adr/`, `docs/decisions/`, …); with `--from
+    /// reverts`, propose lessons from the last year's reverts. Each keeps where it came from, so
+    /// importing again skips it; the originals are left as they are.
+    Import {
+        /// sgx, serena, adr or reverts; sgx, serena and adr by default.
+        #[arg(long)]
+        from: Option<String>,
+        /// Show what would be written, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
+    let root = crate::up::git_root(repo).unwrap_or_else(|| repo.to_path_buf());
+    let idx = CodeIndex::build(&root)?;
+    let mut rs = Resolver::new(&root, &idx);
+    let (notes, errors) = load(&root);
+    for e in &errors {
+        eprintln!("gm notes: {e}");
+    }
+    match cmd {
+        Cmd::Import { from, dry_run } => {
+            let which = from.as_deref().unwrap_or("all");
+            let mut found = Vec::new();
+            if matches!(which, "all" | "sgx") {
+                found.extend(found_sgx(&root));
+            }
+            if matches!(which, "all" | "serena") {
+                found.extend(found_serena(&root));
+            }
+            if matches!(which, "all" | "adr") {
+                found.extend(found_adr(&root));
+            }
+            if which == "reverts" {
+                found.extend(found_reverts(&root));
+            }
+            if !matches!(which, "all" | "sgx" | "serena" | "adr" | "reverts") {
+                bail!("--from is sgx, serena, adr or reverts");
+            }
+            if found.is_empty() {
+                println!(
+                    "{}",
+                    if which == "reverts" {
+                        "No reverts of code in the last year of history."
+                    } else {
+                        "No notes to import: no .sgx/notes/, .serena/memories/ or decision records here."
+                    }
+                );
+                return Ok(0);
+            }
+            let agent = crate::secrets::detect_agent();
+            let Imported { wrote, skipped, widened } = import(&mut rs, &notes, found, agent.clone(), dry_run)?;
+            for (id, anchor, from) in &wrote {
+                if dry_run {
+                    println!("would import {from} → a note on `{anchor}`");
+                } else {
+                    println!("{DIR}/{id}.md: on `{anchor}`, from {from}");
+                }
+            }
+            for w in &widened {
+                println!("  anchored wider, its code wasn't found: {w}");
+            }
+            println!(
+                "{} {}{}{}",
+                if dry_run { "Would import" } else { "Imported" },
+                wrote.len(),
+                if skipped > 0 { format!(", {skipped} already imported") } else { String::new() },
+                if agent.is_some() && !dry_run && !wrote.is_empty() {
+                    ". They're proposed: a person accepts each with `gm notes verify`"
+                } else {
+                    ""
+                }
+            );
+            Ok(0)
+        }
+        Cmd::Add { anchor, message, kind, watch } => {
+            let a = anchor_from(&mut rs, &anchor)?;
+            let agent = crate::secrets::detect_agent();
+            let n = add(&mut rs, &a, &kind, watch.as_deref(), &message, agent.is_some(), agent)?;
+            println!(
+                "{DIR}/{}.md: {} note on `{}`{}",
+                n.id,
+                n.front.kind,
+                n.front.anchor,
+                if n.proposed() { " (proposed: a person accepts it with `gm notes verify`)" } else { "" }
+            );
+            Ok(0)
+        }
+        Cmd::List { path, json } => {
+            let path = path.map(|p| clean(&p).trim_end_matches('/').to_string());
+            let mut rows = Vec::new();
+            for n in &notes {
+                let a = n.anchor();
+                let keep = match &path {
+                    None => true,
+                    Some(p) => {
+                        a.relation(p).is_some()
+                            || a.render().trim_end_matches('/').starts_with(&format!("{p}/"))
+                            || a.file() == Some(p.as_str())
+                            || matches!(&a, Anchor::Dir(d) if d == p)
+                    }
+                };
+                if keep {
+                    rows.push((n, rs.resolve(n)));
+                }
+            }
+            if json {
+                let v: Vec<_> = rows.iter().map(|(n, r)| serde_json::json!({ "note": n, "state": r })).collect();
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else if rows.is_empty() {
+                println!("No notes{}.", path.map(|p| format!(" for {p}")).unwrap_or_default());
+            }
+            for (n, r) in rows.iter().filter(|_| !json) {
+                println!(
+                    "{:<9} {:<12} {}  {}{}",
+                    n.front.kind,
+                    r.state.label(),
+                    n.front.anchor,
+                    n.title(),
+                    if n.proposed() { "  (proposed)" } else { "" }
+                );
+            }
+            Ok(0)
+        }
+        Cmd::Check { fix, json } => {
+            let rows: Vec<Resolved> = notes.iter().map(|n| rs.resolve(n)).collect();
+            let followed = if fix { follow(&mut rs, &notes)? } else { vec![] };
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({ "notes": rows, "followed": followed, "errors": errors })
+                    )?
+                );
+            } else {
+                for r in &rows {
+                    if r.state != State::Current {
+                        println!(
+                            "{:<12} {}{}  ({})",
+                            r.state.label(),
+                            r.anchor,
+                            r.moved_to.as_ref().map(|m| format!(" → {m}")).unwrap_or_default(),
+                            r.why
+                        );
+                    }
+                }
+                let count = |s: State| rows.iter().filter(|r| r.state == s).count();
+                println!(
+                    "{} notes: {} current, {} moved{}, {} need a look, {} orphaned",
+                    rows.len(),
+                    count(State::Current),
+                    count(State::Moved),
+                    if fix { format!(" ({} followed)", followed.len()) } else { String::new() },
+                    count(State::Changed),
+                    count(State::Orphaned)
+                );
+            }
+            Ok(if rows.iter().any(|r| matches!(r.state, State::Changed | State::Orphaned)) || !errors.is_empty() {
+                1
+            } else {
+                0
+            })
+        }
+        Cmd::Verify { id } => {
+            let n =
+                notes.iter().find(|n| n.id == id || n.front.anchor == id).with_context(|| format!("no note `{id}`"))?;
+            let v = verify(&mut rs, n, crate::secrets::detect_agent().is_none())?;
+            println!(
+                "{DIR}/{}.md: verified on `{}`{}",
+                v.id,
+                v.front.anchor,
+                if v.proposed() { " (still proposed: a person accepts it)" } else { "" }
+            );
+            Ok(0)
+        }
+    }
+}
