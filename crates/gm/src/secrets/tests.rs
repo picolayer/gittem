@@ -1,0 +1,137 @@
+//! Tests that span the secrets module: the reviewed policy, placing names, redacting output and
+//! apps' own sets.
+
+use std::process::{Command, Stdio};
+
+use super::env::{Redactor, scope};
+use super::store::{Item, open, seal};
+use super::sync::{Place, place};
+use super::*;
+
+/// Agents read the policy as merged on origin, whether or not the clone knows origin/HEAD
+/// (with it, the default branch comes back as `origin/main`).
+#[test]
+fn reviewed_policy_is_origins() {
+    let base = std::env::temp_dir().join(format!("gm-reviewed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let (origin, work) = (base.join("origin.git"), base.join("work"));
+    std::fs::create_dir_all(&work).unwrap();
+    let sh = |dir: &Path, args: &[&str]| {
+        let ok = Command::new(crate::sysdetect::git())
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"])
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?}");
+    };
+    sh(&base, &["init", "-q", "--bare", origin.to_str().unwrap()]);
+    sh(&work, &["init", "-q"]);
+    std::fs::create_dir_all(work.join(".gittem")).unwrap();
+    std::fs::write(work.join(POLICY_FILE), "stages: [development]\n").unwrap();
+    sh(&work, &["add", "."]);
+    sh(&work, &["commit", "-qm", "policy"]);
+    // Only local so far: not reviewed.
+    assert!(reviewed_policy(&work).is_none());
+    sh(&work, &["remote", "add", "origin", origin.to_str().unwrap()]);
+    sh(&work, &["push", "-q", "origin", "main"]);
+    sh(&work, &["fetch", "-q", "origin"]);
+    assert_eq!(reviewed_policy(&work).map(|(_, r)| r).as_deref(), Some("origin/main"));
+    sh(&work, &["remote", "set-head", "origin", "main"]);
+    assert_eq!(reviewed_policy(&work).map(|(_, r)| r).as_deref(), Some("origin/main"));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+fn policy() -> Policy {
+    serde_yaml_ng::from_str(
+        r#"
+stages: [development, test, production]
+skip_tags: { PullScope: ci-only }
+personal:
+  - match: '^{STAGE}_DB_(?P<cluster>ADMIN|METRICS)_(?P<field>USERNAME|PASSWORD)_(?P<user>[A-Za-z0-9_-]+)$'
+    as: 'DB_{cluster}_EMPLOYEE_{field}'
+apps:
+  - path: web
+    strip_prefix: WEB_
+    share: [API_KEY]
+agents:
+  deny: ['PAYMENTS_*']
+"#,
+    )
+    .unwrap()
+}
+
+#[test]
+fn placing_names() {
+    let p = policy();
+    let none = BTreeMap::new();
+    let me = Some("ana_example_com");
+    let keep = |n: &str| match place(&p, "development", n, &none, me, false) {
+        Place::Keep { name, kind, alias } => format!("{name}|{kind}|{}", alias.unwrap_or_default()),
+        Place::Skip(w) => format!("skip:{w}"),
+    };
+    assert_eq!(keep("DEVELOPMENT_API_KEY"), "API_KEY|stage|");
+    assert_eq!(keep("SENTRY_ORG"), "SENTRY_ORG|shared|");
+    assert_eq!(keep("PRODUCTION_API_KEY"), "skip:other stage");
+    assert_eq!(keep("lambda/config"), "skip:name");
+    assert_eq!(
+        keep("DEVELOPMENT_DB_ADMIN_PASSWORD_ana_example_com"),
+        "DB_ADMIN_PASSWORD_ANA_EXAMPLE_COM|personal|DB_ADMIN_EMPLOYEE_PASSWORD"
+    );
+    assert_eq!(keep("DEVELOPMENT_DB_ADMIN_PASSWORD_bob_example_com"), "skip:someone else's");
+    assert_eq!(
+        keep("DEVELOPMENT_DB_METRICS_USERNAME_ana-example_com"),
+        "DB_METRICS_USERNAME_ANA-EXAMPLE_COM|personal|DB_METRICS_EMPLOYEE_USERNAME"
+    );
+    let ci_only: BTreeMap<String, String> = [("PullScope".to_string(), "ci-only".to_string())].into();
+    assert_eq!(place(&p, "development", "DEVELOPMENT_MIGRATE_PW", &ci_only, me, false), Place::Skip("ci-only"));
+    assert!(matches!(place(&p, "development", "DEVELOPMENT_MIGRATE_PW", &ci_only, me, true), Place::Keep { .. }));
+    // No caller identity: nobody's personal secrets.
+    assert_eq!(
+        place(&p, "development", "DEVELOPMENT_DB_ADMIN_PASSWORD_ana_example_com", &none, None, false),
+        Place::Skip("someone else's")
+    );
+}
+
+#[test]
+fn redacting() {
+    let mut items = BTreeMap::new();
+    let it = |v: &str| Item { value: v.into(), from: "x".into(), kind: "stage".into() };
+    items.insert("TOKEN".into(), it("tok_1234567890"));
+    items.insert("TOKEN_LONG".into(), it("tok_1234567890_extra"));
+    items.insert("PORT".into(), it("5432"));
+    items.insert("KEY".into(), it("-----BEGIN KEY-----\nAAAABBBBCCCCDDDD\n-----END KEY-----"));
+    let r = Redactor::new(&items);
+    assert_eq!(
+        r.redact("a tok_1234567890 b tok_1234567890_extra c 5432"),
+        "a [secret:TOKEN] b [secret:TOKEN_LONG] c 5432"
+    );
+    assert_eq!(r.redact("line AAAABBBBCCCCDDDD\n"), "line [secret:KEY]\n");
+    assert_eq!(r.redact("Basic dG9rXzEyMzQ1Njc4OTA="), "Basic [secret:TOKEN]=");
+}
+
+#[test]
+fn apps_split_and_sealing() {
+    let p = policy();
+    let mut items = BTreeMap::new();
+    let it = |v: &str| Item { value: v.into(), from: "x".into(), kind: "stage".into() };
+    items.insert("WEB_PUBLIC_URL".to_string(), it("u"));
+    items.insert("API_KEY".to_string(), it("k"));
+    items.insert("DB_URL".to_string(), it("d"));
+    let (rootset, app) = scope(items.clone(), &p, "development", "");
+    assert_eq!(app, None);
+    assert_eq!(rootset.keys().cloned().collect::<Vec<_>>(), vec!["API_KEY", "DB_URL"]);
+    let (web, app) = scope(items.clone(), &p, "development", "web/src");
+    assert_eq!(app.as_deref(), Some("web"));
+    assert_eq!(web.keys().cloned().collect::<Vec<_>>(), vec!["API_KEY", "PUBLIC_URL"]);
+    let key = [7u8; 32];
+    let blob = seal(&key, "development", b"DB_URL=secret-value").unwrap();
+    assert!(!String::from_utf8_lossy(&blob).contains("secret-value"));
+    assert_eq!(open(&key, "development", &blob).unwrap(), b"DB_URL=secret-value");
+    assert!(open(&key, "production", &blob).is_none(), "a stage's file can't be passed off as another's");
+    assert!(open(&[8u8; 32], "development", &blob).is_none());
+}
