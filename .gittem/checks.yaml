@@ -66,3 +66,8 @@ checks:
     kind: command
     run: cargo clippy --all-targets -- -D warnings
     enabled: true
+
+  - id: conventional-commits
+    description: 'Commit messages follow Conventional Commits 1.0.0, `type(scope): description`; see CONTRIBUTING.md'
+    kind: commit_message
+    types: [feat, fix, perf, refactor, docs, test, build, ci, chore, style, revert]

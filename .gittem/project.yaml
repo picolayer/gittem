@@ -1,0 +1,9 @@
+# Project settings for gittem itself. Format: docs/reference/cli.md#project-settings
+
+# `gm changelog release` sets the new version in these files (and gm's entry in Cargo.lock),
+# and the release is tagged v<version>.
+release:
+  files:
+    - crates/gm/Cargo.toml
+    - desktop/package.json
+    - plugins/gemini/gemini-extension.json
