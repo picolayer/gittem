@@ -659,14 +659,13 @@ impl Procs {
     /// On hub shutdown: stop every service's process group. The list of what ran is kept.
     pub fn stop_all(&self) {
         SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::SeqCst);
+        // Only Unix has the process groups to signal.
+        #[cfg(unix)]
         for e in self.inner.lock().unwrap().values() {
-            #[cfg(unix)]
             if let Some(g) = e.status.pid.and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 1) {
                 // SAFETY: kill(2) on a process group this hub started.
                 unsafe { libc::kill(-g, libc::SIGTERM) };
             }
-            #[cfg(not(unix))]
-            let _ = e;
         }
     }
 }
