@@ -753,7 +753,7 @@ pub fn spawn_conflicts(hub: SharedHub) {
                     // A context-quality snapshot a day, even when nobody opens the page.
                     let today = super::context_quality::day_of(crate::sysdetect::now_ms());
                     if p.index().is_some() && hub.context_history.get(&p.id).last().is_none_or(|s| s.day != today) {
-                        if let Ok((rules, checks)) = super::context_quality_inputs(&hub, &p) {
+                        if let Ok((rules, checks)) = super::context_quality_inputs(&p) {
                             let (snap, ..) = super::context_quality::evaluate(&rules, checks.as_deref());
                             hub.context_history.record(&p.id, snap);
                         }

@@ -31,8 +31,6 @@ pub fn my_presence(hub: &Hub) -> Presence {
             if w.pr.as_ref().is_some_and(|pr| pr.state == "merged" || pr.state == "closed") && w.changed == 0 {
                 continue;
             }
-            let rel_root = std::path::Path::new(&w.path);
-            let _ = rel_root;
             work.push(WorkItem {
                 repo: repo.clone(),
                 project: p.name.clone(),

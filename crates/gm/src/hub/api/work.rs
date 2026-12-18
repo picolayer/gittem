@@ -120,7 +120,7 @@ pub(super) async fn context_quality(State(hub): State<SharedHub>, Query(q): Quer
     };
     let h = hub.clone();
     let r = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
-        let (rules, checks) = crate::hub::context_quality_inputs(&h, &p)?;
+        let (rules, checks) = crate::hub::context_quality_inputs(&p)?;
         let (snap, parts, agents, detail) = crate::hub::context_quality::evaluate(&rules, checks.as_deref());
         h.context_history.record(&p.id, snap.clone());
         let (sizes, refreshing) = crate::hub::context_quality::size_history_cached(&p.path);

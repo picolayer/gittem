@@ -395,7 +395,7 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
         // A session that edited nothing here has nothing to finish: the change's other problems
         // are someone else's (or an earlier session's), and holding it at stop helps no one.
         "stop" if !session_edits.is_empty() => {
-            stop(hub, &p, &idx, &root, &session_edits, &mut items);
+            stop(hub, &idx, &root, &session_edits, &mut items);
             untested(&idx, &root, &session_edits, tests_at, &mut items);
         }
         _ => {}
@@ -500,11 +500,15 @@ fn record(hub: &Hub, req: &Request, a: &Answer) {
     // Next to the hub's own state; a hub without one (tests) keeps the ledger in memory only.
     let Some(dir) = hub.projects_file.as_ref().and_then(|f| f.parent()) else { return };
     let file = dir.join("context-ledger.jsonl");
-    if std::fs::metadata(&file).is_ok_and(|m| m.len() > 20 << 20) {
-        let _ = std::fs::rename(&file, dir.join("context-ledger.1.jsonl"));
+    if std::fs::metadata(&file).is_ok_and(|m| m.len() > 20 << 20)
+        && let Err(e) = std::fs::rename(&file, dir.join("context-ledger.1.jsonl"))
+    {
+        tracing::warn!("couldn't rotate the context ledger: {e}");
     }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
-        let _ = writeln!(f, "{line}");
+    let wrote =
+        std::fs::OpenOptions::new().create(true).append(true).open(&file).and_then(|mut f| writeln!(f, "{line}"));
+    if let Err(e) = wrote {
+        tracing::warn!("couldn't add to the context ledger {}: {e}", file.display());
     }
 }
 
