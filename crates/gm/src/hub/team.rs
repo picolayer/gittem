@@ -131,15 +131,7 @@ fn load_identity() -> (Identity, Option<String>) {
 }
 
 fn write_private(path: &std::path::Path, bytes: &[u8]) {
-    if let Some(d) = path.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
-    let _ = crate::parse_cache::write_atomic(path, bytes);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-    }
+    crate::files::save_private(path, bytes);
 }
 
 // ---------- peers, events ----------
@@ -454,10 +446,13 @@ impl Team {
 
     fn persist(&self, e: &TeamEvent) {
         use std::io::Write;
-        let _ = std::fs::create_dir_all(&self.dir);
         let path = self.dir.join(format!("log-{}.jsonl", &e.author[..16]));
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-            let _ = writeln!(f, "{}", serde_json::to_string(e).unwrap_or_default());
+        let wrote = std::fs::create_dir_all(&self.dir).and_then(|()| {
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+            writeln!(f, "{}", serde_json::to_string(e).unwrap_or_default())
+        });
+        if let Err(err) = wrote {
+            tracing::warn!("couldn't add to the team log {}: {err}", path.display());
         }
     }
 
