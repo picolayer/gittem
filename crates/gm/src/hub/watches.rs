@@ -675,7 +675,7 @@ fn tick(hub: &SharedHub, rt: &tokio::runtime::Handle, last_fetch: &mut HashMap<S
             if prev.as_ref().is_some_and(|x| *x != head) {
                 // Each worktree with a change of its own is told what a rebase would bring
                 // in; the move itself goes to the other watches. Tracing takes a moment.
-                let (hub, p, id) = (hub.clone(), p.clone(), id.clone());
+                let (hub, p, id) = (hub.clone(), p.clone(), id);
                 std::thread::spawn(move || base_moved(&hub, &id, &p.path, p.index().as_deref(), &base, &head));
             }
         }

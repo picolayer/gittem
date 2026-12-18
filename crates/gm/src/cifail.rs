@@ -78,7 +78,7 @@ pub fn summarize(log: &str, max_lines: usize) -> Summary {
     let step = failed_step(&all);
     let text = step.join("\n");
     let parsed = crate::testruns::parse(&text);
-    let mut tests = parsed.failed.clone();
+    let mut tests = parsed.failed;
     let mut blocks: Vec<Vec<String>> = Vec::new();
     pytest_blocks(step, &mut blocks);
     go_blocks(step, &mut blocks);

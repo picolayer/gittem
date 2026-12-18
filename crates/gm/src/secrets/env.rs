@@ -149,7 +149,7 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
     let err = child.stderr.take().unwrap();
     let r1 = red.clone();
     let t1 = std::thread::spawn(move || r1.pipe(out, std::io::stdout()));
-    let r2 = red.clone();
+    let r2 = red;
     let t2 = std::thread::spawn(move || r2.pipe(err, std::io::stderr()));
     let st = child.wait()?;
     let _ = t1.join();

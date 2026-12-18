@@ -299,7 +299,7 @@ pub async fn propose_cli(hub: &str, token: &str, root: &Path, days: u64, min: u6
         );
         return Ok(0);
     }
-    let mut text = if current.trim().is_empty() { "tests:\n".to_string() } else { current.clone() };
+    let mut text = if current.trim().is_empty() { "tests:\n".to_string() } else { current };
     if !text.ends_with('\n') {
         text.push('\n');
     }

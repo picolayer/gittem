@@ -261,7 +261,7 @@ pub fn new(repo: &Repo, o: &NewOpts, log: &dyn Fn(&str)) -> Result<Created> {
     let slot = repo.slot(&path);
     let ms = t0.elapsed().as_millis() as u64;
     let meta = Meta {
-        name: name.clone(),
+        name,
         path: path.to_string_lossy().into_owned(),
         branch: Some(branch.clone()),
         base,

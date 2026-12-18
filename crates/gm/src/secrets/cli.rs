@@ -242,7 +242,7 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
             person_only("gm secrets export")?;
             let (p, _) = load_policy(root, false)?;
             let stage = stage.unwrap_or_else(|| p.default_stage());
-            let target = if out.is_absolute() { out.clone() } else { std::env::current_dir()?.join(&out) };
+            let target = if out.is_absolute() { out } else { std::env::current_dir()?.join(&out) };
             let (items, app) = env_for(root, &p, &stage, target.parent().unwrap_or(root))?;
             let mut s = format!(
                 "# written by gm secrets export ({stage}{}); prefer `gm run`, and delete this file when done\n",

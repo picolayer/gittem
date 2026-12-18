@@ -319,7 +319,7 @@ pub fn check(root: &Path, idx: Option<&crate::index::CodeIndex>, o: &Options) ->
     if o.change || o.base.is_some() || o.fix {
         let b = crate::checks::resolve_base(root, o.base, None);
         let Some(sha) = b.base_sha.clone() else { bail!("no base to compare with: {}", b.note.unwrap_or_default()) };
-        r.base = Some(b.base.clone().unwrap_or(sha.clone()));
+        r.base = Some(b.base.unwrap_or(sha.clone()));
         let (deleted, renamed, touched) = change(root, &sha);
         r.touched = r.docs.iter().filter(|d| touched.contains(*d)).cloned().collect();
         let gone: Vec<&String> = deleted.iter().chain(renamed.keys()).collect();

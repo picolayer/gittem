@@ -36,18 +36,20 @@ fn text<'a>(n: Node, src: &'a str) -> &'a str {
 /// Map a node kind to a symbol kind for the given language.
 fn def_kind(lang: Lang, kind: &str) -> Option<&'static str> {
     Some(match (lang, kind) {
-        (Lang::Rust, "function_item") | (Lang::Rust, "function_signature_item") => "function",
+        (Lang::Rust, "function_item" | "function_signature_item") => "function",
         (Lang::Rust, "struct_item") => "struct",
         (Lang::Rust, "enum_item") => "enum",
         (Lang::Rust, "trait_item") => "trait",
         (Lang::Rust, "type_item") => "type",
-        (Lang::Rust, "const_item") | (Lang::Rust, "static_item") => "const",
+        (Lang::Rust, "const_item" | "static_item") => "const",
         (Lang::Rust, "mod_item") => "module",
         (Lang::Rust, "macro_definition") => "macro",
         (Lang::Python, "function_definition") => "function",
         (Lang::Python, "class_definition") => "class",
-        (Lang::TypeScript | Lang::Tsx | Lang::JavaScript, "function_declaration")
-        | (Lang::TypeScript | Lang::Tsx | Lang::JavaScript, "generator_function_declaration") => "function",
+        (
+            Lang::TypeScript | Lang::Tsx | Lang::JavaScript,
+            "function_declaration" | "generator_function_declaration",
+        ) => "function",
         (Lang::TypeScript | Lang::Tsx | Lang::JavaScript, "class_declaration") => "class",
         (Lang::TypeScript | Lang::Tsx, "abstract_class_declaration") => "class",
         (Lang::TypeScript | Lang::Tsx | Lang::JavaScript, "method_definition") => "method",
@@ -61,8 +63,8 @@ fn def_kind(lang: Lang, kind: &str) -> Option<&'static str> {
         (Lang::CSharp, "struct_declaration") => "struct",
         (Lang::CSharp, "interface_declaration") => "interface",
         (Lang::CSharp, "enum_declaration") => "enum",
-        (Lang::CSharp, "record_declaration") | (Lang::CSharp, "record_struct_declaration") => "record",
-        (Lang::CSharp, "method_declaration") | (Lang::CSharp, "local_function_statement") => "method",
+        (Lang::CSharp, "record_declaration" | "record_struct_declaration") => "record",
+        (Lang::CSharp, "method_declaration" | "local_function_statement") => "method",
         (Lang::CSharp, "constructor_declaration") => "constructor",
         (Lang::CSharp, "property_declaration") => "property",
         (Lang::CSharp, "delegate_declaration") => "type",
@@ -396,7 +398,7 @@ fn extract(
                     container: if lang == Lang::Go && kind == "method_declaration" {
                         child_container.clone()
                     } else {
-                        container.clone()
+                        container
                     },
                 });
                 if matches!(k, "class" | "struct" | "trait" | "interface" | "enum" | "record") {
