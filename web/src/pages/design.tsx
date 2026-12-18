@@ -446,7 +446,11 @@ function ComponentsView({
     }
   }
   const stop = async () => {
-    await api.stopPreview(app.root).catch(() => {})
+    try {
+      await api.stopPreview(app.root)
+    } catch (e) {
+      showError("Couldn't stop the preview", e)
+    }
     setUrl(null)
     onChanged()
   }

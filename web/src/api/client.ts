@@ -73,15 +73,15 @@ export function setApiHandlers(h: {
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getToken()
-  const headers: Record<string, string> = {}
-  if (token) headers.Authorization = `Bearer ${token}`
-  if (init?.body) headers["Content-Type"] = "application/json"
+  // The caller's headers win over these defaults.
+  const headers = new Headers(init?.headers)
+  if (token && !headers.has("Authorization"))
+    headers.set("Authorization", `Bearer ${token}`)
+  if (init?.body && !headers.has("Content-Type"))
+    headers.set("Content-Type", "application/json")
   let res: Response
   try {
-    res = await fetch(path, {
-      ...init,
-      headers: { ...headers, ...(init?.headers as Record<string, string>) },
-    })
+    res = await fetch(path, { ...init, headers })
   } catch {
     onNetworkError()
     throw new ApiError(0, "The hub is unreachable")

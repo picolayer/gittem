@@ -38,13 +38,18 @@ export function CommandPalette({
   useEffect(() => {
     const q = query.trim()
     if (!open || !q) return
+    // A slower answer to an older query must not replace a newer one.
+    let current = true
     const t = window.setTimeout(() => {
-      api
-        .symbols(q, 8)
-        .then(setSymbols)
-        .catch(() => setSymbols([]))
+      api.symbols(q, 8).then(
+        (found) => current && setSymbols(found),
+        () => current && setSymbols([])
+      )
     }, 40)
-    return () => window.clearTimeout(t)
+    return () => {
+      current = false
+      window.clearTimeout(t)
+    }
   }, [query, open])
 
   const shownSymbols = query.trim() ? symbols : []

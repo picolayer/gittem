@@ -81,6 +81,7 @@ const useWatchStore = create<WatchStore>((set) => ({
   project: null,
   watches: null,
   load: async (project) => {
+    // The bells are a convenience: on failure they keep the list they had.
     const v = await api.watches(project).catch(() => null)
     if (v) set({ project, watches: v.watches })
   },
