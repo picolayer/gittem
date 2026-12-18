@@ -183,6 +183,8 @@ mod tests {
             std::fs::create_dir_all(a.join("src/deep")).unwrap();
             git(&a, &["init", "-q"]);
             git(&a, &["config", "index.version", version]);
+            // No detached `git maintenance` after the commit, writing into .git while it's copied.
+            git(&a, &["config", "maintenance.auto", "false"]);
             for n in 0..50 {
                 std::fs::write(a.join(format!("src/deep/file-{n}.txt")), format!("{n}")).unwrap();
             }
@@ -191,7 +193,8 @@ mod tests {
             git(&a, &["commit", "-qm", "c"]);
             // Copy keeping times (cp -p), as a copy-on-write clone does.
             let b = base.join("b");
-            assert!(Command::new("cp").arg("-Rp").arg(&a).arg(&b).status().unwrap().success());
+            let cp = Command::new("cp").arg("-Rp").arg(&a).arg(&b).output().unwrap();
+            assert!(cp.status.success(), "cp -Rp: {}", String::from_utf8_lossy(&cp.stderr));
             let idx = std::fs::read(b.join(".git/index")).unwrap();
             let (out, p) = super::patch(&idx, &b, false).unwrap();
             assert_eq!(p.entries, 51);
