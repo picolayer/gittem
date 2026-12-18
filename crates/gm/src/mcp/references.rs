@@ -1,0 +1,242 @@
+//! find_references: who uses a definition, exactly from the language server when it answers,
+//! else by name from the hub's index and the agent's changed files.
+
+use serde_json::Value;
+
+use super::checkout::{local_root, my_changed_paths};
+use super::code::{ambiguous, def_line, find_defs, local_parse};
+use super::{Client, proj, urlencode};
+
+pub(super) async fn find_references(c: &Client, args: &Value) -> anyhow::Result<Value> {
+    let defs = find_defs(c, args).await?;
+    // An interface and its implementation, overloads, a declaration and its body: their uses
+    // together are the answer. Many unrelated definitions need narrowing first.
+    if defs.len() > 5 {
+        return Ok(Value::String(ambiguous(&defs, "find_references")));
+    }
+    let d = &defs[0];
+    let name = d["name"].as_str().unwrap_or("").to_string();
+    let all = args.get("all").and_then(|v| v.as_bool()).unwrap_or(false);
+    let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(100).clamp(1, 1000);
+    // The language's own server first: exact uses, not same-name matches.
+    let mut precise_note = String::from(
+        "; matched by name, not checked by a language server (run from the project's checkout for exact uses)",
+    );
+    if let Some(root) = local_root() {
+        let mut found: Vec<(String, u64, String, String)> = Vec::new();
+        let mut server = String::new();
+        let mut ok = true;
+        for d in &defs {
+            let q = format!(
+                "/code/precise-references?path={}&file={}&line={}&name={}&wait=20",
+                urlencode(&root.to_string_lossy()),
+                urlencode(d["path"].as_str().unwrap_or("")),
+                d["line"].as_u64().unwrap_or(0),
+                urlencode(&name)
+            );
+            let Ok(a) = c.get(&q).await else {
+                precise_note = "; matched by name, not checked by a language server".into();
+                ok = false;
+                break;
+            };
+            match a["status"].as_str() {
+                Some("ok") => {
+                    server = a["server"].as_str().unwrap_or("").to_string();
+                    for x in a["refs"].as_array().into_iter().flatten() {
+                        let item = (
+                            x["path"].as_str().unwrap_or("").to_string(),
+                            x["line"].as_u64().unwrap_or(0),
+                            String::new(),
+                            x["text"].as_str().unwrap_or("").to_string(),
+                        );
+                        if !found.iter().any(|r| r.0 == item.0 && r.1 == item.1) {
+                            found.push(item);
+                        }
+                    }
+                }
+                Some("loading") => {
+                    precise_note = format!(
+                        "; {} is still loading the project, so these are name matches (ask again in a minute for exact ones)",
+                        a["server"].as_str().unwrap_or("the language server")
+                    );
+                    ok = false;
+                    break;
+                }
+                _ => {
+                    precise_note = format!(
+                        "; matched by name, not checked by a language server: {}",
+                        a["detail"].as_str().unwrap_or("none answered")
+                    );
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if ok && !server.is_empty() {
+            return Ok(Value::String(precise_view(&defs, found, &server, limit as usize)));
+        }
+    }
+    // (path, line, in, code)
+    let mut refs: Vec<(String, u64, String, String)> = Vec::new();
+    let (mut total, mut unlinked) = (0u64, 0u64);
+    for d in &defs {
+        let r = c
+            .get(&format!(
+                "/code/references/{}?limit={limit}&all={all}{}",
+                urlencode(d["id"].as_str().unwrap_or("")),
+                proj(args, false)
+            ))
+            .await?;
+        total = total.max(r["total"].as_u64().unwrap_or(0));
+        unlinked = if refs.is_empty() {
+            r["unlinked"].as_u64().unwrap_or(0)
+        } else {
+            unlinked.min(r["unlinked"].as_u64().unwrap_or(0))
+        };
+        for x in r["references"].as_array().into_iter().flatten() {
+            let item = (
+                x["path"].as_str().unwrap_or("").to_string(),
+                x["line"].as_u64().unwrap_or(0),
+                x["in_symbol"].as_str().unwrap_or("(top level)").to_string(),
+                x["snippet"].as_str().unwrap_or("").to_string(),
+            );
+            if !refs.iter().any(|r| r.0 == item.0 && r.1 == item.1) {
+                refs.push(item);
+            }
+        }
+    }
+    refs.truncate(limit as usize);
+    // Files changed in this checkout: use their current content instead of the hub's.
+    let changed: Vec<String> = my_changed_paths().split(',').filter(|p| !p.is_empty()).map(String::from).collect();
+    let mut local_note = 0;
+    for path in &changed {
+        let Some((content, p)) = local_parse(path) else { continue };
+        refs.retain(|r| &r.0 != path);
+        let Some(n) = p.names.iter().position(|x| *x == name) else { continue };
+        let lines: Vec<&str> = content.lines().collect();
+        for &(_, line, _) in p.occ.iter().filter(|o| o.0 as usize == n) {
+            let line = line as usize;
+            if p.syms.iter().any(|s| s.line == line && s.name == name) {
+                continue;
+            }
+            let within =
+                crate::index::enclosing(&p.syms, line).map(|s| s.qualified()).unwrap_or_else(|| "(top level)".into());
+            refs.push((path.clone(), line as u64, within, lines.get(line - 1).unwrap_or(&"").trim().to_string()));
+            local_note += 1;
+        }
+    }
+    let mut out = String::new();
+    for d in &defs {
+        out.push_str(&format!(
+            "{} {} — {}\n",
+            d["kind"].as_str().unwrap_or(""),
+            d["name"].as_str().unwrap_or(""),
+            def_line(d)
+        ));
+    }
+    let files: std::collections::BTreeSet<&str> = refs.iter().map(|r| r.0.as_str()).collect();
+    out.push_str(&format!("{} uses shown in {} files", refs.len(), files.len()));
+    if !all && unlinked > 0 {
+        out.push_str(&format!("; {unlinked} more same-name matches in files that don't import its file are left out (all: true shows them)"));
+    }
+    if total as usize > refs.len() + if all { 0 } else { unlinked as usize } {
+        out.push_str(&format!("; {total} in all (raise limit)"));
+    }
+    if local_note > 0 {
+        out.push_str("; files you changed are read from your checkout");
+    }
+    out.push_str(&precise_note);
+    out.push_str("\n\n");
+    // Group by file, then by the symbol each use sits in.
+    let mut order: Vec<&str> = Vec::new();
+    for r in &refs {
+        if !order.contains(&r.0.as_str()) {
+            order.push(&r.0);
+        }
+    }
+    for f in order {
+        out.push_str(f);
+        out.push('\n');
+        let mut in_order: Vec<&str> = Vec::new();
+        for r in refs.iter().filter(|r| r.0 == f) {
+            if !in_order.contains(&r.2.as_str()) {
+                in_order.push(&r.2);
+            }
+        }
+        for within in in_order {
+            out.push_str(&format!("  in {within}\n"));
+            for r in refs.iter().filter(|r| r.0 == f && r.2 == within) {
+                out.push_str(&format!("    {}\t{}\n", r.1, cut(&r.3, 160)));
+            }
+        }
+    }
+    Ok(Value::String(out.trim_end().to_string()))
+}
+
+/// Exact references (from a language server), grouped like name-based ones: by file, then by the
+/// symbol each use sits in (from parsing the agent's checkout).
+fn precise_view(defs: &[Value], mut refs: Vec<(String, u64, String, String)>, server: &str, limit: usize) -> String {
+    let total = refs.len();
+    refs.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+    // Tests last: callers in the product code first.
+    refs.sort_by_key(|r| crate::index::is_test_path(&r.0));
+    refs.truncate(limit);
+    let mut parsed: std::collections::HashMap<String, Option<crate::index::FileParse>> = Default::default();
+    for r in refs.iter_mut() {
+        let p = parsed.entry(r.0.clone()).or_insert_with(|| local_parse(&r.0).map(|(_, p)| p));
+        r.2 = p
+            .as_ref()
+            .and_then(|p| crate::index::enclosing(&p.syms, r.1 as usize))
+            .map(|s| s.qualified())
+            .unwrap_or_else(|| "(top level)".into());
+    }
+    let mut out = String::new();
+    for d in defs {
+        out.push_str(&format!(
+            "{} {} — {}\n",
+            d["kind"].as_str().unwrap_or(""),
+            d["name"].as_str().unwrap_or(""),
+            def_line(d)
+        ));
+    }
+    let files: std::collections::BTreeSet<&str> = refs.iter().map(|r| r.0.as_str()).collect();
+    out.push_str(&format!("{} uses in {} files (exact, from {server})", total, files.len()));
+    if total > refs.len() {
+        out.push_str(&format!("; first {} shown (raise limit)", refs.len()));
+    }
+    out.push_str("\n\n");
+    let mut order: Vec<&str> = Vec::new();
+    for r in &refs {
+        if !order.contains(&r.0.as_str()) {
+            order.push(&r.0);
+        }
+    }
+    for f in order {
+        out.push_str(f);
+        out.push('\n');
+        let mut in_order: Vec<&str> = Vec::new();
+        for r in refs.iter().filter(|r| r.0 == f) {
+            if !in_order.contains(&r.2.as_str()) {
+                in_order.push(&r.2);
+            }
+        }
+        for within in in_order {
+            out.push_str(&format!("  in {within}\n"));
+            for r in refs.iter().filter(|r| r.0 == f && r.2 == within) {
+                out.push_str(&format!("    {}\t{}\n", r.1, cut(&r.3, 160)));
+            }
+        }
+    }
+    out.trim_end().to_string()
+}
+
+fn cut(s: &str, n: usize) -> String {
+    if s.len() <= n {
+        return s.to_string();
+    }
+    let mut i = n - 1;
+    while !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    format!("{}…", &s[..i])
+}

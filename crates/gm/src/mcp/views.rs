@@ -1,0 +1,582 @@
+//! Hub answers cut down for an agent: the design system's issues, the forge, in-flight conflicts,
+//! dead code, comments, services, dependencies, a symbol's references, agent rules and secrets.
+
+use serde_json::{Value, json};
+
+/// Design issues, compact: per app, or only those involving `component` (by name or path).
+pub(super) fn design_issues_view(ds: &Value, app: &str, component: &str) -> Value {
+    let mut out = Vec::new();
+    for a in ds["apps"].as_array().into_iter().flatten() {
+        let root = a["root"].as_str().unwrap_or("");
+        if !app.is_empty() && root != app {
+            continue;
+        }
+        for i in a["issues"].as_array().into_iter().flatten() {
+            let items = i["items"].as_array().cloned().unwrap_or_default();
+            if !component.is_empty() {
+                let hit = items.iter().any(|it| {
+                    it["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(component))
+                        || it["path"].as_str().is_some_and(|p| p.contains(component))
+                });
+                // A bypass names its wrapper in the detail, not among the items.
+                let named = i["detail"].as_str().is_some_and(|d| {
+                    d.split(|c: char| !c.is_alphanumeric()).any(|w| w.eq_ignore_ascii_case(component))
+                });
+                if !hit && !named {
+                    continue;
+                }
+            }
+            let rows: Vec<String> = items
+                .iter()
+                .take(10)
+                .map(|it| {
+                    let mut r =
+                        format!("{}/{}", root, it["path"].as_str().unwrap_or("")).trim_start_matches('/').to_string();
+                    if let Some(u) = it["used_by"].as_u64() {
+                        r.push_str(&format!(" (used by {u})"));
+                    }
+                    if let Some(n) = it["note"].as_str() {
+                        r.push_str(&format!(": {n}"));
+                    }
+                    r
+                })
+                .collect();
+            out.push(json!({ "app": root, "kind": i["kind"], "severity": i["severity"], "title": i["title"], "recommendation": i["suggestion"], "count": i["count"], "where": rows }));
+        }
+    }
+    Value::Array(out)
+}
+
+/// The forge view for an agent: compact rows, filtered by kind and text.
+pub(super) fn forge_view(v: &Value, kind: &str, q: &str) -> Value {
+    if v["repo"].is_null() || (v["error"].is_string() && v["open_pulls"].as_array().is_none_or(|a| a.is_empty())) {
+        return json!({ "error": v["error"] });
+    }
+    let q = q.to_lowercase();
+    let hit = |x: &Value| q.is_empty() || x.to_string().to_lowercase().contains(&q);
+    let list = |k: &str, max: usize, f: &dyn Fn(&Value) -> Value| -> Vec<Value> {
+        v[k].as_array().map(|a| a.iter().filter(|x| hit(x)).take(max).map(f).collect()).unwrap_or_default()
+    };
+    let pull = |p: &Value| json!({ "number": p["number"], "title": p["title"], "state": p["state"], "author": p["author"], "branch": p["branch"], "checks": p["checks"], "review": p["review"], "updated": p["updated_at"] });
+    let run = |r: &Value| json!({ "workflow": r["workflow"], "title": r["title"], "branch": r["branch"], "status": r["status"], "conclusion": r["conclusion"], "sha": r["sha"], "url": r["url"] });
+    let issue = |i: &Value| json!({ "number": i["number"], "title": i["title"], "labels": i["labels"], "assignees": i["assignees"], "updated": i["updated_at"] });
+    let boards = || -> Vec<Value> {
+        v["boards"].as_array().map(|a| a.iter().map(|b| json!({
+            "title": b["title"], "url": b["url"], "open_items": b["items"],
+            "columns": b["columns"].as_array().map(|cs| cs.iter().map(|c| json!({ "name": c["name"],
+                "items": c["items"].as_array().map(|it| it.iter().filter(|x| hit(x)).take(25).map(|x| json!({ "title": x["title"], "number": x["number"], "kind": x["kind"] })).collect::<Vec<_>>()) })).collect::<Vec<_>>())
+        })).collect()).unwrap_or_default()
+    };
+    let mut out = json!({ "repo": v["repo"]["web_url"] });
+    if !v["error"].is_null() {
+        out["warning"] = v["error"].clone();
+    }
+    match kind {
+        "pulls" => {
+            out["open_pulls_total"] = v["open_pulls_total"].clone();
+            out["open_pulls"] = json!(list("open_pulls", 50, &pull));
+            out["recent_pulls"] = json!(list("recent_pulls", 20, &pull));
+        }
+        "runs" => out["runs"] = json!(list("runs", 50, &run)),
+        "issues" => {
+            out["issues_total"] = v["issues_total"].clone();
+            out["issues"] = json!(list("issues", 50, &issue));
+        }
+        "boards" => out["boards"] = json!(boards()),
+        _ => {
+            out["open_pulls_total"] = v["open_pulls_total"].clone();
+            out["open_pulls"] = json!(list("open_pulls", 15, &pull));
+            // Latest run of each workflow: what's green and what's red now.
+            let mut seen = std::collections::HashSet::new();
+            out["workflows"] = json!(
+                v["runs"]
+                    .as_array()
+                    .map(|a| a.iter().filter(|r| seen.insert(r["workflow"].to_string())).map(run).collect::<Vec<_>>())
+                    .unwrap_or_default()
+            );
+            out["issues_total"] = v["issues_total"].clone();
+            out["issues"] = json!(list("issues", 15, &issue));
+            out["boards"] = json!(
+                v["boards"]
+                    .as_array()
+                    .map(|a| a
+                        .iter()
+                        .map(|b| json!({ "title": b["title"], "open_items": b["items"] }))
+                        .collect::<Vec<_>>())
+                    .unwrap_or_default()
+            );
+        }
+    }
+    out
+}
+
+pub(super) fn conflicts_view(r: &Value, with_paths: bool) -> Value {
+    if r["pending"].as_bool() == Some(true) {
+        return json!({ "pending": "gittem is still diffing in-flight work; try again in a few seconds" });
+    }
+    let labels: std::collections::HashMap<&str, &Value> = r["work"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|w| Some((w["id"].as_str()?, w))).collect())
+        .unwrap_or_default();
+    let who = |id: &str| {
+        labels.get(id).map(|w| json!({ "label": w["label"], "kind": w["kind"], "agent": w["agent"], "pr": w["pr"], "branch": w["branch"], "active": w["active"], "path": if w["kind"] == "worktree" { w["id"].clone() } else { Value::Null } })).unwrap_or(json!(id))
+    };
+    let mut out = json!({ "target": r["base"] });
+    if let Some(you) = r.get("you") {
+        let me = you["work"]["id"].as_str().unwrap_or("");
+        let overlaps: Vec<Value> = you["overlaps"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|o| {
+                        let other =
+                            if o["a"] == me { o["b"].as_str().unwrap_or("") } else { o["a"].as_str().unwrap_or("") };
+                        json!({ "with": who(other), "risk": o["risk"], "files": o["files"] })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        out["you"] = json!({
+            "branch": you["work"]["branch"],
+            "target": you["work"]["target"],
+            "behind": you["work"]["behind"],
+            "rebase_conflicts": you["work"]["base_conflicts"],
+            "overlaps": overlaps,
+            "advice": if you["work"]["base_conflicts"].as_array().is_some_and(|a| !a.is_empty()) { "Your target changed the same lines: rebase onto it now, while the conflict is small." } else if overlaps.iter().any(|o| o["risk"] == "high") { "Other work changes the same lines. Coordinate: land the smaller change first, or keep your edits out of those ranges." } else { "No line conflicts with other in-flight work." },
+        });
+    }
+    if with_paths {
+        out["paths"] = r["paths"].clone();
+    } else {
+        let high: Vec<Value> = r["overlaps"].as_array().map(|a| a.iter().filter(|o| o["risk"] == "high").take(15).map(|o| json!({ "a": who(o["a"].as_str().unwrap_or("")), "b": who(o["b"].as_str().unwrap_or("")), "files": o["files"].as_array().map(|f| f.iter().filter(|x| x["kind"] == "lines" || x["kind"] == "added").cloned().collect::<Vec<_>>()) })).collect()).unwrap_or_default();
+        out["likely_conflicts"] = json!(high);
+        out["hotspots"] = json!(r["hotspots"].as_array().map(|a| a.iter().take(10).map(|h| json!({ "path": h["path"], "pieces_of_work": h["work"].as_array().map(|w| w.len()), "kind": h["kind"], "advice": h["advice"] })).collect::<Vec<_>>()));
+    }
+    out
+}
+
+pub(super) fn dead_view(r: &Value, path: &str, kind: &str) -> Value {
+    let keep = |it: &&Value| path.is_empty() || it["path"].as_str().is_some_and(|p| p.starts_with(path));
+    let mut out = json!({ "symbols_total": r["symbols_total"], "symbol_lines": r["symbol_lines"], "files_total": r["files"].as_array().map(|a| a.len()), "file_lines": r["file_lines"] });
+    if kind != "files" {
+        out["symbols"] = json!(r["symbols"].as_array().map(|a| a.iter().filter(keep).take(80).map(|s| json!({ "name": s["name"], "kind": s["kind"], "path": s["path"], "line": s["line"], "lines": s["lines"], "confidence": s["confidence"] })).collect::<Vec<_>>()));
+    }
+    if kind != "symbols" {
+        out["files"] =
+            json!(r["files"].as_array().map(|a| a.iter().filter(keep).take(40).cloned().collect::<Vec<_>>()));
+    }
+    out
+}
+
+/// The comments analysis for an agent: totals, then up to 60 items per kind asked for.
+pub(super) fn comments_view(r: &Value, kind: &str, path: &str, tests: bool) -> Value {
+    let keep = |it: &Value| {
+        (tests || it["test"].as_bool() != Some(true))
+            && (path.is_empty() || it["path"].as_str().is_some_and(|p| p.starts_with(path)))
+    };
+    let list = |key: &str, fields: &[&str]| -> Value {
+        let items: Vec<Value> = r[key]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter(|it| keep(it))
+                    .take(60)
+                    .map(|it| {
+                        let mut o = serde_json::Map::new();
+                        o.insert("at".into(), json!(format!("{}:{}", it["path"].as_str().unwrap_or(""), it["line"])));
+                        for f in fields {
+                            if !it[*f].is_null() && it[*f] != json!([]) {
+                                o.insert((*f).into(), it[*f].clone());
+                            }
+                        }
+                        Value::Object(o)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        json!(items)
+    };
+    let t = if tests { r.clone() } else { r["without_tests"].clone() };
+    let mut out = json!({
+        "totals": {
+            "comment_lines_per_100_code": t["comment_lines"].as_f64().zip(t["code_lines"].as_f64()).map(|(a, b)| if b > 0.0 { (a / b * 1000.0).round() / 10.0 } else { 0.0 }),
+            "public_documented": format!("{}/{}", r["documented"], r["public"]),
+            "markers": r["marker_counts"],
+            "placeholders": t["placeholders"],
+            "commented_out_blocks": if tests { r["commented_out_total"].clone() } else { t["commented_out"].clone() },
+            "suppressions": r["suppression_counts"].as_array().map(|a| a.iter().map(|k| json!({"kind": k["kind"], "count": k["count"], "top_rules": k["rules"]})).collect::<Vec<_>>()),
+            "stale_refs": t["stale_refs"],
+        },
+    });
+    let kinds: Vec<&str> = if kind.is_empty() { vec!["placeholders", "markers"] } else { vec![kind] };
+    for k in kinds {
+        let v = match k {
+            "markers" => list("markers", &["kind", "text", "owner", "issue"]),
+            "placeholders" => list("placeholders", &["text"]),
+            "commented_out" => list("commented_out", &["lines", "preview"]),
+            "suppressions" => list("suppressions", &["kind", "rules"]),
+            "stale" => list("stale_refs", &["text"]),
+            "undocumented" => list("undocumented", &["name", "kind", "used_by"]),
+            _ => continue,
+        };
+        out[k] = v;
+    }
+    out
+}
+
+/// The system map for an agent: one unit with its callers and callees, or all units with lambdas
+/// grouped per folder (a fleet of 200 handlers is one line, not 200).
+pub(super) fn services_view(t: &Value, unit: &str) -> Value {
+    let units = t["units"].as_array().cloned().unwrap_or_default();
+    let links = t["links"].as_array().cloned().unwrap_or_default();
+    let name_of = |id: &Value| units.iter().find(|u| u["id"] == *id).map(|u| u["name"].clone()).unwrap_or(id.clone());
+    let row = |u: &Value| {
+        let mut r = json!({ "name": u["name"], "kind": u["kind"], "root": u["root"] });
+        for k in ["runtime", "trigger"] {
+            if !u[k].is_null() {
+                r[k] = u[k].clone();
+            }
+        }
+        if u["deploy"].as_array().is_some_and(|d| !d.is_empty()) {
+            r["deploy"] = u["deploy"].clone();
+        }
+        if u["provides"].as_u64().unwrap_or(0) > 0 {
+            r["provides_apis"] = u["provides"].clone();
+        }
+        r
+    };
+    let edge = |l: &Value, other: &Value| json!({ "unit": name_of(other), "kind": l["kind"], "count": l["count"], "via": l["via"] });
+    if !unit.is_empty() {
+        let lc = unit.to_lowercase();
+        let Some(u) = units
+            .iter()
+            .find(|u| u["name"].as_str().is_some_and(|n| n.to_lowercase() == lc) || u["id"].as_str() == Some(unit))
+        else {
+            return json!({ "error": format!("no unit named {unit}"), "units": units.iter().filter(|u| u["kind"] != "lambda").map(|u| u["name"].clone()).collect::<Vec<_>>() });
+        };
+        let calls: Vec<Value> = links.iter().filter(|l| l["from"] == u["id"]).map(|l| edge(l, &l["to"])).collect();
+        let callers: Vec<Value> = links.iter().filter(|l| l["to"] == u["id"]).map(|l| edge(l, &l["from"])).collect();
+        let lambda_callers =
+            callers.iter().filter(|c| units.iter().any(|x| x["name"] == c["unit"] && x["kind"] == "lambda")).count();
+        let mut r = row(u);
+        r["calls"] = json!(calls);
+        r["called_by"] = json!(callers.into_iter().take(40).collect::<Vec<_>>());
+        if lambda_callers > 0 {
+            r["called_by_lambdas"] = json!(lambda_callers);
+        }
+        return r;
+    }
+    let mut fleets: std::collections::BTreeMap<String, (usize, std::collections::BTreeMap<String, usize>)> =
+        Default::default();
+    let mut rows = Vec::new();
+    for u in &units {
+        if u["kind"] == "lambda" {
+            let f = fleets.entry(u["group"].as_str().unwrap_or("").to_string()).or_default();
+            f.0 += 1;
+            *f.1.entry(
+                u["trigger"].as_str().map(|t| t.split(' ').next().unwrap_or(t)).unwrap_or("unknown").to_string(),
+            )
+            .or_default() += 1;
+        } else {
+            rows.push(row(u));
+        }
+    }
+    let non_lambda: Vec<Value> = links
+        .iter()
+        .filter(|l| !units.iter().any(|u| u["id"] == l["from"] && u["kind"] == "lambda"))
+        .map(
+            |l| json!({ "from": name_of(&l["from"]), "to": name_of(&l["to"]), "kind": l["kind"], "count": l["count"] }),
+        )
+        .collect();
+    let mut lambda_targets: std::collections::BTreeMap<String, usize> = Default::default();
+    for l in links.iter().filter(|l| units.iter().any(|u| u["id"] == l["from"] && u["kind"] == "lambda")) {
+        *lambda_targets.entry(name_of(&l["to"]).as_str().unwrap_or("").to_string()).or_default() += 1;
+    }
+    json!({
+        "units": rows,
+        "lambda_fleets": fleets.into_iter().map(|(dir, (n, triggers))| json!({ "folder": dir, "lambdas": n, "triggers": triggers })).collect::<Vec<_>>(),
+        "links": non_lambda,
+        "lambdas_calling": lambda_targets,
+        "hint": "Pass unit for one unit's callers and callees.",
+    })
+}
+
+/// Dependencies for an agent: compact rows, only what the question needs.
+pub(super) fn deps_view(inv: &Value, name: &str, filter: &str) -> Value {
+    let comps = inv["components"].as_array().cloned().unwrap_or_default();
+    let row = |c: &Value| {
+        let mut r = json!({ "name": c["name"], "version": c["version"], "ecosystem": c["ecosystem"], "license": c["license"], "direct": c["direct"] });
+        if c["dev"] == true {
+            r["dev"] = json!(true);
+        }
+        for k in ["latest", "published_at", "deprecated"] {
+            if !c[k].is_null() {
+                r[k] = c[k].clone();
+            }
+        }
+        if let Some(v) = c["vulns"].as_array() {
+            r["vulns"] = json!(v.iter().map(|x| json!({ "id": x["id"], "severity": x["severity"], "fixed": x["fixed"], "summary": x["summary"] })).collect::<Vec<_>>());
+        }
+        r
+    };
+    let enrichment = &inv["enrichment"]["status"];
+    if !name.is_empty() {
+        let n = name.to_ascii_lowercase();
+        let hits: Vec<Value> = comps
+            .iter()
+            .filter(|c| c["name"].as_str().is_some_and(|x| x.to_ascii_lowercase() == n))
+            .map(|c| {
+                let mut r = row(c);
+                r["required_by"] =
+                    json!(c["required_by"].as_array().map(|a| a.iter().take(10).cloned().collect::<Vec<_>>()));
+                r["lockfiles"] = c["lockfiles"].clone();
+                r["license_class"] = c["license_class"].clone();
+                r
+            })
+            .collect();
+        let findings: Vec<&Value> = inv["findings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|f| f["name"].as_str().is_some_and(|x| x.to_ascii_lowercase() == n))
+            .collect();
+        if hits.is_empty() {
+            return json!({ "found": false, "name": name, "note": "not pinned by any lockfile in this project", "project_license": inv["project"]["spdx"] });
+        }
+        return json!({ "found": true, "versions": hits, "findings": findings, "project_license": inv["project"]["spdx"], "registry_lookup": enrichment });
+    }
+    let pick: Box<dyn Fn(&Value) -> bool> = match filter {
+        "vulnerable" => Box::new(|c| c["vulns"].as_array().is_some_and(|v| !v.is_empty())),
+        "outdated" => Box::new(|c| !c["latest"].is_null() && c["latest"] != c["version"]),
+        "deprecated" => Box::new(|c| !c["deprecated"].is_null()),
+        "direct" => Box::new(|c| c["direct"] == true),
+        _ => Box::new(|_| false),
+    };
+    let mut out = json!({ "summary": inv["summary"], "project_license": inv["project"]["spdx"], "distribution": inv["distribution"], "registry_lookup": enrichment });
+    if filter == "license" {
+        out["findings"] = json!(
+            inv["findings"].as_array().map(|a| a
+                .iter()
+                .filter(|f| f["severity"] != "info")
+                .take(100)
+                .cloned()
+                .collect::<Vec<_>>())
+        );
+        return out;
+    }
+    if filter.is_empty() {
+        out["license_errors"] = json!(
+            inv["findings"].as_array().map(|a| a
+                .iter()
+                .filter(|f| f["severity"] == "error")
+                .take(20)
+                .cloned()
+                .collect::<Vec<_>>())
+        );
+        out["vulnerable"] = json!(
+            comps
+                .iter()
+                .filter(|c| c["vulns"].as_array().is_some_and(|v| !v.is_empty()))
+                .take(20)
+                .map(row)
+                .collect::<Vec<_>>()
+        );
+        return out;
+    }
+    let rows: Vec<Value> = comps.iter().filter(|c| pick(c)).map(row).collect();
+    out["total"] = json!(rows.len());
+    out["packages"] = json!(rows.into_iter().take(150).collect::<Vec<_>>());
+    out
+}
+
+pub(super) fn brief_symbol(x: &Value) -> Value {
+    let mut b = json!({
+        "id": x["id"],
+        "kind": x["kind"],
+        "at": format!("{}:{}", x["path"].as_str().unwrap_or(""), x["line"]),
+    });
+    if let Some(c) = x["container"].as_str() {
+        b["in"] = json!(c);
+    }
+    b
+}
+
+/// Symbol detail for an agent: references grouped by file (a few lines each) with totals,
+/// instead of one object per reference.
+pub(super) fn symbol_view(d: &Value, max_files: usize) -> Value {
+    const LINES_PER_FILE: usize = 6;
+    let sym = &d["symbol"];
+    let refs = d["references"].as_array().cloned().unwrap_or_default();
+    let mut by_file: Vec<(String, Vec<u64>, String)> = Vec::new();
+    for r in &refs {
+        let path = r["path"].as_str().unwrap_or("").to_string();
+        let line = r["line"].as_u64().unwrap_or(0);
+        match by_file.iter_mut().find(|(p, _, _)| *p == path) {
+            Some((_, lines, _)) => lines.push(line),
+            None => {
+                let mut snip = r["snippet"].as_str().unwrap_or("").to_string();
+                if snip.len() > 160 {
+                    let mut cut = 157;
+                    while !snip.is_char_boundary(cut) {
+                        cut -= 1;
+                    }
+                    snip.truncate(cut);
+                    snip.push('…');
+                }
+                by_file.push((path, vec![line], snip));
+            }
+        }
+    }
+    let impacted: Vec<String> = d["impacted_files"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    let shown: Vec<Value> = by_file
+        .iter()
+        .take(max_files)
+        .map(|(p, lines, first)| {
+            let mut o =
+                json!({ "path": p, "lines": lines.iter().take(LINES_PER_FILE).collect::<Vec<_>>(), "first": first });
+            if lines.len() > LINES_PER_FILE {
+                o["more_lines"] = json!(lines.len() - LINES_PER_FILE);
+            }
+            o
+        })
+        .collect();
+    let shown_paths: std::collections::HashSet<&str> =
+        by_file.iter().take(max_files).map(|(p, _, _)| p.as_str()).collect();
+    let rest: Vec<&String> = impacted.iter().filter(|p| !shown_paths.contains(p.as_str())).collect();
+    let mut out = json!({
+        "symbol": {
+            "id": sym["id"], "name": sym["name"], "kind": sym["kind"], "container": sym["container"],
+            "path": sym["path"], "line": sym["line"], "end_line": sym["end_line"]
+        },
+        "references": {
+            "total": d["total_references"].as_u64().unwrap_or(refs.len() as u64),
+            "files": impacted.len() + usize::from(refs.iter().any(|r| r["path"] == sym["path"])),
+            "by_file": shown,
+        },
+        "impacted_files": impacted.len(),
+        "matching": "by name: every use of this identifier counts, including same-named symbols elsewhere",
+    });
+    if !rest.is_empty() {
+        out["references"]["other_files"] = json!(rest.iter().take(30).collect::<Vec<_>>());
+        if rest.len() > 30 {
+            out["references"]["other_files_not_listed"] = json!(rest.len() - 30);
+        }
+    }
+    out
+}
+
+/// Compact the rules report for an agent: unified rules by scope, then findings.
+pub(super) fn agent_rules_view(report: &Value, agent: &str) -> Value {
+    let empty = vec![];
+    let rules: Vec<Value> = report["unified"]
+        .as_array()
+        .unwrap_or(&empty)
+        .iter()
+        .filter(|r| agent.is_empty() || r["agents"].as_array().map(|a| a.iter().any(|x| x == agent)).unwrap_or(false))
+        .map(|r| {
+            let sources: Vec<String> = r["sources"]
+                .as_array()
+                .unwrap_or(&empty)
+                .iter()
+                .map(|s| format!("{}:{}", s["path"].as_str().unwrap_or(""), s["line"]))
+                .collect();
+            json!({ "rule": r["text"], "scope": r["scope"], "from": sources, "missing_for": r["missing_for"], "enforced_by": r["enforced_by"] })
+        })
+        .collect();
+    let findings: Vec<Value> = report["findings"]
+        .as_array()
+        .unwrap_or(&empty)
+        .iter()
+        .filter(|f| f["severity"] == "warning")
+        .map(|f| json!({ "kind": f["kind"], "title": f["title"], "rules": f["rules"].as_array().map(|r| r.iter().map(|x| x["text"].clone()).collect::<Vec<_>>()) }))
+        .collect();
+    let files: Vec<Value> = report["files"]
+        .as_array()
+        .unwrap_or(&empty)
+        .iter()
+        .filter(|f| agent.is_empty() || f["agents"].as_array().map(|a| a.iter().any(|x| x == agent)).unwrap_or(false))
+        .map(|f| json!({ "path": f["path"], "agents": f["agents"], "rules": f["rules"].as_array().map(|r| r.len()) }))
+        .collect();
+    let checks = &report["checks"];
+    let enforced: Vec<Value> = checks["defs"]
+        .as_array()
+        .unwrap_or(&empty)
+        .iter()
+        .filter(|c| c["enabled"] != false)
+        .map(|c| json!({ "id": c["id"], "rule": c["description"], "kind": c["kind"], "severity": c["severity"], "paths": c["paths"] }))
+        .collect();
+    let note = if checks["found"] == true {
+        "These rules are machine-checked on every change: call check_changes before finishing and fix all `error` violations."
+    } else {
+        "This project has no .gittem/checks.yaml, so no rule is machine-checked."
+    };
+    json!({
+        "project": report["project"],
+        "files": files,
+        "rules": rules,
+        "inconsistencies": findings,
+        "enforced_checks": enforced,
+        "enforced_note": note,
+    })
+}
+
+/// What an agent may use, by name.
+pub(super) fn secrets_view(root: &std::path::Path) -> String {
+    use crate::secrets as s;
+    let (p, from) = match s::load_policy(root, true) {
+        Ok(x) => x,
+        Err(e) => return format!("No secrets for agents here: {e}"),
+    };
+    let glob = |g: &str, n: &str| globset::Glob::new(g).is_ok_and(|g| g.compile_matcher().is_match(n));
+    let mut out = format!(
+        "Policy: {}. Use them with: gm run [--stage <stage>] -- <command> (values are never shown; output shows [secret:NAME]).\n",
+        match from {
+            s::PolicyFrom::Reviewed(r) => format!("reviewed, on {r}"),
+            s::PolicyFrom::Trusted => "trusted by a person".into(),
+            s::PolicyFrom::Working => "working copy".into(),
+        }
+    );
+    if !p.agents.commands.is_empty() {
+        out.push_str(&format!("Only these commands may run with secrets: {}\n", p.agents.commands.join(", ")));
+    }
+    let stages = if p.stages.is_empty() { vec![p.default_stage()] } else { p.stages.clone() };
+    for st in stages {
+        let allowed = if p.agents.stages.is_empty() { st == p.default_stage() } else { p.agents.stages.contains(&st) };
+        if !allowed {
+            out.push_str(&format!("\n{st}: not for agents.\n"));
+            continue;
+        }
+        match s::read_meta(root, &st) {
+            None => out.push_str(&format!(
+                "\n{st}{}: not synced on this machine; a person runs gm secrets sync --stage {st} (or gm up).\n",
+                if st == p.default_stage() { " (default)" } else { "" }
+            )),
+            Some(m) => {
+                let (ok, withheld): (Vec<&String>, Vec<&String>) =
+                    m.names.keys().partition(|n| !p.agents.deny.iter().any(|g| glob(g, n)));
+                out.push_str(&format!(
+                    "\n{st}{}: {} names: {}\n",
+                    if st == p.default_stage() { " (default)" } else { "" },
+                    ok.len(),
+                    ok.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+                ));
+                if !withheld.is_empty() {
+                    out.push_str(&format!(
+                        "  withheld from agents: {}\n",
+                        withheld.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+                    ));
+                }
+            }
+        }
+    }
+    if !p.apps.is_empty() {
+        out.push_str(&format!(
+            "\nInside {} a command gets that app's own set.\n",
+            p.apps.iter().map(|a| a.path.clone()).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    out
+}
