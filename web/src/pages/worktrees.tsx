@@ -31,20 +31,23 @@ import { Input } from "@/components/ui/input"
 import { num, timeAgo } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
+import { oneOf } from "@/lib/params"
 
 type Filter = "all" | "active" | "changed" | "merged"
 
-const FILTERS: { id: Filter; label: string; test: (w: Worktree) => boolean }[] =
-  [
-    { id: "all", label: "All", test: () => true },
-    { id: "active", label: "Active now", test: (w) => w.active },
-    { id: "changed", label: "Uncommitted changes", test: (w) => w.changed > 0 },
-    {
-      id: "merged",
-      label: "PR merged",
-      test: (w) => !w.main && w.pr?.state === "merged",
-    },
-  ]
+const FILTER_TEST: Record<Filter, (w: Worktree) => boolean> = {
+  all: () => true,
+  active: (w) => w.active,
+  changed: (w) => w.changed > 0,
+  merged: (w) => !w.main && w.pr?.state === "merged",
+}
+
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "active", label: "Active now" },
+  { id: "changed", label: "Uncommitted changes" },
+  { id: "merged", label: "PR merged" },
+]
 
 function home(path: string) {
   return path.replace(/^\/Users\/[^/]+/, "~").replace(/^\/home\/[^/]+/, "~")
@@ -54,7 +57,11 @@ export function WorktreesPage() {
   const all = useHub((s) => s.worktrees)
   const now = useNow(5000)
   const [params, setParams] = useSearchParams()
-  const filter = (params.get("filter") as Filter) ?? "all"
+  const filter = oneOf(
+    params.get("filter"),
+    FILTERS.map((f) => f.id),
+    "all"
+  )
   const [query, setQuery] = useState(params.get("q") ?? "")
   const risk = useConflictRisk()
   const [open, setOpen] = useState<string | null>(null)
@@ -68,11 +75,10 @@ export function WorktreesPage() {
     const seen = (w: Worktree) =>
       Math.max(w.last_activity ?? w.head_time, made.get(w.path)?.created ?? 0)
     return Object.values(all)
-      .map((w) =>
-        w.agent || !made.get(w.path)?.by
-          ? w
-          : { ...w, agent: made.get(w.path)!.by }
-      )
+      .map((w) => {
+        const by = made.get(w.path)?.by
+        return w.agent || !by ? w : { ...w, agent: by }
+      })
       .sort(
         (a, b) =>
           Number(b.main) - Number(a.main) ||
@@ -84,14 +90,13 @@ export function WorktreesPage() {
   const ql = query.trim().toLowerCase()
   const shown = list.filter(
     (w) =>
-      FILTERS.find((f) => f.id === filter)!.test(w) &&
+      FILTER_TEST[filter](w) &&
       (!ql ||
         [w.branch, w.path, w.agent, w.head_subject, w.pr?.title].some((x) =>
           x?.toLowerCase().includes(ql)
         ))
   )
-  const count = (f: Filter) =>
-    list.filter(FILTERS.find((x) => x.id === f)!.test).length
+  const count = (f: Filter) => list.filter(FILTER_TEST[f]).length
 
   return (
     <Page>

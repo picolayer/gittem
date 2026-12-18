@@ -56,6 +56,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { LocalServices } from "@/components/app/local-services"
 import { num } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { oneOf } from "@/lib/params"
 
 const KIND: Record<UnitKind, { label: string; icon: LucideIcon }> = {
   "web-app": { label: "Web app", icon: AppWindowIcon },
@@ -347,9 +348,11 @@ function Diagram({
       for (const e of diagram.edges) {
         const a = at(e.from)
         const b = at(e.to)
-        if (!a || !b) continue
-        const ca = diagram.nodes.get(e.from)!.column
-        const cb = diagram.nodes.get(e.to)!.column
+        const na = diagram.nodes.get(e.from)
+        const nb = diagram.nodes.get(e.to)
+        if (!a || !b || !na || !nb) continue
+        const ca = na.column
+        const cb = nb.column
         let d: string
         if (ca === cb) {
           // Same column: loop out to the right and back.
@@ -510,7 +513,10 @@ function UnitTable({
     <div className="flex flex-col gap-3">
       <SectionTitle>All units</SectionTitle>
       <div className="flex flex-wrap items-center gap-3">
-        <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
+        <Tabs
+          value={filter}
+          onValueChange={(v) => setFilter(oneOf(String(v), FILTERS, "All"))}
+        >
           <TabsList>
             {FILTERS.map((f) => (
               <TabsTrigger key={f} value={f}>

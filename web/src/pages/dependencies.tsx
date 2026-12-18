@@ -69,6 +69,8 @@ import {
 import { duration, num, timeAgo } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
+import { oneOf } from "@/lib/params"
+import { showError } from "@/lib/errors"
 
 const ECO_LABEL: Record<Ecosystem, string> = {
   pypi: "PyPI",
@@ -192,8 +194,15 @@ function registryUrl(c: DepComponent): string | null {
   }
 }
 
-type Filter =
-  "attention" | "all" | "vulnerable" | "license" | "outdated" | "direct" | "dev"
+const FILTER_IDS = [
+  "attention",
+  "all",
+  "vulnerable",
+  "license",
+  "outdated",
+  "direct",
+  "dev",
+] as const
 
 /** What deserves a look first: vulnerabilities, then license problems, then deprecated, then direct. */
 function attention(c: DepComponent, lic: Map<string, LicenseFinding>): number {
@@ -216,7 +225,7 @@ export function DependenciesPage() {
     [depsVersion, project, rescan]
   )
   const [params, setParams] = useSearchParams()
-  const filter = (params.get("filter") as Filter) ?? "attention"
+  const filter = oneOf(params.get("filter"), FILTER_IDS, "attention")
   const eco = params.get("eco") ?? "all"
   const [query, setQuery] = useState("")
   const q = useDeferredValue(query.trim().toLowerCase())
@@ -301,9 +310,7 @@ export function DependenciesPage() {
       a.click()
       URL.revokeObjectURL(a.href)
     } catch (e) {
-      toast.error("Couldn't create the SBOM", {
-        description: e instanceof Error ? e.message : String(e),
-      })
+      showError("Couldn't create the SBOM", e)
     }
   }
 
@@ -863,11 +870,11 @@ function PackageSheet({
                   <dd className="font-mono break-all">
                     {c.lockfiles.join(", ")}
                   </dd>
-                  {(detail?.other_versions.length ?? 0) > 0 && (
+                  {detail && detail.other_versions.length > 0 && (
                     <>
                       <dt className="text-muted-foreground">Also pinned at</dt>
                       <dd className="font-mono">
-                        {detail!.other_versions.join(", ")}
+                        {detail.other_versions.join(", ")}
                       </dd>
                     </>
                   )}

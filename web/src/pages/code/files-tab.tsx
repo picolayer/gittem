@@ -280,7 +280,7 @@ export function FilesTab({ active = true }: { active?: boolean }) {
       const c =
         typeof av === "string"
           ? av.localeCompare(bv as string)
-          : (av as number) - (bv as number)
+          : av - (bv as number)
       return sort.desc ? -c : c
     })
   }, [data, filter, sort])

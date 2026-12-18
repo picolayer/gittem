@@ -36,18 +36,16 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { num, timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useNow } from "@/lib/use-now"
+import { oneOf } from "@/lib/params"
 
 const TABS = ["pulls", "issues", "boards"] as const
-type Tab = (typeof TABS)[number]
 
 const ago = (iso: string, now: number) => timeAgo(Date.parse(iso), now)
 
 export function ForgePage() {
   const projectId = useHub(currentProjectId)
   const [params, setParams] = useSearchParams()
-  const tab = (TABS as readonly string[]).includes(params.get("tab") ?? "")
-    ? (params.get("tab") as Tab)
-    : "pulls"
+  const tab = oneOf(params.get("tab"), TABS, "pulls")
   const [nonce, setNonce] = useState(0)
   const { data, error, loading } = useApi(
     () => api.forge(nonce > 0),

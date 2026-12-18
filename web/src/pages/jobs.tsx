@@ -60,7 +60,9 @@ import { duration, timeAgo } from "@/lib/format"
 import { useApi } from "@/api/use-api"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
+import { oneOf } from "@/lib/params"
 import { LogView } from "@/components/app/log-view"
+import { errorText, showError } from "@/lib/errors"
 
 const PRESETS = [
   "cargo test",
@@ -118,12 +120,10 @@ function RunForm() {
         return
       }
       upsertJob(job)
-      navigate(`/jobs/${job.id}`)
+      void navigate(`/jobs/${job.id}`)
       setCommand("")
     } catch (e) {
-      toast.error("Couldn't start the job", {
-        description: e instanceof Error ? e.message : String(e),
-      })
+      showError("Couldn't start the job", e)
     } finally {
       setBusy(false)
     }
@@ -301,9 +301,7 @@ function JobDetail({ id }: { id: string }) {
   const error = failed?.id === id ? failed.message : null
 
   useEffect(() => {
-    loadJob(id).catch((e: unknown) =>
-      setFailed({ id, message: e instanceof Error ? e.message : String(e) })
-    )
+    loadJob(id).catch((e: unknown) => setFailed({ id, message: errorText(e) }))
   }, [id, loadJob])
 
   if (!job) {
@@ -475,7 +473,11 @@ const SOURCES: { id: Source; label: string }[] = [
 export function JobsPage() {
   const { id } = useParams()
   const [params, setParams] = useSearchParams()
-  const source = (params.get("source") as Source) ?? "all"
+  const source = oneOf(
+    params.get("source"),
+    SOURCES.map((x) => x.id),
+    "all"
+  )
   const [q, setQ] = useState(params.get("q") ?? "")
   const jobsMap = useHub((s) => s.jobs)
   const jobs = useMemo(() => sortJobs(jobsMap), [jobsMap])

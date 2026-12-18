@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useEffectEvent, useState } from "react"
+import { errorText } from "@/lib/errors"
 
 interface Slot<T> {
   key: string | null
@@ -19,9 +20,12 @@ export function useApi<T>(fn: () => Promise<T>, deps: unknown[]) {
     error: null,
   })
 
+  // The latest `fn`, without re-running the request when only its closure changed.
+  const load = useEffectEvent(fn)
+
   useEffect(() => {
     let alive = true
-    fn().then(
+    load().then(
       (data) => {
         if (alive) setSlot({ key, data, error: null })
       },
@@ -30,15 +34,13 @@ export function useApi<T>(fn: () => Promise<T>, deps: unknown[]) {
           setSlot((s) => ({
             key,
             data: s.data,
-            error: e instanceof Error ? e.message : String(e),
+            error: errorText(e),
           }))
       }
     )
     return () => {
       alive = false
     }
-    // `key` captures deps; `fn` is a fresh closure each render by design.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
   const reload = useCallback(() => setNonce((n) => n + 1), [])

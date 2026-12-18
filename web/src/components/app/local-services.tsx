@@ -6,7 +6,6 @@ import {
   ScrollTextIcon,
   SquareIcon,
 } from "lucide-react"
-import { toast } from "sonner"
 
 import { api } from "@/api/client"
 import { currentProjectId, useHub } from "@/api/store"
@@ -23,6 +22,7 @@ import { Button } from "@/components/ui/button"
 import { LogView } from "@/components/app/log-view"
 import { timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { showError } from "@/lib/errors"
 
 const TONE: Record<
   LocalServiceStatus["state"],
@@ -68,9 +68,7 @@ export function LocalServices() {
       await api.localServiceAction(name, action)
       if (action !== "stop") setOpen(name)
     } catch (e) {
-      toast.error(`Couldn't ${action} ${name}`, {
-        description: e instanceof Error ? e.message : String(e),
-      })
+      showError(`Couldn't ${action} ${name}`, e)
     } finally {
       setBusy(null)
     }

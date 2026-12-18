@@ -61,7 +61,7 @@ function layout(g: ModuleGraph): Placed[] {
   const links = g.edges.map((e) => ({ ...e }))
   const sim = buildSimulation(nodes, links)
   settle(sim)
-  return nodes as Placed[]
+  return nodes
 }
 
 export function GraphTab({ active = true }: { active?: boolean }) {
@@ -249,11 +249,14 @@ function GraphCanvas({
 
   const neighbors = useMemo(() => {
     const m = new Map<string, Set<string>>()
+    const link = (a: string, b: string) => {
+      const set = m.get(a) ?? new Set<string>()
+      set.add(b)
+      m.set(a, set)
+    }
     for (const e of graph.edges) {
-      if (!m.has(e.source)) m.set(e.source, new Set())
-      if (!m.has(e.target)) m.set(e.target, new Set())
-      m.get(e.source)!.add(e.target)
-      m.get(e.target)!.add(e.source)
+      link(e.source, e.target)
+      link(e.target, e.source)
     }
     return m
   }, [graph])
@@ -280,8 +283,11 @@ function GraphCanvas({
     return () => svg.removeEventListener("wheel", onWheel)
   }, [setView])
 
+  /** A point on screen in graph coordinates; null before the graph is drawn. */
   const toGraph = (clientX: number, clientY: number) => {
-    const rect = svgRef.current!.getBoundingClientRect()
+    const svg = svgRef.current
+    if (!svg) return null
+    const rect = svg.getBoundingClientRect()
     const sx = ((clientX - rect.left) / rect.width) * W
     const sy = ((clientY - rect.top) / rect.height) * H
     return { gx: (sx - view.x) / view.k, gy: (sy - view.y) / view.k }
@@ -311,13 +317,13 @@ function GraphCanvas({
             vx: view.x,
             vy: view.y,
           }
-          svgRef.current!.setPointerCapture(e.pointerId)
+          e.currentTarget.setPointerCapture(e.pointerId)
         }}
         onPointerMove={(e) => {
           const d = drag.current
           if (!d) return
           if (d.kind === "pan") {
-            const rect = svgRef.current!.getBoundingClientRect()
+            const rect = e.currentTarget.getBoundingClientRect()
             const s = Math.max(W / rect.width, H / rect.height)
             setView((v) => ({
               ...v,
@@ -326,7 +332,9 @@ function GraphCanvas({
             }))
           } else {
             // Only the dragged node moves: the rest of the layout stays where it is.
-            const { gx, gy } = toGraph(e.clientX, e.clientY)
+            const at = toGraph(e.clientX, e.clientY)
+            if (!at) return
+            const { gx, gy } = at
             if (
               !d.moved &&
               Math.hypot(gx - d.dx - d.node.x, gy - d.dy - d.node.y) < 3
@@ -423,7 +431,9 @@ function GraphCanvas({
                 onPointerLeave={() => setHover((h) => (h === n.id ? null : h))}
                 onPointerDown={(e) => {
                   e.stopPropagation()
-                  const { gx, gy } = toGraph(e.clientX, e.clientY)
+                  const at = toGraph(e.clientX, e.clientY)
+                  if (!at) return
+                  const { gx, gy } = at
                   drag.current = {
                     kind: "node",
                     node: n,

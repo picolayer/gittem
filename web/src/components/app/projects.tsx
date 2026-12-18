@@ -35,6 +35,7 @@ import { num, timeAgo } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
 import { StatusDot } from "./status"
+import { showError } from "@/lib/errors"
 
 export function useProjects() {
   const projects = useHub((s) => s.projects)
@@ -210,9 +211,7 @@ export function ProjectsList() {
         description: "Its files were not touched.",
       })
     } catch (e) {
-      toast.error("Couldn't remove the project", {
-        description: e instanceof Error ? e.message : String(e),
-      })
+      showError("Couldn't remove the project", e)
     } finally {
       setConfirming(null)
     }

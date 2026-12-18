@@ -117,6 +117,13 @@ function ThemeToggle() {
 
 type Tone = "muted" | "warn" | "bad"
 
+/** A count next to a page in the sidebar, and what it counts. */
+interface NavBadge {
+  n: number
+  tone: Tone
+  title: string
+}
+
 const TONE: Record<Tone, string> = {
   muted: "text-sidebar-foreground/60",
   warn: "text-amber-600 dark:text-amber-400",
@@ -179,24 +186,24 @@ export function AppSidebar({ onOpenPalette }: { onOpenPalette: () => void }) {
       : pathname === to || pathname.startsWith(to + "/")
 
   /** Neutral counts say how much is going on; amber and red ones say something needs you. */
-  const badge = (to: string) => {
+  const badge = (to: string): NavBadge | null => {
     const a = attention
     switch (to) {
       case "/nodes":
-        return { n: onlineNodes, tone: "muted" as Tone, title: "online" }
+        return { n: onlineNodes, tone: "muted", title: "online" }
       case "/jobs":
-        return { n: runningJobs, tone: "muted" as Tone, title: "running" }
+        return { n: runningJobs, tone: "muted", title: "running" }
       case "/worktrees":
         return {
           n: activeWorktrees,
-          tone: "muted" as Tone,
+          tone: "muted",
           title: "being edited now",
         }
       case "/pulls":
         return a?.pulls
           ? {
               n: a.pulls.failing,
-              tone: "bad" as Tone,
+              tone: "bad",
               title: "open pull requests with failing checks",
             }
           : null
@@ -204,28 +211,28 @@ export function AppSidebar({ onOpenPalette }: { onOpenPalette: () => void }) {
         return a?.conflicts
           ? {
               n: a.conflicts.high,
-              tone: "warn" as Tone,
+              tone: "warn",
               title: "likely conflicts",
             }
           : null
       case "/team":
         if (!a?.team || a.team.peers === 0) return null
         return a.team.unread > 0
-          ? { n: a.team.unread, tone: "warn" as Tone, title: "unread messages" }
+          ? { n: a.team.unread, tone: "warn", title: "unread messages" }
           : {
               n: a.team.online,
-              tone: "muted" as Tone,
+              tone: "muted",
               title: "teammates online",
             }
       case "/watches":
         return a
-          ? { n: a.watches.active, tone: "muted" as Tone, title: "watching" }
+          ? { n: a.watches.active, tone: "muted", title: "watching" }
           : null
       case "/context":
         return a?.context
           ? {
               n: a.context.stale + a.context.inconsistent,
-              tone: "warn" as Tone,
+              tone: "warn",
               title: "stale or inconsistent rules",
             }
           : null

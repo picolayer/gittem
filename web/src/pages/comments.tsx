@@ -32,16 +32,19 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { num } from "@/lib/format"
 import { usePrefs } from "@/lib/prefs"
 import { cn } from "@/lib/utils"
+import { oneOf } from "@/lib/params"
 import { fileHref } from "@/pages/code/shared"
 
-type Tab =
-  | "markers"
-  | "placeholders"
-  | "commented"
-  | "suppressions"
-  | "stale"
-  | "docs"
-  | "folders"
+const TABS = [
+  "markers",
+  "placeholders",
+  "commented",
+  "suppressions",
+  "stale",
+  "docs",
+  "folders",
+] as const
+type Tab = (typeof TABS)[number]
 
 const PAGE = 100
 
@@ -396,7 +399,7 @@ function Empty({ children }: { children: React.ReactNode }) {
 
 export function CommentsPage() {
   const [params, setParams] = useSearchParams()
-  const tab = (params.get("tab") as Tab) ?? "markers"
+  const tab = oneOf(params.get("tab"), TABS, "markers")
   const [q, setQ] = useState("")
   const projectId = useHub(currentProjectId)
   const codeVersion = useHub((s) => s.codeVersion)

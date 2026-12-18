@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { errorText } from "@/lib/errors"
 
 export function AddProjectDialog({
   open,
@@ -59,7 +60,7 @@ export function AddProjectDialog({
           "Indexing in the background. The code pages switch to it now.",
       })
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }

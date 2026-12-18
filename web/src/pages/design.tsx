@@ -43,8 +43,10 @@ import { Input } from "@/components/ui/input"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { num } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { oneOf } from "@/lib/params"
+import { showError } from "@/lib/errors"
 
-type View = "components" | "issues" | "tokens" | "guide"
+const VIEWS = ["components", "issues", "tokens", "guide"] as const
 
 function useDark() {
   const { theme } = useTheme()
@@ -72,7 +74,7 @@ export function DesignPage() {
   const apps = data?.apps ?? []
   const appRoot = params.get("app") ?? apps[0]?.root ?? ""
   const app = apps.find((a) => a.root === appRoot) ?? apps[0]
-  const view = (params.get("view") as View) ?? "components"
+  const view = oneOf(params.get("view"), VIEWS, "components")
   const set = (k: string, v: string | null) =>
     setParams(
       (p) => {
@@ -438,9 +440,7 @@ function ComponentsView({
       setUrl(r.url)
       onChanged()
     } catch (e) {
-      toast.error("Couldn't start the preview", {
-        description: e instanceof Error ? e.message : String(e),
-      })
+      showError("Couldn't start the preview", e)
     } finally {
       setStarting(false)
     }
@@ -878,9 +878,7 @@ function WriteGuide() {
             description: "Agents read it before building UI.",
           })
         } catch (e) {
-          toast.error("Couldn't write DESIGN.md", {
-            description: e instanceof Error ? e.message : String(e),
-          })
+          showError("Couldn't write DESIGN.md", e)
         } finally {
           setBusy(false)
         }

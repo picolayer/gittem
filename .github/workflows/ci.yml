@@ -43,7 +43,7 @@ jobs:
       - name: Lint
         run: pnpm lint
       - name: Format
-        run: pnpm exec prettier --check "src/**/*.{ts,tsx}"
+        run: pnpm format:check
       - name: Type-check and build
         run: pnpm build
       # gm embeds the GUI, so the Rust jobs build on this one.

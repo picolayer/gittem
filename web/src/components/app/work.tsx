@@ -140,7 +140,7 @@ export function WatchButton({
             "Merged, closed, CI, reviews and new conflicts show up on Watches.",
           action: {
             label: "Open",
-            onClick: () => navigate("/watches"),
+            onClick: () => void navigate("/watches"),
           },
         })
       }

@@ -24,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { timeAgo } from "@/lib/format"
+import { errorText, showError } from "@/lib/errors"
 
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`
 
@@ -85,7 +86,7 @@ export function NewWorktreeButton({
       if (failed.length) toast.warning(msg, { description })
       else toast.success(msg, { description })
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -106,7 +107,7 @@ export function NewWorktreeButton({
             className="flex flex-col gap-3"
             onSubmit={(e) => {
               e.preventDefault()
-              submit()
+              void submit()
             }}
           >
             <div className="flex flex-col gap-1.5">
@@ -168,7 +169,7 @@ export function RemoveWorktreeButton({ w }: { w: Worktree }) {
           .join(" · "),
       })
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -243,9 +244,7 @@ export function TemplateLine({
         description: `in ${secs(r.ms)}`,
       })
     } catch (e) {
-      toast.error("Couldn't build the template", {
-        description: e instanceof Error ? e.message : String(e),
-      })
+      showError("Couldn't build the template", e)
     } finally {
       setBusy(false)
     }
@@ -296,9 +295,7 @@ export function Trash({ life, now }: { life: WorktreeLifecycle; now: number }) {
       const r = await api.restoreWorktree(id)
       toast.success("Restored", { description: r.path })
     } catch (e) {
-      toast.error("Couldn't restore it", {
-        description: e instanceof Error ? e.message : String(e),
-      })
+      showError("Couldn't restore it", e)
     } finally {
       setBusy(null)
     }

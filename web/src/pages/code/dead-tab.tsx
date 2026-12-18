@@ -93,7 +93,7 @@ export function DeadTab({ active }: { active: boolean }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {(["symbols", "files", "folders"] as View[]).map((v) => (
+        {(["symbols", "files", "folders"] satisfies View[]).map((v) => (
           <Button
             key={v}
             size="sm"
