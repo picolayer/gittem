@@ -958,15 +958,15 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                         let mut hits = Vec::new();
                         for (i, l) in lines.iter().enumerate() {
                             let hay: &str = code.as_ref().map(|c| c[i].as_str()).unwrap_or(l);
-                            if let Some(m) = re.find(hay) {
-                                if !allowed(&lines, i, &check.id) {
-                                    hits.push(Violation {
-                                        path: f.clone(),
-                                        line: Some(i + 1),
-                                        excerpt: Some(truncate(l, 200)),
-                                        message: msg(format!("`{}` is not allowed here", truncate(m.as_str(), 60))),
-                                    });
-                                }
+                            if let Some(m) = re.find(hay)
+                                && !allowed(&lines, i, &check.id)
+                            {
+                                hits.push(Violation {
+                                    path: f.clone(),
+                                    line: Some(i + 1),
+                                    excerpt: Some(truncate(l, 200)),
+                                    message: msg(format!("`{}` is not allowed here", truncate(m.as_str(), 60))),
+                                });
                             }
                         }
                         for h in hits {

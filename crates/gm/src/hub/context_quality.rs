@@ -139,10 +139,10 @@ fn agent_sizes(rules: &Value) -> Vec<AgentSize> {
         while i < set.len() {
             let from = set[i]["path"].clone();
             for p in pointers.iter().filter(|p| p["from"] == from) {
-                if let Some(t) = files.iter().find(|f| f["path"] == p["to"]) {
-                    if !set.iter().any(|f| f["path"] == t["path"]) {
-                        set.push(t);
-                    }
+                if let Some(t) = files.iter().find(|f| f["path"] == p["to"])
+                    && !set.iter().any(|f| f["path"] == t["path"])
+                {
+                    set.push(t);
                 }
             }
             i += 1;
@@ -378,7 +378,22 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-static SIZE_CACHE: Mutex<Option<HashMap<PathBuf, (String, Vec<SizePoint>)>>> = Mutex::new(None);
+/// Per project: the size trend, and the HEAD it was worked out at.
+static SIZE_CACHE: Mutex<Option<HashMap<PathBuf, SizeTrend>>> = Mutex::new(None);
+
+#[derive(Clone)]
+struct SizeTrend {
+    head: String,
+    points: Vec<SizePoint>,
+}
+/// The agent instruction files after one commit: (path, blob) of each.
+struct CommitFiles {
+    sha: String,
+    time: u64,
+    subject: String,
+    files: Vec<(String, String)>,
+}
+
 static SIZE_LOADING: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
 const SPEC: &[&str] = &[
@@ -408,7 +423,7 @@ const SPEC: &[&str] = &[
 pub fn size_history_cached(root: &Path) -> (Option<Vec<SizePoint>>, bool) {
     let head = git(root, &["rev-parse", "HEAD"]).map(|s| s.trim().to_string()).unwrap_or_default();
     let cached = SIZE_CACHE.lock().unwrap().as_ref().and_then(|m| m.get(root).cloned());
-    let fresh = cached.as_ref().is_some_and(|(h, _)| *h == head);
+    let fresh = cached.as_ref().is_some_and(|t| t.head == head);
     if !fresh {
         let start = SIZE_LOADING.lock().unwrap().get_or_insert_with(HashSet::new).insert(root.to_path_buf());
         if start {
@@ -422,12 +437,16 @@ pub fn size_history_cached(root: &Path) -> (Option<Vec<SizePoint>>, bool) {
                     v.len(),
                     t.elapsed().as_millis()
                 );
-                SIZE_CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(root.clone(), (head, v));
+                SIZE_CACHE
+                    .lock()
+                    .unwrap()
+                    .get_or_insert_with(HashMap::new)
+                    .insert(root.clone(), SizeTrend { head, points: v });
                 SIZE_LOADING.lock().unwrap().get_or_insert_with(HashSet::new).remove(&root);
             });
         }
     }
-    (cached.map(|(_, v)| v), !fresh)
+    (cached.map(|t| t.points), !fresh)
 }
 
 /// Instruction-file sizes after each commit that changed them (first-parent history, read-only):
@@ -449,15 +468,15 @@ fn size_history(root: &Path, head: &str, points: usize) -> Vec<SizePoint> {
     let Some(log) = git(root, &args) else { return vec![] };
     // Replay: per commit, the instruction files and their blobs after it.
     let mut state: HashMap<String, String> = HashMap::new();
-    let mut commits: Vec<(String, u64, String, Vec<(String, String)>)> = Vec::new();
+    let mut commits: Vec<CommitFiles> = Vec::new();
     let mut cur: Option<(String, u64, String)> = None;
-    let flush = |cur: &mut Option<(String, u64, String)>,
-                 state: &HashMap<String, String>,
-                 commits: &mut Vec<(String, u64, String, Vec<(String, String)>)>| {
-        if let Some((h, t, s)) = cur.take() {
-            commits.push((h, t, s, state.iter().map(|(p, b)| (p.clone(), b.clone())).collect()));
-        }
-    };
+    let flush =
+        |cur: &mut Option<(String, u64, String)>, state: &HashMap<String, String>, commits: &mut Vec<CommitFiles>| {
+            if let Some((sha, time, subject)) = cur.take() {
+                let files = state.iter().map(|(p, b)| (p.clone(), b.clone())).collect();
+                commits.push(CommitFiles { sha, time, subject, files });
+            }
+        };
     for l in log.lines() {
         if let Some(rest) = l.strip_prefix("C ") {
             flush(&mut cur, &state, &mut commits);
@@ -495,7 +514,7 @@ fn size_history(root: &Path, head: &str, points: usize) -> Vec<SizePoint> {
     // Blob sizes in one batch.
     let mut blobs: HashSet<&str> = HashSet::new();
     for &i in &idx {
-        for (_, b) in &commits[i].3 {
+        for (_, b) in &commits[i].files {
             blobs.insert(b);
         }
     }
@@ -519,10 +538,10 @@ fn size_history(root: &Path, head: &str, points: usize) -> Vec<SizePoint> {
         });
         if let Ok(out) = child.wait_with_output() {
             for l in String::from_utf8_lossy(&out.stdout).lines() {
-                if let Some((sha, size)) = l.split_once(' ') {
-                    if let Ok(n) = size.parse() {
-                        sizes.insert(sha.to_string(), n);
-                    }
+                if let Some((sha, size)) = l.split_once(' ')
+                    && let Ok(n) = size.parse()
+                {
+                    sizes.insert(sha.to_string(), n);
                 }
             }
         }
@@ -530,17 +549,19 @@ fn size_history(root: &Path, head: &str, points: usize) -> Vec<SizePoint> {
     }
     idx.into_iter()
         .map(|i| {
-            let (sha, ct, subject, files) = &commits[i];
+            let CommitFiles { sha, time: ct, subject, files } = &commits[i];
             let mut total = 0u64;
             let mut per_agent: HashMap<&str, u64> = HashMap::new();
             for (path, blob) in files {
                 let size = sizes.get(blob).copied().unwrap_or(0);
                 total += size;
-                if let Some((readers, scope, on_demand, personal)) = crate::rules::classify_path(path) {
-                    if scope.is_empty() && !on_demand && !personal {
-                        for r in readers {
-                            *per_agent.entry(r).or_default() += size;
-                        }
+                if let Some((readers, scope, on_demand, personal)) = crate::rules::classify_path(path)
+                    && scope.is_empty()
+                    && !on_demand
+                    && !personal
+                {
+                    for r in readers {
+                        *per_agent.entry(r).or_default() += size;
                     }
                 }
             }

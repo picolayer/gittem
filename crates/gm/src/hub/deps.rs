@@ -161,10 +161,10 @@ pub async fn versions(hub: &SharedHub, ecosystem: &str, name: &str) -> Value {
         return Value::Null;
     }
     let key = (sys.to_string(), name.to_string());
-    if let Some((at, v)) = hub.deps.versions.lock().unwrap().get(&key) {
-        if at.elapsed() < Duration::from_secs(3600) {
-            return v.clone();
-        }
+    if let Some((at, v)) = hub.deps.versions.lock().unwrap().get(&key)
+        && at.elapsed() < Duration::from_secs(3600)
+    {
+        return v.clone();
     }
     let url = format!("https://api.deps.dev/v3/systems/{sys}/packages/{}", deps::urlenc(name));
     let client =

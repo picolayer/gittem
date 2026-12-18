@@ -470,7 +470,7 @@ pub fn compute(repo: &str, since: i64, pulls: &[Value], runs: &[Value], truncate
     rep.by_author.sort_by(|a, b| b.prs.cmp(&a.prs).then(b.wait_median_s.cmp(&a.wait_median_s)));
     rep.by_author.truncate(15);
     let mut all: Vec<PrRow> = rows.into_iter().map(|r| r.0).collect();
-    all.sort_by(|a, b| b.wait_s.cmp(&a.wait_s));
+    all.sort_by_key(|a| std::cmp::Reverse(a.wait_s));
     rep.pulls = all;
     // By workflow file, over every run in the period. Runs GitHub makes for its own features
     // (Dependabot, Copilot) have a file each; they're counted together.
@@ -505,7 +505,7 @@ pub fn compute(repo: &str, since: i64, pulls: &[Value], runs: &[Value], truncate
             }
         })
         .collect();
-    rep.workflows.sort_by(|a, b| b.runs.cmp(&a.runs));
+    rep.workflows.sort_by_key(|a| std::cmp::Reverse(a.runs));
     rep.workflows.truncate(12);
     rep
 }
@@ -523,7 +523,7 @@ fn slowest_ids(runs: &[Value], of: &[u64], since: i64, n: usize) -> Vec<(u64, St
         })
         .map(|r| (r.id, r.workflow.clone(), r.url.clone(), (r.updated - r.started).max(0) as u64))
         .collect();
-    v.sort_by(|a, b| b.3.cmp(&a.3));
+    v.sort_by_key(|a| std::cmp::Reverse(a.3));
     v.truncate(n);
     v
 }
@@ -903,13 +903,16 @@ pub fn test_key(t: &str) -> String {
 }
 
 /// What one run's failed attempt failed on: (job, tests) per failed job.
+/// The jobs of a run's failed attempt, each with the tests that failed in it.
+type FailedJobs = Vec<(String, Vec<String>)>;
+
 async fn failed_attempt(
     http: reqwest::Client,
     token: String,
     api: String,
     owner_name: String,
     run: Value,
-) -> Option<(Value, Vec<(String, Vec<String>)>)> {
+) -> Option<(Value, FailedJobs)> {
     let id = run["id"].as_u64()?;
     let prev = run["run_attempt"].as_u64()?.checked_sub(1).filter(|&a| a > 0)?;
     let base = format!("{api}/repos/{owner_name}/actions/runs/{id}/attempts/{prev}");
@@ -935,13 +938,11 @@ async fn failed_attempt(
             }
             if let Ok(r) =
                 http.get(format!("{api}/repos/{owner_name}/actions/jobs/{jid}/logs")).bearer_auth(&token).send().await
+                && r.status().is_success()
+                && let Ok(b) = r.bytes().await
             {
-                if r.status().is_success() {
-                    if let Ok(b) = r.bytes().await {
-                        tests = crate::cifail::summarize(&String::from_utf8_lossy(&b), 40).tests;
-                        break;
-                    }
-                }
+                tests = crate::cifail::summarize(&String::from_utf8_lossy(&b), 40).tests;
+                break;
             }
         }
         out.push((name, tests));
@@ -962,7 +963,7 @@ pub async fn flaky(path: &Path, days: u64) -> Result<CiFlaky, String> {
         .filter(|r| r["run_attempt"].as_u64().unwrap_or(1) > 1 && r["conclusion"].as_str() == Some("success"))
         .collect();
     reruns.sort_by_key(|r| std::cmp::Reverse(r["id"].as_u64()));
-    let read: Vec<Option<(Value, Vec<(String, Vec<String>)>)>> = futures_util::stream::iter(
+    let read: Vec<Option<(Value, FailedJobs)>> = futures_util::stream::iter(
         reruns
             .iter()
             .take(MAX_FLAKY_RUNS)
@@ -1014,12 +1015,13 @@ pub async fn flaky(path: &Path, days: u64) -> Result<CiFlaky, String> {
     out.tests = tests.into_values().collect();
     out.tests.sort_by(|a, b| b.times.cmp(&a.times).then(b.last.cmp(&a.last)));
     out.jobs = jobs.into_iter().collect();
-    out.jobs.sort_by(|a, b| b.1.cmp(&a.1));
+    out.jobs.sort_by_key(|a| std::cmp::Reverse(a.1));
     Ok(out)
 }
 
-type FlakyCache = HashMap<(std::path::PathBuf, u64), (std::time::Instant, CiFlaky)>;
-static FLAKY: std::sync::LazyLock<std::sync::Mutex<FlakyCache>> = std::sync::LazyLock::new(Default::default);
+/// Flaky tests per project and number of days, read in the last 6 hours.
+static FLAKY: std::sync::LazyLock<crate::ttl::Cache<(std::path::PathBuf, u64), CiFlaky>> =
+    std::sync::LazyLock::new(|| crate::ttl::Cache::new(Duration::from_secs(6 * 3600)));
 static FLAKY_BUSY: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>>> =
     std::sync::LazyLock::new(Default::default);
 /// The period a CI failure's tests are checked against.
@@ -1028,15 +1030,11 @@ pub const FLAKY_DAYS: u64 = 30;
 /// `flaky`, kept for an hour.
 pub async fn flaky_cached(path: &Path, days: u64) -> Result<CiFlaky, String> {
     let key = (path.to_path_buf(), days);
-    if let Some((_, f)) =
-        FLAKY.lock().ok().and_then(|c| c.get(&key).filter(|(at, _)| at.elapsed() < Duration::from_secs(3600)).cloned())
-    {
+    if let Some(f) = FLAKY.get_within(&key, Duration::from_secs(3600)) {
         return Ok(f);
     }
     let f = flaky(path, days).await?;
-    if let Ok(mut c) = FLAKY.lock() {
-        c.insert(key, (std::time::Instant::now(), f.clone()));
-    }
+    FLAKY.put(key, f.clone());
     Ok(f)
 }
 
@@ -1044,24 +1042,17 @@ pub async fn flaky_cached(path: &Path, days: u64) -> Result<CiFlaky, String> {
 /// Otherwise starts reading them in the background (once at a time) and returns None. A project
 /// GitHub can't be read for is remembered as having none, for an hour.
 pub fn cached(path: &Path) -> Option<CiFlaky> {
-    let known = FLAKY.lock().ok().and_then(|c| {
-        c.get(&(path.to_path_buf(), FLAKY_DAYS))
-            .filter(|(at, _)| at.elapsed() < Duration::from_secs(6 * 3600))
-            .map(|(_, f)| f.clone())
-    });
+    let known = FLAKY.get(&(path.to_path_buf(), FLAKY_DAYS));
     if known.is_none() {
         let p = path.to_path_buf();
         if FLAKY_BUSY.lock().map(|mut b| b.insert(p.clone())).unwrap_or(false) {
             std::thread::spawn(move || {
-                if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
-                    if rt.block_on(flaky_cached(&p, FLAKY_DAYS)).is_err() {
-                        if let Ok(mut c) = FLAKY.lock() {
-                            c.insert(
-                                (p.clone(), FLAKY_DAYS),
-                                (std::time::Instant::now() - Duration::from_secs(5 * 3600), CiFlaky::default()),
-                            );
-                        }
-                    }
+                if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build()
+                    && rt.block_on(flaky_cached(&p, FLAKY_DAYS)).is_err()
+                {
+                    // Remembered as having none, for an hour of the six hours answers are kept.
+                    let at = std::time::Instant::now() - Duration::from_secs(5 * 3600);
+                    FLAKY.put_at((p.clone(), FLAKY_DAYS), CiFlaky::default(), at);
                 }
                 if let Ok(mut b) = FLAKY_BUSY.lock() {
                     b.remove(&p);

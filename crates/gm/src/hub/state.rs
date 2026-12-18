@@ -397,21 +397,18 @@ impl Hub {
         let mut id = slug(&hello.name);
         let clash =
             |st: &State, id: &str| st.nodes.get(id).is_some_and(|n| n.tx.is_some() && n.view.workdir != hello.workdir);
-        if clash(&st, &id)
-            || st
-                .nodes
-                .get(&id)
-                .is_some_and(|n| n.view.workdir.is_some() && n.view.workdir != hello.workdir && hello.workdir.is_some())
-        {
-            if let Some(dir) = hello
+        if (clash(&st, &id)
+            || st.nodes.get(&id).is_some_and(|n| {
+                n.view.workdir.is_some() && n.view.workdir != hello.workdir && hello.workdir.is_some()
+            }))
+            && let Some(dir) = hello
                 .workdir
                 .as_deref()
                 .and_then(|w| std::path::Path::new(w).file_name())
                 .map(|f| f.to_string_lossy().to_string())
-            {
-                id = slug(&format!("{}-{dir}", hello.name));
-                hello.name = format!("{} · {dir}", hello.name);
-            }
+        {
+            id = slug(&format!("{}-{dir}", hello.name));
+            hello.name = format!("{} · {dir}", hello.name);
         }
         st.conn_counter += 1;
         let conn = st.conn_counter;

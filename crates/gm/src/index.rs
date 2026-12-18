@@ -491,7 +491,7 @@ impl CodeIndex {
         let mut skipped: HashMap<String, (u64, i128, Skip)> = HashMap::new();
         enum Slot<'a> {
             Reuse(&'a Arc<Parsed>),
-            Parse(PathBuf, String, Lang, u64, i128),
+            Parse(ToParse),
         }
         let mut slots: Vec<Slot> = Vec::new();
         let walker = ignore::WalkBuilder::new(&root)
@@ -516,19 +516,24 @@ impl CodeIndex {
                 skipped.insert(rel, (meta.len(), mtime, Skip::TooLarge));
                 continue;
             }
-            if mtime < racy_after {
-                if let Some(&(size, m, why)) = old_skipped.and_then(|m| m.get(&rel)) {
-                    if (size, m) == (meta.len(), mtime) {
-                        skipped.insert(rel, (size, m, why));
-                        continue;
-                    }
-                }
+            if mtime < racy_after
+                && let Some(&(size, m, why)) = old_skipped.and_then(|m| m.get(&rel))
+                && (size, m) == (meta.len(), mtime)
+            {
+                skipped.insert(rel, (size, m, why));
+                continue;
             }
             match old.get(rel.as_str()) {
                 Some(p) if p.size == meta.len() && p.mtime_ns == mtime && mtime < racy_after => {
                     slots.push(Slot::Reuse(p))
                 }
-                _ => slots.push(Slot::Parse(path.to_path_buf(), rel, lang, meta.len(), mtime)),
+                _ => slots.push(Slot::Parse(ToParse {
+                    path: path.to_path_buf(),
+                    rel,
+                    lang,
+                    size: meta.len(),
+                    mtime_ns: mtime,
+                })),
             }
         }
 
@@ -537,11 +542,11 @@ impl CodeIndex {
         let repo_id = crate::parse_cache::repo_id(&root);
         let pack = crate::parse_cache::get(&repo_id);
         let hits = AtomicUsize::new(0);
-        let jobs: Vec<(usize, &PathBuf, &String, Lang, u64, i128)> = slots
+        let jobs: Vec<(usize, &ToParse)> = slots
             .iter()
             .enumerate()
             .filter_map(|(i, s)| match s {
-                Slot::Parse(p, r, l, sz, m) => Some((i, p, r, *l, *sz, *m)),
+                Slot::Parse(job) => Some((i, job)),
                 Slot::Reuse(_) => None,
             })
             .collect();
@@ -556,8 +561,8 @@ impl CodeIndex {
                         let mut out = Vec::new();
                         loop {
                             let k = next.fetch_add(1, Ordering::Relaxed);
-                            let Some(&(i, path, rel, lang, size, mtime)) = jobs.get(k) else { break };
-                            out.push((i, parse_file(&mut parsers, path, rel, lang, size, mtime, &pack, &hits)));
+                            let Some(&(i, job)) = jobs.get(k) else { break };
+                            out.push((i, parse_file(&mut parsers, job, &pack, &hits)));
                         }
                         out
                     })
@@ -571,17 +576,17 @@ impl CodeIndex {
         for (i, slot) in slots.iter().enumerate() {
             match slot {
                 Slot::Reuse(p) => parsed.push((*p).clone()),
-                Slot::Parse(_, rel, _, size, mtime) => {
-                    if let Some((j, p)) = fresh.peek_mut() {
-                        if *j == i {
-                            match std::mem::replace(p, Err(Skip::Unparsed)) {
-                                Ok(p) => parsed.push(Arc::new(p)),
-                                Err(why) => {
-                                    skipped.insert(rel.clone(), (*size, *mtime, why));
-                                }
+                Slot::Parse(ToParse { rel, size, mtime_ns: mtime, .. }) => {
+                    if let Some((j, p)) = fresh.peek_mut()
+                        && *j == i
+                    {
+                        match std::mem::replace(p, Err(Skip::Unparsed)) {
+                            Ok(p) => parsed.push(Arc::new(p)),
+                            Err(why) => {
+                                skipped.insert(rel.clone(), (*size, *mtime, why));
                             }
-                            fresh.next();
                         }
+                        fresh.next();
                     }
                 }
             }
@@ -1058,33 +1063,30 @@ impl CodeIndex {
     /// most other files depend on (the codebase's core API), not test code, not one-word helpers.
     fn overview(&self, limit: usize) -> Vec<Symbol> {
         const KINDS: &[&str] = &["class", "interface", "struct", "enum", "trait", "type", "record", "function"];
-        let mut picked: Vec<(std::cmp::Reverse<usize>, (bool, bool, usize), usize)> = (0..self.sym_at.len())
-            .filter_map(|i| {
+        let mut picked: Vec<usize> = (0..self.sym_at.len())
+            .filter(|&i| {
                 let s = self.sym(i);
-                if s.container.is_some()
-                    || !KINDS.contains(&s.kind.as_str())
-                    || s.name.len() < 4
-                    || self.rank[i].0
-                    || s.name.starts_with('_')
-                {
-                    return None;
-                }
-                let fan_in = self.by_path.get(&s.path).map(|&f| self.files[f].fan_in).unwrap_or(0);
-                Some((std::cmp::Reverse(fan_in), self.rank[i], i))
+                s.container.is_none()
+                    && KINDS.contains(&s.kind.as_str())
+                    && s.name.len() >= 4
+                    && !self.rank[i].0
+                    && !s.name.starts_with('_')
             })
             .collect();
-        picked.sort_unstable();
+        // Most depended-on files first, then the usual ranking.
+        let fan_in = |i: usize| self.by_path.get(&self.sym(i).path).map(|&f| self.files[f].fan_in).unwrap_or(0);
+        picked.sort_by_cached_key(|&i| (std::cmp::Reverse(fan_in(i)), self.rank[i], i));
         // A few per file, so the overview spans the core instead of listing one big module.
         let mut per_file: HashMap<&str, usize> = HashMap::new();
         picked
             .into_iter()
-            .filter(|&(_, _, i)| {
+            .filter(|&i| {
                 let n = per_file.entry(self.sym(i).path.as_str()).or_insert(0);
                 *n += 1;
                 *n <= 3
             })
             .take(limit)
-            .map(|(_, _, i)| self.sym(i).clone())
+            .map(|i| self.sym(i).clone())
             .collect()
     }
 
@@ -1604,17 +1606,25 @@ fn assign_ids(syms: &mut [Symbol]) {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn parse_file(
-    parsers: &mut HashMap<Lang, Parser>,
-    path: &Path,
-    rel: &str,
+/// A file to parse, and what it looked like when it was listed.
+struct ToParse {
+    path: PathBuf,
+    /// Its path from the repository root.
+    rel: String,
     lang: Lang,
     size: u64,
     mtime_ns: i128,
+}
+
+/// Parse a file, or take its symbols from `pack` (counted in `hits`) when it hasn't changed.
+fn parse_file(
+    parsers: &mut HashMap<Lang, Parser>,
+    job: &ToParse,
     pack: &crate::parse_cache::Pack,
     hits: &AtomicUsize,
 ) -> Result<Parsed, Skip> {
+    let ToParse { path, rel, lang, size, mtime_ns } = job;
+    let (rel, lang, size, mtime_ns) = (rel.as_str(), *lang, *size, *mtime_ns);
     if is_generated_name(rel) {
         return Err(Skip::Generated);
     }
@@ -1730,12 +1740,12 @@ fn describe(lang: Lang, node: Node, src: &str) -> (Option<String>, Option<String
     let mut doc = None;
     if lang == Lang::Python {
         // Docstring: the body's first statement, when it is a string.
-        if let Some(first) = body.and_then(|b| b.named_child(0)).filter(|n| n.kind() == "expression_statement") {
-            if let Some(s) = first.named_child(0).filter(|n| n.kind() == "string") {
-                doc = first_doc_line(
-                    text(s, src).trim_matches(|c| c == '"' || c == '\'' || c == 'r' || c == 'b' || c == 'f'),
-                );
-            }
+        if let Some(first) = body.and_then(|b| b.named_child(0)).filter(|n| n.kind() == "expression_statement")
+            && let Some(s) = first.named_child(0).filter(|n| n.kind() == "string")
+        {
+            doc = first_doc_line(
+                text(s, src).trim_matches(|c| c == '"' || c == '\'' || c == 'r' || c == 'b' || c == 'f'),
+            );
         }
     }
     if doc.is_none() {
@@ -1881,10 +1891,11 @@ fn extract(
         }
 
         // Rust impl blocks: container for methods.
-        if lang == Lang::Rust && kind == "impl_item" {
-            if let Some(t) = node.child_by_field_name("type") {
-                child_container = Some(text(t, src).to_string());
-            }
+        if lang == Lang::Rust
+            && kind == "impl_item"
+            && let Some(t) = node.child_by_field_name("type")
+        {
+            child_container = Some(text(t, src).to_string());
         }
 
         let mut sym_kind = def_kind(lang, kind);
@@ -1943,12 +1954,13 @@ fn extract(
         {
             sym_kind = Some(if kind == "const_spec" { "const" } else { "variable" });
         }
-        if lang == Lang::Go && kind == "method_declaration" {
-            if let Some(recv) = node.child_by_field_name("receiver") {
-                let r = text(recv, src);
-                let ty = r.trim_matches(|c| c == '(' || c == ')').split_whitespace().last().unwrap_or("");
-                child_container = Some(ty.trim_start_matches('*').to_string());
-            }
+        if lang == Lang::Go
+            && kind == "method_declaration"
+            && let Some(recv) = node.child_by_field_name("receiver")
+        {
+            let r = text(recv, src);
+            let ty = r.trim_matches(|c| c == '(' || c == ')').split_whitespace().last().unwrap_or("");
+            child_container = Some(ty.trim_start_matches('*').to_string());
         }
         if lang == Lang::Python && kind == "decorated_definition" {
             sym_kind = None;

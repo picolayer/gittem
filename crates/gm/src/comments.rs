@@ -785,7 +785,7 @@ pub fn analyze(idx: &CodeIndex) -> CommentsReport {
 
     let commented_out_lines = blocks.iter().map(|b| b.lines).sum();
     let commented_out_total = blocks.len();
-    blocks.sort_by(|a, b| (a.test, std::cmp::Reverse(a.lines)).cmp(&(b.test, std::cmp::Reverse(b.lines))));
+    blocks.sort_by_key(|a| (a.test, std::cmp::Reverse(a.lines)));
     blocks.truncate(MAX_ITEMS);
 
     let mut by_kind: BTreeMap<String, (usize, HashMap<String, usize>)> = BTreeMap::new();
@@ -805,7 +805,7 @@ pub fn analyze(idx: &CodeIndex) -> CommentsReport {
             KindCount { kind, count, rules }
         })
         .collect();
-    suppression_counts.sort_by(|a, b| b.count.cmp(&a.count));
+    suppression_counts.sort_by_key(|a| std::cmp::Reverse(a.count));
     let suppressions_total = sups.len();
     // Blanket suppressions (no rule named) first: they hide everything.
     sups.sort_by(|a, b| {
@@ -868,7 +868,7 @@ pub fn analyze(idx: &CodeIndex) -> CommentsReport {
             d
         })
         .collect();
-    dirs.sort_by(|a, b| b.code_lines.cmp(&a.code_lines));
+    dirs.sort_by_key(|a| std::cmp::Reverse(a.code_lines));
     dirs.truncate(80);
 
     CommentsReport {

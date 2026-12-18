@@ -7,10 +7,8 @@ lto = "thin"
 codegen-units = 4
 strip = true
 
-# Style lints the code doesn't follow (they arrived with newer clippy releases). Everything else
-# clippy finds fails CI (`cargo clippy --all-targets -- -D warnings`).
+# A lint is silenced with `#[expect(lint, reason = "...")]`, never a bare `#[allow]`: the reason
+# stays next to it, and the build fails once the lint no longer fires.
 [workspace.lints.clippy]
-collapsible_if = "allow"
-type_complexity = "allow"
-too_many_arguments = "allow"
-unnecessary_sort_by = "allow"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"

@@ -270,17 +270,18 @@ pub fn draft(text: &str, scope: &str, source: Option<&str>) -> Option<Draft> {
                 .into(),
         ));
     }
-    if negated && ["edit", "modify", "touch", "change"].iter().any(|w| t.contains(&format!("{w} "))) {
-        if let Some(p) = spans.iter().find(|s| looks_like_path(s) || looks_like_file(s)) {
-            let g = path_glob(p, scope);
-            return Some(mk(
-                format!("immutable-{}", slug(p)),
-                "immutable",
-                "medium",
-                vec![("paths", q(&g))],
-                format!("Fails when {p} changes vs the base branch."),
-            ));
-        }
+    if negated
+        && ["edit", "modify", "touch", "change"].iter().any(|w| t.contains(&format!("{w} ")))
+        && let Some(p) = spans.iter().find(|s| looks_like_path(s) || looks_like_file(s))
+    {
+        let g = path_glob(p, scope);
+        return Some(mk(
+            format!("immutable-{}", slug(p)),
+            "immutable",
+            "medium",
+            vec![("paths", q(&g))],
+            format!("Fails when {p} changes vs the base branch."),
+        ));
     }
 
     // 4. Import boundaries.

@@ -179,25 +179,24 @@ fn python_providers(path: &str, text: &str, out: &mut Vec<Provider>) {
                     line: i + 1,
                 });
             }
-        } else if has_http && t.starts_with('@') {
-            if let Some(c) = route.captures(l) {
-                if let Some((j, fname)) = lines
-                    .iter()
-                    .enumerate()
-                    .skip(i + 1)
-                    .take(8)
-                    .find_map(|(j, x)| def.captures(x).map(|c| (j, c[1].to_string())))
-                {
-                    let method = if &c[1] == "api_route" { "ANY".to_string() } else { c[1].to_ascii_uppercase() };
-                    let full = format!("{}/{}", router_prefix.trim_end_matches('/'), c[2].trim_start_matches('/'));
-                    out.push(Provider {
-                        key: format!("http:{method} {}", norm_path(&full)),
-                        path: path.into(),
-                        symbol: fname,
-                        line: j + 1,
-                    });
-                }
-            }
+        } else if has_http
+            && t.starts_with('@')
+            && let Some(c) = route.captures(l)
+            && let Some((j, fname)) = lines
+                .iter()
+                .enumerate()
+                .skip(i + 1)
+                .take(8)
+                .find_map(|(j, x)| def.captures(x).map(|c| (j, c[1].to_string())))
+        {
+            let method = if &c[1] == "api_route" { "ANY".to_string() } else { c[1].to_ascii_uppercase() };
+            let full = format!("{}/{}", router_prefix.trim_end_matches('/'), c[2].trim_start_matches('/'));
+            out.push(Provider {
+                key: format!("http:{method} {}", norm_path(&full)),
+                path: path.into(),
+                symbol: fname,
+                line: j + 1,
+            });
         }
     }
 }
@@ -373,10 +372,8 @@ fn root_fields(doc: &str, open: usize) -> (Vec<String>, usize) {
                     k = n + 1;
                     continue;
                 }
-                if expect_field || !fields.is_empty() {
-                    if w != "on" && w != "__typename" && k > 0 && b[k - 1] != b'.' {
-                        fields.push(w.to_string());
-                    }
+                if (expect_field || !fields.is_empty()) && w != "on" && w != "__typename" && k > 0 && b[k - 1] != b'.' {
+                    fields.push(w.to_string());
                 }
                 k = e;
                 continue;

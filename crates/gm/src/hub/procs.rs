@@ -371,15 +371,15 @@ impl Procs {
                 def.stage.as_deref().map(|s| format!(" (with {s} secrets)")).unwrap_or_default()
             ),
         );
-        if let Some(p) = def.port {
-            if std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], p).into(), Duration::from_millis(150)).is_ok() {
-                push(
-                    &map,
-                    &k,
-                    "system",
-                    format!("port {p} is already in use (another checkout's {name}?): this one may fail to bind"),
-                );
-            }
+        if let Some(p) = def.port
+            && std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], p).into(), Duration::from_millis(150)).is_ok()
+        {
+            push(
+                &map,
+                &k,
+                "system",
+                format!("port {p} is already in use (another checkout's {name}?): this one may fail to bind"),
+            );
         }
         for (stream, r) in [
             ("stdout", child.stdout.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>)),
@@ -436,10 +436,8 @@ impl Procs {
                     _ = child.wait() => false,
                     _ = stop_rx => true,
                 };
-                if stopping {
-                    if let Some(e) = map.lock().unwrap().get_mut(&k) {
-                        e.status.state = "stopping".into();
-                    }
+                if stopping && let Some(e) = map.lock().unwrap().get_mut(&k) {
+                    e.status.state = "stopping".into();
                 }
                 crate::node::stop_group(pid).await;
                 let code = child.wait().await.ok().and_then(|s| s.code());

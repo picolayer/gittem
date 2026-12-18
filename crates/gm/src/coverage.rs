@@ -122,12 +122,12 @@ pub fn parse_lcov(text: &str, root: &Path, cwd: &Path) -> BTreeMap<String, FileC
                 let e = hits.entry(l).or_insert(0);
                 *e = (*e).max(h as u64);
             }
-        } else if line == "end_of_record" {
-            if let Some((p, hits)) = cur.take() {
-                if !p.is_empty() && !hits.is_empty() {
-                    merge(&mut out, p, hits);
-                }
-            }
+        } else if line == "end_of_record"
+            && let Some((p, hits)) = cur.take()
+            && !p.is_empty()
+            && !hits.is_empty()
+        {
+            merge(&mut out, p, hits);
         }
     }
     out

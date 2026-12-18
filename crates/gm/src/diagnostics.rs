@@ -232,11 +232,11 @@ pub fn parse(def: &ToolDef, text: &str, root: &Path, unit: &str) -> Vec<Diag> {
                     code = t["code"].to_string();
                     msg = msg[..t.get(0).unwrap().start()].to_string();
                 }
-                if code.is_empty() {
-                    if let Some(t) = tail_code.captures(&msg.clone()) {
-                        code = t.name("code").or(t.name("pcode")).map(|m| m.as_str().to_string()).unwrap_or_default();
-                        msg = msg[..t.get(0).unwrap().start()].to_string();
-                    }
+                if code.is_empty()
+                    && let Some(t) = tail_code.captures(&msg.clone())
+                {
+                    code = t.name("code").or(t.name("pcode")).map(|m| m.as_str().to_string()).unwrap_or_default();
+                    msg = msg[..t.get(0).unwrap().start()].to_string();
                 }
                 if severity == "warning" && msg.starts_with("note") {
                     continue;
@@ -625,13 +625,13 @@ pub fn snapshot(root: &Path, commit: &str) -> anyhow::Result<std::path::PathBuf>
         }
         for dep in ["node_modules", ".venv"] {
             let src = e.path().join(dep);
-            if src.is_dir() {
-                if let Ok(relp) = e.path().strip_prefix(root) {
-                    let dst = dir.join(relp).join(dep);
-                    if dst.symlink_metadata().is_err() && dst.parent().is_some_and(|p| p.is_dir()) {
-                        #[cfg(unix)]
-                        let _ = std::os::unix::fs::symlink(&src, &dst);
-                    }
+            if src.is_dir()
+                && let Ok(relp) = e.path().strip_prefix(root)
+            {
+                let dst = dir.join(relp).join(dep);
+                if dst.symlink_metadata().is_err() && dst.parent().is_some_and(|p| p.is_dir()) {
+                    #[cfg(unix)]
+                    let _ = std::os::unix::fs::symlink(&src, &dst);
                 }
             }
         }
@@ -651,9 +651,11 @@ pub struct Baseline {
 /// `put(key, bytes)`. A base result depends only on the commit, the tool and its version, and the
 /// unit, so a teammate's is as good as one's own.
 pub struct SharedStore {
-    pub get: Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>,
-    pub put: Box<dyn Fn(&str, &[u8]) + Send + Sync>,
+    pub get: SharedGet,
+    pub put: SharedPut,
 }
+pub type SharedGet = Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
+pub type SharedPut = Box<dyn Fn(&str, &[u8]) + Send + Sync>;
 pub static SHARED: std::sync::OnceLock<SharedStore> = std::sync::OnceLock::new();
 
 /// A tool's version line (cached per executable).

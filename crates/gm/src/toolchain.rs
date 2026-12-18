@@ -670,13 +670,13 @@ fn unit_text(root: &Path, unit_dir: &str, lang: &str) -> String {
             s.push('\n');
         }
     }
-    if lang == "csharp" {
-        if let Ok(rd) = std::fs::read_dir(&d) {
-            for e in rd.flatten() {
-                if e.path().extension().is_some_and(|x| x == "csproj") {
-                    s.push_str(".csproj\n");
-                    s.push_str(&std::fs::read_to_string(e.path()).unwrap_or_default());
-                }
+    if lang == "csharp"
+        && let Ok(rd) = std::fs::read_dir(&d)
+    {
+        for e in rd.flatten() {
+            if e.path().extension().is_some_and(|x| x == "csproj") {
+                s.push_str(".csproj\n");
+                s.push_str(&std::fs::read_to_string(e.path()).unwrap_or_default());
             }
         }
     }

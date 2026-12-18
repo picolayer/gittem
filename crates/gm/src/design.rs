@@ -258,15 +258,15 @@ fn read_app(root: &Path, dir: &Path, pkg: &Value, framework: &'static str, bundl
     }
     // Font families from tokens, too (--font-sans: "Geist Variable", ...).
     for t in tokens.iter().filter(|t| t.kind == "font") {
-        if let Some(v) = &t.light {
-            if let Some(first) = v.split(',').next() {
-                let f = first.trim().trim_matches(['"', '\'']).to_string();
-                if !f.starts_with("var(")
-                    && !f.is_empty()
-                    && !["ui-sans-serif", "ui-monospace", "system-ui", "sans-serif", "monospace"].contains(&f.as_str())
-                {
-                    fonts.insert(f);
-                }
+        if let Some(v) = &t.light
+            && let Some(first) = v.split(',').next()
+        {
+            let f = first.trim().trim_matches(['"', '\'']).to_string();
+            if !f.starts_with("var(")
+                && !f.is_empty()
+                && !["ui-sans-serif", "ui-monospace", "system-ui", "sans-serif", "monospace"].contains(&f.as_str())
+            {
+                fonts.insert(f);
             }
         }
     }
@@ -675,15 +675,15 @@ pub fn cva_variants(text: &str) -> Vec<VariantGroup> {
                 }
             }
         }
-        if let Some(d) = text[i..].find("defaultVariants:").map(|d| d + i) {
-            if let Some(obj) = object_after(text, d + "defaultVariants:".len()) {
-                for line in obj.split([',', '\n']) {
-                    if let Some((k, val)) = line.split_once(':') {
-                        let k = k.trim().trim_matches(['"', '\'']);
-                        let val = val.trim().trim_matches(['"', '\'', ' ']);
-                        if let Some(g) = groups.iter_mut().find(|g| g.name == k) {
-                            g.default = Some(val.to_string());
-                        }
+        if let Some(d) = text[i..].find("defaultVariants:").map(|d| d + i)
+            && let Some(obj) = object_after(text, d + "defaultVariants:".len())
+        {
+            for line in obj.split([',', '\n']) {
+                if let Some((k, val)) = line.split_once(':') {
+                    let k = k.trim().trim_matches(['"', '\'']);
+                    let val = val.trim().trim_matches(['"', '\'', ' ']);
+                    if let Some(g) = groups.iter_mut().find(|g| g.name == k) {
+                        g.default = Some(val.to_string());
                     }
                 }
             }

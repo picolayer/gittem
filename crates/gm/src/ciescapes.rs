@@ -541,7 +541,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn run(id: u64, path: &str, event: &str, branch: &str, sha: &str, at: &str, concl: &str, prs: &[u64]) -> Value {
+    /// A workflow run of `path` on `event`, at the head (branch, commit).
+    fn run(id: u64, path: &str, event: &str, (branch, sha): (&str, &str), at: &str, concl: &str, prs: &[u64]) -> Value {
         json!({ "id": id, "name": path, "path": path, "event": event, "head_branch": branch, "head_sha": sha, "head_repository": { "full_name": "o/x" }, "created_at": at, "conclusion": concl, "pull_requests": prs.iter().map(|n| json!({ "number": n })).collect::<Vec<_>>() })
     }
 
@@ -549,16 +550,16 @@ mod tests {
     fn breaks_and_why_the_pr_missed_them() {
         let ci = ".github/workflows/ci.yml";
         let runs = vec![
-            run(1, ci, "push", "main", "m1", "2026-12-01T09:00:00Z", "success", &[]),
+            run(1, ci, "push", ("main", "m1"), "2026-12-01T09:00:00Z", "success", &[]),
             // PR 7 passed at 09:30; m2 landed at 10:00; PR 7 merged at 11:00 as m3, which failed.
-            run(2, ci, "pull_request", "fix", "p7", "2026-12-01T09:30:00Z", "success", &[7]),
-            run(3, ci, "push", "main", "m2", "2026-12-01T10:00:00Z", "cancelled", &[]),
-            run(4, ci, "push", "main", "m3", "2026-12-01T11:00:00Z", "failure", &[]),
-            run(5, ci, "push", "main", "m4", "2026-12-01T12:00:00Z", "failure", &[]),
-            run(6, ci, "push", "main", "m5", "2026-12-01T13:00:00Z", "success", &[]),
+            run(2, ci, "pull_request", ("fix", "p7"), "2026-12-01T09:30:00Z", "success", &[7]),
+            run(3, ci, "push", ("main", "m2"), "2026-12-01T10:00:00Z", "cancelled", &[]),
+            run(4, ci, "push", ("main", "m3"), "2026-12-01T11:00:00Z", "failure", &[]),
+            run(5, ci, "push", ("main", "m4"), "2026-12-01T12:00:00Z", "failure", &[]),
+            run(6, ci, "push", ("main", "m5"), "2026-12-01T13:00:00Z", "success", &[]),
             // Another workflow that never broke, and a PR branch's push run that doesn't count.
-            run(7, "docs.yml", "push", "main", "m3", "2026-12-01T11:00:00Z", "success", &[]),
-            run(8, ci, "push", "fix", "p7", "2026-12-01T09:31:00Z", "failure", &[]),
+            run(7, "docs.yml", "push", ("main", "m3"), "2026-12-01T11:00:00Z", "success", &[]),
+            run(8, ci, "push", ("fix", "p7"), "2026-12-01T09:31:00Z", "failure", &[]),
         ];
         let p = pushes(&runs, "o/x", "main");
         assert_eq!(p.len(), 6);

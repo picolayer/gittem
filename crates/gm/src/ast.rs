@@ -144,19 +144,19 @@ pub fn compile(pattern: &str, langs: &[Lang]) -> Compiled {
             let src = AgLang(*l).pre_process_pattern(pattern).to_string();
             let mut out = Vec::new();
             let mut parser = tree_sitter::Parser::new();
-            if parser.set_language(&l.language()).is_ok() {
-                if let Some(tree) = parser.parse(&src, None) {
-                    let mut stack = vec![tree.root_node()];
-                    while let Some(n) = stack.pop() {
-                        if crate::index::is_ident(n.kind()) {
-                            let t = &src[n.byte_range()];
-                            if t.len() >= 2 && !t.starts_with(['$', 'µ']) && !out.iter().any(|o| o == t) {
-                                out.push(t.to_string());
-                            }
+            if parser.set_language(&l.language()).is_ok()
+                && let Some(tree) = parser.parse(&src, None)
+            {
+                let mut stack = vec![tree.root_node()];
+                while let Some(n) = stack.pop() {
+                    if crate::index::is_ident(n.kind()) {
+                        let t = &src[n.byte_range()];
+                        if t.len() >= 2 && !t.starts_with(['$', 'µ']) && !out.iter().any(|o| o == t) {
+                            out.push(t.to_string());
                         }
-                        let mut c = n.walk();
-                        stack.extend(n.children(&mut c));
                     }
+                    let mut c = n.walk();
+                    stack.extend(n.children(&mut c));
                 }
             }
             (*l, out)

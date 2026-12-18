@@ -80,11 +80,28 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// (path, head, branch, detached, locked, prunable) from `git worktree list --porcelain`.
-pub fn list(repo: &Path) -> Vec<(PathBuf, String, Option<String>, bool, bool, bool)> {
+/// One checkout from `git worktree list --porcelain` (bare repositories left out).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listed {
+    pub path: PathBuf,
+    /// The commit checked out (full id).
+    pub head: String,
+    pub branch: Option<String>,
+    pub detached: bool,
+    pub locked: bool,
+    /// Its folder is gone; `git worktree prune` would remove it.
+    pub prunable: bool,
+    /// The main checkout, which git lists first.
+    pub main: bool,
+    /// `.git/worktrees/<name>` of a linked worktree, from the `.git` file in its folder.
+    pub admin: Option<String>,
+}
+
+/// The repository's checkouts, the main one first.
+pub fn list(repo: &Path) -> Vec<Listed> {
     let Some(text) = git(repo, &["worktree", "list", "--porcelain"]) else { return Vec::new() };
     let mut out = Vec::new();
-    for block in text.split("\n\n") {
+    for (i, block) in text.split("\n\n").enumerate() {
         let mut path = None;
         let (mut head, mut branch, mut detached, mut locked, mut prunable, mut bare) =
             (String::new(), None, false, false, false, false);
@@ -105,8 +122,12 @@ pub fn list(repo: &Path) -> Vec<(PathBuf, String, Option<String>, bool, bool, bo
                 bare = true;
             }
         }
-        if let Some(p) = path.filter(|_| !bare) {
-            out.push((p, head, branch, detached, locked, prunable));
+        if let Some(path) = path.filter(|_| !bare) {
+            let admin = std::fs::read_to_string(path.join(".git")).ok().and_then(|t| {
+                let dir = t.trim().strip_prefix("gitdir: ")?.to_string();
+                Path::new(&dir).file_name().map(|n| n.to_string_lossy().into_owned())
+            });
+            out.push(Listed { path, head, branch, detached, locked, prunable, main: i == 0, admin });
         }
     }
     out
@@ -163,18 +184,9 @@ fn status_code(c: char) -> &'static str {
 }
 
 /// Full status of one worktree. `activity`: last watcher write, if any.
-#[allow(clippy::too_many_arguments)]
-pub fn inspect(
-    path: &Path,
-    main: bool,
-    head: &str,
-    branch: Option<String>,
-    detached: bool,
-    locked: bool,
-    prunable: bool,
-    base: Option<&str>,
-    activity: Option<u64>,
-) -> Worktree {
+pub fn inspect(l: &Listed, base: Option<&str>, activity: Option<u64>) -> Worktree {
+    let Listed { path, head, branch, detached, locked, prunable, main, .. } = l.clone();
+    let path = path.as_path();
     let mut w = Worktree {
         path: path.to_string_lossy().into_owned(),
         main,
@@ -209,12 +221,12 @@ pub fn inspect(
         w.head_time = it.next().and_then(|t| t.parse::<u64>().ok()).unwrap_or(0) * 1000;
         w.head_subject = it.next().unwrap_or("").to_string();
     }
-    if let Some(b) = base {
-        if let Some(c) = git(path, &["rev-list", "--left-right", "--count", &format!("{b}...HEAD")]) {
-            let mut it = c.split_whitespace().filter_map(|n| n.parse::<u32>().ok());
-            w.behind = it.next().unwrap_or(0);
-            w.ahead = it.next().unwrap_or(0);
-        }
+    if let Some(b) = base
+        && let Some(c) = git(path, &["rev-list", "--left-right", "--count", &format!("{b}...HEAD")])
+    {
+        let mut it = c.split_whitespace().filter_map(|n| n.parse::<u32>().ok());
+        w.behind = it.next().unwrap_or(0);
+        w.ahead = it.next().unwrap_or(0);
     }
     match git(path, &["status", "--porcelain=v1", "-z", "--untracked-files=normal"]) {
         Some(s) => {
@@ -242,11 +254,12 @@ pub fn inspect(
                     (status_code(if x != ' ' { x } else { y }), x != ' ')
                 };
                 w.changed += 1;
-                if activity.is_none() && w.files.len() < 200 {
-                    if let Ok(m) = std::fs::metadata(path.join(&file)).and_then(|m| m.modified()) {
-                        let t = m.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-                        newest = newest.max(t);
-                    }
+                if activity.is_none()
+                    && w.files.len() < 200
+                    && let Ok(m) = std::fs::metadata(path.join(&file)).and_then(|m| m.modified())
+                {
+                    let t = m.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+                    newest = newest.max(t);
                 }
                 if w.files.len() < 50 {
                     w.files.push(ChangedFile { status, path: file, staged });

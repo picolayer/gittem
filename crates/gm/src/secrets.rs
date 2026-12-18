@@ -168,10 +168,10 @@ pub fn load_policy(root: &Path, agent: bool) -> Result<(Policy, PolicyFrom)> {
     let working = std::fs::read_to_string(root.join(POLICY_FILE)).ok();
     let parse = |t: &str| serde_yaml_ng::from_str::<Policy>(t).context("reading .gittem/secrets.yaml");
     if agent {
-        if let Some(w) = &working {
-            if trusted_hash(root).as_deref() == Some(&hash(w)) {
-                return Ok((parse(w)?, PolicyFrom::Trusted));
-            }
+        if let Some(w) = &working
+            && trusted_hash(root).as_deref() == Some(&hash(w))
+        {
+            return Ok((parse(w)?, PolicyFrom::Trusted));
         }
         let (text, r) = reviewed_policy(root).ok_or_else(|| {
             anyhow!("agents use secrets only under a reviewed policy: merge .gittem/secrets.yaml into the default branch on origin, or ask a person to run `gm secrets trust`")
@@ -207,10 +207,11 @@ fn trusted_hash(root: &Path) -> Option<String> {
 /// environment markers, or seen among the parent processes. Spoofable by a determined program;
 /// it decides defaults and policy, the reviewed policy decides what is allowed.
 pub fn detect_agent() -> Option<String> {
-    if let Ok(a) = std::env::var("GITTEM_AGENT") {
-        if !a.is_empty() && a != "0" {
-            return Some(a);
-        }
+    if let Ok(a) = std::env::var("GITTEM_AGENT")
+        && !a.is_empty()
+        && a != "0"
+    {
+        return Some(a);
     }
     for (var, name) in [
         ("CLAUDECODE", "claude-code"),
@@ -291,10 +292,10 @@ fn repo_id_cached(root: &Path) -> String {
     use std::time::{Duration, Instant};
     static CACHE: OnceLock<Mutex<std::collections::HashMap<PathBuf, (Instant, String)>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
-    if let Some((at, id)) = cache.lock().unwrap().get(root) {
-        if at.elapsed() < Duration::from_secs(60) {
-            return id.clone();
-        }
+    if let Some((at, id)) = cache.lock().unwrap().get(root)
+        && at.elapsed() < Duration::from_secs(60)
+    {
+        return id.clone();
     }
     let id = crate::parse_cache::repo_id(root);
     cache.lock().unwrap().insert(root.to_path_buf(), (Instant::now(), id.clone()));
@@ -558,10 +559,10 @@ pub struct SyncReport {
 
 async fn aws_conf(p: &Policy) -> aws_config::SdkConfig {
     let mut l = aws_config::defaults(aws_config::BehaviorVersion::latest());
-    if std::env::var_os("AWS_PROFILE").is_none() {
-        if let Some(pr) = &p.source.profile {
-            l = l.profile_name(pr);
-        }
+    if std::env::var_os("AWS_PROFILE").is_none()
+        && let Some(pr) = &p.source.profile
+    {
+        l = l.profile_name(pr);
     }
     if let Some(r) = &p.source.region {
         l = l.region(aws_config::Region::new(r.clone()));
@@ -634,8 +635,14 @@ pub async fn sync_opts(
         }
     }
     // What each stage takes, then one read per distinct secret.
-    let mut plans: Vec<(String, Vec<(String, String, &'static str, Option<String>)>, BTreeMap<&'static str, usize>)> =
-        Vec::new();
+    /// What one stage takes: (secret, name in the stage, kind, also named) per secret, and the
+    /// secrets left out with why.
+    struct Plan {
+        stage: String,
+        keep: Vec<(String, String, &'static str, Option<String>)>,
+        skipped: BTreeMap<&'static str, usize>,
+    }
+    let mut plans: Vec<Plan> = Vec::new();
     let mut wanted: BTreeSet<String> = BTreeSet::new();
     for stage in stages {
         let mut keep = Vec::new();
@@ -656,12 +663,12 @@ pub async fn sync_opts(
                 keep.push((src, c.alias.clone(), "cross", None));
             }
         }
-        plans.push((stage.clone(), keep, skipped));
+        plans.push(Plan { stage: stage.clone(), keep, skipped });
     }
     if dry {
         return Ok(plans
             .into_iter()
-            .map(|(stage, keep, skipped)| {
+            .map(|Plan { stage, keep, skipped }| {
                 let mut names: Vec<String> =
                     keep.iter().flat_map(|(_, n, _, a)| std::iter::once(n.clone()).chain(a.clone())).collect();
                 names.extend(p.values.get(&stage).into_iter().flatten().map(|(k, _)| k.clone()));
@@ -692,7 +699,7 @@ pub async fn sync_opts(
     let values: BTreeMap<String, Option<String>> = reads.into_iter().collect();
 
     let mut out = Vec::new();
-    for (stage, keep, skipped) in plans {
+    for Plan { stage, keep, skipped } in plans {
         let old = read_items(root, &stage).unwrap_or_default();
         let mut items: BTreeMap<String, Item> = old.into_iter().filter(|(_, i)| i.kind == "local").collect();
         let mut failed = Vec::new();
@@ -936,7 +943,7 @@ impl Redactor {
             }
         }
         // Longest first, so a value containing another is replaced whole.
-        pats.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        pats.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
         pats.dedup_by(|a, b| a.0 == b.0);
         let ac = (!pats.is_empty())
             .then(|| {

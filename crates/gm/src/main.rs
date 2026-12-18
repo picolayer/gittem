@@ -47,6 +47,7 @@ mod team_cli;
 mod testruns;
 mod toolchain;
 mod topology;
+mod ttl;
 mod up;
 mod verified;
 mod verify;
@@ -313,21 +314,8 @@ enum Cmd {
         hub: String,
         #[arg(long, env = "GITTEM_TOKEN")]
         token: String,
-        /// Pull request number.
-        #[arg(long)]
-        pr: Option<u64>,
-        /// Branch (default: the one checked out here, when no --pr).
-        #[arg(long)]
-        branch: Option<String>,
-        /// What to wait for: merged, closed, ci, ci_failed, ci_passed, review, approved,
-        /// changes_requested, conflict, base_moved, any. Comma-separated.
-        #[arg(long, default_value = "merged,closed,ci,review,conflict")]
-        until: String,
-        #[arg(long)]
-        project: Option<String>,
-        /// Give up after this many seconds (default: wait until it happens).
-        #[arg(long)]
-        timeout: Option<u64>,
+        #[command(flatten)]
+        what: mcp::WaitFor,
         /// Print the event as JSON.
         #[arg(long)]
         json: bool,
@@ -895,8 +883,8 @@ async fn main() -> anyhow::Result<()> {
                 None => std::process::exit(mcp::ci_cli(&hub, &token, run, pr, branch, project).await?),
             }
         }
-        Cmd::Wait { hub, token, pr, branch, until, project, timeout, json } => {
-            let code = mcp::wait(&hub, &token, pr, branch, &until, project, timeout, json).await?;
+        Cmd::Wait { hub, token, what, json } => {
+            let code = mcp::wait(&hub, &token, what, json).await?;
             std::process::exit(code);
         }
         Cmd::Verify {

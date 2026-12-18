@@ -38,8 +38,10 @@ pub struct Metrics {
 }
 
 /// Messages sent by a node to the hub.
-// `Hello` is much bigger than the rest, but a node sends it once per connection.
-#[allow(clippy::large_enum_variant)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "Hello is much bigger than the rest, but a node sends it once per connection"
+)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum NodeMsg {

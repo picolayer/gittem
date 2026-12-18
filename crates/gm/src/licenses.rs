@@ -208,10 +208,8 @@ pub fn normalize(raw: &str) -> Option<String> {
     // A whole-string alias first ("Apache License, Version 2.0", "zlib/libpng").
     // SPDX operators are upper case; "v2 or later" is prose.
     let spdx_ops = raw.contains(" OR ") || raw.contains(" AND ") || raw.contains(" WITH ") || raw.contains('/');
-    if !spdx_ops {
-        if let Some(id) = normalize_term(raw) {
-            return Some(id);
-        }
+    if !spdx_ops && let Some(id) = normalize_term(raw) {
+        return Some(id);
     }
     // npm's "(MIT OR Apache-2.0)", Cargo's old "MIT/Apache-2.0".
     let r = raw.replace(" / ", " OR ").replace('/', " OR ");
@@ -455,18 +453,18 @@ pub fn project_license(root: &Path, policy: &Policy) -> ProjectLicense {
         spdx: Some(spdx),
         source: Some(source),
     };
-    if let Some(p) = &policy.project {
-        if let Some(s) = normalize(p) {
-            return mk(s, ".gittem/licenses.yaml".into());
-        }
+    if let Some(p) = &policy.project
+        && let Some(s) = normalize(p)
+    {
+        return mk(s, ".gittem/licenses.yaml".into());
     }
     for name in
         ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "LICENCE.md", "COPYING", "COPYING.md", "LICENSE-MIT"]
     {
-        if let Ok(text) = std::fs::read_to_string(root.join(name)) {
-            if let Some(s) = detect_text(&text) {
-                return mk(s, name.into());
-            }
+        if let Ok(text) = std::fs::read_to_string(root.join(name))
+            && let Some(s) = detect_text(&text)
+        {
+            return mk(s, name.into());
         }
     }
     if let Ok(Ok(t)) = std::fs::read_to_string(root.join("Cargo.toml")).map(|s| s.parse::<toml::Table>()) {
@@ -489,10 +487,9 @@ pub fn project_license(root: &Path, policy: &Policy) -> ProjectLicense {
     }
     if let Ok(Ok(v)) =
         std::fs::read_to_string(root.join("package.json")).map(|s| serde_json::from_str::<serde_json::Value>(&s))
+        && let Some(s) = v["license"].as_str().and_then(normalize)
     {
-        if let Some(s) = v["license"].as_str().and_then(normalize) {
-            return mk(s, "package.json".into());
-        }
+        return mk(s, "package.json".into());
     }
     ProjectLicense { spdx: None, class: Class::Restricted, source: None }
 }

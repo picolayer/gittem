@@ -224,12 +224,13 @@ fn from_uri(u: &str) -> PathBuf {
     let mut out = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(b);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(b);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;
@@ -269,10 +270,10 @@ fn reader(stdout: impl Read + Send + 'static) -> Receiver<Option<Value>> {
                 let _ = tx.send(None);
                 return;
             }
-            if let Ok(v) = serde_json::from_slice::<Value>(&buf) {
-                if tx.send(Some(v)).is_err() {
-                    return;
-                }
+            if let Ok(v) = serde_json::from_slice::<Value>(&buf)
+                && tx.send(Some(v)).is_err()
+            {
+                return;
             }
         }
     });
@@ -517,7 +518,6 @@ impl Server {
 
     /// Ok(Ok(edits per file)), or Ok(Err(why the server won't rename it)); Err when the server
     /// failed.
-    #[allow(clippy::type_complexity)]
     fn rename(
         &mut self,
         file: &Path,
@@ -525,7 +525,7 @@ impl Server {
         col: usize,
         new_name: &str,
         timeout: Duration,
-    ) -> Result<Result<Vec<(PathBuf, Vec<TextEdit>)>, String>, String> {
+    ) -> Result<Result<FileEdits, String>, String> {
         if self.kind == Kind::TsServer {
             let f = file.to_string_lossy().to_string();
             if self.opened.insert(file.to_path_buf()) {
@@ -584,7 +584,7 @@ impl Server {
             end_col: e["range"]["end"]["character"].as_u64().unwrap_or(0) as usize + 1,
             text: e["newText"].as_str().unwrap_or("").to_string(),
         };
-        let mut out: Vec<(PathBuf, Vec<TextEdit>)> = Vec::new();
+        let mut out: FileEdits = Vec::new();
         if let Some(dc) = res["documentChanges"].as_array() {
             for d in dc {
                 if d.get("kind").is_some() {
@@ -642,10 +642,8 @@ fn with_server<T>(
         let mut slots = hub.lsp.slots.lock().unwrap();
         slots.retain(|_, s| {
             let idle = s.last_used.lock().unwrap().elapsed() > IDLE;
-            if idle {
-                if let Some(mut srv) = s.server.lock().unwrap().take() {
-                    let _ = srv.child.kill();
-                }
+            if idle && let Some(mut srv) = s.server.lock().unwrap().take() {
+                let _ = srv.child.kill();
             }
             !idle
         });
@@ -653,12 +651,11 @@ fn with_server<T>(
         if !slots.contains_key(&key) {
             while slots.len() >= MAX_SERVERS {
                 let oldest = slots.iter().min_by_key(|(_, s)| *s.last_used.lock().unwrap()).map(|(k, _)| k.clone());
-                if let Some(k) = oldest {
-                    if let Some(s) = slots.remove(&k) {
-                        if let Some(mut srv) = s.server.lock().unwrap().take() {
-                            let _ = srv.child.kill();
-                        }
-                    }
+                if let Some(k) = oldest
+                    && let Some(s) = slots.remove(&k)
+                    && let Some(mut srv) = s.server.lock().unwrap().take()
+                {
+                    let _ = srv.child.kill();
                 }
             }
             let slot = Arc::new(Slot {
@@ -756,6 +753,9 @@ pub fn references(hub: &SharedHub, root: &Path, file: &str, line: usize, name: &
         Err((status, kind, detail)) => done(status, kind, vec![], Some(detail)),
     }
 }
+
+/// The edits to make, per file.
+type FileEdits = Vec<(PathBuf, Vec<TextEdit>)>;
 
 /// One text change from a language server: 1-based lines, 1-based UTF-16 columns.
 #[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]

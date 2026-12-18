@@ -497,10 +497,8 @@ fn strip_template(text: &str) -> String {
         if line.trim_start().starts_with("```") {
             in_block = !in_block;
         }
-        if !in_block {
-            if let Some(h) = heading(line) {
-                skip = boilerplate(&h);
-            }
+        if !in_block && let Some(h) = heading(line) {
+            skip = boilerplate(&h);
         }
         let t = line.trim_start();
         let checkbox = ["- [ ]", "- [x]", "- [X]", "* [ ]", "* [x]", "* [X]"].iter().any(|c| t.starts_with(c));

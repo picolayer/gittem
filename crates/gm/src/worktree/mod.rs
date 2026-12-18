@@ -114,7 +114,10 @@ pub fn valid_branch_name(b: &str) -> bool {
 }
 
 /// An advisory lock on a file; dropped when the process lets go or dies.
-struct Lock(#[allow(dead_code)] std::fs::File);
+struct Lock {
+    /// Held only to keep the lock: closing the file lets go of it.
+    _file: std::fs::File,
+}
 
 fn lock(path: &Path, exclusive: bool, wait: bool) -> Option<Lock> {
     use std::os::unix::io::AsRawFd;
@@ -124,7 +127,7 @@ fn lock(path: &Path, exclusive: bool, wait: bool) -> Option<Lock> {
     if !wait {
         op |= libc::LOCK_NB;
     }
-    (unsafe { libc::flock(f.as_raw_fd(), op) } == 0).then_some(Lock(f))
+    (unsafe { libc::flock(f.as_raw_fd(), op) } == 0).then_some(Lock { _file: f })
 }
 
 fn write_json<T: Serialize>(path: &Path, v: &T) -> Result<()> {
@@ -651,7 +654,7 @@ fn branch_exists(repo: &Repo, b: &str) -> bool {
 
 /// Where `branch` is checked out, if anywhere.
 fn checked_out_at(repo: &Repo, branch: &str) -> Option<PathBuf> {
-    crate::hub::worktrees::list(&repo.main).into_iter().find(|w| w.2.as_deref() == Some(branch)).map(|w| w.0)
+    crate::hub::worktrees::list(&repo.main).into_iter().find(|w| w.branch.as_deref() == Some(branch)).map(|w| w.path)
 }
 
 /// Make a worktree for `o.branch`.
@@ -1084,7 +1087,8 @@ pub fn build_template_with(repo: &Repo, cfg: &Config, warm: bool, log: &dyn Fn(&
         let _ = std::fs::remove_file(f);
         image::exclude_volume_files(&repo.common);
     }
-    let built = build_tree(repo, cfg, prev.as_ref(), file.as_deref(), &root, &admin, &commit, &base, warm, log);
+    let g = Generation { file: file.as_deref(), root: &root, admin: &admin, commit: &commit, base: &base };
+    let built = build_tree(repo, cfg, prev.as_ref(), &g, warm, log);
     // An image is detached once built, so copies of its file are whole.
     if file.is_some() {
         let sealed = image::detach(&root, true);
@@ -1092,7 +1096,7 @@ pub fn build_template_with(repo: &Repo, cfg: &Config, warm: bool, log: &dyn Fn(&
             sealed?;
         }
     }
-    let (how, ran, hashes, unwarmed) = built?;
+    let Built { how, ran, hashes, unwarmed } = built?;
     // How to copy it in pieces, worked out now rather than on the first `new`.
     if cfg!(target_os = "macos") && file.is_none() {
         let _ = std::fs::remove_file(cow::plan_path(&root));
@@ -1136,22 +1140,42 @@ pub fn build_template_with(repo: &Repo, cfg: &Config, warm: bool, log: &dyn Fn(&
     Ok(t)
 }
 
-/// Make the template's tree at `root` (in the image `file`, when there is one): a copy of the
-/// previous generation moved to `commit`, else a checkout of it, then the setup steps that need to
-/// run. Returns how it was made, the steps that ran, and each ready step's input hash.
-#[allow(clippy::too_many_arguments)]
+/// Where a new template generation goes, and what it holds.
+struct Generation<'a> {
+    /// Its disk image, when it's on one.
+    file: Option<&'a Path>,
+    /// Its tree: the image's volume, or a folder.
+    root: &'a Path,
+    /// Its `.git/worktrees`-style admin folder.
+    admin: &'a Path,
+    commit: &'a str,
+    /// The branch `commit` is the tip of.
+    base: &'a str,
+}
+
+/// How a generation's tree was made.
+struct Built {
+    /// "copy" or "checkout".
+    how: &'static str,
+    ran: Vec<Ran>,
+    /// Each ready step's input hash.
+    hashes: BTreeMap<String, String>,
+    /// Build caches weren't filled.
+    unwarmed: bool,
+}
+
+/// Make the template's tree at `g.root` (in the image `g.file`, when there is one): a copy of the
+/// previous generation moved to `g.commit`, else a checkout of it, then the setup steps that need
+/// to run.
 fn build_tree(
     repo: &Repo,
     cfg: &Config,
     prev: Option<&Template>,
-    file: Option<&Path>,
-    root: &Path,
-    admin: &Path,
-    commit: &str,
-    base: &str,
+    g: &Generation,
     warm: bool,
     log: &dyn Fn(&str),
-) -> Result<(&'static str, Vec<Ran>, BTreeMap<String, String>, bool)> {
+) -> Result<Built> {
+    let Generation { file, root, admin, commit, base } = *g;
     let mut how = "checkout";
     // The previous generation, when it's of the same kind.
     let from = prev.filter(|p| p.image.is_some() == file.is_some());
@@ -1235,7 +1259,7 @@ fn build_tree(
     // The index's stat data must match the files the steps touched, or every copy hashes them
     // again on its first `git status` (0.3 s more on cal.com).
     let _ = git(root, &["update-index", "-q", "--refresh"]);
-    Ok((how, ran, hashes, unwarmed))
+    Ok(Built { how, ran, hashes, unwarmed })
 }
 
 /// Set up a worktree another tool made: copy the template's installed folders in, then run the
@@ -1421,14 +1445,14 @@ pub fn resolve(repo: &Repo, target: &str) -> Result<PathBuf> {
     let p = Path::new(target);
     if p.exists() {
         let c = p.canonicalize()?;
-        if let Some(w) = list.iter().filter(|w| c.starts_with(&w.0)).max_by_key(|w| w.0.as_os_str().len()) {
-            return Ok(w.0.clone());
+        if let Some(w) = list.iter().filter(|w| c.starts_with(&w.path)).max_by_key(|w| w.path.as_os_str().len()) {
+            return Ok(w.path.clone());
         }
         bail!("{target} is not a worktree of {}", repo.main.display());
     }
     list.iter()
-        .find(|w| w.2.as_deref() == Some(target) || w.0.file_name().is_some_and(|n| n == target))
-        .map(|w| w.0.clone())
+        .find(|w| w.branch.as_deref() == Some(target) || w.path.file_name().is_some_and(|n| n == target))
+        .map(|w| w.path.clone())
         .ok_or_else(|| anyhow!("no worktree named {target}"))
 }
 
@@ -1730,7 +1754,7 @@ pub fn landed(repo: &Repo, merged_prs: &[String]) -> Vec<(PathBuf, String, Strin
             .filter_map(|l| l.split_once('\t').map(|(a, b)| (a.to_string(), b.to_string())))
             .collect();
     let mut out = Vec::new();
-    for (path, head, branch, ..) in crate::hub::worktrees::list(&repo.main) {
+    for crate::hub::worktrees::Listed { path, head, branch, .. } in crate::hub::worktrees::list(&repo.main) {
         let Some(b) = branch else { continue };
         if path == repo.main {
             continue;

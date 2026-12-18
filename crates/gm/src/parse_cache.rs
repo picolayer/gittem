@@ -81,15 +81,15 @@ pub fn normalize_remote(url: &str) -> String {
     let mut s = url.trim().trim_end_matches('/').trim_end_matches(".git").to_string();
     if let Some(i) = s.find("://") {
         s = s[i + 3..].to_string();
-    } else if let Some((host, path)) = s.split_once(':') {
-        if !host.contains('/') {
-            s = format!("{host}/{path}");
-        }
+    } else if let Some((host, path)) = s.split_once(':')
+        && !host.contains('/')
+    {
+        s = format!("{host}/{path}");
     }
-    if let Some(i) = s.find('@') {
-        if !s[..i].contains('/') {
-            s = s[i + 1..].to_string();
-        }
+    if let Some(i) = s.find('@')
+        && !s[..i].contains('/')
+    {
+        s = s[i + 1..].to_string();
     }
     s.to_ascii_lowercase()
 }

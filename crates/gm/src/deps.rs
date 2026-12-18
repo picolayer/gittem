@@ -490,12 +490,11 @@ fn read_go(sum: &str, gomod: Option<&str>) -> Vec<Raw> {
                 continue;
             }
             let body = if in_req { Some(l) } else { l.strip_prefix("require ") };
-            if let Some(b) = body {
-                if !b.contains("// indirect") {
-                    if let Some(n) = b.split_whitespace().next() {
-                        direct.insert(n.to_string());
-                    }
-                }
+            if let Some(b) = body
+                && !b.contains("// indirect")
+                && let Some(n) = b.split_whitespace().next()
+            {
+                direct.insert(n.to_string());
             }
         }
     }
@@ -643,12 +642,11 @@ fn home() -> PathBuf {
 fn cargo_license(registry_src: &[PathBuf], name: &str, version: &str) -> Option<String> {
     for d in registry_src {
         let p = d.join(format!("{name}-{version}")).join("Cargo.toml");
-        if let Ok(Ok(t)) = std::fs::read_to_string(&p).map(|s| s.parse::<toml::Table>()) {
-            if let Some(l) =
+        if let Ok(Ok(t)) = std::fs::read_to_string(&p).map(|s| s.parse::<toml::Table>())
+            && let Some(l) =
                 t.get("package").and_then(|p| p.get("license")).and_then(|l| l.as_str()).and_then(licenses::normalize)
-            {
-                return Some(l);
-            }
+        {
+            return Some(l);
         }
     }
     None
@@ -800,12 +798,12 @@ pub fn inventory(root: &Path, prev: Option<&Inventory>) -> anyhow::Result<Invent
             c.dev &= r.dev;
             c.public |= r.public;
             c.lockfiles.push(rel.clone());
-            if c.license.is_none() {
-                if let Some((l, src)) = lic {
-                    c.license_class = licenses::classify(&l);
-                    c.license = Some(l);
-                    c.license_source = Some(src.into());
-                }
+            if c.license.is_none()
+                && let Some((l, src)) = lic
+            {
+                c.license_class = licenses::classify(&l);
+                c.license = Some(l);
+                c.license_source = Some(src.into());
             }
             for d in deps {
                 if !c.deps.contains(&d) {
@@ -821,10 +819,10 @@ pub fn inventory(root: &Path, prev: Option<&Inventory>) -> anyhow::Result<Invent
     let edges: Vec<(String, String)> =
         by_purl.values().flat_map(|c| c.deps.iter().map(move |d| (d.clone(), c.name.clone()))).collect();
     for (child, parent) in edges {
-        if let Some(c) = by_purl.get_mut(&child) {
-            if !c.required_by.contains(&parent) {
-                c.required_by.push(parent);
-            }
+        if let Some(c) = by_purl.get_mut(&child)
+            && !c.required_by.contains(&parent)
+        {
+            c.required_by.push(parent);
         }
     }
     let mut components: Vec<Component> = by_purl.into_values().collect();
@@ -919,12 +917,12 @@ impl Inventory {
                 c.deprecated = x.deprecated.clone();
                 c.repo = x.repo.clone();
                 c.vulns = x.vulns.clone();
-                if c.license.is_none() {
-                    if let Some(l) = &x.license {
-                        c.license_class = licenses::classify(l);
-                        c.license = Some(l.clone());
-                        c.license_source = Some("registry".into());
-                    }
+                if c.license.is_none()
+                    && let Some(l) = &x.license
+                {
+                    c.license_class = licenses::classify(l);
+                    c.license = Some(l.clone());
+                    c.license_source = Some("registry".into());
                 }
             }
         }
@@ -1281,10 +1279,11 @@ fn fixed_for(adv: &Value, eco: &str, name: &str, version: &str) -> Option<String
                 } else if let Some(f) = e["fixed"].as_str() {
                     let lo_ok =
                         introduced.is_none_or(|i| i == "0" || cmp_version(version, i) != std::cmp::Ordering::Less);
-                    if lo_ok && cmp_version(version, f) == std::cmp::Ordering::Less {
-                        if best.as_deref().is_none_or(|b| cmp_version(f, b) == std::cmp::Ordering::Less) {
-                            best = Some(f.to_string());
-                        }
+                    if lo_ok
+                        && cmp_version(version, f) == std::cmp::Ordering::Less
+                        && best.as_deref().is_none_or(|b| cmp_version(f, b) == std::cmp::Ordering::Less)
+                    {
+                        best = Some(f.to_string());
                     }
                     introduced = None;
                 }

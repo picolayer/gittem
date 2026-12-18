@@ -161,10 +161,10 @@ fn classify(rel: &str) -> Option<(Kind, String)> {
         _ => None,
     };
     // Files named like CLAUDE.md inside a config dir (e.g. .claude/skills/x/CLAUDE.md) still count.
-    if let Some(k) = simple {
-        if !comps[..comps.len() - 1].iter().any(|c| c.starts_with('.')) {
-            return Some((k, dir));
-        }
+    if let Some(k) = simple
+        && !comps[..comps.len() - 1].iter().any(|c| c.starts_with('.'))
+    {
+        return Some((k, dir));
     }
     for i in (0..comps.len().saturating_sub(1)).rev() {
         let scope = comps[..i].join("/");
@@ -348,15 +348,16 @@ const NEG: &[&str] = &["not", "never", "no", "dont", "avoid", "without"];
 /// Crude stemming so "committing" and "commits" match "commit".
 fn stem(w: &str) -> &str {
     for suf in ["ing", "ed", "s"] {
-        if let Some(s) = w.strip_suffix(suf) {
-            if s.len() >= 3 && !w.ends_with("ss") {
-                let b = s.as_bytes();
-                // committ(ing) -> commit
-                if suf != "s" && b.len() > 3 && b[b.len() - 1] == b[b.len() - 2] {
-                    return &s[..s.len() - 1];
-                }
-                return s;
+        if let Some(s) = w.strip_suffix(suf)
+            && s.len() >= 3
+            && !w.ends_with("ss")
+        {
+            let b = s.as_bytes();
+            // committ(ing) -> commit
+            if suf != "s" && b.len() > 3 && b[b.len() - 1] == b[b.len() - 2] {
+                return &s[..s.len() - 1];
             }
+            return s;
         }
     }
     w
@@ -436,20 +437,20 @@ fn parse(content: &str) -> Parsed {
     let lines: Vec<&str> = content.lines().collect();
     let mut start = 0;
     let (mut applies_to, mut always_apply, mut description) = (None, None, None);
-    if lines.first().map(|l| l.trim() == "---").unwrap_or(false) {
-        if let Some(end) = lines.iter().skip(1).position(|l| l.trim() == "---") {
-            for l in &lines[1..=end] {
-                let Some((k, v)) = l.split_once(':') else { continue };
-                let v = v.trim().trim_matches('"').trim_matches('\'').to_string();
-                match k.trim() {
-                    "globs" | "applyTo" | "paths" if !v.is_empty() => applies_to = Some(v),
-                    "alwaysApply" => always_apply = Some(v == "true"),
-                    "description" if !v.is_empty() => description = Some(v),
-                    _ => {}
-                }
+    if lines.first().map(|l| l.trim() == "---").unwrap_or(false)
+        && let Some(end) = lines.iter().skip(1).position(|l| l.trim() == "---")
+    {
+        for l in &lines[1..=end] {
+            let Some((k, v)) = l.split_once(':') else { continue };
+            let v = v.trim().trim_matches('"').trim_matches('\'').to_string();
+            match k.trim() {
+                "globs" | "applyTo" | "paths" if !v.is_empty() => applies_to = Some(v),
+                "alwaysApply" => always_apply = Some(v == "true"),
+                "description" if !v.is_empty() => description = Some(v),
+                _ => {}
             }
-            start = end + 2;
         }
+        start = end + 2;
     }
     let mut headings = Vec::new();
     let mut rules = Vec::new();
@@ -732,10 +733,10 @@ pub(crate) fn effective<'a>(
     while i < set.len() {
         let from = set[i].path.clone();
         for p in pointers.iter().filter(|p| p.from == from) {
-            if let Some(t) = files.iter().find(|f| f.path == p.to) {
-                if !set.iter().any(|f| f.path == t.path) {
-                    set.push(t);
-                }
+            if let Some(t) = files.iter().find(|f| f.path == p.to)
+                && !set.iter().any(|f| f.path == t.path)
+            {
+                set.push(t);
             }
         }
         i += 1;
@@ -824,8 +825,14 @@ fn analyze(
             }
         }
 
-        // Which agents get each rule; group the gaps by (where it is, where it's missing).
-        let mut gaps: BTreeMap<(Vec<String>, Vec<String>), (BTreeSet<String>, Vec<RuleRef>)> = BTreeMap::new();
+        // Which agents get each rule; group the gaps by (where it is, which agents lack it).
+        #[derive(Default)]
+        struct Gap {
+            /// The files of the agents that lack the rules.
+            missing_files: BTreeSet<String>,
+            rules: Vec<RuleRef>,
+        }
+        let mut gaps: BTreeMap<(Vec<String>, Vec<String>), Gap> = BTreeMap::new();
         let mut drift_seen: HashSet<(String, String)> = HashSet::new();
         for &u in &seen {
             let mut have = Vec::new();
@@ -872,11 +879,11 @@ fn analyze(
                     .flat_map(|(_, s)| s.iter().filter(|f| !f.is_pointer).map(|f| f.path.clone()))
                     .collect();
                 let e = gaps.entry((present.into_iter().collect(), lack)).or_default();
-                e.0.extend(missing_files);
-                e.1.push(unified[u].sources[0].clone());
+                e.missing_files.extend(missing_files);
+                e.rules.push(unified[u].sources[0].clone());
             }
         }
-        for ((present, lack), (missing_files, rules)) in gaps {
+        for ((present, lack), Gap { missing_files, rules }) in gaps {
             let n = rules.len();
             let names: Vec<String> = lack.iter().map(|a| agent_name(a).to_string()).collect();
             let mf: Vec<String> = missing_files.into_iter().collect();

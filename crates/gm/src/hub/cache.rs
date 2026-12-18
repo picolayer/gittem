@@ -202,14 +202,13 @@ pub async fn ac_get(hub: &SharedHub, k: &str) -> Option<AcEntry> {
         return None;
     }
     let trusted = hub.team.trusted_builders();
-    if let Some(e) = hub.cache.ac_read_local(k) {
-        if trusted.contains(&e.signer)
-            && team::verify(&e.signer, &e.signing_bytes(), &e.sig)
-            && e.outputs.iter().all(|o| hub.cache.cas_has_local(&o.digest))
-        {
-            hub.cache.stats.local_hits.fetch_add(1, Ordering::Relaxed);
-            return Some(e);
-        }
+    if let Some(e) = hub.cache.ac_read_local(k)
+        && trusted.contains(&e.signer)
+        && team::verify(&e.signer, &e.signing_bytes(), &e.sig)
+        && e.outputs.iter().all(|o| hub.cache.cas_has_local(&o.digest))
+    {
+        hub.cache.stats.local_hits.fetch_add(1, Ordering::Relaxed);
+        return Some(e);
     }
     let peers = hub.team.peers.lock().unwrap().clone();
     for p in peers.iter().filter(|p| p.last_error.is_none()) {

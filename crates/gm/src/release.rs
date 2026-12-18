@@ -138,13 +138,14 @@ pub fn set_versions(root: &Path, files: &[String], version: &str, dry_run: bool)
         let mut was = None;
         if let Some(pkgs) = doc.get_mut("package").and_then(|p| p.as_array_of_tables_mut()) {
             for t in pkgs.iter_mut() {
-                if t.get("name").and_then(|n| n.as_str()) == Some(name.as_str()) && t.get("source").is_none() {
-                    if let Some(v) = t.get_mut("version").and_then(|v| v.as_value_mut()) {
-                        was = v.as_str().map(String::from);
-                        let decor = v.decor().clone();
-                        *v = version.into();
-                        *v.decor_mut() = decor;
-                    }
+                if t.get("name").and_then(|n| n.as_str()) == Some(name.as_str())
+                    && t.get("source").is_none()
+                    && let Some(v) = t.get_mut("version").and_then(|v| v.as_value_mut())
+                {
+                    was = v.as_str().map(String::from);
+                    let decor = v.decor().clone();
+                    *v = version.into();
+                    *v.decor_mut() = decor;
                 }
             }
         }
@@ -221,14 +222,14 @@ pub fn link_refs(changelog: &str, version: &str, tag: &str) -> String {
     for l in changelog.lines() {
         if !done && l.to_ascii_lowercase().starts_with("[unreleased]:") {
             let url = l.split_once(':').map(|(_, u)| u.trim()).unwrap_or("");
-            if let Some((base, range)) = url.split_once("/compare/") {
-                if let Some(from) = range.strip_suffix("...HEAD") {
-                    let key = &l[..l.find(':').unwrap_or(0)];
-                    out.push(format!("{key}: {base}/compare/{tag}...HEAD"));
-                    out.push(format!("[{version}]: {base}/compare/{from}...{tag}"));
-                    done = true;
-                    continue;
-                }
+            if let Some((base, range)) = url.split_once("/compare/")
+                && let Some(from) = range.strip_suffix("...HEAD")
+            {
+                let key = &l[..l.find(':').unwrap_or(0)];
+                out.push(format!("{key}: {base}/compare/{tag}...HEAD"));
+                out.push(format!("[{version}]: {base}/compare/{from}...{tag}"));
+                done = true;
+                continue;
             }
         }
         out.push(l.to_string());

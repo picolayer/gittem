@@ -176,7 +176,7 @@ pub async fn run(cmd: Cmd) -> Result<i32> {
             let metas = repo.metas();
             let rows: Vec<serde_json::Value> = crate::hub::worktrees::list(&repo.main)
                 .into_iter()
-                .map(|(p, _, b, ..)| {
+                .map(|crate::hub::worktrees::Listed { path: p, branch: b, .. }| {
                     let m = metas.iter().find(|m| Path::new(&m.path) == p);
                     serde_json::json!({ "path": p, "branch": b, "main": p == repo.main, "port_offset": repo.slot_peek(&p).unwrap_or(0) * cfg.port_stride.unwrap_or(10), "by": m.and_then(|m| m.by.clone()), "how": m.map(|m| m.how.clone()), "created": m.map(|m| m.created) })
                 })

@@ -533,7 +533,7 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
             d
         })
         .collect();
-    dirs.sort_by(|a, b| b.lines.cmp(&a.lines));
+    dirs.sort_by_key(|a| std::cmp::Reverse(a.lines));
     dirs.truncate(60);
 
     let symbols_total = symbols.len();
@@ -547,7 +547,7 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
     });
     symbols.truncate(MAX_ITEMS);
     let file_lines = files.iter().map(|f| f.lines).sum();
-    files.sort_by(|a, b| b.lines.cmp(&a.lines));
+    files.sort_by_key(|a| std::cmp::Reverse(a.lines));
     files.truncate(MAX_ITEMS);
     DeadCodeReport {
         symbols,

@@ -674,7 +674,6 @@ fn forge_view(v: &Value, kind: &str, q: &str) -> Value {
 /// grouped per folder (a fleet of 200 handlers is one line, not 200).
 /// The comments analysis for an agent: totals, then up to 60 items per kind asked for.
 /// `gm wait`: one watch, long-polled until it fires.
-#[allow(clippy::too_many_arguments)]
 /// Why CI failed: `GET /ci/failure` for a run, a PR, or a branch (default: the one checked out here).
 async fn ci_failure(
     c: &Client,
@@ -841,16 +840,28 @@ pub async fn verified_cli(
     Ok(if v["valid"].as_bool() == Some(true) && v["record"]["ok"].as_bool() == Some(true) { 0 } else { 1 })
 }
 
-pub async fn wait(
-    hub: &str,
-    token: &str,
+/// What `gm wait` waits for.
+#[derive(clap::Args, Debug)]
+pub struct WaitFor {
+    /// Pull request number.
+    #[arg(long)]
     pr: Option<u64>,
+    /// Branch (default: the one checked out here, when no --pr).
+    #[arg(long)]
     branch: Option<String>,
-    until: &str,
+    /// What to wait for: merged, closed, ci, ci_failed, ci_passed, review, approved,
+    /// changes_requested, conflict, base_moved, any. Comma-separated.
+    #[arg(long, default_value = "merged,closed,ci,review,conflict")]
+    until: String,
+    #[arg(long)]
     project: Option<String>,
+    /// Give up after this many seconds (default: wait until it happens).
+    #[arg(long)]
     timeout: Option<u64>,
-    as_json: bool,
-) -> anyhow::Result<i32> {
+}
+
+pub async fn wait(hub: &str, token: &str, what: WaitFor, as_json: bool) -> anyhow::Result<i32> {
+    let WaitFor { pr, branch, until, project, timeout } = what;
     let c = Client {
         hub: hub.trim_end_matches('/').to_string(),
         token: token.to_string(),
@@ -960,10 +971,10 @@ fn team_actor(mut body: Value) -> Value {
 fn my_changed_paths() -> String {
     // Several tools ask within one agent step; git status on a large repo takes ~100 ms.
     static LAST: std::sync::Mutex<Option<(std::time::Instant, String)>> = std::sync::Mutex::new(None);
-    if let Some((at, v)) = LAST.lock().unwrap().as_ref() {
-        if at.elapsed() < Duration::from_secs(3) {
-            return v.clone();
-        }
+    if let Some((at, v)) = LAST.lock().unwrap().as_ref()
+        && at.elapsed() < Duration::from_secs(3)
+    {
+        return v.clone();
     }
     let v = changed_paths_now();
     *LAST.lock().unwrap() = Some((std::time::Instant::now(), v.clone()));
@@ -1008,27 +1019,26 @@ fn watch_body(args: &Value, once: bool) -> Value {
         }
     }
     b["once"] = json!(once || args["once"].as_bool() == Some(true));
-    if b["pr"].is_null() && b["branch"].is_null() && b["worktree"].is_null()
-        || (args["resume"].as_bool() == Some(true) && b["worktree"].is_null())
+    if (b["pr"].is_null() && b["branch"].is_null() && b["worktree"].is_null()
+        || (args["resume"].as_bool() == Some(true) && b["worktree"].is_null()))
+        && let Ok(dir) = std::env::current_dir()
     {
-        if let Ok(dir) = std::env::current_dir() {
-            let git = |a: &[&str]| {
-                std::process::Command::new(crate::sysdetect::git())
-                    .arg("-C")
-                    .arg(&dir)
-                    .args(a)
-                    .env("GIT_OPTIONAL_LOCKS", "0")
-                    .output()
-                    .ok()
-                    .filter(|o| o.status.success())
-                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-            };
-            if let Some(br) = git(&["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD") {
-                b["branch"] = json!(br);
-            }
-            if let Some(top) = git(&["rev-parse", "--show-toplevel"]) {
-                b["worktree"] = json!(top);
-            }
+        let git = |a: &[&str]| {
+            std::process::Command::new(crate::sysdetect::git())
+                .arg("-C")
+                .arg(&dir)
+                .args(a)
+                .env("GIT_OPTIONAL_LOCKS", "0")
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        };
+        if let Some(br) = git(&["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD") {
+            b["branch"] = json!(br);
+        }
+        if let Some(top) = git(&["rev-parse", "--show-toplevel"]) {
+            b["worktree"] = json!(top);
         }
     }
     if b["label"].is_null() {
@@ -1823,23 +1833,22 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
             q.push_str(&proj(args, false));
             let mut v = check_view(&c.get(&q).await?);
             // The type checkers' and linters' verdict on the same change, from the hub's warm checkers.
-            if let Some(root) = local_root() {
-                if let Ok(d) =
+            if let Some(root) = local_root()
+                && let Ok(d) =
                     c.get(&format!("/diagnostics?path={}&wait=120", urlencode(&root.to_string_lossy()))).await
-                {
-                    let new = d["report"]["new"]
-                        .as_array()
-                        .map(|a| a.iter().filter(|x| x["severity"] == "error").count())
-                        .unwrap_or(0);
-                    if !d["report"].is_null() {
-                        v["type_and_lint_errors"] = json!(new);
-                        if new > 0 {
-                            v["ok"] = json!(false);
-                            v["hint"] = json!(format!(
-                                "{new} new type or lint errors: call diagnostics for the list. {}",
-                                v["hint"].as_str().unwrap_or("")
-                            ));
-                        }
+            {
+                let new = d["report"]["new"]
+                    .as_array()
+                    .map(|a| a.iter().filter(|x| x["severity"] == "error").count())
+                    .unwrap_or(0);
+                if !d["report"].is_null() {
+                    v["type_and_lint_errors"] = json!(new);
+                    if new > 0 {
+                        v["ok"] = json!(false);
+                        v["hint"] = json!(format!(
+                            "{new} new type or lint errors: call diagnostics for the list. {}",
+                            v["hint"].as_str().unwrap_or("")
+                        ));
                     }
                 }
             }
@@ -2066,21 +2075,19 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
             }
             let mut v = conflicts_view(&c.get(&q).await?, !s("paths").is_empty());
             // What a rebase onto the base would bring to this change.
-            if s("paths").is_empty() {
-                if let Ok(b) = c.get(&format!("/base-impact?cwd={}", urlencode(&here))).await {
-                    if !b["impact"].is_null() {
-                        v["base"] = b["text"].clone();
-                    }
-                }
+            if s("paths").is_empty()
+                && let Ok(b) = c.get(&format!("/base-impact?cwd={}", urlencode(&here))).await
+                && !b["impact"].is_null()
+            {
+                v["base"] = b["text"].clone();
             }
             // Teammates' work and leases on the same paths (theirs aren't in this hub's diffs).
             let paths = if s("paths").is_empty() { my_changed_paths() } else { s("paths") };
-            if !paths.is_empty() {
-                if let Ok(w) = c.get(&format!("/team/who?paths={}{}", urlencode(&paths), proj(args, false))).await {
-                    if w["paths"].as_array().is_some_and(|a| !a.is_empty()) {
-                        v["teammates"] = w["paths"].clone();
-                    }
-                }
+            if !paths.is_empty()
+                && let Ok(w) = c.get(&format!("/team/who?paths={}{}", urlencode(&paths), proj(args, false))).await
+                && w["paths"].as_array().is_some_and(|a| !a.is_empty())
+            {
+                v["teammates"] = w["paths"].clone();
             }
             v
         }
@@ -2345,22 +2352,21 @@ fn index_note(c: &Client, report: &Value) -> String {
     let mut note = crate::hub::fresh::note(report);
     let root = report["root"].as_str().map(std::path::PathBuf::from);
     let here = local_root().and_then(|r| r.canonicalize().ok());
-    if let (Some(root), Some(here)) = (root, here) {
-        if root.canonicalize().unwrap_or(root.clone()) != here
-            && !c.told_checkout.swap(true, std::sync::atomic::Ordering::Relaxed)
-        {
-            let at = match (report["branch"].as_str(), report["commit"].as_str()) {
-                (Some(b), Some(h)) => format!(" ({b} at {})", &h[..h.len().min(10)]),
-                (None, Some(h)) => format!(" (at {})", &h[..h.len().min(10)]),
-                _ => String::new(),
-            };
-            let line = format!(
-                "gittem's index is of `{}`{at}, not of your checkout `{}`: `read_symbol` and `file_outline` read your copy, but search results and references don't include changes made only here.",
-                root.display(),
-                here.display()
-            );
-            note = if note.is_empty() { line } else { format!("{note} {line}") };
-        }
+    if let (Some(root), Some(here)) = (root, here)
+        && root.canonicalize().unwrap_or(root.clone()) != here
+        && !c.told_checkout.swap(true, std::sync::atomic::Ordering::Relaxed)
+    {
+        let at = match (report["branch"].as_str(), report["commit"].as_str()) {
+            (Some(b), Some(h)) => format!(" ({b} at {})", &h[..h.len().min(10)]),
+            (None, Some(h)) => format!(" (at {})", &h[..h.len().min(10)]),
+            _ => String::new(),
+        };
+        let line = format!(
+            "gittem's index is of `{}`{at}, not of your checkout `{}`: `read_symbol` and `file_outline` read your copy, but search results and references don't include changes made only here.",
+            root.display(),
+            here.display()
+        );
+        note = if note.is_empty() { line } else { format!("{note} {line}") };
     }
     note
 }
@@ -2436,10 +2442,10 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
                 let report = client.index.lock().unwrap().take();
                 if let Some(report) = report {
                     let note = index_note(&client, &report);
-                    if !note.is_empty() {
-                        if let Some(c) = r["content"].as_array_mut() {
-                            c.push(json!({ "type": "text", "text": note }));
-                        }
+                    if !note.is_empty()
+                        && let Some(c) = r["content"].as_array_mut()
+                    {
+                        c.push(json!({ "type": "text", "text": note }));
                     }
                 }
                 Ok(r)
@@ -2492,10 +2498,11 @@ fn local_parse(path: &str) -> Option<(String, crate::index::FileParse)> {
 fn split_qualified(q: &str) -> (Option<String>, String) {
     let q = q.trim().trim_end_matches("()");
     for sep in ["::", ".", "#"] {
-        if let Some((c, n)) = q.rsplit_once(sep) {
-            if !c.is_empty() && !n.is_empty() {
-                return (Some(c.rsplit(['.', ':']).next().unwrap_or(c).to_string()), n.to_string());
-            }
+        if let Some((c, n)) = q.rsplit_once(sep)
+            && !c.is_empty()
+            && !n.is_empty()
+        {
+            return (Some(c.rsplit(['.', ':']).next().unwrap_or(c).to_string()), n.to_string());
         }
     }
     (None, q.to_string())
