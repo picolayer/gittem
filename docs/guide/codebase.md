@@ -9,7 +9,7 @@ These pages answer "what is in this repository, and how does it fit together?". 
 | [Dependencies](#dependencies) | `/dependencies` | What third-party packages do we ship, under which licenses, and are any vulnerable? |
 | [Design system](#design-system) | `/design` | Which components and tokens exist, and where does the UI drift from them? |
 
-All four are computed from the code index, with nothing to configure. The hub rebuilds the index when files change (once writes go quiet: 0.8 s, at most 5 s during a burst) and re-parses only files whose size or modification time changed. Results are served from memory, so a page never waits for a scan.
+All four are computed from the code index, with nothing to configure. The hub rebuilds the index when files change (once writes go quiet: 0.15 s after a save, 0.8 s after a larger burst, at most 5 s while one goes on) and re-parses only files whose size or modification time changed. Results are served from memory, so a page never waits for a scan.
 
 ## Code
 
@@ -24,7 +24,7 @@ Languages: Rust, Python, TypeScript and TSX, JavaScript, Go and C#, parsed with 
 
 **How to act:** before changing a widely used function, open it and look at the impacted files. To see what your current change affects and which tests cover it, use `gm test --affected --plan` or the MCP tool `detect_changes`.
 
-**Agent and CLI:** MCP `search_symbols`, `symbol_context`, `file_outline`, `code_summary`, `detect_changes`. CLI `gm index [path] [--find NAME]`, `gm test --affected`. API: `/api/code/*` ([reference](../reference/api.md#routes)).
+**Agent and CLI:** MCP `explore`, `search_symbols`, `symbol_context`, `file_outline`, `code_summary`, `detect_changes`. CLI `gm explore "question"`, `gm index [path] [--find NAME]`, `gm test --affected`. API: `/api/code/*` ([reference](../reference/api.md#routes)).
 
 **Limits:** references are matched by name, not by type. Every use of an identifier counts, including same-named symbols elsewhere; for names with many definitions, impact counts only files that already depend on the changed file. Precise references from SCIP or LSP are planned.
 

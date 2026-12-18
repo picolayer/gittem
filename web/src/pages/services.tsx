@@ -53,6 +53,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { LocalServices } from "@/components/app/local-services"
 import { num } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -230,6 +231,7 @@ export function ServicesPage() {
         </EmptyState>
       )}
       {loading && !data && <Skeleton className="h-[480px] rounded-xl" />}
+      <LocalServices />
       {data && diagram && (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">

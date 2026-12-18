@@ -22,7 +22,8 @@ The hub keeps all of this current on its own. It watches every project and its g
 - uncommitted changes (the first 50 files);
 - last write, from the file watcher, and **active** if it was written to in the last 2 minutes;
 - the agent that made it, from its location (Claude Code, Codex, Conductor, Cursor, Orca, pico, and others);
-- its pull request (open, draft, merged or closed), looked up by branch name.
+- its pull request (open, draft, merged or closed), looked up by branch name;
+- for worktrees gittem made or set up: who asked for it, how long it took, and its local services' port offset.
 
 Filters: **All**, **Active now**, **Uncommitted changes**, **PR merged**, plus a text filter (`/worktrees?q=<text>` opens it prefilled).
 
@@ -31,9 +32,11 @@ Each row also shows:
 - the **PR chip**, which opens that PR on Pull requests;
 - a **bell**: click to watch the worktree (merged, closed, CI, reviews, new conflicts), click again to stop.
 
-**How to act:** "PR merged" lists worktrees whose work has landed. Those are safe to remove once you have checked they have no uncommitted changes.
+**New worktree**, **Remove** (in an open row), the **Template** line and the **Removed** list (with **Restore**) make and clean up worktrees from this page. How they work: [worktrees guide](worktrees.md).
 
-**Agent and CLI:** no dedicated tool. The `conflicts` MCP tool includes worktrees as pieces of work. API: `GET /api/worktrees` ([reference](../reference/api.md#worktrees-apiworktrees)).
+**How to act:** "PR merged" lists worktrees whose work has landed. Open one and click **Remove**: uncommitted changes go to the trash with it, so nothing is lost. `gm worktree clean` removes every landed worktree that has nothing uncommitted.
+
+**Agent and CLI:** the `worktrees` MCP tool and [`gm worktree`](../reference/cli.md#gm-worktree) make and remove worktrees. The `conflicts` MCP tool includes worktrees as pieces of work. API: `GET /api/worktrees` ([reference](../reference/api.md#worktrees-apiworktrees)) and the [lifecycle routes](../reference/api.md#worktree-lifecycle).
 
 **Limits:** the PR is matched by branch name, so a worktree whose branch name differs from the PR's head branch shows no PR.
 
@@ -105,7 +108,7 @@ A watch names a target: a PR number, a branch or a worktree. With no target, it 
 | `ci_failed`, `ci_passed` | the last commit's checks or a workflow run finish |
 | `approved`, `changes_requested` | a review decision changes |
 | `conflict` | a new high-risk overlap or rebase conflict appears for that work |
-| `base_moved` | the target branch moves |
+| `base_moved` | the target branch moves. A watch on a worktree with a change of its own is told what a rebase would bring in: [does it matter?](#the-base-moved-does-it-matter) |
 | `job_failed`, `job_succeeded` | a job finishes |
 | `message` | a teammate or their agent writes to you, or to that branch ([Team](team.md#messages-people-and-agents-talk)) |
 | `board` | a task is added to the team board, or a task you created or hold is claimed or updated |
@@ -115,6 +118,21 @@ The default set is `merged, closed, ci_failed, ci_passed, approved, changes_requ
 **Where events come from:** GitHub events are transitions between snapshots of the PR and its runs. The hub polls GitHub every 30 seconds for projects that have a watch. A watched PR that isn't open is looked up by number, so watching an already-merged PR fires at once. Conflict events come from the conflict report, job events from the job system.
 
 **What you see:** the active watches (target, events, who is watching, expiry), the recent events, a **New watch** form, and a link to this section. The page doesn't repeat the ways to be woken; they are [below](#three-ways-to-be-woken). On Worktrees and Pull requests, the bell on each row watches it in one click.
+
+### The base moved: does it matter?
+
+When the default branch moves, the hub traces what it gained since each worktree branched off, and the worktree's own change, through the code index to the test files each reaches. A watch on that worktree (or its branch) gets one `base_moved` event that says which of these it is:
+
+| Verdict | Title | What to do |
+|---|---|---|
+| Disjoint | `main moved (3 commits, 5 files): nothing it changed reaches your change or its tests` | Nothing yet. A verified result for the worktree's commit still holds after a rebase, and the event says so. |
+| Tests | `… it reaches 2 of the 9 test files your change reaches` | After a rebase, run those test files again (they're named). Rebase early. |
+| Same files | `… it changed 1 file you changed too` | Rebase now, while the difference is small. |
+| Everything | `… it can affect every test` | It changed dependencies or test configuration: rebase and run the full suite. |
+
+Watches on other targets, or on the whole project, get the move itself (`main moved to 1a2b3c4d`). The MCP tool `conflicts` and `GET /api/base-impact?cwd=` give the same answer on demand.
+
+The base only moves here when someone fetches it, so the hub does: every 5 minutes it fetches the default branch, `develop`, `dev` and `staging` (or the branches `branches: keep_current:` names), and fast-forwards a local copy that is only behind and checked out nowhere. A branch that falls behind is told how far, and to rebase once it's 30 commits behind, is missing a commit 3 days old, or changed a file the base changed too: in the agent's context at the start of a session and when it gets worse, and on demand with [`gm base`](../reference/cli.md#gm-base) or the `base` tool.
 
 ### Three ways to be woken
 
@@ -142,6 +160,8 @@ The default set is `merged, closed, ci_failed, ci_passed, approved, changes_requ
    ```
    watch { "pr": 123, "events": ["ci_failed"], "wake": "claude -p 'CI on #$GITTEM_PR: $GITTEM_EVENT_KIND. Fix it.' --resume <session>" }
    ```
+
+   **Park** does this for the agent: `watch { "resume": true }` from the agent's worktree. The hub knows which Claude Code session works there from gittem's hooks, and fills in a wake command. That command resumes the session in its worktree, with a prompt naming the event kind and PR. The event's text stays in the environment. The events default to `ci_failed`, `changes_requested` and `conflict`. The agent can then stop waiting and start its next task in another worktree. The node that runs the wake job needs `claude` on its `PATH`. The resumed session runs headless (`claude -p`) with its usual permission settings, so anything they don't allow is refused rather than asked. Parking before the hooks have seen a session in that worktree is refused, and so are agents other than Claude Code; give `wake` for those.
 
    Wake jobs don't trigger watches themselves, so a wake job that fails can't start a loop.
 
@@ -171,7 +191,9 @@ Jobs run in the project selected in the top bar.
 - **Where it runs.** In the node's `--workdir` if that is the project's checkout. Otherwise the node syncs a snapshot of the project from the hub (only changed files move). `git` commands need a real checkout.
 - **Affected tests.** A job with `affected` runs only the tests the current change affects (see [`gm test`](../reference/cli.md#gm-test)). If nothing is affected, no job is created.
 - **Wake jobs.** Jobs started by a [watch](#watches) are tagged "wake · <event>". Their command starts with `export GITTEM_EVENT_KIND=...`.
+- **Secrets.** When the project has a [secrets policy](secrets.md), pick a stage and the command runs with its secrets (`gm run --stage`). Jobs an agent asked for show **by <agent>** and run under agent rules: see [jobs and local services](secrets.md#jobs-and-local-services).
+- **Stopping.** Cancelling a job stops everything it started. When a job ends, anything it left running in the background is stopped too. Long-running processes belong in [local services](local-services.md).
 
-**Agent and CLI:** MCP `run_job {command, node?, affected?, base?}` waits up to 10 minutes and returns the job with the last 200 lines of output. MCP `github {kind: "runs", q?}` lists CI runs. CLI `gm test` runs affected tests locally. API: `POST /api/jobs`, `GET /api/jobs/:id?wait=` ([reference](../reference/api.md#routes)).
+**Agent and CLI:** MCP `run_job {command, node?, affected?, base?, stage?}` waits up to 10 minutes and returns the job with the last 200 lines of output. MCP `github {kind: "runs", q?}` lists CI runs. CLI `gm test` runs affected tests locally. API: `POST /api/jobs`, `GET /api/jobs/:id?wait=` ([reference](../reference/api.md#routes)).
 
 **Limits:** a job is a shell command; there is no pipeline definition yet. Nodes are described in [system.md](system.md#nodes).

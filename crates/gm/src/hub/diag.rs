@@ -93,9 +93,14 @@ impl Drop for Diags {
 }
 
 fn pid_file() -> PathBuf {
+    pid_file_named("warm-checkers")
+}
+
+/// `~/.gittem/run/<what>-<port>.pids`: processes a hub started, for cleanup after a crash.
+pub fn pid_file_named(what: &str) -> PathBuf {
     let dir = crate::sysdetect::gittem_dir().join("run");
     let _ = std::fs::create_dir_all(&dir);
-    dir.join(format!("warm-checkers-{}.pids", HUB_PORT.get().copied().unwrap_or(0)))
+    dir.join(format!("{what}-{}.pids", HUB_PORT.get().copied().unwrap_or(0)))
 }
 
 /// The hub's port, so two hubs sharing a data dir keep separate pid files.
@@ -104,16 +109,20 @@ pub static HUB_PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
 /// Checkers a previous hub left running (it was killed, or crashed): stop them. Only processes
 /// whose command line is still a checker's watch mode, so a reused pid is never hit.
 pub fn reap_leftovers() {
-    let Ok(text) = std::fs::read_to_string(pid_file()) else { return };
-    for pid in text.lines().filter_map(|l| l.trim().parse::<u32>().ok()) {
-        let Ok(o) = Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output() else { continue };
-        let cmd = String::from_utf8_lossy(&o.stdout);
-        if cmd.contains("--watch") && (cmd.contains("tsc") || cmd.contains("ty check")) {
-            let _ = Command::new("kill").arg(pid.to_string()).status();
-            tracing::info!("diagnostics: stopped a checker left by a previous hub (pid {pid})");
+    for f in [pid_file(), pid_file_named("language-servers")] {
+        let Ok(text) = std::fs::read_to_string(&f) else { continue };
+        for pid in text.lines().filter_map(|l| l.trim().parse::<u32>().ok()) {
+            let Ok(o) = Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output() else { continue };
+            let cmd = String::from_utf8_lossy(&o.stdout);
+            let checker = cmd.contains("--watch") && (cmd.contains("tsc") || cmd.contains("ty check"));
+            let server = cmd.contains("tsserver.js") || cmd.contains("ty server") || cmd.contains("rust-analyzer");
+            if checker || server {
+                let _ = Command::new("kill").arg(pid.to_string()).status();
+                tracing::info!("stopped a {} left by a previous hub (pid {pid})", if checker { "checker" } else { "language server" });
+            }
         }
+        let _ = std::fs::remove_file(&f);
     }
-    let _ = std::fs::remove_file(pid_file());
 }
 
 /// Share base results through the team cache (signed entries; see `hub::cache`).
@@ -207,7 +216,7 @@ fn run_loop(hub: SharedHub, project: String, wt: PathBuf) {
         let again = {
             let mut st = hub.diag.state.lock().unwrap();
             let s = st.get_mut(&wt).unwrap();
-            let before = s.report.as_ref().map(|r| errors(r)).unwrap_or(0);
+            let before = s.report.as_ref().map(errors).unwrap_or(0);
             match result {
                 Ok(r) => {
                     let after = errors(&r);
@@ -270,7 +279,7 @@ fn check_now(hub: &SharedHub, project: &str, wt: &Path) -> anyhow::Result<Report
 
 /// Files that differ from HEAD, with their modification time (ms).
 fn dirty_files(wt: &Path) -> Vec<(String, u64)> {
-    let Ok(out) = Command::new("git").arg("-C").arg(wt).args(["-c", "core.fsmonitor=false", "status", "--porcelain", "-uall"]).env("GIT_OPTIONAL_LOCKS", "0").output() else { return Vec::new() };
+    let Ok(out) = Command::new(crate::sysdetect::git()).arg("-C").arg(wt).args(["-c", "core.fsmonitor=false", "status", "--porcelain", "-uall"]).env("GIT_OPTIONAL_LOCKS", "0").output() else { return Vec::new() };
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| l.get(3..))
@@ -360,7 +369,7 @@ fn warm_result(hub: &SharedHub, wt: &Path, tool: &str, unit: &str, since_ms: u64
 fn start_warm(wt: &Path, tool: &str, unit: &str) -> Option<Warm> {
     let def = crate::toolchain::def(tool)?;
     let bin = crate::toolchain::locate(wt, unit, def.bin)?;
-    let mut child = Command::new(bin).args(def.watch).current_dir(wt.join(unit)).envs(def.env.iter().copied()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = Command::new(bin).env("PATH", crate::toolchain::path_env()).args(def.watch).current_dir(wt.join(unit)).envs(def.env.iter().copied()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let stdout = child.stdout.take()?;
     tracing::info!("diagnostics: {tool} --watch started in {}", wt.join(unit).display());
     let shared: Arc<(Mutex<WarmOut>, Condvar)> = Default::default();

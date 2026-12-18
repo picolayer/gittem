@@ -37,7 +37,7 @@ impl Hub {
 }
 
 fn branch_here() -> Option<String> {
-    let o = std::process::Command::new("git").args(["rev-parse", "--abbrev-ref", "HEAD"]).env("GIT_OPTIONAL_LOCKS", "0").output().ok()?;
+    let o = std::process::Command::new(crate::sysdetect::git()).args(["rev-parse", "--abbrev-ref", "HEAD"]).env("GIT_OPTIONAL_LOCKS", "0").output().ok()?;
     let b = String::from_utf8(o.stdout).ok()?.trim().to_string();
     (o.status.success() && b != "HEAD" && !b.is_empty()).then_some(b)
 }
@@ -141,7 +141,7 @@ fn urlenc(s: &str) -> String {
 // ---------- gm cache run ----------
 
 fn repo_root() -> PathBuf {
-    std::process::Command::new("git")
+    std::process::Command::new(crate::sysdetect::git())
         .args(["rev-parse", "--show-toplevel"])
         .env("GIT_OPTIONAL_LOCKS", "0")
         .output()

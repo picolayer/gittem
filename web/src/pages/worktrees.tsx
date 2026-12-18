@@ -16,7 +16,14 @@ import {
 } from "lucide-react"
 
 import { useHub } from "@/api/store"
-import type { Worktree } from "@/api/types"
+import type { Worktree, WorktreeLifecycle } from "@/api/types"
+import {
+  NewWorktreeButton,
+  RemoveWorktreeButton,
+  TemplateLine,
+  Trash,
+  useLifecycle,
+} from "@/components/app/worktree-lifecycle"
 import { EmptyState, Mono, Page, PageHeader, Stat } from "@/components/app/page"
 import { StatusDot } from "@/components/app/status"
 import { Badge } from "@/components/ui/badge"
@@ -51,17 +58,29 @@ export function WorktreesPage() {
   const [query, setQuery] = useState(params.get("q") ?? "")
   const risk = useConflictRisk()
   const [open, setOpen] = useState<string | null>(null)
-
-  const list = useMemo(
-    () =>
-      Object.values(all).sort(
+  const life = useLifecycle()
+  const made = useMemo(
+    () => new Map(life?.worktrees.map((m) => [m.path, m]) ?? []),
+    [life]
+  )
+  // Who made it: the agent its location tells, else the one gittem made it for.
+  const list = useMemo(() => {
+    const seen = (w: Worktree) =>
+      Math.max(w.last_activity ?? w.head_time, made.get(w.path)?.created ?? 0)
+    return Object.values(all)
+      .map((w) =>
+        w.agent || !made.get(w.path)?.by
+          ? w
+          : { ...w, agent: made.get(w.path)!.by }
+      )
+      .sort(
         (a, b) =>
           Number(b.main) - Number(a.main) ||
           Number(b.active) - Number(a.active) ||
-          (b.last_activity ?? b.head_time) - (a.last_activity ?? a.head_time)
-      ),
-    [all]
-  )
+          seen(b) - seen(a)
+      )
+  }, [all, made])
+
   const ql = query.trim().toLowerCase()
   const shown = list.filter(
     (w) =>
@@ -76,7 +95,17 @@ export function WorktreesPage() {
 
   return (
     <Page>
-      <PageHeader title="Worktrees" />
+      <PageHeader
+        title="Worktrees"
+        actions={
+          life && (
+            <NewWorktreeButton
+              base={life?.template?.base}
+              onCreated={(path) => setOpen(path)}
+            />
+          )
+        }
+      />
       {list.length === 0 ? (
         <EmptyState icon={GitBranchIcon} title="Reading worktrees…">
           The hub lists the project's git worktrees and watches them for
@@ -140,11 +169,13 @@ export function WorktreesPage() {
               className="ml-auto h-8 w-64"
             />
           </div>
+          {life && <TemplateLine life={life} now={now} />}
           <div className="overflow-hidden rounded-xl border">
             {shown.map((w) => (
               <WorktreeRow
                 key={w.path}
                 w={w}
+                made={made.get(w.path)}
                 risk={risk.byWorktree.get(w.path)}
                 now={now}
                 open={open === w.path}
@@ -157,6 +188,7 @@ export function WorktreesPage() {
               </div>
             )}
           </div>
+          {life && <Trash life={life} now={now} />}
         </>
       )}
     </Page>
@@ -185,18 +217,20 @@ function PrBadge({ pr }: { pr: NonNullable<Worktree["pr"]> }) {
 
 function WorktreeRow({
   w,
+  made,
   risk,
   now,
   open,
   onToggle,
 }: {
   w: Worktree
+  made?: WorktreeLifecycle["worktrees"][number]
   risk: Parameters<typeof ConflictBadge>[0]["risk"]
   now: number
   open: boolean
   onToggle: () => void
 }) {
-  const activity = w.last_activity ?? w.head_time
+  const activity = Math.max(w.last_activity ?? w.head_time, made?.created ?? 0)
   return (
     <div className="border-b last:border-b-0">
       {/* A div, not a button: the row holds links and the watch button. */}
@@ -300,6 +334,16 @@ function WorktreeRow({
             {w.locked && <span>locked</span>}
             {w.error && <span className="text-destructive">{w.error}</span>}
             <span>checked {timeAgo(w.checked_at, now)}</span>
+            {made?.how && (
+              <span>
+                {made.how === "adopted" ? "set up" : "made"} by gittem
+                {made.by ? ` for ${made.by}` : ""}
+                {made.ms != null ? ` in ${(made.ms / 1000).toFixed(1)}s` : ""}
+              </span>
+            )}
+            {made && made.port_offset > 0 && (
+              <span>services on their port + {made.port_offset}</span>
+            )}
             {w.pr && (
               <a
                 href={w.pr.url}
@@ -311,6 +355,11 @@ function WorktreeRow({
               </a>
             )}
           </div>
+          {!w.main && (
+            <div className="flex">
+              <RemoveWorktreeButton w={w} />
+            </div>
+          )}
           {w.files.length > 0 ? (
             <div className="flex flex-col">
               {w.files.map((f) => (

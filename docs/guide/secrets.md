@@ -1,0 +1,120 @@
+# Secrets
+
+Secrets (API keys, database passwords) come from your team's secret manager. Today that is AWS Secrets Manager. They are kept encrypted on your machine and given to the commands that need them. No `.env` file holds them. Agents can use them without seeing them, within the limits the reviewed policy sets.
+
+| | |
+|---|---|
+| GUI | **System → Secrets**: what's on this machine, what agents may use, and who used what |
+| CLI | [`gm secrets`](../reference/cli.md#gm-secrets), [`gm run`](../reference/cli.md#gm-run) |
+| MCP | [`secrets`](../reference/mcp.md#secrets) |
+| API | [`/api/secrets`](../reference/api.md#secrets-apisecrets) |
+
+## Day to day
+
+```sh
+gm up                          # syncs the default stage's secrets along with everything else
+gm run -- make dev             # the command gets them as environment variables
+gm run --stage test -- uv run pytest
+cd dashboard && gm run -- pnpm dev   # inside an app's folder: that app's own set
+gm secrets sync                # refresh after someone rotates a secret
+gm secrets list                # names per stage, never values
+gm secrets log                 # who used which secrets, when
+```
+
+For an agent, it is the same `gm run`. The `secrets` MCP tool tells it which names it may use, and the `AGENTS.md` that `gm init` and `gm onboard` write tells it to use `gm run` and not to create `.env` files.
+
+The store belongs to the repository, not the folder: every checkout and worktree of it uses one sync. A checkout without the policy file still shows the synced names on the Secrets page, but uses none of them.
+
+## Jobs and local services
+
+- **Jobs.** Pick a stage under **Jobs** (or pass `stage` to `POST /api/jobs` or the `run_job` MCP tool), and the node runs the command through `gm run --stage`.
+- **Local services.** Give a service a `stage` in [`.gittem/services.yaml`](local-services.md) and the hub runs it with those secrets. Its output is always redacted.
+
+Either way, the rules follow whoever asked:
+
+- **The hub records who asked.** The MCP server and agent-run `gm` commands say which agent they are; the GUI is a person. A job or service an agent asked for, including the wake job of a watch an agent set up, runs under agent rules.
+- **The node marks an agent's job.** Every `gm run` inside it, at any depth, is treated as that agent's. That holds even if the command clears its own environment.
+- **Old nodes are refused.** A node running an older gm can't apply these rules, so the hub won't give it an agent's job or a job with secrets. Restart the node with the current gm.
+- **The whole job stops together.** Cancelling a job stops everything it started. A job also takes anything it left running in the background with it when it ends.
+
+## Setting it up: `.gittem/secrets.yaml`
+
+The policy is committed with the code and holds no values. It says where secrets come from, how their names map to variables, and what agents may use.
+
+```yaml
+source:
+  kind: aws-secrets-manager
+  region: us-east-1
+  profile: myteam              # AWS_PROFILE wins when set
+stages: [development, test, production]
+default_stage: development
+naming:
+  stage_prefix: true           # DEVELOPMENT_API_KEY is API_KEY in development
+  shared: true                 # names without a stage prefix go to every stage
+skip_tags:
+  PullScope: ci-only           # synced in CI (CI=true) only, never to laptops
+personal:                      # one person's secrets: only the caller's own are fetched
+  - match: '^{STAGE}_DB_(?P<cluster>ADMIN|METRICS)_(?P<field>USERNAME|PASSWORD)_(?P<user>[a-z0-9_-]+)$'
+    as: 'DB_{cluster}_EMPLOYEE_{field}'
+cross_stage:                   # another stage's secret under a name of its own
+  production:
+    - { from: development, name: METRICS_HOST, as: METRICS_DEV_HOST }
+values:                        # plain values that win over synced ones (placeholders, local URLs)
+  test:
+    PAYMENTS_TOKEN: test-placeholder
+apps:                          # folders with a set of their own
+  - path: dashboard
+    strip_prefix: DASHBOARD_   # DASHBOARD_X moves to the dashboard as X
+    take: [NEXT_PUBLIC_API_URL, RESEND_WEBHOOK_SECRET]   # optional: only these
+    share: [RESEND_API_KEY]    # also given to the dashboard, kept in the root set
+    values:
+      development: { APP_URL: "http://localhost:3000" }
+agents:
+  stages: [development, test]  # default: only default_stage
+  deny: ['STRIPE_*', '*_ADMIN_*']   # never given to agents
+  commands: []                 # if set: the only commands agents may run with secrets (globs)
+```
+
+`personal` reads who you are from AWS. With IAM Identity Center, the caller's `UserId` ends in their email, which is lowercased with `@ . -` turned into `_`. A secret that matches a `personal` rule but belongs to someone else is never read.
+
+## What agents can and can't do
+
+| | People | Agents |
+|---|---|---|
+| `gm run` | any stage | only `agents.stages`, minus `agents.deny`; only `agents.commands` if set |
+| Output | as is (`--redact` to mask) | each value shown as `[secret:NAME]` |
+| Policy used | the working copy | the copy **merged on the default branch**, or one a person approved with `gm secrets trust` |
+| `gm secrets get / set / unset / export / trust` | yes | refused |
+| Every use | logged | logged, including refusals |
+
+An agent that edits `.gittem/secrets.yaml` to give itself more gets nothing until the change is merged on `origin`. A local commit to `main` doesn't count.
+
+gm recognizes an agent by `GITTEM_AGENT`, by the agent's own environment markers (`CLAUDECODE`, `CODEX_SANDBOX` and others), by an agent among its parent processes (`claude`, `codex`, `cursor-agent`, `aider`, `gemini`, `opencode`, `goose`, `amp`), or by a parent process that a gittem node or hub started for an agent.
+
+## Limits: what is guaranteed and what is best-effort
+
+- **Guaranteed:**
+  - No plaintext secret files.
+  - Values are encrypted at rest with XChaCha20-Poly1305. Each stage's file is bound to its stage.
+  - The key is in the macOS keychain. gm reads it without a prompt, and any other program needs your approval.
+  - On Linux the key is a `0600` file in `~/.gittem/secrets/`. Anything running as you can read that file, so it protects the store no better than file permissions. Secret Service support is planned.
+- **Best-effort:**
+  - **Everything local.** Anything that runs as you can rewrite local files and git refs: the store, the trust record, `origin/main`. Against an agent that sets out to get around them, these checks slow it down rather than stop it. They reliably stop the usual ways secrets leak: `.env` files, values in output and logs, and agents casually reaching for production.
+  - **Recognizing agents.** An agent that runs gm from a detached process with its markers removed looks like a person. The reviewed policy still limits what any agent can get through `gm run`, but this is not a security boundary between programs that run as the same user.
+  - **The hub token.** The hub tells agents from people by what the caller says about itself. Anything that can read `~/.gittem/hub.token` can call the hub as a person.
+  - **Redaction.** Values, plus their base64 and URL-encoded forms, are masked in output. Values shorter than 6 characters are not masked. A program can still transform a value it was given (reverse it, hash it, send it elsewhere).
+- **Planned, real boundaries:**
+  - An **API proxy**: the process gets a placeholder, and gm adds the real credential only to requests for the allowed hosts.
+  - A **database proxy**: the process connects without a password.
+
+  With either, the value never enters the agent's process. Until then, keep production out of `agents.stages` and narrow what agents get with `deny` and `commands`.
+
+## Moving off `.env` files
+
+1. Write `.gittem/secrets.yaml` to match how your current script names things: stage prefixes, CI-only tags, per-person secrets, per-app files.
+2. Compare: `gm secrets list` shows each name and where it came from.
+3. Replace `make env && make dev` with `gm run -- make dev`. Docker Compose, Next.js, .NET and Python all read the process environment.
+4. A program that only reads a file (a compose `env_file:`, a generated settings file) can use `gm secrets export --out <file>` for now. It writes the file `0600`, logs the export, and should be deleted after use.
+5. Delete the old `.env` files.
+
+Files that tools generate from secrets (for example a .NET `appsettings.*.json` produced by a formatter script) are not built by gm yet. Keep that script, and run it through `gm run`.

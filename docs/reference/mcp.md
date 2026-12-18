@@ -10,35 +10,68 @@ claude mcp add gittem -- gm mcp --hub http://127.0.0.1:7420 --token <token>
 
 For the order in which an agent should use these tools, see the [agent guide](../guide/agents.md).
 
+## Which tools an agent sees
+
+An agent reads every listed tool's description before it does anything, so `gm mcp` lists few by default:
+
+| `--tools` | Listed | Size of the list |
+|---|---|---|
+| `default` | `explore`, `read_symbol`, `find_references`, `check_changes`, `notes`, and `gittem` | 7.2 KB, about 1,800 tokens |
+| `all` | every tool below | 34.7 KB, about 8,700 tokens |
+| `default,worktrees` | the default ones, `worktrees`, and `gittem` | 8.4 KB |
+
+The `gittem` tool runs any tool that isn't listed. Its description names each one in a line, so the agent knows what's there without the tools' parameters:
+
+```json
+{"tool": "conflicts", "args": {"paths": "src/api"}}
+{"tool": "help", "args": {"name": "watch"}}
+```
+
+`help` returns a tool's description and parameters. Every tool also answers when called by its own name, listed or not, so scripts that call tools directly keep working.
+
 ## Common parameter: `project`
 
 Every tool that reads a project takes an optional `project`: a project id from `list_projects`. Without it, the hub's default project is used. `list_projects`, `list_nodes` take no project.
 
 ## Tools at a glance
 
+Tools in bold are listed by default.
+
 | Tool | Area | Call it when |
 |---|---|---|
 | [`list_projects`](#list_projects) | Hub | You need a project id, or to check indexing finished. |
+| **[`notes`](#notes)** | Hub | You learned something about the code the next agent shouldn't rediscover; or you want the notes on a path. |
+| [`why`](#why) | Hub | Before changing code that looks odd: the notes, commits, pull requests and docs behind it. |
+| [`edit`](#edit) | Hub | You want to replace, insert next to, delete or rename a function, class or block by its anchor, without matching its text. |
+| [`context`](#context) | Hub | Your agent has no hooks: what gittem would tell you at session start, before reading or editing a file, after an edit, or before stopping. |
 | [`code_summary`](#code_summary) | Code | You are new to the repo: size, languages. |
+| **[`explore`](#explore)** | Code | You have a question, a task or an issue, and don't know where its code is. |
 | [`search_symbols`](#search_symbols) | Code | You want to find where something is defined. |
 | [`symbol_context`](#symbol_context) | Code | You are about to change a symbol: who uses it? |
 | [`repo_map`](#repo_map) | Code | You are new to a repo or folder: its main files and signatures. |
 | [`file_outline`](#file_outline) | Code | You want a file's structure without reading it all. |
-| [`read_symbol`](#read_symbol) | Code | You need one function's or class's code, not the whole file. |
-| [`find_references`](#find_references) | Code | Who calls this, and from which function? |
+| **[`read_symbol`](#read_symbol)** | Code | You need one function's or class's code, not the whole file. |
+| **[`find_references`](#find_references)** | Code | Who calls this, and from which function? |
 | [`ast_search`](#ast_search) | Code | Find code by its shape: `$X.unwrap()`, empty catch blocks, `useEffect($F, [])`. |
 | [`detect_changes`](#detect_changes) | Code | Before finishing: what does my change affect, which tests? |
 | [`services`](#services) | Code | You are changing a service's API: who calls it? |
+| [`architecture_docs`](#architecture_docs) | Code | Before changing code: the docs that describe it. Before finishing: the doc references you broke. |
 | [`dependencies`](#dependencies) | Code | Before adding or upgrading a package. |
 | [`design_system`](#design_system) | Code | Before writing or changing UI. |
 | [`agent_rules`](#agent_rules) | Rules | At the start of a task: the team's rules for every agent. |
-| [`check_changes`](#check_changes) | Rules | Before you say you are done. |
+| **[`check_changes`](#check_changes)** | Rules | Before you say you are done. |
+| [`changelog`](#changelog) | Rules | Your change adds to or changes the public surface: the changelog entry it needs. |
+| [`diagnostics`](#diagnostics) | Rules | After editing: type and lint errors your change introduced. |
+| [`coverage`](#coverage) | Rules | After adding code: which of your changed lines no test runs. |
+| [`verify`](#verify) | Rules | Before you push: what CI would run for your change, run here. |
 | [`comments`](#comments) | Health | Cleaning up, or checking you left no placeholder. |
 | [`dead_code`](#dead_code) | Health | Before deleting code, or looking for what to delete. |
 | [`conflicts`](#conflicts) | In flight | Before editing files, and before pushing. |
 | [`github`](#github) | In flight | What is open, why CI is red, which issue to pick. |
+| [`ci_failure`](#ci_failure) | In flight | Why CI failed: the failing tests and the log lines around them, not the whole log. |
 | [`watch`](#watch) | In flight | After opening a PR: be told when CI, reviews or conflicts change. |
 | [`wait_for`](#wait_for) | In flight | Block until such an event, then continue. |
+| [`worktrees`](#worktrees) | In flight | You need a worktree of your own: make one ready to work in, remove it when done. |
 | [`team`](#team) | Team | Before starting: what teammates and their agents are on, open tasks, leases. |
 | [`board`](#board) | Team | Pick up work: list, add, claim, update tasks shared by the team. |
 | [`lease_paths`](#lease_paths) | Team | Before changing shared code: tell teammates' agents. |
@@ -46,8 +79,38 @@ Every tool that reads a project takes an optional `project`: a project id from `
 | [`inbox`](#inbox) | Team | Read messages for you; `wait_for ["message"]` to be woken by the next one. |
 | [`list_nodes`](#list_nodes) | System | Which machines can run jobs. |
 | [`run_job`](#run_job) | System | Run a command, or only the affected tests, on the best machine. |
+| [`base`](#tools-made-of-commands) | In flight | Is my branch far enough behind its base to rebase now? |
+| [`ci`](#tools-made-of-commands) | In flight | CI over time: run report, job times, flaky tests, quarantine, escapes. |
+| [`verified`](#tools-made-of-commands) | Rules | The signed result `gm verify --record` kept for a commit. |
+| [`project_tools`](#tools-made-of-commands) | Rules | Which type checker, linter, formatter and test runner the project uses. |
+| [`sbom`](#tools-made-of-commands) | Health | A software bill of materials. |
+| [`cache`](#tools-made-of-commands) | System | The shared build cache: what it saved; run a command through it. |
+| [`init`](#tools-made-of-commands), [`onboard`](#tools-made-of-commands) | Hub | Start a project in a folder, or bring an existing repository into gittem. |
 
 Example results below are real responses, shortened with `…`.
+
+### The command line offers the same
+
+Every tool here runs from the command line as [`gm tool NAME key=value …`](cli.md#gm-tool), with the same code and answer, and every `gm` command is a tool or an action of one. The exceptions are commands for a person: starting the hub, a node or this server, `gm up`, secret values, trust between teammates, and changing other tools' settings.
+
+### Tools made of commands
+
+These tools, and some actions of others, run the `gm` command of the same name in the agent's checkout and return its JSON (or its text when it has no `--json`). `flags` takes the command's own flags and arguments, as on the command line: `{"action": "flaky", "flags": ["--days", "14"]}`.
+
+| Tool or action | Runs |
+|---|---|
+| `base` | [`gm base`](cli.md#gm-base) |
+| `ci` with `action` `report`, `times`, `verified`, `flaky`, `quarantined`, `quarantine`, `escapes` | [`gm ci …`](cli.md#gm-ci) |
+| `verified` | [`gm verified`](cli.md#gm-verified) |
+| `project_tools` | [`gm tools`](cli.md#gm-tools) |
+| `sbom` | [`gm sbom`](cli.md#gm-sbom) |
+| `cache` with `action` `stats`, `run` | [`gm cache …`](cli.md#gm-cache) |
+| `init`, `onboard` | [`gm init`](cli.md#gm-init), [`gm onboard`](cli.md#gm-onboard) |
+| `notes` with `action` `check`, `verify`, `import` | [`gm notes …`](cli.md#gm-notes) |
+| `changelog` with `action` `release` | [`gm changelog release`](cli.md#gm-changelog) |
+| `secrets` with `action` `log` (default `list`) | [`gm secrets log`](cli.md#gm-secrets) |
+| `worktrees` with `action` `teardown`, `clean`, `template` | [`gm worktree …`](cli.md#gm-worktree) |
+| `context` with `action` `ledger` (default `show`) | [`gm context ledger`](cli.md#gm-context) |
 
 ## Hub
 
@@ -62,23 +125,195 @@ Parameters: none.
   "summary":{"files":183,"symbols":1886,"edges":1489,"languages":{"rust":37,"tsx":92,"typescript":44,"javascript":5,"python":5},…}}]}
 ```
 
+### `notes`
+
+The team's [notes](../guide/agents.md#notes) on the code. Hooks already show the notes on what an agent reads and edits; this tool lists them for a path, and writes new ones as `proposed`.
+
+| Parameter | Type | |
+|---|---|---|
+| `action` | string | required: `list` or `add` |
+| `path` | string | for `list`: a file or folder; all notes without it |
+| `anchor` | string | for `add`: `.`, a folder, a file, `path#Class.method`, or `path:LINE` |
+| `text` | string | for `add`: the note; its first line is its title |
+| `kind` | string | for `add`: `decision`, `rule`, `gotcha` (default), `concept`, `question`, `lesson` |
+
+```
+- decision on `src/batching.py#Batcher.flush > for[0]`, proposed: 3 retries match the device firmware's backoff; don't change one without the other.
+- rule on `src/`, proposed (its code changed since: check it still holds; the public surface of the files in it changed): Everything in src/ runs in Lambda: no local disk.
+```
+
+### `why`
+
+Why code is like it is: the team's notes on it, inside it and around it (its class, file, folders, the repository); the commits that changed its lines, newest first, with the pull request their subject names and the first paragraph of their message; and the docs that name its file or its name. Each item says where it comes from. For a function or block, git follows its lines back through history (`git log -L`); for a file or folder, their history.
+
+| Parameter | Type | |
+|---|---|---|
+| `anchor` | string | required: a folder, a file, `path#Class.method`, or `path:LINE` for the function or block at that line |
+
+```
+Why `src/_pytest/pastebin.py#pytest_unconfigure > if[0]` is like it is (lines 48–61):
+
+Commits that changed lines 48–61 of `src/_pytest/pastebin.py`, newest first:
+- 2020-02-21 d636fcd557 Ran Benita: Add a typing-compatible mechanism for ad-hoc attributes on various objects
+  "pytest has several instances where plugins set their own attributes on objects they receive in hooks, like nodes and config. …"
+- 2014-10-22 537dca477b Bruno Oliveira: Fixing --pastebin option by using a POST request instead of a XMLRPC call
+  "fixes #614"
+```
+
+On pytest's history the answer takes 0.04–0.25 s; `git log -L` on a 60-line django function over 31,000 commits takes 0.4 s.
+
+### `edit`
+
+Changes code by its anchor instead of by matching its text. The anchor is found in the file as it is now, so an edit isn't thrown off by a line that changed or a snippet that occurs twice.
+
+| Action | What it does |
+|---|---|
+| `replace` | Replaces the function, class, method or block with `code`, indented to fit where it goes. The doc comment and attributes above it stay, unless `code` starts with its own. Replacing a function with code that doesn't define its name says so, because its callers still use that name |
+| `insert_before`, `insert_after` | Puts `code` before the function (above its doc comment and attributes) or after it, with the blank lines its neighbours have: two between top-level Python definitions, one elsewhere |
+| `delete` | Removes it with its doc comment and attributes, and one of the blank-line gaps around it. Refused while the code is still used outside itself, with the uses listed: found by the project's language server when one answers, else by name in the files that import it, and the answer says which |
+| `rename` | Asks the project's language server (gopls, rust-analyzer, ty or tsserver) for every use and shows the change, writing nothing. It first tells the server about every file git sees changed, so a use added a moment ago isn't missed. Without a language server, rename is refused rather than guessed |
+| `apply` | Writes a rename's preview, given its id. Refused if any of its files changed since the preview. A preview is applied once, within 30 minutes |
+
+| Parameter | Type | |
+|---|---|---|
+| `action` | string | required: one of the above |
+| `anchor` | string | `path#Class.method`, `path#function`, a block like `path#Class.method > for[0]`, or `path:LINE` for the innermost block or function at that line. Not a file or folder |
+| `code` | string | For `replace` and the inserts: the whole new code; a replaced function includes its signature |
+| `new_name` | string | For `rename` |
+| `preview` | string | For `apply` |
+
+Every edit is refused when it would leave a file that parses now unparsable, with the line, or when it would change a generated file that says not to edit it. Edits that write tell the project's language servers which files changed.
+
+```
+Renaming `Add` to `Sum` (gopls, nothing written yet) changes 5 places in 2 files:
+calc/calc.go (3 changes):
+      3  // Sum sums two numbers.
+      4  func Sum(a, b int) int { return a + b }
+      8  func (a *Acc) Push(x int) { a.n = Sum(a.n, x) }
+main.go (2 changes):
+     10  fmt.Println(calc.Sum(1, 2))
+     13  fmt.Println(calc.Sum(5, 6))
+Apply it with action `apply` and preview `30ee553f78`. It's refused if any of these files changes first.
+```
+
+```
+`Add` is still used in 2 places (found by gopls): calc/calc.go:8, main.go:10. Change or remove those first; `find_references` lists them. Nothing was deleted.
+```
+
+An edit takes 1–3 ms; a rename 20 ms once the language server is running.
+
+### `context`
+
+What gittem puts in front of an agent at a moment of its work, each item with the reason it's there. Agents with hooks get this without asking ([`gm context install`](cli.md#gm-context)); this tool is the same answer, asked for.
+
+| `moment` | What comes back |
+|---|---|
+| `session_start` | The project, branch and files changed against the base; other agents' work on the same files; the branch's pull request and its CI; unread messages for the branch |
+| `prompt` | The files a text names, where the functions and classes it names are defined, and the notes on them; then, if the best match is exact (a path, module or definition the text names), other files that match it. Names are read from `snake_case`, `CamelCase`, `dotted.names`, `calls()` and backticks; a text with none gets nothing |
+| `read` | The notes on the file, inside it, on the folders holding it and on code it uses; the architecture docs that name the file, or a small folder that holds it; whether the file is generated |
+| `edit` | The notes on what's being changed; who uses that code; a revert in the last year that changed the same function, with the change it undid and why; that a test in the file is flaky, here or in CI; the files that usually change with this one, and who commits to it most (from the last 4,000 commits); the enforced rules for the path; the docs. For a generated file, why the edit would be refused |
+| `edited` | Notes whose code just changed; the test files that use what changed |
+| `tests` | The tests in what `command` runs that are [known to be flaky](cli.md#flaky-tests); and it records that the session started a test command (the Claude Code hook sends it for `pytest`, `cargo test`, `pnpm test`, `go test`, `gm test` and the like) |
+| `tested` | Hooks and the API only, as it carries the run's output. Records which tests failed and passed in the run's `output`. A flaky test that failed is reported as flaky, and so is a test that passed right after failing on the same code. So is a failed test that is [flaky in CI](cli.md#gm-ci-flaky) |
+| `search` | For a search pattern (`pattern`) naming a function, class or method the index defines at most three times: where it's defined, the files that use it, the notes on it. Regex escapes and words like `def`, `class` and `fn` are read past, so `def flush\(` and `Batcher\.flush` work |
+| `stop` | New type and lint errors in the change, code the session edited after its last test command (with the tests that use it), failing enforced rules, a missing or wrong changelog entry, doc references the change broke, notes on changed code that need a look, unread messages |
+
+Once a session has edited files, every moment also carries the new type and lint errors in the change (compared with its base) as soon as the project's checkers have run after those edits. The hub checks a worktree 0.4 s after its edits go quiet. The check usually finishes between one moment and the next, so the errors arrive with the agent's next read, edit or prompt, not with the edit itself. Errors in files the session edited come first, then errors in other files, such as callers of a function whose signature changed. Before stopping, the hook waits up to 6 s for a check that's due. Errors are reported only once a check has started after the last edit to their file.
+
+| Parameter | Type | |
+|---|---|---|
+| `moment` | string | required: one of the moments above |
+| `path` | string | the file, for `read`, `edit` and `edited`; relative to where the agent runs, or absolute |
+| `prompt` | string | the text, for `prompt` |
+| `pattern` | string | the search pattern, for `search` |
+| `command` | string | the test command, for `tests` |
+
+Selection is by rules and the code graph, no model. Each moment has a budget: 2,500 characters at session start, 3,000 for a prompt and before stopping, 1,000 to 1,500 around a file. What didn't fit is listed by name.
+
+```
+gittem context (each item says why it's here):
+- `handler` is used in 1 other file that imports it: `test_app.py` [you're editing `handler`; `find_references` lists each use]
+- 1 enforced rule covers `src/app.py`: `no-print` (error): No print() in app code; use the logger [`gm check` enforces these in CI]
+```
+
 ## Code
+
+Answers from the index get a second text part when they may be missing something ([`x-gittem-index`](api.md#what-an-answer-may-be-missing-x-gittem-index)), and none otherwise:
+
+```
+`src/app.py` has changed on disk since gittem indexed it: lines here may be off, so read it before editing. 2 other files changed since the last index and aren't in this answer yet: `src/batch.py`, `web/ok.js`. gittem is reindexing now.
+```
+
+It names files the index couldn't read (over 8 MB, minified, not UTF-8, or not parsed) where they matter to the answer, each once per session. An agent working in another checkout than the indexed one, such as a worktree, is told once that search results and references come from the indexed checkout.
 
 ### `code_summary`
 
-Summary of the indexed repository: files, symbols, languages, dependency edges.
+Summary of the indexed repository: files, symbols, languages, dependency edges, the commit it was built at, and the files it left out.
 
 | Parameter | Type | |
 |---|---|---|
 | `project` | string | optional |
 
 ```json
-{"repo":"gittem","files":183,"symbols":1886,"edges":1489,"languages":{"rust":37,"tsx":92,…},"indexed_at":1797386491292,"duration_ms":6,"reparsed":0}
+{"repo":"gittem","files":183,"symbols":1886,"edges":1489,"languages":{"rust":37,"tsx":92,…},"indexed_at":1797386491292,"duration_ms":6,"commit":"455a559…","branch":"main","unparsed":{"generated":2},"reparsed":0}
 ```
+
+### `explore`
+
+Finds the code for a question, a task or an issue in one call: the files to read, best first, each with its matching functions and why it's there, then their code within a budget. Paste the issue, or describe the behaviour in words.
+
+How files are ranked, with no model involved:
+- **Text:** each file is scored on its path, the names it defines, its declarations and doc lines, and its whole text. Words are split into `camelCase` and `snake_case` parts, and `ModelChoiceField` also matches as a whole.
+- **What the question names exactly:** a file path (also one from another machine's traceback), a dotted module, `Class.method`, an identifier written as code. A file that defines it ranks higher.
+- **The best symbol:** a function that matches several of the words counts for more than the same words spread over a long file.
+- **The dependency graph:** files that use or are used by the best matches move up a little.
+- **Tests come after code**, unless `tests` is true.
+
+| Parameter | Type | |
+|---|---|---|
+| `query` | string | required: the question or the issue text, as long as needed |
+| `limit` | integer | files, default 8 |
+| `budget` | integer | characters of code to include, default 6000; 0 for files only |
+| `tests` | boolean | rank test files like code (default false) |
+| `project` | string | optional |
+
+The code is read from the agent's own checkout, like `read_symbol`'s.
+
+```
+// explore {"query":"bulk_create ignores batch_size when ignore_conflicts is set; it should use the minimum of the two like bulk_update does","limit":4,"budget":2500}
+1. django/db/models/query.py  (defines bulk_create; defines bulk_update; words: ignore_conflicts, batch_size, bulk_update, bulk_create, batch, bulk)
+   844-894 QuerySet.bulk_update  def bulk_update(self, objs, fields, batch_size=None)
+   726-824 QuerySet.bulk_create  def bulk_create( self, objs, batch_size=None, ignore_conflicts=False, update_conflicts=False, update_fields=None, unique_fields=None, )
+   826-842 QuerySet.abulk_create  async def abulk_create( … )
+2. django/db/migrations/state.py  (defines bulk_update; words: bulk_update, bulk, ignores, size, update, create)
+   640-649 StateApps.bulk_update  def bulk_update(self)
+   …
+3. django/db/backends/sqlite3/operations.py  (words: batch_size, batch, bulk, conflicts, ignores, size)
+   29-42 DatabaseOperations.bulk_batch_size  def bulk_batch_size(self, fields, objs)
+   …
+4. django/db/backends/base/operations.py  (words: batch, bulk, conflicts, size, update, create)
+   72-78 BaseDatabaseOperations.bulk_batch_size  def bulk_batch_size(self, fields, objs)
+   …
+
+The best matches' code:
+
+django/db/models/query.py:844-894  method QuerySet.bulk_update
+844	    def bulk_update(self, objs, fields, batch_size=None):
+845	        """
+…
+884	                case_statement = Case(*when_statements, output_field=field)
+… 10 more lines: read_symbol QuerySet.bulk_update
+
+(7 more of the symbols above didn't fit the budget of 2500 characters: read_symbol them by name.)
+```
+
+Code comes in rank order, two symbols per file. The first one that doesn't fit is cut to what is left of the budget, and the list ends there.
+
+On 30 SWE-bench Verified issues (django and pytest), the first 10 results held 83% of the files each fix changed, on average, and the first 5 held 73% ([benchmark](../../bench/context/README.md)). The first question in a project reads every file's words once (0.3 s for django, 0.7 s for a repository of 22,000 files); later questions take 20–60 ms.
 
 ### `search_symbols`
 
-Search the code index for functions, types, classes and methods by name (fuzzy). Faster than grep for finding definitions.
+Search the code index for functions, types, classes and methods by name (fuzzy). Faster than grep for finding definitions. A query of several words that matches no name gets the best symbols from `explore` instead of nothing.
 
 | Parameter | Type | |
 |---|---|---|
@@ -211,7 +446,9 @@ crates/gm/src/hub/watches.rs:134-168  method Watches.add
 
 Who uses a symbol, grouped by file and by the function or method each use is in.
 
-- **Files that import the definition's file come first.** That is resolved for Python, TypeScript, JavaScript and C#.
+**Exact references first.** For TypeScript/JavaScript, Python, Rust and Go, the hub asks the language's own server (tsserver, `ty server`, rust-analyzer, gopls), kept running per checkout, which knows which definition each use refers to. gopls is found in the module's tools, on `PATH`, in `GOBIN`, or in `GOPATH/bin` (`go install golang.org/x/tools/gopls@latest` puts it there). On caddy, callers of 30 Go functions matched gopls' own call hierarchy with 0.92 precision and 1.00 recall, against 0.24 precision by name. The header says `exact, from <server>`. On the monorepo, for a method name shared by 11 classes, exact lookup returned 95 uses in 12 files; the name-based lookup returned 275, of which 180 were other classes' methods. A server's first query in a checkout loads the project, which can take 10–20 s; later ones take tens of milliseconds to 2 s. While a server is still loading, when it isn't installed, and for other languages (C#), the name-based lookup below answers, and its header says so: `matched by name, not checked by a language server`, with the reason.
+
+- **Files that import the definition's file come first.** That is resolved for Python, TypeScript, JavaScript, C# and Rust. In Python a one-word import finds a module next to the importing file, or a package at a source root (`src/mypkg`). In Rust a use counts when the file reaches the item through its module's path (`procs::key`, `use crate::procs::{key}`, `procs::*`, or `super::key` from a module under it), and an item without `pub` only in its own module. A name in another language never counts.
 - **Same-name matches elsewhere are left out and counted.** That covers files that don't import it, and files with their own top-level definition of the name. `all: true` shows them.
 - **Up to five same-name definitions are merged** (an interface and its implementation, overloads).
 - **Files you changed** are read from your checkout.
@@ -313,6 +550,31 @@ Without `unit`, every unit, with lambdas summarized per folder:
 
 With `unit`, the unit plus `calls` and `called_by` (`{unit, kind, count, via}`), and `called_by_lambdas` when lambdas call it. An unknown unit returns an error with the list of unit names.
 
+### `architecture_docs`
+
+The repository's architecture docs, checked against the code ([guide](../guide/architecture-docs.md)).
+- **`for`** lists the docs that name a file or folder, or something inside it, with line numbers.
+- **`check`** lists the references the change breaks: files it deletes or renames that docs still name.
+
+| Parameter | Type | |
+|---|---|---|
+| `action` | string | `for` (default) or `check` |
+| `path` | string | `for`: a file or folder, relative to the repository root |
+| `base` | string | `check`: compare with the merge-base of this ref (default: the default branch) |
+| `fix` | boolean | `check`: rewrite references to renamed files |
+| `all` | boolean | `check`: every broken reference, and the services, apps and Lambdas no doc names |
+
+```json
+{"action":"for","path":"src/app/services"}
+[{"doc":"architecture/ingest.md","lines":[7,8]}]
+
+{"action":"check","base":"main"}
+{"base":"main","problems":2,
+ "breaks":[{"doc":"architecture/ingest.md","line":7,"written":"../src/app/services/ingest.py","path":"src/app/services/ingest.py","renamed_to":"src/app/services/ingestion.py","fixed":false},
+           {"doc":"architecture/ingest.md","line":8,"written":"src/app/services/old.py","path":"src/app/services/old.py","renamed_to":null,"fixed":false}],
+ "broken":[],"touched":[],"docs":["architecture/ingest.md"],"records":[],"undocumented":[],"units":0,"note":null}
+```
+
 ### `dependencies`
 
 Third-party packages from the lockfiles (pypi, npm, cargo, go, nuget): license and license-policy findings, release date, latest version, deprecation, and known vulnerabilities with the fixed version.
@@ -388,6 +650,7 @@ Verify the change against the enforced rules in `.gittem/checks.yaml`. By defaul
 |---|---|---|
 | `base` | string | base revision (default: the file's `base:`, else main/master) |
 | `all` | boolean | check the whole tree instead of only the change |
+| `message` | string | a commit message to check against the `commit_message` checks instead (call it before `git commit`) |
 | `project` | string | optional |
 
 ```json
@@ -400,7 +663,84 @@ Verify the change against the enforced rules in `.gittem/checks.yaml`. By defaul
  "hint":"All error-severity checks pass."}
 ```
 
+With `message`, the answer is about that message alone:
+
+```json
+{"ok":false,"problems":[{"check":"conventional-commits","severity":"error","problem":"the first line needs a type, an optional scope and a colon, e.g. `fix(hub): keep the token out of logs`"}],
+ "hint":"Rewrite the message as `type(scope): description` (e.g. `fix(hub): keep the token out of logs`) and check it again."}
+```
+
 `ok` is false when an `error` check fails. Fix those; `warn` ones are advisory. For a deliberate exception, put `gittem-allow: <check id>` in a comment on or above the line. Without a checks file it returns `{"ok":true,"note":"No .gittem/checks.yaml in this project: nothing is enforced."}`. The file format is in [checks.md](checks.md).
+
+In the result, `type_and_lint_errors` lists the type and lint errors the change introduced (as [`diagnostics`](#diagnostics) reports them). When there are any, `ok` is false and `hint` says so.
+
+### `verify`
+
+Runs what CI would run for the change, in the agent's worktree, before the push: the GitHub Actions jobs a pull request with this change would start. Lint and type checks run as CI writes them, and test steps are narrowed to the tests the change reaches. It answers with each step's result, the failing tests with the lines that say why, and what was left out and why (installs, other operating systems, steps that need secrets). See [`gm verify`](cli.md#gm-verify).
+
+On a worktree with no uncommitted changes, the hub runs it and keeps a signed result for the commit, which `gm verified` shows to a reviewer ([verified results](cli.md#verified-results)). The agent can start it but can't write the result. With uncommitted changes it runs where `gm mcp` runs, and the answer says the result wasn't recorded.
+
+| Parameter | Type | |
+|---|---|---|
+| `plan` | boolean | only list what would run |
+| `all` | boolean | run test steps whole instead of narrowing them |
+| `job` | string | only jobs whose name contains this |
+| `base` | string | base revision; default: the merge base with main or master |
+| `publish` | boolean | also post the GitHub commit status `gittem/verified` and push the signed record with the commit, so CI can skip the jobs it covers ([`gm ci verified`](cli.md#gm-ci-verified)) |
+
+### `changelog`
+
+What the change does to the public surface, worked out from the code, and the changelog entry it needs ([guide](../guide/changelog.md)). The surface covers:
+- public declarations of libraries;
+- HTTP routes and GraphQL fields;
+- migrations.
+
+| Parameter | Type | |
+|---|---|---|
+| `action` | string | `diff` (default), `check`, `add` or `pending` |
+| `base` | string | compare with the merge-base of this ref (default: the default branch) |
+| `type` | string | `add`: `added`, `changed`, `deprecated`, `removed`, `fixed` or `security` |
+| `text` | string | `add`: one line for users about what changed for them |
+| `breaking` | boolean | `add`: `true` when callers break; `false` when a signature changed but callers keep working |
+| `scope` | string | `add`: package, app or area, in a monorepo |
+
+```json
+{"action":"check"}
+{"ok":true,"problems":[],"bump":"patch","draft":null,
+ "entries":[{"id":"semantic-changelog","type":"added","breaking":null,"text":"`gm changelog`: a semantic changelog. …"},
+            {"id":"worktree-big-repos","type":"fixed","breaking":null,"text":"In big repositories, making a worktree no longer stalls file operations elsewhere on the disk, …"},…],
+ "items":[{"kind":"dependency","change":"changed","path":"crates/gm/Cargo.toml","name":"crates/gm/Cargo.toml","bump":"patch"}]}
+```
+
+### `diagnostics`
+
+Type and lint errors **your change introduced**, from the project's own tools (see [`gm tools`](cli.md#gm-tools)). Problems the base branch already has are counted, not listed. The hub keeps the type checkers running for each checkout and rechecks after every edit, so the answer is usually ready: about 2–3 s after an edit on the monorepo, and 160 ms when nothing changed since.
+
+| Parameter | Type | |
+|---|---|---|
+| `project` | string | optional |
+
+```
+// diagnostics {}
+1 new error from your change (ty, ruff; 0 already on the base branch, not shown).
+
+calc.py:7:16 ty invalid-explicit-return Return type does not match returned value: expected `int`, found `Literal["nope"]`
+    return "nope"
+```
+
+New is decided by tool, rule, file, message and the line's text, not the line number, so code that only moved is not reported. How it works: [`gm diag`](cli.md#gm-diag).
+
+### `coverage`
+
+Which lines of **your change** no test runs. The hub runs the tests the change affects (as [`detect_changes`](#detect_changes) selects them) under the project's coverage tool, and lists the changed code lines they never execute. It can take as long as those tests; if it says it is still running, call it again.
+
+```
+// coverage {}
+3 of 4 changed code lines are run by the 1 affected test files (0 s).
+not run by any test: calc.py:7
+```
+
+Each run is also kept in the project's coverage history ([`gm coverage`](cli.md#gm-coverage)).
 
 ## Health
 
@@ -483,6 +823,40 @@ Without `kind`: up to 15 open PRs, the latest run of each workflow, up to 15 iss
 {"error":"No GitHub remote: the project's `origin` isn't on GitHub."}
 ```
 
+### `ci_failure`
+
+Why CI failed, without reading the whole log. For each failed job of the run (three at most), it gives:
+- the step that failed;
+- the failing tests, with their assertions and the lines around them, read from pytest, `go test`, `cargo test`, jest and vitest output;
+- when no test failed, the errors that stopped the job;
+- where the whole log is kept on this machine, to grep.
+
+Jobs that failed the same way are named once. A job that only checks that the others passed is one line. A failing test that failed and then passed on a re-run of the same commit in the last 30 days of CI gets a line saying so ([`gm ci flaky`](cli.md#gm-ci-flaky)). By default it reads the newest failing run on the branch checked out where `gm mcp` runs. It says so when the newest run of each workflow there passed.
+
+| Parameter | Type | |
+|---|---|---|
+| `branch` | string | default: the branch checked out here |
+| `pr` | integer | a pull request, for its branch |
+| `run` | integer | a GitHub Actions run id |
+| `project` | string | optional |
+
+````
+// ci_failure {"pr":4812}
+Job `Build&Test: node-22, ubuntu-latest` failed at step `Test unit` (https://github.com/…/actions/runs/…/job/…)
+Failing test: `packages/vite/src/node/__tests__/build.spec.ts:2431 > watch mode runs closeBundle when an output hook fails`
+```
+$ pnpm run test-unit
+FAILED packages/vite/src/node/__tests__/build.spec.ts:2431 > watch mode runs closeBundle when an output hook fails
+AssertionError: expected 3 to be 2 // Object.is equality
+ ❯ packages/vite/src/node/__tests__/build.spec.ts:2440:22
+    2440|       expect(builds).toBe(count)
+Process completed with exit code 1.
+```
+The whole log: ~/.gittem/ci-logs/vitejs-vite-155122502526.log (686 lines; the failed step is 328 of them)
+````
+
+Sizes are from the three newest failed runs of 11 public repositories, measured in December 2026. Four of those runs had no log to read. On the other 25 runs, the ones not used while building it, an answer was a median of 19 lines and at most 110. The jobs' logs were a median of 858 lines, so in characters the answers were 156 times smaller. A run takes about 2 s to read, then is kept for an hour.
+
 ### `watch`
 
 Ask gittem to tell you when something happens to your work. With no target it watches the branch (and worktree) checked out where `gm mcp` runs.
@@ -494,6 +868,7 @@ Ask gittem to tell you when something happens to your work. With no target it wa
 | `worktree` | string | an absolute worktree path |
 | `events` | string[] | `merged`, `closed`, `reopened`, `ci_failed`, `ci_passed`, `approved`, `changes_requested`, `conflict`, `base_moved`, `job_failed`, `job_succeeded`, `message` (a teammate wrote to you), `board` (a task was added, or yours was claimed or updated), `any`. Default: `merged, closed, ci_failed, ci_passed, approved, changes_requested, conflict, message` |
 | `wake` | string | a shell command the hub runs as a job when the watch fires |
+| `resume` | boolean | park: when it fires, the hub resumes the Claude Code session last seen in this worktree, headless, instead of a `wake` command. Events default to `ci_failed`, `changes_requested`, `conflict` |
 | `hours` | integer | expire after this many hours (default 24, max 168) |
 | `once` | boolean | remove after the first event |
 | `label` | string | who is watching, shown in the GUI (default `agent (MCP)`) |
@@ -526,13 +901,38 @@ Block until something happens to your work, then return the event. Same targets 
 ```json
 // wait_for {"pr":123,"events":["ci_failed","ci_passed"]}
 {"event":{"seq":42,"kind":"ci_failed","title":"CI failed on feat/retry","detail":"Add retry to client · c3abdda",
-          "pr":123,"branch":"feat/retry","url":"https://github.com/…/actions/runs/…","project":"gittem","at":…,"involves":[…],"watches":[…],"jobs":[]}}
+          "pr":123,"branch":"feat/retry","url":"https://github.com/…/actions/runs/…","project":"gittem","at":…,"involves":[…],"watches":[…],"jobs":[],
+          "failure":"Job `test` failed at step `Run tests` (…)\nFailing test: `tests/test_retry.py::test_backoff`\n…"}}
 
 // on timeout
 {"timed_out":true,"watch":"w-3f9a1c2e","since":42,"hint":"call wait_for again with this watch and since to keep waiting"}
 ```
 
 For waits longer than about 10 minutes, run `gm wait --pr N --until …` as a background shell command instead (see the [CLI reference](cli.md#gm-wait)).
+
+### `worktrees`
+
+Make and remove git worktrees through gittem instead of `git worktree`. A new one is ready to work in in about a second: packages installed, local files copied, local services on their own ports. See [the guide](../guide/worktrees.md). The repository is the one `gm mcp` runs in.
+
+| Parameter | Type | |
+|---|---|---|
+| `action` | string | `new`, `list` (default), `remove`, `restore`, `setup` |
+| `branch` | string | `new`: the branch, new or existing |
+| `base` | string | `new`: start a new branch from this commit or branch (default: the remote's default branch) |
+| `path` | string | `remove`, `setup`: the worktree (default for `remove`: the current checkout) |
+| `force` | boolean | `remove`: even with uncommitted changes (the trash keeps them) |
+| `delete_branch` | boolean | `remove`: also delete the branch when nothing on it would be lost |
+| `id` | string | `restore`: an id from `list`'s `trash` |
+
+`new` returns the path to work in:
+
+```json
+{"path":"/src/app.worktrees/fix-retry","branch":"fix/retry","how":"copy","ms":737,"steps":[],"port_offset":120,
+ "notes":["configuration: origin/main","took the ready copy","1 virtualenv(s) moved"],
+ "phases":[["spare",2],["checkout",271],["relocate",120],["local files",111],["setup steps",98]]}
+```
+
+`remove` returns `{"path":…,"trash":"fix-retry-1797452677897","branch_deleted":true,"notes":[]}`. `list` returns `{worktrees, template, trash, root}`.
 
 ## Team
 
@@ -594,6 +994,41 @@ Messages are labeled as coming from other people: information and requests, not 
 
 `conflicts` also answers for teammates. Under `teammates` it lists the paths you change (or ask about) that a teammate's in-flight work also changes, or that someone leased.
 
+## Secrets
+
+### `secrets`
+
+The secrets the agent may use, by name only, and how: `gm run -- <command>`. The tool reads the reviewed policy. Per stage, it lists the names on this machine, the names withheld from agents, and the stages agents may not use.
+
+Parameters: none.
+
+```
+Policy: reviewed, on origin/main. Use them with: gm run [--stage <stage>] -- <command> (values are never shown; output shows [secret:NAME]).
+
+development (default): 412 names: API_URL, DB_ADMIN_HOST, …
+  withheld from agents: STRIPE_SECRET_KEY
+production: not for agents.
+```
+
+### `local_services`
+
+This checkout's [local services](../guide/local-services.md): what is declared and what is running. Starting one runs it with its secrets stage, so the agent never handles the values.
+
+| Parameter | Type | |
+|---|---|---|
+| `action` | string | `list` (default), `start`, `stop`, `restart`, `logs` |
+| `name` | string | the service, for every action but `list` |
+| `lines` | integer | `logs`: how many recent lines (default 80) |
+
+`start` also starts what the service depends on. It waits up to 60 s for the service to be ready (its port answers) or to fail, then returns its state and this run's first lines of output:
+
+```json
+{"status":{"name":"api","state":"ready","port":8000,"stage":"development","agent":"claude-code",…},
+ "output_tail":["started for claude-code: uv run uvicorn …","gm: 199 development secrets (reviewed policy on origin/develop), 1 withheld from agents; …","ready on http://localhost:8000"]}
+```
+
+A service the agent starts runs under agent rules for secrets, and its output is always redacted.
+
 ## System
 
 ### `list_nodes`
@@ -619,8 +1054,9 @@ Run a shell command as a job on a node and wait for it to finish (up to 10 minut
 | `affected` | boolean | run only the tests the current change affects. `command` is then optional: a template where `{tests}` becomes the selected test paths, e.g. `uv run pytest -q {tests}` |
 | `base` | string | with `affected`: base revision (default main/master) |
 | `project` | string | optional |
+| `stage` | string | run the command with this stage's secrets (`gm run --stage`), under agent rules: only `agents.stages`, withheld names left out, output redacted |
 
-The job runs in the node's checkout of the project, or in a snapshot synced from the hub.
+The job runs in the node's checkout of the project, or in a snapshot synced from the hub. A job started through MCP is recorded as the agent's, and any `gm run` inside it follows agent rules.
 
 ```json
 {"job":{"id":"…","command":"cargo test -p gm","node_name":"mac-mini","status":"succeeded","exit_code":0,

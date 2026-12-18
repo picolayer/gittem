@@ -44,6 +44,8 @@ struct Repo {
     ignores: Vec<(String, ignore::gitignore::Gitignore)>,
     /// Every file and folder (gitignore respected), project-relative.
     paths: HashSet<String>,
+    /// Every path's ends after a `/` (`b/c.py` and `c.py` for `a/b/c.py`), built on first use.
+    suffixes: OnceLock<HashSet<String>>,
     scripts: HashSet<String>,
     js_deps: HashSet<String>,
     make_targets: HashSet<String>,
@@ -282,7 +284,7 @@ fn cmp_ver(a: &str, b: &str) -> std::cmp::Ordering {
 // What the instructions say
 
 struct Line<'a> {
-    file: &'a RuleFile,
+    path: &'a str,
     no: usize,
     text: &'a str,
 }
@@ -296,7 +298,7 @@ fn reference(l: &Line, note: Option<String>) -> RuleRef {
     if let Some(n) = note {
         text = format!("{n} · {text}");
     }
-    RuleRef { path: l.file.path.clone(), line: l.no, text }
+    RuleRef { path: l.path.to_string(), line: l.no, text }
 }
 
 const PLACEHOLDERS: &[&str] = &["path/to", "foo", "bar/", "/bar", "example", "your-", "your_", "xxx", "my-", "my_", "some/", "...", "…", "<", ">", "{", "}", "$", "%", "<name>", "yyyy"];
@@ -311,7 +313,7 @@ fn has_code_ext(s: &str) -> bool {
 }
 
 /// Path-like tokens in a line: in backticks, markdown links, or bare with a known extension.
-fn path_tokens(line: &str) -> Vec<String> {
+pub fn path_tokens(line: &str) -> Vec<String> {
     static TICK: OnceLock<Regex> = OnceLock::new();
     static LINK: OnceLock<Regex> = OnceLock::new();
     static BARE: OnceLock<Regex> = OnceLock::new();
@@ -331,7 +333,7 @@ fn path_tokens(line: &str) -> Vec<String> {
 }
 
 /// Normalize a token to a candidate repo path, or None if it isn't one we can check.
-fn as_repo_path(tok: &str) -> Option<String> {
+pub fn as_repo_path(tok: &str) -> Option<String> {
     let t = tok.trim_start_matches(['"', '\'', '(']).trim_end_matches(['.', ',', ';', ':', '"', '\'', ')']);
     let t = t.strip_prefix("./").unwrap_or(t);
     if !t.contains('/') || t.contains("://") || t.starts_with(['/', '~', '-', '@', '#']) || t.starts_with("mailto:") {
@@ -400,8 +402,19 @@ fn path_exists(root: &Path, repo: &Repo, file_dir: &str, scope: &str, p: &str) -
         }
     }
     // Written relative to some package ("src/app.ts" in a monorepo): any path ending with it.
-    let suffix = format!("/{p}");
-    repo.paths.iter().any(|x| x.ends_with(&suffix))
+    repo.suffixes
+        .get_or_init(|| {
+            let mut set = HashSet::new();
+            for x in &repo.paths {
+                let mut s = x.as_str();
+                while let Some((_, rest)) = s.split_once('/') {
+                    set.insert(rest.to_string());
+                    s = rest;
+                }
+            }
+            set
+        })
+        .contains(p)
 }
 
 /// Without an extension, `owner/repo` or `client/server` read like paths: only check those whose
@@ -485,7 +498,12 @@ fn args_after_flags(toks: &[String]) -> Vec<&str> {
             continue;
         }
         if t.starts_with('-') {
-            skip_next = matches!(t.as_str(), "--filter" | "-F" | "--cwd" | "-C" | "--dir" | "--workspace" | "-w" | "--prefix" | "-f" | "--file" | "--project" | "--directory" | "--package" | "-p");
+            skip_next = matches!(
+                t.as_str(),
+                "--filter" | "-F" | "--cwd" | "-C" | "--dir" | "--workspace" | "-w" | "--prefix" | "-f" | "--file" | "--project" | "--directory" | "--package" | "-p"
+                    // uv and uvx: packages, interpreters, groups and env files, not the tool to run.
+                    | "--with" | "--with-editable" | "--with-requirements" | "--from" | "--python" | "--extra" | "--group" | "--only-group" | "--no-group" | "--env-file" | "--index" | "--index-url" | "--config-file"
+            );
             continue;
         }
         out.push(t.as_str());
@@ -494,7 +512,7 @@ fn args_after_flags(toks: &[String]) -> Vec<&str> {
 }
 
 fn is_word(s: &str) -> bool {
-    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-' | '.' | '/'))
+    s.chars().any(|c| c.is_ascii_alphanumeric()) && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-' | '.' | '/'))
 }
 
 /// Why a command can't run here, if it can't.
@@ -518,9 +536,7 @@ fn check_command(repo: &Repo, root: &Path, tool: &str, toks: &[String]) -> Optio
                     return Some(format!("no package.json script or installed tool `{x}`"));
                 }
             };
-            if repo.scripts.contains(script) || (script == "test" && repo.scripts.is_empty()) {
-                None
-            } else if tool != "npm" && first != "run" && js_bin_known(repo, root, script) {
+            if repo.scripts.contains(script) || (script == "test" && repo.scripts.is_empty()) || (tool != "npm" && first != "run" && js_bin_known(repo, root, script)) {
                 None
             } else {
                 Some(format!("no package.json script `{script}`"))
@@ -626,7 +642,7 @@ type AgeCache = HashMap<(String, String), HashMap<String, Option<(u64, u64)>>>;
 static AGES: OnceLock<Mutex<AgeCache>> = OnceLock::new();
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git").arg("-C").arg(root).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").output().ok()?;
+    let out = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
@@ -683,6 +699,164 @@ fn kb(b: u64) -> String {
     format!("{} KB", (b + 512) / 1024)
 }
 
+/// What a text says about the repository that isn't true any more: paths that don't exist,
+/// commands that can't run, names no code has.
+#[derive(Default)]
+pub struct Stale {
+    pub paths: Vec<RuleRef>,
+    pub commands: Vec<RuleRef>,
+    pub names: Vec<RuleRef>,
+}
+
+/// Checks texts against one repository, scanning it once.
+pub struct Checker<'r> {
+    root: &'r Path,
+    repo: Repo,
+    idx: Option<&'r CodeIndex>,
+}
+
+impl<'r> Checker<'r> {
+    pub fn new(root: &'r Path, idx: Option<&'r CodeIndex>) -> Self {
+        Checker { root, repo: scan_repo(root), idx }
+    }
+
+    /// What each text says that isn't true. A text's path is its own place in the repository,
+    /// which relative references start from. Names are looked up in one pass over the code.
+    pub fn stale(&self, texts: &[(&str, &str)]) -> Vec<Stale> {
+        let mut out: Vec<Stale> = texts.iter().map(|(path, text)| check_lines(self.root, &self.repo, None, path, "", text, None)).collect();
+        if let Some(idx) = self.idx {
+            for (s, (path, text)) in out.iter_mut().zip(texts) {
+                s.names = unknown_names(&self.repo, idx, path, text);
+            }
+            let all: Vec<String> = out.iter().flat_map(|s| s.names.iter().filter_map(|r| r.text.split('`').nth(1).map(String::from))).collect::<HashSet<_>>().into_iter().collect();
+            let t = std::time::Instant::now();
+            let found = idx.files_containing(&all);
+            tracing::debug!("docs: {} names looked up in the code in {} ms", all.len(), t.elapsed().as_millis());
+            for s in &mut out {
+                s.names.retain(|r| r.text.split('`').nth(1).is_none_or(|n| !found.contains_key(n)));
+            }
+        }
+        out
+    }
+
+    /// Whether a project-relative path exists (or is ignored, so its absence says nothing).
+    pub fn exists(&self, p: &str) -> bool {
+        self.repo.paths.contains(p) || self.root.join(p).exists() || ignored(&self.repo, p)
+    }
+
+    /// Whether `p`, written in a file in `dir`, names something that exists: relative to the file,
+    /// to the root, as a module and member, or as the end of some path.
+    pub fn resolves(&self, dir: &str, p: &str) -> bool {
+        path_exists(self.root, &self.repo, dir, "", p)
+    }
+}
+
+/// `../src/a.py` from `docs/arch` → `docs/src/a.py`; None when it leaves the repository.
+pub fn resolve_up(dir: &str, rel: &str) -> Option<String> {
+    let mut parts: Vec<&str> = dir.split('/').filter(|c| !c.is_empty()).collect();
+    for c in rel.split('/') {
+        match c {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            c => parts.push(c),
+        }
+    }
+    Some(parts.join("/")).filter(|p| !p.is_empty())
+}
+
+static UP_LINK: OnceLock<Regex> = OnceLock::new();
+
+/// Names in backticks that no identifier in the index has (before looking for them as text).
+fn unknown_names(repo: &Repo, idx: &CodeIndex, path: &str, text: &str) -> Vec<RuleRef> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut in_fence = false;
+    for (i, raw) in text.lines().enumerate() {
+        let tt = raw.trim_start();
+        if tt.starts_with("```") || tt.starts_with("~~~") {
+            in_fence = !in_fence;
+            continue;
+        }
+        let l = Line { path, no: i + 1, text: raw };
+        for name in code_names(raw, in_fence) {
+            if seen.insert(name.clone()) && !idx.knows_identifier(&name) && !repo.js_deps.iter().any(|d| d.eq_ignore_ascii_case(&name)) {
+                out.push(reference(&l, Some(format!("`{name}` isn't in the code"))));
+            }
+        }
+    }
+    out
+}
+
+fn check_lines<'a>(root: &Path, repo: &Repo, idx: Option<&CodeIndex>, path: &'a str, scope: &str, text: &str, mut mentions: Option<&mut Mentions<'a>>) -> Stale {
+    let file_dir = path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+    let mut missing_paths: Vec<RuleRef> = Vec::new();
+    let mut broken_cmds: Vec<RuleRef> = Vec::new();
+    let mut gone_names: Vec<RuleRef> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut in_fence = false;
+    for (i, raw) in text.lines().enumerate() {
+        let l = Line { path, no: i + 1, text: raw };
+        let tt = raw.trim_start();
+        if tt.starts_with("```") || tt.starts_with("~~~") {
+            in_fence = !in_fence;
+            continue;
+        }
+        for tok in path_tokens(raw) {
+            let Some(p) = as_repo_path(&tok) else { continue };
+            if !seen.insert(format!("p:{p}")) || !checkable(root, repo, file_dir, &p) {
+                continue;
+            }
+            if !path_exists(root, repo, file_dir, scope, &p) {
+                missing_paths.push(reference(&l, Some(format!("`{p}` doesn't exist"))));
+            }
+        }
+        // Links up and out of the file's folder: `[x](../src/a.py)`.
+        for c in re(&UP_LINK, r"\]\((\.\./[^)\s#?%]+)").captures_iter(raw) {
+            let Some(p) = resolve_up(file_dir, &c[1]) else { continue };
+            if seen.insert(format!("p:{p}")) && !(repo.paths.contains(&p) || root.join(&p).exists() || ignored(repo, &p)) {
+                missing_paths.push(reference(&l, Some(format!("`{}` doesn't exist", &c[1]))));
+            }
+        }
+        let global = raw.contains(" -g ") || raw.contains("--global") || raw.contains("npm i -g");
+        let mut pm_here: HashSet<&str> = HashSet::new();
+        for (tool, toks) in command_snippets(raw, in_fence).into_iter().flat_map(commands) {
+            if let Some(m) = mentions.as_deref_mut().filter(|_| matches!(tool, "npm" | "pnpm" | "yarn" | "bun" | "uv" | "poetry" | "pipenv") && !global && pm_here.insert(tool)) {
+                m.pm.entry(tool).or_default().push(reference(&l, None));
+            }
+            if let Some(why) = check_command(repo, root, tool, &toks) {
+                if seen.insert(format!("c:{why}")) {
+                    broken_cmds.push(reference(&l, Some(why)));
+                }
+            }
+        }
+        if let Some(m) = mentions.as_deref_mut() {
+            for (runtime, v) in version_mentions(raw) {
+                m.versions.entry(runtime).or_default().push((v, reference(&l, None), path));
+            }
+        }
+        if let Some(idx) = idx {
+            for name in code_names(raw, in_fence) {
+                if !seen.insert(format!("n:{name}")) {
+                    continue;
+                }
+                if !idx.knows_identifier(&name) && !repo.js_deps.iter().any(|d| d.eq_ignore_ascii_case(&name)) {
+                    gone_names.push(reference(&l, Some(format!("`{name}` isn't in the code"))));
+                }
+            }
+        }
+    }
+    // Names that are no identifier may still be in the code as text (a metric name, a GraphQL
+    // field, a config key): only those found nowhere are gone.
+    if let (Some(idx), false) = (idx, gone_names.is_empty()) {
+        let names: Vec<String> = gone_names.iter().filter_map(|r| r.text.split('`').nth(1).map(String::from)).collect();
+        let found = idx.files_containing(&names);
+        gone_names.retain(|r| r.text.split('`').nth(1).is_none_or(|n| !found.contains_key(n)));
+    }
+    Stale { paths: missing_paths, commands: broken_cmds, names: gone_names }
+}
+
 pub fn analyze(root: &Path, files: &[RuleFile], pointers: &[Pointer], agents: &[AgentCoverage], idx: Option<&CodeIndex>) -> Vec<Finding> {
     let repo = scan_repo(root);
     let mut out = Vec::new();
@@ -694,54 +868,7 @@ pub fn analyze(root: &Path, files: &[RuleFile], pointers: &[Pointer], agents: &[
     }
 
     for (f, text) in &texts {
-        let file_dir = f.path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-        let mut missing_paths: Vec<RuleRef> = Vec::new();
-        let mut broken_cmds: Vec<RuleRef> = Vec::new();
-        let mut gone_names: Vec<RuleRef> = Vec::new();
-        let mut seen: HashSet<String> = HashSet::new();
-        let mut in_fence = false;
-        for (i, raw) in text.lines().enumerate() {
-            let l = Line { file: f, no: i + 1, text: raw };
-            let tt = raw.trim_start();
-            if tt.starts_with("```") || tt.starts_with("~~~") {
-                in_fence = !in_fence;
-                continue;
-            }
-            for tok in path_tokens(raw) {
-                let Some(p) = as_repo_path(&tok) else { continue };
-                if !seen.insert(format!("p:{p}")) || !checkable(root, &repo, file_dir, &p) {
-                    continue;
-                }
-                if !path_exists(root, &repo, file_dir, &f.scope, &p) {
-                    missing_paths.push(reference(&l, Some(format!("`{p}` doesn't exist"))));
-                }
-            }
-            let global = raw.contains(" -g ") || raw.contains("--global") || raw.contains("npm i -g");
-            let mut pm_here: HashSet<&str> = HashSet::new();
-            for (tool, toks) in command_snippets(raw, in_fence).into_iter().flat_map(commands) {
-                if matches!(tool, "npm" | "pnpm" | "yarn" | "bun" | "uv" | "poetry" | "pipenv") && !global && pm_here.insert(tool) {
-                    mentions.pm.entry(tool).or_default().push(reference(&l, None));
-                }
-                if let Some(why) = check_command(&repo, root, tool, &toks) {
-                    if seen.insert(format!("c:{why}")) {
-                        broken_cmds.push(reference(&l, Some(why)));
-                    }
-                }
-            }
-            for (runtime, v) in version_mentions(raw) {
-                mentions.versions.entry(runtime).or_default().push((v, reference(&l, None), f.path.as_str()));
-            }
-            if let Some(idx) = idx {
-                for name in code_names(raw, in_fence) {
-                    if !seen.insert(format!("n:{name}")) {
-                        continue;
-                    }
-                    if !idx.knows_identifier(&name) && !repo.js_deps.iter().any(|d| d.eq_ignore_ascii_case(&name)) {
-                        gone_names.push(reference(&l, Some(format!("`{name}` isn't in the code"))));
-                    }
-                }
-            }
-        }
+        let Stale { paths: mut missing_paths, commands: mut broken_cmds, names: mut gone_names } = check_lines(root, &repo, idx, &f.path, &f.scope, text, Some(&mut mentions));
         let what = if f.on_demand { format!("the {}", f.kind_label.replace("Claude ", "")) } else { "these instructions".to_string() };
         if !missing_paths.is_empty() {
             let n = missing_paths.len();
@@ -768,13 +895,6 @@ pub fn analyze(root: &Path, files: &[RuleFile], pointers: &[Pointer], agents: &[
                 vec![f.path.clone()],
                 broken_cmds,
             ));
-        }
-        // Names that are no identifier may still be in the code as text (a metric name, a GraphQL
-        // field, a config key): only those found nowhere are gone.
-        if let (Some(idx), false) = (idx, gone_names.is_empty()) {
-            let names: Vec<String> = gone_names.iter().filter_map(|r| r.text.split('`').nth(1).map(String::from)).collect();
-            let found = idx.files_containing(&names);
-            gone_names.retain(|r| r.text.split('`').nth(1).is_none_or(|n| !found.contains_key(n)));
         }
         if !gone_names.is_empty() {
             let n = gone_names.len();

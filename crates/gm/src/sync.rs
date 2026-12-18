@@ -171,7 +171,7 @@ impl SyncCache {
             h.update(p.as_bytes());
             h.update(&[0]);
             h.update(hash.as_bytes());
-            h.update(&[b'\n']);
+            h.update(b"\n");
         }
         let id = h.finalize().to_hex()[..16].to_string();
         if let Some(m) = c.history.iter().find(|m| m.id == id) {

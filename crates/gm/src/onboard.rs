@@ -58,7 +58,7 @@ pub struct HubTarget {
 }
 
 fn git(path: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git").arg("-C").arg(path).args(args).output().ok()?;
+    let out = Command::new(crate::sysdetect::git()).arg("-C").arg(path).args(args).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
@@ -224,7 +224,7 @@ pub async fn init(path: &Path, name: Option<String>, hub: &HubTarget) -> anyhow:
         return Ok((Init::Onboarded, onboard(&root, name, false, hub).await?));
     }
     if git(&root, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Some("true") {
-        let ok = Command::new("git").arg("-C").arg(&root).args(["init", "-q", "-b", "main"]).status()?.success();
+        let ok = Command::new(crate::sysdetect::git()).arg("-C").arg(&root).args(["init", "-q", "-b", "main"]).status()?.success();
         anyhow::ensure!(ok, "git init failed");
     }
     let name = name.unwrap_or_else(|| root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into()));
@@ -284,6 +284,9 @@ Instructions for coding agents (Claude Code, Codex, Cursor, …). Keep them shor
 ## Rules
 
 - Run `gm check` before finishing: it enforces `.gittem/checks.yaml`.
+- Commands that need secrets (API keys, database passwords) run through `gm run -- <command>`. Never create `.env` files or ask for secret values.
+- Start the API, web app or workers with `gm services start <name>` (or the `local_services` MCP tool) instead of running them yourself, and stop what you started when you're done.
+- Need a worktree of your own? Use `gm worktree new <branch>` (or the `worktrees` MCP tool), not `git worktree add`: it comes with packages installed and its own service ports. Remove it with `gm worktree rm` when the work has landed.
 ";
 
 fn yaml_str(s: &str) -> String {

@@ -18,7 +18,7 @@ impl Repo {
         self
     }
     fn git(&self, args: &[&str]) {
-        let ok = Command::new("git")
+        let ok = Command::new(crate::sysdetect::git())
             .arg("-C")
             .arg(&self.0)
             .args(["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"])
@@ -231,4 +231,28 @@ fn missing_config_is_ok() {
     let r = Repo::new("none");
     let rep = r.run(Mode::Tree, None);
     assert!(!rep.config_found && rep.ok && rep.checks.is_empty());
+}
+
+#[test]
+fn commit_messages_of_a_change() {
+    let r = Repo::new("cm");
+    r.write(".gittem/checks.yaml", "version: 1\nbase: main\nchecks:\n  - id: conventional-commits\n    kind: commit_message\n    types: [feat, fix, docs]\n");
+    r.git(&["init", "-q", "-b", "main"]);
+    r.git(&["add", "-A"]);
+    r.git(&["commit", "-qm", "Initial import"]);
+    r.git(&["checkout", "-qb", "work"]);
+    for m in ["feat(cli): add x", "Merge branch 'main' into work", "chore: tidy", "fixed things"] {
+        r.git(&["commit", "-q", "--allow-empty", "-m", m]);
+    }
+    let c = one(&r.run(Mode::Change, None), "conventional-commits");
+    assert_eq!((c.status.as_str(), c.files_checked, c.violation_count), ("fail", 3, 2), "{c:?}");
+    assert!(c.violations[0].message.contains("`chore` isn't one of the types") && c.violations[1].excerpt.as_deref() == Some("fixed things"), "{:?}", c.violations);
+    // The whole tree has no commits to check; the commit before the base isn't checked either.
+    assert_eq!(one(&r.run(Mode::Tree, None), "conventional-commits").status, "skipped");
+    // The message being committed (the commit-msg hook).
+    let cfg = load(&r.0);
+    assert!(check_message(&cfg, "docs: say how\n\n# Please enter the commit message\n").is_empty());
+    let p = check_message(&cfg, "Update docs\n");
+    assert_eq!((p.len(), p[0].0.as_str(), p[0].1.as_str()), (1, "conventional-commits", "error"));
+    assert!(parse("version: 1\nchecks:\n  - id: x\n    kind: commit_message\n    convention: gitmoji\n").errors[0].message.contains("not known"));
 }

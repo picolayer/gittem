@@ -23,7 +23,7 @@ import { toast } from "sonner"
 
 import { api } from "@/api/client"
 import { currentProjectId, sortJobs, sortNodes, useHub } from "@/api/store"
-import type { Job, JobLogLine, PipelineRun } from "@/api/types"
+import type { Job, PipelineRun } from "@/api/types"
 import {
   ciHealth,
   CiRunDetail,
@@ -56,9 +56,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { clockTime, duration, timeAgo } from "@/lib/format"
+import { duration, timeAgo } from "@/lib/format"
+import { useApi } from "@/api/use-api"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
+import { LogView } from "@/components/app/log-view"
 
 const PRESETS = [
   "cargo test",
@@ -82,7 +84,10 @@ function RunForm() {
   const [node, setNode] = useState<string>("auto")
   const [sync, setSync] = useState(false)
   const [affected, setAffected] = useState(false)
+  const [stage, setStage] = useState("none")
   const [busy, setBusy] = useState(false)
+  const secrets = useApi(() => api.secrets(projectId), [projectId]).data
+  const stages = secrets?.configured ? secrets.stages.map((s) => s.stage) : []
   const inputRef = useRef<HTMLInputElement>(null)
 
   const items = [
@@ -104,6 +109,7 @@ function RunForm() {
         sync,
         ...(affected ? { affected: true } : {}),
         ...(projectId ? { project: projectId } : {}),
+        ...(stages.includes(stage) ? { stage } : {}),
       })
       if ("skipped" in job) {
         toast("No tests to run", {
@@ -175,6 +181,31 @@ function RunForm() {
               </SelectGroup>
             </SelectContent>
           </Select>
+          {stages.length > 0 && (
+            <Select
+              items={[
+                { value: "none", label: "No secrets" },
+                ...stages.map((s) => ({ value: s, label: `${s} secrets` })),
+              ]}
+              value={stages.includes(stage) ? stage : "none"}
+              onValueChange={(v) => setStage((v as string) ?? "none")}
+            >
+              <SelectTrigger
+                className="w-auto"
+                title="Run the command with this stage's secrets (gm run)"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">No secrets</SelectItem>
+                {stages.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {s} secrets
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <Label className="flex items-center gap-2 text-sm font-normal">
             <Checkbox
               checked={sync}
@@ -245,68 +276,15 @@ function JobRow({ j, active, now }: { j: Job; active: boolean; now: number }) {
         </div>
         <div className="truncate text-xs text-muted-foreground">
           {j.project_name ? `${j.project_name} · ` : ""}
-          {j.node_name} · {j.placement} · {timeAgo(j.created_at, now)}
+          {j.node_name} · {j.agent ? `by ${j.agent}` : j.placement}
+          {j.stage ? ` · ${j.stage} secrets` : ""} ·{" "}
+          {timeAgo(j.created_at, now)}
         </div>
       </div>
       <span className="font-mono text-xs text-muted-foreground tabular-nums">
         {j.started_at ? duration((j.finished_at ?? now) - j.started_at) : ""}
       </span>
     </Link>
-  )
-}
-
-const STREAM_CLS: Record<JobLogLine["stream"], string> = {
-  stdout: "text-neutral-200",
-  stderr: "text-rose-300/90",
-  system: "text-neutral-400",
-}
-
-function LogView({
-  lines,
-  running,
-}: {
-  lines: JobLogLine[]
-  running: boolean
-}) {
-  const ref = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
-
-  useEffect(() => {
-    const el = ref.current
-    if (el && stick.current) el.scrollTop = el.scrollHeight
-  }, [lines.length])
-
-  return (
-    <div
-      ref={ref}
-      onScroll={(e) => {
-        const el = e.currentTarget
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
-      }}
-      className="gm-scroll h-full min-h-80 overflow-auto rounded-xl border border-term-border bg-term p-4 font-mono text-[12.5px] leading-relaxed"
-    >
-      {lines.length === 0 && (
-        <div className="text-neutral-500">
-          {running ? "Waiting for output…" : "No output."}
-        </div>
-      )}
-      {lines.map((l) => (
-        <div key={l.seq} className="flex gap-3 whitespace-pre-wrap">
-          <span className="shrink-0 text-neutral-600 tabular-nums select-none">
-            {clockTime(l.ts)}
-          </span>
-          <span className={cn("min-w-0 break-all", STREAM_CLS[l.stream])}>
-            {l.stream === "system" && (
-              <span className="text-neutral-500">› </span>
-            )}
-            {l.text}
-          </span>
-        </div>
-      ))}
-      {running && (
-        <span className="mt-1 inline-block h-4 w-2 animate-pulse bg-neutral-400" />
-      )}
-    </div>
   )
 }
 
@@ -383,9 +361,10 @@ function JobDetail({ id }: { id: string }) {
       <div
         className={cn(
           "grid grid-cols-2 gap-2 text-xs",
-          job.project_name ? "md:grid-cols-5" : "md:grid-cols-4"
+          job.project_name ? "md:grid-cols-6" : "md:grid-cols-5"
         )}
       >
+        <Meta label="Asked by">{job.agent ?? "You"}</Meta>
         {job.project_name && (
           <Meta label="Project">
             <span className="flex items-center gap-1.5 font-mono">
@@ -424,6 +403,7 @@ function JobDetail({ id }: { id: string }) {
             ) : (
               "node workdir"
             )}
+            {job.stage ? ` · ${job.stage} secrets` : ""}
           </span>
         </Meta>
       </div>

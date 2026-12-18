@@ -101,6 +101,7 @@ pub fn run(root: &Path, r: &Resolved, unit: &str, files: Option<&[String]>) -> (
     }
     let start = Instant::now();
     let mut cmd = Command::new(&bin);
+    cmd.env("PATH", crate::toolchain::path_env());
     cmd.args(&args).current_dir(&unit_dir).envs(def.env.iter().copied()).stdin(Stdio::null());
     if SEPARATE_CARGO_TARGET.load(std::sync::atomic::Ordering::Relaxed) && matches!(def.name, "cargo-check" | "clippy") {
         cmd.env("CARGO_TARGET_DIR", unit_dir.join("target/gittem-check"));
@@ -200,7 +201,8 @@ pub fn parse(def: &ToolDef, text: &str, root: &Path, unit: &str) -> Vec<Diag> {
                     continue;
                 }
                 // oxlint: `debugger` statement is not allowed [Error/eslint(no-debugger)]
-                if let Some(t) = regex::Regex::new(r"\s+\[(?P<sev>Error|Warning)/(?P<code>[^\]]+)\]$").unwrap().captures(&msg.clone()) {
+                static OXLINT_RULE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\s+\[(?P<sev>Error|Warning)/(?P<code>[^\]]+)\]$").unwrap());
+                if let Some(t) = OXLINT_RULE.captures(&msg.clone()) {
                     severity = sev(&t["sev"]);
                     code = t["code"].to_string();
                     msg = msg[..t.get(0).unwrap().start()].to_string();
@@ -396,7 +398,7 @@ const SNAPSHOT_GLOBS: &[&str] = &[
 ];
 
 fn git(root: &Path, args: &[&str]) -> anyhow::Result<String> {
-    let o = Command::new("git").arg("-C").arg(root).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").stderr(Stdio::piped()).output()?;
+    let o = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").stderr(Stdio::piped()).output()?;
     anyhow::ensure!(o.status.success(), "git {}: {}", args.join(" "), String::from_utf8_lossy(&o.stderr).trim());
     Ok(String::from_utf8_lossy(&o.stdout).to_string())
 }
@@ -411,7 +413,7 @@ fn snapshot_matcher() -> globset::GlobSet {
 
 /// Unpack `commit`'s code and config files (or just `paths`) into `dir`.
 fn extract(root: &Path, commit: &str, dir: &Path, paths: &[String]) -> anyhow::Result<()> {
-    let mut cmd = Command::new("git");
+    let mut cmd = Command::new(crate::sysdetect::git());
     cmd.arg("-C").arg(root).args(["-c", "core.fsmonitor=false", "archive", "--format=tar", commit]).env("GIT_OPTIONAL_LOCKS", "0");
     if !paths.is_empty() {
         cmd.arg("--").args(paths);
@@ -513,7 +515,7 @@ fn tool_version(root: &Path, unit: &str, def: &ToolDef) -> String {
     let mut c = CACHE.get_or_init(Default::default).lock().unwrap();
     c.entry(bin.clone())
         .or_insert_with(|| {
-            let out = Command::new(&bin).arg("--version").current_dir(root.join(unit)).stdin(Stdio::null()).output();
+            let out = Command::new(&bin).env("PATH", crate::toolchain::path_env()).arg("--version").current_dir(root.join(unit)).stdin(Stdio::null()).output();
             out.map(|o| String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").trim().to_string()).unwrap_or_default()
         })
         .clone()

@@ -16,7 +16,13 @@ pub struct NodeHello {
     pub workdir: Option<String>,
     pub version: String,
     pub labels: Vec<String>,
+    /// What this node's gm can do beyond the basics (older nodes send none).
+    #[serde(default)]
+    pub caps: Vec<String>,
 }
+
+/// The node marks an agent's job and runs jobs with a secrets stage.
+pub const CAP_JOB_SECRETS: &str = "job-secrets";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Metrics {
@@ -32,6 +38,8 @@ pub struct Metrics {
 }
 
 /// Messages sent by a node to the hub.
+// `Hello` is much bigger than the rest, but a node sends it once per connection.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum NodeMsg {
@@ -54,6 +62,16 @@ pub enum HubMsg {
         /// Project whose snapshot to sync (older hubs omit it: the default project).
         #[serde(default)]
         project: Option<String>,
+        /// The agent that asked for the job (None: a person). Commands in it get agent rules
+        /// for secrets, whatever they do to their own environment.
+        #[serde(default)]
+        agent: Option<String>,
+        /// Run the command with this stage's secrets (`gm run --stage`).
+        #[serde(default)]
+        stage: Option<String>,
+        /// The project's repo id, which keys the secrets store (snapshots have no git remote).
+        #[serde(default)]
+        repo: Option<String>,
     },
     CancelJob { job_id: String },
 }

@@ -3,7 +3,9 @@
 //! The list is persisted to `<gittem dir>/hub-projects.json`. Removing a project only forgets it;
 //! files on disk are never touched.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -19,14 +21,57 @@ pub struct Project {
     pub added_at: u64,
     index: RwLock<Option<Arc<CodeIndex>>>,
     status: Mutex<(&'static str, Option<String>)>,
+    /// One build at a time, so a later build starts from an earlier one's result and an older
+    /// build can't replace a newer one.
+    build: Mutex<()>,
+    building: AtomicBool,
+    /// Code files the watcher saw change after the last build began: path → when (ms).
+    pending: Mutex<BTreeMap<String, u64>>,
+    /// When the watcher began watching the checkout (ms); 0 while it isn't.
+    pub watched_at: AtomicU64,
 }
+
+/// Pending files tracked by name; past this, only that there are more.
+const PENDING_MAX: usize = 5000;
 
 impl Project {
     fn new(id: String, name: String, path: PathBuf, added_at: u64) -> Arc<Project> {
-        Arc::new(Project { id, name, path, added_at, index: RwLock::new(None), status: Mutex::new(("pending", None)) })
+        Arc::new(Project {
+            id,
+            name,
+            path,
+            added_at,
+            index: RwLock::new(None),
+            status: Mutex::new(("pending", None)),
+            build: Mutex::new(()),
+            building: AtomicBool::new(false),
+            pending: Mutex::new(BTreeMap::new()),
+            watched_at: AtomicU64::new(0),
+        })
     }
     pub fn index(&self) -> Option<Arc<CodeIndex>> {
         self.index.read().unwrap().clone()
+    }
+    /// pending | indexing | ready | error
+    pub fn status(&self) -> &'static str {
+        self.status.lock().unwrap().0
+    }
+    /// The watcher saw a code file change.
+    pub fn note_changed(&self, rel: String) {
+        let mut p = self.pending.lock().unwrap();
+        if p.len() < PENDING_MAX {
+            p.entry(rel).or_insert_with(now_ms);
+        }
+    }
+    /// Code files changed since the last build began (all of them up to `PENDING_MAX`), oldest
+    /// change first.
+    pub fn pending(&self) -> Vec<(String, u64)> {
+        let mut v: Vec<(String, u64)> = self.pending.lock().unwrap().iter().map(|(p, t)| (p.clone(), *t)).collect();
+        v.sort_by_key(|x| x.1);
+        v
+    }
+    pub fn building(&self) -> bool {
+        self.building.load(Ordering::Relaxed)
     }
 }
 
@@ -254,11 +299,17 @@ impl Hub {
 
     /// Build the project's code index (blocking; call from `spawn_blocking`).
     pub fn reindex_project(&self, p: &Arc<Project>) -> anyhow::Result<Arc<CodeIndex>> {
+        let _one = p.build.lock().unwrap_or_else(|e| e.into_inner());
+        p.building.store(true, Ordering::Relaxed);
         *p.status.lock().unwrap() = ("indexing", None);
         self.emit("project", &self.project_view(p));
-        match CodeIndex::build_incremental(&p.path, p.index().as_deref()) {
+        let built = CodeIndex::build_incremental(&p.path, p.index().as_deref());
+        p.building.store(false, Ordering::Relaxed);
+        match built {
             Ok(idx) => {
                 let idx = Arc::new(idx);
+                // Changes seen before the walk began are in this index; later ones wait for the next.
+                p.pending.lock().unwrap().retain(|_, t| *t > idx.started_at);
                 *p.index.write().unwrap() = Some(idx.clone());
                 *p.status.lock().unwrap() = ("ready", None);
                 self.emit("project", &self.project_view(p));
@@ -269,7 +320,11 @@ impl Hub {
                 // Contracts and the service map take ~1.5 s on a large repo: build them now, off
                 // the request path, so impact analysis and the Services page answer at once.
                 let warm = idx.clone();
+                let (docs, pid) = (self.context.docs_cache(), p.id.clone());
                 std::thread::spawn(move || {
+                    // What agents' hooks read first: the full-text index and the docs' references.
+                    warm.warm_text();
+                    super::context::docs_for(&docs, &pid, &warm.root, warm.indexed_at);
                     warm.imports();
                     warm.topology();
                     warm.design();

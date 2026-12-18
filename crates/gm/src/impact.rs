@@ -104,10 +104,64 @@ const UNCOVERED_EXT: &[&str] = &[
 
 /// Root-level files whose change can affect any test.
 const GLOBAL_FILES: &[&str] = &[
-    "conftest.py", "pyproject.toml", "uv.lock", "poetry.lock", "Pipfile.lock", "setup.py", "setup.cfg",
+    "pyproject.toml", "uv.lock", "poetry.lock", "Pipfile.lock", "setup.py", "setup.cfg",
     "pytest.ini", "tox.ini", "package.json", "pnpm-lock.yaml", "package-lock.json", "yarn.lock",
     "pnpm-workspace.yaml", "Cargo.toml", "Cargo.lock", "go.mod", "go.sum", "rust-toolchain.toml",
 ];
+
+/// The folders pytest collects from by default (`testpaths` in pyproject.toml, pytest.ini,
+/// tox.ini or setup.cfg), each ending in `/`. None when no config names them.
+fn pytest_testpaths(root: &Path) -> Option<Vec<String>> {
+    let norm = |v: Vec<String>| -> Option<Vec<String>> {
+        let v: Vec<String> = v.into_iter().map(|d| d.trim().trim_start_matches("./").trim_end_matches('/').to_string()).filter(|d| !d.is_empty() && !d.contains('*')).map(|d| format!("{d}/")).collect();
+        (!v.is_empty()).then_some(v)
+    };
+    if let Ok(t) = std::fs::read_to_string(root.join("pyproject.toml")) {
+        if let Ok(v) = t.parse::<toml::Table>() {
+            let tp = v.get("tool").and_then(|t| t.get("pytest")).and_then(|p| p.get("ini_options").or(Some(p))).and_then(|o| o.get("testpaths"));
+            match tp {
+                Some(toml::Value::Array(a)) => return norm(a.iter().filter_map(|x| x.as_str().map(String::from)).collect()),
+                Some(toml::Value::String(s)) => return norm(s.split_whitespace().map(String::from).collect()),
+                _ => {}
+            }
+        }
+    }
+    for (file, section) in [("pytest.ini", "[pytest]"), ("tox.ini", "[pytest]"), ("setup.cfg", "[tool:pytest]")] {
+        let Ok(t) = std::fs::read_to_string(root.join(file)) else { continue };
+        let mut inside = false;
+        let mut found: Option<Vec<String>> = None;
+        for line in t.lines() {
+            let l = line.trim();
+            if l.starts_with('[') {
+                if found.is_some() {
+                    break;
+                }
+                inside = l == section;
+                continue;
+            }
+            if !inside {
+                continue;
+            }
+            if let Some(f) = found.as_mut() {
+                // Continuation lines are indented.
+                if line.starts_with(|c: char| c.is_whitespace()) && !l.is_empty() {
+                    f.extend(l.split_whitespace().map(String::from));
+                    continue;
+                }
+                break;
+            }
+            if let Some((k, v)) = l.split_once('=') {
+                if k.trim() == "testpaths" {
+                    found = Some(v.split_whitespace().map(String::from).collect());
+                }
+            }
+        }
+        if let Some(f) = found {
+            return norm(f);
+        }
+    }
+    None
+}
 
 fn global_change(path: &str) -> bool {
     GLOBAL_FILES.contains(&path) || (path.starts_with("requirements") && path.ends_with(".txt") && !path.contains('/'))
@@ -223,10 +277,13 @@ pub struct Request<'a> {
     pub sources_only: bool,
     /// Also select tests that mention a changed module by path or name.
     pub mentions: bool,
+    /// Diff against `base` itself, not its merge-base with HEAD: everything that differs from that
+    /// commit, as for a verified commit the branch was rebased away from.
+    pub exact_base: bool,
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git").arg("-C").arg(root).args(args).output().ok()?;
+    let out = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(args).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -302,12 +359,23 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     let diff = match req.rev {
         Some(rev) => {
             anyhow::ensure!(!rev.starts_with('-'), "bad rev `{rev}`");
-            let parent = format!("{rev}^");
-            git(root, &["diff", "-U0", "--no-renames", "--no-color", "--relative", &parent, rev])
-                .ok_or_else(|| anyhow::anyhow!("cannot diff `{rev}` against its parent"))?
+            // `A..B`: what B changed since A; else one commit against its parent.
+            let (from, to) = match rev.split_once("..") {
+                Some((a, b)) if !a.is_empty() && !b.is_empty() && !b.starts_with('.') => (a.to_string(), b.to_string()),
+                _ => (format!("{rev}^"), rev.to_string()),
+            };
+            anyhow::ensure!(!to.starts_with('-'), "bad rev `{rev}`");
+            git(root, &["diff", "-U0", "--no-renames", "--no-color", "--relative", &from, &to])
+                .ok_or_else(|| anyhow::anyhow!("cannot diff `{to}` against `{from}`"))?
         }
         None => {
             base = resolve_base(root, req.base, req.configured_base);
+            if req.exact_base
+                && let Some(b) = req.base
+                && let Some(sha) = git(root, &["rev-parse", "--verify", "-q", &format!("{b}^{{commit}}")])
+            {
+                base.base_sha = Some(sha.trim().to_string());
+            }
             let sha = base.base_sha.clone().ok_or_else(|| anyhow::anyhow!(base.note.clone().unwrap_or_else(|| "no base revision".into())))?;
             git(root, &["diff", "-U0", "--no-renames", "--no-color", "--relative", &sha]).unwrap_or_default()
         }
@@ -358,6 +426,9 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
 
     // 2. Depth 1: files using a changed symbol's name.
     let mut impacted: HashMap<String, (usize, String)> = HashMap::new();
+    // The names that reached each impacted file; `*` when a whole file did (module-level code,
+    // a contract).
+    let mut reached: HashMap<String, BTreeSet<String>> = HashMap::new();
     for c in &changed {
         let deps: BTreeSet<&str> = idx.dependents(&c.path).into_iter().collect();
         let family = idx.family_of(&c.path);
@@ -374,6 +445,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
                     continue;
                 }
                 impacted.entry(user.to_string()).or_insert((1, name.to_string()));
+                reached.entry(user.to_string()).or_default().insert(name.to_string());
             }
         }
         // A changed file the index knows but with no symbol-level match (e.g. module-level code):
@@ -382,6 +454,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
             for user in deps {
                 if !changed_paths.contains(user) {
                     impacted.entry(user.to_string()).or_insert((1, c.path.clone()));
+                    reached.entry(user.to_string()).or_default().extend(idx.symbols_in(&c.path).into_iter().map(|s| s.name.clone()));
                 }
             }
         }
@@ -423,6 +496,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
                 continue;
             }
             contract_links.push(ContractLink { from: c.path.clone(), to: user.clone(), via: via.clone() });
+            reached.entry(user.clone()).or_default().insert("*".into());
             impacted.entry(user).or_insert((1, via));
         }
     }
@@ -446,6 +520,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
                 continue;
             }
             contract_links.push(ContractLink { from: path.clone(), to: user.clone(), via: format!("{how} via {via}") });
+            reached.entry(user.clone()).or_default().insert("*".into());
             impacted.entry(user).or_insert((2, path.clone()));
         }
     }
@@ -462,20 +537,63 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
             }
         }
     }
+    //     Tests that mention a distinctive string from the changed lines: an option, a flag, a
+    //     setting or a key (`"max_warnings"`, `"--strict-markers"`). Strings in many tests say
+    //     nothing about which ones.
+    let literals = if req.mentions { changed_literals(idx, &changed) } else { vec![] };
+    if !literals.is_empty() {
+        if let Ok(ac) = aho_corasick::AhoCorasick::new(literals.iter()) {
+            let tests: Vec<&crate::index::FileEntry> = idx.files.iter().filter(|f| is_test_path(&f.path) && !changed_paths.contains(f.path.as_str())).collect();
+            let mut hits: Vec<Vec<usize>> = vec![Vec::new(); literals.len()];
+            for (k, f) in tests.iter().enumerate() {
+                let mut seen = std::collections::HashSet::new();
+                for m in ac.find_overlapping_iter(f.content.as_bytes()) {
+                    if seen.insert(m.pattern().as_usize()) {
+                        hits[m.pattern().as_usize()].push(k);
+                    }
+                }
+            }
+            for (i, files) in hits.iter().enumerate() {
+                if files.len() > MAX_LITERAL_TESTS {
+                    continue;
+                }
+                for &k in files {
+                    impacted.entry(tests[k].path.clone()).or_insert((1, format!("mentions \"{}\"", literals[i])));
+                }
+            }
+        }
+    }
 
-    // 3. Depth 2+: reverse dependencies of impacted code (tests don't propagate).
-    let mut queue: VecDeque<(String, usize)> = impacted.iter().filter(|(p, _)| !is_test_path(p)).map(|(p, (d, _))| (p.clone(), *d)).collect();
+    // 3. Depth 2+: in each impacted file, the functions and classes that use what reached it carry
+    //    the change on, to the files using their names (tests don't propagate). Module-level code
+    //    that uses it carries the whole file.
+    let mut first: Vec<(String, usize)> = impacted.iter().filter(|(p, _)| !is_test_path(p)).map(|(p, (d, _))| (p.clone(), *d)).collect();
+    first.sort_by(|a, b| (a.1, &a.0).cmp(&(b.1, &b.0)));
+    let mut queue: VecDeque<(String, usize)> = first.into();
     while let Some((p, d)) = queue.pop_front() {
         if d >= depth {
             continue;
         }
-        for user in idx.dependents(&p) {
-            if changed_paths.contains(user) || impacted.contains_key(user) {
-                continue;
-            }
-            impacted.insert(user.to_string(), (d + 1, p.clone()));
-            if !is_test_path(user) {
-                queue.push_back((user.to_string(), d + 1));
+        let names = reached.get(&p).cloned().unwrap_or_default();
+        let carried = carried_names(idx, &p, &names);
+        let deps: BTreeSet<&str> = idx.dependents(&p).into_iter().collect();
+        let family = idx.family_of(&p);
+        for name in carried.iter().filter(|n| n.len() >= 3 && !STOP_NAMES.contains(&n.as_str())) {
+            let common = idx.definitions_named(name) > AMBIGUOUS_DEFS;
+            for (user, _) in idx.files_using(name) {
+                if user == p || changed_paths.contains(user) || (common && !deps.contains(user)) || (family.is_some() && idx.family_of(user) != family) {
+                    continue;
+                }
+                let fresh = !impacted.contains_key(user);
+                if fresh {
+                    impacted.insert(user.to_string(), (d + 1, p.clone()));
+                    if !is_test_path(user) {
+                        queue.push_back((user.to_string(), d + 1));
+                    }
+                }
+                if fresh || impacted.get(user).is_some_and(|x| x.0 == d + 1) {
+                    reached.entry(user.to_string()).or_default().insert(name.clone());
+                }
             }
         }
     }
@@ -490,6 +608,59 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     let mut tests: BTreeSet<String> = changed.iter().filter(|c| c.test && c.status != "deleted").map(|c| c.path.clone()).collect();
     tests.extend(imp.iter().filter(|i| i.test).map(|i| i.path.clone()));
     let tests_total = idx.files.iter().filter(|f| is_test_path(&f.path)).count();
+
+    // 4a. A conftest.py stands for its whole folder only when a hook, an autouse fixture or
+    //     module-level code reaches the change. Otherwise it stands for the tests that use the
+    //     fixtures that do (and the fixtures built on those).
+    let changed_names: BTreeSet<&str> = changed.iter().flat_map(|c| c.symbols.iter().map(|s| s.name.as_str())).filter(|n| n.len() >= 3 && !STOP_NAMES.contains(n)).collect();
+    let mut folder_wide: Option<String> = None;
+    let conftests: Vec<String> = tests.iter().filter(|t| t.rsplit('/').next() == Some("conftest.py")).cloned().collect();
+    for cf in conftests {
+        let reach = match changed.iter().find(|c| c.path == cf) {
+            Some(c) => conftest_changed(idx, c),
+            None => match reached.get(&cf) {
+                Some(n) if n.contains("*") => Reach::Folder("uses a changed contract".into()),
+                Some(n) => conftest_uses(idx, &cf, &n.iter().map(String::as_str).collect()),
+                None => conftest_uses(idx, &cf, &changed_names),
+            },
+        };
+        let dir = cf.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
+        match reach {
+            Reach::Fixtures(fixtures) => {
+                tests.remove(&cf);
+                for name in &fixtures {
+                    for (user, _) in idx.files_using(name) {
+                        if user != cf && user.starts_with(&dir) && is_test_path(user) {
+                            tests.insert(user.to_string());
+                        }
+                    }
+                }
+            }
+            Reach::Folder(why) => {
+                let all = idx.files.iter().filter(|f| is_test_path(&f.path)).all(|f| f.path.starts_with(&dir));
+                if all && folder_wide.is_none() {
+                    folder_wide = Some(format!("`{cf}` {why}, and every test is under it"));
+                }
+            }
+            Reach::Nothing => {
+                tests.remove(&cf);
+            }
+        }
+    }
+
+    // 4b. A selection that reaches every test file of the suite (the folders pytest's
+    //     `testpaths` names, or else the whole repository) is the whole suite, and says so: the
+    //     runner then uses its own defaults instead of a list of every file.
+    if folder_wide.is_none() {
+        let suite = pytest_testpaths(root);
+        let in_suite = |p: &str| suite.as_ref().is_none_or(|ds| ds.iter().any(|d| p.starts_with(d.as_str())));
+        let all: Vec<&str> = idx.files.iter().map(|f| f.path.as_str()).filter(|p| is_test_path(p) && in_suite(p) && !p.ends_with("conftest.py") && !p.ends_with("__init__.py")).collect();
+        let dirs: Vec<String> = tests.iter().filter(|t| t.rsplit('/').next() == Some("conftest.py")).map(|t| t.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default()).collect();
+        let reached = all.iter().filter(|p| tests.contains(**p) || dirs.iter().any(|d| p.starts_with(d.as_str()))).count();
+        if all.len() >= 2 && reached == all.len() {
+            folder_wide = Some(format!("the change reaches all {} test files", all.len()));
+        }
+    }
 
     // 5. Packages and commands.
     let mut pk = Packages::new(root);
@@ -520,7 +691,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         .filter(|c| c.path.rsplit_once('.').is_some_and(|(_, e)| UNCOVERED_EXT.contains(&e.to_ascii_lowercase().as_str())))
         .map(|c| c.path.clone())
         .collect();
-    let full_suite = changed.iter().find(|c| global_change(&c.path)).map(|c| format!("`{}` changed: it can affect every test", c.path));
+    let full_suite = changed.iter().find(|c| global_change(&c.path)).map(|c| format!("`{}` changed: it can affect every test", c.path)).or(folder_wide);
     Ok(ImpactReport {
         base,
         rev: req.rev.map(String::from),
@@ -537,6 +708,192 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         commands,
         duration_ms: start.elapsed().as_millis() as u64,
     })
+}
+
+/// What a conftest.py's use of the change reaches.
+#[derive(Debug, PartialEq)]
+enum Reach {
+    /// These fixtures (and the conftest's fixtures built on them) use it: the tests using them.
+    Fixtures(BTreeSet<String>),
+    /// A hook, an autouse fixture or module-level code uses it: every test in the folder.
+    Folder(String),
+    /// Only imports mention it.
+    Nothing,
+}
+
+fn is_import(line: &str) -> bool {
+    let t = line.trim_start();
+    t.starts_with("import ") || t.starts_with("from ") || t.starts_with(')') || (t.ends_with(',') && !t.contains('('))
+}
+
+/// What a line of a file belongs to, for deciding what a use there affects.
+enum Owner {
+    /// The symbol (index into the list given) whose lines hold it; a decorator belongs to the
+    /// definition under it.
+    Sym(usize),
+    /// An import, a blank line or a comment: nothing runs.
+    Nothing,
+    /// Code at module level: it runs on import.
+    Module,
+}
+
+fn owner_of(syms: &[&crate::index::Symbol], text: &[&str], l: usize) -> Owner {
+    if let Some(i) = syms.iter().enumerate().filter(|(_, s)| s.line <= l && l <= s.end_line).min_by_key(|(_, s)| s.end_line - s.line).map(|(i, _)| i) {
+        return Owner::Sym(i);
+    }
+    let t = text.get(l.wrapping_sub(1)).map(|t| t.trim()).unwrap_or("");
+    if t.starts_with('@') {
+        if let Some(i) = syms.iter().enumerate().filter(|(_, s)| s.line > l && s.line <= l + 12).min_by_key(|(_, s)| (s.line, std::cmp::Reverse(s.end_line))).map(|(i, _)| i) {
+            return Owner::Sym(i);
+        }
+    }
+    if t.is_empty() || t.starts_with('#') || t.starts_with("//") || is_import(t) {
+        Owner::Nothing
+    } else {
+        Owner::Module
+    }
+}
+
+/// The names of `path`'s symbols that use any of `names` (the innermost symbol around each use),
+/// closed over the symbols in the file that use those. A use in module-level code, or `*`,
+/// carries every name the file defines.
+fn carried_names(idx: &CodeIndex, path: &str, names: &BTreeSet<String>) -> BTreeSet<String> {
+    let syms = idx.symbols_in(path);
+    let all = || syms.iter().map(|s| s.name.clone()).collect::<BTreeSet<String>>();
+    if names.contains("*") {
+        return all();
+    }
+    let content = idx.file_content(path).unwrap_or_default();
+    let text: Vec<&str> = content.lines().collect();
+    let mut hit: BTreeSet<usize> = BTreeSet::new();
+    let mut seed: Vec<&str> = names.iter().map(String::as_str).collect();
+    for round in 0..8 {
+        let before = hit.len();
+        for n in &seed {
+            for l in idx.occurrence_lines(path, n) {
+                match owner_of(&syms, &text, l) {
+                    // Its own definition of a name isn't a use of it.
+                    Owner::Sym(i) if syms[i].line == l && syms[i].name == *n => {}
+                    Owner::Sym(i) => {
+                        hit.insert(i);
+                    }
+                    Owner::Nothing => {}
+                    Owner::Module if round == 0 => return all(),
+                    Owner::Module => {}
+                }
+            }
+        }
+        if hit.len() == before {
+            break;
+        }
+        seed = hit.iter().map(|&i| syms[i].name.as_str()).collect();
+    }
+    hit.into_iter().map(|i| syms[i].name.clone()).collect()
+}
+
+/// The conftest's top-level functions and classes whose lines contain `lines`, closed over the
+/// ones that use them (a fixture taking another as a parameter); or why the whole folder counts.
+fn conftest_reach(idx: &CodeIndex, path: &str, lines: &[usize], what: &str) -> Reach {
+    let syms = idx.symbols_in(path);
+    let top: Vec<&crate::index::Symbol> = syms.iter().copied().filter(|s| s.container.is_none()).collect();
+    let content = idx.file_content(path).unwrap_or_default();
+    let text: Vec<&str> = content.lines().collect();
+    let mut hit: BTreeSet<usize> = BTreeSet::new();
+    for &l in lines {
+        match owner_of(&top, &text, l) {
+            Owner::Sym(i) => {
+                hit.insert(i);
+            }
+            Owner::Nothing => {}
+            Owner::Module => return Reach::Folder(format!("runs {what} at module level (line {l})")),
+        }
+    }
+    for _ in 0..8 {
+        let names: Vec<&str> = hit.iter().map(|&i| top[i].name.as_str()).collect();
+        let uses: Vec<usize> = names.iter().flat_map(|n| idx.occurrence_lines(path, n)).collect();
+        let before = hit.len();
+        for (i, s) in top.iter().enumerate() {
+            if uses.iter().any(|&l| s.line <= l && l <= s.end_line && !(l == s.line && names.contains(&s.name.as_str()) && hit.contains(&i))) {
+                hit.insert(i);
+            }
+        }
+        if hit.len() == before {
+            break;
+        }
+    }
+    if hit.is_empty() {
+        return Reach::Nothing;
+    }
+    for &i in &hit {
+        let s = top[i];
+        if s.name.starts_with("pytest_") {
+            return Reach::Folder(format!("uses {what} in the hook `{}`", s.name));
+        }
+        // Decorators sit right above the definition.
+        let above = text[..s.line.saturating_sub(1).min(text.len())].iter().rev().take_while(|t| t.trim_start().starts_with('@') || t.trim_start().starts_with(')') || t.trim().ends_with(',')).any(|t| t.contains("autouse=True"));
+        if above || text.get(s.line.wrapping_sub(1)).is_some_and(|t| t.contains("autouse=True")) {
+            return Reach::Folder(format!("uses {what} in the autouse fixture `{}`", s.name));
+        }
+    }
+    Reach::Fixtures(hit.into_iter().map(|i| top[i].name.clone()).collect())
+}
+
+/// A conftest.py that uses changed code (`names`), without changing itself.
+fn conftest_uses(idx: &CodeIndex, path: &str, names: &BTreeSet<&str>) -> Reach {
+    let lines: Vec<usize> = names.iter().flat_map(|n| idx.occurrence_lines(path, n)).collect();
+    let what = match names.len() {
+        1 => format!("`{}`", names.iter().next().unwrap()),
+        _ => "the changed code".to_string(),
+    };
+    conftest_reach(idx, path, &lines, &what)
+}
+
+/// A changed conftest.py: its changed lines.
+fn conftest_changed(idx: &CodeIndex, c: &ChangedFile) -> Reach {
+    if c.status == "added" || c.ranges.is_empty() {
+        return Reach::Folder("is new".into());
+    }
+    let lines: Vec<usize> = c.ranges.iter().flat_map(|&(a, b)| a..=b).collect();
+    conftest_reach(idx, &c.path, &lines, "changed code")
+}
+
+/// A string from changed lines found in more test files than this doesn't single any out.
+const MAX_LITERAL_TESTS: usize = 12;
+
+/// Distinctive string literals on the changed lines of code files: names with `_`, `-`, `.` or
+/// `:` inside, such as option names, flags and keys. Plain words and prose are left out.
+fn changed_literals(idx: &CodeIndex, changed: &[ChangedFile]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for c in changed.iter().filter(|c| !c.test && c.status == "modified") {
+        let Some(content) = idx.file_content(&c.path) else { continue };
+        let lines: Vec<&str> = content.lines().collect();
+        for &(a, b) in &c.ranges {
+            for l in a..=b.min(lines.len()) {
+                let line = lines[l - 1];
+                let t = line.trim_start();
+                if t.starts_with('#') || t.starts_with("//") {
+                    continue;
+                }
+                for q in ['"', '\''] {
+                    let mut parts = line.split(q);
+                    parts.next();
+                    while let Some(lit) = parts.next() {
+                        let ok = (6..=60).contains(&lit.len())
+                            && lit.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'))
+                            && lit.bytes().any(|b| matches!(b, b'_' | b'-' | b'.' | b':'))
+                            && lit.bytes().filter(|b| b.is_ascii_alphabetic()).count() >= 4
+                            && !lit.starts_with('.');
+                        if ok && !out.iter().any(|x| x == lit) {
+                            out.push(lit.to_string());
+                        }
+                        // Skip the text between this literal and the next.
+                        parts.next();
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// File stems too generic to identify a module on their own.
@@ -638,7 +995,7 @@ fn commands_for(tests: &BTreeSet<String>, packages: &[Package], pk: &mut Package
     cmds
 }
 
-fn shell_quote(s: &str) -> String {
+pub(crate) fn shell_quote(s: &str) -> String {
     if s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+=:@".contains(c)) {
         s.to_string()
     } else {
@@ -763,6 +1120,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reads_pytest_testpaths() {
+        let t = std::env::temp_dir().join(format!("gm-testpaths-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&t).unwrap();
+        assert_eq!(pytest_testpaths(&t), None);
+        std::fs::write(t.join("setup.cfg"), "[metadata]\nname = x\n[tool:pytest]\ntestpaths =\n    tests\n    ./docs/\naddopts = -q\n").unwrap();
+        assert_eq!(pytest_testpaths(&t), Some(vec!["tests/".to_string(), "docs/".to_string()]));
+        std::fs::write(t.join("pyproject.toml"), "[tool.pytest.ini_options]\ntestpaths = [\"testing\"]\n").unwrap();
+        assert_eq!(pytest_testpaths(&t), Some(vec!["testing/".to_string()]));
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
     fn test_paths() {
         for p in ["tests/test_api.py", "pkg/foo_test.go", "web/src/a.test.tsx", "src/__tests__/x.ts", "tests/conftest.py", "e2e/login.spec.ts"] {
             assert!(is_test_path(p), "{p}");
@@ -803,13 +1172,13 @@ mod tests {
         w("mobile/UnitTests/UnitTests.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"Microsoft.NET.Test.Sdk\" /></ItemGroup></Project>\n");
         w("mobile/UnitTests/TotalServiceTests.cs", "namespace UnitTests;\npublic class TotalServiceTests\n{\n    public void ReadsTotal() { var s = new TotalService(); }\n}\n");
         w("mobile/UnitTests/OtherServiceTests.cs", "namespace UnitTests;\npublic class OtherServiceTests\n{\n    public void Loads() { var s = new OtherService(); }\n}\n");
-        let g = |args: &[&str]| assert!(Command::new("git").arg("-C").arg(&t).args(args).output().unwrap().status.success());
+        let g = |args: &[&str]| assert!(Command::new(crate::sysdetect::git()).arg("-C").arg(&t).args(args).output().unwrap().status.success());
         g(&["init", "-q", "-b", "main"]);
         g(&["add", "-A"]);
         g(&["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base"]);
         w("api/schema.py", &schema("return 1 + 0"));
         let idx = CodeIndex::build(&t).unwrap();
-        let r = analyze(&t, &idx, &Request { base: None, configured_base: None, rev: None, depth: 3, sources_only: false, mentions: false }).unwrap();
+        let r = analyze(&t, &idx, &Request { base: None, configured_base: None, rev: None, depth: 3, sources_only: false, mentions: false, exact_base: false }).unwrap();
         let to: Vec<&str> = r.contract_links.iter().map(|l| l.to.as_str()).collect();
         assert!(to.contains(&"mobile/App/TotalService.cs"), "{to:?}");
         assert!(!to.iter().any(|p| p.contains("Other")), "{to:?}");
@@ -817,6 +1186,50 @@ mod tests {
         assert!(!r.tests.contains(&"mobile/UnitTests/OtherServiceTests.cs".to_string()), "{:?}", r.tests);
         assert!(r.uncovered.is_empty());
         assert_eq!(r.commands, vec!["dotnet test mobile/UnitTests/UnitTests.csproj --filter 'FullyQualifiedName~TotalServiceTests'"]);
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn conftest_stands_for_the_tests_using_its_fixtures() {
+        let t = std::env::temp_dir().join(format!("gm-conftest-{}", uuid::Uuid::new_v4()));
+        let w = |p: &str, s: &str| {
+            let p = t.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, s).unwrap();
+        };
+        w("src/lib/pricing.py", "def compute_total(items):\n    return sum(items)\n\ndef log_setup():\n    return 1\n");
+        w(
+            "testing/conftest.py",
+            "import pytest\nfrom lib.pricing import compute_total, log_setup\n\n@pytest.fixture\ndef total():\n    return compute_total([1])\n\n@pytest.fixture\ndef doubled(total):\n    return total * 2\n\n@pytest.fixture\ndef unrelated():\n    return 3\n\ndef pytest_configure(config):\n    log_setup()\n",
+        );
+        w("testing/test_total.py", "def test_total(total):\n    assert total == 1\n");
+        w("testing/test_doubled.py", "def test_doubled(doubled):\n    assert doubled == 2\n");
+        w("testing/test_unrelated.py", "def test_unrelated(unrelated):\n    assert unrelated == 3\n");
+        let g = |args: &[&str]| assert!(Command::new(crate::sysdetect::git()).arg("-C").arg(&t).args(args).output().unwrap().status.success());
+        g(&["init", "-q", "-b", "main"]);
+        g(&["add", "-A"]);
+        g(&["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base"]);
+        let req = Request { base: None, configured_base: None, rev: None, depth: 3, sources_only: false, mentions: false, exact_base: false };
+
+        // The conftest uses the changed function in a fixture: the tests using that fixture, and
+        // the fixture built on it, not the whole folder.
+        w("src/lib/pricing.py", "def compute_total(items):\n    return sum(items) * 1\n\ndef log_setup():\n    return 1\n");
+        let r = analyze(&t, &CodeIndex::build(&t).unwrap(), &req).unwrap();
+        assert_eq!(r.runnable_tests(&t), vec!["testing/test_doubled.py", "testing/test_total.py"]);
+        assert!(r.full_suite.is_none(), "{:?}", r.full_suite);
+
+        // A hook uses it: every test under testing/, which is all of them, and the report says so.
+        w("src/lib/pricing.py", "def compute_total(items):\n    return sum(items)\n\ndef log_setup():\n    return 2\n");
+        let r = analyze(&t, &CodeIndex::build(&t).unwrap(), &req).unwrap();
+        assert_eq!(r.runnable_tests(&t), vec!["testing/"]);
+        assert!(r.full_suite.as_deref().is_some_and(|w| w.contains("pytest_configure") && w.contains("every test")), "{:?}", r.full_suite);
+
+        // A change to one fixture in the conftest itself: the tests using it.
+        g(&["checkout", "-q", "--", "."]);
+        let c = std::fs::read_to_string(t.join("testing/conftest.py")).unwrap().replace("return 3", "return 4");
+        w("testing/conftest.py", &c);
+        let r = analyze(&t, &CodeIndex::build(&t).unwrap(), &req).unwrap();
+        assert_eq!(r.runnable_tests(&t), vec!["testing/test_unrelated.py"]);
         let _ = std::fs::remove_dir_all(&t);
     }
 
@@ -832,13 +1245,13 @@ mod tests {
         w("lib/cart.py", "from lib.pricing import compute_total\n\ndef checkout_cart(c):\n    return compute_total(c)\n");
         w("tests/test_cart.py", "from lib.cart import checkout_cart\n\ndef test_checkout():\n    assert checkout_cart([1]) == 1\n");
         w("tests/test_other.py", "from lib.pricing import unrelated_helper\n\ndef test_other():\n    assert unrelated_helper() == 1\n");
-        let g = |args: &[&str]| assert!(Command::new("git").arg("-C").arg(&t).args(args).output().unwrap().status.success());
+        let g = |args: &[&str]| assert!(Command::new(crate::sysdetect::git()).arg("-C").arg(&t).args(args).output().unwrap().status.success());
         g(&["init", "-q", "-b", "main"]);
         g(&["add", "-A"]);
         g(&["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base"]);
         w("lib/pricing.py", "def compute_total(items):\n    return sum(items) * 1\n\ndef unrelated_helper():\n    return 1\n");
         let idx = CodeIndex::build(&t).unwrap();
-        let r = analyze(&t, &idx, &Request { base: None, configured_base: None, rev: None, depth: 3, sources_only: false, mentions: false }).unwrap();
+        let r = analyze(&t, &idx, &Request { base: None, configured_base: None, rev: None, depth: 3, sources_only: false, mentions: false, exact_base: false }).unwrap();
         assert_eq!(r.changed.len(), 1);
         assert_eq!(r.changed[0].symbols.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), vec!["compute_total"]);
         assert!(r.tests.contains(&"tests/test_cart.py".to_string()), "{:?}", r.tests);
@@ -848,11 +1261,13 @@ mod tests {
         assert_eq!(r.test_command(&t, Some("python -m pytest -q {tests}")).as_deref(), Some("python -m pytest -q tests/test_cart.py"));
         assert_eq!(r.test_command(&t, None).as_deref(), Some("rc=0; pytest tests/test_cart.py || { r=$?; [ $r -eq 5 ] || [ $rc -ne 0 ] || rc=$r; }; exit $rc"));
 
-        let req = Request { base: None, configured_base: None, rev: None, depth: 3, sources_only: false, mentions: false };
-        // A changed conftest.py stands for its directory.
+        let req = Request { base: None, configured_base: None, rev: None, depth: 3, sources_only: false, mentions: false, exact_base: false };
+        // A new conftest.py stands for its directory.
         w("tests/conftest.py", "import pytest\n");
         let r = analyze(&t, &CodeIndex::build(&t).unwrap(), &req).unwrap();
         assert_eq!(r.runnable_tests(&t), vec!["tests/"]);
+        g(&["add", "-A"]);
+        g(&["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "conftest"]);
 
         // Dependencies changed: the whole suite, with the runner's own defaults.
         w("uv.lock", "version = 1\n");

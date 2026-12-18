@@ -40,6 +40,8 @@ pub struct NodeView {
     pub running_jobs: usize,
     #[serde(default)]
     pub labels: Vec<String>,
+    #[serde(default)]
+    pub caps: Vec<String>,
     /// Recent heartbeats, oldest first (one every 2 s, last ~3 min): CPU and memory in percent,
     /// for the sparklines on node cards.
     #[serde(default)]
@@ -76,9 +78,23 @@ pub struct JobView {
     /// Project the job runs in (None on hubs without projects).
     pub project: Option<String>,
     pub project_name: Option<String>,
+    /// The agent that asked for it (None: a person, from the GUI or CLI).
+    #[serde(default)]
+    pub agent: Option<String>,
+    /// Secrets stage the command runs with, if any.
+    #[serde(default)]
+    pub stage: Option<String>,
     /// For an affected-tests job: what the change selected.
     #[serde(skip_serializing_if = "Option::is_none", skip_deserializing)]
     pub selection: Option<crate::impact::Selection>,
+}
+
+/// Who a job is for and with which secrets.
+#[derive(Debug, Clone, Default)]
+pub struct JobWho {
+    /// The agent that asked (None: a person).
+    pub agent: Option<String>,
+    pub stage: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -159,6 +175,12 @@ pub struct Hub {
     /// Build outputs and tool caches, shared with teammates.
     pub cache: super::cache::Cache,
     pub diag: super::diag::Diags,
+    pub lsp: super::lsp::Servers,
+    pub cov: super::cov::Cov,
+    /// Local services (`.gittem/services.yaml`) this hub started.
+    pub procs: super::procs::Procs,
+    /// What agents are told at each moment of their sessions, and the ledger of it.
+    pub context: super::context::Engine,
 }
 
 pub type SharedHub = Arc<Hub>;
@@ -185,6 +207,10 @@ impl Hub {
             team: super::team::Team::load(),
             cache: super::cache::Cache::new(),
             diag: Default::default(),
+            lsp: Default::default(),
+            cov: Default::default(),
+            procs: Default::default(),
+            context: Default::default(),
             projects_file,
         })
     }
@@ -392,6 +418,7 @@ impl Hub {
             last_seen: now,
             running_jobs: running,
             labels: hello.labels,
+            caps: hello.caps,
         };
         st.nodes.insert(id.clone(), NodeEntry { view: view.clone(), tx: Some(tx), conn });
         drop(st);
@@ -456,7 +483,7 @@ impl Hub {
     /// Pick a node for `command` following the default placement policy:
     /// always-on owned machines first, then cloud, laptops last. Among equals, a node whose
     /// workdir is the project's checkout wins (no snapshot sync needed).
-    pub fn place(&self, command: &str, checkout: Option<&str>) -> Result<(String, String), String> {
+    pub fn place(&self, command: &str, checkout: Option<&str>, secrets: bool) -> Result<(String, String), String> {
         let st = self.state.lock().unwrap();
         let first = command.split_whitespace().next().unwrap_or("");
         let needed = match first {
@@ -472,8 +499,13 @@ impl Hub {
             .filter(|n| needed.map(|t| n.tools.iter().any(|x| x == t)).unwrap_or(true))
             // Repo snapshots carry no .git, so git commands need a real checkout of the project.
             .filter(|n| needed != Some("git") || checkout.map(|c| n.workdir.as_deref() == Some(c)).unwrap_or(n.workdir.is_some()))
+            // An agent's job or one with secrets needs a node that applies the rules to it.
+            .filter(|n| !secrets || n.caps.iter().any(|c| c == crate::protocol::CAP_JOB_SECRETS))
             .collect();
         if cands.is_empty() {
+            if secrets {
+                return Err("no online node can apply agent rules or secrets to jobs: restart a node with the current gm".into());
+            }
             return Err(match needed {
                 Some("git") if checkout.is_some() => "git needs a checkout of this project: no online node runs with --workdir set to it".into(),
                 Some(t) => format!("no online node has `{t}`"),
@@ -504,7 +536,7 @@ impl Hub {
 
     // ---- jobs ----
 
-    pub fn create_job(&self, command: String, node: &str, sync: Option<bool>, project: Option<&str>, selection: Option<crate::impact::Selection>) -> Result<JobView, String> {
+    pub fn create_job(&self, command: String, node: &str, sync: Option<bool>, project: Option<&str>, selection: Option<crate::impact::Selection>, who: JobWho) -> Result<JobView, String> {
         let project = match self.project(project) {
             Ok(p) => Some(p),
             Err(super::projects::ProjectError::NoProjects) if project.is_none() => None,
@@ -512,7 +544,7 @@ impl Hub {
         };
         let checkout = project.as_ref().map(|p| p.path.display().to_string());
         let (node_id, placement, reason) = if node == "auto" || node.is_empty() {
-            let (id, reason) = self.place(&command, checkout.as_deref())?;
+            let (id, reason) = self.place(&command, checkout.as_deref(), who.agent.is_some() || who.stage.is_some())?;
             (id, "auto", reason)
         } else {
             (node.to_string(), "manual", "manual: chosen by user".to_string())
@@ -520,6 +552,10 @@ impl Hub {
         let mut st = self.state.lock().unwrap();
         let entry = st.nodes.get_mut(&node_id).ok_or_else(|| format!("unknown node `{node_id}`"))?;
         let tx = entry.tx.clone().ok_or_else(|| format!("node `{}` is offline", entry.view.name))?;
+        // An older node would run an agent's job as a person's: refuse rather than guess.
+        if (who.agent.is_some() || who.stage.is_some()) && !entry.view.caps.iter().any(|c| c == crate::protocol::CAP_JOB_SECRETS) {
+            return Err(format!("node `{}` runs an older gm that can't apply agent rules or secrets to jobs: restart it with the current gm", entry.view.name));
+        }
         // Run in the node's checkout only if it is this project's checkout; otherwise sync a snapshot.
         let in_checkout = match &checkout {
             Some(c) => entry.view.workdir.as_deref() == Some(c.as_str()),
@@ -544,12 +580,15 @@ impl Hub {
             log_lines: 0,
             project: project.as_ref().map(|p| p.id.clone()),
             project_name: project.as_ref().map(|p| p.name.clone()),
+            agent: who.agent,
+            stage: who.stage,
             selection,
         };
         st.jobs.insert(job.id.clone(), JobEntry { view: job.clone(), logs: Vec::new(), seq: 0 });
         st.job_order.push(job.id.clone());
         drop(st);
-        let _ = tx.send(HubMsg::RunJob { job_id: job.id.clone(), command, sync, project: job.project.clone() });
+        let repo = project.as_ref().map(|p| crate::parse_cache::repo_id(&p.path));
+        let _ = tx.send(HubMsg::RunJob { job_id: job.id.clone(), command, sync, project: job.project.clone(), agent: job.agent.clone(), stage: job.stage.clone(), repo });
         self.emit("job", &job);
         self.emit("node", &node_view);
         self.job_log(&job.id, "system", &format!("{} → {}", job.placement_reason, job.node_name));

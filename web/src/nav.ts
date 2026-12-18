@@ -150,6 +150,22 @@ export const NAV: NavGroup[] = [
         icon: TerminalSquareIcon,
         keywords: ["run", "command", "ci", "cd", "actions", "workflow runs"],
       },
+      {
+        title: "CI wait",
+        to: "/ci-wait",
+        description: "How long PRs wait on CI, and why",
+        icon: TimerIcon,
+        keywords: [
+          "ci",
+          "wait",
+          "report",
+          "flaky",
+          "re-run",
+          "critical path",
+          "merge time",
+          "actions",
+        ],
+      },
     ],
   },
   {
@@ -255,6 +271,21 @@ export const NAV: NavGroup[] = [
         ],
       },
       {
+        title: "Coverage",
+        to: "/coverage",
+        description: "What tests run, over time, and what your change leaves untested",
+        icon: ShieldCheckIcon,
+        keywords: [
+          "test coverage",
+          "untested",
+          "patch coverage",
+          "pytest-cov",
+          "llvm-cov",
+          "lcov",
+          "trend",
+        ],
+      },
+      {
         title: "Dead code",
         to: "/dead-code",
         description: "Symbols and files nothing uses",
@@ -297,6 +328,25 @@ export const NAV: NavGroup[] = [
         description: "Your machines, as one fabric",
         icon: CpuIcon,
         keywords: ["devices", "machines", "fabric"],
+      },
+      {
+        title: "Secrets",
+        to: "/secrets",
+        description: "Secrets on this machine, what agents may use, and who used them",
+        icon: KeyRoundIcon,
+        keywords: [
+          "secrets & env",
+          "gm run",
+          "agent permissions",
+          "audit",
+          "env",
+          "variables",
+          "vault",
+          "aws secrets manager",
+          "1password",
+          "doppler",
+          "rotation",
+        ],
       },
       {
         title: "Settings",
@@ -528,21 +578,6 @@ export const ROADMAP: NavGroup[] = [
   {
     label: "Platform",
     items: [
-      {
-        title: "Secrets & Env",
-        to: "/secrets",
-        icon: KeyRoundIcon,
-        preview: true,
-        keywords: [
-          "env",
-          "variables",
-          "vault",
-          "aws secrets manager",
-          "1password",
-          "doppler",
-          "rotation",
-        ],
-      },
       {
         title: "Integrations",
         to: "/integrations",

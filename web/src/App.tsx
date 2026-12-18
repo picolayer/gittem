@@ -89,6 +89,8 @@ const ReleasesPage = page(() => import("@/pages/releases"), "ReleasesPage")
 const TelemetryPage = page(() => import("@/pages/telemetry"), "TelemetryPage")
 const UiTestsPage = page(() => import("@/pages/ui-tests"), "UiTestsPage")
 const DeadCodePage = page(() => import("@/pages/dead-code"), "DeadCodePage")
+const CoveragePage = page(() => import("@/pages/coverage"), "CoveragePage")
+const CiWaitPage = page(() => import("@/pages/ci-wait"), "CiWaitPage")
 const RoadmapPage = page(() => import("@/pages/roadmap"), "RoadmapPage")
 const NotFoundPage = page(() => import("@/pages/not-found"), "NotFoundPage")
 
@@ -150,6 +152,7 @@ function Shell() {
                   <Route path="/jobs/:id" element={<JobsPage />} />
                   <Route path="/code" element={<CodeRoute />} />
                   <Route path="/dead-code" element={<DeadCodePage />} />
+                  <Route path="/coverage" element={<CoveragePage />} />
                   <Route path="/roadmap" element={<RoadmapPage />} />
                   <Route path="/dependencies" element={<DependenciesPage />} />
                   <Route path="/design" element={<DesignPage />} />
@@ -181,6 +184,7 @@ function Shell() {
                   <Route path="/comments" element={<CommentsPage />} />
                   <Route path="/conflicts" element={<ConflictsPage />} />
                   <Route path="/watches" element={<WatchesPage />} />
+                  <Route path="/ci-wait" element={<CiWaitPage />} />
                   <Route path="/team" element={<TeamPage />} />
                   <Route path="/releases" element={<ReleasesPage />} />
                   <Route path="/telemetry" element={<TelemetryPage />} />

@@ -49,7 +49,7 @@ const KEYWORDS: &[&str] = &[
 
 /// Last PascalCase word: the role (`AppToolbarIconButton` → `Button`).
 fn role(name: &str) -> &str {
-    let i = name.char_indices().filter(|(_, c)| c.is_ascii_uppercase()).map(|(i, _)| i).last().unwrap_or(0);
+    let i = name.char_indices().filter(|(_, c)| c.is_ascii_uppercase()).map(|(i, _)| i).next_back().unwrap_or(0);
     &name[i..]
 }
 
@@ -228,7 +228,7 @@ pub fn analyze(dir: &Path, components: &[Component], code_files: &[PathBuf], ui_
         }
     }
     let mut parent: Vec<usize> = (0..components.len()).collect();
-    fn find(p: &mut Vec<usize>, x: usize) -> usize {
+    fn find(p: &mut [usize], x: usize) -> usize {
         let mut r = x;
         while p[r] != r {
             r = p[r];

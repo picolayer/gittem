@@ -56,9 +56,15 @@ interface State {
   depsVersion: number
   /** Bumped when the current project's conflict report is recomputed. */
   conflictsVersion: number
+  /** Bumped when a coverage run of the current project finishes. */
+  coverageVersion: number
   /** Bumped on watch events and watch changes in the current project. */
   watchVersion: number
   teamVersion: number
+  /** Bumped when a local service starts, becomes ready, stops or exits. */
+  localServicesVersion: number
+  /** Bumped when a worktree is made, removed or restored through gittem, or the template changes. */
+  worktreeLifecycleVersion: number
   lastEventAt: number | null
   projects: Record<string, Project>
   /** The hub's default project (`--repo`, else the first one). */
@@ -175,10 +181,24 @@ export const useHub = create<State & Actions>()((set, get) => {
         set({ checksVersion: get().checksVersion + 1 })
       touch()
     })
+    source.addEventListener("worktree_lifecycle", () => {
+      set({ worktreeLifecycleVersion: get().worktreeLifecycleVersion + 1 })
+      touch()
+    })
+    source.addEventListener("local_service", () => {
+      set({ localServicesVersion: get().localServicesVersion + 1 })
+      touch()
+    })
     source.addEventListener("deps", (e) => {
       const c = parse<{ project: string }>(e as MessageEvent)
       if (c && c.project === currentProjectId(get()))
         set({ depsVersion: get().depsVersion + 1 })
+      touch()
+    })
+    source.addEventListener("coverage", (e) => {
+      const c = parse<{ project: string }>(e as MessageEvent)
+      if (c && c.project === currentProjectId(get()))
+        set({ coverageVersion: get().coverageVersion + 1 })
       touch()
     })
     source.addEventListener("conflicts", (e) => {
@@ -305,9 +325,12 @@ export const useHub = create<State & Actions>()((set, get) => {
     logs: {},
     code: null,
     codeVersion: 0,
+    coverageVersion: 0,
     conflictsVersion: 0,
     watchVersion: 0,
     teamVersion: 0,
+    localServicesVersion: 0,
+    worktreeLifecycleVersion: 0,
     checksVersion: 0,
     worktrees: {},
     activeWorktrees: 0,

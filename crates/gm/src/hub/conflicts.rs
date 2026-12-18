@@ -135,7 +135,7 @@ fn shift(line: u32, moves: &[(u32, u32, u32, u32)]) -> u32 {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git")
+    let out = Command::new(crate::sysdetect::git())
         .arg("-C")
         .arg(dir)
         .args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=off"])

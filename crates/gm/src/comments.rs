@@ -404,8 +404,8 @@ fn suppression(raw_line: &str, comment: Option<&str>) -> Option<(String, Vec<Str
         return Some(("eslint-disable".into(), split(m[1].split("--").next().unwrap_or(""))));
     }
     for (pat, kind) in [("@ts-ignore", "@ts-ignore"), ("@ts-expect-error", "@ts-expect-error"), ("@ts-nocheck", "@ts-nocheck"), ("biome-ignore", "biome-ignore"), ("istanbul ignore", "istanbul ignore"), ("c8 ignore", "c8 ignore"), ("prettier-ignore", "prettier-ignore"), ("ReSharper disable", "ReSharper disable")] {
-        if c.starts_with(pat) {
-            let rest = c[pat.len()..].trim();
+        if let Some(rest) = c.strip_prefix(pat) {
+            let rest = rest.trim();
             let rules = if kind == "biome-ignore" || kind == "ReSharper disable" { split(rest.split(':').next().unwrap_or("")) } else { vec![] };
             return Some((kind.into(), rules));
         }

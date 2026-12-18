@@ -6,7 +6,9 @@ pub mod design;
 pub mod projects;
 pub mod state;
 pub mod conflicts;
+pub mod context;
 pub mod context_quality;
+pub mod fresh;
 pub mod watch;
 pub mod watches;
 pub mod worktrees;
@@ -14,6 +16,11 @@ pub mod team;
 mod team_api;
 pub mod cache;
 pub mod diag;
+pub mod lsp;
+pub mod edit;
+pub mod cov;
+pub mod procs;
+pub mod lifecycle;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -105,10 +112,24 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
         hub.forge.spawn_refresh(&p.id, &p.path);
     }
     // Watch projects and their worktrees: reindex on change, keep worktree status current.
+    let _ = diag::HUB_PORT.set(args.listen.port());
     watch::spawn(hub.clone());
     // Predict conflicts between in-flight work; turn PR, CI, conflict and job changes into events.
     watches::spawn_conflicts(hub.clone());
     watches::spawn(hub.clone());
+    crate::branches::spawn(hub.clone());
+    lifecycle::spawn_upkeep(hub.clone());
+    lifecycle::spawn_auto_setup(hub.clone());
+    // Services a person had running when the hub last stopped.
+    {
+        let h = hub.clone();
+        tokio::spawn(async move {
+            let started = h.procs.restore(&h).await;
+            if !started.is_empty() {
+                tracing::info!("started again: {}", started.join(", "));
+            }
+        });
+    }
     if let Some(addr) = args.team_listen {
         let peers = team_api::peer_router().with_state(hub.clone());
         let l = tokio::net::TcpListener::bind(addr).await?;
@@ -137,7 +158,6 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     println!();
     // Child processes the hub started (component previews) stop with it. Not a graceful
     // shutdown: live event streams never finish, so waiting for connections would hang.
-    let _ = diag::HUB_PORT.set(args.listen.port());
     let on_stop = hub.clone();
     tokio::spawn(async move {
         let term = async {
@@ -154,6 +174,8 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
         }
         on_stop.previews.stop_all().await;
         on_stop.diag.stop_all();
+        on_stop.lsp.stop_all();
+        on_stop.procs.stop_all();
         std::process::exit(0);
     });
     axum::serve(listener, app).await?;

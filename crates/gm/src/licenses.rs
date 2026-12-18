@@ -356,12 +356,10 @@ pub fn project_license(root: &Path, policy: &Policy) -> ProjectLicense {
             }
         }
     }
-    if let Ok(t) = std::fs::read_to_string(root.join("Cargo.toml")).map(|s| s.parse::<toml::Table>()) {
-        if let Ok(t) = t {
-            let lic = t.get("package").and_then(|p| p.get("license")).or_else(|| t.get("workspace").and_then(|w| w.get("package")).and_then(|p| p.get("license")));
-            if let Some(s) = lic.and_then(|v| v.as_str()).and_then(normalize) {
-                return mk(s, "Cargo.toml".into());
-            }
+    if let Ok(Ok(t)) = std::fs::read_to_string(root.join("Cargo.toml")).map(|s| s.parse::<toml::Table>()) {
+        let lic = t.get("package").and_then(|p| p.get("license")).or_else(|| t.get("workspace").and_then(|w| w.get("package")).and_then(|p| p.get("license")));
+        if let Some(s) = lic.and_then(|v| v.as_str()).and_then(normalize) {
+            return mk(s, "Cargo.toml".into());
         }
     }
     if let Ok(Ok(t)) = std::fs::read_to_string(root.join("pyproject.toml")).map(|s| s.parse::<toml::Table>()) {
@@ -406,7 +404,7 @@ pub fn load_policy(root: &Path) -> anyhow::Result<Policy> {
     if !p.exists() {
         return Ok(Policy::default());
     }
-    Ok(serde_yaml_ng::from_str(&std::fs::read_to_string(&p)?).map_err(|e| anyhow::anyhow!(".gittem/licenses.yaml: {e}"))?)
+    serde_yaml_ng::from_str(&std::fs::read_to_string(&p)?).map_err(|e| anyhow::anyhow!(".gittem/licenses.yaml: {e}"))
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -1,5 +1,12 @@
 import { getToken } from "./token"
 import type {
+  WorktreeCreated,
+  WorktreeLifecycle,
+  WorktreeRemoved,
+  WorktreeTemplate,
+  CoverageView,
+  SecretsView,
+  CoveragePatch,
   TeamOverview,
   TeamMessage,
   TeamTask,
@@ -26,6 +33,9 @@ import type {
   SymbolDetail,
   Topology,
   ForgeView,
+  CiReport,
+  CiEscapes,
+  CiTimes,
   ModuleGraph,
   Worktree,
   CommentsReport,
@@ -36,6 +46,9 @@ import type {
   WatchesView,
   Attention,
   ConflictSummary,
+  LocalServiceLine,
+  LocalServiceStatus,
+  LocalServicesView,
 } from "./types"
 
 export class ApiError extends Error {
@@ -156,6 +169,48 @@ export const api = {
     request<CodeSummary>(scoped("/api/code/reindex"), { method: "POST" }),
   design: () => request<DesignSystem>(scoped("/api/design")),
   services: () => request<Topology>(scoped("/api/services")),
+  localServices: () =>
+    request<LocalServicesView>(scoped("/api/local-services")),
+  worktreeLifecycle: () =>
+    request<WorktreeLifecycle>(scoped("/api/worktrees/lifecycle")),
+  createWorktree: (body: { branch: string; base?: string }) =>
+    request<WorktreeCreated>("/api/worktrees", {
+      method: "POST",
+      body: JSON.stringify({ ...body, project: currentProject ?? undefined }),
+    }),
+  removeWorktree: (body: {
+    path: string
+    force?: boolean
+    delete_branch?: boolean
+  }) =>
+    request<WorktreeRemoved>("/api/worktrees/remove", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  restoreWorktree: (id: string) =>
+    request<{ path: string }>("/api/worktrees/restore", {
+      method: "POST",
+      body: JSON.stringify({ id, project: currentProject ?? undefined }),
+    }),
+  buildWorktreeTemplate: () =>
+    request<WorktreeTemplate>(scoped("/api/worktrees/template"), {
+      method: "POST",
+    }),
+  localServiceAction: (name: string, action: "start" | "stop" | "restart") =>
+    request<LocalServiceStatus>(
+      scoped(`/api/local-services/${q(name)}/${action}`),
+      { method: "POST" }
+    ),
+  localServiceLogs: (name: string, since: number, wait = 0) =>
+    request<{
+      lines: LocalServiceLine[]
+      seq: number
+      status: LocalServiceStatus | null
+    }>(
+      scoped(
+        `/api/local-services/${q(name)}/logs?${since ? `since=${since}&wait=${wait}&last=3000` : "last=500"}`
+      )
+    ),
   worktrees: () =>
     request<{ project: string; worktrees: Worktree[]; active: number }>(
       scoped("/api/worktrees")
@@ -200,6 +255,37 @@ export const api = {
           : "?") +
         "summary=true"
     ),
+  secrets: (project?: string | null) =>
+    request<SecretsView>(scoped("/api/secrets", project ?? currentProject)),
+  syncSecrets: (stage: string, project?: string | null) => {
+    const url = scoped("/api/secrets/sync", project ?? currentProject)
+    return request<
+      { stage: string; synced: number; failed: string[]; ms: number }[]
+    >(`${url}${url.includes("?") ? "&" : "?"}stage=${q(stage)}`, {
+      method: "POST",
+    })
+  },
+  ciEscapes: (days: number, project?: string | null) =>
+    request<{ escapes: CiEscapes; text: string }>(
+      scoped(`/api/ci/escapes?days=${days}`, project ?? currentProject)
+    ),
+  ciTimes: (days: number, project?: string | null) =>
+    request<{ times: CiTimes; text: string }>(
+      scoped(`/api/ci/times?days=${days}`, project ?? currentProject)
+    ),
+  ciReport: (days: number, project?: string | null) =>
+    request<{ report: CiReport; text: string }>(
+      scoped(`/api/ci/report?days=${days}`, project ?? currentProject)
+    ),
+  coverage: (project?: string | null) =>
+    request<CoverageView>(scoped("/api/coverage", project ?? currentProject)),
+  runCoverage: (project?: string | null) =>
+    request<{ started: boolean }>(
+      scoped("/api/coverage/run", project ?? currentProject),
+      { method: "POST" }
+    ),
+  coveragePatch: (path: string, wait = 0) =>
+    request<CoveragePatch>(`/api/coverage/patch?path=${q(path)}&wait=${wait}`),
   deadcode: (project?: string | null) =>
     request<DeadCodeReport>(scoped("/api/deadcode", project ?? currentProject)),
   contextQuality: (project?: string | null) =>

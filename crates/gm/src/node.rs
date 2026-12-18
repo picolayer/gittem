@@ -27,6 +27,7 @@ pub struct NodeArgs {
 type Cancels = Arc<Mutex<HashMap<String, oneshot::Sender<()>>>>;
 
 pub async fn run(args: NodeArgs) -> anyhow::Result<()> {
+    crate::secrets::clear_stale_agent_marks();
     let hub = args.hub.trim_end_matches('/').to_string();
     let name = args.name.unwrap_or_else(|| sysdetect::slug(&sysdetect::host_name()));
     let workdir = match args.workdir {
@@ -48,6 +49,7 @@ pub async fn run(args: NodeArgs) -> anyhow::Result<()> {
         workdir: workdir.as_ref().map(|p| p.display().to_string()),
         version: env!("CARGO_PKG_VERSION").into(),
         labels: args.labels,
+        caps: vec![crate::protocol::CAP_JOB_SECRETS.into()],
     };
     let ws_url = format!(
         "{}/api/nodes/connect?token={}",
@@ -112,7 +114,7 @@ async fn session(url: &str, hello: &NodeHello, ctx: Arc<Ctx>) -> anyhow::Result<
         // placement policy steady) while still following real load within a few seconds.
         let mut cpu: Option<f32> = None;
         loop {
-            if tick % 15 == 0 {
+            if tick.is_multiple_of(15) {
                 // Disk stats every ~30 s: walking the gittem dir is not free.
                 let d = data_dir.clone();
                 if let Ok(v) = tokio::task::spawn_blocking(move || disk_stats(&d)).await {
@@ -150,10 +152,11 @@ async fn session(url: &str, hello: &NodeHello, ctx: Arc<Ctx>) -> anyhow::Result<
         };
         match serde_json::from_str::<HubMsg>(t.as_str()) {
             Ok(HubMsg::Welcome { node_id }) => println!("connected to hub as `{node_id}`"),
-            Ok(HubMsg::RunJob { job_id, command, sync, project }) => {
+            Ok(HubMsg::RunJob { job_id, command, sync, project, agent, stage, repo }) => {
                 let (cancel_tx, cancel_rx) = oneshot::channel();
                 ctx.cancels.lock().unwrap().insert(job_id.clone(), cancel_tx);
-                tokio::spawn(run_job(ctx.clone(), out_tx.clone(), job_id, command, sync, project, cancel_rx));
+                let spec = JobSpec { command, sync, project, agent, stage, repo };
+                tokio::spawn(run_job(ctx.clone(), out_tx.clone(), job_id, spec, cancel_rx));
             }
             Ok(HubMsg::CancelJob { job_id }) => {
                 if let Some(tx) = ctx.cancels.lock().unwrap().remove(&job_id) {
@@ -168,15 +171,19 @@ async fn session(url: &str, hello: &NodeHello, ctx: Arc<Ctx>) -> anyhow::Result<
     Ok(())
 }
 
-async fn run_job(
-    ctx: Arc<Ctx>,
-    out: mpsc::UnboundedSender<NodeMsg>,
-    job_id: String,
+struct JobSpec {
     command: String,
     sync: bool,
     project: Option<String>,
-    cancel: oneshot::Receiver<()>,
-) {
+    /// The agent that asked (None: a person).
+    agent: Option<String>,
+    /// Run with this stage's secrets.
+    stage: Option<String>,
+    repo: Option<String>,
+}
+
+async fn run_job(ctx: Arc<Ctx>, out: mpsc::UnboundedSender<NodeMsg>, job_id: String, spec: JobSpec, cancel: oneshot::Receiver<()>) {
+    let JobSpec { command, sync, project, agent, stage, repo } = spec;
     let log = |stream: &str, text: String| {
         let _ = out.send(NodeMsg::JobLog { job_id: job_id.clone(), stream: stream.into(), text });
     };
@@ -202,16 +209,39 @@ async fn run_job(
         ctx.workdir.clone().unwrap()
     };
 
-    let spawned = Command::new("sh")
-        .arg("-c")
-        .arg(&command)
-        .current_dir(&cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .env("GITTEM_JOB_ID", &job_id)
-        .kill_on_drop(true)
-        .spawn();
+    // With a stage, gm run starts the command with that stage's secrets (and, for an agent,
+    // applies the agent rules and redacts the output).
+    let mut cmd = match &stage {
+        Some(st) => {
+            let gm = std::env::current_exe().unwrap_or_else(|_| "gm".into());
+            let mut c = Command::new(gm);
+            c.args(["run", "--stage", st, "--", "sh", "-c", &command]);
+            c
+        }
+        None => {
+            let mut c = Command::new("sh");
+            c.arg("-c").arg(&command);
+            c
+        }
+    };
+    cmd.current_dir(&cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).env("GITTEM_JOB_ID", &job_id).kill_on_drop(true);
+    if let Some(r) = &repo {
+        // Snapshots have no git remote: name the repo whose secrets store to use.
+        cmd.env("GITTEM_SECRETS_REPO", r);
+    }
+    if let Some(a) = &agent {
+        cmd.env("GITTEM_AGENT", a);
+    }
+    // Its own process group, so cancelling stops everything the command started.
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let spawned = cmd.spawn();
+    // The job's process is marked as an agent's, so gm run anywhere below it applies agent
+    // rules even if the command clears GITTEM_AGENT from its environment.
+    let marker = match (&agent, &spawned) {
+        (Some(a), Ok(c)) => c.id().and_then(|pid| crate::secrets::mark_agent_process(pid, a)),
+        _ => None,
+    };
     let mut child = match spawned {
         Ok(c) => c,
         Err(e) => {
@@ -233,17 +263,50 @@ async fn run_job(
     let a = pump(Box::new(child.stdout.take().unwrap()), "stdout");
     let b = pump(Box::new(child.stderr.take().unwrap()), "stderr");
 
+    let group = child.id();
     let (exit_code, cancelled) = tokio::select! {
         status = child.wait() => (status.ok().and_then(|s| s.code()), false),
         _ = cancel => {
+            stop_group(group).await;
             let _ = child.kill().await;
             (None, true)
         }
     };
-    let _ = a.await;
-    let _ = b.await;
+    // Anything the command left running in the background goes with the job (long-running
+    // processes belong in gm services); otherwise it would hold the output pipes open.
+    stop_group(group).await;
+    let drain = async {
+        let _ = a.await;
+        let _ = b.await;
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(3), drain).await;
+    if let Some(m) = marker {
+        let _ = std::fs::remove_file(m);
+    }
     ctx.cancels.lock().unwrap().remove(&job_id);
     let _ = out.send(NodeMsg::JobDone { job_id, exit_code, cancelled });
+}
+
+/// Stop a job's process group: SIGTERM, then SIGKILL for whatever is left after 5 s.
+pub(crate) async fn stop_group(pgid: Option<u32>) {
+    #[cfg(unix)]
+    if let Some(g) = pgid.and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 1) {
+        // SAFETY: kill(2) on our own job's process group; no memory is involved.
+        let alive = || unsafe { libc::kill(-g, 0) } == 0;
+        if !alive() {
+            return;
+        }
+        unsafe { libc::kill(-g, libc::SIGTERM) };
+        for _ in 0..50 {
+            if !alive() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        unsafe { libc::kill(-g, libc::SIGKILL) };
+    }
+    #[cfg(not(unix))]
+    let _ = pgid;
 }
 
 /// Brings the node's copy of a project up to date with the hub, sending only what changed.

@@ -20,7 +20,7 @@ use std::time::Instant;
 use crate::index::Lang;
 
 /// Bump when symbol or occurrence extraction changes, so old packs are not reused.
-pub const EXTRACT_VERSION: u32 = 4;
+pub const EXTRACT_VERSION: u32 = 5;
 const MAGIC: &[u8; 4] = b"GMPC";
 
 pub type Key = [u8; 32];
@@ -59,7 +59,7 @@ pub type Pack = HashMap<Key, Arc<Entry>>;
 /// The pack's name: the origin remote normalized (`github.com/org/repo`), so worktrees and
 /// teammates' clones agree; a repo without an origin falls back to its path.
 pub fn repo_id(root: &Path) -> String {
-    let url = std::process::Command::new("git")
+    let url = std::process::Command::new(crate::sysdetect::git())
         .env("GIT_OPTIONAL_LOCKS", "0")
         .args(["-c", "core.fsmonitor=false", "-C"])
         .arg(root)

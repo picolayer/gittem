@@ -12,6 +12,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use tree_sitter::{Language, Node, Parser};
 
+mod explore;
+pub use explore::Options as ExploreOptions;
+
 /// Hand-written code can be big (a 3 MB GraphQL schema module): generated files are skipped by
 /// name and header instead, so the cap only guards against data blobs.
 const MAX_FILE_BYTES: u64 = 8_000_000;
@@ -186,6 +189,11 @@ pub struct Summary {
     pub languages: HashMap<String, usize>,
     pub indexed_at: u64,
     pub duration_ms: u64,
+    /// The checkout's commit and branch when the index was built.
+    pub commit: Option<String>,
+    pub branch: Option<String>,
+    /// Files of a known language left out of the index, by why.
+    pub unparsed: std::collections::BTreeMap<&'static str, usize>,
     /// Files parsed by the last build; the rest were reused from the previous index.
     pub reparsed: usize,
     /// Of the re-parsed files, how many came from the parse cache.
@@ -292,6 +300,8 @@ struct Parsed {
     occ: Vec<(u32, u32, u32)>,
     /// Content key in the parse cache.
     key: crate::parse_cache::Key,
+    /// Search terms, made on the first full-text search and kept while the file is unchanged.
+    terms: explore::TermsCell,
 }
 
 pub struct CodeIndex {
@@ -307,9 +317,9 @@ pub struct CodeIndex {
     pub reparsed: usize,
     /// Of those, how many came from the on-disk parse cache instead of tree-sitter.
     pub cache_hits: usize,
-    /// Files skipped as generated/minified or unparseable: path → (size, mtime), so a reindex
-    /// doesn't read them again while unchanged.
-    skipped: HashMap<String, (u64, i128)>,
+    /// Files of a known language left out, and why: path → (size, mtime, why), so a reindex
+    /// doesn't read them again while unchanged, and answers can say what they couldn't see.
+    skipped: HashMap<String, (u64, i128, Skip)>,
     by_path: HashMap<String, usize>,
     /// Name → files using it, with how many times.
     occ: HashMap<String, Vec<(u32, u32)>>,
@@ -329,11 +339,18 @@ pub struct CodeIndex {
     topology: std::sync::OnceLock<crate::topology::Topology>,
     imports: std::sync::OnceLock<Vec<Option<HashSet<usize>>>>,
     design: std::sync::OnceLock<std::sync::Arc<crate::design::DesignSystem>>,
+    /// Full-text statistics for `explore`, made on its first use.
+    text: std::sync::OnceLock<explore::TextIndex>,
     /// Other results derived from this snapshot of the tree (agent rules, MCP configs, checks),
     /// computed once and dropped with the index when files change.
     derived: std::sync::Mutex<HashMap<&'static str, std::sync::Arc<serde_json::Value>>>,
     pub indexed_at: u64,
     pub duration_ms: u64,
+    /// When the walk of the checkout began (ms): edits after it may be missing.
+    pub started_at: u64,
+    /// The checkout's commit and branch when the walk began.
+    pub commit: Option<String>,
+    pub branch: Option<String>,
 }
 
 /// Generated sources by name: EF Core migrations and model snapshots, designer files, codegen output.
@@ -373,6 +390,51 @@ pub fn is_test_path(path: &str) -> bool {
         || lower.split('/').any(|seg| seg.ends_with(".tests") || seg.ends_with(".test") || seg.ends_with(".integrationtests"))
 }
 
+/// Why a file of a language the index knows isn't in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Skip {
+    /// Over `MAX_FILE_BYTES`.
+    TooLarge,
+    /// Generated, by its name or its header.
+    Generated,
+    /// A line over 2,000 characters.
+    Minified,
+    /// Not UTF-8 text, or unreadable.
+    Unreadable,
+    /// tree-sitter returned no tree.
+    Unparsed,
+}
+
+impl Skip {
+    pub fn why(self) -> &'static str {
+        match self {
+            Skip::TooLarge => "over 8 MB",
+            Skip::Generated => "generated",
+            Skip::Minified => "minified",
+            Skip::Unreadable => "not UTF-8 text",
+            Skip::Unparsed => "didn't parse",
+        }
+    }
+}
+
+/// The checkout's commit and branch, as git reports them (None outside git).
+pub fn git_head(root: &Path) -> (Option<String>, Option<String>) {
+    let o = std::process::Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "core.fsmonitor=false", "rev-parse", "HEAD", "--abbrev-ref", "HEAD"])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stderr(std::process::Stdio::null())
+        .output();
+    let Some(o) = o.ok().filter(|o| o.status.success()) else { return (None, None) };
+    let t = String::from_utf8_lossy(&o.stdout);
+    let mut l = t.lines().map(str::trim);
+    let commit = l.next().filter(|c| c.len() >= 7).map(str::to_string);
+    let branch = l.next().filter(|b| !b.is_empty() && *b != "HEAD").map(str::to_string);
+    (commit, branch)
+}
+
 /// Paths skipped even when not gitignored.
 pub fn skip_dir(name: &str) -> bool {
     matches!(name, "node_modules" | "target" | "dist" | "build" | ".git" | "vendor" | "__pycache__" | ".venv" | "venv" | "bin" | "obj")
@@ -398,8 +460,10 @@ impl CodeIndex {
             .unwrap_or_default();
 
         // 1. Walk: candidate files, reusing unchanged ones.
-        let old_skipped: Option<&HashMap<String, (u64, i128)>> = prev.filter(|p| p.root == root).map(|p| &p.skipped);
-        let mut skipped: HashMap<String, (u64, i128)> = HashMap::new();
+        let started_at = crate::sysdetect::now_ms();
+        let (commit, branch) = git_head(&root);
+        let old_skipped: Option<&HashMap<String, (u64, i128, Skip)>> = prev.filter(|p| p.root == root).map(|p| &p.skipped);
+        let mut skipped: HashMap<String, (u64, i128, Skip)> = HashMap::new();
         enum Slot<'a> {
             Reuse(&'a Arc<Parsed>),
             Parse(PathBuf, String, Lang, u64, i128),
@@ -416,14 +480,19 @@ impl CodeIndex {
             }
             let Some(lang) = Lang::from_path(path) else { continue };
             let Ok(meta) = entry.metadata() else { continue };
-            if meta.len() > MAX_FILE_BYTES {
-                continue;
-            }
             let mtime = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos() as i128).unwrap_or(0);
             let rel = path.strip_prefix(&root).unwrap_or(path).to_string_lossy().replace('\\', "/");
-            if mtime < racy_after && old_skipped.and_then(|m| m.get(&rel)) == Some(&(meta.len(), mtime)) {
-                skipped.insert(rel, (meta.len(), mtime));
+            if meta.len() > MAX_FILE_BYTES {
+                skipped.insert(rel, (meta.len(), mtime, Skip::TooLarge));
                 continue;
+            }
+            if mtime < racy_after {
+                if let Some(&(size, m, why)) = old_skipped.and_then(|m| m.get(&rel)) {
+                    if (size, m) == (meta.len(), mtime) {
+                        skipped.insert(rel, (size, m, why));
+                        continue;
+                    }
+                }
             }
             match old.get(rel.as_str()) {
                 Some(p) if p.size == meta.len() && p.mtime_ns == mtime && mtime < racy_after => slots.push(Slot::Reuse(p)),
@@ -447,7 +516,7 @@ impl CodeIndex {
         let reparsed = jobs.len();
         let next = AtomicUsize::new(0);
         let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(jobs.len().max(1));
-        let mut fresh: Vec<(usize, Option<Parsed>)> = std::thread::scope(|sc| {
+        let mut fresh: Vec<(usize, Result<Parsed, Skip>)> = std::thread::scope(|sc| {
             let handles: Vec<_> = (0..workers)
                 .map(|_| {
                     sc.spawn(|| {
@@ -473,10 +542,10 @@ impl CodeIndex {
                 Slot::Parse(_, rel, _, size, mtime) => {
                     if let Some((j, p)) = fresh.peek_mut() {
                         if *j == i {
-                            match p.take() {
-                                Some(p) => parsed.push(Arc::new(p)),
-                                None => {
-                                    skipped.insert(rel.clone(), (*size, *mtime));
+                            match std::mem::replace(p, Err(Skip::Unparsed)) {
+                                Ok(p) => parsed.push(Arc::new(p)),
+                                Err(why) => {
+                                    skipped.insert(rel.clone(), (*size, *mtime, why));
                                 }
                             }
                             fresh.next();
@@ -612,9 +681,13 @@ impl CodeIndex {
             topology: Default::default(),
             imports: Default::default(),
             design: Default::default(),
+            text: Default::default(),
             derived: Default::default(),
             indexed_at: crate::sysdetect::now_ms(),
             duration_ms: start.elapsed().as_millis() as u64,
+            started_at,
+            commit,
+            branch,
         })
     }
 
@@ -634,6 +707,14 @@ impl CodeIndex {
     }
 
     /// Every file's path and language, in index order.
+    /// How many indexed files are in the folder `dir`, written as its repository path or as its
+    /// end (`services/x` for `src/app/services/x`); counts stop past `max`.
+    pub fn files_in(&self, dir: &str, max: usize) -> usize {
+        let dir = dir.trim_end_matches('/');
+        let (inside, under) = (format!("{dir}/"), format!("/{dir}/"));
+        self.files.iter().filter(|f| f.path.starts_with(&inside) || f.path.contains(&under)).take(max + 1).count()
+    }
+
     pub fn file_paths(&self) -> Vec<(String, String)> {
         self.files.iter().map(|f| (f.path.clone(), f.lang.name().to_string())).collect()
     }
@@ -687,8 +768,8 @@ impl CodeIndex {
                     let ac = &ac;
                     s.spawn(move || {
                         let mut v = Vec::new();
-                        for fi in a..(a + chunk).min(n) {
-                            let text = self.files[fi].content.as_bytes();
+                        for (i, f) in self.files[a..(a + chunk).min(n)].iter().enumerate() {
+                            let (fi, text) = (a + i, f.content.as_bytes());
                             let mut seen = HashSet::new();
                             for m in ac.find_overlapping_iter(text) {
                                 let ok = (m.start() == 0 || !word(text[m.start() - 1])) && (m.end() == text.len() || !word(text[m.end()]));
@@ -733,6 +814,14 @@ impl CodeIndex {
             .unwrap_or(0)
     }
 
+    /// The symbols defined with this name, anywhere.
+    pub fn defined_named(&self, name: &str) -> Vec<usize> {
+        self.occ
+            .get(name)
+            .map(|v| v.iter().flat_map(|&(f, _)| self.files[f as usize].symbols.iter().copied().filter(|&s| self.sym(s).name == name)).collect())
+            .unwrap_or_default()
+    }
+
     /// Files that use a symbol defined in `path` (reverse dependency edges).
     /// Position of `path` in `files`.
     pub fn file_index(&self, path: &str) -> Option<usize> {
@@ -762,6 +851,20 @@ impl CodeIndex {
         self.by_path.get(path).map(|&i| self.files[i].symbols.iter().map(|&s| self.sym(s)).collect()).unwrap_or_default()
     }
 
+    /// The symbol defined in `path` with this name (and container, when given): its position.
+    pub fn symbol_at(&self, path: &str, name: &str, container: Option<&str>) -> Option<usize> {
+        let &f = self.by_path.get(path)?;
+        self.files[f].symbols.iter().copied().find(|&s| {
+            let x = self.sym(s);
+            x.name == name && (container.is_none() || x.container.as_deref() == container)
+        })
+    }
+
+    /// Warm the full-text index `explore` uses, so the first question doesn't pay for it.
+    pub fn warm_text(&self) {
+        let _ = self.text_index();
+    }
+
     pub fn has_file(&self, path: &str) -> bool {
         self.by_path.contains_key(path)
     }
@@ -784,8 +887,42 @@ impl CodeIndex {
             languages,
             indexed_at: self.indexed_at,
             duration_ms: self.duration_ms,
+            commit: self.commit.clone(),
+            branch: self.branch.clone(),
+            unparsed: self.unparsed_counts(),
             reparsed: self.reparsed,
             cache_hits: self.cache_hits,
+        }
+    }
+
+    /// Files of a known language the index left out, with why, sorted by path.
+    pub fn unparsed(&self) -> Vec<(&str, Skip)> {
+        let mut v: Vec<(&str, Skip)> = self.skipped.iter().map(|(p, &(_, _, why))| (p.as_str(), why)).collect();
+        v.sort_unstable_by_key(|&(p, _)| p);
+        v
+    }
+
+    pub fn unparsed_counts(&self) -> std::collections::BTreeMap<&'static str, usize> {
+        let mut m = std::collections::BTreeMap::new();
+        for &(_, _, why) in self.skipped.values() {
+            *m.entry(why.why()).or_insert(0) += 1;
+        }
+        m
+    }
+
+    /// Whether a file on disk is no longer what the index read: changed, deleted, or new and not
+    /// yet indexed. None for a path the index never knew and that doesn't exist.
+    pub fn disk_differs(&self, rel: &str) -> Option<bool> {
+        let meta = std::fs::metadata(self.root.join(rel)).ok();
+        let known = self.by_path.get(rel).map(|&i| (self.parsed[i].size, self.parsed[i].mtime_ns)).or_else(|| self.skipped.get(rel).map(|&(s, m, _)| (s, m)));
+        match (known, meta) {
+            (None, None) => None,
+            (None, Some(_)) => Some(Lang::from_path(Path::new(rel)).is_some()),
+            (Some(_), None) => Some(true),
+            (Some((size, mtime)), Some(m)) => {
+                let now = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos() as i128).unwrap_or(0);
+                Some(size != m.len() || mtime != now)
+            }
         }
     }
 
@@ -826,9 +963,7 @@ impl CodeIndex {
         let mut scored: Vec<(usize, (bool, bool, usize), usize)> = Vec::new(); // (match score, rank, idx)
         for (i, n) in self.lower.iter().enumerate() {
             let n = n.as_str();
-            let score = if q.is_empty() {
-                0
-            } else if n == q.as_str() {
+            let score = if q.is_empty() || n == q.as_str() {
                 0
             } else if n.starts_with(&q) {
                 1
@@ -906,13 +1041,60 @@ impl CodeIndex {
         let mut all: Vec<Reference> = Vec::new();
         let (mut total, mut unlinked_n) = (0, 0);
         let Some(occs) = self.occ.get(&sym.name) else { return (all, 0, 0) };
+        let family = def_file.map(|d| self.files[d].lang.family());
+        // A Rust item without `pub` is seen only in its module and the modules under it:
+        // `hub/procs.rs` → files in `hub/procs/`; `hub/mod.rs` or a crate root → its folder.
+        let private_rust = def_file.is_some_and(|d| self.files[d].lang == Lang::Rust)
+            && sym.container.is_none()
+            && !sym.sig.as_deref().unwrap_or("pub").trim_start().starts_with("pub");
+        let module_dir = {
+            let p = &sym.path;
+            let file = p.rsplit('/').next().unwrap_or(p);
+            let dir = p.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+            if matches!(file, "mod.rs" | "lib.rs" | "main.rs") { format!("{dir}/") } else { format!("{}/", p.trim_end_matches(".rs")) }
+        };
+        // From another module, a top-level Rust item is reached by its module's path: `procs::key`,
+        // `procs::{key, …}` or `procs::*` (in a `use` or not); a module under it may say
+        // `super::key` (not `super::*`: in a file's own `mod tests`, that is the file itself), and
+        // any module `crate::` for a crate root's items. A bare `key` in a file that names the
+        // module only for other items is another thing with the same name.
+        let rust_path = (def_file.is_some_and(|d| self.files[d].lang == Lang::Rust) && sym.container.is_none()).then(|| {
+            let p = &sym.path;
+            let mut parts: Vec<&str> = p.split('/').collect();
+            let file = parts.pop().unwrap_or("");
+            let module = match file.trim_end_matches(".rs") {
+                "lib" | "main" => "crate".to_string(),
+                "mod" => parts.last().copied().unwrap_or("crate").to_string(),
+                s => s.to_string(),
+            };
+            let name = regex::escape(&sym.name);
+            let m = regex::escape(&module);
+            let path = regex::Regex::new(&format!(r"\b{m}\s*::\s*(?:{name}\b|\*|\{{[^{{}}]*(?:\b{name}\b|\*)[^{{}}]*\}})")).ok();
+            let up = regex::Regex::new(&format!(r"\bsuper\s*::\s*(?:{name}\b|\{{[^{{}}]*\b{name}\b[^{{}}]*\}})")).ok();
+            (path, up)
+        });
         for &(fi, _) in occs {
+            // A Rust file never uses a TypeScript constant: the same name in another language
+            // family is a coincidence.
+            if family.is_some_and(|f| self.files[fi as usize].lang.family() != f) {
+                continue;
+            }
             let p = &self.parsed[fi as usize];
             let Some(n) = p.names.iter().position(|x| *x == sym.name) else { continue };
             let mut linked = match (imports.get(fi as usize), def_file) {
                 (Some(Some(set)), Some(d)) => Some(fi as usize == d || set.contains(&d)),
                 _ => None,
             };
+            if private_rust && Some(fi as usize) != def_file && !self.files[fi as usize].path.starts_with(&module_dir) {
+                linked = Some(false);
+            }
+            if let Some((Some(path), Some(up))) = &rust_path
+                && Some(fi as usize) != def_file
+                && linked != Some(false)
+            {
+                let child = self.files[fi as usize].path.starts_with(&module_dir);
+                linked = Some(path.is_match(&p.content) || child && up.is_match(&p.content));
+            }
             // A file with its own top-level definition of the name uses that one.
             if sym.container.is_none() && Some(fi as usize) != def_file && p.syms.iter().any(|s| s.name == sym.name && s.container.is_none()) {
                 linked = Some(false);
@@ -1288,14 +1470,17 @@ fn assign_ids(syms: &mut [Symbol]) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn parse_file(parsers: &mut HashMap<Lang, Parser>, path: &Path, rel: &str, lang: Lang, size: u64, mtime_ns: i128, pack: &crate::parse_cache::Pack, hits: &AtomicUsize) -> Option<Parsed> {
+fn parse_file(parsers: &mut HashMap<Lang, Parser>, path: &Path, rel: &str, lang: Lang, size: u64, mtime_ns: i128, pack: &crate::parse_cache::Pack, hits: &AtomicUsize) -> Result<Parsed, Skip> {
     if is_generated_name(rel) {
-        return None;
+        return Err(Skip::Generated);
     }
-    let content = std::fs::read_to_string(path).ok()?;
+    let content = std::fs::read_to_string(path).map_err(|_| Skip::Unreadable)?;
     // Skip minified/generated files.
-    if content.lines().any(|l| l.len() > 2000) || has_generated_header(&content) {
-        return None;
+    if has_generated_header(&content) {
+        return Err(Skip::Generated);
+    }
+    if content.lines().any(|l| l.len() > 2000) {
+        return Err(Skip::Minified);
     }
     let key = crate::parse_cache::key(lang, content.as_bytes());
     if let Some(e) = pack.get(&key) {
@@ -1317,15 +1502,15 @@ fn parse_file(parsers: &mut HashMap<Lang, Parser>, path: &Path, rel: &str, lang:
             })
             .collect();
         assign_ids(&mut syms);
-        return Some(Parsed { path: rel.to_string(), lang, size, mtime_ns, content: content.into(), syms, names: e.names.clone(), occ: e.occ.clone(), key });
+        return Ok(Parsed { path: rel.to_string(), lang, size, mtime_ns, content: content.into(), syms, names: e.names.clone(), occ: e.occ.clone(), key, terms: Default::default() });
     }
     let parser = parsers.entry(lang).or_insert_with(|| {
         let mut p = Parser::new();
         p.set_language(&lang.language()).expect("grammar version mismatch");
         p
     });
-    let FileParse { syms, names, occ } = parse_with(parser, lang, rel, &content)?;
-    Some(Parsed { path: rel.to_string(), lang, size, mtime_ns, content: content.into(), syms, names, occ, key })
+    let FileParse { syms, names, occ } = parse_with(parser, lang, rel, &content).ok_or(Skip::Unparsed)?;
+    Ok(Parsed { path: rel.to_string(), lang, size, mtime_ns, content: content.into(), syms, names, occ, key, terms: Default::default() })
 }
 
 /// A declaration's header without its body, collapsed onto one line, and the first line of its
@@ -1334,9 +1519,13 @@ fn describe(lang: Lang, node: Node, src: &str) -> (Option<String>, Option<String
     // `const f = () => {}`: the body is the function's; `export`/declaration keywords come from parents.
     let mut outer = node;
     let mut body = node.child_by_field_name("body").or_else(|| node.child_by_field_name("accessors"));
-    if node.kind() == "variable_declarator" {
-        if let Some(v) = node.child_by_field_name("value") {
-            body = v.child_by_field_name("body");
+    if node.kind() == "variable_declarator" || node.kind() == "assignment" || node.kind().ends_with("field_definition") {
+        if let Some(v) = node.child_by_field_name("value").or_else(|| node.child_by_field_name("right")) {
+            let f = js_unwrap(v);
+            body = f.child_by_field_name("body");
+            if body.is_none() && (v.end_byte() - v.start_byte() > 80 || text(v, src).contains('\n')) {
+                body = Some(v);
+            }
         }
         if let Some(p) = node.parent().filter(|p| matches!(p.kind(), "lexical_declaration" | "variable_declaration")) {
             outer = p;
@@ -1450,6 +1639,34 @@ fn doc_text(line: &str) -> Option<String> {
     None
 }
 
+/// The expression inside `(x)`, `x as T`, `x satisfies T`, `x!` and `<T>x`.
+fn js_unwrap(mut v: Node) -> Node {
+    while matches!(v.kind(), "parenthesized_expression" | "as_expression" | "satisfies_expression" | "non_null_expression" | "type_assertion") {
+        let Some(inner) = v.named_child(0) else { break };
+        v = inner;
+    }
+    v
+}
+
+fn js_is_fn(kind: &str) -> bool {
+    matches!(kind, "arrow_function" | "function_expression" | "function" | "generator_function")
+}
+
+/// The declaration `node` belongs to, when that declaration sits at the top of the file
+/// (directly, or inside an `export`). `decls` are the declaration kinds; `roots` the file's.
+fn module_level<'a>(node: Node<'a>, decls: &[&str], roots: &[&str]) -> Option<Node<'a>> {
+    let mut decl = node.parent()?;
+    if decl.kind().ends_with("_spec_list") {
+        decl = decl.parent()?; // Go: `var ( … )`
+    }
+    let decl = Some(decl).filter(|p| decls.contains(&p.kind()))?;
+    let mut up = decl.parent()?;
+    if up.kind() == "export_statement" {
+        up = up.parent()?;
+    }
+    roots.contains(&up.kind()).then_some(decl)
+}
+
 fn cap(s: &str, n: usize) -> String {
     if s.len() <= n {
         return s.to_string();
@@ -1486,13 +1703,42 @@ fn extract(lang: Lang, root: Node, src: &str, rel: &str, symbols: &mut Vec<Symbo
         let mut sym_kind = def_kind(lang, kind);
         let mut name_node = node.child_by_field_name("name");
 
-        // JS/TS: const foo = () => {} / function () {}
-        if matches!(lang, Lang::TypeScript | Lang::Tsx | Lang::JavaScript) && kind == "variable_declarator" {
-            if let Some(v) = node.child_by_field_name("value") {
-                if matches!(v.kind(), "arrow_function" | "function_expression" | "function") {
-                    sym_kind = Some("function");
+        if matches!(lang, Lang::TypeScript | Lang::Tsx | Lang::JavaScript) {
+            match kind {
+                // `const foo = () => {}`, also behind `as`, `satisfies` or parentheses; other
+                // declarations only at module scope, as constants.
+                "variable_declarator" if name_node.is_some_and(|n| n.kind() == "identifier") => {
+                    if node.child_by_field_name("value").map(js_unwrap).is_some_and(|v| js_is_fn(v.kind())) {
+                        sym_kind = Some("function");
+                    } else if let Some(decl) = module_level(node, &["lexical_declaration", "variable_declaration"], &["program"]) {
+                        sym_kind = Some(if text(decl, src).starts_with("const") { "const" } else { "variable" });
+                    }
+                }
+                // `return function createApp() {}`: a named function expression (a declarator's
+                // value is the declarator's symbol).
+                "function_expression" if node.parent().is_none_or(|p| p.kind() != "variable_declarator") => sym_kind = Some("function"),
+                // Class fields holding a function: `handle = () => {}`.
+                "public_field_definition" | "field_definition"
+                    if node.child_by_field_name("value").map(js_unwrap).is_some_and(|v| js_is_fn(v.kind())) => {
+                        sym_kind = Some("method");
+                        name_node = name_node.or_else(|| node.child_by_field_name("property")).filter(|n| n.kind() == "property_identifier" || n.kind() == "private_property_identifier");
+                    }
+                _ => {}
+            }
+        }
+        // Module constants: `TIMEOUT = 30` in Python, `const`/`var` at package level in Go.
+        if lang == Lang::Python && kind == "assignment" {
+            let left = node.child_by_field_name("left").filter(|l| l.kind() == "identifier");
+            if let (Some(l), Some(_)) = (left, module_level(node, &["expression_statement"], &["module"])) {
+                let n = text(l, src);
+                if !n.starts_with("__") {
+                    sym_kind = Some(if n.len() > 1 && n.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') { "const" } else { "variable" });
+                    name_node = Some(l);
                 }
             }
+        }
+        if lang == Lang::Go && matches!(kind, "const_spec" | "var_spec") && module_level(node, &["const_declaration", "var_declaration"], &["source_file"]).is_some() {
+            sym_kind = Some(if kind == "const_spec" { "const" } else { "variable" });
         }
         if lang == Lang::Go && kind == "method_declaration" {
             if let Some(recv) = node.child_by_field_name("receiver") {
@@ -1575,6 +1821,45 @@ mod tests {
     }
 
     #[test]
+    fn functions_behind_casts_and_module_constants() {
+        let kinds = |lang, src: &str| {
+            let p = parse_source(lang, "f", src).unwrap();
+            p.syms.into_iter().map(|s| (s.name, s.kind, s.container, s.sig.unwrap_or_default())).collect::<Vec<_>>()
+        };
+        let ts = kinds(
+            Lang::TypeScript,
+            "export const createApp = ((...args) => {\n  return 1\n}) as CreateAppFunction<Element>\n\
+             export function createAppAPI(render) {\n  return function createApp(root) {\n    return root\n  }\n}\n\
+             export const MAX_DEPTH = 5\nconst { a, b } = obj\nlet counter = 0\n\
+             export const routes = [\n  { path: '/', name: 'home' },\n]\n\
+             class Store {\n  handle = () => {}\n  size = 3\n}\n\
+             function f() {\n  const local = 1\n  return local\n}\n",
+        );
+        let has = |name: &str, kind: &str| ts.iter().any(|s| s.0 == name && s.1 == kind);
+        assert_eq!(ts.iter().filter(|s| s.0 == "createApp").count(), 2, "{ts:?}");
+        assert!(has("createApp", "function") && has("createAppAPI", "function"), "{ts:?}");
+        assert!(has("MAX_DEPTH", "const") && has("counter", "variable") && has("routes", "const"), "{ts:?}");
+        assert!(has("handle", "method"), "{ts:?}");
+        for not in ["local", "size", "a", "{ a, b }"] {
+            assert!(!ts.iter().any(|s| s.0 == not), "{not} in {ts:?}");
+        }
+        // A long value isn't part of the signature.
+        let routes = ts.iter().find(|s| s.0 == "routes").unwrap();
+        assert_eq!(routes.3, "export const routes");
+        assert_eq!(ts.iter().find(|s| s.0 == "MAX_DEPTH").unwrap().3, "export const MAX_DEPTH = 5");
+
+        let py = kinds(Lang::Python, "DEFAULT_TIMEOUT = 30\nlogger = get_logger()\n__all__ = ['x']\na, b = 1, 2\nclass A:\n    size = 3\ndef f():\n    x = 1\n");
+        assert!(py.iter().any(|s| s.0 == "DEFAULT_TIMEOUT" && s.1 == "const"), "{py:?}");
+        assert!(py.iter().any(|s| s.0 == "logger" && s.1 == "variable"), "{py:?}");
+        for not in ["__all__", "size", "x", "a"] {
+            assert!(!py.iter().any(|s| s.0 == not), "{not} in {py:?}");
+        }
+        let go = kinds(Lang::Go, "package p\nconst MaxRetries = 3\nvar (\n  ErrGone = errors.New(\"gone\")\n)\nfunc f() {\n  const local = 1\n}\n");
+        assert!(go.iter().any(|s| s.0 == "MaxRetries" && s.1 == "const") && go.iter().any(|s| s.0 == "ErrGone" && s.1 == "variable"), "{go:?}");
+        assert!(!go.iter().any(|s| s.0 == "local"), "{go:?}");
+    }
+
+    #[test]
     fn incremental_reindex_reuses_files_and_keeps_ids() {
         let t = std::env::temp_dir().join(format!("gm-index-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(t.join("src")).unwrap();
@@ -1595,6 +1880,43 @@ mod tests {
         let i = b.symbol_by_id(&alpha.id).expect("id survives reindex");
         assert_eq!(b.sym(i).name, "alpha");
         assert_eq!(b.symbol_detail(i).references.len(), 2);
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn says_what_it_left_out_and_what_changed_since() {
+        let t = std::env::temp_dir().join(format!("gm-index-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(t.join("src")).unwrap();
+        std::fs::write(t.join("src/a.py"), "def alpha():\n    return 1\n").unwrap();
+        std::fs::write(t.join("src/app.min.js"), format!("{}\n", "function a(){return 1};".repeat(200))).unwrap();
+        std::fs::write(t.join("src/api_pb2.py"), "X = 1\n").unwrap();
+        std::fs::write(t.join("src/gen.py"), "# Code generated by protoc. DO NOT EDIT.\nX = 1\n").unwrap();
+        std::fs::write(t.join("src/big.py"), "x = 1\n".repeat(1_400_000)).unwrap();
+        let old = SystemTime::now() - std::time::Duration::from_secs(10);
+        for f in ["src/a.py", "src/app.min.js", "src/api_pb2.py", "src/gen.py", "src/big.py"] {
+            std::fs::File::options().write(true).open(t.join(f)).unwrap().set_modified(old).unwrap();
+        }
+        let a = CodeIndex::build(&t).unwrap();
+        let left: Vec<(&str, Skip)> = a.unparsed();
+        assert_eq!(left, vec![("src/api_pb2.py", Skip::Generated), ("src/app.min.js", Skip::Minified), ("src/big.py", Skip::TooLarge), ("src/gen.py", Skip::Generated)]);
+        assert_eq!(a.summary().unparsed.get("generated"), Some(&2));
+        assert!(a.commit.is_none(), "not a git checkout");
+
+        // The reasons survive an incremental build that reuses the skipped files.
+        let b = CodeIndex::build_incremental(&t, Some(&a)).unwrap();
+        assert_eq!(b.unparsed(), left);
+
+        assert_eq!(b.disk_differs("src/a.py"), Some(false));
+        assert_eq!(b.disk_differs("src/big.py"), Some(false));
+        std::fs::write(t.join("src/a.py"), "def alpha():\n    return 2\n").unwrap();
+        assert_eq!(b.disk_differs("src/a.py"), Some(true), "edited");
+        std::fs::write(t.join("src/b.py"), "x = 1\n").unwrap();
+        assert_eq!(b.disk_differs("src/b.py"), Some(true), "new code file");
+        std::fs::write(t.join("src/notes.txt"), "x").unwrap();
+        assert_eq!(b.disk_differs("src/notes.txt"), Some(false), "not code");
+        std::fs::remove_file(t.join("src/gen.py")).unwrap();
+        assert_eq!(b.disk_differs("src/gen.py"), Some(true), "deleted");
+        assert_eq!(b.disk_differs("src/never.py"), None);
         let _ = std::fs::remove_dir_all(&t);
     }
 }
