@@ -336,10 +336,12 @@ pub fn keystore() -> &'static str {
 fn store_key() -> Result<[u8; 32]> {
     #[cfg(target_os = "macos")]
     if keystore() == "keychain" {
-        let entry = keyring::Entry::new("gittem-secrets", "store-key")?;
+        // The login keychain, where keyring 3 kept it too: the same item is found after an upgrade.
+        let store: std::sync::Arc<keyring_core::CredentialStore> = apple_native_keyring_store::keychain::Store::new()?;
+        let entry = keyring_core::Entry::new_in_store(&store, "gittem-secrets", "store-key")?;
         match entry.get_password() {
             Ok(h) => return unhex(&h).and_then(|v| v.try_into().ok()).ok_or_else(|| anyhow!("the keychain's gittem key is malformed")),
-            Err(keyring::Error::NoEntry) => {
+            Err(keyring_core::Error::NoEntry) => {
                 let mut k = [0u8; 32];
                 getrandom::fill(&mut k).map_err(|e| anyhow!("{e}"))?;
                 entry.set_password(&hex(&k))?;
@@ -389,15 +391,15 @@ pub fn read_items(root: &Path, stage: &str) -> Result<BTreeMap<String, Item>> {
 fn seal(key: &[u8; 32], aad: &str, plain: &[u8]) -> Result<Vec<u8>> {
     let mut nonce = [0u8; 24];
     getrandom::fill(&mut nonce).map_err(|e| anyhow!("{e}"))?;
-    let ct = XChaCha20Poly1305::new(key.into()).encrypt(XNonce::from_slice(&nonce), Payload { msg: plain, aad: aad.as_bytes() }).map_err(|_| anyhow!("encrypting failed"))?;
+    let ct = XChaCha20Poly1305::new(key.into()).encrypt(&XNonce::from(nonce), Payload { msg: plain, aad: aad.as_bytes() }).map_err(|_| anyhow!("encrypting failed"))?;
     let mut blob = nonce.to_vec();
     blob.extend(ct);
     Ok(blob)
 }
 
 fn open(key: &[u8; 32], aad: &str, blob: &[u8]) -> Option<Vec<u8>> {
-    (blob.len() >= 24).then_some(())?;
-    XChaCha20Poly1305::new(key.into()).decrypt(XNonce::from_slice(&blob[..24]), Payload { msg: &blob[24..], aad: aad.as_bytes() }).ok()
+    let (nonce, msg) = blob.split_first_chunk::<24>()?;
+    XChaCha20Poly1305::new(key.into()).decrypt(&XNonce::from(*nonce), Payload { msg, aad: aad.as_bytes() }).ok()
 }
 
 fn write_items(root: &Path, stage: &str, items: &BTreeMap<String, Item>, mut meta: Meta) -> Result<()> {
@@ -1052,6 +1054,18 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A store written by an earlier gm must still open after a dependency upgrade: this blob was
+    /// sealed by chacha20poly1305 0.10 (XChaCha20-Poly1305, nonce first).
+    #[test]
+    fn stores_sealed_by_earlier_versions_still_open() {
+        let blob = unhex("000102030405060708090a0b0c0d0e0f1011121314151617d335ead5b34310e07ce5bb65888ddb813efb4b7277855205d160baa0e8492bd32e8905094caa5e99cc19").unwrap();
+        assert_eq!(open(&[7; 32], "dev", &blob).as_deref(), Some(&b"{\"API_KEY\":\"not-a-secret\"}"[..]));
+        assert_eq!(open(&[7; 32], "prod", &blob), None, "the stage is authenticated");
+        assert_eq!(open(&[7; 32], "dev", &blob[..20]), None);
+        let sealed = seal(&[9; 32], "dev", b"x").unwrap();
+        assert_eq!(open(&[9; 32], "dev", &sealed).as_deref(), Some(&b"x"[..]));
+    }
 
     /// Agents read the policy as merged on origin, whether or not the clone knows origin/HEAD
     /// (with it, the default branch comes back as `origin/main`).
