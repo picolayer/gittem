@@ -62,10 +62,7 @@ async fn handle_node(hub: SharedHub, socket: WebSocket) {
     loop {
         // Nodes heartbeat every 2 s; 15 s of silence means the node is gone.
         let next = tokio::time::timeout(Duration::from_secs(15), stream.next()).await;
-        let msg = match next {
-            Ok(Some(Ok(m))) => m,
-            _ => break,
-        };
+        let Ok(Some(Ok(msg))) = next else { break };
         let Message::Text(t) = msg else {
             if matches!(msg, Message::Close(_)) {
                 break;

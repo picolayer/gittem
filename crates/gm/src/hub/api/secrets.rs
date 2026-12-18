@@ -18,25 +18,22 @@ pub(super) async fn secrets_view(State(hub): State<SharedHub>, Query(q): Query<D
     };
     match tokio::task::spawn_blocking(move || {
         use crate::secrets as s;
-        let (policy, from) = match s::load_policy(&root, false) {
-            Ok(x) => x,
-            // No policy in this checkout: still show what another checkout of the same repo
-            // synced (the store is keyed by repo, not folder). Agents get none of it here.
-            Err(_) => {
-                let mut stored: Vec<serde_json::Value> = std::fs::read_dir(s::dir(&root))
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .filter_map(|e| {
-                        let stage = e.file_name().to_str()?.strip_suffix(".json")?.to_string();
-                        let m = s::read_meta(&root, &stage)?;
-                        let names: Vec<serde_json::Value> = m.names.iter().map(|(n, x)| serde_json::json!({ "name": n, "kind": x.kind, "from": x.from, "agents": false })).collect();
-                        Some(serde_json::json!({ "stage": stage, "synced_at": m.synced_at, "names": names, "failed": m.failed, "agents": false }))
-                    })
-                    .collect();
-                stored.sort_by_key(|v| std::cmp::Reverse(v["synced_at"].as_u64()));
-                return serde_json::json!({ "configured": false, "keystore": s::keystore(), "stored": stored });
-            }
+        // No policy in this checkout: still show what another checkout of the same repo synced
+        // (the store is keyed by repo, not folder). Agents get none of it here.
+        let Ok((policy, from)) = s::load_policy(&root, false) else {
+            let mut stored: Vec<serde_json::Value> = std::fs::read_dir(s::dir(&root))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|e| {
+                    let stage = e.file_name().to_str()?.strip_suffix(".json")?.to_string();
+                    let m = s::read_meta(&root, &stage)?;
+                    let names: Vec<serde_json::Value> = m.names.iter().map(|(n, x)| serde_json::json!({ "name": n, "kind": x.kind, "from": x.from, "agents": false })).collect();
+                    Some(serde_json::json!({ "stage": stage, "synced_at": m.synced_at, "names": names, "failed": m.failed, "agents": false }))
+                })
+                .collect();
+            stored.sort_by_key(|v| std::cmp::Reverse(v["synced_at"].as_u64()));
+            return serde_json::json!({ "configured": false, "keystore": s::keystore(), "stored": stored });
         };
         let agent_policy = s::load_policy(&root, true).map(|(_, f)| f).map_err(|e| e.to_string());
         let stages: Vec<String> = if policy.stages.is_empty() { vec![policy.default_stage()] } else { policy.stages.clone() };
