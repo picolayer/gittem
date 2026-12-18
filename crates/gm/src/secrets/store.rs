@@ -2,7 +2,6 @@
 //! and opening each stage's file, and the names stored, which are safe to show.
 
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::text::hex;
@@ -105,21 +104,8 @@ fn store_key() -> Result<[u8; 32]> {
     let mut k = [0u8; 32];
     getrandom::fill(&mut k).map_err(|e| anyhow!("{e}"))?;
     std::fs::create_dir_all(path.parent().unwrap())?;
-    write_private(&path, hex(&k).as_bytes())?;
+    crate::files::write_private(&path, hex(&k).as_bytes())?;
     Ok(k)
-}
-
-pub(super) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
-    let tmp = path.with_extension("tmp");
-    {
-        let mut o = std::fs::OpenOptions::new();
-        o.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        o.open(&tmp)?.write_all(bytes)?;
-    }
-    std::fs::rename(&tmp, path)?;
-    Ok(())
 }
 
 pub fn read_meta(root: &Path, stage: &str) -> Option<Meta> {
@@ -162,10 +148,10 @@ pub(super) fn write_items(root: &Path, stage: &str, items: &BTreeMap<String, Ite
         tracing::warn!("couldn't make {} private to you: {e}", d.display());
     }
     let blob = seal(&store_key()?, stage, &serde_json::to_vec(items)?)?;
-    write_private(&d.join(format!("{stage}.enc")), &blob)?;
+    crate::files::write_private(&d.join(format!("{stage}.enc")), &blob)?;
     meta.names =
         items.iter().map(|(k, i)| (k.clone(), NameMeta { from: i.from.clone(), kind: i.kind.clone() })).collect();
-    write_private(&d.join(format!("{stage}.json")), &serde_json::to_vec_pretty(&meta)?)?;
+    crate::files::write_private(&d.join(format!("{stage}.json")), &serde_json::to_vec_pretty(&meta)?)?;
     Ok(())
 }
 

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::audit::audit;
 use super::env::env_for;
-use super::store::{Item, Meta, read_items, write_items, write_private};
+use super::store::{Item, Meta, read_items, write_items};
 use super::sync::{sync, sync_opts};
 use super::{POLICY_FILE, Policy, PolicyFrom, detect_agent, dir, hash, keystore, load_policy, read_audit, read_meta};
 use anyhow::{Context, Result, anyhow, bail};
@@ -218,7 +218,7 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
             let text = std::fs::read_to_string(root.join(POLICY_FILE)).context("no .gittem/secrets.yaml")?;
             serde_yaml_ng::from_str::<Policy>(&text).context("reading .gittem/secrets.yaml")?;
             std::fs::create_dir_all(dir(root))?;
-            write_private(&dir(root).join("trusted-policy"), hash(&text).as_bytes())?;
+            crate::files::write_private(&dir(root).join("trusted-policy"), hash(&text).as_bytes())?;
             audit(root, &None, "trust", "", &hash(&text), 0, true);
             println!("✓ agents here now use this copy of {POLICY_FILE}, until it changes");
             Ok(0)
@@ -254,7 +254,7 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
                     i.value.replace('\\', "\\\\").replace('"', "\\\"").replace('$', "$$").replace('\n', "\\n")
                 ));
             }
-            write_private(&target, s.as_bytes())?;
+            crate::files::write_private(&target, s.as_bytes())?;
             audit(root, &None, "export", &stage, &target.to_string_lossy(), items.len(), true);
             println!("✓ {} variables written to {} (0600)", items.len(), target.display());
             Ok(0)

@@ -151,14 +151,12 @@ pub fn put(repo: &str, entries: Pack, force: bool) {
         let pack = loaded().lock().unwrap().get(&repo).map(|l| l.pack.clone());
         if let Some(pack) = pack {
             let path = pack_file(&repo);
-            if let Err(e) = write_atomic(&path, &encode(&pack)) {
+            if let Err(e) = crate::files::write_atomic(&path, &encode(&pack)) {
                 tracing::warn!("parse cache: writing {}: {e}", path.display());
             }
         }
     });
 }
-
-pub use crate::files::write_atomic;
 
 // --- encoding ---
 
