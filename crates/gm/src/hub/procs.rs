@@ -429,7 +429,7 @@ impl Procs {
             });
         }
         {
-            let (map, k, hub) = (map.clone(), k.clone(), hub.clone());
+            let (map, k, hub) = (map, k, hub.clone());
             let (checkout, name, policy) = (checkout.to_path_buf(), name.to_string(), def.restart.unwrap_or_default());
             tokio::spawn(async move {
                 let stopping = tokio::select! {

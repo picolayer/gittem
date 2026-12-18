@@ -429,7 +429,7 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
     for i in items {
         let n = i.text.len() + i.reason.len() + 6;
         if used + n > budget && !a.items.is_empty() {
-            a.cut.push(i.key.clone());
+            a.cut.push(i.key);
             continue;
         }
         used += n;

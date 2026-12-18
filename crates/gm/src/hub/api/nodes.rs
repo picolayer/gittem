@@ -199,7 +199,7 @@ pub(super) async fn job(State(hub): State<SharedHub>, Path(id): Path<String>, Qu
             match tokio::time::timeout_at(deadline, rx.recv()).await {
                 Err(_) => break,
                 Ok(Ok(ev)) if ev.name == "job" && ev.data["id"].as_str() == Some(id.as_str()) => {}
-                Ok(Ok(_)) | Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
+                Ok(Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
                 Ok(Err(_)) => break,
             }
         }

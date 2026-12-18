@@ -665,7 +665,7 @@ fn with_server<T>(
                 failed: Mutex::new(None),
             });
             slots.insert(key.clone(), slot.clone());
-            let (s2, root2, unit2, hub2) = (slot.clone(), root.to_path_buf(), unit.clone(), hub.clone());
+            let (s2, root2, unit2, hub2) = (slot, root.to_path_buf(), unit, hub.clone());
             std::thread::spawn(move || {
                 let t = Instant::now();
                 match Server::start(&root2, &unit2, kind) {

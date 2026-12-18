@@ -103,7 +103,7 @@ pub(super) fn w3c_tokens(v: &Value, path: &str, source: &str, out: &mut Vec<Toke
         let kind = match obj.get("$type").or_else(|| obj.get("type")).and_then(|t| t.as_str()) {
             Some("color") => "color",
             Some("dimension") if path.contains("radius") => "radius",
-            Some("dimension") | Some("spacing") => "spacing",
+            Some("dimension" | "spacing") => "spacing",
             Some("fontFamily") => "font",
             Some("shadow") => "shadow",
             _ => token_kind(path, &value),

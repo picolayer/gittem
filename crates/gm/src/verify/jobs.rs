@@ -83,7 +83,7 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
     let raw_name = st.get("name").and_then(scalar).map(|n| subst(&n, &ctx).unwrap_or(n));
     let uses = st.get("uses").and_then(scalar);
     let run = st.get("run").and_then(scalar);
-    let label = raw_name.clone().unwrap_or_else(|| {
+    let label = raw_name.unwrap_or_else(|| {
         run.as_deref()
             .map(|r| r.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().chars().take(70).collect())
             .or_else(|| uses.clone())

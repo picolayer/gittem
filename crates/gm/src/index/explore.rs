@@ -210,7 +210,7 @@ impl CodeIndex {
             }
             text[fi] = s;
         }
-        let max_text = text.iter().cloned().fold(0.0, f32::max).max(1e-6);
+        let max_text = text.iter().copied().fold(0.0, f32::max).max(1e-6);
 
         // 2. What the question names exactly.
         let mut boost = vec![0f32; nf];
@@ -359,7 +359,7 @@ impl CodeIndex {
             }
             r = next;
         }
-        let max_r = r.iter().cloned().fold(0.0, f32::max).max(1e-9);
+        let max_r = r.iter().copied().fold(0.0, f32::max).max(1e-9);
         for (f, rf) in r.iter().enumerate() {
             if *rf > 0.0 && seed[f] == 0.0 {
                 let add = 0.3 * rf / max_r;

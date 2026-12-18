@@ -51,7 +51,7 @@ pub fn resolve(idx: &CodeIndex) -> Vec<Option<HashSet<usize>>> {
                 .map(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().ends_with(".csproj")))
                 .unwrap_or(false);
             if has || d.is_empty() {
-                break d.clone();
+                break d;
             }
             d = d.rsplit_once('/').map(|(p, _)| p.to_string()).unwrap_or_default();
         };

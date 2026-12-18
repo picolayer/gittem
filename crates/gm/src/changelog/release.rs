@@ -97,7 +97,7 @@ pub fn release(root: &Path, version: Option<&str>, dry_run: bool) -> Result<Rele
     let notes = commits.as_ref().map(|c| crate::release::disagreements(c, bump)).unwrap_or_default();
     let section = render_section(&version, &today(), &es);
     if !dry_run {
-        let base = if existing.trim().is_empty() { HEADER.to_string() } else { existing.clone() };
+        let base = if existing.trim().is_empty() { HEADER.to_string() } else { existing };
         let out = match base.find("## [Unreleased]") {
             Some(i) => {
                 // After the Unreleased heading and anything written under it by hand.

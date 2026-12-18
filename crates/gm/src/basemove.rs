@@ -66,7 +66,7 @@ pub fn assess(wt: &Path, idx: &CodeIndex, base_name: &str, base: &str) -> Option
     let ours_tests: BTreeSet<&str> = ours.tests.iter().map(String::as_str).collect();
     let tests: Vec<String> =
         theirs.tests.iter().filter(|t| ours.full_suite.is_some() || ours_tests.contains(t.as_str())).cloned().collect();
-    let everything = theirs.full_suite.clone();
+    let everything = theirs.full_suite;
     let verdict = if everything.is_some() {
         "everything"
     } else if !same_files.is_empty() {

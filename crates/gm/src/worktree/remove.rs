@@ -122,7 +122,7 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
             match std::fs::rename(img, tdir.join(&f)) {
                 Ok(()) => {
                     let _ = std::fs::rename(&admin, tdir.join("admin"));
-                    trash = Some(id.clone());
+                    trash = Some(id);
                     trash_image = Some(f);
                 }
                 Err(e) if changed > 0 => {
@@ -154,7 +154,7 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
         match std::fs::rename(&path, tdir.join("tree")) {
             Ok(()) => {
                 let _ = std::fs::rename(&admin, tdir.join("admin"));
-                trash = Some(id.clone());
+                trash = Some(id);
             }
             Err(e) if changed > 0 => {
                 let _ = std::fs::remove_dir_all(&tdir);
@@ -194,7 +194,7 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
         let e = TrashEntry {
             id: id.clone(),
             path: path.to_string_lossy().into_owned(),
-            branch: branch.clone(),
+            branch,
             head,
             removed: now_ms(),
             changed,

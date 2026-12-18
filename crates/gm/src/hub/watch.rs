@@ -427,7 +427,7 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             .collect();
         let mut per_project: HashMap<String, Vec<PathBuf>> = HashMap::new();
         for k in due_wt {
-            per_project.entry(k.0.clone()).or_default().push(k.1.clone());
+            per_project.entry(k.0.clone()).or_default().push(k.1);
         }
         for (id, paths) in per_project {
             if !refresher.claim(&id) {

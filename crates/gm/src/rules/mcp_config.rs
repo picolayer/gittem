@@ -141,7 +141,7 @@ fn strip_jsonc(s: &str) -> String {
             res.push(c);
         } else if c == ',' {
             let next = chars[j + 1..].iter().find(|c| !c.is_whitespace());
-            if !matches!(next, Some('}') | Some(']')) {
+            if !matches!(next, Some('}' | ']')) {
                 res.push(c);
             }
         } else {
