@@ -106,7 +106,7 @@ impl Cache {
         let p = self.cas_path(&h);
         if !p.exists() {
             let bytes = bytes.to_vec();
-            tokio::task::spawn_blocking(move || crate::parse_cache::write_atomic(&p, &bytes))
+            tokio::task::spawn_blocking(move || crate::files::write_atomic(&p, &bytes))
                 .await
                 .map_err(std::io::Error::other)??;
         }
@@ -121,7 +121,7 @@ impl Cache {
     }
 
     fn ac_write(&self, e: &AcEntry) -> std::io::Result<()> {
-        crate::parse_cache::write_atomic(&self.ac_path(&e.key), &serde_json::to_vec(e).unwrap_or_default())
+        crate::files::write_atomic(&self.ac_path(&e.key), &serde_json::to_vec(e).unwrap_or_default())
     }
 
     fn peer_hit(&self, user: &str, bytes: u64) {
@@ -291,7 +291,7 @@ pub async fn pull_parse_packs(hub: &SharedHub, timeout: std::time::Duration) {
                 // Parse results are data, not code: a pack that decodes is safe to use, and a
                 // wrong entry only mislabels symbols until the file is parsed again.
                 let Ok(pack) = crate::parse_cache::decode(&b) else { continue };
-                if crate::parse_cache::write_atomic(&file, &b).is_ok() {
+                if crate::files::write_atomic(&file, &b).is_ok() {
                     let ms = t.elapsed().as_millis();
                     tracing::info!("parse cache: {} parses for {repo} from {} in {ms} ms", pack.len(), peer.user);
                     hub.cache.peer_hit(&peer.user, b.len() as u64);
