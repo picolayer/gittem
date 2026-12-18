@@ -113,7 +113,7 @@ Most breakages between services, and between frontend and backend, happen at con
   - an OpenAPI spec generates clients for TS, Python and Go
   - a Zod schema generates JSON Schema for the Python service
 
-  Generation runs as cached jobs ([§5.4](#54-smart-cache-a4)). Generated code is checked for drift on every change.
+  Generation runs as cached jobs ([§5.4](#54-smart-cache-a4)). Generated code is checked for drift on every change. How generators run, in order and against the branch's own schemas, without conflicts: [§18](12-generated-code.md#18-generated-code).
 - **Breaking-change detection.** Every change to a contract is classified as compatible, breaking or dangerous. Examples: a dropped column, a narrowed type, a removed field, a renumbered protobuf tag. The knowledge graph ([§5.2](#52-code-knowledge-graph-a2)) lists every consumer it affects, across repos and languages. Breaking changes are high-stakes by default ([§7.2](03-agents-and-devices.md#72-simple-credentials-and-safe-autonomy-c2)).
 - **Safe migrations.** Database migrations are linted for locking and data-loss risks before merge, and tested against a copy of real data in an ephemeral environment ([§8.4](04-build-test-ship.md#84-ephemeral-environments-d4)). Each migration is checked for reversibility and ordered correctly against deploys ([§8.3](04-build-test-ship.md#83-deploy-aware-branches-d3)), with expand/contract guidance.
 - **Agents know the contracts.** Agents get the contract and its consumers as context. When they change one side, they are told, or they change the other side in the same intent.
