@@ -132,9 +132,7 @@ pub(super) fn started(on: Option<&Y>, changed: &[String], branch: &str, base: &s
 mod tests {
     use super::*;
 
-    fn y(s: &str) -> Y {
-        serde_yaml_ng::from_str(s).unwrap()
-    }
+    use crate::verify::yaml as y;
 
     #[test]
     fn triggers_and_paths() {

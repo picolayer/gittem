@@ -450,9 +450,7 @@ pub(super) fn condition(cond: &Y, c: &Ctx) -> Option<String> {
 mod tests {
     use super::*;
 
-    fn y(s: &str) -> Y {
-        serde_yaml_ng::from_str(s).unwrap()
-    }
+    use crate::verify::yaml as y;
 
     #[test]
     fn expressions_and_conditions() {

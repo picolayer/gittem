@@ -30,6 +30,12 @@ pub use run::run;
 
 type Vars = BTreeMap<String, String>;
 
+/// A YAML value from a test's literal.
+#[cfg(test)]
+fn yaml(s: &str) -> serde_yaml_ng::Value {
+    serde_yaml_ng::from_str(s).unwrap()
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Step {
     pub workflow: String,

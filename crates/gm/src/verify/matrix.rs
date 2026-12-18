@@ -242,9 +242,7 @@ pub(super) fn combos(m: &Y) -> Result<Vec<Vars>, String> {
 mod tests {
     use super::*;
 
-    fn y(s: &str) -> Y {
-        serde_yaml_ng::from_str(s).unwrap()
-    }
+    use crate::verify::yaml as y;
 
     #[test]
     fn matrices_run_once_per_command_on_this_machine() {
