@@ -367,7 +367,7 @@ These tools answer from the index's syntax trees instead of text, so an agent re
 - **The code comes from the agent's own checkout.** `gm mcp` reparses just the files involved, in a few milliseconds, so an agent in a worktree, or one that just edited a file, sees its own code.
 - **Code comes back as text with line numbers,** not as JSON.
 
-**Measured on the monorepo** (22,497 files), against what an agent does without them (`perf/ast/bench.py`; tokens estimated at 4 bytes each):
+**Measured on a production monorepo** (22,497 files), against what an agent does without them (`perf/ast/bench.py`; tokens estimated at 4 bytes each):
 
 | Question | grep, then read | gittem |
 |---|---|---|
@@ -491,7 +491,7 @@ Only a few files are parsed per search:
 2. Its literal pieces must appear in a file's text, ignoring whitespace.
 3. Only the files left are parsed, on all cores.
 
-On the monorepo, a search takes 50–150 ms.
+On a 22,000-file monorepo, a search takes 50–150 ms.
 
 | Pattern | Finds | Monorepo |
 |---|---|---|

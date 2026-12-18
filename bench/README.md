@@ -103,7 +103,7 @@ The numbers come from `results/latest.md` (generated locally, not committed) (10
 4. **Event-driven job completion in MCP `run_job`.** ✅ Done 2026-12-15: 504 ms → 6 ms (long-poll). Story: S07, and every agent-triggered job.
    - `mcp.rs` polls `/api/jobs/:id` every 500 ms, so even `true` takes **503 ms** through MCP, against **6 ms** for the same job via REST.
    - Fix: a long-poll endpoint (`GET /api/jobs/:id?wait=…`) or SSE. That saves ~0.5 s per agent job call. It also streams progress back instead of a 200-line tail at the end.
-5. **Compact MCP responses.** ✅ Done 2026-12-15: ~190 KB → ~7 KB per `symbol_context` on the monorepo. Stories: S05, S06, and every agent session.
+5. **Compact MCP responses.** ✅ Done 2026-12-15: ~190 KB → ~7 KB per `symbol_context` on a 22,000-file monorepo. Stories: S05, S06, and every agent session.
    - `symbol_context` returns pretty-printed JSON with a snippet per reference: a median of ~25 KB (≈6k tokens) per lookup. That is already 15× less than grep + read files (6× less than grep + ±20-line windows), but the compact-JSON what-if in `latest.md` shows 26% more is free.
    - Further fixes: group references by file, cap snippets, and paginate long reference lists ("175 refs in 26 files, first 30 shown").
    - Outlines (`file_outline`) are also verbose: 5 outlines plus the summary are 49 KB, against 200 KB for reading the files.

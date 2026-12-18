@@ -1,6 +1,6 @@
 # Speed plan: less waiting, fewer tokens
 
-The next phase is making gittem measurably faster for people and agents. Each item says what it removes, how we'll measure it, and the evidence. We measure before and after on a copy of the monorepo, with the perf suite.
+The next phase is making gittem measurably faster for people and agents. Each item says what it removes, how we'll measure it, and the evidence. We measure before and after on a copy of a large production monorepo (about 22,000 files), with the perf suite.
 
 ## Done
 
@@ -34,7 +34,7 @@ The next phase is making gittem measurably faster for people and agents. Each it
    - *Measure:* time from edit to type-check answer.
 
 7. **Derived results on disk.** Dead code, comments, rules and conflict diffs are recomputed after every restart today. Key them by the tree hash (the parse cache's idea, one level up) so the GUI is ready the moment the hub starts.
-   - *Measure:* time from hub start to every Home card being filled (about 60 s today on the monorepo).
+   - *Measure:* time from hub start to every Home card being filled (about 60 s today on that monorepo).
 
 8. **One test run serves many agents.** When several agents ask for the same suite at the same commit, run it once and give everyone the result (job dedup).
    - *Measure:* CPU-minutes per hour with 5 agents active.
