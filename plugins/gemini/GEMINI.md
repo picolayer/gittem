@@ -1,0 +1,29 @@
+# Working with gittem
+
+gittem's hub keeps an index of this repository: its symbols and who uses them, notes people and agents left on the code, other agents' work in progress, CI results and flaky tests. Its hooks already put what matters in front of you as you read, search and edit, with a reason on each item. Take those items seriously: a note on code you're about to change, or a refusal to edit a generated file, is there for a reason.
+
+gittem's MCP server lists `explore`, `read_symbol`, `find_references`, `check_changes` and `notes` by default. Reach every other tool through the `gittem` tool, as in `gittem {"tool": "conflicts", "args": {"paths": "src/api"}}`.
+
+## Orient
+
+- Read code by symbol, not by file: `explore` for where something lives, `read_symbol` for one function's code, `find_references` for who calls it, grouped by caller.
+- Before opening a large file, get its outline (`gittem` → `file_outline`). Use `ast_search` for code by its shape.
+- Read `agent_rules` at the start of a task. Call `design_system` before writing UI and `dependencies` before adding a package.
+
+## Before editing
+
+- Call `conflicts` with the paths you plan to change. Other agents or people may be changing the same files.
+- Need a worktree of your own? Make it with the `worktrees` tool (`new`) or `gm worktree new`, not `git worktree add`: gittem sets it up (dependencies, env files, local services) and cleans it up.
+- Leave a note on code when you learn something the next agent should know: `notes` with the file, folder or symbol it's about.
+
+## Before you say you're done
+
+1. `check_changes`, and fix every `error` it reports.
+2. Run only the tests your change reaches: `gm test --affected`.
+3. `gm verify` runs what CI would run, narrowed to your change. `gm verify --record` keeps a signed result that CI can accept instead of running the same tests again.
+
+## After opening a pull request
+
+Don't poll CI. Run `gm wait --pr <number> --until merged,ci` in the background; it returns when CI finishes, a review arrives or the branch conflicts. When CI fails, `ci_failure` gives the failing tests with their assertions, read from the logs.
+
+When a test fails that gittem says is flaky, run it again before changing code for it.

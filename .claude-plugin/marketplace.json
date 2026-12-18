@@ -1,0 +1,12 @@
+{
+  "name": "gittem",
+  "description": "gittem's plugins for coding agents",
+  "owner": { "name": "gittem", "url": "https://gittem.com" },
+  "plugins": [
+    {
+      "name": "gittem",
+      "source": "./plugins/gittem",
+      "description": "Context from your gittem hub at each step, gittem's MCP tools, and a skill for its workflow"
+    }
+  ]
+}

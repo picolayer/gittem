@@ -1,0 +1,66 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${extensionPath}/scripts/gm\" context hook --agent gemini",
+            "timeout": 10000,
+            "name": "gittem context"
+          }
+        ]
+      }
+    ],
+    "BeforeAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${extensionPath}/scripts/gm\" context hook --agent gemini",
+            "timeout": 10000,
+            "name": "gittem context"
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": "^(read_file|write_file|replace|run_shell_command|grep_search|search_file_content)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${extensionPath}/scripts/gm\" context hook --agent gemini",
+            "timeout": 10000,
+            "name": "gittem context"
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": "^(write_file|replace|run_shell_command|read_file|grep_search|search_file_content)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${extensionPath}/scripts/gm\" context hook --agent gemini",
+            "timeout": 10000,
+            "name": "gittem context"
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${extensionPath}/scripts/gm\" context hook --agent gemini",
+            "timeout": 30000,
+            "name": "gittem context"
+          }
+        ]
+      }
+    ]
+  }
+}
