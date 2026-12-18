@@ -1,0 +1,74 @@
+// Conflicts between pieces of work (/api/conflicts). Shapes from docs/reference/api.md.
+
+export interface ConflictWork {
+  /** Worktree path, or `pr:<number>`. */
+  id: string
+  kind: "worktree" | "pull_request"
+  branch: string | null
+  label: string
+  agent: string | null
+  pr: number | null
+  main: boolean
+  active: boolean
+  files: number
+  mass_change: boolean
+  /** The branch it merges into. */
+  target: string
+  /** Files where the target changed the same lines since this work started. */
+  base_conflicts: string[]
+  base_touched: number
+  behind: number
+}
+
+export interface FileOverlap {
+  path: string
+  kind: "lines" | "added" | "rebase" | "file"
+  /** [a first, a last, b first, b last] in the target's line numbers. */
+  ranges: [number, number, number, number][]
+}
+
+export interface Overlap {
+  a: string
+  b: string
+  risk: "high" | "low"
+  files: FileOverlap[]
+}
+
+export interface Hotspot {
+  path: string
+  work: string[]
+  kind:
+    "lockfile" | "changelog" | "generated" | "registry" | "migration" | "file"
+  advice: string
+}
+
+export interface ConflictReport {
+  project: string
+  pending?: boolean
+  base: string | null
+  work: ConflictWork[]
+  overlaps: Overlap[]
+  hotspots: Hotspot[]
+  in_flight: Record<string, string[]>
+  computed_at: number
+  duration_ms: number
+}
+
+/** `GET /api/conflicts?summary=true`: risk per piece of work that has any. */
+export interface ConflictSummary {
+  project: string
+  pending?: boolean
+  computed_at: number
+  work: {
+    id: string
+    kind: "worktree" | "pull_request"
+    pr: number | null
+    branch: string | null
+    /** Pairs with another piece of work changing the same lines. */
+    high: number
+    /** Pairs touching the same files in different places. */
+    low: number
+    /** Files its target changed on the same lines since it started. */
+    rebase: number
+  }[]
+}

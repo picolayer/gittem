@@ -1,0 +1,107 @@
+// Worktrees and their lifecycle (/api/worktrees). Shapes from docs/reference/api.md.
+
+export interface WorktreeFile {
+  status:
+    "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflicted"
+  path: string
+  staged: boolean
+}
+
+export interface Worktree {
+  path: string
+  main: boolean
+  branch: string | null
+  head: string
+  head_subject: string
+  head_time: number
+  detached: boolean
+  locked: boolean
+  prunable: boolean
+  base: string | null
+  ahead: number
+  behind: number
+  changed: number
+  staged: number
+  untracked: number
+  conflicted: number
+  files: WorktreeFile[]
+  last_activity: number | null
+  active: boolean
+  agent: string | null
+  pr: {
+    number: number
+    title: string
+    url: string
+    state: string
+    checks: string
+  } | null
+  checked_at: number
+  error: string | null
+}
+
+/** A setup step that ran while making or setting up a worktree. */
+export interface WorktreeStepRun {
+  name: string
+  ok: boolean
+  ms: number
+  why: string
+  tail?: string
+}
+
+export interface WorktreeCreated {
+  path: string
+  branch: string
+  /** copy (from the template), checkout (plain git worktree add) or adopted */
+  how: string
+  ms: number
+  steps: WorktreeStepRun[]
+  port_offset: number
+  notes: string[]
+  phases: [string, number][]
+}
+
+export interface WorktreeRemoved {
+  path: string
+  trash: string | null
+  branch_deleted: boolean
+  notes: string[]
+}
+
+export interface WorktreeTrashEntry {
+  id: string
+  path: string
+  branch: string | null
+  head: string
+  removed: number
+  changed: number
+}
+
+export interface WorktreeTemplate {
+  generation: number
+  root: string
+  commit: string
+  base: string
+  built: number
+  ms: number
+  hashes: Record<string, string>
+  steps: WorktreeStepRun[]
+  how: string
+}
+
+export interface WorktreeLifecycle {
+  project: string
+  template: WorktreeTemplate | null
+  trash: WorktreeTrashEntry[]
+  steps: { name: string; run: string; dir: string }[]
+  config_from: string
+  root: string
+  worktrees: {
+    path: string
+    port_offset: number
+    by: string | null
+    how: string | null
+    created: number | null
+    ms: number | null
+  }[]
+  integrations: { tool: string; on: boolean; file: string }[]
+}

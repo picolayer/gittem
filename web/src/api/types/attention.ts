@@ -1,0 +1,56 @@
+// What needs a look now (/api/attention). Shapes from docs/reference/api.md.
+
+import type { WatchEvent } from "./watches"
+
+/** Each part is null while it's still being computed (cold hub) or isn't available. */
+export interface Attention {
+  project: string
+  conflicts: {
+    high: number
+    low: number
+    rebase: number
+    hotspots: number
+    work: number
+    computed_at: number
+  } | null
+  worktrees: { total: number; active: number; dirty: number; merged: number }
+  watches: { active: number; events_24h: number; last: WatchEvent | null }
+  team: {
+    peers: number
+    online: number
+    unread: number
+    open_tasks: number
+    leases: number
+  } | null
+  pulls: {
+    open: number
+    failing: number
+    changes_requested: number
+    approved: number
+    runs_failed: number
+    runs_running: number
+    issues: number
+  } | null
+  context: {
+    score: number
+    stale: number
+    inconsistent: number
+    tokens: number
+    violations: number
+    day: string
+  } | null
+  deps: {
+    vulnerable: number
+    license_errors: number
+    license_warnings: number
+    deprecated: number
+    outdated: number
+  } | null
+  dead_code: { symbols: number; files: number; lines: number } | null
+  comments: {
+    todo: number
+    commented_out: number
+    suppressions: number
+    stale_refs: number
+  } | null
+}
