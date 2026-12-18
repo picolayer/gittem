@@ -27,7 +27,7 @@ Everything a team builds lives next to the code, linked commit → build → art
 | Packages | crates (sparse registry), PyPI (simple API), npm, Go module proxy |
 | Upstream dependencies | Pull-through mirrors for crates.io, PyPI, npm and Go. These add speed, availability and supply-chain policy (allow/deny lists, vulnerability gates) |
 | Build outputs | Binaries, bundles, mobile builds (APK/IPA) |
-| Releases | Versioning, changelogs generated from intents, signed artifacts, SBOM and provenance (SLSA-style) |
+| Releases | Versioning, changelogs generated from intents and checked against what the code changed ([guide](../guide/changelog.md)), signed artifacts, SBOM and provenance (SLSA-style) |
 
 Retention and garbage collection are policy-driven. Promotion between environments re-uses the same signed artifact.
 

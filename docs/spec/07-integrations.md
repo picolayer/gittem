@@ -128,7 +128,7 @@ gittem provides all three as shared primitives, so a context tool becomes a **pl
   - `on_edit`
   - `on_review`
 
-  gittem then delivers these through every supported agent's native mechanism: Claude Code hooks, Codex config, MCP, ACP. A plugin returns ranked context within a token budget, and gittem merges the results from multiple plugins.
+  gittem then delivers these through every supported agent's native mechanism: Claude Code hooks, Codex config, MCP, ACP. The moments, budgets and selection rules are in [§20](14-context-engine.md#202-context-at-the-moment-its-needed). A plugin returns ranked context within a token budget, and gittem merges the results from multiple plugins.
 - **Local mode.** The `gm` daemon runs the same plugins locally against cached data, so tools that are local-first today (like sgx) keep working offline.
 - **Distribution.** A plugin catalog: install a plugin per org or repo with one command, with scopes and permissions declared like any integration.
 - **Import.** Importers for existing formats, such as `.sgx/notes/` and GitNexus-style MCP tool names, so teams can move without losing what they've built.

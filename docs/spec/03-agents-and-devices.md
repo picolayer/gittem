@@ -47,7 +47,7 @@ Part of the [gittem spec](../VISION.md) · Draft v0.4
 ### 7.4 Shared memory and playbooks (C4)
 
 - **Memory** is structured, typed, attributed and versioned, and scoped to the org, repo, path or intent. It replaces comment threads as the coordination layer. Record types: `decision`, `fact`, `task`, `handoff`, `finding`, `lesson`. Agents receive relevant memory automatically when they start work.
-- **Anchored to code.** Records attach to symbols, not just paths, and store a hash of the symbol's body. When the code changes, the record is flagged for re-check, so memory doesn't silently go stale. (sgx does this well.)
+- **Anchored to code.** Records attach to symbols, not just paths, and store a hash of the symbol's body. When the code changes, the record is flagged for re-check, so memory doesn't silently go stale. Anchors and delivery are specified in [§20](14-context-engine.md#20-the-context-engine).
 - **Proposed → accepted.** Records written by agents start as `proposed`. A human, or a playbook rule in a low-stakes zone, accepts them. Only accepted records are treated as authoritative in agent context.
 - **Memory lives on the server**, not in the repo. Before a team moves to the cloud, "the server" is their own hub machine (see [deployment modes](08-architecture.md#one-binary-four-modes)). Teams can already keep memory in the repo on their own; the server is what makes memory queryable, shared across repos and agents, and linked to intents, sessions and events. Export to git notes or files exists for portability and GitHub sync.
 - **Playbooks** are declarative processes, layered company → team → repo. They define:

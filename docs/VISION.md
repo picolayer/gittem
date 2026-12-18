@@ -20,6 +20,10 @@ This is the central document. It covers the thesis, pillars, goals and users. Ea
 | [Architecture and repo config](spec/08-architecture.md) | [§12](spec/08-architecture.md#12-architecture) Architecture, [§13](spec/08-architecture.md#13-repo-config-surface) Repo config surface |
 | [Roadmap and targets](spec/09-roadmap.md) | [§14](spec/09-roadmap.md#14-roadmap) Roadmap, [§15](spec/09-roadmap.md#15-targets) Targets |
 | [Open questions](spec/10-open-questions.md) | [§16](spec/10-open-questions.md#16-open-questions) Open questions |
+| [From change to merge](spec/11-change-to-merge.md) | [§17](spec/11-change-to-merge.md#17-from-change-to-merge) From change to merge: CI waits, verification, benchmarks |
+| [Generated code](spec/12-generated-code.md) | [§18](spec/12-generated-code.md#18-generated-code) Generated code: regenerating in order without a deploy, conflicts, parallel migrations |
+| [Architecture docs](spec/13-architecture-docs.md) | [§19](spec/13-architecture-docs.md#19-architecture-docs-that-stay-true) Architecture docs that stay true: claims checked against code, infrastructure and what's deployed |
+| [Context engine](spec/14-context-engine.md) | [§20](spec/14-context-engine.md#20-the-context-engine) The context engine: notes anchored anywhere in the tree, context pushed at the moment it's needed, and benchmarks against the other context tools |
 
 ---
 
