@@ -1,0 +1,150 @@
+//! `gm deps` and `gm sbom`: the packages the lockfiles pin, as a report with license and
+//! vulnerability checks, or as a software bill of materials.
+
+use std::path::PathBuf;
+
+use crate::deps;
+
+/// `gm deps`: the dependency report; with --check, exit 1 on license errors or vulnerabilities.
+pub(crate) async fn deps(
+    repo: PathBuf,
+    offline: bool,
+    check: bool,
+    fail_on: Option<String>,
+    json: bool,
+) -> anyhow::Result<()> {
+    let mut inv = deps::inventory(&repo, None)?;
+    if !offline {
+        deps::enrich(&mut inv, &repo).await?;
+    }
+    if json {
+        println!("{}", serde_json::to_string_pretty(&inv)?);
+    } else {
+        print!("{}", render_deps(&inv));
+    }
+    let rank = |s: &str| ["critical", "high", "moderate", "low"].iter().position(|x| *x == s).unwrap_or(9);
+    let vuln_fail = fail_on.as_deref().is_some_and(|f| {
+        inv.components.iter().flat_map(|c| &c.vulns).any(|v| rank(v.severity.as_deref().unwrap_or("")) <= rank(f))
+    });
+    if check && (inv.summary.license_errors > 0 || vuln_fail) {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+/// `gm sbom`: a software bill of materials, CycloneDX or SPDX.
+pub(crate) async fn sbom(repo: PathBuf, format: String, out: Option<PathBuf>, offline: bool) -> anyhow::Result<()> {
+    let mut inv = deps::inventory(&repo, None)?;
+    if !offline {
+        deps::enrich(&mut inv, &repo).await?;
+    }
+    let name = std::fs::canonicalize(&repo)?
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "project".into());
+    let doc = match format.as_str() {
+        "cyclonedx" | "cdx" => deps::cyclonedx(&inv, &name),
+        "spdx" => deps::spdx(&inv, &name),
+        f => anyhow::bail!("unknown format `{f}`: use cyclonedx or spdx"),
+    };
+    let text = serde_json::to_string_pretty(&doc)?;
+    match out {
+        Some(p) => {
+            std::fs::write(&p, text)?;
+            eprintln!("wrote {} ({} components)", p.display(), inv.components.len());
+        }
+        None => println!("{text}"),
+    }
+    Ok(())
+}
+
+fn render_deps(inv: &deps::Inventory) -> String {
+    use std::fmt::Write;
+    let s = &inv.summary;
+    let mut o = String::new();
+    let _ = writeln!(
+        o,
+        "{} packages ({} direct, {} dev-only) from {} lockfile(s) in {} ms",
+        s.total,
+        s.direct,
+        s.dev,
+        inv.lockfiles.len(),
+        inv.duration_ms
+    );
+    let _ = writeln!(
+        o,
+        "  by ecosystem: {}",
+        s.by_ecosystem.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", ")
+    );
+    let _ = writeln!(
+        o,
+        "  licenses: {} of {} known; {}",
+        s.license_known,
+        s.total,
+        s.by_license_class.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", ")
+    );
+    let _ = writeln!(
+        o,
+        "  project license: {} ({}), distribution: {}",
+        inv.project.spdx.as_deref().unwrap_or("none declared"),
+        inv.project.source.as_deref().unwrap_or("no LICENSE file"),
+        inv.distribution
+    );
+    if inv.enrichment.status != "none" {
+        let _ = writeln!(
+            o,
+            "  online ({} looked up in {} ms): {} vulnerable packages ({} advisories: {}), {} outdated, {} deprecated",
+            inv.enrichment.looked_up,
+            inv.enrichment.duration_ms,
+            s.vulnerable,
+            s.vulns,
+            s.vulns_by_severity.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", "),
+            s.outdated,
+            s.deprecated
+        );
+        for e in &inv.enrichment.errors {
+            let _ = writeln!(o, "  ! {e}");
+        }
+    }
+    if !inv.unsupported.is_empty() {
+        let _ = writeln!(o, "  not read: {}", inv.unsupported.join(", "));
+    }
+    if !inv.findings.is_empty() {
+        let _ = writeln!(o, "\nlicense findings: {} error(s), {} warning(s)", s.license_errors, s.license_warnings);
+        for f in inv.findings.iter().filter(|f| f.severity != "info").take(40) {
+            let _ = writeln!(o, "  {:<7} {}@{}  {}", f.severity, f.name, f.version, f.message);
+        }
+    }
+    let mut vul: Vec<&deps::Component> = inv.components.iter().filter(|c| !c.vulns.is_empty()).collect();
+    vul.sort_by_key(|c| {
+        (
+            c.vulns
+                .iter()
+                .map(|v| match v.severity.as_deref() {
+                    Some("critical") => 0,
+                    Some("high") => 1,
+                    Some("moderate") => 2,
+                    _ => 3,
+                })
+                .min(),
+            c.name.clone(),
+        )
+    });
+    if !vul.is_empty() {
+        let _ = writeln!(o, "\nvulnerable:");
+        for c in vul.iter().take(30) {
+            let fix =
+                c.vulns.iter().filter_map(|v| v.fixed.as_deref()).max_by(|a, b| a.len().cmp(&b.len()).then(a.cmp(b)));
+            let _ = writeln!(
+                o,
+                "  {}@{}  {} advisories (worst: {}){}",
+                c.name,
+                c.version,
+                c.vulns.len(),
+                c.vulns[0].severity.as_deref().unwrap_or("?"),
+                fix.map(|f| format!(", fixed in {f}")).unwrap_or_default()
+            );
+        }
+    }
+    o
+}
