@@ -1,0 +1,123 @@
+//! A checkout's checks (a worktree or the project folder): type and lint problems its change
+//! introduced, references from a language server, coverage, and its resolved toolchain.
+
+use axum::{
+    Json,
+    extract::{Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use serde::Deserialize;
+
+use super::{DiagQuery, err, locate_checkout};
+use crate::hub::state::SharedHub;
+
+/// Type-check and lint problems a checkout's change introduced (vs its base), checking it first
+/// when edits came after the last check. Without path or project: every checked worktree.
+pub(super) async fn diagnostics(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
+    if q.path.is_none() && q.project.is_none() {
+        return Json(hub.diag.all()).into_response();
+    }
+    let Some((project, wt)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
+        return err(
+            StatusCode::NOT_FOUND,
+            "that folder isn't in a project this hub knows: add it with `gm project add`",
+        );
+    };
+    let wait = std::time::Duration::from_secs(q.wait.unwrap_or(300).min(1800));
+    match tokio::task::spawn_blocking(move || crate::hub::diag::report(&hub, &project, &wt, wait)).await {
+        Ok(Some(s)) => Json(s).into_response(),
+        Ok(None) => err(StatusCode::INTERNAL_SERVER_ERROR, "no report"),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct PreciseQuery {
+    /// The checkout (worktree or project folder).
+    path: String,
+    /// The definition: file relative to the checkout, its line, and the name.
+    file: String,
+    line: usize,
+    name: String,
+    /// Seconds to wait for a language server that is starting (default 20).
+    wait: Option<u64>,
+}
+
+/// References from the language's own server (tsserver, ty, rust-analyzer): exact where name
+/// matching guesses. `status: loading` while the server reads a big project.
+pub(super) async fn precise_references(State(hub): State<SharedHub>, Query(q): Query<PreciseQuery>) -> Response {
+    let Some((_, wt)) = locate_checkout(&hub, Some(&q.path), None) else {
+        return err(StatusCode::NOT_FOUND, "that folder isn't in a project this hub knows");
+    };
+    let wait = std::time::Duration::from_secs(q.wait.unwrap_or(20).min(300));
+    match tokio::task::spawn_blocking(move || crate::hub::lsp::references(&hub, &wt, &q.file, q.line, &q.name, wait))
+        .await
+    {
+        Ok(a) => Json(a).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// The project's coverage over time: one point per kept run, newest last.
+pub(super) async fn coverage_history(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
+    let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
+        return err(StatusCode::NOT_FOUND, "unknown project");
+    };
+    let tracked = crate::hub::cov::tracking_enabled(&root);
+    let running = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref())
+        .is_some_and(|(p, _)| crate::hub::cov::running_full(&hub, &p));
+    let tc_root = root.clone();
+    match tokio::task::spawn_blocking(move || {
+        let tools: Vec<serde_json::Value> = crate::toolchain::resolve(&tc_root, &crate::languages_of(&tc_root)).tools.into_iter().filter(|t| t.job == "coverage").map(|t| serde_json::json!({ "lang": t.lang, "tool": t.tool, "source": t.source, "installed": t.path.is_some(), "install": t.install, "units": t.units })).collect();
+        // The newest run's files, least covered first (by uncovered lines).
+        let latest = crate::coverage::latest_run(&root).map(|r| {
+            let mut files: Vec<serde_json::Value> = r.files.iter().map(|(p, f)| serde_json::json!({ "path": p, "lines": f.lines, "covered": f.covered })).collect();
+            files.sort_by_key(|f| std::cmp::Reverse(f["lines"].as_u64().unwrap_or(0) - f["covered"].as_u64().unwrap_or(0)));
+            serde_json::json!({ "commit": r.commit, "branch": r.branch, "scope": r.scope, "dirty": r.dirty, "at": r.at, "ms": r.ms, "lines": r.lines, "covered": r.covered, "runs": r.runs, "files": files })
+        });
+        (crate::coverage::history(&root), latest, tools)
+    })
+    .await
+    {
+        Ok((h, latest, tools)) => Json(serde_json::json!({ "tracking": tracked, "running": running, "tools": tools, "points": h, "latest": latest })).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// Run the whole suite under coverage now, in the background (`coverage` event when done).
+pub(super) async fn coverage_run(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
+    let Some((project, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
+        return err(StatusCode::NOT_FOUND, "unknown project");
+    };
+    let started = crate::hub::cov::start_full(&hub, &project, &root);
+    Json(serde_json::json!({ "started": started, "running": true })).into_response()
+}
+
+/// Which changed lines of a checkout no test runs (runs the affected tests under coverage).
+pub(super) async fn coverage_patch(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
+    let Some((project, wt)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
+        return err(StatusCode::NOT_FOUND, "that folder isn't in a project this hub knows");
+    };
+    let wait = std::time::Duration::from_secs(q.wait.unwrap_or(50).min(1800));
+    match tokio::task::spawn_blocking(move || crate::hub::cov::patch(&hub, &project, &wt, wait)).await {
+        Ok(s) => Json(s).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// The project's resolved toolchain (see `gm tools`).
+pub(super) async fn tools(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
+    let Some((project, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
+        return err(StatusCode::NOT_FOUND, "unknown project");
+    };
+    let langs = hub
+        .project(Some(&project))
+        .ok()
+        .and_then(|p| p.index().map(|i| i.summary().languages.into_iter().collect()))
+        .unwrap_or_default();
+    match tokio::task::spawn_blocking(move || crate::toolchain::resolve(&root, &langs)).await {
+        Ok(t) => Json(t).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
