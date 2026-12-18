@@ -120,7 +120,11 @@ function CoverageBody({ v, running }: { v: CoverageView; running: boolean }) {
         <Stat
           label="Lines run by tests"
           value={last ? num(last.covered) : "—"}
-          hint={last ? `of ${num(last.lines)} in ${num(last.files)} files` : undefined}
+          hint={
+            last
+              ? `of ${num(last.lines)} in ${num(last.files)} files`
+              : undefined
+          }
         />
         <Stat
           label="Last run"
@@ -160,7 +164,9 @@ function CoverageBody({ v, running }: { v: CoverageView; running: boolean }) {
                   {r.tool}
                   {r.unit ? ` in ${r.unit}` : ""}
                 </span>{" "}
-                {r.status === "missing" ? "isn't installed" : "didn't produce a report"}
+                {r.status === "missing"
+                  ? "isn't installed"
+                  : "didn't produce a report"}
                 {r.detail && (
                   <pre className="mt-1 max-h-32 overflow-auto font-mono text-xs whitespace-pre-wrap text-muted-foreground">
                     {r.detail}
@@ -206,20 +212,31 @@ function TrendChart({ points }: { points: CoveragePoint[] }) {
   useEffect(() => {
     const el = box.current
     if (!el) return
-    const ro = new ResizeObserver(([e]) => setW(Math.max(240, Math.round(e.contentRect.width))))
+    const ro = new ResizeObserver(([e]) =>
+      setW(Math.max(240, Math.round(e.contentRect.width)))
+    )
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
   const h = 176
   const pad = { l: 40, r: 12, t: 12, b: 24 }
-  const lo = Math.max(0, Math.floor(Math.min(...points.map((p) => p.pct)) / 10) * 10 - 10)
-  const hi = Math.min(100, Math.ceil(Math.max(...points.map((p) => p.pct)) / 10) * 10 + 10)
+  const lo = Math.max(
+    0,
+    Math.floor(Math.min(...points.map((p) => p.pct)) / 10) * 10 - 10
+  )
+  const hi = Math.min(
+    100,
+    Math.ceil(Math.max(...points.map((p) => p.pct)) / 10) * 10 + 10
+  )
   const x = (i: number) =>
     points.length === 1
       ? (pad.l + w - pad.r) / 2
       : pad.l + (i / (points.length - 1)) * (w - pad.l - pad.r)
-  const y = (v: number) => pad.t + (1 - (v - lo) / (hi - lo)) * (h - pad.t - pad.b)
-  const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.pct).toFixed(1)}`).join(" ")
+  const y = (v: number) =>
+    pad.t + (1 - (v - lo) / (hi - lo)) * (h - pad.t - pad.b)
+  const d = points
+    .map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.pct).toFixed(1)}`)
+    .join(" ")
   const ticks = [lo, (lo + hi) / 2, hi]
   const hp = hover === null ? null : points[hover]
 
@@ -245,8 +262,20 @@ function TrendChart({ points }: { points: CoveragePoint[] }) {
       >
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={pad.l} x2={w - pad.r} y1={y(t)} y2={y(t)} stroke="var(--border)" strokeWidth={1} />
-            <text x={pad.l - 6} y={y(t) + 4} textAnchor="end" className="fill-muted-foreground text-[11px]">
+            <line
+              x1={pad.l}
+              x2={w - pad.r}
+              y1={y(t)}
+              y2={y(t)}
+              stroke="var(--border)"
+              strokeWidth={1}
+            />
+            <text
+              x={pad.l - 6}
+              y={y(t) + 4}
+              textAnchor="end"
+              className="fill-muted-foreground text-[11px]"
+            >
               {t.toFixed(0)}%
             </text>
           </g>
@@ -254,13 +283,33 @@ function TrendChart({ points }: { points: CoveragePoint[] }) {
         <text x={pad.l} y={h - 6} className="fill-muted-foreground text-[11px]">
           {new Date(points[0].at).toLocaleDateString()}
         </text>
-        <text x={w - pad.r} y={h - 6} textAnchor="end" className="fill-muted-foreground text-[11px]">
+        <text
+          x={w - pad.r}
+          y={h - 6}
+          textAnchor="end"
+          className="fill-muted-foreground text-[11px]"
+        >
           {new Date(points[points.length - 1].at).toLocaleDateString()}
         </text>
         {hp && hover !== null && (
-          <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={h - pad.b} stroke="var(--muted-foreground)" strokeDasharray="3 3" strokeWidth={1} />
+          <line
+            x1={x(hover)}
+            x2={x(hover)}
+            y1={pad.t}
+            y2={h - pad.b}
+            stroke="var(--muted-foreground)"
+            strokeDasharray="3 3"
+            strokeWidth={1}
+          />
         )}
-        <path d={d} fill="none" stroke="var(--primary)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+        <path
+          d={d}
+          fill="none"
+          stroke="var(--primary)"
+          strokeWidth={2}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
         {points.map((p, i) => (
           <circle
             key={p.at}
@@ -367,7 +416,9 @@ function ChangeRow({
         </Button>
       </div>
       {error && <div className="text-xs text-destructive">{error}</div>}
-      {state?.error && <div className="text-xs text-destructive">{state.error}</div>}
+      {state?.error && (
+        <div className="text-xs text-destructive">{state.error}</div>
+      )}
       {state && state.tests === 0 && (
         <div className="text-xs text-muted-foreground">
           No tests are affected by this change.
@@ -375,7 +426,8 @@ function ChangeRow({
       )}
       {failed.map((r) => (
         <div key={r.tool + r.unit} className="text-xs text-warning">
-          {r.tool} didn't produce a report{r.detail ? `: ${r.detail.split("\n").pop()}` : ""}
+          {r.tool} didn't produce a report
+          {r.detail ? `: ${r.detail.split("\n").pop()}` : ""}
         </div>
       ))}
       {p && (p.uncovered.length > 0 || p.not_measured.length > 0) && (
@@ -383,7 +435,10 @@ function ChangeRow({
           {p.uncovered.map(([f, rs]) => (
             <li key={f}>
               <span className="text-muted-foreground">not run: </span>
-              <Link className="font-mono hover:underline" to={fileHref(f, rs[0][0])}>
+              <Link
+                className="font-mono hover:underline"
+                to={fileHref(f, rs[0][0])}
+              >
                 {f}
               </Link>
               <span className="font-mono text-muted-foreground">
@@ -412,7 +467,9 @@ function Files({ latest }: { latest: NonNullable<CoverageView["latest"]> }) {
   const [n, setN] = useState(FILES_PAGE)
   const files = useMemo(() => {
     const l = q.toLowerCase()
-    return l ? latest.files.filter((f) => f.path.toLowerCase().includes(l)) : latest.files
+    return l
+      ? latest.files.filter((f) => f.path.toLowerCase().includes(l))
+      : latest.files
   }, [latest, q])
   return (
     <section className="flex flex-col gap-2">
@@ -446,16 +503,24 @@ function Files({ latest }: { latest: NonNullable<CoverageView["latest"]> }) {
               return (
                 <TableRow key={f.path}>
                   <TableCell className="max-w-0 truncate">
-                    <Link className="font-mono text-xs hover:underline" to={fileHref(f.path)}>
+                    <Link
+                      className="font-mono text-xs hover:underline"
+                      to={fileHref(f.path)}
+                    >
                       {f.path}
                     </Link>
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">
                       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                        <div className="h-full rounded-full bg-primary" style={{ width: `${p}%` }} />
+                        <div
+                          className="h-full rounded-full bg-primary"
+                          style={{ width: `${p}%` }}
+                        />
                       </div>
-                      <span className="w-12 text-right text-xs tabular-nums">{p.toFixed(0)}%</span>
+                      <span className="w-12 text-right text-xs tabular-nums">
+                        {p.toFixed(0)}%
+                      </span>
                     </div>
                   </TableCell>
                   <TableCell className="text-right text-xs tabular-nums">
@@ -468,7 +533,11 @@ function Files({ latest }: { latest: NonNullable<CoverageView["latest"]> }) {
         </Table>
         {files.length > n && (
           <div className="border-t p-2 text-center">
-            <Button variant="ghost" size="sm" onClick={() => setN(n + FILES_PAGE)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setN(n + FILES_PAGE)}
+            >
               Show {num(Math.min(FILES_PAGE, files.length - n))} more of{" "}
               {num(files.length - n)}
             </Button>
@@ -503,13 +572,26 @@ function Runs({ points }: { points: CoveragePoint[] }) {
                 </TableCell>
                 <TableCell className="text-xs">
                   <Mono>{short(p.commit)}</Mono>
-                  {p.branch && <span className="ml-2 text-muted-foreground">{p.branch}</span>}
-                  {p.dirty && <span className="ml-2 text-muted-foreground">+ uncommitted</span>}
+                  {p.branch && (
+                    <span className="ml-2 text-muted-foreground">
+                      {p.branch}
+                    </span>
+                  )}
+                  {p.dirty && (
+                    <span className="ml-2 text-muted-foreground">
+                      + uncommitted
+                    </span>
+                  )}
                 </TableCell>
                 <TableCell className="text-xs">
                   {p.scope === "full" ? "full suite" : "affected"}
                 </TableCell>
-                <TableCell className={cn("text-right text-xs tabular-nums", p.scope !== "full" && "text-muted-foreground")}>
+                <TableCell
+                  className={cn(
+                    "text-right text-xs tabular-nums",
+                    p.scope !== "full" && "text-muted-foreground"
+                  )}
+                >
                   {fmtPct(p.pct)}
                 </TableCell>
                 <TableCell className="text-right text-xs tabular-nums">

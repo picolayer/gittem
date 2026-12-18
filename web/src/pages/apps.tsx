@@ -224,8 +224,8 @@ export function AppsPage() {
       />
       <PreviewBanner>
         Apps run on the same nodes and cloud as your jobs, with scoped,
-        read-only secrets from Secrets. Agents publish with one MCP call;
-        people share with a link.
+        read-only secrets from Secrets. Agents publish with one MCP call; people
+        share with a link.
       </PreviewBanner>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

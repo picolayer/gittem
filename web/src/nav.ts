@@ -273,7 +273,8 @@ export const NAV: NavGroup[] = [
       {
         title: "Coverage",
         to: "/coverage",
-        description: "What tests run, over time, and what your change leaves untested",
+        description:
+          "What tests run, over time, and what your change leaves untested",
         icon: ShieldCheckIcon,
         keywords: [
           "test coverage",
@@ -332,7 +333,8 @@ export const NAV: NavGroup[] = [
       {
         title: "Secrets",
         to: "/secrets",
-        description: "Secrets on this machine, what agents may use, and who used them",
+        description:
+          "Secrets on this machine, what agents may use, and who used them",
         icon: KeyRoundIcon,
         keywords: [
           "secrets & env",

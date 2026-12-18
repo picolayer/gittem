@@ -103,8 +103,8 @@ function Unmanaged({ stages }: { stages: SecretStage[] }) {
         <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-amber-600" />
         <span>
           These were synced from another checkout of this repo. This checkout
-          has no <Mono>.gittem/secrets.yaml</Mono>, so agents can't use them
-          and they can't be synced from here.{" "}
+          has no <Mono>.gittem/secrets.yaml</Mono>, so agents can't use them and
+          they can't be synced from here.{" "}
           <DocsLink path="guide/secrets.md">Add the policy</DocsLink>
         </span>
       </div>
