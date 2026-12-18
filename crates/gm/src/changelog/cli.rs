@@ -9,7 +9,7 @@ use crate::git;
 use super::diff::{diff, render_diff};
 use super::entries::{add, check, draft, entries};
 use super::release::{current_version, next_version, release};
-use super::{DIR, Entry, FILE};
+use super::{Bump, DIR, Entry, FILE};
 
 /// `gm changelog`.
 #[derive(clap::Subcommand)]
@@ -95,12 +95,13 @@ pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "diff": d, "check": c }))?);
             } else if c.ok {
-                println!(
-                    "changelog: ok ({} entr{} for a {} change)",
-                    c.entries.len(),
-                    if c.entries.len() == 1 { "y" } else { "ies" },
-                    d.bump.name()
-                );
+                let n = c.entries.len();
+                let entries = format!("{n} entr{}", if n == 1 { "y" } else { "ies" });
+                if d.bump == Bump::None {
+                    println!("changelog: ok ({entries}; the public surface is unchanged)");
+                } else {
+                    println!("changelog: ok ({entries} for a {}-level change)", d.bump.name());
+                }
             } else {
                 print!("{}", render_diff(&d));
                 for p in &c.problems {
