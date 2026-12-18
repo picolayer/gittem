@@ -1,0 +1,183 @@
+//! Notes in the context engine: listing a checkout's notes and writing one, and the items that
+//! put a note in front of an agent (on what it reads or edits, or on code that changed).
+
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+use super::{Hub, Item, NotesRequest, NotesView, notes_place, relative};
+use crate::index::CodeIndex;
+use crate::notes::{Anchor, Note, Relation, State};
+
+/// The notes of a checkout (all, or those for a path: on it, holding it, or inside it), each
+/// with where it stands against the code.
+pub fn notes_list(hub: &Hub, q: &NotesRequest) -> Result<Value, String> {
+    let (_, root, idx) = notes_place(hub, q)?;
+    let (notes, errors) = crate::notes::load(&root);
+    let mut rs = crate::notes::Resolver::new(&root, &idx);
+    rs.disk = true;
+    let path = q
+        .path
+        .as_deref()
+        .map(|p| relative(&root, p).unwrap_or_else(|| p.trim_start_matches("./").trim_end_matches('/').to_string()));
+    let rows: Vec<Value> = notes
+        .iter()
+        .filter(|n| {
+            let Some(p) = &path else { return true };
+            let a = n.anchor();
+            a.relation(p).is_some()
+                || a.render().starts_with(&format!("{p}/"))
+                || matches!(&a, Anchor::Dir(d) if d == p)
+        })
+        .map(|n| json!({ "note": n, "state": rs.resolve(n) }))
+        .collect();
+    Ok(json!({ "notes": rows, "errors": errors }))
+}
+
+/// Write a note in the checkout. An agent's starts as `proposed`.
+pub fn notes_add(hub: &Hub, q: &NotesRequest, agent: Option<String>) -> Result<Value, String> {
+    let (_, root, idx) = notes_place(hub, q)?;
+    let mut rs = crate::notes::Resolver::new(&root, &idx);
+    rs.disk = true;
+    let written = q.anchor.as_deref().ok_or("`anchor` is required")?;
+    let a = crate::notes::anchor_from(&mut rs, written).map_err(|e| e.to_string())?;
+    let n = crate::notes::add(
+        &mut rs,
+        &a,
+        q.kind.as_deref().unwrap_or("gotcha"),
+        q.watch.as_deref(),
+        q.text.as_deref().unwrap_or(""),
+        agent.is_some(),
+        agent,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(json!({ "note": n, "file": format!("{}/{}.md", crate::notes::DIR, n.id) }))
+}
+
+pub(super) fn note_item(n: &Note, reason: String) -> Item {
+    let body: String = n.text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let body = if body.chars().count() > 360 {
+        format!("{}… (all of it in `{}/{}.md`)", body.chars().take(340).collect::<String>(), crate::notes::DIR, n.id)
+    } else {
+        body
+    };
+    let reason = if n.proposed() { format!("{reason}; proposed by an agent, not reviewed yet") } else { reason };
+    Item {
+        key: format!("note:{}", n.id),
+        kind: "note",
+        text: format!("A {} note on `{}`: {body}", n.front.kind, n.front.anchor),
+        reason,
+    }
+}
+
+/// The notes for a file, most specific first: on what's being edited (or, for a read, anything
+/// in the file), on the file, on the folders holding it, then on code it uses.
+pub(super) fn note_items(v: &NotesView, rel: &str, touched: &[String], items: &mut Vec<Item>) {
+    let mut found: Vec<((u8, usize, bool), Item)> = Vec::new();
+    for (i, n) in v.notes.iter().enumerate() {
+        let a = n.anchor();
+        let rank = match a.relation(rel) {
+            Some(Relation::Inside) => {
+                let Anchor::Symbol { qual, steps, .. } = &a else { continue };
+                let what = if steps.is_empty() { format!("`{qual}`") } else { format!("a block in `{qual}`") };
+                if touched.is_empty() {
+                    Some((0, 0, format!("on {what}, in this file")))
+                } else if touched
+                    .iter()
+                    .any(|t| t == qual || t.starts_with(&format!("{qual}.")) || qual.starts_with(&format!("{t}.")))
+                {
+                    Some((0, 0, format!("on {what}, which you're editing")))
+                } else {
+                    None
+                }
+            }
+            Some(Relation::Is) => Some((1, 0, "on this file".to_string())),
+            Some(Relation::Holds(0)) => Some((3, 0, "on the whole repository".to_string())),
+            Some(Relation::Holds(d)) => {
+                Some((2, 100 - d.min(99), format!("on `{}`, which holds this file", a.render())))
+            }
+            None => {
+                let uses = v.users.get(i).is_some_and(|us| {
+                    us.iter().any(|(f, s)| {
+                        f == rel && (touched.is_empty() || s.as_ref().is_some_and(|s| touched.iter().any(|t| t == s)))
+                    })
+                });
+                let (Some(f), Some((name, _))) = (a.file(), a.symbol_name()) else { continue };
+                uses.then(|| (4, 0, format!("on `{name}` in `{f}`, which this code uses")))
+            }
+        };
+        if let Some((g, o, reason)) = rank {
+            found.push(((g, o, n.proposed()), note_item(n, reason)));
+        }
+    }
+    found.sort_by_key(|(k, _)| *k);
+    items.extend(found.into_iter().map(|(_, i)| i));
+}
+
+/// Notes on code that changed: resolved against the checkout's files on disk.
+pub(super) fn stale_notes(
+    idx: &CodeIndex,
+    root: &Path,
+    v: &NotesView,
+    files: &[String],
+    quals: Option<&[String]>,
+) -> Vec<(Note, crate::notes::Resolved)> {
+    let mut rs = crate::notes::Resolver::new(root, idx);
+    for f in files {
+        if let Ok(t) = std::fs::read_to_string(root.join(f)) {
+            rs.overrides.insert(f.clone(), t);
+        }
+    }
+    let mut out = Vec::new();
+    for n in &v.notes {
+        let a = n.anchor();
+        let Some(f) = a.file() else { continue };
+        if !files.iter().any(|x| x == f) {
+            continue;
+        }
+        if let (Some(qs), Anchor::Symbol { qual, .. }) = (quals, &a)
+            && !qs.iter().any(|t| t == qual || t.starts_with(&format!("{qual}.")) || qual.starts_with(&format!("{t}.")))
+        {
+            continue;
+        }
+        let r = rs.resolve(n);
+        if r.state != State::Current {
+            out.push((n.clone(), r));
+        }
+    }
+    out
+}
+
+pub(super) fn stale_item(n: &Note, r: &crate::notes::Resolved) -> Item {
+    let file = format!("{}/{}.md", crate::notes::DIR, n.id);
+    let (text, reason) = match r.state {
+        State::Changed => (
+            format!(
+                "The {} note on `{}` describes code that changed ({}): \"{}\" Check it still holds, then `gm notes verify {}`; if it doesn't, change `{file}`",
+                n.front.kind,
+                n.front.anchor,
+                r.why,
+                n.title(),
+                n.id
+            ),
+            "notes are kept true with the code they describe",
+        ),
+        State::Orphaned => (
+            format!(
+                "The code the {} note on `{}` describes is gone ({}): move its anchor or delete `{file}`",
+                n.front.kind, n.front.anchor, r.why
+            ),
+            "a note on code that's gone misleads the next reader",
+        ),
+        _ => (
+            format!(
+                "The note on `{}` follows its code to `{}` ({}): `gm notes check --fix` updates its anchor",
+                n.front.anchor,
+                r.moved_to.as_deref().unwrap_or("?"),
+                r.why
+            ),
+            "so the note keeps reaching whoever works on that code",
+        ),
+    };
+    Item { key: format!("note-state:{}:{:?}", n.id, r.state), kind: "note", text, reason: reason.into() }
+}
