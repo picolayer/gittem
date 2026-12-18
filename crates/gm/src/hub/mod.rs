@@ -142,7 +142,9 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
             hub.team.url.read().unwrap().clone().unwrap_or_default()
         );
         tokio::spawn(async move {
-            let _ = axum::serve(l, peers).await;
+            if let Err(e) = axum::serve(l, peers).await {
+                tracing::error!("the team listener stopped; teammates can't reach this hub: {e}");
+            }
         });
     }
     let listener = tokio::net::TcpListener::bind(args.listen).await?;

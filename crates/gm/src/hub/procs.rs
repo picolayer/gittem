@@ -596,7 +596,7 @@ impl Procs {
             })
             .map(|(k, _)| serde_json::json!({ "checkout": k.0, "name": k.1 }))
             .collect();
-        let _ = std::fs::write(running_file(), serde_json::to_vec_pretty(&list).unwrap_or_default());
+        crate::files::save(&running_file(), serde_json::to_vec_pretty(&list).unwrap_or_default());
     }
 
     /// Start again the services a person had running when the hub last stopped. Their names.

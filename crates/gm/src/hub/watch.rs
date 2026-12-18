@@ -131,7 +131,9 @@ fn read_wts(root: &Path) -> Vec<Wt> {
 pub fn spawn(hub: SharedHub) {
     crate::diagnostics::SEPARATE_CARGO_TARGET.store(true, std::sync::atomic::Ordering::Relaxed);
     let rt = tokio::runtime::Handle::current();
-    let _ = std::thread::Builder::new().name("gm-watch".into()).spawn(move || run(hub, rt));
+    if let Err(e) = std::thread::Builder::new().name("gm-watch".into()).spawn(move || run(hub, rt)) {
+        tracing::error!("couldn't start file watching: {e}; projects reindex only on request");
+    }
 }
 
 /// Pull requests for a project's worktree branches (cached a minute in the forge cache; a stale

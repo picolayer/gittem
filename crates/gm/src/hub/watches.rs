@@ -158,7 +158,7 @@ impl Watches {
         if let Some(f) = &self.file
             && let Ok(t) = serde_json::to_string_pretty(watches)
         {
-            let _ = std::fs::write(f, t);
+            crate::files::save(f, t);
         }
     }
 

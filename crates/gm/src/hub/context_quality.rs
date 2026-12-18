@@ -345,7 +345,7 @@ impl History {
             v.remove(0);
         }
         if let (Some(f), Ok(t)) = (&self.file, serde_json::to_string(&*d)) {
-            let _ = std::fs::write(f, t);
+            crate::files::save(f, t);
         }
     }
 
