@@ -6,10 +6,10 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde::Serialize;
 
+use crate::git;
 use crate::sysdetect::now_ms;
 
 /// Activity within this window marks a worktree active.
@@ -65,21 +65,6 @@ pub struct Worktree {
     pub error: Option<String>,
 }
 
-fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    // core.fsmonitor=false: a repo with fsmonitor on would start a monitor daemon in every
-    // worktree we look at; the hub's own watcher already sees the changes.
-    let out = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .output()
-        .ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
 /// One checkout from `git worktree list --porcelain` (bare repositories left out).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Listed {
@@ -99,7 +84,7 @@ pub struct Listed {
 
 /// The repository's checkouts, the main one first.
 pub fn list(repo: &Path) -> Vec<Listed> {
-    let Some(text) = git(repo, &["worktree", "list", "--porcelain"]) else { return Vec::new() };
+    let Some(text) = git::read(repo, &["worktree", "list", "--porcelain"]) else { return Vec::new() };
     let mut out = Vec::new();
     for (i, block) in text.split("\n\n").enumerate() {
         let mut path = None;
@@ -135,23 +120,23 @@ pub fn list(repo: &Path) -> Vec<Listed> {
 
 /// The default branch: origin/HEAD, else main/master/develop when they exist.
 pub fn default_branch(repo: &Path) -> Option<String> {
-    if let Some(r) = git(repo, &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]) {
+    if let Some(r) = git::read(repo, &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]) {
         return Some(r.trim().trim_start_matches("refs/remotes/").to_string());
     }
     ["main", "master", "develop"]
         .iter()
-        .find(|b| git(repo, &["rev-parse", "--verify", "--quiet", b]).is_some())
+        .find(|b| git::read(repo, &["rev-parse", "--verify", "--quiet", b]).is_some())
         .map(|b| b.to_string())
 }
 
 /// The commit a ref points at.
 pub fn rev(repo: &Path, r: &str) -> Option<String> {
-    git(repo, &["rev-parse", "--verify", "--quiet", r]).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    git::read(repo, &["rev-parse", "--verify", "--quiet", r]).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
 /// A commit's subject line.
 pub fn subject(repo: &Path, sha: &str) -> Option<String> {
-    git(repo, &["log", "-1", "--format=%s", sha]).map(|s| s.trim().to_string())
+    git::read(repo, &["log", "-1", "--format=%s", sha]).map(|s| s.trim().to_string())
 }
 
 pub fn agent_for(path: &Path) -> Option<String> {
@@ -216,19 +201,19 @@ pub fn inspect(l: &Listed, base: Option<&str>, activity: Option<u64>) -> Worktre
         w.error = Some("missing on disk (prunable)".into());
         return w;
     }
-    if let Some(l) = git(path, &["log", "-1", "--format=%ct%x00%s"]) {
+    if let Some(l) = git::read(path, &["log", "-1", "--format=%ct%x00%s"]) {
         let mut it = l.trim_end().splitn(2, '\0');
         w.head_time = it.next().and_then(|t| t.parse::<u64>().ok()).unwrap_or(0) * 1000;
         w.head_subject = it.next().unwrap_or("").to_string();
     }
     if let Some(b) = base
-        && let Some(c) = git(path, &["rev-list", "--left-right", "--count", &format!("{b}...HEAD")])
+        && let Some(c) = git::read(path, &["rev-list", "--left-right", "--count", &format!("{b}...HEAD")])
     {
         let mut it = c.split_whitespace().filter_map(|n| n.parse::<u32>().ok());
         w.behind = it.next().unwrap_or(0);
         w.ahead = it.next().unwrap_or(0);
     }
-    match git(path, &["status", "--porcelain=v1", "-z", "--untracked-files=normal"]) {
+    match git::read(path, &["status", "--porcelain=v1", "-z", "--untracked-files=normal"]) {
         Some(s) => {
             let mut newest = 0u64;
             let mut entries = s.split('\0').filter(|e| !e.is_empty());

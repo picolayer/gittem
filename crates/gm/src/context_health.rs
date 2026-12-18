@@ -14,11 +14,11 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
-use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
 use regex::Regex;
 
+use crate::git;
 use crate::index::{CodeIndex, skip_dir};
 use crate::rules::{AgentCoverage, Finding, Pointer, RuleFile, RuleRef};
 
@@ -794,20 +794,8 @@ fn code_names(line: &str, in_fence: bool) -> Vec<String> {
 type AgeCache = HashMap<(String, String), HashMap<String, Option<(u64, u64)>>>;
 static AGES: OnceLock<Mutex<AgeCache>> = OnceLock::new();
 
-fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .output()
-        .ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
-
 fn ages(root: &Path, files: &[(&str, &str)]) -> HashMap<String, Option<(u64, u64)>> {
-    let Some(head) = git(root, &["rev-parse", "HEAD"]) else { return HashMap::new() };
+    let Some(head) = git::read_trimmed(root, &["rev-parse", "HEAD"]) else { return HashMap::new() };
     let key = (root.display().to_string(), head);
     let cache = AGES.get_or_init(Default::default);
     if let Some(v) = cache.lock().unwrap().get(&key)
@@ -823,15 +811,17 @@ fn ages(root: &Path, files: &[(&str, &str)]) -> HashMap<String, Option<(u64, u64
                     chunk
                         .iter()
                         .map(|(path, scope)| {
-                            let ts = git(root, &["log", "-1", "--format=%ct", "--", path])
+                            let ts = git::read_trimmed(root, &["log", "-1", "--format=%ct", "--", path])
                                 .and_then(|t| t.parse::<u64>().ok());
                             let v = ts.and_then(|ts| {
                                 let since = format!("--since={ts}");
                                 let target = if scope.is_empty() { "." } else { scope };
-                                let n =
-                                    git(root, &["rev-list", "--count", "--no-merges", &since, "HEAD", "--", target])?
-                                        .parse::<u64>()
-                                        .ok()?;
+                                let n = git::read_trimmed(
+                                    root,
+                                    &["rev-list", "--count", "--no-merges", &since, "HEAD", "--", target],
+                                )?
+                                .parse::<u64>()
+                                .ok()?;
                                 Some((ts, n))
                             });
                             (path.to_string(), v)

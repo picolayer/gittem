@@ -72,11 +72,8 @@ pub fn base_moved(hub: &SharedHub, project: &str, root: &Path, head: &str) {
     let (hub, project, root, head) = (hub.clone(), project.to_string(), root.to_path_buf(), head.to_string());
     std::thread::spawn(move || {
         let at_head = super::worktrees::rev(&root, "HEAD").as_deref() == Some(head.as_str());
-        let clean = std::process::Command::new(crate::sysdetect::git())
-            .arg("-C")
-            .arg(&root)
-            .args(["-c", "core.fsmonitor=false", "status", "--porcelain", "-uno"])
-            .env("GIT_OPTIONAL_LOCKS", "0")
+        let clean = crate::git::read_command(&root)
+            .args(["status", "--porcelain", "-uno"])
             .output()
             .is_ok_and(|o| o.stdout.is_empty());
         if at_head && clean {
@@ -178,13 +175,7 @@ pub fn patch(hub: &SharedHub, project: &str, wt: &Path, wait: Duration) -> Patch
 }
 
 fn last_edit_ms(wt: &Path) -> u64 {
-    let Ok(out) = std::process::Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(wt)
-        .args(["-c", "core.fsmonitor=false", "status", "--porcelain", "-uall"])
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .output()
-    else {
+    let Ok(out) = crate::git::read_command(wt).args(["status", "--porcelain", "-uall"]).output() else {
         return u64::MAX;
     };
     String::from_utf8_lossy(&out.stdout)

@@ -170,13 +170,7 @@ const KINDS: &[Kind] = &[
 ];
 
 fn tracked(root: &Path) -> Vec<String> {
-    let out = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false", "ls-files", "-z"])
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stderr(Stdio::null())
-        .output();
+    let out = crate::git::read_command(root).args(["ls-files", "-z"]).stderr(Stdio::null()).output();
     match out {
         Ok(o) if o.status.success() => o
             .stdout
@@ -280,13 +274,7 @@ pub const HASH_VERSION: &str = "2:";
 
 /// Tracked files and the id git stored for each, from the index (no file is read).
 fn tracked_ids(root: &Path) -> Vec<(String, String)> {
-    let out = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false", "ls-files", "-s", "-z"])
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stderr(Stdio::null())
-        .output();
+    let out = crate::git::read_command(root).args(["ls-files", "-s", "-z"]).stderr(Stdio::null()).output();
     let Ok(o) = out else { return Vec::new() };
     if !o.status.success() {
         return Vec::new();

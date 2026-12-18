@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+use crate::git;
 use crate::toolchain::{Resolved, Toolchain};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -196,27 +197,14 @@ fn data_dir(root: &Path) -> PathBuf {
     crate::sysdetect::gittem_dir().join("coverage").join(&blake3::hash(repo.as_bytes()).to_hex()[..20])
 }
 
-fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
-}
-
 /// Run the project's coverage tools. `tests`: repo-relative test files to run (the affected
 /// ones), or None for every test. Units with none of the given tests are skipped.
 pub fn run(root: &Path, tc: &Toolchain, tests: Option<&[String]>) -> Run {
     let start = Instant::now();
     let mut out = Run {
-        commit: git(root, &["rev-parse", "HEAD"]).unwrap_or_default(),
-        branch: git(root, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD"),
-        dirty: git(root, &["status", "--porcelain", "-uno"]).is_some_and(|s| !s.is_empty()),
+        commit: git::read_trimmed(root, &["rev-parse", "HEAD"]).unwrap_or_default(),
+        branch: git::read_trimmed(root, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD"),
+        dirty: git::read_trimmed(root, &["status", "--porcelain", "-uno"]).is_some_and(|s| !s.is_empty()),
         scope: if tests.is_some() { "affected".into() } else { "full".into() },
         at: crate::sysdetect::now_ms(),
         ..Default::default()
@@ -482,7 +470,7 @@ pub struct FileDelta {
 /// Lines added or modified vs `base` (working tree included): path → line numbers.
 pub fn changed_lines(root: &Path, base: &str) -> BTreeMap<String, Vec<u32>> {
     let mut out: BTreeMap<String, Vec<u32>> = BTreeMap::new();
-    let diff = git(root, &["diff", "-U0", "--no-color", "--no-ext-diff", base]).unwrap_or_default();
+    let diff = git::read_trimmed(root, &["diff", "-U0", "--no-color", "--no-ext-diff", base]).unwrap_or_default();
     let mut cur: Option<String> = None;
     let hunk = regex::Regex::new(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@").unwrap();
     for l in diff.lines() {
@@ -497,7 +485,7 @@ pub fn changed_lines(root: &Path, base: &str) -> BTreeMap<String, Vec<u32>> {
         }
     }
     // Untracked files: every line is new.
-    for p in git(root, &["ls-files", "--others", "--exclude-standard"]).unwrap_or_default().lines() {
+    for p in git::read_trimmed(root, &["ls-files", "--others", "--exclude-standard"]).unwrap_or_default().lines() {
         if let Ok(t) = std::fs::read_to_string(root.join(p)) {
             out.insert(p.to_string(), (1..=t.lines().count() as u32).collect());
         }

@@ -7,11 +7,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde::Serialize;
 
 use crate::checks::{BaseInfo, resolve_base};
+use crate::git;
 use crate::index::{CodeIndex, STOP_NAMES};
 
 /// Above this many definitions a name is too common to trust on its own.
@@ -308,11 +308,6 @@ pub struct Request<'a> {
     pub exact_base: bool,
 }
 
-fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(args).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
 /// Test files by path convention across ecosystems.
 pub fn is_test_path(p: &str) -> bool {
     let lower = p.to_ascii_lowercase();
@@ -401,14 +396,14 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
                 _ => (format!("{rev}^"), rev.to_string()),
             };
             anyhow::ensure!(!to.starts_with('-'), "bad rev `{rev}`");
-            git(root, &["diff", "-U0", "--no-renames", "--no-color", "--relative", &from, &to])
+            git::read(root, &["diff", "-U0", "--no-renames", "--no-color", "--relative", &from, &to])
                 .ok_or_else(|| anyhow::anyhow!("cannot diff `{to}` against `{from}`"))?
         }
         None => {
             base = resolve_base(root, req.base, req.configured_base);
             if req.exact_base
                 && let Some(b) = req.base
-                && let Some(sha) = git(root, &["rev-parse", "--verify", "-q", &format!("{b}^{{commit}}")])
+                && let Some(sha) = git::read(root, &["rev-parse", "--verify", "-q", &format!("{b}^{{commit}}")])
             {
                 base.base_sha = Some(sha.trim().to_string());
             }
@@ -416,13 +411,13 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
                 .base_sha
                 .clone()
                 .ok_or_else(|| anyhow::anyhow!(base.note.clone().unwrap_or_else(|| "no base revision".into())))?;
-            git(root, &["diff", "-U0", "--no-renames", "--no-color", "--relative", &sha]).unwrap_or_default()
+            git::read(root, &["diff", "-U0", "--no-renames", "--no-color", "--relative", &sha]).unwrap_or_default()
         }
     };
     let mut diffs = parse_diff(&diff);
     if req.rev.is_none() {
         // Untracked files are new code too.
-        if let Some(out) = git(root, &["ls-files", "-z", "--others", "--exclude-standard"]) {
+        if let Some(out) = git::read(root, &["ls-files", "-z", "--others", "--exclude-standard"]) {
             for p in out.split('\0').filter(|x| !x.is_empty()) {
                 diffs.entry(p.to_string()).or_insert(("added".into(), vec![]));
             }
@@ -1287,6 +1282,7 @@ impl Packages {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     #[test]
     fn reads_pytest_testpaths() {

@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use regex::Regex;
 
 use crate::index::CodeIndex;
+use crate::paths::normalize;
 
 const EXTS: &[&str] = &[".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".py"];
 
@@ -433,20 +434,6 @@ fn module_of(path: &str) -> String {
 
 fn common_prefix(a: &str, b: &str) -> usize {
     a.split('/').zip(b.split('/')).take_while(|(x, y)| x == y).count()
-}
-
-fn normalize(base: &str, rel: &str) -> String {
-    let mut parts: Vec<&str> = if base.is_empty() { vec![] } else { base.split('/').collect() };
-    for seg in rel.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            s => parts.push(s),
-        }
-    }
-    parts.join("/")
 }
 
 #[cfg(test)]

@@ -17,6 +17,7 @@ use regex::Regex;
 use serde::Serialize;
 
 use crate::index::CodeIndex;
+use crate::paths::normalize;
 
 /// Dependency hops from a unit's own code when looking for the APIs it calls: its files, the
 /// libraries they use, and what those use.
@@ -761,20 +762,6 @@ fn kind_rank(k: &str) -> u8 {
 }
 
 /// `base/./ctx/../x` → normalized relative path.
-fn normalize(base: &str, rel: &str) -> String {
-    let mut parts: Vec<&str> = if base.is_empty() { vec![] } else { base.split('/').collect() };
-    for seg in rel.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            s => parts.push(s),
-        }
-    }
-    parts.join("/")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

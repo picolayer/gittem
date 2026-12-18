@@ -431,11 +431,8 @@ impl Skip {
 
 /// The checkout's commit and branch, as git reports them (None outside git).
 pub fn git_head(root: &Path) -> (Option<String>, Option<String>) {
-    let o = std::process::Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false", "rev-parse", "HEAD", "--abbrev-ref", "HEAD"])
-        .env("GIT_OPTIONAL_LOCKS", "0")
+    let o = crate::git::read_command(root)
+        .args(["rev-parse", "HEAD", "--abbrev-ref", "HEAD"])
         .stderr(std::process::Stdio::null())
         .output();
     let Some(o) = o.ok().filter(|o| o.status.success()) else { return (None, None) };

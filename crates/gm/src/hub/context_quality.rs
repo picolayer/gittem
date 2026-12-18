@@ -12,9 +12,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Mutex;
 
+use crate::git;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -366,18 +366,6 @@ pub struct SizePoint {
     pub files: usize,
 }
 
-fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=off"])
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .output()
-        .ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
 /// Per project: the size trend, and the HEAD it was worked out at.
 static SIZE_CACHE: Mutex<Option<HashMap<PathBuf, SizeTrend>>> = Mutex::new(None);
 
@@ -421,7 +409,7 @@ const SPEC: &[&str] = &[
 /// The size trend, from cache. A stale or missing one is refreshed in the background; `None`
 /// until the first computation finishes.
 pub fn size_history_cached(root: &Path) -> (Option<Vec<SizePoint>>, bool) {
-    let head = git(root, &["rev-parse", "HEAD"]).map(|s| s.trim().to_string()).unwrap_or_default();
+    let head = git::read(root, &["rev-parse", "HEAD"]).map(|s| s.trim().to_string()).unwrap_or_default();
     let cached = SIZE_CACHE.lock().unwrap().as_ref().and_then(|m| m.get(root).cloned());
     let fresh = cached.as_ref().is_some_and(|t| t.head == head);
     if !fresh {
@@ -465,7 +453,7 @@ fn size_history(root: &Path, head: &str, points: usize) -> Vec<SizePoint> {
         "--",
     ];
     args.extend(SPEC);
-    let Some(log) = git(root, &args) else { return vec![] };
+    let Some(log) = git::read(root, &args) else { return vec![] };
     // Replay: per commit, the instruction files and their blobs after it.
     let mut state: HashMap<String, String> = HashMap::new();
     let mut commits: Vec<CommitFiles> = Vec::new();
@@ -519,11 +507,8 @@ fn size_history(root: &Path, head: &str, points: usize) -> Vec<SizePoint> {
         }
     }
     let mut sizes: HashMap<String, u64> = HashMap::new();
-    if let Ok(mut child) = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
+    if let Ok(mut child) = crate::git::read_command(root)
         .args(["cat-file", "--batch-check=%(objectname) %(objectsize)"])
-        .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .spawn()

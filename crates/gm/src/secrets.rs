@@ -20,6 +20,9 @@ use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use crate::git;
+use crate::sysdetect::now_ms;
+use crate::text::hex;
 use anyhow::{Context, Result, anyhow, bail};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
@@ -143,25 +146,12 @@ pub enum PolicyFrom {
     Working,
 }
 
-fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).to_string())
-}
-
 fn reviewed_policy(root: &Path) -> Option<(String, String)> {
     let branch = crate::hub::worktrees::default_branch(root).unwrap_or_else(|| "main".into());
     // Only what the remote has: a local branch is something an agent can commit to itself.
     // (default_branch gives `origin/main` when the remote's HEAD is known, `main` otherwise.)
     let r = format!("origin/{}", branch.trim_start_matches("origin/"));
-    git(root, &["show", &format!("{r}:{POLICY_FILE}")]).map(|text| (text, r))
+    git::read(root, &["show", &format!("{r}:{POLICY_FILE}")]).map(|text| (text, r))
 }
 
 pub fn load_policy(root: &Path, agent: bool) -> Result<(Policy, PolicyFrom)> {
@@ -333,14 +323,6 @@ pub struct Meta {
 pub struct NameMeta {
     pub from: String,
     pub kind: String,
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
-
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 fn unhex(s: &str) -> Option<Vec<u8>> {

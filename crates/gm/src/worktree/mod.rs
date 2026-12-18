@@ -37,27 +37,8 @@ use serde::{Deserialize, Serialize};
 
 pub use steps::{Config, Ran, Step};
 
+use crate::git;
 use crate::sysdetect::now_ms;
-
-fn git_cmd(dir: &Path) -> Command {
-    let mut c = Command::new(crate::sysdetect::git());
-    c.arg("-C").arg(dir).args(["-c", "core.fsmonitor=false"]).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null());
-    c
-}
-
-/// Run git; stdout on success, the error text otherwise.
-fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    let o = git_cmd(dir).args(args).output().context("running git")?;
-    if o.status.success() {
-        Ok(String::from_utf8_lossy(&o.stdout).into_owned())
-    } else {
-        Err(anyhow!("git {}: {}", args.join(" "), String::from_utf8_lossy(&o.stderr).trim()))
-    }
-}
-
-fn git_ok(dir: &Path, args: &[&str]) -> Option<String> {
-    git(dir, args).ok().map(|s| s.trim().to_string())
-}
 
 #[cfg(test)]
 thread_local! {
@@ -158,7 +139,7 @@ impl Repo {
     /// The repository any of its checkouts (or a folder inside one) belongs to.
     pub fn discover(any: &Path) -> Result<Repo> {
         // One git call: each costs ~6 ms, and every command starts here.
-        let out = git(any, &["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-object-format"])
+        let out = git::run(any, &["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-object-format"])
             .map_err(|_| anyhow!("{} is not in a git repository", any.display()))?;
         let mut lines = out.lines().map(str::trim);
         let common = PathBuf::from(lines.next().unwrap_or_default());
@@ -197,7 +178,7 @@ impl Repo {
         let text = if agent {
             let b = crate::hub::worktrees::default_branch(&self.main).unwrap_or_else(|| "main".into());
             let r = format!("origin/{}", b.trim_start_matches("origin/"));
-            git(&self.main, &["show", &format!("{r}:{}", steps::CONFIG_FILE)]).ok().map(|t| (t, r))
+            git::run(&self.main, &["show", &format!("{r}:{}", steps::CONFIG_FILE)]).ok().map(|t| (t, r))
         } else {
             std::fs::read_to_string(self.main.join(steps::CONFIG_FILE)).ok().map(|t| (t, "working copy".to_string()))
         };
@@ -219,7 +200,7 @@ impl Repo {
     pub fn base(&self) -> String {
         let b = crate::hub::worktrees::default_branch(&self.main).unwrap_or_else(|| "HEAD".into());
         let remote = format!("origin/{}", b.trim_start_matches("origin/"));
-        if git_ok(&self.main, &["rev-parse", "--verify", "--quiet", &remote]).is_some() { remote } else { b }
+        if git::read_trimmed(&self.main, &["rev-parse", "--verify", "--quiet", &remote]).is_some() { remote } else { b }
     }
 
     fn template_dir(&self) -> PathBuf {
@@ -440,7 +421,7 @@ fn register_copy(
         Err(e) => {
             // git rebuilds stat data itself, once (slower first status).
             let _ = std::fs::copy(index_from, admin.join("index"));
-            let _ = git(tree, &["update-index", "-q", "--refresh"]);
+            let _ = git::run(tree, &["update-index", "-q", "--refresh"]);
             format!("index refreshed by git ({e})")
         }
     };
@@ -498,7 +479,7 @@ fn clone_image(repo: &Repo, from: &Path, name: &str) -> Result<PathBuf> {
 /// Whether checking out runs a hook (husky's folder of hooks counts).
 /// Where the worktree at `path` keeps its post-checkout hook, when it has one.
 fn post_checkout_hook(repo: &Repo, path: &Path) -> Option<PathBuf> {
-    let dir = match git_ok(path, &["config", "--get", "core.hooksPath"]) {
+    let dir = match git::read_trimmed(path, &["config", "--get", "core.hooksPath"]) {
         Some(h) if Path::new(&h).is_absolute() => PathBuf::from(h),
         Some(h) => path.join(h),
         None => repo.common.join("hooks"),
@@ -520,7 +501,7 @@ fn switch(
 ) -> Result<Option<String>> {
     if start == Some(at) {
         let to_branch = |b: &str| {
-            git(
+            git::run(
                 path,
                 &[
                     "symbolic-ref",
@@ -534,7 +515,7 @@ fn switch(
         let moved = match checkout {
             [b] => to_branch(b).map(|_| true)?,
             [nt, dash_b, b, _] if nt == "--no-track" && dash_b == "-b" => {
-                git(
+                git::run(
                     path,
                     &["update-ref", "-m", &format!("branch: Created from {base}"), &format!("refs/heads/{b}"), at, ""],
                 )?;
@@ -547,14 +528,16 @@ fn switch(
                 return Ok(None);
             }
             // The arguments `git checkout` gives it: previous HEAD, new HEAD, 1 for a branch.
-            return Ok(git(path, &["hook", "run", "--ignore-missing", "post-checkout", "--", at, at, "1"]).err().map(
-                |e| format!("the post-checkout hook failed: {}", e.to_string().lines().last().unwrap_or_default()),
-            ));
+            return Ok(git::run(path, &["hook", "run", "--ignore-missing", "post-checkout", "--", at, at, "1"])
+                .err()
+                .map(|e| {
+                    format!("the post-checkout hook failed: {}", e.to_string().lines().last().unwrap_or_default())
+                }));
         }
     }
     let mut args: Vec<&str> = vec!["checkout", "-q", "-f"];
     args.extend(checkout.iter().map(String::as_str));
-    git(path, &args).map(|_| None)
+    git::run(path, &args).map(|_| None)
 }
 
 fn admin_of(tree: &Path) -> Option<PathBuf> {
@@ -649,7 +632,7 @@ fn copy_files(repo: &Repo, path: &Path, cfg: &Config) -> usize {
 }
 
 fn branch_exists(repo: &Repo, b: &str) -> bool {
-    git_ok(&repo.main, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}")]).is_some()
+    git::read_trimmed(&repo.main, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}")]).is_some()
 }
 
 /// Where `branch` is checked out, if anywhere.
@@ -668,8 +651,9 @@ pub fn new(repo: &Repo, o: &NewOpts, log: &dyn Fn(&str)) -> Result<Created> {
     // Which of the branch and its remote counterpart exist: one git call.
     let remote = format!("origin/{branch}");
     let (local_ref, remote_ref) = (format!("refs/heads/{branch}"), format!("refs/remotes/{remote}"));
-    let refs = git_ok(&repo.main, &["for-each-ref", "--format=%(refname) %(objectname)", &local_ref, &remote_ref])
-        .unwrap_or_default();
+    let refs =
+        git::read_trimmed(&repo.main, &["for-each-ref", "--format=%(refname) %(objectname)", &local_ref, &remote_ref])
+            .unwrap_or_default();
     let tip = |r: &str| refs.lines().find_map(|l| l.strip_prefix(r)?.strip_prefix(' ').map(String::from));
     let local_tip = tip(&local_ref);
     let (local, on_remote) = (local_tip.is_some(), tip(&remote_ref).is_some());
@@ -700,7 +684,7 @@ pub fn new(repo: &Repo, o: &NewOpts, log: &dyn Fn(&str)) -> Result<Created> {
         (vec!["-b".into(), branch.clone(), "--track".into(), remote.clone()], remote.clone(), None)
     } else {
         let base = o.base.clone().filter(|b| !b.trim().is_empty()).unwrap_or_else(|| repo.base());
-        let at = git(&repo.main, &["rev-parse", "--verify", "--quiet", &format!("{base}^{{commit}}")])
+        let at = git::run(&repo.main, &["rev-parse", "--verify", "--quiet", &format!("{base}^{{commit}}")])
             .map_err(|_| anyhow!("base {base} doesn't exist"))?;
         (vec!["--no-track".into(), "-b".into(), branch.clone(), base.clone()], base, Some(at.trim().to_string()))
     };
@@ -814,7 +798,7 @@ pub fn new(repo: &Repo, o: &NewOpts, log: &dyn Fn(&str)) -> Result<Created> {
         } else {
             args.extend(["--no-track", "-b", &branch, p.as_str(), base.as_str()]);
         }
-        git(&repo.main, &args)?;
+        git::run(&repo.main, &args)?;
         mark("checkout", &mut phases);
     }
     let copied = copy_files(repo, &path, &cfg);
@@ -929,7 +913,7 @@ pub fn fill_spare(repo: &Repo) -> Result<bool> {
             // A volume just mounted reads each file's metadata and each folder from the image:
             // done now, so the first `git status` in the worktree that takes it doesn't (0.47 s
             // against 0.17 s on typescript's 70,000 files).
-            let _ = git(&mount, &["status", "--porcelain"]);
+            let _ = git::run(&mount, &["status", "--porcelain"]);
             Spare {
                 generation: t.generation,
                 image: Some(file.to_string_lossy().into_owned()),
@@ -1066,7 +1050,7 @@ pub fn build_template_with(repo: &Repo, cfg: &Config, warm: bool, log: &dyn Fn(&
         return repo.template().ok_or_else(|| anyhow!("the other build made no template"));
     };
     let base = repo.base();
-    let commit = git_ok(&repo.main, &["rev-parse", "--verify", "--quiet", &format!("{base}^{{commit}}")])
+    let commit = git::read_trimmed(&repo.main, &["rev-parse", "--verify", "--quiet", &format!("{base}^{{commit}}")])
         .ok_or_else(|| anyhow!("{base} doesn't exist"))?;
     let prev = repo.template();
     let on_image = image::wanted(cfg.store.as_deref(), &repo.main);
@@ -1191,7 +1175,7 @@ fn build_tree(
             } else {
                 register_copy(repo, root, admin, &p.commit, &index, true)?;
             }
-            git(root, &["checkout", "-q", "-f", "--detach", commit])?;
+            git::run(root, &["checkout", "-q", "-f", "--detach", commit])?;
             how = "copy";
         }
     }
@@ -1214,7 +1198,7 @@ fn build_tree(
         std::fs::write(admin.join("HEAD"), format!("{commit}\n"))?;
         std::fs::write(root.join(".git"), format!("gitdir: {}\n", admin.display()))?;
         log(&format!("checking out {base} ({})", &commit[..commit.len().min(10)]));
-        git(root, &["reset", "-q", "--hard", commit])?;
+        git::run(root, &["reset", "-q", "--hard", commit])?;
     }
     let st = steps::steps(root, cfg);
     if let Some(p) = from.filter(|_| how == "copy") {
@@ -1258,7 +1242,7 @@ fn build_tree(
     }
     // The index's stat data must match the files the steps touched, or every copy hashes them
     // again on its first `git status` (0.3 s more on cal.com).
-    let _ = git(root, &["update-index", "-q", "--refresh"]);
+    let _ = git::run(root, &["update-index", "-q", "--refresh"]);
     Ok(Built { how, ran, hashes, unwarmed })
 }
 
@@ -1266,7 +1250,7 @@ fn build_tree(
 /// steps that are still needed.
 pub fn setup(path: &Path, by: Option<String>, agent: bool, log: &dyn Fn(&str)) -> Result<Created> {
     let path = path.canonicalize()?;
-    let top = PathBuf::from(git(&path, &["rev-parse", "--show-toplevel"])?.trim());
+    let top = PathBuf::from(git::run(&path, &["rev-parse", "--show-toplevel"])?.trim());
     let repo = Repo::discover(&top)?;
     // One setup of a worktree at a time: the hub may be setting up one another tool just made.
     let _l = lock(&setup_lock(&repo, &top), true, true);
@@ -1354,7 +1338,7 @@ fn setup_in(repo: &Repo, top: &Path, by: Option<String>, agent: bool, log: &dyn 
     }
     let ran = run_steps(repo, &top, &cfg, &top_steps, template.as_ref().filter(|_| copied > 0), log);
     mark("setup steps", &mut phases);
-    let branch = git_ok(&top, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    let branch = git::read_trimmed(&top, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
     let slot = repo.slot(&top);
     let ms = t0.elapsed().as_millis() as u64;
     if top != repo.main {
@@ -1471,7 +1455,7 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
     }
     if !path.exists() {
         // Folder already gone (another tool deleted it): forget git's record of it.
-        let _ = git(&repo.main, &["worktree", "prune"]);
+        let _ = git::run(&repo.main, &["worktree", "prune"]);
         repo.free_slot(&path);
         return Ok(Removed {
             path: path.to_string_lossy().into_owned(),
@@ -1480,7 +1464,7 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
             notes: vec!["folder was already gone".into()],
         });
     }
-    let status = git(&path, &["status", "--porcelain"]).unwrap_or_default();
+    let status = git::run(&path, &["status", "--porcelain"]).unwrap_or_default();
     let changed = status.lines().filter(|l| !l.is_empty()).count();
     if changed > 0 && !o.force {
         bail!(
@@ -1488,8 +1472,8 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
             path.display()
         );
     }
-    let branch = git_ok(&path, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
-    let head = git_ok(&path, &["rev-parse", "HEAD"]).unwrap_or_default();
+    let branch = git::read_trimmed(&path, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    let head = git::read_trimmed(&path, &["rev-parse", "HEAD"]).unwrap_or_default();
     let (cfg, _) = repo.config(o.agent).unwrap_or_default();
     for r in teardown(repo, &path, &cfg) {
         log(&format!("{}: {}", r.name, if r.ok { "done" } else { "failed" }));
@@ -1568,18 +1552,18 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
         delete_in_background(&path).with_context(|| format!("deleting {}", path.display()))?;
         let _ = std::fs::remove_dir_all(&admin);
     }
-    let _ = git(&repo.main, &["worktree", "prune"]);
+    let _ = git::run(&repo.main, &["worktree", "prune"]);
     // The branch: only when nothing on it would be lost.
     let mut branch_deleted = false;
     if o.delete_branch
         && let Some(b) = &branch
     {
         let base = repo.base();
-        let only_here = git_ok(&repo.main, &["rev-list", "--count", b, "--not", "--remotes", &base])
+        let only_here = git::read_trimmed(&repo.main, &["rev-list", "--count", b, "--not", "--remotes", &base])
             .and_then(|n| n.parse::<u64>().ok())
             .unwrap_or(1);
         if only_here == 0 {
-            branch_deleted = git(&repo.main, &["branch", "-D", b]).is_ok();
+            branch_deleted = git::run(&repo.main, &["branch", "-D", b]).is_ok();
         } else {
             notes.push(format!("kept branch {b}: {only_here} commit(s) are neither pushed nor in {base}"));
         }
@@ -1710,7 +1694,7 @@ pub fn restore(repo: &Repo, id: &str) -> Result<PathBuf> {
     if let Some(b) = &e.branch
         && !branch_exists(repo, b)
     {
-        let _ = git(&repo.main, &["branch", b, &e.head]);
+        let _ = git::run(&repo.main, &["branch", b, &e.head]);
     }
     if let Some(mut m) = read_json::<Meta>(&tdir.join("meta.json")) {
         if img.is_some() {
@@ -1748,7 +1732,7 @@ pub fn mount_all(repo: &Repo) -> (Vec<PathBuf>, Vec<String>) {
 pub fn landed(repo: &Repo, merged_prs: &[String]) -> Vec<(PathBuf, String, String)> {
     let base = repo.base();
     let tracks: BTreeMap<String, String> =
-        git_ok(&repo.main, &["for-each-ref", "--format=%(refname:short)\t%(upstream:track)", "refs/heads"])
+        git::read_trimmed(&repo.main, &["for-each-ref", "--format=%(refname:short)\t%(upstream:track)", "refs/heads"])
             .unwrap_or_default()
             .lines()
             .filter_map(|l| l.split_once('\t').map(|(a, b)| (a.to_string(), b.to_string())))
@@ -1763,14 +1747,15 @@ pub fn landed(repo: &Repo, merged_prs: &[String]) -> Vec<(PathBuf, String, Strin
             "pull request merged".to_string()
         } else if tracks.get(&b).is_some_and(|t| t.contains("gone")) {
             "its remote branch was deleted".to_string()
-        } else if git_ok(&repo.main, &["rev-list", "--count", &format!("{base}..{head}")]).as_deref() == Some("0")
+        } else if git::read_trimmed(&repo.main, &["rev-list", "--count", &format!("{base}..{head}")]).as_deref()
+            == Some("0")
             && had_commits(&repo.main, &b)
         {
             format!("merged into {base}")
         } else {
             continue;
         };
-        let dirty = git(&path, &["status", "--porcelain"]).map(|s| !s.trim().is_empty()).unwrap_or(true);
+        let dirty = git::run(&path, &["status", "--porcelain"]).map(|s| !s.trim().is_empty()).unwrap_or(true);
         if !dirty {
             out.push((path, b, why));
         }
@@ -1781,7 +1766,7 @@ pub fn landed(repo: &Repo, merged_prs: &[String]) -> Vec<(PathBuf, String, Strin
 /// Whether commits were made on the branch (a fresh branch is "in its base" too, but hasn't
 /// landed anything): its reflog has more than the entry that created it.
 fn had_commits(main: &Path, branch: &str) -> bool {
-    git_ok(main, &["reflog", "show", "--format=%H", &format!("refs/heads/{branch}")])
+    git::read_trimmed(main, &["reflog", "show", "--format=%H", &format!("refs/heads/{branch}")])
         .is_some_and(|s| s.lines().count() > 1)
 }
 

@@ -352,9 +352,7 @@ pub fn spawn_upkeep(hub: SharedHub) {
                     let cfg = repo.config(false).map(|c| c.0).unwrap_or_default();
                     wt::purge_trash(&repo, cfg.trash_days.unwrap_or(3));
                     let base = repo.base();
-                    let tip = std::process::Command::new(crate::sysdetect::git())
-                        .arg("-C")
-                        .arg(&repo.main)
+                    let tip = crate::git::read_command(&repo.main)
                         .args(["rev-parse", &base])
                         .output()
                         .ok()

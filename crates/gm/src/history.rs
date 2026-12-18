@@ -120,12 +120,8 @@ pub struct History {
 impl History {
     /// Read the checkout's history. None outside git or when git fails.
     pub fn read(root: &Path) -> Option<History> {
-        let out = std::process::Command::new(crate::sysdetect::git())
-            .arg("-C")
-            .arg(root)
+        let out = crate::git::read_command(root)
             .args([
-                "-c",
-                "core.fsmonitor=false",
                 "log",
                 "--no-merges",
                 "--no-renames",
@@ -134,7 +130,6 @@ impl History {
                 "--name-only",
                 "--format=%x1e%H%x1f%aN%x1f%at%x1f%as%x1f%s",
             ])
-            .env("GIT_OPTIONAL_LOCKS", "0")
             .stderr(std::process::Stdio::null())
             .output()
             .ok()
@@ -317,14 +312,8 @@ fn read_reverts(root: &Path, reverts: &mut Vec<Revert>) {
     }
     let git = |args: &[&str], input: Option<String>| -> Option<Vec<u8>> {
         use std::io::Write;
-        let mut c = std::process::Command::new(crate::sysdetect::git());
-        c.arg("-C")
-            .arg(root)
-            .args(["-c", "core.fsmonitor=false"])
-            .args(args)
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null());
+        let mut c = crate::git::read_command(root);
+        c.args(args).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
         if input.is_some() {
             c.stdin(std::process::Stdio::piped());
         }
@@ -448,13 +437,7 @@ fn read_reverts(root: &Path, reverts: &mut Vec<Revert>) {
 
 /// The name git commits under in this checkout, as `%aN` would show it (mailmap aside).
 fn user_name(root: &Path) -> Option<String> {
-    let o = std::process::Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(["config", "user.name"])
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .output()
-        .ok()?;
+    let o = crate::git::read_command(root).args(["config", "user.name"]).output().ok()?;
     let n = String::from_utf8_lossy(&o.stdout).trim().to_string();
     (!n.is_empty()).then_some(n)
 }

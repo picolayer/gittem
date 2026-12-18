@@ -322,13 +322,7 @@ fn check_now(hub: &SharedHub, project: &str, wt: &Path) -> anyhow::Result<Report
 
 /// Files that differ from HEAD, with their modification time (ms).
 fn dirty_files(wt: &Path) -> Vec<(String, u64)> {
-    let Ok(out) = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(wt)
-        .args(["-c", "core.fsmonitor=false", "status", "--porcelain", "-uall"])
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .output()
-    else {
+    let Ok(out) = crate::git::read_command(wt).args(["status", "--porcelain", "-uall"]).output() else {
         return Vec::new();
     };
     String::from_utf8_lossy(&out.stdout)

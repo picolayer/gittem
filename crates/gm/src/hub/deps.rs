@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use super::state::SharedHub;
 use crate::deps::{self, FactsFile, Inventory};
 use crate::licenses;
+use crate::sysdetect::now_ms;
 
 /// A scan is reused for this long before the lockfiles are read again.
 const RESCAN: Duration = Duration::from_secs(20);
@@ -47,10 +48,6 @@ pub fn offline() -> bool {
 
 fn facts_path(project: &str) -> PathBuf {
     crate::sysdetect::gittem_dir().join("cache/deps").join(format!("{project}.json"))
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
 /// The project's inventory, scanning if the cached one is stale, and starting a background

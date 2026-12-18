@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use serde::{Deserialize, Serialize};
 
@@ -529,15 +529,7 @@ fn go_filtered(cmd: &str) -> bool {
 /// The commit plus every changed or untracked file's content, as one id. None outside git.
 pub fn tree_id(root: &Path) -> Option<(String, String)> {
     let git = |args: &[&str]| -> Option<Vec<u8>> {
-        let o = Command::new(crate::sysdetect::git())
-            .arg("-C")
-            .arg(root)
-            .args(["-c", "core.fsmonitor=false"])
-            .args(args)
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .stderr(Stdio::null())
-            .output()
-            .ok()?;
+        let o = crate::git::read_command(root).args(args).stderr(Stdio::null()).output().ok()?;
         o.status.success().then_some(o.stdout)
     };
     let head = String::from_utf8(git(&["rev-parse", "HEAD"])?).ok()?.trim().to_string();

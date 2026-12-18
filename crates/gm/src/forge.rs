@@ -141,12 +141,7 @@ pub fn detect(path: &Path) -> Option<RepoRef> {
 }
 
 fn remote_url(path: &Path) -> Option<String> {
-    let out = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(path)
-        .args(["remote", "get-url", "origin"])
-        .output()
-        .ok()?;
+    let out = crate::git::read_command(path).args(["remote", "get-url", "origin"]).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
 }
 

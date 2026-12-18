@@ -750,11 +750,8 @@ fn in_repo(cwd: &Path, p: &str) -> bool {
     if abs.starts_with(&*cwd.to_string_lossy()) && !p.split('/').any(|s| s == "..") {
         return true;
     }
-    let top = std::process::Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(cwd)
+    let top = crate::git::read_command(cwd)
         .args(["rev-parse", "--show-toplevel"])
-        .env("GIT_OPTIONAL_LOCKS", "0")
         .stderr(std::process::Stdio::null())
         .output()
         .ok()

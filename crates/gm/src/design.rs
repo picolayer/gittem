@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::paths::rel;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -113,10 +114,6 @@ fn walk(root: &Path, max_depth: Option<usize>) -> impl Iterator<Item = ignore::D
         b.max_depth(Some(d));
     }
     b.build().flatten()
-}
-
-fn rel(root: &Path, p: &Path) -> String {
-    p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/")
 }
 
 pub fn detect(root: &Path) -> DesignSystem {

@@ -15,11 +15,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::git;
 use crate::index::{Lang, Symbol};
 
 /// Where entries live, relative to the repository root.
@@ -112,19 +112,6 @@ impl Entry {
             _ => Bump::Patch,
         }
     }
-}
-
-fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
 fn norm(sig: &str) -> String {
@@ -366,11 +353,11 @@ pub fn diff(root: &Path, base: Option<&str>, rev: Option<&str>) -> Result<Semant
             if r.starts_with('-') {
                 bail!("bad rev `{r}`");
             }
-            let sha = git(root, &["rev-parse", "--verify", &format!("{r}^{{commit}}")])
+            let sha = git::read(root, &["rev-parse", "--verify", &format!("{r}^{{commit}}")])
                 .map(|s| s.trim().to_string())
                 .with_context(|| format!("no commit `{r}`"))?;
             d.head = sha[..sha.len().min(12)].to_string();
-            let parent = git(root, &["rev-parse", "--verify", &format!("{sha}^")])
+            let parent = git::read(root, &["rev-parse", "--verify", &format!("{sha}^")])
                 .map(|s| s.trim().to_string())
                 .with_context(|| format!("`{r}` has no parent"))?;
             d.base = Some(format!("{r}^"));
@@ -393,23 +380,23 @@ pub fn diff(root: &Path, base: Option<&str>, rev: Option<&str>) -> Result<Semant
     if let Some(t) = &to {
         args.push(t.as_str());
     }
-    let out = git(root, &args).context("git diff failed")?;
+    let out = git::read(root, &args).context("git diff failed")?;
     let mut changed: Vec<(char, String)> = Vec::new();
     let mut it = out.split('\0').filter(|x| !x.is_empty());
     while let (Some(st), Some(p)) = (it.next(), it.next()) {
         changed.push((st.chars().next().unwrap_or('M'), p.to_string()));
     }
     if to.is_none()
-        && let Some(o) = git(root, &["ls-files", "-z", "--others", "--exclude-standard"])
+        && let Some(o) = git::read(root, &["ls-files", "-z", "--others", "--exclude-standard"])
     {
         changed.extend(o.split('\0').filter(|x| !x.is_empty()).map(|p| ('A', p.to_string())));
     }
     changed.retain(|(_, p)| !skipped(p));
     d.files_changed = changed.len();
 
-    let old_text = |p: &str| git(root, &["show", &format!("{from}:{p}")]);
+    let old_text = |p: &str| git::read(root, &["show", &format!("{from}:{p}")]);
     let new_text = |p: &str| match &to {
-        Some(t) => git(root, &["show", &format!("{t}:{p}")]),
+        Some(t) => git::read(root, &["show", &format!("{t}:{p}")]),
         None => std::fs::read_to_string(root.join(p)).ok(),
     };
 
@@ -642,7 +629,7 @@ pub fn add(root: &Path, e: &Entry) -> Result<PathBuf> {
     }
     let dir = root.join(DIR);
     std::fs::create_dir_all(&dir)?;
-    let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"])
+    let branch = git::read(root, &["rev-parse", "--abbrev-ref", "HEAD"])
         .map(|b| b.trim().to_string())
         .filter(|b| b != "HEAD")
         .unwrap_or_else(|| "change".into());
@@ -708,10 +695,10 @@ pub fn check(root: &Path, d: &SemanticDiff) -> Check {
     let (all, bad) = entries(root);
     let mut mine: BTreeSet<String> = BTreeSet::new();
     if let Some(sha) = &d.base_sha {
-        if let Some(o) = git(root, &["diff", "--name-only", "-z", sha.as_str(), "--", DIR]) {
+        if let Some(o) = git::read(root, &["diff", "--name-only", "-z", sha.as_str(), "--", DIR]) {
             mine.extend(o.split('\0').filter(|x| !x.is_empty()).map(str::to_string));
         }
-        if let Some(o) = git(root, &["ls-files", "-z", "--others", "--exclude-standard", "--", DIR]) {
+        if let Some(o) = git::read(root, &["ls-files", "-z", "--others", "--exclude-standard", "--", DIR]) {
             mine.extend(o.split('\0').filter(|x| !x.is_empty()).map(str::to_string));
         }
     }
@@ -963,7 +950,7 @@ pub enum Cmd {
 
 /// Run `gm changelog`; returns the exit code.
 pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
-    let root = git(repo, &["rev-parse", "--show-toplevel"])
+    let root = git::read(repo, &["rev-parse", "--show-toplevel"])
         .map(|s| PathBuf::from(s.trim()))
         .with_context(|| format!("{} is not in a git checkout", repo.display()))?;
     match cmd.unwrap_or(Cmd::Diff { base: None, rev: None, json: false }) {
@@ -1139,6 +1126,7 @@ pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     fn g(dir: &Path, args: &[&str]) {
         let o = Command::new(crate::sysdetect::git())

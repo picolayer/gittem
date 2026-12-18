@@ -4,12 +4,12 @@
 //! ask for a bigger version than the entries do.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::changelog::Bump;
+use crate::git;
 
 #[derive(Debug, Default, Deserialize)]
 struct ProjectFile {
@@ -40,23 +40,11 @@ pub fn tag(s: &Settings, version: &str) -> String {
     s.tag.as_deref().unwrap_or("v{version}").replace("{version}", version)
 }
 
-fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git())
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|s| !s.is_empty())
-}
-
 /// The newest release tag HEAD contains.
 pub fn last_tag(root: &Path, s: &Settings) -> Option<String> {
     let pattern = tag(s, "[0-9]*");
-    git(root, &["describe", "--tags", "--abbrev=0", "--match", &pattern, "HEAD"])
+    git::read_trimmed(root, &["describe", "--tags", "--abbrev=0", "--match", &pattern, "HEAD"])
+        .filter(|t| !t.is_empty())
 }
 
 /// A file a release set: its path and the version it had.
