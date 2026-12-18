@@ -643,15 +643,15 @@ fn started(on: Option<&Y>, changed: &[String], branch: &str, base: &str) -> Resu
     };
     let cfg = |k: &str| on.as_mapping().and_then(|m| m.get(k));
     let paths = |c: Option<&Y>| -> Result<(), String> {
-        if let Some(p) = strings(c.and_then(|c| c.get("paths"))) {
-            if !changed.iter().any(|f| matches(&p, f)) {
-                return Err(format!("no changed file is in its paths ({})", p.join(", ")));
-            }
+        if let Some(p) = strings(c.and_then(|c| c.get("paths")))
+            && !changed.iter().any(|f| matches(&p, f))
+        {
+            return Err(format!("no changed file is in its paths ({})", p.join(", ")));
         }
-        if let Some(p) = strings(c.and_then(|c| c.get("paths-ignore"))) {
-            if changed.iter().all(|f| p.iter().any(|x| glob(x).is_some_and(|g| g.is_match(f)))) {
-                return Err(format!("every changed file is in its paths-ignore ({})", p.join(", ")));
-            }
+        if let Some(p) = strings(c.and_then(|c| c.get("paths-ignore")))
+            && changed.iter().all(|f| p.iter().any(|x| glob(x).is_some_and(|g| g.is_match(f))))
+        {
+            return Err(format!("every changed file is in its paths-ignore ({})", p.join(", ")));
         }
         Ok(())
     };
@@ -660,11 +660,11 @@ fn started(on: Option<&Y>, changed: &[String], branch: &str, base: &str) -> Resu
         if names.iter().any(|n| n == k) {
             let c = cfg(k);
             // By default a pull request's run starts when it's opened, pushed to or reopened.
-            if let Some(t) = strings(c.and_then(|c| c.get("types"))) {
-                if !t.iter().any(|x| matches!(x.as_str(), "opened" | "synchronize" | "reopened")) {
-                    why = Some(format!("runs when a pull request is {}", t.join(", ")));
-                    continue;
-                }
+            if let Some(t) = strings(c.and_then(|c| c.get("types")))
+                && !t.iter().any(|x| matches!(x.as_str(), "opened" | "synchronize" | "reopened"))
+            {
+                why = Some(format!("runs when a pull request is {}", t.join(", ")));
+                continue;
             }
             if !branch_ok(c, base) {
                 why = Some(format!("runs on pull requests into other branches than {base}"));
@@ -771,13 +771,13 @@ fn best(vals: &[Vars]) -> Vars {
     if let Some(v) = vals.iter().find(|v| os_here(&first(v))) {
         return v.clone();
     }
-    if vals.iter().any(|v| os_like(&first(v))) {
-        if let Some(v) = vals.iter().find(|v| {
+    if vals.iter().any(|v| os_like(&first(v)))
+        && let Some(v) = vals.iter().find(|v| {
             let s = first(v).to_lowercase();
             s.contains("ubuntu") || s.contains("linux")
-        }) {
-            return v.clone();
-        }
+        })
+    {
+        return v.clone();
     }
     if let Some(v) = vals.iter().find(|v| first(v) == "stable") {
         return v.clone();
@@ -1917,16 +1917,21 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
     plan.steps.push(s);
 }
 
-fn add_jobs(
-    cx: &Cx,
-    doc: &Y,
-    inputs: &Vars,
-    wenv: &Vars,
-    wdef: (Option<String>, Option<String>),
-    prefix: &str,
+/// A workflow whose jobs are being planned: the file's own, or one a job calls.
+struct Workflow<'a> {
+    doc: &'a Y,
+    inputs: &'a Vars,
+    env: &'a Vars,
+    /// Its `defaults.run`: (working-directory, shell).
+    defaults: (Option<String>, Option<String>),
+    /// Put before its jobs' names: the calling job's name, for a called workflow.
+    prefix: &'a str,
+    /// 0 for the file's own; called workflows don't call others.
     depth: usize,
-    plan: &mut Plan,
-) {
+}
+
+fn add_jobs(cx: &Cx, wf: &Workflow, plan: &mut Plan) {
+    let Workflow { doc, inputs, env: wenv, defaults: ref wdef, prefix, depth } = *wf;
     let Some(jobs) = doc.get("jobs").and_then(Y::as_mapping) else { return };
     let empty = Vars::new();
     for (id, job) in jobs {
@@ -1964,7 +1969,15 @@ fn add_jobs(
             inp.extend(mapping_vars(job.get("with"), &ctx).0);
             let (env, _) =
                 mapping_vars(sub.get("env"), &Ctx { matrix: &empty, env: &empty, inputs: &inp, root: cx.root });
-            add_jobs(cx, &sub, &inp, &env, run_defaults(sub.get("defaults")), &format!("{label} / "), depth + 1, plan);
+            let called = Workflow {
+                doc: &sub,
+                inputs: &inp,
+                env: &env,
+                defaults: run_defaults(sub.get("defaults")),
+                prefix: &format!("{label} / "),
+                depth: depth + 1,
+            };
+            add_jobs(cx, &called, plan);
             continue;
         }
         if let Some(svc) = job.get("services").and_then(Y::as_mapping) {
@@ -2201,7 +2214,15 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
             .collect();
         let (jobs0, left0) = (plan.jobs, plan.jobs_left_out.len());
         let cx = Cx { root, file: file.clone(), sel: &sel, inc: inc.as_ref(), opts, changed: &changed, uploaded };
-        add_jobs(&cx, &doc, &empty, &wenv, run_defaults(doc.get("defaults")), "", 0, &mut plan);
+        let wf = Workflow {
+            doc: &doc,
+            inputs: &empty,
+            env: &wenv,
+            defaults: run_defaults(doc.get("defaults")),
+            prefix: "",
+            depth: 0,
+        };
+        add_jobs(&cx, &wf, &mut plan);
         // Every job's `if:` is false for a pull request: GitHub shows the run as skipped.
         let left = &plan.jobs_left_out[left0..];
         if plan.jobs == jobs0
@@ -2319,10 +2340,9 @@ fn local_pythons() -> Vec<(u64, u64)> {
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
+        && let Ok(n) = String::from_utf8_lossy(&o.stdout).trim().parse::<u64>()
     {
-        if let Ok(n) = String::from_utf8_lossy(&o.stdout).trim().parse::<u64>() {
-            out.push((3, n));
-        }
+        out.push((3, n));
     }
     out.sort();
     out.dedup();
@@ -2731,7 +2751,7 @@ pub fn render_left_out(p: &Plan) -> String {
     }
     o.push_str("\nLeft out:\n");
     let mut by: Vec<(String, Vec<String>)> = by.into_iter().collect();
-    by.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
+    by.sort_by_key(|a| std::cmp::Reverse(a.1.len()));
     for (why, names) in by {
         let mut uniq: Vec<String> = Vec::new();
         for n in names.iter() {

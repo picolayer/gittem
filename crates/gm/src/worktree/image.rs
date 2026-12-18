@@ -66,10 +66,10 @@ fn darwin_major() -> Option<u32> {
     c_str(&u.release).split('.').next()?.parse().ok()
 }
 
-// `c_char` is `i8` on some platforms and `u8` on others (Linux on arm64), where the cast is a no-op.
-#[allow(clippy::unnecessary_cast)]
+/// A NUL-terminated C string from a fixed buffer. `c_char` is `i8` on some platforms and `u8` on
+/// others (Linux on arm64), so each is read as its byte rather than cast.
 fn c_str(buf: &[libc::c_char]) -> String {
-    let bytes: Vec<u8> = buf.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
+    let bytes: Vec<u8> = buf.iter().take_while(|&&c| c != 0).map(|&c| c.to_ne_bytes()[0]).collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }
 

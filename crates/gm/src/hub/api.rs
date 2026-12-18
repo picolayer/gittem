@@ -128,6 +128,25 @@ async fn hub_info(State(hub): State<SharedHub>) -> Response {
 
 // ---- projects ----
 
+/// The project named, else the innermost one holding `cwd`, else the hub's default.
+fn project_or_cwd(
+    hub: &SharedHub,
+    project: Option<&str>,
+    cwd: Option<&str>,
+) -> Result<std::sync::Arc<Project>, ProjectError> {
+    let at_cwd = cwd.filter(|_| project.is_none()).and_then(|c| {
+        hub.projects()
+            .into_iter()
+            .filter(|p| std::path::Path::new(c).starts_with(&p.path))
+            .max_by_key(|p| p.path.as_os_str().len())
+            .map(|p| p.id.clone())
+    });
+    hub.project(project.or(at_cwd.as_deref()))
+}
+
+/// How long CI reports are kept: reading them from GitHub takes many requests.
+const CI_REPORT_KEEP: Duration = Duration::from_secs(600);
+
 fn project_err(e: ProjectError) -> Response {
     let status = match e {
         ProjectError::NotFound(_) => StatusCode::NOT_FOUND,
@@ -609,16 +628,15 @@ async fn run_checks_for(hub: &SharedHub, q: ChecksQ, emit: bool) -> Response {
     // The whole-tree run is cached on the index snapshot (an explicit run still re-runs).
     let cacheable = matches!(mode, crate::checks::Mode::Tree) && base.is_none() && !emit;
     let r = tokio::task::spawn_blocking(move || -> anyhow::Result<serde_json::Value> {
-        if cacheable {
-            if let Some(idx) = p.index() {
-                if let Some(v) = idx.derived("checks:tree", || {
-                    crate::checks::run(&p.path, crate::checks::Mode::Tree, None)
-                        .ok()
-                        .and_then(|r| serde_json::to_value(&r).ok())
-                }) {
-                    return Ok((*v).clone());
-                }
-            }
+        if cacheable
+            && let Some(idx) = p.index()
+            && let Some(v) = idx.derived("checks:tree", || {
+                crate::checks::run(&p.path, crate::checks::Mode::Tree, None)
+                    .ok()
+                    .and_then(|r| serde_json::to_value(&r).ok())
+            })
+        {
+            return Ok((*v).clone());
         }
         Ok(serde_json::to_value(crate::checks::run(&p.path, mode, base.as_deref())?)?)
     })
@@ -1547,20 +1565,7 @@ struct CiFailQ {
 /// Without `run`, the newest failed run on `branch` (or the PR's branch), when it's the newest run
 /// of its workflow there.
 async fn ci_failure(State(hub): State<SharedHub>, Query(q): Query<CiFailQ>) -> Response {
-    let by_cwd = q
-        .project
-        .is_none()
-        .then(|| {
-            q.cwd.as_deref().and_then(|c| {
-                hub.projects()
-                    .into_iter()
-                    .filter(|p| std::path::Path::new(c).starts_with(&p.path))
-                    .max_by_key(|p| p.path.as_os_str().len())
-                    .map(|p| p.id.clone())
-            })
-        })
-        .flatten();
-    let p = match hub.project(q.project.as_deref().or(by_cwd.as_deref())) {
+    let p = match project_or_cwd(&hub, q.project.as_deref(), q.cwd.as_deref()) {
         Ok(p) => p,
         Err(e) => return project_err(e),
     };
@@ -1615,40 +1620,20 @@ struct CiReportQ {
 /// Where the time goes between push and merge, for the PRs merged in the last `days` (default 30,
 /// at most 90). Kept for 10 minutes.
 async fn ci_report(State(hub): State<SharedHub>, Query(q): Query<CiReportQ>) -> Response {
-    static CACHE: std::sync::LazyLock<
-        std::sync::Mutex<
-            std::collections::HashMap<(std::path::PathBuf, u64), (std::time::Instant, crate::cireport::Report)>,
-        >,
-    > = std::sync::LazyLock::new(Default::default);
-    let by_cwd = q
-        .project
-        .is_none()
-        .then(|| {
-            q.cwd.as_deref().and_then(|c| {
-                hub.projects()
-                    .into_iter()
-                    .filter(|p| std::path::Path::new(c).starts_with(&p.path))
-                    .max_by_key(|p| p.path.as_os_str().len())
-                    .map(|p| p.id.clone())
-            })
-        })
-        .flatten();
-    let p = match hub.project(q.project.as_deref().or(by_cwd.as_deref())) {
+    static CACHE: std::sync::LazyLock<crate::ttl::Cache<(std::path::PathBuf, u64), crate::cireport::Report>> =
+        std::sync::LazyLock::new(|| crate::ttl::Cache::new(CI_REPORT_KEEP));
+    let p = match project_or_cwd(&hub, q.project.as_deref(), q.cwd.as_deref()) {
         Ok(p) => p,
         Err(e) => return project_err(e),
     };
     let days = q.days.unwrap_or(30).clamp(1, 90);
     let key = (p.path.clone(), days);
-    let cached = CACHE.lock().ok().and_then(|c| {
-        c.get(&key).filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(600)).map(|(_, r)| r.clone())
-    });
+    let cached = CACHE.get(&key);
     let report = match cached {
         Some(r) => r,
         None => match crate::cireport::report(&p.path, days).await {
             Ok(r) => {
-                if let Ok(mut c) = CACHE.lock() {
-                    c.insert(key, (std::time::Instant::now(), r.clone()));
-                }
+                CACHE.put(key, r.clone());
                 r
             }
             Err(e) => return err(StatusCode::BAD_GATEWAY, e),
@@ -1661,20 +1646,7 @@ async fn ci_report(State(hub): State<SharedHub>, Query(q): Query<CiReportQ>) -> 
 /// Tests that failed and then passed on a re-run of the same commit in GitHub Actions, in the last
 /// `days` (default 30, at most 90). Kept for an hour.
 async fn ci_flaky(State(hub): State<SharedHub>, Query(q): Query<CiReportQ>) -> Response {
-    let by_cwd = q
-        .project
-        .is_none()
-        .then(|| {
-            q.cwd.as_deref().and_then(|c| {
-                hub.projects()
-                    .into_iter()
-                    .filter(|p| std::path::Path::new(c).starts_with(&p.path))
-                    .max_by_key(|p| p.path.as_os_str().len())
-                    .map(|p| p.id.clone())
-            })
-        })
-        .flatten();
-    let p = match hub.project(q.project.as_deref().or(by_cwd.as_deref())) {
+    let p = match project_or_cwd(&hub, q.project.as_deref(), q.cwd.as_deref()) {
         Ok(p) => p,
         Err(e) => return project_err(e),
     };
@@ -1698,43 +1670,22 @@ struct CiTimesQ {
 /// Where CI runs' time goes (L11): one run (`run`), or the slowest successful pull request runs
 /// of the last `days` (default 14, at most 60). Kept for 10 minutes.
 async fn ci_times(State(hub): State<SharedHub>, Query(q): Query<CiTimesQ>) -> Response {
-    static CACHE: std::sync::LazyLock<
-        std::sync::Mutex<
-            std::collections::HashMap<
-                (std::path::PathBuf, Option<u64>, u64),
-                (std::time::Instant, crate::citimes::Times),
-            >,
-        >,
-    > = std::sync::LazyLock::new(Default::default);
-    let by_cwd = q
-        .project
-        .is_none()
-        .then(|| {
-            q.cwd.as_deref().and_then(|c| {
-                hub.projects()
-                    .into_iter()
-                    .filter(|p| std::path::Path::new(c).starts_with(&p.path))
-                    .max_by_key(|p| p.path.as_os_str().len())
-                    .map(|p| p.id.clone())
-            })
-        })
-        .flatten();
-    let p = match hub.project(q.project.as_deref().or(by_cwd.as_deref())) {
+    /// (project, run, days)
+    type Key = (std::path::PathBuf, Option<u64>, u64);
+    static CACHE: std::sync::LazyLock<crate::ttl::Cache<Key, crate::citimes::Times>> =
+        std::sync::LazyLock::new(|| crate::ttl::Cache::new(CI_REPORT_KEEP));
+    let p = match project_or_cwd(&hub, q.project.as_deref(), q.cwd.as_deref()) {
         Ok(p) => p,
         Err(e) => return project_err(e),
     };
     let days = q.days.unwrap_or(14).clamp(1, 60);
     let key = (p.path.clone(), q.run, days);
-    let cached = CACHE.lock().ok().and_then(|c| {
-        c.get(&key).filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(600)).map(|(_, r)| r.clone())
-    });
+    let cached = CACHE.get(&key);
     let t = match cached {
         Some(t) => t,
         None => match crate::citimes::times(&p.path, q.run, days).await {
             Ok(t) => {
-                if let Ok(mut c) = CACHE.lock() {
-                    c.insert(key, (std::time::Instant::now(), t.clone()));
-                }
+                CACHE.put(key, t.clone());
                 t
             }
             Err(e) => return err(StatusCode::BAD_GATEWAY, e),
@@ -1747,40 +1698,20 @@ async fn ci_times(State(hub): State<SharedHub>, Query(q): Query<CiTimesQ>) -> Re
 /// Escapes (L9): failures on the default branch the merged PRs' checks didn't catch, over the last
 /// `days` (default 14, at most 60). Kept for 10 minutes.
 async fn ci_escapes(State(hub): State<SharedHub>, Query(q): Query<CiTimesQ>) -> Response {
-    static CACHE: std::sync::LazyLock<
-        std::sync::Mutex<
-            std::collections::HashMap<(std::path::PathBuf, u64), (std::time::Instant, crate::ciescapes::CiEscapes)>,
-        >,
-    > = std::sync::LazyLock::new(Default::default);
-    let by_cwd = q
-        .project
-        .is_none()
-        .then(|| {
-            q.cwd.as_deref().and_then(|c| {
-                hub.projects()
-                    .into_iter()
-                    .filter(|p| std::path::Path::new(c).starts_with(&p.path))
-                    .max_by_key(|p| p.path.as_os_str().len())
-                    .map(|p| p.id.clone())
-            })
-        })
-        .flatten();
-    let p = match hub.project(q.project.as_deref().or(by_cwd.as_deref())) {
+    static CACHE: std::sync::LazyLock<crate::ttl::Cache<(std::path::PathBuf, u64), crate::ciescapes::CiEscapes>> =
+        std::sync::LazyLock::new(|| crate::ttl::Cache::new(CI_REPORT_KEEP));
+    let p = match project_or_cwd(&hub, q.project.as_deref(), q.cwd.as_deref()) {
         Ok(p) => p,
         Err(e) => return project_err(e),
     };
     let days = q.days.unwrap_or(14).clamp(1, 60);
     let key = (p.path.clone(), days);
-    let cached = CACHE.lock().ok().and_then(|c| {
-        c.get(&key).filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(600)).map(|(_, r)| r.clone())
-    });
+    let cached = CACHE.get(&key);
     let e = match cached {
         Some(e) => e,
         None => match crate::ciescapes::escapes(&p.path, days).await {
             Ok(e) => {
-                if let Ok(mut c) = CACHE.lock() {
-                    c.insert(key, (std::time::Instant::now(), e.clone()));
-                }
+                CACHE.put(key, e.clone());
                 e
             }
             Err(e) => return err(StatusCode::BAD_GATEWAY, e),

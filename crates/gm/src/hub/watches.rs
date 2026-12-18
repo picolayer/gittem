@@ -155,10 +155,10 @@ impl Watches {
     }
 
     fn save(&self, watches: &[Watch]) {
-        if let Some(f) = &self.file {
-            if let Ok(t) = serde_json::to_string_pretty(watches) {
-                let _ = std::fs::write(f, t);
-            }
+        if let Some(f) = &self.file
+            && let Ok(t) = serde_json::to_string_pretty(watches)
+        {
+            let _ = std::fs::write(f, t);
         }
     }
 
@@ -363,19 +363,16 @@ pub fn fire(hub: &super::state::Hub, mut e: Event) {
 fn fire_with_failure(hub: &SharedHub, path: std::path::PathBuf, run: u64, mut e: Event) {
     let hub = hub.clone();
     std::thread::spawn(move || {
-        if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
-            if let Ok(f) = rt.block_on(async {
+        if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build()
+            && let Ok(f) = rt.block_on(async {
                 tokio::time::timeout(Duration::from_secs(30), crate::forge::run_failure(&path, run)).await
-            }) {
-                if f.error.is_none() {
-                    let tests: Vec<String> = f.jobs.iter().flat_map(|j| j.summary.tests.iter().cloned()).collect();
-                    e.failure = Some(
-                        f.render()
-                            + &crate::cireport::flaky_note(&path, &tests)
-                            + &crate::quarantine::note_for(&path, &tests),
-                    );
-                }
-            }
+            })
+            && f.error.is_none()
+        {
+            let tests: Vec<String> = f.jobs.iter().flat_map(|j| j.summary.tests.iter().cloned()).collect();
+            e.failure = Some(
+                f.render() + &crate::cireport::flaky_note(&path, &tests) + &crate::quarantine::note_for(&path, &tests),
+            );
         }
         fire(&hub, e);
     });
@@ -668,18 +665,18 @@ fn tick(hub: &SharedHub, rt: &tokio::runtime::Handle, last_fetch: &mut HashMap<S
         }
 
         // The default branch moved (fetched, or merged into locally).
-        if let Some(base) = super::worktrees::default_branch(&p.path) {
-            if let Some(head) = super::worktrees::rev(&p.path, &base) {
-                let prev = hub.watches.inner.lock().unwrap().base_heads.insert(id.clone(), head.clone());
-                if prev.as_ref() != Some(&head) {
-                    super::cov::base_moved(hub, &id, &p.path, &head);
-                }
-                if prev.as_ref().is_some_and(|x| *x != head) {
-                    // Each worktree with a change of its own is told what a rebase would bring
-                    // in; the move itself goes to the other watches. Tracing takes a moment.
-                    let (hub, p, id) = (hub.clone(), p.clone(), id.clone());
-                    std::thread::spawn(move || base_moved(&hub, &id, &p.path, p.index().as_deref(), &base, &head));
-                }
+        if let Some(base) = super::worktrees::default_branch(&p.path)
+            && let Some(head) = super::worktrees::rev(&p.path, &base)
+        {
+            let prev = hub.watches.inner.lock().unwrap().base_heads.insert(id.clone(), head.clone());
+            if prev.as_ref() != Some(&head) {
+                super::cov::base_moved(hub, &id, &p.path, &head);
+            }
+            if prev.as_ref().is_some_and(|x| *x != head) {
+                // Each worktree with a change of its own is told what a rebase would bring
+                // in; the move itself goes to the other watches. Tracing takes a moment.
+                let (hub, p, id) = (hub.clone(), p.clone(), id.clone());
+                std::thread::spawn(move || base_moved(&hub, &id, &p.path, p.index().as_deref(), &base, &head));
             }
         }
     }
@@ -698,7 +695,8 @@ fn base_moved(
     let short = base.rsplit('/').next().unwrap_or(base).to_string();
     let mut assessed = Vec::new();
     if let Some(idx) = idx {
-        for (path, _, branch, _, _, prunable) in super::worktrees::list(repo).into_iter().take(16) {
+        for super::worktrees::Listed { path, branch, prunable, .. } in super::worktrees::list(repo).into_iter().take(16)
+        {
             if prunable || branch.as_deref() == Some(short.as_str()) {
                 continue;
             }

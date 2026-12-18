@@ -63,17 +63,11 @@ pub fn guess_kind() -> String {
     if in_container() {
         return "cloud".into();
     }
-    #[cfg(target_os = "macos")]
-    {
-        if let Ok(out) = std::process::Command::new("sysctl").args(["-n", "hw.model"]).output() {
-            let model = String::from_utf8_lossy(&out.stdout).to_lowercase();
-            if model.contains("book") {
-                return "laptop".into();
-            }
-        }
-        return "desktop".into();
+    if cfg!(target_os = "macos") {
+        let model = std::process::Command::new("sysctl").args(["-n", "hw.model"]).output();
+        let laptop = model.is_ok_and(|out| String::from_utf8_lossy(&out.stdout).to_lowercase().contains("book"));
+        return if laptop { "laptop" } else { "desktop" }.into();
     }
-    #[allow(unreachable_code)]
     "server".into()
 }
 

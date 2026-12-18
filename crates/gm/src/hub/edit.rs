@@ -355,10 +355,10 @@ fn rename(hub: &SharedHub, root: &Path, span: &Span, new_name: &str) -> Result<V
                 if e.len() > 3 {
                     paths.push(root.join(&e[3..]));
                     // A rename or copy is followed by its old path.
-                    if e.starts_with('R') || e.starts_with('C') {
-                        if let Some(old) = it.next() {
-                            paths.push(root.join(old));
-                        }
+                    if (e.starts_with('R') || e.starts_with('C'))
+                        && let Some(old) = it.next()
+                    {
+                        paths.push(root.join(old));
                     }
                 }
             }

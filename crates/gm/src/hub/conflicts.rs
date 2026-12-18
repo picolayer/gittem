@@ -460,11 +460,11 @@ pub fn compute(
                         i
                     };
                     let Some(it) = items.get(i) else { break };
-                    if let Some((sig, d)) = cache_ro.get(&it.work.id) {
-                        if *sig == it.sig {
-                            out.lock().unwrap()[i] = Some(d.clone());
-                            continue;
-                        }
+                    if let Some((sig, d)) = cache_ro.get(&it.work.id)
+                        && *sig == it.sig
+                    {
+                        out.lock().unwrap()[i] = Some(d.clone());
+                        continue;
                     }
                     let head = it.from_head.as_deref().unwrap_or("HEAD");
                     // The target, and the merge base with it.

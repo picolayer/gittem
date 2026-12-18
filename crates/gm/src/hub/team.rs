@@ -101,12 +101,12 @@ pub fn my_id() -> Option<(String, String)> {
 
 fn load_identity() -> (Identity, Option<String>) {
     let path = identity_file();
-    if let Some(f) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<IdentityFile>(&b).ok()) {
-        if let Some(Ok(seed)) = unhex(&f.secret).map(|v| <[u8; 32]>::try_from(v.as_slice())) {
-            let key = SigningKey::from_bytes(&seed);
-            let id = hex(key.verifying_key().as_bytes());
-            return (Identity { key, id, user: f.user }, f.url);
-        }
+    if let Some(f) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<IdentityFile>(&b).ok())
+        && let Some(Ok(seed)) = unhex(&f.secret).map(|v| <[u8; 32]>::try_from(v.as_slice()))
+    {
+        let key = SigningKey::from_bytes(&seed);
+        let id = hex(key.verifying_key().as_bytes());
+        return (Identity { key, id, user: f.user }, f.url);
     }
     let mut seed = [0u8; 32];
     getrandom::fill(&mut seed).expect("system randomness");
@@ -696,10 +696,10 @@ pub fn post(hub: &SharedHub, p: Post) -> Result<TeamEvent, String> {
     if p.text.len() > 8000 {
         return Err("text is too long (8000 bytes max)".into());
     }
-    if let Some(s) = &p.status {
-        if !matches!(s.as_str(), "open" | "doing" | "blocked" | "done") {
-            return Err("status must be open, doing, blocked or done".into());
-        }
+    if let Some(s) = &p.status
+        && !matches!(s.as_str(), "open" | "doing" | "blocked" | "done")
+    {
+        return Err("status must be open, doing, blocked or done".into());
     }
     let project = hub.project(p.project.as_deref()).ok();
     let repo = project.as_ref().and_then(|pr| t.repo_of(pr));

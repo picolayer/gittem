@@ -57,17 +57,7 @@ fn skip_component(name: &str) -> bool {
     )
 }
 
-struct Wt {
-    path: PathBuf,
-    head: String,
-    branch: Option<String>,
-    detached: bool,
-    locked: bool,
-    prunable: bool,
-    main: bool,
-    /// `.git/worktrees/<name>` for linked worktrees.
-    admin: Option<String>,
-}
+use worktrees::Listed as Wt;
 
 /// The project's .gitignore files: the root one (plus .git/info/exclude) and nested ones, each
 /// matching paths below its own folder.
@@ -124,22 +114,15 @@ fn gitignore(root: &Path) -> Ignores {
     Ignores { root: root_gi, nested }
 }
 
+/// The project's checkouts with their paths resolved, so they compare with the watcher's events.
 fn read_wts(root: &Path) -> Vec<Wt> {
     let main = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     worktrees::list(root)
         .into_iter()
-        .map(|(path, head, branch, detached, locked, prunable)| {
-            let path = path.canonicalize().unwrap_or(path);
-            // A linked worktree's `.git` file points at its admin folder in the main repo.
-            let admin = std::fs::read_to_string(path.join(".git"))
-                .ok()
-                .and_then(|t| {
-                    t.trim()
-                        .strip_prefix("gitdir: ")
-                        .map(|g| Path::new(g).file_name().map(|n| n.to_string_lossy().into_owned()))
-                })
-                .flatten();
-            Wt { main: path == main, path, head, branch, detached, locked, prunable, admin }
+        .map(|mut w| {
+            w.path = w.path.canonicalize().unwrap_or(w.path);
+            w.main = w.path == main;
+            w
         })
         .collect()
 }
@@ -166,58 +149,61 @@ fn pulls(
     hub.forge.known_pulls(project)
 }
 
-/// What a set of worktrees needs: inspected in the background, results stored and announced.
-#[allow(clippy::too_many_arguments)]
-fn refresh_worktrees(
-    hub: &SharedHub,
-    rt: &tokio::runtime::Handle,
-    project: &str,
-    root: &Path,
-    base: Option<String>,
-    targets: Vec<(PathBuf, String, Option<String>, bool, bool, bool, bool)>,
-    activity: HashMap<PathBuf, u64>,
+/// Inspects worktrees in the background, one refresh per project at a time.
+struct WtRefresher {
+    hub: SharedHub,
+    rt: tokio::runtime::Handle,
+    /// Projects with a refresh running.
     busy: Arc<Mutex<HashSet<String>>>,
-) {
-    let hub = hub.clone();
-    let rt = rt.clone();
-    let root = root.to_path_buf();
-    let project = project.to_string();
-    std::thread::spawn(move || {
-        let jobs = Mutex::new(targets.into_iter());
-        let results = Mutex::new(Vec::new());
-        // At most 3 git processes at once: a large monorepo has dozens of worktrees.
-        std::thread::scope(|sc| {
-            for _ in 0..3 {
-                sc.spawn(|| {
-                    loop {
-                        let Some((path, head, branch, detached, locked, prunable, main)) = jobs.lock().unwrap().next()
-                        else {
-                            break;
-                        };
-                        let w = worktrees::inspect(
-                            &path,
-                            main,
-                            &head,
-                            branch,
-                            detached,
-                            locked,
-                            prunable,
-                            base.as_deref(),
-                            activity.get(&path).copied(),
-                        );
-                        results.lock().unwrap().push(w);
-                    }
-                });
+}
+
+impl WtRefresher {
+    /// Starts a refresh of `project`, unless one is running. Returns whether it started.
+    fn claim(&self, project: &str) -> bool {
+        self.busy.lock().unwrap().insert(project.to_string())
+    }
+
+    fn release(&self, project: &str) {
+        self.busy.lock().unwrap().remove(project);
+    }
+
+    /// Inspect `targets` (worktrees of `project`, claimed first), store the results and announce them.
+    /// `activity`: each worktree's last watcher write.
+    fn refresh(
+        &self,
+        project: &str,
+        root: &Path,
+        base: Option<String>,
+        targets: Vec<Wt>,
+        activity: HashMap<PathBuf, u64>,
+    ) {
+        let (hub, rt, busy) = (self.hub.clone(), self.rt.clone(), self.busy.clone());
+        let root = root.to_path_buf();
+        let project = project.to_string();
+        std::thread::spawn(move || {
+            let jobs = Mutex::new(targets.into_iter());
+            let results = Mutex::new(Vec::new());
+            // At most 3 git processes at once: a large monorepo has dozens of worktrees.
+            std::thread::scope(|sc| {
+                for _ in 0..3 {
+                    sc.spawn(|| {
+                        loop {
+                            let Some(t) = jobs.lock().unwrap().next() else { break };
+                            let w = worktrees::inspect(&t, base.as_deref(), activity.get(&t.path).copied());
+                            results.lock().unwrap().push(w);
+                        }
+                    });
+                }
+            });
+            let mut fresh = results.into_inner().unwrap();
+            let branches = fresh.iter().filter(|w| !w.main).filter_map(|w| w.branch.clone()).collect();
+            worktrees::link_prs(&mut fresh, &pulls(&hub, &rt, &project, &root, branches));
+            for w in &fresh {
+                hub.upsert_worktree(&project, w.clone());
             }
+            busy.lock().unwrap().remove(&project);
         });
-        let mut fresh = results.into_inner().unwrap();
-        let branches = fresh.iter().filter(|w| !w.main).filter_map(|w| w.branch.clone()).collect();
-        worktrees::link_prs(&mut fresh, &pulls(&hub, &rt, &project, &root, branches));
-        for w in &fresh {
-            hub.upsert_worktree(&project, w.clone());
-        }
-        busy.lock().unwrap().remove(&project);
-    });
+    }
 }
 
 fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
@@ -247,7 +233,7 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
     let mut pending_diag: HashMap<(String, PathBuf), Instant> = HashMap::new();
     let mut activity: HashMap<PathBuf, u64> = HashMap::new();
     let reindexing: Arc<Mutex<HashSet<String>>> = Default::default();
-    let wt_busy: Arc<Mutex<HashSet<String>>> = Default::default();
+    let refresher = WtRefresher { hub: hub.clone(), rt: rt.clone(), busy: Default::default() };
     let mut last_sync = Instant::now() - Duration::from_secs(3600);
     let mut last_active_sweep = Instant::now();
 
@@ -337,20 +323,12 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
                 }
                 let changed = old.get(&w.path).is_none_or(|(h, b)| *h != w.head || *b != w.branch);
                 if changed || !hub.has_worktree(&id, &w.path) {
-                    targets.push((
-                        w.path.clone(),
-                        w.head.clone(),
-                        w.branch.clone(),
-                        w.detached,
-                        w.locked,
-                        w.prunable,
-                        w.main,
-                    ));
+                    targets.push(w.clone());
                 }
             }
             p.wts = fresh;
-            if !targets.is_empty() && wt_busy.lock().unwrap().insert(id.clone()) {
-                refresh_worktrees(&hub, &rt, &id, &p.root, p.base.clone(), targets, activity.clone(), wt_busy.clone());
+            if !targets.is_empty() && refresher.claim(&id) {
+                refresher.refresh(&id, &p.root, p.base.clone(), targets, activity.clone());
             } else {
                 // Nothing changed on disk; PRs may have on GitHub (merged, checks finished).
                 let (h, rt, id, root) = (hub.clone(), rt.clone(), id.clone(), p.root.clone());
@@ -411,10 +389,10 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             pending_diag.iter().filter(|(_, last)| now - **last >= DIAG_QUIET).map(|(k, _)| k.clone()).collect();
         for k in due_diag {
             pending_diag.remove(&k);
-            if let Some(p) = projects.get(&k.0) {
-                if super::diag::auto_enabled(&p.root) {
-                    super::diag::changed(&hub, &k.0, &k.1);
-                }
+            if let Some(p) = projects.get(&k.0)
+                && super::diag::auto_enabled(&p.root)
+            {
+                super::diag::changed(&hub, &k.0, &k.1);
             }
         }
         let due: Vec<String> = pending_src
@@ -450,26 +428,22 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             per_project.entry(k.0.clone()).or_default().push(k.1.clone());
         }
         for (id, paths) in per_project {
-            if !wt_busy.lock().unwrap().insert(id.clone()) {
+            if !refresher.claim(&id) {
                 continue;
             }
             for path in &paths {
                 pending_wt.remove(&(id.clone(), path.clone()));
             }
             let Some(p) = projects.get(&id) else {
-                wt_busy.lock().unwrap().remove(&id);
+                refresher.release(&id);
                 continue;
             };
             let want: HashSet<&PathBuf> = paths.iter().collect();
             let all = paths.iter().any(|x| x.as_os_str().is_empty());
             // HEAD/branch may have moved: read them fresh for the targets.
             let fresh = read_wts(&p.root);
-            let targets: Vec<_> = fresh
-                .iter()
-                .filter(|w| all || want.contains(&w.path))
-                .map(|w| (w.path.clone(), w.head.clone(), w.branch.clone(), w.detached, w.locked, w.prunable, w.main))
-                .collect();
-            refresh_worktrees(&hub, &rt, &id, &p.root, p.base.clone(), targets, activity.clone(), wt_busy.clone());
+            let targets: Vec<_> = fresh.iter().filter(|w| all || want.contains(&w.path)).cloned().collect();
+            refresher.refresh(&id, &p.root, p.base.clone(), targets, activity.clone());
         }
 
         // ---- worktrees going quiet: active → idle without running git ----

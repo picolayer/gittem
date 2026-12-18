@@ -433,10 +433,11 @@ impl Tsx {
     fn surface(&self, class: Option<&str>) -> Print {
         let mut rows: BTreeSet<String> = BTreeSet::new();
         for s in self.syms.iter().filter(|s| crate::changelog::is_public(s, &self.syms)) {
-            if let Some(c) = class {
-                if s.name != c && s.container.as_deref() != Some(c) {
-                    continue;
-                }
+            if let Some(c) = class
+                && s.name != c
+                && s.container.as_deref() != Some(c)
+            {
+                continue;
             }
             let row = format!(
                 "{} {} {}",
@@ -661,11 +662,7 @@ impl<'a> Resolver<'a> {
     }
 
     /// The print a note would get for `anchor` as the code is now, and the lines it covers.
-    pub fn print_now(
-        &mut self,
-        anchor: &Anchor,
-        watch: Option<&str>,
-    ) -> Option<(Print, Option<(String, usize, usize)>)> {
+    pub fn print_now(&mut self, anchor: &Anchor, watch: Option<&str>) -> Option<(Print, Option<Lines>)> {
         match anchor {
             Anchor::Repo => None,
             Anchor::Dir(d) => {
@@ -700,10 +697,9 @@ impl<'a> Resolver<'a> {
                 let n = t.node(&s)?;
                 if !steps.is_empty() {
                     let b = select(n, steps)?;
-                    return Some((
-                        t.print(b, false),
-                        Some((path.clone(), b.start_position().row + 1, b.end_position().row + 1)),
-                    ));
+                    let lines =
+                        Lines { path: path.clone(), first: b.start_position().row + 1, last: b.end_position().row + 1 };
+                    return Some((t.print(b, false), Some(lines)));
                 }
                 let surface = match watch {
                     Some("surface") => true,
@@ -717,7 +713,7 @@ impl<'a> Resolver<'a> {
                     return None;
                 }
                 let p = if surface { t.surface(Some(&s.name)) } else { t.print(n, true) };
-                Some((p, Some((path.clone(), s.line, s.end_line))))
+                Some((p, Some(Lines { path: path.clone(), first: s.line, last: s.end_line })))
             }
         }
     }
@@ -798,10 +794,10 @@ impl<'a> Resolver<'a> {
                     // Where most of its files went.
                     let mut votes: HashMap<String, usize> = HashMap::new();
                     for (a, b) in self.renamed(note.front.at.as_deref()) {
-                        if let Some(rest) = a.strip_prefix(&format!("{d}/")) {
-                            if let Some(nd) = b.strip_suffix(&format!("/{rest}")) {
-                                *votes.entry(nd.to_string()).or_default() += 1;
-                            }
+                        if let Some(rest) = a.strip_prefix(&format!("{d}/"))
+                            && let Some(nd) = b.strip_suffix(&format!("/{rest}"))
+                        {
+                            *votes.entry(nd.to_string()).or_default() += 1;
                         }
                     }
                     match votes.into_iter().max_by_key(|(_, v)| *v) {
@@ -886,10 +882,10 @@ impl<'a> Resolver<'a> {
         let sk = note.front.sketch.clone();
         // 1. The file, or where git says it went.
         let mut file = path.to_string();
-        if !self.exists(path) {
-            if let Some(n) = self.renamed(note.front.at.as_deref()).get(path) {
-                file = n.clone();
-            }
+        if !self.exists(path)
+            && let Some(n) = self.renamed(note.front.at.as_deref()).get(path)
+        {
+            file = n.clone();
         }
         let anchor_at = |f: &str, q: &str, st: &[Step]| Anchor::Symbol {
             path: f.to_string(),
@@ -907,8 +903,8 @@ impl<'a> Resolver<'a> {
         if self.tsx(&file).is_some_and(|t| t.sym(qual).is_some()) {
             let a = anchor_at(&file, qual, steps);
             if let Some((p, at)) = self.print_now(&a, watch) {
-                if let Some((f, l, e)) = at {
-                    (r.path, r.line, r.end_line) = (Some(f), Some(l), Some(e));
+                if let Some(Lines { path, first, last }) = at {
+                    (r.path, r.line, r.end_line) = (Some(path), Some(first), Some(last));
                 }
                 if fp.as_deref().is_none_or(|f| f == p.fingerprint) {
                     set_moved(r, a);
@@ -1030,10 +1026,10 @@ impl<'a> Resolver<'a> {
         let mut exact = Vec::new();
         for s in &same_file {
             let q = s.qualified();
-            if let Some((p, l, e)) = self.body_print(&file, &q) {
-                if p.sketch == sk {
-                    exact.push((q, l, e));
-                }
+            if let Some((p, l, e)) = self.body_print(&file, &q)
+                && p.sketch == sk
+            {
+                exact.push((q, l, e));
             }
         }
         if exact.len() == 1 {
@@ -1170,14 +1166,14 @@ pub fn head(root: &Path) -> Option<String> {
 /// `path#Symbol`, a file, a folder, or `.`.
 pub fn anchor_from(rs: &mut Resolver, written: &str) -> Result<Anchor> {
     let w = written.trim();
-    if let Some((p, l)) = w.rsplit_once(':') {
-        if let Ok(line) = l.parse::<usize>() {
-            let p = clean(p);
-            if !rs.exists(&p) {
-                bail!("no file `{p}`");
-            }
-            return Ok(rs.anchor_at_line(&p, line));
+    if let Some((p, l)) = w.rsplit_once(':')
+        && let Ok(line) = l.parse::<usize>()
+    {
+        let p = clean(p);
+        if !rs.exists(&p) {
+            bail!("no file `{p}`");
         }
+        return Ok(rs.anchor_at_line(&p, line));
     }
     let a = Anchor::parse(w);
     match &a {
@@ -1611,15 +1607,33 @@ fn md_files(root: &Path, dir: &str) -> Vec<(String, String)> {
     out
 }
 
-/// Write the found notes that aren't here yet. Returns (written or would be: (id, anchor, from),
-/// skipped as already imported, anchors that didn't resolve and went to a wider place).
+/// Lines `first` to `last` (from 1) of the file at `path`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lines {
+    pub path: String,
+    pub first: usize,
+    pub last: usize,
+}
+
+/// What `import` wrote, or would write on a dry run.
+#[derive(Debug, Default)]
+pub struct Imported {
+    /// (note id, empty on a dry run; the anchor it is on; where it was found)
+    pub wrote: Vec<(String, String, String)>,
+    /// Already imported before.
+    pub skipped: usize,
+    /// Found notes whose code wasn't found, so they went on its file, folder or the repository.
+    pub widened: Vec<String>,
+}
+
+/// Write the found notes that aren't here yet.
 pub fn import(
     rs: &mut Resolver,
     existing: &[Note],
     found: Vec<Found>,
     by_agent: Option<String>,
     dry_run: bool,
-) -> Result<(Vec<(String, String, String)>, usize, Vec<String>)> {
+) -> Result<Imported> {
     let mut wrote = Vec::new();
     let mut skipped = 0;
     let mut widened = Vec::new();
@@ -1672,7 +1686,7 @@ pub fn import(
         std::fs::write(rs.root.join(DIR).join(format!("{}.md", n.id)), render_note(&n))?;
         wrote.push((n.id, anchor.render(), f.from));
     }
-    Ok((wrote, skipped, widened))
+    Ok(Imported { wrote, skipped, widened })
 }
 
 pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
@@ -1714,7 +1728,7 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
                 return Ok(0);
             }
             let agent = crate::secrets::detect_agent();
-            let (wrote, skipped, widened) = import(&mut rs, &notes, found, agent.clone(), dry_run)?;
+            let Imported { wrote, skipped, widened } = import(&mut rs, &notes, found, agent.clone(), dry_run)?;
             for (id, anchor, from) in &wrote {
                 if dry_run {
                     println!("would import {from} → a note on `{anchor}`");

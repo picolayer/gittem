@@ -302,6 +302,13 @@ impl History {
     }
 }
 
+/// The lines a commit changed in one file, as (first, last) line ranges on each side.
+#[derive(Default)]
+struct Hunks {
+    old: Vec<(usize, usize)>,
+    new: Vec<(usize, usize)>,
+}
+
 /// Fill in each revert's functions (from its diff, on both sides) and reason (from its message),
 /// in three git calls. A revert whose functions can't be read is dropped.
 fn read_reverts(root: &Path, reverts: &mut Vec<Revert>) {
@@ -352,8 +359,7 @@ fn read_reverts(root: &Path, reverts: &mut Vec<Revert>) {
         reverts.clear();
         return;
     };
-    // (sha, file) → (old ranges, new ranges)
-    let mut ranges: HashMap<(String, String), (Vec<(usize, usize)>, Vec<(usize, usize)>)> = HashMap::new();
+    let mut ranges: HashMap<(String, String), Hunks> = HashMap::new();
     for block in String::from_utf8_lossy(&out).split('\u{1e}').skip(1) {
         let mut lines = block.lines();
         let sha = lines.next().unwrap_or("").trim().to_string();
@@ -377,12 +383,8 @@ fn read_reverts(root: &Path, reverts: &mut Vec<Revert>) {
                 let old = parts.next().and_then(nums);
                 let new = parts.next().and_then(|s| s.strip_prefix('+')).and_then(nums);
                 let e = ranges.entry((sha.clone(), f.clone())).or_default();
-                if let Some(o) = old {
-                    e.0.push(o);
-                }
-                if let Some(n) = new {
-                    e.1.push(n);
-                }
+                e.old.extend(old);
+                e.new.extend(new);
             }
         }
     }
@@ -415,7 +417,7 @@ fn read_reverts(root: &Path, reverts: &mut Vec<Revert>) {
     }
     for r in reverts.iter_mut() {
         for f in &r.files {
-            let Some((old, new)) = ranges.get(&(r.commit.clone(), f.clone())) else { continue };
+            let Some(Hunks { old, new }) = ranges.get(&(r.commit.clone(), f.clone())) else { continue };
             let Some(lang) = crate::index::Lang::from_path(Path::new(f)) else { continue };
             let mut quals: Vec<String> = Vec::new();
             for (rev, rs) in [(format!("{}^:{f}", r.commit), old), (format!("{}:{f}", r.commit), new)] {

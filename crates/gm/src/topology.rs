@@ -339,10 +339,10 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
                 let dir = normalize(&base, &ctx);
                 match by_root.get(&dir) {
                     Some(id) => {
-                        if let Some(u) = found.units.iter_mut().find(|u| &u.id == id) {
-                            if !u.deploy.iter().any(|d| d == "compose") {
-                                u.deploy.push("compose".into());
-                            }
+                        if let Some(u) = found.units.iter_mut().find(|u| &u.id == id)
+                            && !u.deploy.iter().any(|d| d == "compose")
+                        {
+                            u.deploy.push("compose".into());
                         }
                         id.clone()
                     }
@@ -501,12 +501,10 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
         if let Some(cfg) = configs.iter().find(|c| {
             let f = c.rsplit('/').next().unwrap_or(c);
             f.starts_with(&cfg_name) || (f.starts_with(&cfg_name2) && c.as_str() != path.as_str())
-        }) {
-            if let Some(f) = idx.files.iter().find(|f| &f.path == *cfg) {
-                if let Some(c) = sched.captures(&f.content) {
-                    trigger = Some(format!("schedule {}", &c[1]));
-                }
-            }
+        }) && let Some(f) = idx.files.iter().find(|f| &f.path == *cfg)
+            && let Some(c) = sched.captures(&f.content)
+        {
+            trigger = Some(format!("schedule {}", &c[1]));
         }
         if trigger.is_none() {
             trigger =

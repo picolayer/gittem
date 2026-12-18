@@ -155,7 +155,7 @@ pub async fn status(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Res
     let r = blocking(move || {
         let (cfg, from) = repo.config(false).unwrap_or_default();
         let steps: Vec<_> = wt::steps::steps_cached(&repo.main, &repo.common.join("index"), &cfg).into_iter().map(|s| json!({ "name": s.name, "run": s.run, "dir": s.dir })).collect();
-        let paths = known.filter(|k| !k.is_empty()).unwrap_or_else(|| crate::hub::worktrees::list(&repo.main).into_iter().map(|(p, ..)| p).collect());
+        let paths = known.filter(|k| !k.is_empty()).unwrap_or_else(|| crate::hub::worktrees::list(&repo.main).into_iter().map(|w| w.path).collect());
         let worktrees: Vec<_> = paths
             .into_iter()
             .map(|p| {

@@ -136,20 +136,20 @@ fn pytest_testpaths(root: &Path) -> Option<Vec<String>> {
             .collect();
         (!v.is_empty()).then_some(v)
     };
-    if let Ok(t) = std::fs::read_to_string(root.join("pyproject.toml")) {
-        if let Ok(v) = t.parse::<toml::Table>() {
-            let tp = v
-                .get("tool")
-                .and_then(|t| t.get("pytest"))
-                .and_then(|p| p.get("ini_options").or(Some(p)))
-                .and_then(|o| o.get("testpaths"));
-            match tp {
-                Some(toml::Value::Array(a)) => {
-                    return norm(a.iter().filter_map(|x| x.as_str().map(String::from)).collect());
-                }
-                Some(toml::Value::String(s)) => return norm(s.split_whitespace().map(String::from).collect()),
-                _ => {}
+    if let Ok(t) = std::fs::read_to_string(root.join("pyproject.toml"))
+        && let Ok(v) = t.parse::<toml::Table>()
+    {
+        let tp = v
+            .get("tool")
+            .and_then(|t| t.get("pytest"))
+            .and_then(|p| p.get("ini_options").or(Some(p)))
+            .and_then(|o| o.get("testpaths"));
+        match tp {
+            Some(toml::Value::Array(a)) => {
+                return norm(a.iter().filter_map(|x| x.as_str().map(String::from)).collect());
             }
+            Some(toml::Value::String(s)) => return norm(s.split_whitespace().map(String::from).collect()),
+            _ => {}
         }
     }
     for (file, section) in [("pytest.ini", "[pytest]"), ("tox.ini", "[pytest]"), ("setup.cfg", "[tool:pytest]")] {
@@ -176,10 +176,10 @@ fn pytest_testpaths(root: &Path) -> Option<Vec<String>> {
                 }
                 break;
             }
-            if let Some((k, v)) = l.split_once('=') {
-                if k.trim() == "testpaths" {
-                    found = Some(v.split_whitespace().map(String::from).collect());
-                }
+            if let Some((k, v)) = l.split_once('=')
+                && k.trim() == "testpaths"
+            {
+                found = Some(v.split_whitespace().map(String::from).collect());
             }
         }
         if let Some(f) = found {
@@ -589,12 +589,12 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     // 2b. Tests that mention a changed module by import path, file path or distinctive file name
     //     (co-located tests, `from pkg.mod import …`, scripts run by path).
     let mentions = if req.mentions { mention_patterns(&changed) } else { vec![] };
-    if !mentions.is_empty() {
-        if let Ok(ac) = aho_corasick::AhoCorasick::new(mentions.iter().map(|(p, _)| p.as_str())) {
-            for f in idx.files.iter().filter(|f| is_test_path(&f.path) && !changed_paths.contains(f.path.as_str())) {
-                if let Some(m) = ac.find(f.content.as_bytes()) {
-                    impacted.entry(f.path.clone()).or_insert((1, mentions[m.pattern().as_usize()].1.clone()));
-                }
+    if !mentions.is_empty()
+        && let Ok(ac) = aho_corasick::AhoCorasick::new(mentions.iter().map(|(p, _)| p.as_str()))
+    {
+        for f in idx.files.iter().filter(|f| is_test_path(&f.path) && !changed_paths.contains(f.path.as_str())) {
+            if let Some(m) = ac.find(f.content.as_bytes()) {
+                impacted.entry(f.path.clone()).or_insert((1, mentions[m.pattern().as_usize()].1.clone()));
             }
         }
     }
@@ -602,29 +602,26 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     //     setting or a key (`"max_warnings"`, `"--strict-markers"`). Strings in many tests say
     //     nothing about which ones.
     let literals = if req.mentions { changed_literals(idx, &changed) } else { vec![] };
-    if !literals.is_empty() {
-        if let Ok(ac) = aho_corasick::AhoCorasick::new(literals.iter()) {
-            let tests: Vec<&crate::index::FileEntry> = idx
-                .files
-                .iter()
-                .filter(|f| is_test_path(&f.path) && !changed_paths.contains(f.path.as_str()))
-                .collect();
-            let mut hits: Vec<Vec<usize>> = vec![Vec::new(); literals.len()];
-            for (k, f) in tests.iter().enumerate() {
-                let mut seen = std::collections::HashSet::new();
-                for m in ac.find_overlapping_iter(f.content.as_bytes()) {
-                    if seen.insert(m.pattern().as_usize()) {
-                        hits[m.pattern().as_usize()].push(k);
-                    }
+    if !literals.is_empty()
+        && let Ok(ac) = aho_corasick::AhoCorasick::new(literals.iter())
+    {
+        let tests: Vec<&crate::index::FileEntry> =
+            idx.files.iter().filter(|f| is_test_path(&f.path) && !changed_paths.contains(f.path.as_str())).collect();
+        let mut hits: Vec<Vec<usize>> = vec![Vec::new(); literals.len()];
+        for (k, f) in tests.iter().enumerate() {
+            let mut seen = std::collections::HashSet::new();
+            for m in ac.find_overlapping_iter(f.content.as_bytes()) {
+                if seen.insert(m.pattern().as_usize()) {
+                    hits[m.pattern().as_usize()].push(k);
                 }
             }
-            for (i, files) in hits.iter().enumerate() {
-                if files.len() > MAX_LITERAL_TESTS {
-                    continue;
-                }
-                for &k in files {
-                    impacted.entry(tests[k].path.clone()).or_insert((1, format!("mentions \"{}\"", literals[i])));
-                }
+        }
+        for (i, files) in hits.iter().enumerate() {
+            if files.len() > MAX_LITERAL_TESTS {
+                continue;
+            }
+            for &k in files {
+                impacted.entry(tests[k].path.clone()).or_insert((1, format!("mentions \"{}\"", literals[i])));
             }
         }
     }
@@ -847,16 +844,15 @@ fn owner_of(syms: &[&crate::index::Symbol], text: &[&str], l: usize) -> Owner {
         return Owner::Sym(i);
     }
     let t = text.get(l.wrapping_sub(1)).map(|t| t.trim()).unwrap_or("");
-    if t.starts_with('@') {
-        if let Some(i) = syms
+    if t.starts_with('@')
+        && let Some(i) = syms
             .iter()
             .enumerate()
             .filter(|(_, s)| s.line > l && s.line <= l + 12)
             .min_by_key(|(_, s)| (s.line, std::cmp::Reverse(s.end_line)))
             .map(|(i, _)| i)
-        {
-            return Owner::Sym(i);
-        }
+    {
+        return Owner::Sym(i);
     }
     if t.is_empty() || t.starts_with('#') || t.starts_with("//") || is_import(t) {
         Owner::Nothing

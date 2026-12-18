@@ -141,19 +141,20 @@ pub fn parse(output: &str) -> Parsed {
             continue;
         }
         // go test -json
-        if t.starts_with("{\"") && t.contains("\"Action\"") {
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(t) {
-                let (act, pkg, test) =
-                    (v["Action"].as_str().unwrap_or(""), v["Package"].as_str().unwrap_or(""), v["Test"].as_str());
-                p.runner = "go";
-                match (act, test) {
-                    ("pass", Some(tn)) if !tn.contains('/') => p.passed.push(format!("{pkg}.{tn}")),
-                    ("fail", Some(tn)) if !tn.contains('/') => p.failed.push(format!("{pkg}.{tn}")),
-                    ("pass" | "fail", None) => p.complete = true,
-                    _ => {}
-                }
-                continue;
+        if t.starts_with("{\"")
+            && t.contains("\"Action\"")
+            && let Ok(v) = serde_json::from_str::<serde_json::Value>(t)
+        {
+            let (act, pkg, test) =
+                (v["Action"].as_str().unwrap_or(""), v["Package"].as_str().unwrap_or(""), v["Test"].as_str());
+            p.runner = "go";
+            match (act, test) {
+                ("pass", Some(tn)) if !tn.contains('/') => p.passed.push(format!("{pkg}.{tn}")),
+                ("fail", Some(tn)) if !tn.contains('/') => p.failed.push(format!("{pkg}.{tn}")),
+                ("pass" | "fail", None) => p.complete = true,
+                _ => {}
             }
+            continue;
         }
         // pytest
         if let Some(rest) = t.strip_prefix("rootdir: ") {
@@ -278,27 +279,30 @@ fn js_line(t: &str, current: &mut Option<String>, p: &mut Parsed) -> bool {
     for (mark, ok) in [("✓ ", true), ("❯ ", false), ("× ", false)] {
         if let Some(rest) = t.strip_prefix(mark) {
             let rest = unproject(rest);
-            if let Some((path, counts)) = rest.split_once(" (") {
-                if js_file(path) && counts.starts_with(|c: char| c.is_ascii_digit()) && counts.contains("test") {
-                    p.runner = "vitest";
-                    *current = Some(path.to_string());
-                    if ok && !counts.contains("failed") {
-                        p.ok_pkgs.push(path.to_string());
-                    }
-                    return true;
+            if let Some((path, counts)) = rest.split_once(" (")
+                && js_file(path)
+                && counts.starts_with(|c: char| c.is_ascii_digit())
+                && counts.contains("test")
+            {
+                p.runner = "vitest";
+                *current = Some(path.to_string());
+                if ok && !counts.contains("failed") {
+                    p.ok_pkgs.push(path.to_string());
                 }
+                return true;
             }
             // A test under the current file: `× suite > name 3ms` (or `✓ …` when verbose).
-            if p.runner == "vitest" && mark != "❯ " {
-                if let Some(f) = current.as_ref() {
-                    let id = format!("{f} > {}", untime(&rest));
-                    if ok {
-                        p.passed.push(id)
-                    } else {
-                        p.failed.push(id)
-                    }
-                    return true;
+            if p.runner == "vitest"
+                && mark != "❯ "
+                && let Some(f) = current.as_ref()
+            {
+                let id = format!("{f} > {}", untime(&rest));
+                if ok {
+                    p.passed.push(id)
+                } else {
+                    p.failed.push(id)
                 }
+                return true;
             }
         }
     }
@@ -307,12 +311,13 @@ fn js_line(t: &str, current: &mut Option<String>, p: &mut Parsed) -> bool {
     for (word, ok) in [("FAIL ", false), ("PASS ", true)] {
         if let Some(rest) = t.strip_prefix(word) {
             let rest = unproject(rest);
-            if let Some((file, _)) = rest.split_once(" > ") {
-                if js_file(file) && !ok {
-                    p.runner = "vitest";
-                    p.failed.push(untime(&rest));
-                    return true;
-                }
+            if let Some((file, _)) = rest.split_once(" > ")
+                && js_file(file)
+                && !ok
+            {
+                p.runner = "vitest";
+                p.failed.push(untime(&rest));
+                return true;
             }
             let path = rest.split(" (").next().unwrap_or(&rest).trim();
             if js_file(path) {
@@ -327,13 +332,14 @@ fn js_line(t: &str, current: &mut Option<String>, p: &mut Parsed) -> bool {
             }
         }
     }
-    if let Some(name) = t.strip_prefix("● ") {
-        if p.runner == "jest" && !name.starts_with("Test suite failed to run") && !name.starts_with("Console") {
-            if let Some(f) = current.as_ref() {
-                p.failed.push(format!("{f} > {}", name.trim().replace(" › ", " > ")));
-                return true;
-            }
-        }
+    if let Some(name) = t.strip_prefix("● ")
+        && p.runner == "jest"
+        && !name.starts_with("Test suite failed to run")
+        && !name.starts_with("Console")
+        && let Some(f) = current.as_ref()
+    {
+        p.failed.push(format!("{f} > {}", name.trim().replace(" › ", " > ")));
+        return true;
     }
     // Summaries: vitest `Test Files  1 failed | 1 passed (2)`, jest `Tests:       1 failed, 4 passed, 5 total`.
     let vitest_summary =
@@ -750,7 +756,7 @@ pub fn flaky_in(runs: &[Run]) -> Vec<Flaky> {
         }
     }
     let mut v: Vec<Flaky> = out.into_values().collect();
-    v.sort_by(|a, b| b.last_fail.cmp(&a.last_fail));
+    v.sort_by_key(|a| std::cmp::Reverse(a.last_fail));
     v
 }
 

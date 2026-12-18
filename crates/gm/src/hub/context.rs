@@ -108,12 +108,19 @@ pub struct Answer {
 
 type DocsCache = Arc<Mutex<HashMap<String, (u64, Arc<crate::docs::DocIndex>)>>>;
 
+/// A checkout's notes as read for one index and one state of its notes files.
+struct NotesSlot {
+    indexed_at: u64,
+    stamp: u64,
+    view: Arc<NotesView>,
+}
+
 #[derive(Default)]
 pub struct Engine {
     sessions: Mutex<HashMap<String, Session>>,
     docs: DocsCache,
-    /// Per checkout: (index time, notes stamp) → its notes and who uses what they're on.
-    notes: Mutex<HashMap<PathBuf, (u64, u64, Arc<NotesView>)>>,
+    /// Per checkout: its notes and who uses what they're on.
+    notes: Mutex<HashMap<PathBuf, NotesSlot>>,
     /// Per project: git history read at a commit (None until the first read finishes), and
     /// whether a read is running.
     history: Arc<Mutex<HashMap<String, HistorySlot>>>,
@@ -202,10 +209,11 @@ impl Engine {
         if stamp == 0 {
             return Arc::default();
         }
-        if let Some((at, st, v)) = self.notes.lock().unwrap().get(root) {
-            if *at == idx.indexed_at && *st == stamp {
-                return v.clone();
-            }
+        if let Some(slot) = self.notes.lock().unwrap().get(root)
+            && slot.indexed_at == idx.indexed_at
+            && slot.stamp == stamp
+        {
+            return slot.view.clone();
         }
         let (notes, _) = crate::notes::load(root);
         let users = notes
@@ -227,7 +235,7 @@ impl Engine {
         if m.len() > 64 {
             m.clear();
         }
-        m.insert(root.to_path_buf(), (idx.indexed_at, stamp, v.clone()));
+        m.insert(root.to_path_buf(), NotesSlot { indexed_at: idx.indexed_at, stamp, view: v.clone() });
         v
     }
 
@@ -263,10 +271,10 @@ impl Engine {
 }
 
 pub fn docs_for(cache: &DocsCache, id: &str, root: &Path, at: u64) -> Arc<crate::docs::DocIndex> {
-    if let Some((t, d)) = cache.lock().unwrap().get(id) {
-        if *t == at {
-            return d.clone();
-        }
+    if let Some((t, d)) = cache.lock().unwrap().get(id)
+        && *t == at
+    {
+        return d.clone();
     }
     let d = Arc::new(crate::docs::DocIndex::build(root));
     cache.lock().unwrap().insert(id.to_string(), (at, d.clone()));
@@ -376,7 +384,7 @@ pub fn why(hub: &Hub, q: &NotesRequest) -> Result<Value, String> {
     let fmt = "--format=%x1e%H%x1f%as%x1f%aN%x1f%s%x1f%b";
     let r2 = root.clone();
     let (scope, args): (String, Vec<String>) = match (&a, &lines) {
-        (_, Some((f, s, e))) => (
+        (_, Some(crate::notes::Lines { path: f, first: s, last: e })) => (
             format!("lines {s}–{e} of `{f}`"),
             vec!["log".into(), "-n".into(), "12".into(), "-s".into(), format!("-L{s},{e}:{f}"), fmt.into()],
         ),
@@ -390,7 +398,7 @@ pub fn why(hub: &Hub, q: &NotesRequest) -> Result<Value, String> {
         _ => (String::new(), Vec::new()),
     };
     // Line numbers are the checkout's; git follows them from HEAD's copy of the file.
-    let file = lines.as_ref().map(|x| x.0.clone()).or(a.file().map(str::to_string));
+    let file = lines.as_ref().map(|x| x.path.clone()).or(a.file().map(str::to_string));
     let dirty = file.as_ref().is_some_and(|f| {
         std::process::Command::new(crate::sysdetect::git())
             .arg("-C")
@@ -511,7 +519,7 @@ pub fn why(hub: &Hub, q: &NotesRequest) -> Result<Value, String> {
     }
     Ok(json!({
         "anchor": ar,
-        "lines": lines.map(|(f, s, e)| json!({ "path": f, "start": s, "end": e })),
+        "lines": lines.map(|l| json!({ "path": l.path, "start": l.first, "end": l.last })),
         "history_of": scope,
         "uncommitted": dirty,
         "notes": notes,
@@ -585,14 +593,15 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
         }
         "read" => {
             if let Some(rel) = &rel {
-                read(hub, &p, &idx, &root, rel, &mut items);
+                read(Here { hub, p: &p, idx: &idx, root: &root }, rel, &mut items);
                 messages_on(hub, rel, &mut items);
             }
         }
         "edit" => {
             if let Some(rel) = &rel {
                 messages_on(hub, rel, &mut items);
-                a.deny = edit(hub, &p, &idx, &root, rel, &req.symbols, history.as_deref(), &mut items);
+                let here = Here { hub, p: &p, idx: &idx, root: &root };
+                a.deny = edit(here, rel, &req.symbols, history.as_deref(), &mut items);
                 if a.deny.is_none() {
                     flaky_here(&idx, &root, rel, &mut items);
                     ci_flaky_here(&idx, &p.path, rel, &mut items);
@@ -750,10 +759,10 @@ fn locate(hub: &Hub, req: &Request) -> Option<(Arc<Project>, PathBuf)> {
     let projects = hub.projects.read().unwrap().clone();
     let mut best: Option<(Arc<Project>, PathBuf)> = None;
     for p in projects {
-        if let Some(r) = checkout_of(hub, &p, &probe) {
-            if best.as_ref().is_none_or(|(_, b)| r.as_os_str().len() > b.as_os_str().len()) {
-                best = Some((p, r));
-            }
+        if let Some(r) = checkout_of(hub, &p, &probe)
+            && best.as_ref().is_none_or(|(_, b)| r.as_os_str().len() > b.as_os_str().len())
+        {
+            best = Some((p, r));
         }
     }
     best
@@ -1370,7 +1379,17 @@ fn docs_item(hub: &Hub, p: &Project, idx: &CodeIndex, rel: &str, items: &mut Vec
     });
 }
 
-fn read(hub: &Hub, p: &Project, idx: &CodeIndex, root: &Path, rel: &str, items: &mut Vec<Item>) {
+/// The checkout a hook is answering for: its project, the project's index, and its root.
+#[derive(Clone, Copy)]
+struct Here<'a> {
+    hub: &'a Hub,
+    p: &'a Project,
+    idx: &'a CodeIndex,
+    root: &'a Path,
+}
+
+fn read(here: Here, rel: &str, items: &mut Vec<Item>) {
+    let Here { hub, p, idx, root } = here;
     if let Some((line, _)) = generated(root, rel) {
         items.push(Item {
             key: format!("generated:{rel}"),
@@ -1480,17 +1499,14 @@ fn users_of(idx: &CodeIndex, rel: &str, t: &Touched) -> Option<Users> {
     Some(u)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn edit(
-    hub: &Hub,
-    p: &Project,
-    idx: &CodeIndex,
-    root: &Path,
+    here: Here,
     rel: &str,
     touched: &[Touched],
     history: Option<&crate::history::History>,
     items: &mut Vec<Item>,
 ) -> Option<String> {
+    let Here { hub, p, idx, root } = here;
     if let Some((line, do_not_edit)) = generated(root, rel) {
         if do_not_edit {
             return Some(format!(
@@ -1697,10 +1713,11 @@ fn search(hub: &Hub, idx: &CodeIndex, root: &Path, pattern: &str, items: &mut Ve
                 ),
             });
             for n in &notes.notes {
-                if let (Anchor::Symbol { qual, .. }, Some(f)) = (&n.anchor(), n.anchor().file()) {
-                    if f == s.path && (qual == &q || qual.starts_with(&format!("{q}."))) {
-                        items.push(note_item(n, format!("on `{q}`, which the search is for")));
-                    }
+                if let (Anchor::Symbol { qual, .. }, Some(f)) = (&n.anchor(), n.anchor().file())
+                    && f == s.path
+                    && (qual == &q || qual.starts_with(&format!("{q}.")))
+                {
+                    items.push(note_item(n, format!("on `{q}`, which the search is for")));
                 }
             }
         }
@@ -2112,11 +2129,10 @@ fn stale_notes(
         if !files.iter().any(|x| x == f) {
             continue;
         }
-        if let (Some(qs), Anchor::Symbol { qual, .. }) = (quals, &a) {
-            if !qs.iter().any(|t| t == qual || t.starts_with(&format!("{qual}.")) || qual.starts_with(&format!("{t}.")))
-            {
-                continue;
-            }
+        if let (Some(qs), Anchor::Symbol { qual, .. }) = (quals, &a)
+            && !qs.iter().any(|t| t == qual || t.starts_with(&format!("{qual}.")) || qual.starts_with(&format!("{t}.")))
+        {
+            continue;
         }
         let r = rs.resolve(n);
         if r.state != State::Current {
@@ -2301,22 +2317,21 @@ fn stop(
             });
         }
     }
-    if let Ok(Some(Some(c))) = changelog.join() {
-        if !c.ok {
-            let hint = c
-                .draft
-                .as_ref()
-                .map(|d| format!(" A draft: \"{}\"", d.text.chars().take(200).collect::<String>()))
-                .unwrap_or_default();
-            items.push(Item {
-                key: format!("changelog:{:x}", hash(&c.problems.join("|"))),
-                kind: "changelog",
-                text: format!("{}{hint}", c.problems.join(" ")),
-                reason:
-                    "the change moves the public surface; the `changelog` tool or `gm changelog add` writes the entry"
-                        .into(),
-            });
-        }
+    if let Ok(Some(Some(c))) = changelog.join()
+        && !c.ok
+    {
+        let hint = c
+            .draft
+            .as_ref()
+            .map(|d| format!(" A draft: \"{}\"", d.text.chars().take(200).collect::<String>()))
+            .unwrap_or_default();
+        items.push(Item {
+            key: format!("changelog:{:x}", hash(&c.problems.join("|"))),
+            kind: "changelog",
+            text: format!("{}{hint}", c.problems.join(" ")),
+            reason: "the change moves the public surface; the `changelog` tool or `gm changelog add` writes the entry"
+                .into(),
+        });
     }
     if let Ok(Some(Some(r))) = docs.join() {
         let breaks: Vec<String> = r

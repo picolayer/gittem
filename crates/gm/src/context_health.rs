@@ -134,17 +134,16 @@ fn scan_repo(root: &Path) -> Repo {
                         }
                     }
                 }
-                if rel == "package.json" {
-                    if let Some(node) = v.pointer("/engines/node").and_then(|n| n.as_str()) {
-                        if let Some(m) = min_version(node, true) {
-                            r.versions.push(Truth {
-                                runtime: "Node",
-                                version: m,
-                                exact: false,
-                                source: "package.json engines".into(),
-                            });
-                        }
-                    }
+                if rel == "package.json"
+                    && let Some(node) = v.pointer("/engines/node").and_then(|n| n.as_str())
+                    && let Some(m) = min_version(node, true)
+                {
+                    r.versions.push(Truth {
+                        runtime: "Node",
+                        version: m,
+                        exact: false,
+                        source: "package.json engines".into(),
+                    });
                 }
             }
             "Makefile" | "makefile" | "GNUmakefile" => {
@@ -167,10 +166,10 @@ fn scan_repo(root: &Path) -> Repo {
                     if line.starts_with([' ', '\t', '#', '[']) || line.contains(":=") {
                         continue;
                     }
-                    if let Some((head, _)) = line.split_once(':') {
-                        if let Some(name) = head.trim_start_matches('@').split_whitespace().next() {
-                            r.just_recipes.insert(name.to_string());
-                        }
+                    if let Some((head, _)) = line.split_once(':')
+                        && let Some(name) = head.trim_start_matches('@').split_whitespace().next()
+                    {
+                        r.just_recipes.insert(name.to_string());
                     }
                 }
             }
@@ -811,10 +810,10 @@ fn ages(root: &Path, files: &[(&str, &str)]) -> HashMap<String, Option<(u64, u64
     let Some(head) = git(root, &["rev-parse", "HEAD"]) else { return HashMap::new() };
     let key = (root.display().to_string(), head);
     let cache = AGES.get_or_init(Default::default);
-    if let Some(v) = cache.lock().unwrap().get(&key) {
-        if files.iter().all(|(p, _)| v.contains_key(*p)) {
-            return v.clone();
-        }
+    if let Some(v) = cache.lock().unwrap().get(&key)
+        && files.iter().all(|(p, _)| v.contains_key(*p))
+    {
+        return v.clone();
     }
     let got: Vec<(String, Option<(u64, u64)>)> = std::thread::scope(|s| {
         let hs: Vec<_> = files
@@ -1031,10 +1030,10 @@ fn check_lines<'a>(
             }) {
                 m.pm.entry(tool).or_default().push(reference(&l, None));
             }
-            if let Some(why) = check_command(repo, root, tool, &toks) {
-                if seen.insert(format!("c:{why}")) {
-                    broken_cmds.push(reference(&l, Some(why)));
-                }
+            if let Some(why) = check_command(repo, root, tool, &toks)
+                && seen.insert(format!("c:{why}"))
+            {
+                broken_cmds.push(reference(&l, Some(why)));
             }
         }
         if let Some(m) = mentions.as_deref_mut() {

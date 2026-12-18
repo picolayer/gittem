@@ -231,7 +231,7 @@ pub fn run_times(run: &Value, jobs: &[Value]) -> RunTimes {
             }
         })
         .collect();
-    out.sort_by(|a, b| b.total_s.cmp(&a.total_s));
+    out.sort_by_key(|a| std::cmp::Reverse(a.total_s));
     let shards = shard_groups(&out);
     let start = run["run_started_at"].as_str().and_then(epoch);
     let end = jobs
@@ -287,7 +287,7 @@ pub fn trends(runs: &[RunTimes]) -> Vec<ShardTrend> {
             }
         })
         .collect();
-    out.sort_by(|a, b| b.saving_median_s.cmp(&a.saving_median_s));
+    out.sort_by_key(|a| std::cmp::Reverse(a.saving_median_s));
     out
 }
 
@@ -447,7 +447,7 @@ pub async fn times(path: &Path, run: Option<u64>, days: u64) -> Result<Times, St
                 })
                 .map(|r| (span(&r["run_started_at"], &r["updated_at"]), r))
                 .collect();
-            ok.sort_by(|a, b| b.0.cmp(&a.0));
+            ok.sort_by_key(|a| std::cmp::Reverse(a.0));
             let mut per: BTreeMap<String, usize> = BTreeMap::new();
             ok.into_iter()
                 .filter(|(_, r)| {
@@ -471,7 +471,7 @@ pub async fn times(path: &Path, run: Option<u64>, days: u64) -> Result<Times, St
     .collect()
     .await;
     let mut runs: Vec<RunTimes> = read.into_iter().flatten().collect();
-    runs.sort_by(|a, b| b.duration_s.cmp(&a.duration_s));
+    runs.sort_by_key(|a| std::cmp::Reverse(a.duration_s));
     let trends = trends(&runs);
     Ok(Times { repo: owner_name, days, runs, trends })
 }

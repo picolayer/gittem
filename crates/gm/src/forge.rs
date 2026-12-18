@@ -174,10 +174,10 @@ pub fn parse_remote(url: &str) -> Option<RepoRef> {
 /// A GitHub token: `GITHUB_TOKEN`, `GH_TOKEN`, else the `gh` CLI's for this host.
 pub(crate) fn github_token(host: &str) -> Option<(String, &'static str)> {
     for var in ["GITHUB_TOKEN", "GH_TOKEN"] {
-        if let Ok(t) = std::env::var(var) {
-            if !t.trim().is_empty() {
-                return Some((t.trim().to_string(), "env"));
-            }
+        if let Ok(t) = std::env::var(var)
+            && !t.trim().is_empty()
+        {
+            return Some((t.trim().to_string(), "env"));
         }
     }
     let out = Command::new("gh").args(["auth", "token", "--hostname", host]).output().ok()?;
@@ -516,11 +516,11 @@ async fn github(repo: &RepoRef, token: &str) -> Result<ForgeView, String> {
         if let Some(m) = v.get("message").and_then(|m| m.as_str()) {
             return Err(format!("GitHub: {m}"));
         }
-        if let Some(errs) = v.get("errors").and_then(|e| e.as_array()) {
-            if v["data"]["repository"].is_null() {
-                let msg = errs.iter().filter_map(|e| e["message"].as_str()).collect::<Vec<_>>().join("; ");
-                return Err(format!("GitHub: {msg}"));
-            }
+        if let Some(errs) = v.get("errors").and_then(|e| e.as_array())
+            && v["data"]["repository"].is_null()
+        {
+            let msg = errs.iter().filter_map(|e| e["message"].as_str()).collect::<Vec<_>>().join("; ");
+            return Err(format!("GitHub: {msg}"));
         }
         Ok(v["data"]["repository"].clone())
     }
@@ -594,35 +594,35 @@ async fn github(repo: &RepoRef, token: &str) -> Result<ForgeView, String> {
         });
     }
     // Actions may be disabled or unreadable: then there are just no runs.
-    if let Ok(resp) = runs {
-        if resp.status().is_success() {
-            let v: Value = resp.json().await.unwrap_or(Value::Null);
-            view.runs = v["workflow_runs"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .map(|w| PipelineRun {
-                            id: n(&w["id"]),
-                            workflow: s(&w["name"]),
-                            title: s(&w["display_title"]),
-                            url: s(&w["html_url"]),
-                            branch: s(&w["head_branch"]),
-                            event: s(&w["event"]),
-                            status: s(&w["status"]),
-                            conclusion: w["conclusion"].as_str().map(String::from),
-                            actor: w["actor"]["login"].as_str().unwrap_or("").to_string(),
-                            sha: s(&w["head_sha"]).chars().take(7).collect(),
-                            started_at: w["run_started_at"]
-                                .as_str()
-                                .map(String::from)
-                                .unwrap_or_else(|| s(&w["created_at"])),
-                            updated_at: s(&w["updated_at"]),
-                            number: n(&w["run_number"]),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-        }
+    if let Ok(resp) = runs
+        && resp.status().is_success()
+    {
+        let v: Value = resp.json().await.unwrap_or(Value::Null);
+        view.runs = v["workflow_runs"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|w| PipelineRun {
+                        id: n(&w["id"]),
+                        workflow: s(&w["name"]),
+                        title: s(&w["display_title"]),
+                        url: s(&w["html_url"]),
+                        branch: s(&w["head_branch"]),
+                        event: s(&w["event"]),
+                        status: s(&w["status"]),
+                        conclusion: w["conclusion"].as_str().map(String::from),
+                        actor: w["actor"]["login"].as_str().unwrap_or("").to_string(),
+                        sha: s(&w["head_sha"]).chars().take(7).collect(),
+                        started_at: w["run_started_at"]
+                            .as_str()
+                            .map(String::from)
+                            .unwrap_or_else(|| s(&w["created_at"])),
+                        updated_at: s(&w["updated_at"]),
+                        number: n(&w["run_number"]),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
     }
     Ok(view)
 }
@@ -710,7 +710,9 @@ impl RunFailure {
     }
 }
 
-static FAILURES: Mutex<Option<HashMap<(String, u64), (Instant, RunFailure)>>> = Mutex::new(None);
+/// Why runs failed, per repository and run, read in the last hour.
+static FAILURES: std::sync::LazyLock<crate::ttl::Cache<(String, u64), RunFailure>> =
+    std::sync::LazyLock::new(|| crate::ttl::Cache::new(Duration::from_secs(3600)));
 
 /// Why run `run` of the project at `path` failed: its failed jobs (three at most), each
 /// summarized from its log. Kept for an hour.
@@ -718,20 +720,15 @@ pub async fn run_failure(path: &Path, run: u64) -> RunFailure {
     let p = path.to_path_buf();
     let repo = tokio::task::spawn_blocking(move || detect(&p)).await.ok().flatten();
     let key = (repo.as_ref().map(|r| format!("{}/{}/{}", r.host, r.owner, r.name)).unwrap_or_default(), run);
-    if let Some((at, f)) = FAILURES.lock().unwrap().as_ref().and_then(|m| m.get(&key)) {
-        if at.elapsed() < Duration::from_secs(3600) && f.error.is_none() {
-            return f.clone();
-        }
+    if let Some(f) = FAILURES.get(&key).filter(|f| f.error.is_none()) {
+        return f;
     }
     let mut f = RunFailure { run, jobs: Vec::new(), error: None };
     match read_failure(repo, run, &mut f).await {
         Ok(()) => {}
         Err(e) => f.error = Some(e),
     }
-    let mut g = FAILURES.lock().unwrap();
-    let m = g.get_or_insert_with(HashMap::new);
-    m.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(3600));
-    m.insert(key, (Instant::now(), f.clone()));
+    FAILURES.put(key, f.clone());
     f
 }
 

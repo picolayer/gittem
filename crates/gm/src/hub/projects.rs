@@ -299,10 +299,10 @@ impl Hub {
         self.persist(|s| s.projects.retain(|x| x.path != path));
         let new_default = self.default_project_id();
         self.emit("project_removed", &serde_json::json!({ "id": id, "default": new_default }));
-        if new_default != old_default {
-            if let Ok(d) = self.project(None) {
-                self.emit("project", &self.project_view(&d));
-            }
+        if new_default != old_default
+            && let Ok(d) = self.project(None)
+        {
+            self.emit("project", &self.project_view(&d));
         }
         Ok(view)
     }
