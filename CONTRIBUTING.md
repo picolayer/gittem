@@ -90,7 +90,7 @@ Types are those of Keep a Changelog: `added`, `changed`, `deprecated`, `removed`
 | gm (Linux, macOS) | `cargo clippy --all-targets -- -D warnings` (Linux), `cargo test` |
 | gittem checks | `gm check` on the change (enforced rules and commit messages), the pull request title, `gm changelog check` |
 
-The Rust toolchain is pinned in the workflows (`RUST_TOOLCHAIN`), so a new clippy release can't fail CI by surprise. Raise it in its own commit.
+The Rust toolchain is pinned in [rust-toolchain.toml](rust-toolchain.toml), which rustup reads here and in CI, so everyone builds with the same compiler and a new clippy release can't fail CI by surprise. Raise it in its own commit.
 
 ## Releases
 

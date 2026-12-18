@@ -1,0 +1,6 @@
+# The Rust gittem is built and checked with, here, in CI and for releases: rustup reads this file.
+# Raise it in its own commit; a new clippy brings new lints.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"
