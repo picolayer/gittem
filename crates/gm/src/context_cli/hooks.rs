@@ -243,6 +243,8 @@ fn stash_path(v: &Value) -> PathBuf {
     crate::sysdetect::gittem_dir().join("state/hook-stash").join(format!("{:016x}", h.finish()))
 }
 
+/// Keep `text` for the hook call that follows `v`'s tool call. Best effort, like everything a
+/// hook does: a failure here must not fail or slow the agent's call, so errors are ignored.
 fn stash(v: &Value, text: &str) {
     let p = stash_path(v);
     let Some(dir) = p.parent() else { return };
