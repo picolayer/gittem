@@ -58,8 +58,8 @@ fn q(s: &str) -> String {
 }
 
 fn clean(tok: &str) -> String {
-    tok.trim_start_matches(|c: char| matches!(c, '`' | '"' | '\'' | '('))
-        .trim_end_matches(|c: char| matches!(c, '`' | '"' | '\'' | ',' | ';' | ':' | ')' | '!' | '?' | '.'))
+    tok.trim_start_matches(['`', '"', '\'', '('])
+        .trim_end_matches(['`', '"', '\'', ',', ';', ':', ')', '!', '?', '.'])
         .to_string()
 }
 

@@ -141,7 +141,7 @@ pub fn detect(path: &Path) -> Option<RepoRef> {
 }
 
 fn remote_url(path: &Path) -> Option<String> {
-    let out = Command::new("git").arg("-C").arg(path).args(["remote", "get-url", "origin"]).output().ok()?;
+    let out = Command::new(crate::sysdetect::git()).arg("-C").arg(path).args(["remote", "get-url", "origin"]).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
 }
 
@@ -149,10 +149,9 @@ fn remote_url(path: &Path) -> Option<String> {
 pub fn parse_remote(url: &str) -> Option<RepoRef> {
     let rest = if let Some(r) = url.strip_prefix("git@") {
         r.replacen(':', "/", 1)
-    } else if let Some(r) = url.split_once("://").map(|(_, r)| r) {
-        r.rsplit_once('@').map(|(_, h)| h).unwrap_or(r).to_string()
     } else {
-        return None;
+        let r = url.split_once("://").map(|(_, r)| r)?;
+        r.rsplit_once('@').map(|(_, h)| h).unwrap_or(r).to_string()
     };
     let mut parts = rest.trim_end_matches('/').trim_end_matches(".git").split('/');
     let host = parts.next()?.split(':').next()?.to_lowercase();
@@ -168,7 +167,7 @@ pub fn parse_remote(url: &str) -> Option<RepoRef> {
 }
 
 /// A GitHub token: `GITHUB_TOKEN`, `GH_TOKEN`, else the `gh` CLI's for this host.
-fn github_token(host: &str) -> Option<(String, &'static str)> {
+pub(crate) fn github_token(host: &str) -> Option<(String, &'static str)> {
     for var in ["GITHUB_TOKEN", "GH_TOKEN"] {
         if let Ok(t) = std::env::var(var) {
             if !t.trim().is_empty() {
@@ -560,6 +559,150 @@ async fn github(repo: &RepoRef, token: &str) -> Result<ForgeView, String> {
         }
     }
     Ok(view)
+}
+
+// ---- why a CI run failed (L8) ----
+
+/// A failed job of a run: where it stopped and why, in the lines an agent needs.
+#[derive(Debug, Clone, Serialize)]
+pub struct JobFailure {
+    pub job: String,
+    pub url: String,
+    /// The step that failed.
+    pub step: Option<String>,
+    pub summary: crate::cifail::Summary,
+    /// The whole log, kept on this machine.
+    pub log: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RunFailure {
+    pub run: u64,
+    pub jobs: Vec<JobFailure>,
+    pub error: Option<String>,
+}
+
+impl RunFailure {
+    pub fn render(&self) -> String {
+        let mut out = String::new();
+        if let Some(e) = &self.error {
+            out.push_str(&format!("Couldn't read why run {} failed: {e}\n", self.run));
+        }
+        let mut shown: Vec<(String, String)> = Vec::new();
+        // A job that only checks the others passed says nothing new when they're listed.
+        let gate = |j: &JobFailure| {
+            let n = j.job.to_lowercase();
+            j.summary.text.contains("alls-green") || j.summary.text.contains("required to succeed jobs failed") || n.contains("required") || (n.contains("all") && ["check", "pass", "green", "status"].iter().any(|w| n.contains(w)))
+        };
+        let others = self.jobs.iter().filter(|j| !gate(j)).count();
+        for j in &self.jobs {
+            if others > 0 && gate(j) {
+                out.push_str(&format!("Job `{}` failed because the jobs above did ({})\n", j.job, j.url));
+                continue;
+            }
+            // Jobs that failed the same way: once, then by name.
+            let body = j.summary.text.lines().skip_while(|l| l.starts_with("$ ")).collect::<Vec<_>>().join("\n");
+            if let Some((first, _)) = shown.iter().find(|(_, b)| *b == body) {
+                out.push_str(&format!("Job `{}` failed{} the same way as `{first}` ({})\n", j.job, j.step.as_deref().map(|s| format!(" at step `{s}`")).unwrap_or_default(), j.url));
+                continue;
+            }
+            shown.push((j.job.clone(), body));
+            out.push_str(&format!("Job `{}` failed{} ({})\n", j.job, j.step.as_deref().map(|s| format!(" at step `{s}`")).unwrap_or_default(), j.url));
+            if !j.summary.tests.is_empty() {
+                let n = j.summary.tests.len();
+                out.push_str(&format!("Failing test{}: {}{}\n", if n == 1 { "" } else { "s" }, j.summary.tests.iter().take(10).map(|t| format!("`{t}`")).collect::<Vec<_>>().join(", "), if n > 10 { format!(" and {} more", n - 10) } else { String::new() }));
+            }
+            out.push_str("```\n");
+            out.push_str(&j.summary.text);
+            out.push_str("\n```\n");
+            if let Some(l) = &j.log {
+                out.push_str(&format!("The whole log: {l} ({} lines; the failed step is {} of them)\n", j.summary.log_lines, j.summary.step_lines));
+            }
+        }
+        out.trim_end().to_string()
+    }
+}
+
+static FAILURES: Mutex<Option<HashMap<(String, u64), (Instant, RunFailure)>>> = Mutex::new(None);
+
+/// Why run `run` of the project at `path` failed: its failed jobs (three at most), each
+/// summarized from its log. Kept for an hour.
+pub async fn run_failure(path: &Path, run: u64) -> RunFailure {
+    let p = path.to_path_buf();
+    let repo = tokio::task::spawn_blocking(move || detect(&p)).await.ok().flatten();
+    let key = (repo.as_ref().map(|r| format!("{}/{}/{}", r.host, r.owner, r.name)).unwrap_or_default(), run);
+    if let Some((at, f)) = FAILURES.lock().unwrap().as_ref().and_then(|m| m.get(&key)) {
+        if at.elapsed() < Duration::from_secs(3600) && f.error.is_none() {
+            return f.clone();
+        }
+    }
+    let mut f = RunFailure { run, jobs: Vec::new(), error: None };
+    match read_failure(repo, run, &mut f).await {
+        Ok(()) => {}
+        Err(e) => f.error = Some(e),
+    }
+    let mut g = FAILURES.lock().unwrap();
+    let m = g.get_or_insert_with(HashMap::new);
+    m.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(3600));
+    m.insert(key, (Instant::now(), f.clone()));
+    f
+}
+
+async fn read_failure(repo: Option<RepoRef>, run: u64, f: &mut RunFailure) -> Result<(), String> {
+    let repo = repo.ok_or("the project's `origin` isn't on GitHub")?;
+    let host = repo.host.clone();
+    let (token, _) = tokio::task::spawn_blocking(move || github_token(&host)).await.ok().flatten().ok_or("not signed in to GitHub")?;
+    let api = if repo.host == "github.com" { "https://api.github.com".to_string() } else { format!("https://{}/api/v3", repo.host) };
+    let http = reqwest::Client::builder().timeout(Duration::from_secs(60)).user_agent("gittem (https://gittem.com)").build().map_err(|e| e.to_string())?;
+    let jobs: Value = http
+        .get(format!("{api}/repos/{}/{}/actions/runs/{run}/jobs?filter=latest&per_page=100", repo.owner, repo.name))
+        .bearer_auth(&token)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("GitHub: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("GitHub: {e}"))?;
+    if let Some(m) = jobs["message"].as_str() {
+        return Err(format!("GitHub: {m}"));
+    }
+    let all = jobs["jobs"].as_array().cloned().unwrap_or_default();
+    if all.is_empty() {
+        return Err(format!("the run failed before any job started, which usually means its workflow file is invalid: {}/actions/runs/{run}", repo.web_url));
+    }
+    let failed: Vec<&Value> = all.iter().filter(|j| matches!(j["conclusion"].as_str(), Some("failure" | "timed_out"))).collect();
+    if failed.is_empty() {
+        let mut c: Vec<String> = all.iter().map(|j| format!("{}: {}", j["name"].as_str().unwrap_or("?"), j["conclusion"].as_str().unwrap_or("not finished"))).collect();
+        c.truncate(6);
+        return Err(format!("no job failed in the run's latest attempt ({})", c.join(", ")));
+    }
+    let dir = crate::sysdetect::gittem_dir().join("ci-logs");
+    let _ = std::fs::create_dir_all(&dir);
+    let budget = if failed.len() == 1 { 150 } else { 70 };
+    for j in failed.iter().take(3) {
+        let id = j["id"].as_u64().unwrap_or(0);
+        let step = j["steps"].as_array().and_then(|s| s.iter().find(|x| matches!(x["conclusion"].as_str(), Some("failure" | "timed_out")))).and_then(|x| x["name"].as_str()).map(String::from);
+        // The log is a redirect to storage: reqwest drops the token when the host changes.
+        let text = match http.get(format!("{api}/repos/{}/{}/actions/jobs/{id}/logs", repo.owner, repo.name)).bearer_auth(&token).send().await {
+            Ok(r) if r.status().is_success() => r.bytes().await.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default(),
+            Ok(r) => return Err(format!("GitHub: the log of job {id}: HTTP {}", r.status().as_u16())),
+            Err(e) => return Err(format!("GitHub: {e}")),
+        };
+        let file = dir.join(format!("{}-{}-{id}.log", repo.owner, repo.name));
+        let log = std::fs::write(&file, &text).ok().map(|_| file.to_string_lossy().into_owned());
+        f.jobs.push(JobFailure { job: j["name"].as_str().unwrap_or("").to_string(), url: j["html_url"].as_str().unwrap_or("").to_string(), step, summary: crate::cifail::summarize(&text, budget), log });
+    }
+    // Keep the newest 50 logs.
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = rd.flatten().filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
+        files.sort();
+        let n = files.len();
+        for (_, p) in files.into_iter().take(n.saturating_sub(50)) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

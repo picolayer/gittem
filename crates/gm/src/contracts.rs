@@ -382,6 +382,18 @@ fn generated_names(op: &str) -> Vec<String> {
     ]
 }
 
+/// The HTTP routes and GraphQL root fields one file provides, from its text (for comparing two
+/// revisions of it without an index).
+pub fn providers_in(path: &str, text: &str) -> Vec<Provider> {
+    let mut out = Vec::new();
+    match path.rsplit('.').next() {
+        Some("py") => python_providers(path, text, &mut out),
+        Some("cs") => csharp_providers(path, text, &mut out),
+        _ => {}
+    }
+    out
+}
+
 pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
     let start = std::time::Instant::now();
     let mut c = Contracts::default();

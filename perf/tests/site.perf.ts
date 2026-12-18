@@ -43,7 +43,7 @@ test("site · nav links and scrolling", async ({ page }) => {
   await page.goto(base + "/")
   for (const [name, target] of [
     ["How it works", "#how"],
-    ["Adoption", "#stages"],
+    ["Features", "#features"],
   ]) {
     const t = await interaction(
       page,

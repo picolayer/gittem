@@ -394,10 +394,11 @@ fn token_kind(name: &str, value: &str) -> &'static str {
         "shadow"
     } else if n.starts_with("--spacing") || n.contains("space") {
         "spacing"
-    } else if v.starts_with('#') || v.starts_with("rgb") || v.starts_with("hsl") || v.starts_with("oklch") || v.starts_with("oklab") || v.starts_with("lab(") || v.starts_with("color-mix") || n.starts_with("--color-") || v.starts_with("var(--color") {
+    } else if v.starts_with('#') || v.starts_with("rgb") || v.starts_with("hsl") || v.starts_with("oklch") || v.starts_with("oklab") || v.starts_with("lab(") || v.starts_with("color-mix") || n.starts_with("--color-") || v.starts_with("var(--color")
+        // shadcn v3 style "222.2 84% 4.9%"
+        || (v.split_whitespace().count() == 3 && v.split_whitespace().all(|p| p.trim_end_matches('%').parse::<f32>().is_ok()))
+    {
         "color"
-    } else if v.split_whitespace().count() == 3 && v.split_whitespace().all(|p| p.trim_end_matches('%').parse::<f32>().is_ok()) {
-        "color" // shadcn v3 style "222.2 84% 4.9%"
     } else {
         "other"
     }

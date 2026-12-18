@@ -529,7 +529,7 @@ fn imports(content: &str, dir: &str) -> Vec<String> {
         }
         for tok in t.split_whitespace() {
             let Some(p) = tok.strip_prefix('@') else { continue };
-            let p = p.trim_end_matches(|c: char| matches!(c, ',' | ')' | ';' | '`'));
+            let p = p.trim_end_matches([',', ')', ';', '`']);
             if p.starts_with('~') || p.starts_with('/') || !(p.contains('/') || p.contains('.')) || p.contains('@') {
                 continue;
             }

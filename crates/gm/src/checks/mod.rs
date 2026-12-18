@@ -26,7 +26,7 @@ use crate::index::skip_dir;
 
 pub const CONFIG_PATH: &str = ".gittem/checks.yaml";
 pub const KINDS: &[&str] =
-    &["forbid_pattern", "require_pattern", "forbid_import", "require_file", "forbid_file", "max_lines", "immutable", "command"];
+    &["forbid_pattern", "require_pattern", "forbid_import", "require_file", "forbid_file", "max_lines", "immutable", "command", "commit_message"];
 const MAX_VIOLATIONS: usize = 200;
 const MAX_FILE_BYTES: u64 = 2_000_000;
 const ALLOW_MARKER: &str = "gittem-allow:";
@@ -45,6 +45,7 @@ pub enum Kind {
     MaxLines,
     Immutable,
     Command,
+    CommitMessage,
 }
 
 impl Kind {
@@ -58,6 +59,7 @@ impl Kind {
             "max_lines" => Kind::MaxLines,
             "immutable" => Kind::Immutable,
             "command" => Kind::Command,
+            "commit_message" => Kind::CommitMessage,
             _ => return None,
         })
     }
@@ -111,6 +113,11 @@ struct RawCheck {
     file: Option<StrList>,
     max: Option<usize>,
     run: Option<String>,
+    /// commit_message: `conventional` (the only convention so far), the types allowed, and the
+    /// longest first line.
+    convention: Option<String>,
+    types: Option<StrList>,
+    max_header: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -131,6 +138,7 @@ enum Spec {
     MaxLines { max: usize },
     Immutable,
     Command,
+    CommitMessage(crate::commits::Rules),
 }
 
 enum ModPat {
@@ -167,6 +175,13 @@ pub struct Check {
     include: GlobSet,
     exclude: GlobSet,
     spec: Spec,
+}
+
+impl Check {
+    /// Whether the check covers this repository path.
+    pub fn applies_to(&self, path: &str) -> bool {
+        self.enabled && self.include.is_match(path) && !self.exclude.is_match(path)
+    }
 }
 
 /// Lightweight, serializable description of a check (no results).
@@ -420,6 +435,24 @@ pub fn parse(text: &str) -> Config {
                 params.insert("run".into(), json!(rc.run));
                 Spec::Command
             }
+            Kind::CommitMessage => {
+                let convention = rc.convention.clone().unwrap_or_else(|| "conventional".into());
+                if convention != "conventional" {
+                    fail("convention", format!("`{}`: convention `{convention}` is not known (conventional: Conventional Commits 1.0.0)", rc.id));
+                    continue;
+                }
+                let mut rules = crate::commits::Rules::default();
+                if let Some(t) = rc.types.clone() {
+                    rules.types = t.into_vec().into_iter().map(|t| t.trim().to_ascii_lowercase()).filter(|t| !t.is_empty()).collect();
+                }
+                if let Some(n) = rc.max_header {
+                    rules.max_header = n;
+                }
+                params.insert("convention".into(), json!(convention));
+                params.insert("types".into(), json!(rules.types));
+                params.insert("max_header".into(), json!(rules.max_header));
+                Spec::CommitMessage(rules)
+            }
         };
         cfg.checks.push(Check {
             description: rc.description.clone().unwrap_or_else(|| rc.id.clone()),
@@ -452,7 +485,7 @@ pub fn load(root: &Path) -> Config {
 // Git
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git").arg("-C").arg(root).args(args).output().ok()?;
+    let out = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(args).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -940,6 +973,27 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                     res.status = "planned".into();
                     res.note = Some("command checks will run as node jobs; the hub never executes them on request".into());
                 }
+                Spec::CommitMessage(rules) => match (&base_info.base_sha, mode) {
+                    (Some(sha), Mode::Change) => match crate::commits::log(root, &format!("{sha}..HEAD"), rules) {
+                        Ok(commits) => {
+                            res.note = Some(format!("{} commit{} since {}", commits.len(), if commits.len() == 1 { "" } else { "s" }, &sha[..sha.len().min(10)]));
+                            for c in commits {
+                                res.files_checked += 1;
+                                if let Some(p) = c.problem {
+                                    add(&mut res, Violation { path: format!("commit {}", &c.sha[..c.sha.len().min(10)]), line: None, excerpt: Some(truncate(&c.header, 200)), message: msg(p) });
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            res.status = "skipped".into();
+                            res.note = Some(e.to_string());
+                        }
+                    },
+                    _ => {
+                        res.status = "skipped".into();
+                        res.note = Some(base_info.note.clone().filter(|_| mode == Mode::Change).unwrap_or_else(|| "checks the commits of a change, against a base".into()));
+                    }
+                },
             }
             if res.status == "pass" && res.violation_count > 0 {
                 res.status = "fail".into();
@@ -976,6 +1030,23 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
         checks: results,
         summary: s,
     }
+}
+
+/// The problems of one commit message (for the `commit-msg` hook): (check id, severity, problem)
+/// for each `commit_message` check it fails. Messages git writes itself pass.
+pub fn check_message(cfg: &Config, text: &str) -> Vec<(String, String, String)> {
+    let text = crate::commits::clean(text);
+    if crate::commits::generated(&text) {
+        return vec![];
+    }
+    cfg.checks
+        .iter()
+        .filter(|c| c.enabled)
+        .filter_map(|c| match &c.spec {
+            Spec::CommitMessage(rules) => crate::commits::parse(&text, rules).err().map(|e| (c.id.clone(), c.severity.clone(), c.message.clone().unwrap_or(e))),
+            _ => None,
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------

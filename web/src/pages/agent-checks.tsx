@@ -43,11 +43,16 @@ const KIND_LABEL: Record<CheckResult["kind"], string> = {
   max_lines: "max lines",
   immutable: "immutable",
   command: "command",
+  commit_message: "commit message",
 }
 
 const HOOK = `#!/bin/sh
 # .git/hooks/pre-commit (chmod +x): block commits that break an error check
 exec gm check --base HEAD`
+
+const MSG_HOOK = `#!/bin/sh
+# .git/hooks/commit-msg (chmod +x): block messages that break a commit_message check
+exec gm check --message-file "$1"`
 
 const CI = `# CI: everything the branch changes vs main
 gm check --base origin/main
@@ -451,8 +456,8 @@ export function ChecksTab({
             r.changed_files &&
             r.changed_files.length === 0 && (
               <p className="text-xs text-muted-foreground">
-                No files changed vs the base, so only immutable-path checks had
-                anything to look at.
+                No files changed vs the base, so only immutable-path and commit
+                message checks had anything to look at.
               </p>
             )}
         </div>
@@ -464,6 +469,7 @@ export function ChecksTab({
 
       <div className="grid gap-3 lg:grid-cols-2">
         <CopyBlock label="Git hook" text={HOOK} />
+        <CopyBlock label="Commit message hook" text={MSG_HOOK} />
         <CopyBlock label="CI" text={CI} />
       </div>
       <p className="-mt-2 text-xs text-muted-foreground">

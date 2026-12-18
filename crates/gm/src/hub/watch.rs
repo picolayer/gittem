@@ -2,7 +2,8 @@
 //! Linux) and keeps what the GUI and agents read up to date, so no request has to rescan.
 //!
 //! - A change in a project's checkout (not ignored: no node_modules, build output, gitignored
-//!   files) reindexes it once the writes go quiet (0.8 s, or 5 s at most during a long burst).
+//!   files) reindexes it once the writes go quiet: 0.15 s after a save (a few events), 0.8 s
+//!   after a burst such as a checkout or a formatter run, and 5 s at most during a long one.
 //!   Reindexing rebuilds the code index incrementally and, with it, the derived results (rules,
 //!   checks, design system, services map), then announces them on the event stream.
 //! - A change in a worktree, or in git state (HEAD, index, refs), refreshes that worktree's status.
@@ -23,6 +24,9 @@ use super::worktrees::{self, ACTIVE_MS, Worktree};
 use crate::sysdetect::now_ms;
 
 const QUIET: Duration = Duration::from_millis(800);
+/// A save writes a file and maybe a backup or a rename: up to this many events.
+const SAVE_EVENTS: u32 = 3;
+const SAVE_QUIET: Duration = Duration::from_millis(150);
 const MAX_WAIT: Duration = Duration::from_secs(5);
 const WT_QUIET: Duration = Duration::from_millis(1500);
 const RELIST: Duration = Duration::from_secs(30);
@@ -66,6 +70,7 @@ impl Ignores {
 
 struct Proj {
     id: String,
+    handle: Arc<Project>,
     root: PathBuf,
     ignore: Ignores,
     base: Option<String>,
@@ -170,8 +175,10 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
         }
     };
     let mut watched: HashSet<PathBuf> = HashSet::new();
+    let mut cant_watch: HashSet<PathBuf> = HashSet::new();
     let mut projects: HashMap<String, Proj> = HashMap::new();
-    let mut pending_src: HashMap<String, (Instant, Instant)> = HashMap::new();
+    // project → (first event, last event, events)
+    let mut pending_src: HashMap<String, (Instant, Instant, u32)> = HashMap::new();
     let mut pending_wt: HashMap<(String, PathBuf), (Instant, Instant)> = HashMap::new();
     let mut relist: HashSet<String> = HashSet::new();
     // Worktrees with file edits, for diagnostics: (last edit), on their own short debounce so a
@@ -205,7 +212,7 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
                     continue;
                 }
                 let root = p.path.canonicalize().unwrap_or_else(|_| p.path.clone());
-                projects.insert(p.id.clone(), Proj { id: p.id.clone(), ignore: gitignore(&root), base: worktrees::default_branch(&root), root, wts: Vec::new(), listed_at: Instant::now() - RELIST });
+                projects.insert(p.id.clone(), Proj { id: p.id.clone(), handle: p.clone(), ignore: gitignore(&root), base: worktrees::default_branch(&root), root, wts: Vec::new(), listed_at: Instant::now() - RELIST });
                 relist.insert(p.id.clone());
             }
         }
@@ -229,8 +236,19 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             if p.wts.iter().any(|w| !new_paths.contains(&w.path)) {
                 hub.retain_worktrees(&id, &new_paths);
             }
-            if !watched.contains(&p.root) && watcher.watch(&p.root, RecursiveMode::Recursive).is_ok() {
-                watched.insert(p.root.clone());
+            if !watched.contains(&p.root) {
+                if watcher.watch(&p.root, RecursiveMode::Recursive).is_ok() {
+                    watched.insert(p.root.clone());
+                    p.handle.watched_at.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
+                    // An index whose walk began before the watch may have missed edits made in
+                    // between: catch up with an incremental build (one not begun yet will see them).
+                    if p.handle.index().is_some() || p.handle.status() == "indexing" {
+                        let now = Instant::now();
+                        pending_src.entry(id.clone()).or_insert((now, now, 1));
+                    }
+                } else if cant_watch.insert(p.root.clone()) {
+                    tracing::warn!("can't watch {}: edits there are picked up only when it's reindexed", p.root.display());
+                }
             }
             let mut targets = Vec::new();
             for w in &fresh {
@@ -257,7 +275,10 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
         }
 
         // ---- events ----
-        let deadline = Instant::now() + Duration::from_millis(250);
+        // Wake at the next reindex that falls due, so a save isn't held for a whole tick.
+        let next_src = pending_src.values().map(|&(first, last, n)| (last + src_quiet(n)).min(first + MAX_WAIT)).min();
+        let deadline = next_src.map_or(Instant::now() + Duration::from_millis(250), |d| d.min(Instant::now() + Duration::from_millis(250)));
+        let mut lsp_changed: HashSet<PathBuf> = HashSet::new();
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             let ev = match rx.recv_timeout(left) {
@@ -274,6 +295,9 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
                 // Source and config files only: checkers write their own state (tsbuildinfo, caches).
                 let source = crate::diagnostics::file_lang(&path.to_string_lossy()).is_some() || path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e, "json" | "jsonc" | "toml" | "yaml" | "yml" | "cfg" | "ini" | "csproj" | "props"));
                 if source && !path.components().any(|c| c.as_os_str() == ".git") {
+                    if crate::index::Lang::from_path(path).is_some() {
+                        lsp_changed.insert(path.clone());
+                    }
                     for (k, (_, last)) in pending_wt.iter() {
                         if *last == now && !k.1.as_os_str().is_empty() && path.starts_with(&k.1) {
                             pending_diag.insert(k.clone(), now);
@@ -281,6 +305,11 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
                     }
                 }
             }
+        }
+
+        if !lsp_changed.is_empty() && hub.lsp.running() {
+            let (h, paths) = (hub.clone(), lsp_changed.into_iter().collect::<Vec<_>>());
+            std::thread::spawn(move || super::lsp::files_changed(&h, &paths));
         }
 
         // ---- due work ----
@@ -294,7 +323,7 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
                 }
             }
         }
-        let due: Vec<String> = pending_src.iter().filter(|(_, (first, last))| now - *last >= QUIET || now - *first >= MAX_WAIT).map(|(id, _)| id.clone()).collect();
+        let due: Vec<String> = pending_src.iter().filter(|(_, (first, last, n))| now - *last >= src_quiet(*n) || now - *first >= MAX_WAIT).map(|(id, _)| id.clone()).collect();
         for id in due {
             if !reindexing.lock().unwrap().insert(id.clone()) {
                 continue; // one at a time per project; the pending mark stays for the next round
@@ -345,12 +374,17 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
     }
 }
 
+/// How long the writes to a checkout must stay quiet before it's reindexed.
+fn src_quiet(events: u32) -> Duration {
+    if events <= SAVE_EVENTS { SAVE_QUIET } else { QUIET }
+}
+
 /// Route one changed path to the work it causes.
 fn classify(
     path: &Path,
     projects: &HashMap<String, Proj>,
     now: Instant,
-    pending_src: &mut HashMap<String, (Instant, Instant)>,
+    pending_src: &mut HashMap<String, (Instant, Instant, u32)>,
     pending_wt: &mut HashMap<(String, PathBuf), (Instant, Instant)>,
     relist: &mut HashSet<String>,
     activity: &mut HashMap<PathBuf, u64>,
@@ -419,12 +453,24 @@ fn classify(
         if p.ignore.ignored(rel) {
             return;
         }
+        if crate::index::Lang::from_path(rel).is_some() {
+            let r = rel.to_string_lossy().replace('\\', "/");
+            // FSEvents reports a save again after it was indexed: nothing to do for a code file
+            // the index already has as it is on disk.
+            if p.handle.index().is_some_and(|i| i.disk_differs(&r) == Some(false)) {
+                return;
+            }
+            p.handle.note_changed(r);
+        }
         pending_src
             .entry(p.id.clone())
-            .and_modify(|e| e.1 = now)
+            .and_modify(|e| {
+                e.1 = now;
+                e.2 += 1;
+            })
             .or_insert_with(|| {
                 tracing::debug!("{}: {} changed", p.id, rel.display());
-                (now, now)
+                (now, now, 1)
             });
         if let Some(m) = p.wts.iter().find(|w| w.main) {
             activity.insert(m.path.clone(), now_ms());

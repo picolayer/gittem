@@ -38,6 +38,7 @@ Globs are relative to the project root. `*` stays inside one directory. `**` cro
 | `max_lines` | `max` | a file in `paths` has more than `max` lines |
 | `immutable` | `paths` | a file that exists in the base commit was modified or deleted since then. Adding new files is fine, so `migrations/**` stays append-only. Needs git. |
 | `command` | `run` | **planned**. These checks will run as node jobs. They are listed, but the hub never runs them on request. |
+| `commit_message` | `convention` (`conventional`, the default), `types` (list), `max_header` (default 100) | a commit of the change has a message that doesn't follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope)!: description`, a blank line before the body, `BREAKING CHANGE:` in capitals. `types` lists the types allowed (default: feat, fix, perf, refactor, docs, test, build, ci, chore, style, revert; an empty list allows any word). `paths` doesn't apply. Each bad commit is reported with its first line and what to change. Merge commits and `git revert`'s own messages aren't checked; `fixup!` commits fail, to be squashed before merging. |
 
 How `forbid_import` reads imports (line-based, no build needed):
 - Rust: `use` and `extern crate`, plus `include!`, `include_str!` and `include_bytes!`, and `#[path]`.
@@ -54,7 +55,7 @@ To allow one line on purpose, put `gittem-allow: <check id>` in a comment on tha
 - **Whole tree** (`gm check --all`, `mode=tree`) checks every file.
 - **Change** (`gm check`, `mode=change`, the default for the CLI and MCP) checks only the files changed against the base. That covers files committed since the merge-base of `--base` (or `base:`) and HEAD, plus staged, unstaged and untracked (not ignored) files. `require_file` checks only directories that contain a changed file. In a repo with no commits yet, every file counts as changed. Outside git, the change mode falls back to the whole tree and says so in `base_note`.
 
-`immutable` always compares to the base, in both modes. `forbid_pattern` in change mode reports every matching line of a changed file, not only the lines that changed.
+`immutable` always compares to the base, in both modes. `forbid_pattern` in change mode reports every matching line of a changed file, not only the lines that changed. `commit_message` checks the commits from the merge-base to HEAD, so only in change mode; the whole tree has no commits of its own, and the check is skipped there.
 
 ## CLI, hooks and CI
 
@@ -75,6 +76,15 @@ exec gm check --base HEAD
 ```
 
 For a pre-push hook, use `gm check --base origin/main`.
+
+Commit message hook (`.git/hooks/commit-msg`, then `chmod +x`), for `commit_message` checks:
+
+```sh
+#!/bin/sh
+exec gm check --message-file "$1"
+```
+
+`gm check --message-file FILE` (or `-` for standard input) checks one message against the `commit_message` checks, leaving out the editor's `#` comment lines and the diff `git commit --verbose` adds, and exits `1` when an `error` check fails. In CI, check a pull request's title the same way, since a squash merge makes it the commit message: `printf '%s\n' "$TITLE" | gm check --message-file -`. Agents can do the same before committing with the `check_changes` MCP tool's `message` argument.
 
 ## Suggestions from prose rules
 

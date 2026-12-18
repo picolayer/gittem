@@ -68,7 +68,7 @@ pub struct Worktree {
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
     // core.fsmonitor=false: a repo with fsmonitor on would start a monitor daemon in every
     // worktree we look at; the hub's own watcher already sees the changes.
-    let out = Command::new("git").arg("-C").arg(dir).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").output().ok()?;
+    let out = Command::new(crate::sysdetect::git()).arg("-C").arg(dir).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 

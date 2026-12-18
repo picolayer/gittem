@@ -995,7 +995,7 @@ pub async fn enrich(inv: &mut Inventory, root: &Path) -> anyhow::Result<()> {
 
     // 4. Advisory details, once per advisory (OSV).
     let ids: BTreeSet<String> = advisories.values().flatten().cloned().collect();
-    let details: Vec<(String, Option<Value>)> = futures_util::stream::iter(ids.into_iter())
+    let details: Vec<(String, Option<Value>)> = futures_util::stream::iter(ids)
         .map(|id| {
             let http = http.clone();
             async move {
@@ -1058,7 +1058,7 @@ pub fn urlenc(s: &str) -> String {
 /// Compare versions by their numeric parts (1.10.0 > 1.9.2; pre-release text sorts after numbers).
 fn cmp_version(a: &str, b: &str) -> std::cmp::Ordering {
     let parts = |s: &str| -> Vec<(u64, String)> {
-        s.trim_start_matches('v').split(|c: char| c == '.' || c == '-' || c == '+' || c == '_').map(|p| {
+        s.trim_start_matches('v').split(['.', '-', '+', '_']).map(|p| {
             let n: String = p.chars().take_while(|c| c.is_ascii_digit()).collect();
             (n.parse().unwrap_or(0), p[n.len()..].to_string())
         }).collect()

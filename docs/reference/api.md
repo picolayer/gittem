@@ -106,13 +106,20 @@ interface Symbol {
 | GET | `/api/mcp?project=` | `McpReport`: MCP servers configured per agent. Env and header **values are never returned**, only names. |
 | GET | `/api/nodes` | `Node[]` (online first) |
 | GET | `/api/jobs` | `Job[]` (newest first) |
-| POST | `/api/jobs` | body `{ command: string, node: "auto" \| <node id>, sync?: boolean, project?: string }` → `Job`, or `400 { error }`. The job runs in the node's `--workdir` only if that is the project's path; otherwise the node syncs the project into `~/.gittem/node/<name>/snapshots/<project>` with `/api/repo/sync` (only changed files move; files deleted on the hub are deleted on the node). `git` commands need a node whose workdir is the project. With `affected: true` (or `{ base?, depth? }`) the hub runs [change impact](#change-impact-apicodechanges) on the project and the job runs only the affected tests: `command` is then optional, a template where `{tests}` becomes the selected paths (e.g. `uv run pytest -q {tests}`); without it the suggested commands run in turn. The `Job` carries `selection`. When nothing is affected no job is created: `200 { skipped: true, reason, selection }`. |
+| POST | `/api/jobs` | body `{ command: string, node: "auto" \| <node id>, sync?: boolean, project?: string, stage?: string }` → `Job`, or `400 { error }`. `stage` runs the command through `gm run --stage`. A request with an `x-gittem-agent: <name>` header (sent by `gm mcp` and agent-run `gm` commands) is an agent's: the `Job` carries `agent`, and the node runs it under agent rules for secrets (see [secrets](../guide/secrets.md#jobs-and-local-services)). The job runs in the node's `--workdir` only if that is the project's path; otherwise the node syncs the project into `~/.gittem/node/<name>/snapshots/<project>` with `/api/repo/sync` (only changed files move; files deleted on the hub are deleted on the node). `git` commands need a node whose workdir is the project. With `affected: true` (or `{ base?, depth? }`) the hub runs [change impact](#change-impact-apicodechanges) on the project and the job runs only the affected tests: `command` is then optional, a template where `{tests}` becomes the selected paths (e.g. `uv run pytest -q {tests}`); without it the suggested commands run in turn. The `Job` carries `selection`. When nothing is affected no job is created: `200 { skipped: true, reason, selection }`. |
 | GET | `/api/jobs/:id?wait=` | `{ job: Job, logs: JobLogLine[] }`. With `wait=N` (seconds, max 60) the request is held until the job finishes or N seconds pass (long-poll). |
 | POST | `/api/jobs/:id/cancel` | `Job` |
-| GET | `/api/code/summary` | `{ repo, files, symbols, edges, languages: Record<string, number>, indexed_at, duration_ms, reparsed }` (`reparsed`: files parsed by the last build; reindex re-parses only files whose size or mtime changed) |
+| GET | `/api/code/summary` | `{ repo, files, symbols, edges, languages: Record<string, number>, indexed_at, duration_ms, commit, branch, unparsed: Record<why, number>, reparsed }` (`reparsed`: files parsed by the last build; reindex re-parses only files whose size or mtime changed. `commit` and `branch`: the checkout's when the build began. `unparsed`: files of a language the index knows that it left out, by why: `over 8 MB`, `generated`, `minified`, `not UTF-8 text`, `didn't parse`) |
 | GET | `/api/code/files` | `{ path, lang, symbols, lines, fan_in, fan_out }[]` |
 | GET | `/api/code/file?path=` | `{ path, lang, content, symbols: Symbol[] }` |
-| GET | `/api/code/symbols?q=&limit=` | `Symbol[]` (fuzzy by name; empty q = top symbols). Symbol ids are stable across reindexes (a hash of path, container, name and kind). |
+| GET | `/api/code/symbols?q=&limit=` | `Symbol[]` (fuzzy by name; empty q = top symbols). Symbol ids are stable across reindexes (a hash of path, container, name and kind). A query of several words that matches no name returns the best symbols from `/api/code/explore`. |
+| POST | `/api/context` `{ moment, cwd?, path?, prompt?, symbols?: { name, container? }[], session?, agent?, project?, budget?, repeat?, reset? }` | `{ moment, project, items: { key, kind, text, reason }[], cut: string[], repeated, deny?, block?, text, ms }`: what an agent gets at a moment (`session_start`, `prompt`, `read`, `edit`, `edited`, `stop`; see [`context`](mcp.md#context)). The project and checkout come from `cwd` or the absolute `path`, worktrees included. `symbols` are the ones an edit touches. Within a `session` an item is given once unless its text changes; `repeat` gives everything, and `reset` (after a compaction) forgets what the session was given. `deny` is set for an edit to a generated file, `block` before stopping when something is left; `text` is the message for the agent. Each answer is added to the ledger, kept in memory and in `context-ledger.jsonl` next to the hub's state. |
+| GET | `/api/notes?cwd=&path=&project=` | `{ notes: { note: { id, anchor, kind, status?, watch?, fingerprint?, sketch?, at?, author?, created?, text }, state: { id, anchor, state: "current" \| "moved" \| "changed" \| "orphaned", moved_to?, path?, line?, end_line?, why } }[], errors: string[] }`: the [notes](../guide/agents.md#notes) of the checkout holding `cwd`, all or those for `path`, each resolved against the checkout's files. |
+| GET | `/api/why?cwd=&anchor=&project=` | `{ anchor, lines: { path, start, end } \| null, history_of, uncommitted, notes: { id, kind, anchor, relation: "on it" \| "inside it" \| "around it", proposed, text, file }[], commits: { commit, date, author, subject, body, pr, url }[], docs: { doc, lines, names }[] }`: why code is like it is (the MCP [`why`](mcp.md#why) tool). `anchor` as for notes. Commits are the last 12 that changed its lines (or the file's or folder's), with the pull request number a subject names and its URL when the origin is on GitHub. `400 { error }` for an anchor that doesn't resolve. |
+| POST | `/api/edit` `{ cwd?, project?, action, anchor?, code?, new_name?, preview? }` | `{ path, action, lines, warnings, text }` for `replace`, `insert_before`, `insert_after` and `delete`; `{ action: "rename", preview, server, files, changes, text }` for a rename, which writes nothing; `{ action: "apply", files, text }`. Edits code by its anchor (the MCP [`edit`](mcp.md#edit) tool). `400 { error }` when it's refused: the anchor is a file or folder, the edit would leave the file unparsable, the file is generated, the code is still used (with its uses), there's no language server for a rename, or a file changed since the preview |
+| POST | `/api/notes` `{ cwd, anchor, text, kind?, watch?, project? }` | `{ note, file }`: writes a note in that checkout's `.gittem/notes/`. `anchor` as in `gm notes add`, `path:LINE` included. A request with `x-gittem-agent` writes it as `proposed`, with the agent as author. `400 { error }` for an anchor that doesn't resolve. |
+| GET | `/api/context/ledger?session=&limit=` | `{ entries: { ts, session, agent, project, moment, path, items: { key, kind, chars, reason }[], cut, repeated, chars, deny, block, ms }[] }`: the last `limit` (default 100, at most 2,000), oldest first. |
+| POST | `/api/code/explore` `{ q, project?, limit?, budget?, tests? }` | `{ terms, files: { path, score, why[], symbols: { id, name, kind, line, end_line, container, sig }[] }[], code, not_found, ms, index: IndexReport & { files } }`: the files for a question or an issue, best first ([`explore`](mcp.md#explore)). `budget` > 0 adds the best symbols' code from the hub's copy. |
 | GET | `/api/code/references/:id?limit=&all=` | `{ symbol, total, unlinked, references: { path, line, col, snippet, in_symbol, in_id, linked }[] }`. Uses of the name, linked ones (files importing the definition's file) first; `all=true` includes unlinked same-name matches |
 | GET | `/api/code/map?dir=&budget=&tests=` | `{ map }`: the most-depended-on files under `dir` with their main symbols' signatures, as text within `budget` bytes |
 | GET | `/api/code/ast?pattern=&lang=&path=&limit=&tests=` | ast-grep structural search: `{ total, files_matched, files_scanned, files_considered, languages, matches: { path, line, end_line, text, vars }[], not_valid_in, ms }` |
@@ -130,12 +137,21 @@ interface Symbol {
 | GET | `/api/repo/snapshot?project=` | `.tar.gz` of the whole project (legacy; nodes use `/api/repo/sync`) |
 | POST | `/api/repo/sync?project=` | body `{ base?: manifestId, have?: Record<path, hash>, dirty?: string[] }` → `.tar.gz` of the files that differ, whose last entry `.gittem-sync-meta.json` holds `{ manifest, files, deleted, total, full }`. `409 { need: "have" }` when the hub doesn't remember `base` (e.g. after a restart): resend with `have`. |
 | GET | `/api/worktrees?project=` | Worktrees, see [Worktrees](#worktrees-apiworktrees) |
+| POST | `/api/worktrees` | Make a worktree, see [Worktree lifecycle](#worktree-lifecycle) |
 | GET | `/api/conflicts?project=&paths=&here=&summary=` | Conflict report, see [Conflicts](#conflicts-before-they-happen-apiconflicts). With `summary=true`, only per-work risk counts (about 10 KB instead of about 500 KB on the monorepo) |
 | GET | `/api/attention?project=` | Counts of what needs attention across features, for Home and the sidebar. See [Attention](#attention-apiattention) |
 | GET / POST | `/api/watches?project=` | List watches and recent events, or add one. See [Watches](#watches-wake-an-agent-when-something-happens-apiwatches) |
 | DELETE | `/api/watches/:id` | `{ removed: id }`, or `404` |
 | GET | `/api/watch/events?watch=&since=&wait=` | Long-poll for a watch's events (`wait` up to 600 s) |
 | GET | `/api/forge?project=&refresh=` | GitHub mirror, see [GitHub](#github-apiforge) |
+| GET | `/api/ci/failure?run=&branch=&pr=&project=&cwd=` | Why a CI run failed, see [Why CI failed](#why-ci-failed-apicifailure) |
+| GET | `/api/ci/report?days=&project=&cwd=` | Where the time goes between push and merge, see [CI wait report](#ci-wait-report-apicireport) |
+| GET | `/api/ci/times?run=&days=&project=&cwd=` | Where CI runs' time goes, by job, and uneven shards, see [CI run times](#ci-run-times-apicitimes) |
+| GET | `/api/ci/escapes?days=&project=&cwd=` | Failures on the default branch that the merged PRs' checks missed, and why, see [Escapes](#escapes-apiciescapes) |
+| GET | `/api/ci/flaky?days=&project=&cwd=` | Tests that failed in CI and passed on a re-run of the same commit, see [Flaky in CI](#flaky-in-ci-apiciflaky) |
+| POST | `/api/verify` | Run `gm verify` on a worktree's committed tree, as the hub, and keep the signed result, see [Verified results](#verified-results-apiverify-apiverified) |
+| GET | `/api/verified?cwd=&rev=` | The kept result for a commit, whether its signature checks out, and who signed it |
+| GET | `/api/base-impact?cwd=` | What a rebase onto the default branch would bring to the worktree at `cwd`, see [the base moved](../guide/in-flight.md#the-base-moved-does-it-matter) |
 | GET | `/api/services?project=` | System map, see [Services](#services-apiservices) |
 | GET | `/api/comments?project=` | Comment analysis, see [Comments](#comments-apicomments) |
 | GET | `/api/deadcode?project=` | Unused code, see [Dead code](#dead-code-apideadcode) |
@@ -160,19 +176,25 @@ Each SSE event has a name and a JSON payload:
 | `checks` | `{ project, mode, ok, summary, checked_at }`, sent after `POST /api/checks/run` and after each reindex of a project that has a checks file |
 | `deps` | `{ project, status, vulnerable }` when registry lookups finish, or `{ project, status: "failed", error }` |
 | `worktree` / `worktree_removed` | a worktree changed or went away |
+| `worktree_lifecycle` | gittem made, removed or restored a worktree, or rebuilt the template |
 | `conflicts` | the conflict report summary for a project, after each pass |
 | `watch` / `watch_removed` | a watch was added (the watch) or removed (`{ id }`) |
 | `watch_event` | an event fired for one or more watches |
 
 ## Change impact (`/api/code/changes`)
 
-Also behind `POST /api/jobs` with `affected`, `gm test --affected [--cmd "… {tests}"] [--plan --json]` on the command line, and the MCP `run_job` tool's `affected` flag. A run is the **full suite** (`full_suite` says why; `{tests}` becomes empty so the runner uses its own defaults) when a root file that can affect any test changes: lockfiles, `pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod`, root `conftest.py`, pytest/tox config. A changed `conftest.py` deeper down selects its whole directory.
+Also behind `POST /api/jobs` with `affected`, `gm test --affected [--cmd "… {tests}"] [--plan --json]` on the command line, and the MCP `run_job` tool's `affected` flag. A run is the **full suite** (`full_suite` says why; `{tests}` becomes empty so the runner uses its own defaults) when a root file that can affect any test changes (lockfiles, `pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod`, pytest/tox config), or when the selection covers every test file of the suite (the folders in pytest's `testpaths`, or else the whole repository).
+
+A `conftest.py`, changed or reached by the change, stands for:
+- **its whole folder** when a `pytest_*` hook, an autouse fixture or module-level code reaches the change, or when it is new;
+- **the tests that use its fixtures** that reach the change, and fixtures built on those, otherwise;
+- **nothing** when only its imports do.
 
 Diffs the working tree against the base (`base`, default main/master, merge-base with HEAD; untracked files count as added) or one commit (`rev`, against its parent), then:
 
 1. **Changed symbols**: symbols whose lines overlap a hunk, closed over same-file callers (a function calling a changed helper counts as changed).
-2. **Impacted files, depth 1**: files using a changed symbol's name. Names with more than 3 definitions only count in files that already depend on the changed file. Test files that mention a changed module (dotted import path, `dir/file` path, a distinctive file name, or a changed config file's path) are impacted too (`mentions=false` turns that off).
-3. **Depth 2+** (`depth`, default 2, max 6): files depending on impacted non-test files.
+2. **Impacted files, depth 1**: files using a changed symbol's name. Names with more than 3 definitions only count in files that already depend on the changed file. Test files that mention a changed module (dotted import path, `dir/file` path, a distinctive file name, or a changed config file's path) are impacted too, and so are test files that mention a distinctive string from the changed lines, such as an option or a key (`"max_warnings"`), when at most 12 test files do (`mentions=false` turns both off).
+3. **Depth 2+** (`depth`, default 2, max 6): the change travels by symbol, not by file. In an impacted file, only the functions and classes that contain a use carry it on, by their own names; a use in module-level code carries every name the file defines.
 4. **Tests**: changed test files plus impacted ones; **packages**: the nearest `Cargo.toml` / `package.json` / `pyproject.toml` / `go.mod` of each changed or impacted file; **commands**: `pytest <tests>`, and the test command of each affected Cargo, Go or (when one of its tests is selected) npm package.
 
 `sources_only=true` ignores changes to test files (used to evaluate selection on history: [`bench/impact_real.py`](../../bench/impact_real.py)).
@@ -224,14 +246,41 @@ interface DepComponent {
 }
 ```
 
+## What an answer may be missing (`x-gittem-index`)
+
+Answers from the code index (`/api/code/file`, `/api/code/symbols`, `/api/code/symbols/:id`, `/api/code/references/:id`, `/api/code/map`, `/api/code/ast`, `/api/code/explore`) carry an `x-gittem-index` header: an `IndexReport` as JSON, with everything outside printable ASCII escaped. `/api/code/explore` also returns it as `index`.
+
+```ts
+type IndexReport = {
+  state: "current" | "behind" | "unwatched";  // behind: pending or changed files, or a build running
+  root: string;                    // the checkout the index is of
+  commit: string | null; branch: string | null;  // its HEAD when the build began
+  indexed_at: number; age_ms: number;
+  watching: boolean;               // whether the hub watches the checkout for edits
+  reindexing: boolean;
+  pending: { total: number; files: string[] };   // code files changed after the last build began; files cited by the answer first, up to 10
+  changed: string[];               // files the answer cites whose size or mtime on disk differ from what the index read
+  unparsed: {
+    total: number; by_reason: Record<string, number>;   // as in /api/code/summary
+    here_total: number;
+    here: { path: string; why: string }[];   // up to 10: under the answer's folder (map, ast), or else in the languages of the files it cites, generated files left out
+  };
+};
+```
+
 ## Daemon: watching, not rescanning
 
 The hub watches every project and its git worktrees (FSEvents / inotify). A change that isn't
 ignored (`.gitignore` files at any depth, node_modules, build output) reindexes the project once
-writes go quiet (0.8 s; 5 s at most during a burst). Agent rules, MCP configs, the checks run,
+writes go quiet: 0.15 s after a save (up to three file events), 0.8 s after a larger burst such as
+a checkout, and 5 s at most while one goes on. Agent rules, MCP configs, the checks run,
 the design system and the services map are recomputed with the index and served from it, so
 `/api/rules`, `/api/mcp`, `/api/checks`, `/api/design` and `/api/services` never scan on a
 request. A `code` event tells open pages to re-read.
+
+One build of a project runs at a time, and a later one starts from the earlier one's result. When
+the hub starts watching a checkout whose index was built before the watch, it reindexes once, so
+edits made in between aren't missed.
 
 ## Stale and inconsistent agent context (in `/api/rules`)
 
@@ -273,6 +322,22 @@ location: Claude Code, Codex, Conductor, Cursor, Orca, pico, …) and its pull r
 draft, merged or closed, looked up by branch name). Updates stream as `worktree` and
 `worktree_removed` events. git runs read-only (`GIT_OPTIONAL_LOCKS=0`, `core.fsmonitor=false`).
 
+## Worktree lifecycle
+
+Making, removing and restoring worktrees: see [the guide](../guide/worktrees.md). All take `project=` (query or body), or `repo=<a folder in the repository>` instead. A request with an `x-gittem-agent: <name>` header is an agent's: the worktree is recorded as made by it, and the configuration comes from the remote's default branch.
+
+| Route | |
+|---|---|
+| `POST /api/worktrees` | body `{branch, base?, path?, no_setup?, project? \| repo?}` → `{path, branch, how, ms, steps:[{name, ok, ms, why, tail?}], port_offset, notes, phases:[[name, ms]]}`. `how` is `copy` (from the template) or `checkout` (plain `git worktree add`). A failed step is in `steps` with `ok: false` and its last lines in `tail`; the worktree is made anyway. |
+| `POST /api/worktrees/remove` | body `{path, force?, delete_branch?, purge?}` → `{path, trash, branch_deleted, notes}`. Stops the worktree's local services first (named in `notes`). `trash` is the id `restore` takes; `null` with `purge`. Uncommitted changes without `force`: `400`. |
+| `POST /api/worktrees/restore` | body `{id, project? \| repo?}` → `{path}` |
+| `POST /api/worktrees/setup` | body `{path}`: set up a worktree another tool made → the same shape as `POST /api/worktrees` |
+| `POST /api/worktrees/stop-services` | body `{path}`: stop the local services running in it → `{stopped:[name]}` |
+| `POST /api/worktrees/template?project=` | Bring the template up to date now → `{generation, root, commit, base, built, ms, hashes, steps, how}` |
+| `GET /api/worktrees/lifecycle?project=` | `{project, template, trash:[{id, path, branch, head, removed, changed}], steps:[{name, run, dir}], config_from, root, worktrees:[{path, port_offset, by, how, created, ms}], integrations:[{tool, on, file}]}`. `template` is `null` until the first build. `worktrees[].by` and `how` are `null` for worktrees gittem neither made nor set up. |
+
+Each change sends a `worktree_lifecycle` event on `/api/events`.
+
 ## GitHub (`/api/forge`)
 
 Shown on the **Pull requests** page (`/pulls`).
@@ -293,6 +358,160 @@ interface ForgeView { repo: { provider: "github"; host; owner; name; web_url } |
 
 Boards need the `read:project` scope (`gh auth refresh -s read:project`); without it the rest works.
 MCP: `github {kind?: pulls|runs|issues|boards, q?, project?}`.
+
+
+## Why CI failed (`/api/ci/failure`)
+
+`GET /api/ci/failure?run=` reads why a GitHub Actions run failed. For each failed job (three at most), it gives:
+- the step that failed;
+- the failing tests, with their assertions and the log lines around them;
+- when no test failed, the errors that stopped the job;
+- where the whole log is kept, under `~/.gittem/ci-logs/`, which holds the newest 50 logs.
+
+Without `run`, it reads the newest failed run on `branch`, or on the branch of PR `pr`, among the newest run of each workflow there. `cwd` picks the project when `project` isn't given. Answers are kept for an hour.
+
+```ts
+interface CiFailure { run: number; error: string | null; text: string;
+  jobs: { job: string; url: string; step: string | null; log: string | null;
+          summary: { tests: string[]; text: string; step_lines: number; log_lines: number } }[] }
+```
+
+When the newest run of each workflow on the branch passed, only `text` is set and it says so.
+
+## CI wait report (`/api/ci/report`)
+
+`GET /api/ci/report?days=30` reports on the pull requests merged in the last `days` (1 to 90, default 30), as `gm ci report` prints it. Kept for 10 minutes.
+
+A PR's runs are those of its head repository and branch from when it was opened to when it merged. GitHub stops linking runs to a PR once its branch is deleted, and it moves such a run's `updated_at` to that moment. So the end of any run updated after its PR merged, or more than 3 hours after it started, is read from its jobs; a run with no jobs ended when it started. Runs are listed a day at a time, because GitHub returns at most 1,000 for one query. A PR opened earlier than two weeks before the period gets its branch's runs read separately.
+
+```ts
+interface CiReport { report: {
+    repo: string; since: string; prs: number; runs_read: number; truncated: boolean; unread: number;
+    wait_median_s: number; wait_p90_s: number; wait_total_s: number; runs_per_pr_median: number;
+    prs_with_failure: number; passed_on_rerun: number; merged_while_running: number; merged_while_red: number;
+    base_moves_median: number;            // pushes to a PR's base between its first run and its merge
+    prs_updated_from_base: number;        // PRs that merged in or rebased onto the moved base
+    runs_after_base_updates: number;      // runs those updates started
+    by_author: { author; kind: "person" | "bot" | string; prs; wait_median_s; runs; prs_with_failure }[];
+    pulls: { number; title; author; url; wait_s; open_s; runs; failed_runs; reruns; merged_while_running; merged_while_red;
+             base_moves; base_updates }[];
+    workflows: { workflow; runs; failed; duration_median_s; passed_on_rerun }[];
+    slowest: { workflow; url; duration_s; job; job_s; job_setup_s; path: string[] }[] };
+  text: string }
+```
+
+`truncated` is set when some day had more than 1,000 runs. `unread` counts runs whose end or earlier attempt wasn't read, past 600 GitHub calls of each kind: they count as done by the merge and not as flaky.
+
+
+## CI run times (`/api/ci/times`)
+
+`GET /api/ci/times?run=ID` reads one run's jobs and their steps. Without `run`, it reads the slowest successful pull request runs of the last `days` (default 14, 1 to 60): up to three per workflow, twelve in all. Kept for 10 minutes.
+
+```ts
+interface CiTimesView { times: {
+    repo: string; days: number;
+    runs: { id: number; workflow: string; url: string; duration_s: number;
+            path: string[];                       // the jobs the run waited on, first to last
+            jobs: { name: string; conclusion: string; queued_s: number; total_s: number;
+                    setup_s: number; test_s: number; other_s: number; on_path: boolean }[];
+            shards: { group: string;              // e.g. "test (*/4)"
+                      shards: [string, number][]; slowest: string; max_s: number; mean_s: number;
+                      setup_mean_s: number; balanced_s: number; saving_s: number;
+                      slow_setup?: [string, number, number] }[] }[];   // job, its setup, the median setup
+    trends: { workflow: string; group: string; runs: number; uneven: number;
+              saving_median_s: number; slowest: [string, number]; slow_setup: number; example: string }[] };
+  text: string }
+```
+
+`balanced_s` is the longest setup plus an equal share of the shards' time after setup: what the run would wait on them with an even split. `saving_s` is how much sooner that is than the slowest shard. A run counts as `uneven` when that's a minute or more, and `saving_median_s` is the lower median across runs. `slow_setup` names a shard whose setup took at least twice the median and two minutes more.
+
+## Flaky in CI (`/api/ci/flaky`)
+
+`GET /api/ci/flaky?days=30` reads the runs of the last `days` (1 to 90) that passed on a re-run after the attempt before failed, newest first and 80 at most. For each, it reads the failed attempt's failed jobs (three at most) and the failing tests in their logs. Kept for an hour.
+
+```ts
+interface CiFlakyView { flaky: {
+    repo: string; since: string;
+    runs: number;   // runs that failed, then passed on a re-run
+    read: number;   // of those, the ones whose logs named failing tests
+    tests: { test: string; times: number; jobs: string[]; last: string; url: string }[];
+    jobs: [string, number][] };   // failed then passed, no test named
+  text: string }
+```
+
+`GET /api/ci/failure` adds a line for each failing test on this list ("Known flaky in CI: …"). So does a `ci_failed` event's `failure`.
+
+## Escapes (`/api/ci/escapes`)
+
+`GET /api/ci/escapes?days=14` reads the push runs on the default branch over the last `days` (1 to 60). Every workflow that went from green to red is a break. For each break, newest first and 25 at most, it reads the failed jobs and their logs (three at most), the pull requests merged since the last green run, and each one's last run of the workflow and its jobs. Kept for 10 minutes.
+
+```ts
+interface CiEscapesView { escapes: {
+    repo: string; base: string; since: string; days: number;
+    push_runs: number; failed_push_runs: number;
+    breaks: number;                     // green to red, per workflow
+    escapes: {
+      workflow: string; run: number; url: string; sha: string; at: string;
+      jobs: string[]; tests: string[];  // tests marked when they broke the base more than once
+      reason: string;                   // the suspect's, "several" or "direct_push"
+      suspects: { number: number; title: string; author: string; url: string;
+                  reason: "not_run" | "stale" | "job_not_run" | "merged_red" | "merge_skew" | "passed";
+                  why: string; verified?: string }[];
+      fixed?: string; fixed_after_s?: number }[];
+    reasons: [string, number][];
+    truncated: boolean };
+  text: string }
+```
+
+## The base moved (`/api/base-impact`)
+
+`GET /api/base-impact?cwd=` traces what the default branch gained since the worktree at `cwd` branched off, and the worktree's own change (committed or not), through the code index to the test files each reaches. `impact` is null when the worktree is up to date or has no change of its own.
+
+```ts
+interface BaseImpactView {
+  impact: { worktree: string; branch: string | null; base: string;
+    commits: number; incoming: string[];   // what the base gained
+    same_files: string[];                  // changed on both sides
+    tests: string[];                       // test files both changes reach: run them again
+    ours_tests: number; everything: string | null;   // why every test may be affected
+    verified: [string, boolean] | null;    // a verified result's commit, and whether it holds
+    verdict: "disjoint" | "tests" | "same-files" | "everything" } | null;
+  text: string }
+```
+
+## Verified results (`/api/verify`, `/api/verified`)
+
+`POST /api/verify` with `{cwd, base?, all?, job?, timeout?, publish?}` runs `gm verify --json` in the worktree at `cwd` as a child of the hub, and answers when it's done. Without `all` or `job`, it builds on the newest passing result on the branch (`--since auto`): test steps that passed there run only what changed since. The worktree must belong to a project the hub knows (under its path, or a git worktree of it) and have no uncommitted changes. Otherwise the answer is 404, or 409 with `uncommitted` listing up to 20 files. One verification runs per worktree at a time, and a result isn't kept if `HEAD` moved while it ran. Verifications of different worktrees queue for the machine: a quarter of the cores' worth run at once (at least one; `GITTEM_VERIFY_SLOTS` sets it), and `queued_s` in the answer says how long this one waited. `timeout` is seconds per step (default 900). `publish: true` also posts the commit status `gittem/verified` on GitHub. The answer is `{record, valid, signer, text, published, queued_s}`.
+
+`GET /api/verified?cwd=&rev=HEAD` answers with the kept result for that commit, or 404. `valid` is false when the signature doesn't match the record or the record's tree isn't the commit's. `signer` is `this hub`, `teammate NAME (HUB)` for a paired hub's key, or `a key this hub doesn't know`.
+
+```ts
+interface VerifiedView {
+  record: {
+    v: 1; repo: string | null;            // owner/name
+    commit: string; tree: string; base: string | null;
+    changed: number; selection: string; workflows: string[];
+    ok: boolean; started: string; secs: number;   // started: RFC 3339, UTC
+    steps: { workflow: string; job: string; job_id?: string; matrix?: Record<string, string>;
+             name: string; kind: string; command: string;
+             ok: boolean; code: number | null; secs: number; timed_out: boolean;
+             may_fail: boolean; failing_tests: string[];
+             quarantined?: string[];      // failing tests quarantined on the default branch: the step passed
+             log: string | null }[];             // relative to ~/.gittem/verified/ when kept there
+    left_out?: { workflow: string; job: string; job_id?: string; matrix?: Record<string, string>;
+                 name: string; kind: string; command?: string; why: string }[];
+    not_run: Record<string, number>;      // steps left out, by why
+    jobs_left_out: [string, string][];
+    wrote: string[];                      // files the steps changed
+    tools: Record<string, string>;        // toolchain versions
+    since?: string;                       // the verified commit it built on
+    carried?: string[];                   // "workflow · job · step" test steps carried over from it
+    job?: string; all?: true;             // --job, --all
+    machine: { hub: string; user: string; host: string; os: string; arch: string; gm: string };
+    sig: string };                        // ed25519 by machine.hub over the record with sig ""
+  valid: boolean; signer: string; text: string;
+  published?: string | null }             // POST only: the status posted and the ref pushed
+```
 
 ## Onboarding (`gm init`, `gm onboard`)
 
@@ -499,10 +718,10 @@ A watch names a target (`pr`, `branch` or `worktree`; none means the whole proje
 Event kinds:
 
 - `merged`, `closed`, `reopened`
-- `ci_failed`, `ci_passed`
+- `ci_failed`, `ci_passed`. A `ci_failed` event carries `failure`, why the run failed (see `GET /api/ci/failure`), when its logs could be read within 30 s.
 - `approved`, `changes_requested`
 - `conflict`: a new high-risk overlap or rebase conflict for that work
-- `base_moved`
+- `base_moved`: the default branch moved. A watch on a worktree with a change of its own gets that worktree's assessment instead: title and detail say whether the move reaches the change's tests, which test files to run again, and files changed on both sides. `involves` holds the worktree and branch. The move itself goes to the other watches; its `involves` lists the worktrees and branches that were assessed, as `assessed:<path>`.
 - `job_failed`, `job_succeeded`
 
 Where events come from:
@@ -518,7 +737,7 @@ Ways to be woken:
 
 Endpoints:
 
-- `POST /api/watches` `{pr?, branch?, worktree?, events?, wake?, node?, once?, hours?, label?}`
+- `POST /api/watches` `{pr?, branch?, worktree?, events?, wake?, resume?, node?, once?, hours?, label?}`. `resume: true` (with `worktree`, not with `wake`) fills `wake` with a command that resumes the Claude Code session the context hooks last saw in that worktree, and defaults `events` to `ci_failed`, `changes_requested`, `conflict`. It's 409 when no session was seen there.
 - `GET /api/watches` lists watches and recent events.
 - `DELETE /api/watches/{id}`
 
@@ -628,6 +847,40 @@ SSE: a `team` event whenever peers, presence, events or read state change.
 | `GET /api/cache/stats` | Hits (local, from teammates, per teammate), misses, refused, bytes, parse packs received |
 
 The body limit on cache routes is 2 GiB.
+
+## Toolchain, diagnostics and coverage
+
+| Route | |
+|---|---|
+| `GET /api/tools?project=` | The resolved toolchain ([`gm tools`](cli.md#gm-tools)): per language and job, the tool, where it came from (`configured`, `detected`, `default`), the folders it runs in, its executable, and the install command when it's missing. |
+| `GET /api/diagnostics?path=&project=&wait=` | Problems the checkout's change introduced ([`gm diag`](cli.md#gm-diag)). `path` is any folder in the checkout. `wait` (seconds) waits for a check in progress. With no arguments: the last report of every watched worktree. |
+| `GET /api/code/precise-references?path=&file=&line=&name=&wait=` | Exact references from the language's own server, for the symbol `name` on `line` of `file`. `status` is `ok`, `loading` (the server is still loading the project; retry), or `unsupported`. `wait` defaults to 20 s. |
+| `GET /api/coverage?path=&project=` | The coverage history and the latest run: `{tracking, running, tools, points:[{commit, branch, dirty, scope, at, lines, covered, pct, files, tools}], latest:{commit, scope, at, ms, lines, covered, runs, files:[{path, lines, covered}]}}`. `tracking` is true when `coverage: track` is set. `running` is true while a full run is going. `latest` is the newest full run (else the newest run), with files sorted by untested lines. |
+| `POST /api/coverage/run?project=` | Runs the whole suite under coverage in the background. When it finishes, the result goes into the history and a `coverage` event is sent. `started` is false if a run is already going. |
+| `GET /api/coverage/patch?path=&wait=` | Runs the tests the checkout's change affects under coverage, and returns `{running, tests, ms, runs, patch:{base, lines, covered, uncovered:[[file, [[from, to]]]], not_measured, files}}`. One run at a time per checkout; a run with no edits since is reused. `wait` defaults to 50 s. |
+
+The hub rechecks a worktree 400 ms after its source or config files change, with checkers kept running (at most 4 at a time, stopped after 20 minutes idle). When the error count goes up, it fires the watch event `diagnostics`. Turn this off with `GITTEM_DIAGNOSTICS=off` or `diagnostics: off` in `.gittem/project.yaml`.
+
+## Secrets (`/api/secrets`)
+
+| Route | |
+|---|---|
+| `GET /api/secrets?project=` | Without a policy in the checkout: `{configured: false, keystore, stored:[stage]}`, where `stored` is what another checkout of the same repository synced. Otherwise, names only, never values: `{configured, policy, agent_policy, agent_policy_error, source, default_stage, stages:[{stage, synced_at, names:[{name, kind, from, agents}], failed, agents}], agents:{stages, deny, commands}, apps, keystore, audit:[{at, who, action, stage, detail, names, allowed}]}`. `policy` is where the policy in force came from (`{"Reviewed": "<ref>"}`, `"Trusted"` or `"Working"`); `agent_policy` is the one agents get, or null with the reason in `agent_policy_error`. |
+| `POST /api/secrets/sync?project=&stage=` | Sync a stage from the source now, with the hub's AWS credentials. Returns `[{stage, synced, failed, ms}]`, or an error saying how to sign in. |
+
+## Local services (`/api/local-services`)
+
+All take `path=<a folder in the checkout>` or `project=`. Start, stop and restart take the `x-gittem-agent` header like `POST /api/jobs`.
+
+| Route | |
+|---|---|
+| `GET /api/local-services` | `{checkout, file, configured, error, services:[{name, def, status}], elsewhere:[status]}`. `def` is the entry from `.gittem/services.yaml`; `status` is `{name, checkout, state, pid, started_at, ready_at, ended_at, exit_code, agent, stage, port, log_lines, restarts?}`, where `state` is `stopped`, `starting`, `running`, `ready`, `stopping`, `restarting` (waiting to start again after a crash), `exited` or `failed`. `restarts`: times it was started again in the current run of crashes. `elsewhere`: services running in the project's other checkouts. |
+| `POST /api/local-services/{name}/start` | Start it and what it depends on → its `status`. Already running: unchanged. |
+| `POST /api/local-services/{name}/stop` | Stop its process group (SIGTERM, then SIGKILL after 5 s) → `status`. |
+| `POST /api/local-services/{name}/restart` | → `status` |
+| `GET /api/local-services/{name}/logs?since=&last=&wait=` | `{lines:[{seq, at, stream, text}], seq, status}`. Lines after `since`, at most `last` (default 200). With `wait=N` (max 30 s) the request is held until a new line arrives. Secret values are already replaced. |
+
+The `local_service` event on `/api/events` carries a `status` whenever a service starts, becomes ready, stops or exits.
 
 ## MCP tools (`gm mcp`)
 

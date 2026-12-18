@@ -60,7 +60,7 @@ pub async fn inventory(hub: &SharedHub, project: &crate::hub::projects::Project,
     let (cached, facts) = {
         let m = hub.deps.entries.lock().unwrap();
         match m.get(&id) {
-            Some(e) => (Some(e.inv.clone()).filter(|_| !rescan && e.scanned.elapsed() < RESCAN), e.facts.clone()),
+            Some(e) => ((!rescan && e.scanned.elapsed() < RESCAN).then(|| e.inv.clone()), e.facts.clone()),
             None => (None, None),
         }
     };

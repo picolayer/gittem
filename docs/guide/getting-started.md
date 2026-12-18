@@ -11,6 +11,22 @@ gittem is one binary, `gm`. It runs as:
 | MCP server | `gm mcp` | Gives a coding agent the hub's tools over stdio. |
 | CLI | `gm check`, `gm test`, `gm wait`, ... | One-off commands for hooks, CI and agents. See the [CLI reference](../reference/cli.md). |
 
+## One step: `gm up`
+
+In any repository, `gm up` starts a hub (or uses the running one), adds the project, picks and installs its type checker, linter, formatter, test runner and coverage tool, and connects your agents through `.mcp.json`. `gm up --yes` also adds the tools the project doesn't have yet, from gittem's fast defaults (ty, ruff, pytest for Python; tsc, oxlint, vitest for TypeScript; ...). See [`gm up`](../reference/cli.md#gm-up).
+
+The rest of this page shows the pieces one by one.
+
+## Install
+
+On Linux or macOS, install the latest release's `gm` and `gittem` into `~/.local/bin`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/picolayer/gittem/main/scripts/install.sh | sh
+```
+
+`GITTEM_VERSION=0.2.0` picks a release, `GITTEM_INSTALL_DIR` another folder. The script checks each archive's SHA-256 before installing it. To build from source instead, read on.
+
 ## Build
 
 You need Rust (cargo), Node.js with pnpm, and git. Docker is optional (for the cloud node). The `gh` CLI or a `GITHUB_TOKEN` is optional (for the Pull requests page and GitHub watches).
@@ -74,8 +90,8 @@ The sidebar is grouped by what you are doing:
 | Home | What needs attention, across everything below | |
 | In flight | Worktrees, Pull requests, Conflicts, Watches, Jobs | [in-flight.md](in-flight.md) |
 | Codebase | Code, Services, Dependencies, Design system | [codebase.md](codebase.md) |
-| Health | Agent context, Dead code, Comments | [health.md](health.md) |
-| System | Nodes, Settings | [system.md](system.md) |
+| Health | Agent context, Coverage, Dead code, Comments | [health.md](health.md) |
+| System | Nodes, Secrets, Settings | [system.md](system.md), [secrets.md](secrets.md) |
 
 Press ⌘K to search. Pages that show sample data (previews of planned features) are hidden unless you turn on **Settings → Show previews**. See [system.md](system.md#previews-and-the-roadmap).
 

@@ -1,43 +1,31 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import {
-  ArrowDownToLineIcon,
-  ArrowLeftRightIcon,
-  ArrowUpFromLineIcon,
-  BotIcon,
-  CheckCircle2Icon,
-  EyeOffIcon,
+  AlertTriangleIcon,
   KeyRoundIcon,
-  PlusIcon,
+  Loader2Icon,
   RefreshCwIcon,
-  RotateCwIcon,
-  ScrollTextIcon,
-  ShieldCheckIcon,
-  TriangleAlertIcon,
-  XCircleIcon,
 } from "lucide-react"
 
-import { Avatar, Pill } from "@/components/app/mock-ui"
+import { api } from "@/api/client"
+import { currentProjectId, useHub } from "@/api/store"
+import type {
+  SecretEvent,
+  SecretPolicyFrom,
+  SecretStage,
+  SecretsView,
+} from "@/api/types"
+import { useApi } from "@/api/use-api"
 import {
+  DocsLink,
+  EmptyState,
   Mono,
   Page,
   PageHeader,
-  SectionTitle,
   Stat,
 } from "@/components/app/page"
-import {
-  PreviewBadge,
-  PreviewBanner,
-  soon,
-  SoonButton,
-} from "@/components/app/preview"
-import { StatusDot } from "@/components/app/status"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import {
   Table,
   TableBody,
@@ -46,363 +34,427 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { num, timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import {
-  DRIFT_WARNINGS,
-  ENV_NAMES,
-  ENV_VARS,
-  SECRET_AUDIT,
-  SECRET_SYNCS,
-  type EnvName,
-  type SecretSync,
-} from "@/mock/secrets"
 
-const MASK = "••••••••"
-
-const DIRECTION_ICON: Record<
-  SecretSync["direction"],
-  typeof ArrowLeftRightIcon
-> = {
-  pull: ArrowDownToLineIcon,
-  push: ArrowUpFromLineIcon,
-  "two-way": ArrowLeftRightIcon,
+const KIND_LABEL: Record<string, string> = {
+  stage: "Stage",
+  shared: "Shared",
+  personal: "Yours",
+  cross: "From another stage",
+  value: "Plain value",
+  local: "This machine",
 }
 
+const policyLabel = (p: SecretPolicyFrom | null) =>
+  !p
+    ? "None"
+    : typeof p === "object"
+      ? `Reviewed (${p.Reviewed})`
+      : p === "Trusted"
+        ? "Trusted copy"
+        : "Not reviewed"
+
 export function SecretsPage() {
-  const [env, setEnv] = useState<EnvName | "all">("all")
-  const vars =
-    env === "all" ? ENV_VARS : ENV_VARS.filter((v) => v.envs[env] !== undefined)
-  const secrets = ENV_VARS.filter((v) => v.secret).length
-  const dueRotation = ENV_VARS.filter((v) => v.rotateDue).length
+  const projectId = useHub(currentProjectId)
+  const [version, setVersion] = useState(0)
+  const res = useApi(() => api.secrets(projectId), [projectId, version])
+  const v = res.data
 
   return (
     <Page>
       <PageHeader
         icon={KeyRoundIcon}
-        title="Secrets & Env"
-        badge={<PreviewBadge />}
-        description="One place for environment variables and secrets across dev, preview, staging and prod. Synced with the systems you already use, injected into nodes, jobs and environments, and brokered for agents so they never see values."
-        actions={
-          <>
-            <SoonButton feature="Secret sync" stage={1}>
-              <RefreshCwIcon /> Sync now
-            </SoonButton>
-            <SoonButton
-              feature="Adding variables and secrets"
-              variant="default"
-              stage={1}
-            >
-              <PlusIcon /> Add variable
-            </SoonButton>
-          </>
-        }
+        title="Secrets"
+        actions={<DocsLink path="guide/secrets.md">Docs</DocsLink>}
       />
-      <PreviewBanner stage={1}>
-        Same variables on your laptop, your nodes and in CI:{" "}
-        <Mono>gm env pull</Mono> replaces copying <Mono>.env</Mono> files
-        around. Values shown here are always masked.
-      </PreviewBanner>
+      {!v ? (
+        res.error ? (
+          <EmptyState icon={KeyRoundIcon} title="Couldn't load secrets">
+            {res.error}
+          </EmptyState>
+        ) : (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2Icon className="size-4 animate-spin" /> Loading secrets…
+          </div>
+        )
+      ) : !v.configured && v.stored?.length ? (
+        <Unmanaged stages={v.stored} />
+      ) : !v.configured ? (
+        <EmptyState icon={KeyRoundIcon} title="No secrets set up here">
+          Add <Mono>.gittem/secrets.yaml</Mono> to say where the project's
+          secrets come from and what agents may use.{" "}
+          <DocsLink path="guide/secrets.md">How</DocsLink>
+        </EmptyState>
+      ) : (
+        <SecretsBody v={v} onChange={() => setVersion((x) => x + 1)} />
+      )}
+    </Page>
+  )
+}
 
+/** Synced from another checkout of this repo, but this one has no policy yet. */
+function Unmanaged({ stages }: { stages: SecretStage[] }) {
+  const [stage, setStage] = useState(stages[0].stage)
+  const cur = stages.find((s) => s.stage === stage) ?? stages[0]
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+        <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-amber-600" />
+        <span>
+          These were synced from another checkout of this repo. This checkout
+          has no <Mono>.gittem/secrets.yaml</Mono>, so agents can't use them
+          and they can't be synced from here.{" "}
+          <DocsLink path="guide/secrets.md">Add the policy</DocsLink>
+        </span>
+      </div>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat
-          label="Variables"
-          icon={KeyRoundIcon}
+          label="On this machine"
           tone="primary"
-          value={ENV_VARS.length}
-          hint={`${secrets} secrets · ${ENV_VARS.length - secrets} config`}
+          value={num(cur.names.length)}
+          hint={`${cur.stage} names, encrypted`}
         />
         <Stat
-          label="Synced systems"
-          icon={ArrowLeftRightIcon}
-          tone="success"
-          value={SECRET_SYNCS.length}
-          hint={`${SECRET_SYNCS.filter((s) => s.status === "in sync").length} in sync`}
+          label="Last sync"
+          value={cur.synced_at ? timeAgo(cur.synced_at) : "Never"}
+        />
+      </div>
+      <section className="flex flex-col gap-3">
+        {stages.length > 1 && (
+          <div className="flex gap-1">
+            {stages.map((s) => (
+              <Button
+                key={s.stage}
+                size="sm"
+                variant={s.stage === cur.stage ? "secondary" : "ghost"}
+                onClick={() => setStage(s.stage)}
+              >
+                {s.stage}
+              </Button>
+            ))}
+          </div>
+        )}
+        <NamesTable stage={cur} />
+      </section>
+    </div>
+  )
+}
+
+function SecretsBody({
+  v,
+  onChange,
+}: {
+  v: Extract<SecretsView, { configured: true }>
+  onChange: () => void
+}) {
+  const [stage, setStage] = useState(v.default_stage)
+  const [syncing, setSyncing] = useState(false)
+  const [syncError, setSyncError] = useState<string | null>(null)
+  const cur = v.stages.find((s) => s.stage === stage) ?? v.stages[0]
+
+  const sync = async () => {
+    setSyncing(true)
+    setSyncError(null)
+    try {
+      await api.syncSecrets(cur.stage)
+      onChange()
+    } catch (e) {
+      setSyncError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSyncing(false)
+    }
+  }
+
+  const withheld = cur?.names.filter((n) => !n.agents).length ?? 0
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Stat
+          label="On this machine"
+          tone="primary"
+          value={
+            cur && (cur.synced_at || cur.names.length)
+              ? num(cur.names.length)
+              : "—"
+          }
+          hint={`${cur?.stage ?? ""} names, encrypted`}
         />
         <Stat
-          label="Drift"
-          icon={TriangleAlertIcon}
-          tone="warning"
-          value={DRIFT_WARNINGS.length}
-          hint="needs a decision"
+          label="Last sync"
+          value={cur?.synced_at ? timeAgo(cur.synced_at) : "Never"}
+          hint={`from ${v.source.kind === "aws-secrets-manager" ? "AWS Secrets Manager" : v.source.kind}${v.source.profile ? ` (${v.source.profile})` : ""}`}
         />
         <Stat
-          label="Rotation due"
-          icon={RotateCwIcon}
-          tone="warning"
-          value={dueRotation}
-          hint="within 7 days"
+          label="Agents"
+          tone={v.agent_policy ? "success" : "warning"}
+          value={
+            v.agent_policy
+              ? cur?.agents
+                ? "Allowed"
+                : "Not this stage"
+              : "No access"
+          }
+          hint={
+            v.agent_policy
+              ? `${policyLabel(v.agent_policy)}${withheld ? ` · ${withheld} withheld` : ""}`
+              : "policy not reviewed yet"
+          }
+        />
+        <Stat
+          label="Key"
+          value={v.keystore === "keychain" ? "Keychain" : "Key file"}
+          hint={
+            v.keystore === "keychain"
+              ? "macOS keychain"
+              : "~/.gittem/secrets/store.key (0600)"
+          }
         />
       </div>
 
-      {DRIFT_WARNINGS.length > 0 && (
-        <div className="flex flex-col gap-2">
-          {DRIFT_WARNINGS.map((d) => (
-            <div
-              key={d.key}
-              className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/30 bg-warning/[0.06] px-4 py-2.5 text-sm"
-            >
-              <TriangleAlertIcon className="size-4 shrink-0 text-warning" />
-              <Mono className="font-medium">{d.key}</Mono>
-              <Pill>{d.env}</Pill>
-              <span className="min-w-0 flex-1 text-muted-foreground">
-                {d.detail}
-              </span>
-              <SoonButton size="sm" feature="Resolving secret drift" stage={1}>
-                Resolve
-              </SoonButton>
-            </div>
-          ))}
+      {v.agent_policy_error && (
+        <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-sm">
+          <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
+          <span>{v.agent_policy_error}</span>
+        </div>
+      )}
+      {syncError && (
+        <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">
+          <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+          <span className="break-words">{syncError}</span>
         </div>
       )}
 
-      <SectionTitle
-        right={
-          <div className="flex rounded-lg border bg-muted/40 p-0.5 text-xs">
-            {(["all", ...ENV_NAMES] as const).map((e) => (
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="tablist" className="flex gap-1 rounded-lg bg-muted p-1">
+            {v.stages.map((s) => (
               <button
-                key={e}
-                onClick={() => setEnv(e)}
+                key={s.stage}
+                role="tab"
+                aria-selected={s.stage === cur?.stage}
+                onClick={() => setStage(s.stage)}
                 className={cn(
-                  "rounded-md px-2.5 py-1 font-medium text-muted-foreground transition-colors",
-                  env === e && "bg-card text-foreground shadow-xs"
+                  "rounded-md px-3 py-1 text-sm capitalize transition-colors",
+                  s.stage === cur?.stage
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                {e}
+                {s.stage}
+                {s.synced_at ? (
+                  <span className="ml-1.5 text-xs text-muted-foreground tabular-nums">
+                    {s.names.length}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>
-        }
+          <div className="flex-1" />
+          <Button size="sm" variant="outline" onClick={sync} disabled={syncing}>
+            {syncing ? (
+              <Loader2Icon className="size-4 animate-spin" />
+            ) : (
+              <RefreshCwIcon className="size-4" />
+            )}
+            {syncing ? "Syncing…" : `Sync ${cur?.stage ?? ""}`}
+          </Button>
+        </div>
+        {cur && <NamesTable stage={cur} />}
+      </section>
+
+      {(v.agents.deny.length > 0 || v.agents.commands.length > 0) && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-sm font-medium">Agent rules</h2>
+          <div className="grid gap-2 text-sm sm:grid-cols-3">
+            <Rule label="Stages">
+              {(v.agents.stages.length
+                ? v.agents.stages
+                : [v.default_stage]
+              ).join(", ")}
+            </Rule>
+            <Rule label="Withheld">
+              {v.agents.deny.length
+                ? v.agents.deny.map((d) => <Mono key={d}>{d} </Mono>)
+                : "None"}
+            </Rule>
+            <Rule label="Commands">
+              {v.agents.commands.length
+                ? v.agents.commands.map((c) => <Mono key={c}>{c} </Mono>)
+                : "Any"}
+            </Rule>
+          </div>
+        </section>
+      )}
+
+      <Activity events={v.audit} />
+    </div>
+  )
+}
+
+function Rule({
+  label,
+  children,
+}: {
+  label: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="rounded-lg border px-3 py-2">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="mt-0.5 break-words">{children}</div>
+    </div>
+  )
+}
+
+function NamesTable({ stage }: { stage: SecretStage }) {
+  const [filter, setFilter] = useState("")
+  const rows = useMemo(() => {
+    const f = filter.trim().toLowerCase()
+    return f
+      ? stage.names.filter(
+          (n) =>
+            n.name.toLowerCase().includes(f) || n.from.toLowerCase().includes(f)
+        )
+      : stage.names
+  }, [stage, filter])
+
+  if (!stage.synced_at && stage.names.length === 0) {
+    return (
+      <EmptyState
+        icon={KeyRoundIcon}
+        title={`No ${stage.stage} secrets on this machine`}
       >
-        Variables
-      </SectionTitle>
-      <Card className="py-0">
+        Sync them here, or run{" "}
+        <Mono>gm secrets sync --stage {stage.stage}</Mono>.
+      </EmptyState>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <Input
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder="Filter names"
+          className="h-8 max-w-xs"
+        />
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {num(rows.length)} of {num(stage.names.length)}
+        </span>
+        {stage.failed.length > 0 && (
+          <Badge variant="outline" className="border-warning/50 text-warning">
+            {stage.failed.length} couldn't be read
+          </Badge>
+        )}
+      </div>
+      <div className="max-h-[480px] overflow-auto rounded-lg border">
         <Table>
-          <TableHeader>
+          <TableHeader className="sticky top-0 bg-background">
             <TableRow>
-              <TableHead className="pl-4">Key</TableHead>
-              {ENV_NAMES.map((e) => (
-                <TableHead
-                  key={e}
-                  className={cn(env !== "all" && env !== e && "opacity-40")}
-                >
-                  {e}
-                </TableHead>
-              ))}
+              <TableHead>Name</TableHead>
+              <TableHead>Kind</TableHead>
               <TableHead>Source</TableHead>
-              <TableHead>Who may use it</TableHead>
-              <TableHead className="pr-4 text-right">Rotation</TableHead>
+              <TableHead className="text-right">Agents</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {vars.map((v) => (
-              <TableRow key={v.key}>
-                <TableCell className="pl-4">
-                  <div className="flex items-center gap-2">
-                    {v.secret ? (
-                      <EyeOffIcon className="size-3.5 text-muted-foreground" />
-                    ) : (
-                      <span className="size-3.5" />
-                    )}
-                    <Mono className="text-xs font-medium">{v.key}</Mono>
-                    {v.drift && (
-                      <TriangleAlertIcon className="size-3.5 text-warning" />
-                    )}
-                  </div>
-                </TableCell>
-                {ENV_NAMES.map((e) => {
-                  const val = v.envs[e]
-                  return (
-                    <TableCell
-                      key={e}
-                      className={cn(
-                        "font-mono text-xs",
-                        env !== "all" && env !== e && "opacity-40"
-                      )}
-                    >
-                      {val === undefined ? (
-                        <span className="text-muted-foreground/50">—</span>
-                      ) : v.secret ? (
-                        <button
-                          onClick={() =>
-                            soon("Revealing secrets (humans only, audited)", 1)
-                          }
-                          className="tracking-widest text-muted-foreground hover:text-foreground"
-                          title="Masked. Reveal is audited and humans only."
-                        >
-                          {MASK}
-                        </button>
-                      ) : (
-                        <span>{val}</span>
-                      )}
-                    </TableCell>
-                  )
-                })}
-                <TableCell className="text-xs text-muted-foreground">
-                  {v.source}
-                </TableCell>
+            {rows.map((n) => (
+              <TableRow key={n.name}>
                 <TableCell>
-                  <div className="flex flex-wrap gap-1">
-                    {v.access.map((a) => (
-                      <Pill
-                        key={a}
-                        className={cn(
-                          a.includes("brokered") &&
-                            "border-primary/30 text-primary"
-                        )}
-                      >
-                        {a.includes("brokered") && (
-                          <BotIcon className="mr-1 size-3" />
-                        )}
-                        {a}
-                      </Pill>
-                    ))}
-                  </div>
+                  <Mono>{n.name}</Mono>
                 </TableCell>
-                <TableCell className="pr-4 text-right text-xs">
-                  {v.rotateDue ? (
-                    <span className="font-medium text-warning">
-                      {v.rotateDue}
-                    </span>
+                <TableCell className="text-muted-foreground">
+                  {KIND_LABEL[n.kind] ?? n.kind}
+                </TableCell>
+                <TableCell className="max-w-[320px] truncate text-muted-foreground">
+                  <Mono>{n.from}</Mono>
+                </TableCell>
+                <TableCell className="text-right">
+                  {n.agents ? (
+                    <span className="text-muted-foreground">Can use</span>
                   ) : (
-                    <span className="text-muted-foreground">
-                      {v.rotated ?? "—"}
-                    </span>
+                    <Badge variant="outline">Withheld</Badge>
                   )}
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
-      </Card>
-
-      <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
-        <div className="flex flex-col gap-3">
-          <SectionTitle>External systems</SectionTitle>
-          <div className="grid gap-3 md:grid-cols-2">
-            {SECRET_SYNCS.map((s) => {
-              const Dir = DIRECTION_ICON[s.direction]
-              return (
-                <Card key={s.system} size="sm">
-                  <CardContent className="flex items-center gap-3">
-                    <div
-                      className="flex size-10 shrink-0 items-center justify-center rounded-xl border bg-muted/60 font-mono text-sm font-semibold"
-                      style={{
-                        color: `color-mix(in oklch, ${s.color} 35%, var(--foreground))`,
-                      }}
-                    >
-                      {s.mono}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate font-medium">{s.system}</span>
-                        <StatusDot
-                          tone={
-                            s.status === "in sync"
-                              ? "success"
-                              : s.status === "drift"
-                                ? "warning"
-                                : "destructive"
-                          }
-                        />
-                      </div>
-                      <div className="truncate text-xs text-muted-foreground">
-                        {s.envs} · {s.keys} keys
-                      </div>
-                    </div>
-                    <div className="text-right text-[11px] text-muted-foreground">
-                      <div className="flex items-center justify-end gap-1 font-medium text-foreground">
-                        <Dir className="size-3.5" /> {s.direction}
-                      </div>
-                      <div
-                        className={cn(
-                          s.status === "error" && "text-destructive",
-                          s.status === "drift" && "text-warning"
-                        )}
-                      >
-                        {s.status === "in sync"
-                          ? s.lastSync
-                          : `${s.status} · ${s.lastSync}`}
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              )
-            })}
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-3">
-          <SectionTitle>Access model</SectionTitle>
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <ShieldCheckIcon className="size-4 text-primary" /> Brokered
-                access
-              </CardTitle>
-              <CardDescription>
-                Agents ask the broker to run a job or call an API with a secret.
-                The value is injected into the process and never enters the
-                agent's context, logs or memory.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-1.5 text-sm">
-              {[
-                "Prod secrets need a human approval per use",
-                "Scoped to node labels: owned, cloud, bench",
-                "Dynamic DB creds leased per job, revoked after",
-                "Every read is written to the audit log",
-              ].map((t) => (
-                <div key={t} className="flex items-start gap-2">
-                  <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0 text-success" />
-                  <span className="text-muted-foreground">{t}</span>
-                </div>
-              ))}
-              <SoonButton
-                size="sm"
-                className="mt-2"
-                feature="Secret access policies"
-                stage={1}
-              >
-                Edit access policy
-              </SoonButton>
-            </CardContent>
-          </Card>
-        </div>
       </div>
+    </div>
+  )
+}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <ScrollTextIcon className="size-4 text-primary" /> Audit log
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col divide-y">
-          {SECRET_AUDIT.map((a) => (
-            <div
-              key={a.at + a.what}
-              className="flex items-center gap-2.5 py-2 text-sm"
-            >
-              {a.ok ? (
-                <CheckCircle2Icon className="size-4 shrink-0 text-success" />
-              ) : (
-                <XCircleIcon className="size-4 shrink-0 text-destructive" />
-              )}
-              <Avatar
-                name={a.who}
-                agent={a.kind !== "human"}
-                className="size-5 text-[9px]"
-              />
-              <span className="min-w-0 flex-1">
-                <Mono className="text-xs">{a.who}</Mono>{" "}
-                <span className="text-muted-foreground">{a.what}</span>
-              </span>
-              <span className="w-14 text-right font-mono text-xs text-muted-foreground">
-                {a.at}
-              </span>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-    </Page>
+function Activity({ events }: { events: SecretEvent[] }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? events : events.slice(0, 15)
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-sm font-medium">Activity</h2>
+      {events.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nothing yet.</p>
+      ) : (
+        <div className="rounded-lg border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-28">When</TableHead>
+                <TableHead>Who</TableHead>
+                <TableHead>What</TableHead>
+                <TableHead>Stage</TableHead>
+                <TableHead className="text-right">Names</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {shown.map((e, i) => (
+                <TableRow key={`${e.at}-${i}`}>
+                  <TableCell className="text-muted-foreground tabular-nums">
+                    {timeAgo(e.at)}
+                  </TableCell>
+                  <TableCell>
+                    {e.who.startsWith("agent:") ? (
+                      <Badge variant="secondary">{e.who.slice(6)}</Badge>
+                    ) : (
+                      "You"
+                    )}
+                  </TableCell>
+                  <TableCell className="max-w-[420px]">
+                    <div className="flex items-center gap-2">
+                      {!e.allowed && (
+                        <Badge variant="destructive">Denied</Badge>
+                      )}
+                      <span className="truncate">
+                        <span className="text-muted-foreground">
+                          {e.action}
+                        </span>{" "}
+                        <Mono>{e.detail}</Mono>
+                      </span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground capitalize">
+                    {e.stage || "—"}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {e.names || "—"}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      {events.length > 15 && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="self-start"
+          onClick={() => setAll(!all)}
+        >
+          {all ? "Show fewer" : `Show all ${events.length}`}
+        </Button>
+      )}
+    </section>
   )
 }

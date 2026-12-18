@@ -4,21 +4,99 @@ This page is for people who run coding agents (Claude Code, Codex, and others) a
 
 ## Setup
 
+Install gittem as a plugin. It brings the MCP server, the [context hooks](#context-without-asking) and a skill with the workflow below, and runs the `gm` installed on the machine (`cargo install --path crates/gm` installs `gm` and `gittem`):
+
+```sh
+# Claude Code
+/plugin marketplace add picolayer/gittem
+/plugin install gittem@gittem
+# Codex
+codex plugin marketplace add picolayer/gittem    # then install gittem from /plugins, and trust its hooks in /hooks
+# Gemini CLI, from a clone of the repository
+gemini extensions install ./plugins/gemini
+```
+
+The Claude Code plugin has been run in Claude Code. The Codex plugin and the Gemini CLI extension follow those tools' documented formats and haven't been tried in the agents themselves yet.
+
+Or add the pieces yourself:
+
 ```sh
 claude mcp add gittem -- gm mcp --hub http://127.0.0.1:7420 --token <token>
+gm context install claude
 ```
+
+Use one or the other: the plugin and `gm context install` together run each hook twice (`gm context install claude --remove` takes the installed ones out).
 
 Start the agent inside the checkout or worktree it works on. `conflicts`, `watch` and `wait_for` use that directory to find the agent's own branch and work.
 
 If the hub serves several projects, tools use the default one unless you pass `project` (an id from `list_projects`).
 
+### Context without asking
+
+With hooks, the hub puts what matters in front of the agent at each moment, without the agent asking:
+
+```sh
+gm context install claude            # your Claude Code settings
+gm context install claude --project  # or only this repository's .claude/settings.json
+gm context install codex             # Codex: ~/.codex/hooks.json (or .codex/hooks.json with --project)
+gm context install gemini            # Gemini CLI: ~/.gemini/settings.json (or .gemini/settings.json)
+```
+
+The same moments work in all three, with three differences:
+- Codex has no read or search tools of its own. A `cat`, `sed -n`, `head`, `tail` or `nl` of one file through its shell counts as reading that file, and a `grep` or `rg` as a search. Its edits are patches, and each file a patch changes (three at most) gets its edit moment. Codex runs the hooks once you trust them with `/hooks`.
+- Gemini CLI can't be told anything before a tool runs. What it would be told before reading, searching or editing comes with that tool's result instead. An edit to a generated file is still refused before it happens.
+- Claude Code's hooks have been used in gittem's benchmarks. The Codex and Gemini CLI hooks are tested against the payloads their documentation describes, not yet with the agents themselves.
+
+| Moment | What the agent is told |
+|---|---|
+| Session start | The project, branch and files changed so far; how far the branch is behind its base, with the rebase command when it's time ([`gm base`](../reference/cli.md#gm-base)); other agents' work on the same files; its pull request's CI; teammates' unread messages sent to its branch or about files it changes |
+| Prompt | Where the files and functions the prompt names are, and the notes on them; when the prompt names code, other files that match it. A prompt that names no code gets nothing. That the base moved far enough to rebase, when it did |
+| Before reading a file | The [notes](#notes) on it, on what's in it, on the folders holding it and on the code it uses; the architecture docs that name it; that it's generated, if it is; a teammate's message from the last two weeks about it |
+| Before a search | When the Grep tool or a `grep`, `rg` or `git grep` command looks for a name the index defines (three definitions at most): where it's defined, the files that import and use it and the notes on it. A search of files outside the repository, a phrase's plain words and other commands get nothing |
+| Before an edit | The notes on what's being changed; who uses that code; a revert in the last year that changed the same function, with the change it undid and why; that a test in the file is flaky, here or in CI; the files that usually change with this one in git history, and who commits to it most; the enforced rules for the path. An edit to a generated file is refused, with what to do instead |
+| After an edit | The notes whose code just changed, to check they still hold; the tests that use what changed. Then, with the agent's next step, the type and lint errors the edit introduced, there or in the files that use it, once the project's checkers have run |
+| Before a test run | The tests in what it runs that are [known to be flaky](../reference/cli.md#flaky-tests): they failed and passed on the same code |
+| After a test run | It records which tests failed and passed. When a test that failed is flaky, it says so, so the agent runs it again instead of changing code for it. It says the same when a test passes right after failing on unchanged code. A test that failed and is [flaky in CI](../reference/cli.md#gm-ci-flaky) gets the same note, with how often |
+| Before stopping | For a session that edited files, what's left: new type and lint errors, code edited since the last test run (with the tests that use it), failing rules in the files it edited, a changelog entry, doc references the change broke, notes on changed code that need a look. The agent is held back once with the list, and again only if the list changes. A session that only read isn't held |
+
+Every item says why it's there. Each is given once per session, within a budget per moment, and chosen by rules and the code graph, not by a model. The hooks answer in 10–20 ms around a file and under 0.1 s for a prompt. With no hub they print nothing and the agent carries on. `gm context ledger` shows what agents were told. Agents without hooks can ask for the same thing with the [`context`](../reference/mcp.md#context) tool.
+
+A session on a change that added a `print(` and deleted a file the architecture doc names:
+
+```
+gittem: before you stop, this change still has:
+- Enforced rules fail on the change: `no-print`: 1 violation (src/app.py:11: `print(` is not allowed here) [`gm check` fails in CI; `check_changes` has every violation]
+- Docs reference files this change removes or renames: `docs/architecture/overview.md`:3 names `src/old.py` (deleted) [`gm docs check --fix` rewrites renamed ones]
+```
+
+### Notes
+
+A note is what the next person or agent shouldn't have to rediscover: a decision, rule, gotcha, concept, question or lesson. It's a Markdown file in `.gittem/notes/`, reviewed and merged with the code. Its anchor can be the repository (`.`), a folder, a file, a function (`path#Class.method`), or a block inside a function:
+
+```sh
+gm notes add 'src/ingest/batch.py:42' -m "3 retries match the device firmware's backoff; change both or neither." --kind decision
+# .gittem/notes/flush-3-retries-match-the-device-firmware-s-back.md: decision note on `src/ingest/batch.py#Batcher.flush > for[0]`
+```
+
+`path:LINE` anchors the innermost loop, condition or other block at that line, or the function. A note applies to everything inside its anchor, and to the code that uses what it's on: a note on `send_batch` reaches whoever edits a function that calls it.
+
+Each note keeps a fingerprint of its code without comments, docstrings, whitespace or its own name. `gm notes check` sorts the notes into four states:
+- **current:** the code is unchanged;
+- **moved:** followed through git's renames, a rename in place or a move to another file, and `--fix` updates the anchor;
+- **needs a look:** what it describes changed;
+- **orphaned:** the code is gone.
+
+A note on a function watches its body. One on a class, file or folder watches its public surface, so edits inside don't flag it; `--watch body` changes that. Agents' notes start as proposed; `gm notes verify <id>` records that a note still holds, and accepts it when a person runs it.
+
+Notes already written for sgx or Serena, and architecture decision records, come across with `gm notes import` ([cli](../reference/cli.md#gm-notes)). `gm notes import --from reverts` proposes a lesson for each revert of code in the last year, on the functions it changed, saying what was undone, when, and why when the revert's message says.
+
 ## The workflow at a glance
 
-The examples below are shortened responses; file and symbol names are illustrative.
+The examples below are shortened responses; file and symbol names are illustrative. By default an agent's tool list shows `explore`, `read_symbol`, `find_references`, `check_changes` and `notes`; it reaches the other tools in this guide through the `gittem` tool, as in `gittem {"tool": "conflicts", "args": {"paths": "src/api"}}` ([which tools an agent sees](../reference/mcp.md#which-tools-an-agent-sees)).
 
 | Step | Goal | Call |
 |---|---|---|
-| 1. Orient | Learn the repo without reading it all | `code_summary`, `services`, `search_symbols`, `symbol_context`, `file_outline` |
+| 1. Orient | Learn the repo without reading it all | `code_summary`, `services`, `explore`, `search_symbols`, `symbol_context`, `file_outline` |
 | 2. Learn the rules | Follow the team's rules, even ones missing from your own instruction file | `agent_rules`; `design_system` before UI; `dependencies` before adding a package |
 | 3. Check for collisions | Avoid files other agents are changing | `conflicts` with `paths` |
 | 4. Make the change | See what you are about to break | `symbol_context` for each symbol you change |
@@ -38,7 +116,7 @@ services {}
 → {"units":[{"name":"dashboard","kind":"web-app",…},{"name":"api","kind":"service",…}],"lambda_fleets":[…],"links":[…]}
 ```
 
-To find where something lives, search the index instead of grepping. It is faster on large repositories and returns definitions, not every mention.
+To find the code for a task or an issue, pass its text to `explore`: it returns the files to read, best first, with their matching functions and code. To find where a known name lives, search the index instead of grepping. It is faster on large repositories and returns definitions, not every mention.
 
 ```
 search_symbols {"query":"retry_policy"}
@@ -151,8 +229,11 @@ Don't poll GitHub. Pick one of three ways to be woken:
 
 ```
 wait_for {"pr":123,"events":["ci_failed","ci_passed"]}
-→ {"event":{"kind":"ci_failed","title":"CI failed on feat/retry","url":"https://github.com/…/actions/runs/…",…}}
+→ {"event":{"kind":"ci_failed","title":"CI failed on feat/retry","url":"https://github.com/…/actions/runs/…",
+            "failure":"Job `test` failed at step `Run tests` …\nFailing test: `tests/test_retry.py::test_backoff` …",…}}
 ```
+
+A `ci_failed` event carries `failure`. That is why the run failed, read from its logs: each failed job's failing tests, with their assertions and the lines around them, or the errors that stopped it. The agent can start fixing without reading the log. The MCP tool `ci_failure` and `gm ci` give the same for any branch, PR or run ([mcp](../reference/mcp.md#ci_failure)).
 
 On timeout it returns `{"timed_out":true,"watch":"w-…","since":42}`. Call `wait_for` again with that `watch` and `since` to continue without missing events.
 
@@ -173,6 +254,8 @@ watch {"pr":123,"events":["ci_failed","changes_requested"],
 
 The hub runs the command as a job when the watch fires. The event is in `$GITTEM_EVENT_KIND`, `$GITTEM_PR`, `$GITTEM_EVENT_SEQ` and `$GITTEM_EVENT_B64` (base64 JSON). Watches expire after 24 hours by default (`hours` up to 168).
 
+**Park, and start the next task.** With gittem's hooks installed, a Claude Code agent doesn't need its session id: `watch {"resume": true}` from its worktree has the hub resume that session there, headless, when CI fails, changes are requested or a conflict appears ([park](in-flight.md#three-ways-to-be-woken)).
+
 GitHub state is polled every 30 seconds while a watch exists, so expect events up to about 30 seconds after they happen on GitHub.
 
 ## A snippet for your AGENTS.md
@@ -181,6 +264,7 @@ Teams can paste this into `AGENTS.md` so every agent follows the workflow:
 
 ```markdown
 ## gittem
+- Need a worktree of your own? Make it with the gittem `worktrees` tool (`new`), not `git worktree add`, and work in the path it returns. `remove` it when the work has landed.
 - Before editing files, call the gittem `conflicts` tool with the paths you plan to change.
 - In a team: claim your task with `board`, `lease_paths` before changing shared code, and read `inbox` when woken by a `message`.
 - Read `agent_rules` at the start of a task; call `design_system` before writing UI and `dependencies` before adding a package.
@@ -193,6 +277,7 @@ Teams can paste this into `AGENTS.md` so every agent follows the workflow:
 
 The GUI shows what the agents are doing:
 - [Worktrees](in-flight.md#worktrees): every agent's checkout, whether it is active, and its PR.
+- [Worktree lifecycle](worktrees.md): worktrees ready in a second with their own ports, for agents and for Claude Code, T3 Code, Orca and Conductor (`gm worktree integrate`).
 - [Conflicts](in-flight.md#conflicts): which agents will collide.
 - [Watches](in-flight.md#watches): what each agent is waiting for, and recent events.
 - [Jobs](in-flight.md#jobs): wake commands and test runs, with output.

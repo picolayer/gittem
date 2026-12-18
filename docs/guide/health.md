@@ -5,10 +5,11 @@ These pages answer "is this codebase, and the context our agents work from, gett
 | Page | URL | Question it answers |
 |---|---|---|
 | [Agent context](#agent-context) | `/context` | Are our agent instructions lean, current, consistent and enforced? |
+| [Coverage](#coverage) | `/coverage` | Do tests run our code, is that getting better, and what does my change leave untested? |
 | [Dead code](#dead-code) | `/dead-code` | What can we delete? |
 | [Comments](#comments) | `/comments` | Which comments need attention: TODOs, placeholders, commented-out code, suppressions? |
 
-All three are computed with the code index and served from memory. The old URLs `/rules` and `/code?tab=dead` still work.
+Agent context, Dead code and Comments are computed with the code index and served from memory. The old URLs `/rules` and `/code?tab=dead` still work.
 
 ## Agent context
 
@@ -77,6 +78,25 @@ The MCP servers configured per agent, from `.mcp.json` (Claude Code), `.cursor/m
 **Agent and CLI:** MCP `agent_rules {agent?}` (unified rules, inconsistencies and enforced checks) and `check_changes {base?, all?}`. CLI `gm check`. API: `/api/rules`, `/api/mcp`, `/api/checks`, `/api/context-quality` ([reference](../reference/api.md#agent-rules-and-mcp-configs-apirules-apimcp)).
 
 **Limits:** rules are found from bullet, numbered and short imperative lines outside code fences, and compared after normalizing wording. `command` checks are listed but not run yet.
+
+## Coverage
+
+**Question:** how much of our code do tests run, is that going up or down, and which lines of a change does no test run?
+
+**What you see:**
+- the latest full run's coverage and its change since the previous one;
+- a trend of full runs over time;
+- **Changes in progress:** every checkout with uncommitted or unpushed work, with a **Check** that runs the tests using the changed files under coverage and lists the changed lines none of them run;
+- files with the most untested lines;
+- every run, full or for a change.
+
+**How it's measured:** with the project's own coverage tool (pytest-cov, cargo llvm-cov, vitest, coverlet; see [`gm tools`](../reference/cli.md#gm-tools)). Only code lines count, so changed blank lines and comments are never "untested".
+
+**Keeping it current:** **Run the full suite** measures now. With `coverage: track` in `.gittem/project.yaml`, the hub runs the suite each time the default branch moves. Every `gm coverage` run, and every agent's `coverage` call, adds a point.
+
+**Agent and CLI:** MCP `coverage`, `gm coverage [--affected] [--history]`. API: `GET /api/coverage`, `POST /api/coverage/run`, `GET /api/coverage/patch` ([reference](../reference/api.md#toolchain-diagnostics-and-coverage)).
+
+**Limits:** a full run is as slow as your suite, and it needs whatever services the tests need. Affected-test runs only show lines that those tests could reach.
 
 ## Dead code
 

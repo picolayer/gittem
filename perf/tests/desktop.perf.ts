@@ -41,7 +41,7 @@ test("desktop · startup to first screen", () => {
 test("desktop · native feel", async () => {
   const info = await page.evaluate(() => {
     const link = document.querySelector('[data-slot="sidebar-menu-button"]')
-    const button = document.querySelector("header button")
+    const button = document.querySelector('[data-slot="button"]')
     return {
       desktopClass: document.documentElement.classList.contains("desktop"),
       linkCursor: link ? getComputedStyle(link).cursor : "",

@@ -28,6 +28,11 @@ const endpoints: [string, string, number][] = [
   ["conflicts (cached)", "/api/conflicts", 30],
   ["context quality", "/api/context-quality", 80],
   ["watches", "/api/watches", 15],
+  // Names only: policy (git show of the reviewed copy) and per-stage metadata files.
+  ["secrets", "/api/secrets", 30],
+  ["local services", "/api/local-services", 30],
+  // Template, trash and who made each worktree. Needs a git checkout: skipped when the perf root isn't one.
+  ["worktree lifecycle", "git:/api/worktrees/lifecycle", 10],
   // Home and sidebar badges: reads other features' caches, so it's cheap once they're warm.
   ["attention (home, sidebar)", "/api/attention", 20],
   ["repo map (agents)", "/api/code/map?budget=8000", 20],
@@ -47,7 +52,12 @@ async function time(url: string) {
   return performance.now() - t
 }
 
-async function resolve(url: string) {
+async function resolve(url: string): Promise<string | null> {
+  if (url.startsWith("git:")) {
+    const res = await fetch(HUB + url.slice(4), { headers: { authorization: `Bearer ${TOKEN}` } })
+    await res.arrayBuffer()
+    return res.ok ? url.slice(4) : null
+  }
   if (!url.startsWith("symbol:")) return url
   const res = await fetch(`${HUB}/api/code/symbols?q=${url.slice(7)}&limit=1`, { headers: { authorization: `Bearer ${TOKEN}` } })
   const [sym] = (await res.json()) as { id: string }[]
@@ -57,6 +67,8 @@ async function resolve(url: string) {
 for (const [name, spec, p95] of endpoints) {
   test(`API ${name}`, async () => {
     const url = await resolve(spec)
+    test.skip(url === null, "needs a git checkout")
+    if (url === null) return
     for (let i = 0; i < 5; i++) await time(url) // warm up
     const samples: number[] = []
     for (let i = 0; i < 60; i++) samples.push(await time(url))

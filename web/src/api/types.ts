@@ -55,6 +55,10 @@ export interface Job {
   project_name?: string | null
   /** Affected-tests jobs: what the change selected. */
   selection?: JobSelection
+  /** The agent that asked for it; missing or null: a person. */
+  agent?: string | null
+  /** Secrets stage the command ran with. */
+  stage?: string | null
 }
 
 export interface JobSelection {
@@ -276,6 +280,8 @@ export interface CreateJobRequest {
   project?: string
   /** Run only the tests the change affects; `command` may use `{tests}` for the selected paths. */
   affected?: boolean | { base?: string; depth?: number }
+  /** Run the command with this stage's secrets (`gm run --stage`). */
+  stage?: string
 }
 
 /** POST /api/jobs with `affected` when no test is affected: no job is created. */
@@ -416,6 +422,7 @@ export type CheckKind =
   | "max_lines"
   | "immutable"
   | "command"
+  | "commit_message"
 
 export interface CheckDef {
   id: string
@@ -1349,4 +1356,394 @@ export interface TeamLease {
   text: string
   at: number
   expires_at: number
+}
+
+export interface CoverageToolRun {
+  tool: string
+  unit: string
+  status: "ran" | "missing" | "failed" | "skipped"
+  exit: number | null
+  ms: number
+  detail?: string
+}
+
+export interface CoveragePoint {
+  commit: string
+  branch: string | null
+  dirty: boolean
+  scope: "full" | "affected"
+  at: number
+  lines: number
+  covered: number
+  pct: number
+  files: number
+  tools: string[]
+}
+
+export interface CoverageView {
+  tracking: boolean
+  running: boolean
+  tools: {
+    lang: string
+    tool: string
+    source: string
+    installed: boolean
+    install: string
+    units: string[]
+  }[]
+  points: CoveragePoint[]
+  latest: {
+    commit: string
+    branch: string | null
+    scope: "full" | "affected"
+    dirty: boolean
+    at: number
+    ms: number
+    lines: number
+    covered: number
+    runs: CoverageToolRun[]
+    files: { path: string; lines: number; covered: number }[]
+  } | null
+}
+
+export interface CoveragePatch {
+  running: boolean
+  at: number
+  tests: number
+  ms: number
+  runs: CoverageToolRun[]
+  error?: string
+  patch?: {
+    base: string
+    lines: number
+    covered: number
+    uncovered: [string, [number, number][]][]
+    not_measured: string[]
+    files: { path: string; before: number | null; now: number }[]
+  }
+}
+
+export type SecretName = {
+  name: string
+  /** stage | shared | personal | cross | value | local */
+  kind: string
+  /** The source's secret name, or "local" / "policy". */
+  from: string
+  /** False when the policy withholds it from agents. */
+  agents: boolean
+}
+
+export type SecretStage = {
+  stage: string
+  synced_at: number | null
+  names: SecretName[]
+  failed: string[]
+  /** Agents may use this stage. */
+  agents: boolean
+}
+
+export type SecretEvent = {
+  at: number
+  who: string
+  action: string
+  stage: string
+  detail: string
+  names: number
+  allowed: boolean
+}
+
+/** Reviewed: { Reviewed: "origin/main" } | "Trusted" | "Working" */
+export type SecretPolicyFrom = { Reviewed: string } | "Trusted" | "Working"
+
+export type SecretsView =
+  | {
+      configured: false
+      keystore: string
+      /** Stages another checkout of this repo synced; agents can't use them here. */
+      stored?: SecretStage[]
+    }
+  | {
+      configured: true
+      policy: SecretPolicyFrom
+      agent_policy: SecretPolicyFrom | null
+      agent_policy_error: string | null
+      source: { kind: string; region?: string; profile?: string }
+      default_stage: string
+      stages: SecretStage[]
+      agents: { stages: string[]; deny: string[]; commands: string[] }
+      apps: string[]
+      keystore: string
+      audit: SecretEvent[]
+    }
+
+/** A local service's state (`.gittem/services.yaml`, run by the hub). */
+export interface LocalServiceStatus {
+  name: string
+  checkout: string
+  state:
+    | "stopped"
+    | "starting"
+    | "running"
+    | "ready"
+    | "stopping"
+    | "restarting"
+    | "exited"
+    | "failed"
+  pid: number | null
+  started_at: number | null
+  ready_at: number | null
+  ended_at: number | null
+  exit_code: number | null
+  /** Who started it: an agent's name; null: a person. */
+  agent: string | null
+  stage: string | null
+  port: number | null
+  log_lines: number
+  /** Times it was started again after ending on its own, in the current run of crashes. */
+  restarts?: number
+}
+
+export interface LocalServiceDef {
+  run: string
+  cwd?: string
+  stage?: string
+  port?: number
+  env?: Record<string, string>
+  depends_on?: string[]
+  description?: string
+  restart?: "on-failure" | "always" | "no"
+}
+
+export interface LocalServicesView {
+  checkout: string
+  file: string
+  configured: boolean
+  error: string | null
+  services: {
+    name: string
+    def: LocalServiceDef
+    status: LocalServiceStatus
+  }[]
+  /** Running in the project's other checkouts. */
+  elsewhere: LocalServiceStatus[]
+}
+
+export interface LocalServiceLine {
+  seq: number
+  at: number
+  stream: "stdout" | "stderr" | "system"
+  text: string
+}
+
+/** A setup step that ran while making or setting up a worktree. */
+export interface WorktreeStepRun {
+  name: string
+  ok: boolean
+  ms: number
+  why: string
+  tail?: string
+}
+
+export interface WorktreeCreated {
+  path: string
+  branch: string
+  /** copy (from the template), checkout (plain git worktree add) or adopted */
+  how: string
+  ms: number
+  steps: WorktreeStepRun[]
+  port_offset: number
+  notes: string[]
+  phases: [string, number][]
+}
+
+export interface WorktreeRemoved {
+  path: string
+  trash: string | null
+  branch_deleted: boolean
+  notes: string[]
+}
+
+export interface WorktreeTrashEntry {
+  id: string
+  path: string
+  branch: string | null
+  head: string
+  removed: number
+  changed: number
+}
+
+export interface WorktreeTemplate {
+  generation: number
+  root: string
+  commit: string
+  base: string
+  built: number
+  ms: number
+  hashes: Record<string, string>
+  steps: WorktreeStepRun[]
+  how: string
+}
+
+export interface WorktreeLifecycle {
+  project: string
+  template: WorktreeTemplate | null
+  trash: WorktreeTrashEntry[]
+  steps: { name: string; run: string; dir: string }[]
+  config_from: string
+  root: string
+  worktrees: {
+    path: string
+    port_offset: number
+    by: string | null
+    how: string | null
+    created: number | null
+    ms: number | null
+  }[]
+  integrations: { tool: string; on: boolean; file: string }[]
+}
+
+/** `GET /api/ci/report`: where the time goes between push and merge. */
+export interface CiReport {
+  repo: string
+  since: string
+  prs: number
+  runs_read: number
+  truncated: boolean
+  unread: number
+  wait_median_s: number
+  wait_p90_s: number
+  wait_total_s: number
+  runs_per_pr_median: number
+  prs_with_failure: number
+  passed_on_rerun: number
+  merged_while_running: number
+  merged_while_red: number
+  base_moves_median: number
+  prs_updated_from_base: number
+  runs_after_base_updates: number
+  by_author: {
+    author: string
+    kind: string
+    prs: number
+    wait_median_s: number
+    runs: number
+    prs_with_failure: number
+  }[]
+  pulls: {
+    number: number
+    title: string
+    author: string
+    url: string
+    wait_s: number
+    open_s: number
+    runs: number
+    failed_runs: number
+    reruns: number
+    merged_while_running: boolean
+    merged_while_red: boolean
+    base_moves: number
+    base_updates: number
+  }[]
+  workflows: {
+    workflow: string
+    runs: number
+    failed: number
+    duration_median_s: number
+    passed_on_rerun: number
+  }[]
+  slowest: {
+    workflow: string
+    url: string
+    duration_s: number
+    job: string
+    job_s: number
+    job_setup_s: number
+    path: string[]
+  }[]
+}
+
+export interface CiJobTimes {
+  name: string
+  conclusion: string
+  queued_s: number
+  total_s: number
+  setup_s: number
+  test_s: number
+  other_s: number
+  on_path: boolean
+}
+
+export interface CiShardGroup {
+  group: string
+  shards: [string, number][]
+  slowest: string
+  max_s: number
+  mean_s: number
+  setup_mean_s: number
+  balanced_s: number
+  saving_s: number
+  /** A shard whose setup took far longer than the others': job, its setup, the median setup. */
+  slow_setup?: [string, number, number]
+}
+
+export interface CiRunTimes {
+  id: number
+  workflow: string
+  url: string
+  duration_s: number
+  path: string[]
+  jobs: CiJobTimes[]
+  shards: CiShardGroup[]
+}
+
+export interface CiEscapeSuspect {
+  number: number
+  title: string
+  author: string
+  url: string
+  reason:
+    "not_run" | "stale" | "job_not_run" | "merged_red" | "merge_skew" | "passed"
+  why: string
+  verified?: string
+}
+
+export interface CiEscapes {
+  repo: string
+  base: string
+  since: string
+  days: number
+  push_runs: number
+  failed_push_runs: number
+  breaks: number
+  escapes: {
+    workflow: string
+    run: number
+    url: string
+    sha: string
+    at: string
+    jobs: string[]
+    tests: string[]
+    reason: string
+    suspects: CiEscapeSuspect[]
+    fixed?: string
+    fixed_after_s?: number
+  }[]
+  reasons: [string, number][]
+  truncated: boolean
+}
+
+export interface CiTimes {
+  repo: string
+  days: number
+  runs: CiRunTimes[]
+  trends: {
+    workflow: string
+    group: string
+    runs: number
+    uneven: number
+    saving_median_s: number
+    slowest: [string, number]
+    slow_setup: number
+    example: string
+  }[]
 }

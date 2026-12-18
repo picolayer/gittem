@@ -290,7 +290,7 @@ pub struct SizePoint {
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git").arg("-C").arg(root).args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=off"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").output().ok()?;
+    let out = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=off"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -376,7 +376,7 @@ fn size_history(root: &Path, head: &str, points: usize) -> Vec<SizePoint> {
         }
     }
     let mut sizes: HashMap<String, u64> = HashMap::new();
-    if let Ok(mut child) = Command::new("git").arg("-C").arg(root).args(["cat-file", "--batch-check=%(objectname) %(objectsize)"]).env("GIT_OPTIONAL_LOCKS", "0").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn() {
+    if let Ok(mut child) = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["cat-file", "--batch-check=%(objectname) %(objectsize)"]).env("GIT_OPTIONAL_LOCKS", "0").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn() {
         use std::io::Write;
         let input: String = blobs.iter().map(|b| format!("{b}\n")).collect();
         let mut stdin = child.stdin.take();

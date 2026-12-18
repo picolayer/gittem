@@ -44,6 +44,9 @@ pub struct Watch {
     /// Run as a job when the watch fires.
     pub wake: Option<String>,
     pub node: Option<String>,
+    /// The agent that set it up: its wake job runs under agent rules.
+    #[serde(default)]
+    pub agent: Option<String>,
     /// Remove after the first event (the default for waits).
     pub once: bool,
     pub created_at: u64,
@@ -64,6 +67,13 @@ pub struct NewWatch {
     pub node: Option<String>,
     pub once: Option<bool>,
     pub hours: Option<u64>,
+    /// Resume the agent session last seen in `worktree` when it fires (Claude Code), instead of
+    /// a `wake` command.
+    #[serde(default)]
+    pub resume: bool,
+    /// Set by the hub from the request, never from the body.
+    #[serde(skip)]
+    pub agent: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -83,6 +93,9 @@ pub struct Event {
     pub watches: Vec<String>,
     /// The wake job started for it, if any.
     pub jobs: Vec<String>,
+    /// For `ci_failed`: the failing tests and the log lines around them, when they could be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
 }
 
 #[derive(Default)]
@@ -114,6 +127,11 @@ impl Watches {
             inner.watches = saved.into_iter().filter(|w| w.expires_at > now).collect();
         }
         Watches { inner: Mutex::new(inner), notify: tokio::sync::Notify::new(), file, poke: Default::default() }
+    }
+
+    /// Run the checker now instead of at its next tick (a watch was added, a branch was fetched).
+    pub fn poke(&self) {
+        self.poke.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     fn save(&self, watches: &[Watch]) {
@@ -154,6 +172,7 @@ impl Watches {
             events,
             wake: n.wake.filter(|s| !s.trim().is_empty()),
             node: n.node,
+            agent: n.agent,
             once: n.once.unwrap_or(false),
             created_at: now,
             expires_at: now + hours * 3_600_000,
@@ -209,8 +228,20 @@ fn matches(w: &Watch, e: &Event) -> bool {
     // Project-wide events (jobs, the target branch moving) reach every watch that names them.
     // So are teammates' messages to the person (not to one branch) and board changes.
     let personal = matches!(e.kind.as_str(), "message" | "board") && e.branch.is_none();
-    if (personal || matches!(e.kind.as_str(), "job_failed" | "job_succeeded" | "base_moved")) && w.events.iter().any(|k| *k == e.kind) {
+    if (personal || matches!(e.kind.as_str(), "job_failed" | "job_succeeded")) && w.events.contains(&e.kind) {
         return true;
+    }
+    if e.kind == "base_moved" {
+        let targets: Vec<&str> = w.branch.iter().chain(w.worktree.iter()).map(String::as_str).collect();
+        if !e.involves.iter().any(|i| i.starts_with('/')) {
+            // The move itself: every watch that asked, except one whose worktree was told
+            // what the move means for it.
+            return !e.involves.iter().filter_map(|i| i.strip_prefix("assessed:")).any(|a| targets.iter().any(|t| *t == a || t.starts_with(&format!("{a}/"))));
+        }
+        // What the move means for one worktree: only to watches on it.
+        if targets.is_empty() {
+            return false;
+        }
     }
     let mut targeted = false;
     if let Some(p) = w.pr {
@@ -250,7 +281,7 @@ pub fn fire(hub: &super::state::Hub, mut e: Event) {
                 w.last_fired_at = Some(now);
                 e.watches.push(w.id.clone());
                 if let Some(cmd) = &w.wake {
-                    wakes.push((w.id.clone(), cmd.clone(), w.node.clone().unwrap_or_else(|| "auto".into())));
+                    wakes.push((w.agent.clone(), cmd.clone(), w.node.clone().unwrap_or_else(|| "auto".into())));
                 }
             }
         }
@@ -264,12 +295,12 @@ pub fn fire(hub: &super::state::Hub, mut e: Event) {
         (e, wakes)
     };
     let mut event = event;
-    for (_, cmd, node) in wakes {
+    for (agent, cmd, node) in wakes {
         // The event goes in environment variables; the command itself is the watcher's own.
         let b64 = base64_encode(serde_json::to_string(&event).unwrap_or_default().as_bytes());
         let pr = event.pr.map(|p| p.to_string()).unwrap_or_default();
         let full = format!("export GITTEM_EVENT_KIND={} GITTEM_PR={} GITTEM_EVENT_SEQ={} GITTEM_EVENT_B64={}; {}", event.kind, pr, event.seq, b64, cmd);
-        match hub.create_job(full, &node, None, Some(&event.project), None) {
+        match hub.create_job(full, &node, None, Some(&event.project), None, super::state::JobWho { agent, stage: None }) {
             Ok(j) => event.jobs.push(j.id),
             Err(err) => tracing::warn!("watch wake job failed to start: {err}"),
         }
@@ -284,6 +315,23 @@ pub fn fire(hub: &super::state::Hub, mut e: Event) {
     tracing::info!("event {} in {}: {}", event.kind, event.project, event.title);
     hub.emit("watch_event", &event);
     hub.watches.notify.notify_waiters();
+}
+
+/// Fire `e`, a `ci_failed` event, once why run `run` failed has been read: 30 s at most, then
+/// without it.
+fn fire_with_failure(hub: &SharedHub, path: std::path::PathBuf, run: u64, mut e: Event) {
+    let hub = hub.clone();
+    std::thread::spawn(move || {
+        if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            if let Ok(f) = rt.block_on(async { tokio::time::timeout(Duration::from_secs(30), crate::forge::run_failure(&path, run)).await }) {
+                if f.error.is_none() {
+                    let tests: Vec<String> = f.jobs.iter().flat_map(|j| j.summary.tests.iter().cloned()).collect();
+                    e.failure = Some(f.render() + &crate::cireport::flaky_note(&path, &tests) + &crate::quarantine::note_for(&path, &tests));
+                }
+            }
+        }
+        fire(&hub, e);
+    });
 }
 
 fn base64_encode(b: &[u8]) -> String {
@@ -302,8 +350,19 @@ fn base64_encode(b: &[u8]) -> String {
     s
 }
 
+/// Events a parked change wakes its agent for: something to fix.
+pub const PARK_KINDS: &[&str] = &["ci_failed", "changes_requested", "conflict"];
+
+/// The wake command that resumes a Claude Code session in its worktree. The event reaches it
+/// through the environment (kind and PR number), never pasted into the command.
+pub fn resume_command(worktree: &str, session: &str) -> String {
+    let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    let prompt = "gittem woke you: $GITTEM_EVENT_KIND${GITTEM_PR:+ on PR #$GITTEM_PR}. The event is base64 JSON in \\$GITTEM_EVENT_B64. Find out what happened with the gittem tools (ci_failure for CI, conflicts for a conflict, github for reviews), fix it, verify, push, and park again with watch {resume: true}.";
+    format!("cd {} && claude -p \"{prompt}\" --resume {}", q(worktree), q(session))
+}
+
 pub fn event(project: &str, kind: &str, title: String, detail: String) -> Event {
-    Event { seq: 0, at: 0, project: project.to_string(), kind: kind.to_string(), title, detail, pr: None, branch: None, url: None, involves: vec![], watches: vec![], jobs: vec![] }
+    Event { seq: 0, at: 0, project: project.to_string(), kind: kind.to_string(), title, detail, pr: None, branch: None, url: None, involves: vec![], watches: vec![], jobs: vec![], failure: None }
 }
 
 /// A job finished: tell watches.
@@ -360,7 +419,16 @@ fn pr_transitions(hub: &SharedHub, project: &str, p: &crate::forge::ChangeReques
     }
     if prev.1 != now.1 {
         match now.1.as_str() {
-            "failure" => fire(hub, pr_event(project, "ci_failed", p, "the last commit's checks failed".into())),
+            "failure" => {
+                let e = pr_event(project, "ci_failed", p, "the last commit's checks failed".into());
+                // The newest failed run on the PR's branch says why.
+                let run = hub.forge.peek(project).and_then(|v| v.runs.iter().find(|r| r.branch == p.branch && matches!(r.conclusion.as_deref(), Some("failure" | "timed_out"))).map(|r| r.id));
+                let path = hub.projects().into_iter().find(|x| x.id == project).map(|x| x.path.clone());
+                match (run, path) {
+                    (Some(run), Some(path)) => fire_with_failure(hub, path, run, e),
+                    _ => fire(hub, e),
+                }
+            }
             "success" => fire(hub, pr_event(project, "ci_passed", p, "all checks on the last commit passed".into())),
             _ => {}
         }
@@ -437,13 +505,17 @@ fn tick(hub: &SharedHub, rt: &tokio::runtime::Handle, last_fetch: &mut HashMap<S
                     "success" => "ci_passed",
                     _ => continue,
                 };
-                let mut e = event(&id, kind, format!("{} {} on {}", r.workflow, if kind == "ci_failed" { "failed" } else { "passed" }, r.branch), format!("{} · {}", r.title, &r.sha.chars().take(8).collect::<String>()));
+                let mut e = event(&id, kind, format!("{} {} on {}", r.workflow, if kind == "ci_failed" { "failed" } else { "passed" }, r.branch), format!("{} · {}", r.title, r.sha.chars().take(8).collect::<String>()));
                 e.branch = Some(r.branch.clone());
                 e.url = Some(r.url.clone());
                 e.involves.push(r.branch.clone());
                 // Link to the open PR for this branch, so PR watches hear about it.
                 e.pr = v.open_pulls.iter().find(|p| p.branch == r.branch).map(|p| p.number);
-                fire(hub, e);
+                if kind == "ci_failed" {
+                    fire_with_failure(hub, p.path.clone(), r.id, e);
+                } else {
+                    fire(hub, e);
+                }
             }
             if !v.runs.is_empty() {
                 hub.watches.inner.lock().unwrap().runs_ready.insert(id.clone());
@@ -490,16 +562,47 @@ fn tick(hub: &SharedHub, rt: &tokio::runtime::Handle, last_fetch: &mut HashMap<S
         if let Some(base) = super::worktrees::default_branch(&p.path) {
             if let Some(head) = super::worktrees::rev(&p.path, &base) {
                 let prev = hub.watches.inner.lock().unwrap().base_heads.insert(id.clone(), head.clone());
+                if prev.as_ref() != Some(&head) {
+                    super::cov::base_moved(hub, &id, &p.path, &head);
+                }
                 if prev.as_ref().is_some_and(|x| *x != head) {
-                    let subject = super::worktrees::subject(&p.path, &head).unwrap_or_default();
-                    let mut e = event(&id, "base_moved", format!("{base} moved to {}", &head[..8.min(head.len())]), subject);
-                    e.branch = Some(base.rsplit('/').next().unwrap_or(&base).to_string());
-                    e.involves.push(base.clone());
-                    fire(hub, e);
+                    // Each worktree with a change of its own is told what a rebase would bring
+                    // in; the move itself goes to the other watches. Tracing takes a moment.
+                    let (hub, p, id) = (hub.clone(), p.clone(), id.clone());
+                    std::thread::spawn(move || base_moved(&hub, &id, &p.path, p.index().as_deref(), &base, &head));
                 }
             }
         }
     }
+}
+
+/// The default branch moved to `head`: one event per worktree that has a change (does the move
+/// reach it?), then the move itself for every other watch that asked for `base_moved`.
+fn base_moved(hub: &SharedHub, id: &str, repo: &std::path::Path, idx: Option<&crate::index::CodeIndex>, base: &str, head: &str) {
+    let short = base.rsplit('/').next().unwrap_or(base).to_string();
+    let mut assessed = Vec::new();
+    if let Some(idx) = idx {
+        for (path, _, branch, _, _, prunable) in super::worktrees::list(repo).into_iter().take(16) {
+            if prunable || branch.as_deref() == Some(short.as_str()) {
+                continue;
+            }
+            let Some(b) = crate::basemove::assess(&path, idx, &short, head) else { continue };
+            let (title, detail) = crate::basemove::describe(&b);
+            let mut e = event(id, "base_moved", title, detail);
+            e.branch = b.branch.clone();
+            e.involves.push(b.worktree.clone());
+            e.involves.extend(b.branch.clone());
+            assessed.push(format!("assessed:{}", b.worktree));
+            assessed.extend(b.branch.iter().map(|x| format!("assessed:{x}")));
+            fire(hub, e);
+        }
+    }
+    let subject = super::worktrees::subject(repo, head).unwrap_or_default();
+    let mut e = event(id, "base_moved", format!("{base} moved to {}", &head[..8.min(head.len())]), subject);
+    e.branch = Some(short);
+    e.involves.push(base.to_string());
+    e.involves.extend(assessed);
+    fire(hub, e);
 }
 
 pub fn spawn(hub: SharedHub) {
@@ -570,6 +673,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn resume_commands_quote_what_they_name() {
+        let c = resume_command("/wt/it's here", "abc-1");
+        assert!(c.starts_with("cd '/wt/it'\\''s here' && claude -p \""), "{c}");
+        assert!(c.ends_with("--resume 'abc-1'"), "{c}");
+        // The event reaches it through the environment only.
+        assert!(c.contains("$GITTEM_EVENT_KIND") && !c.contains("GITTEM_EVENT_TITLE"));
+        let out = std::process::Command::new("sh").arg("-c").arg(format!("claude() {{ printf '%s|' \"$PWD\" \"$@\"; }}; cd /; GITTEM_EVENT_KIND=ci_failed GITTEM_PR=7 eval {}", crate::impact::shell_quote(&c.replacen("cd '/wt/it'\\''s here'", "cd /", 1)))).output().unwrap();
+        let got = String::from_utf8_lossy(&out.stdout);
+        assert!(got.contains("gittem woke you: ci_failed on PR #7.") && got.ends_with("--resume|abc-1|"), "{got}");
+    }
+
+    #[test]
     fn b64() {
         assert_eq!(base64_encode(b"hello"), "aGVsbG8=");
         assert_eq!(base64_encode(b"hi!"), "aGkh");
@@ -577,7 +692,7 @@ mod tests {
 
     #[test]
     fn matching() {
-        let w = Watch { id: "w".into(), project: "p".into(), label: None, pr: Some(7), branch: None, worktree: None, events: vec!["merged".into()], wake: None, node: None, once: true, created_at: 0, expires_at: u64::MAX, fired: 0, last_fired_at: None };
+        let w = Watch { id: "w".into(), project: "p".into(), label: None, pr: Some(7), branch: None, worktree: None, events: vec!["merged".into()], wake: None, node: None, agent: None, once: true, created_at: 0, expires_at: u64::MAX, fired: 0, last_fired_at: None };
         let mut e = event("p", "merged", "x".into(), String::new());
         e.pr = Some(7);
         assert!(matches(&w, &e));
@@ -590,5 +705,19 @@ mod tests {
         let mut c = event("p", "conflict", "x".into(), String::new());
         c.involves = vec!["/wt/a".into(), "/wt/b".into()];
         assert!(matches(&w2, &c));
+
+        // A base move: worktree a was told what it means for it; b wasn't assessed.
+        let watch = |wt: Option<&str>, branch: Option<&str>| Watch { pr: None, worktree: wt.map(String::from), branch: branch.map(String::from), events: vec!["base_moved".into()], ..w.clone() };
+        let (on_a, on_b, any, by_branch) = (watch(Some("/wt/a"), None), watch(Some("/wt/b"), None), watch(None, None), watch(None, Some("fix-a")));
+        let mut mine = event("p", "base_moved", "main moved: nothing reaches".into(), String::new());
+        mine.involves = vec!["/wt/a".into(), "fix-a".into()];
+        mine.branch = Some("fix-a".into());
+        let mut moved = event("p", "base_moved", "main moved".into(), String::new());
+        moved.branch = Some("main".into());
+        moved.involves = vec!["origin/main".into(), "assessed:/wt/a".into(), "assessed:fix-a".into()];
+        assert!(matches(&on_a, &mine) && matches(&by_branch, &mine));
+        assert!(!matches(&on_b, &mine) && !matches(&any, &mine));
+        assert!(!matches(&on_a, &moved) && !matches(&by_branch, &moved));
+        assert!(matches(&on_b, &moved) && matches(&any, &moved));
     }
 }

@@ -50,6 +50,11 @@ pub struct Identity {
 }
 
 impl Identity {
+    #[cfg(test)]
+    pub fn for_test(seed: u8) -> Identity {
+        let key = SigningKey::from_bytes(&[seed; 32]);
+        Identity { id: hex(key.verifying_key().as_bytes()), key, user: "test".into() }
+    }
     pub fn short(&self) -> &str {
         &self.id[..8]
     }
@@ -63,7 +68,7 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn unhex(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return None;
     }
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
@@ -77,13 +82,20 @@ pub fn verify(id: &str, msg: &[u8], sig: &str) -> bool {
 }
 
 fn git_user() -> Option<String> {
-    let o = std::process::Command::new("git").args(["config", "--global", "user.name"]).output().ok()?;
+    let o = std::process::Command::new(crate::sysdetect::git()).args(["config", "--global", "user.name"]).output().ok()?;
     let s = String::from_utf8(o.stdout).ok()?.trim().to_string();
     (!s.is_empty()).then_some(s)
 }
 
 fn identity_file() -> PathBuf {
     gittem_dir().join("hub-identity.json")
+}
+
+/// This hub's public key (hex) and user, when it has one. Never creates one.
+pub fn my_id() -> Option<(String, String)> {
+    let f: IdentityFile = serde_json::from_slice(&std::fs::read(identity_file()).ok()?).ok()?;
+    let seed = <[u8; 32]>::try_from(unhex(&f.secret)?.as_slice()).ok()?;
+    Some((hex(SigningKey::from_bytes(&seed).verifying_key().as_bytes()), f.user))
 }
 
 fn load_identity() -> (Identity, Option<String>) {

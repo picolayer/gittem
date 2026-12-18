@@ -6,3 +6,11 @@ resolver = "3"
 lto = "thin"
 codegen-units = 4
 strip = true
+
+# Style lints the code doesn't follow (they arrived with newer clippy releases). Everything else
+# clippy finds fails CI (`cargo clippy --all-targets -- -D warnings`).
+[workspace.lints.clippy]
+collapsible_if = "allow"
+type_complexity = "allow"
+too_many_arguments = "allow"
+unnecessary_sort_by = "allow"

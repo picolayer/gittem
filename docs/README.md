@@ -4,6 +4,7 @@ What to read depends on what you want.
 
 | You want to | Read |
 |---|---|
+| See everything gittem does, one line per feature | [FEATURES.md](FEATURES.md) |
 | Install gittem and see it work | [guide/getting-started.md](guide/getting-started.md) |
 | Learn what a page in the GUI is for and how to act on it | the [guide](#guide), one page per sidebar group |
 | Set up a coding agent to use gittem | [guide/agents.md](guide/agents.md) |
@@ -23,6 +24,11 @@ How to use each feature: the question it answers, what you see, how to act, the 
 | [in-flight.md](guide/in-flight.md) | Worktrees, Pull requests, Conflicts, Watches, Jobs |
 | [codebase.md](guide/codebase.md) | Code, Services, Dependencies, Design system |
 | [health.md](guide/health.md) | Agent context, Dead code, Comments |
+| [secrets.md](guide/secrets.md) | Secrets: sync, `gm run`, jobs and services with secrets, what agents may use, the audit log, the limits |
+| [architecture-docs.md](guide/architecture-docs.md) | Architecture docs checked against the code: broken references, what a change breaks, undocumented services |
+| [changelog.md](guide/changelog.md) | A semantic changelog: what a change does to the public surface, entries per change, the CI check, releases with semantic versions |
+| [worktrees.md](guide/worktrees.md) | Making worktrees ready to work in in a second, their ports, the trash, `.gittem/worktrees.yaml`, Claude Code, T3 Code, Orca and Conductor |
+| [local-services.md](guide/local-services.md) | Local services: declare the API, web app and workers once, start them by name with their secrets |
 | [team.md](guide/team.md) | Teammates' hubs, the shared board, messages, path leases, the shared cache |
 | [system.md](guide/system.md) | Nodes, job placement, Settings, previews and the roadmap |
 | [agents.md](guide/agents.md) | The recommended workflow for a coding agent, step by step |
