@@ -75,12 +75,11 @@ pub fn os_name() -> String {
     sysinfo::System::long_os_version()
         .ok()
         .or_else(|| sysinfo::System::name().ok())
-        .map(|s| s.to_string())
         .unwrap_or_else(|| std::env::consts::OS.to_string())
 }
 
 pub fn host_name() -> String {
-    sysinfo::System::host_name().ok().map(|s| s.to_string()).unwrap_or_else(|| "unknown".into())
+    sysinfo::System::host_name().ok().unwrap_or_else(|| "unknown".into())
 }
 
 pub fn slug(s: &str) -> String {

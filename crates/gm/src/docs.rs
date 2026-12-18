@@ -236,7 +236,7 @@ fn change(root: &Path, base_sha: &str) -> (HashSet<String>, BTreeMap<String, Str
     let mut it = out.split('\0').filter(|s| !s.is_empty());
     while let Some(st) = it.next() {
         match st.chars().next() {
-            Some('R') | Some('C') => {
+            Some('R' | 'C') => {
                 let (Some(a), Some(b)) = (it.next(), it.next()) else { break };
                 if st.starts_with('R') {
                     renamed.insert(a.to_string(), b.to_string());

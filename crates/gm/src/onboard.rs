@@ -154,7 +154,7 @@ pub async fn onboard(path: &Path, name: Option<String>, dry_run: bool, hub: &Hub
         let t = idx.topology();
         let mut units: BTreeMap<String, usize> = BTreeMap::new();
         for u in &t.units {
-            *units.entry(u.kind.to_string()).or_default() += 1;
+            *units.entry(u.kind.clone()).or_default() += 1;
         }
         let links = t.links.len();
         let fw = test_frameworks(&r, &idx);
