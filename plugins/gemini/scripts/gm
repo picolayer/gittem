@@ -1,0 +1,27 @@
+#!/bin/sh
+# Runs gittem's `gm` for the plugin's hooks and MCP server.
+#
+# gm is installed on its own (see https://github.com/picolayer/gittem). An agent app opened from
+# the Dock or a launcher gets a short PATH, so look in the usual install folders too.
+# GITTEM_GM names a gm to use instead.
+for c in "${GITTEM_GM:-}" "$(command -v gm 2>/dev/null)" "$HOME/.cargo/bin/gm" "$HOME/.local/bin/gm" /opt/homebrew/bin/gm /usr/local/bin/gm; do
+  if [ -n "$c" ] && [ -f "$c" ] && [ -x "$c" ]; then
+    exec "$c" "$@"
+  fi
+done
+
+how="gittem's plugin needs gm: install it with \`curl -fsSL https://raw.githubusercontent.com/picolayer/gittem/main/scripts/install.sh | sh\` (or \`cargo install --path crates/gm\` from a clone of https://github.com/picolayer/gittem), then run \`gm up\` in your repository."
+
+if [ "${1:-}" = context ] && [ "${2:-}" = hook ]; then
+  # A hook must never get in the agent's way: read its input and print nothing, except in Claude
+  # Code (no --agent), which shows a session start's systemMessage to the person, not the agent.
+  input=$(cat)
+  case "$*:$input" in
+    *--agent*) ;;
+    *'"SessionStart"'*) printf '{"systemMessage": "%s"}\n' "$(printf '%s' "$how" | sed 's/"/\\"/g')" ;;
+  esac
+  exit 0
+fi
+
+echo "$how" >&2
+exit 127

@@ -1,0 +1,10 @@
+{
+  "name": "gittem",
+  "displayName": "gittem",
+  "description": "Puts what matters in front of the agent at each step: notes on the code it reads, who uses what it edits, flaky tests, generated files it shouldn't edit, other agents' work. Adds gittem's MCP tools for reading code by symbol, checking changes and waiting on CI. Needs gm installed and a gittem hub running.",
+  "author": { "name": "gittem", "url": "https://gittem.com" },
+  "homepage": "https://gittem.com",
+  "repository": "https://github.com/picolayer/gittem",
+  "license": "MIT",
+  "keywords": ["context", "code-index", "mcp", "ci", "worktrees", "notes"]
+}

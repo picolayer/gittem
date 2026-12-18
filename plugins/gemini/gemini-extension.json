@@ -1,0 +1,15 @@
+{
+  "name": "gittem",
+  "version": "0.1.0",
+  "description": "Context from your gittem hub at each step, and gittem's MCP tools for reading code by symbol, checking changes and waiting on CI. Needs gm installed and a gittem hub running.",
+  "mcpServers": {
+    "gittem": {
+      "command": "sh",
+      "args": [
+        "${extensionPath}${/}scripts${/}gm",
+        "mcp"
+      ]
+    }
+  },
+  "contextFileName": "GEMINI.md"
+}
