@@ -1,0 +1,263 @@
+//! `gm secrets`: sync, list, get, set, unset, trust, log and export.
+
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use super::audit::audit;
+use super::env::env_for;
+use super::store::{Item, Meta, read_items, write_items, write_private};
+use super::sync::{sync, sync_opts};
+use super::{POLICY_FILE, Policy, PolicyFrom, detect_agent, dir, hash, keystore, load_policy, read_audit, read_meta};
+use anyhow::{Context, Result, anyhow, bail};
+
+#[derive(clap::Subcommand)]
+pub enum Cmd {
+    /// Fetch the stage's secrets from the source (e.g. AWS Secrets Manager) into the encrypted
+    /// store on this machine. Other people's personal secrets are never fetched.
+    Sync {
+        #[arg(long)]
+        stage: Vec<String>,
+        /// Every stage in the policy.
+        #[arg(long)]
+        all: bool,
+        /// Only list the names each stage would get (reads no value, writes nothing).
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Names on this machine per stage (never values), when they were synced, and the policy.
+    List {
+        #[arg(long)]
+        stage: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print one value (people only, at a terminal).
+    Get {
+        name: String,
+        #[arg(long)]
+        stage: Option<String>,
+    },
+    /// Store a value only on this machine (kept across syncs), read from stdin.
+    Set {
+        name: String,
+        #[arg(long)]
+        stage: Option<String>,
+    },
+    /// Remove a value stored with `set`.
+    Unset {
+        name: String,
+        #[arg(long)]
+        stage: Option<String>,
+    },
+    /// Let agents use the working copy of .gittem/secrets.yaml before it is merged (people only).
+    Trust,
+    /// Who used which secrets, when (agents and you).
+    Log {
+        #[arg(long, default_value_t = 30)]
+        last: usize,
+    },
+    /// Write the stage's variables to a file for a program that only reads .env files (people
+    /// only; prefer gm run). The file is written 0600; delete it when done.
+    Export {
+        #[arg(long)]
+        stage: Option<String>,
+        #[arg(long)]
+        out: PathBuf,
+    },
+}
+
+fn person_only(what: &str) -> Result<()> {
+    if let Some(a) = detect_agent() {
+        bail!("{what} is for people, not agents ({a} detected); agents use secrets through gm run");
+    }
+    Ok(())
+}
+
+pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
+    match cmd {
+        Cmd::Sync { stage, all, dry_run } => {
+            let (p, from) = load_policy(root, detect_agent().is_some())?;
+            let stages = if all {
+                p.stages.clone()
+            } else if stage.is_empty() {
+                vec![p.default_stage()]
+            } else {
+                stage
+            };
+            for s in &stages {
+                if !p.stages.is_empty() && !p.stages.contains(s) {
+                    bail!("{s} isn't a stage in {POLICY_FILE} ({})", p.stages.join(", "));
+                }
+            }
+            if from == PolicyFrom::Working {
+                eprintln!(
+                    "note: {POLICY_FILE} has changes not on the default branch; agents keep using the reviewed one"
+                );
+            }
+            if dry_run {
+                for r in sync_opts(root, &p, &stages, detect_agent(), true).await? {
+                    let skipped: Vec<String> = r.skipped.iter().map(|(k, n)| format!("{n} {k}")).collect();
+                    println!("{}: would get {} names (skipped: {})", r.stage, r.synced, skipped.join(", "));
+                    for n in &r.names {
+                        println!("  {n}");
+                    }
+                }
+                return Ok(0);
+            }
+            for r in sync(root, &p, &stages, detect_agent()).await? {
+                let skipped: Vec<String> = r.skipped.iter().map(|(k, n)| format!("{n} {k}")).collect();
+                println!(
+                    "✓ {}: {} secrets synced in {:.1}s (skipped: {})",
+                    r.stage,
+                    r.synced,
+                    r.ms as f64 / 1000.0,
+                    if skipped.is_empty() { "none".into() } else { skipped.join(", ") }
+                );
+                if !r.failed.is_empty() {
+                    println!(
+                        "· {} couldn't be read (no access?): {}",
+                        r.failed.len(),
+                        r.failed.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
+                    );
+                }
+            }
+            println!("Run commands with them: gm run -- <command>   (stored encrypted, key in the {})", keystore());
+            Ok(0)
+        }
+        Cmd::List { stage, json } => {
+            let (p, from) = load_policy(root, false)?;
+            let stages = stage
+                .map(|s| vec![s])
+                .unwrap_or_else(|| if p.stages.is_empty() { vec![p.default_stage()] } else { p.stages.clone() });
+            if json {
+                let v: Vec<_> = stages.iter().filter_map(|s| read_meta(root, s)).collect();
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({ "policy": from, "keystore": keystore(), "stages": v })
+                    )?
+                );
+                return Ok(0);
+            }
+            println!(
+                "policy: {}",
+                match &from {
+                    PolicyFrom::Reviewed(r) => format!("reviewed ({r})"),
+                    PolicyFrom::Trusted => "trusted working copy".into(),
+                    PolicyFrom::Working => "working copy, not reviewed (agents can't use it)".into(),
+                }
+            );
+            for s in stages {
+                match read_meta(root, &s) {
+                    Some(m) => {
+                        let mut by: BTreeMap<&str, usize> = BTreeMap::new();
+                        m.names.values().for_each(|n| *by.entry(n.kind.as_str()).or_insert(0) += 1);
+                        let kinds: Vec<String> = by.iter().map(|(k, n)| format!("{n} {k}")).collect();
+                        println!(
+                            "\n{s}: {} names, synced {} ({})",
+                            m.names.len(),
+                            m.synced_at.map(crate::sysdetect::fmt_ms_date).unwrap_or_else(|| "never".into()),
+                            kinds.join(", ")
+                        );
+                        let names: Vec<&String> = m.names.keys().collect();
+                        for chunk in names.chunks(4) {
+                            println!("  {}", chunk.iter().map(|n| format!("{n:<34}")).collect::<String>().trim_end());
+                        }
+                    }
+                    None => println!("\n{s}: not synced (gm secrets sync --stage {s})"),
+                }
+            }
+            Ok(0)
+        }
+        Cmd::Get { name, stage } => {
+            person_only("gm secrets get")?;
+            let (p, _) = load_policy(root, false)?;
+            let stage = stage.unwrap_or_else(|| p.default_stage());
+            let items = read_items(root, &stage)?;
+            let i = items.get(&name).ok_or_else(|| anyhow!("no {name} in {stage}"))?;
+            audit(root, &None, "get", &stage, &name, 1, true);
+            println!("{}", i.value);
+            Ok(0)
+        }
+        Cmd::Set { name, stage } => {
+            person_only("gm secrets set")?;
+            let (p, _) = load_policy(root, false)?;
+            let stage = stage.unwrap_or_else(|| p.default_stage());
+            let mut v = String::new();
+            std::io::stdin().read_to_string(&mut v)?;
+            let v = v.trim_end_matches(['\n', '\r']).to_string();
+            let mut items = read_items(root, &stage)?;
+            items.insert(name.clone(), Item { value: v, from: "local".into(), kind: "local".into() });
+            let meta = read_meta(root, &stage).unwrap_or(Meta {
+                stage: stage.clone(),
+                source: "local".into(),
+                ..Default::default()
+            });
+            write_items(root, &stage, &items, meta)?;
+            audit(root, &None, "set", &stage, &name, 1, true);
+            println!("✓ {name} stored for {stage} on this machine");
+            Ok(0)
+        }
+        Cmd::Unset { name, stage } => {
+            person_only("gm secrets unset")?;
+            let (p, _) = load_policy(root, false)?;
+            let stage = stage.unwrap_or_else(|| p.default_stage());
+            let mut items = read_items(root, &stage)?;
+            if items.get(&name).is_none_or(|i| i.kind != "local") {
+                bail!("{name} isn't a local value in {stage}");
+            }
+            items.remove(&name);
+            write_items(root, &stage, &items, read_meta(root, &stage).unwrap_or_default())?;
+            audit(root, &None, "unset", &stage, &name, 1, true);
+            println!("✓ removed {name} from {stage}");
+            Ok(0)
+        }
+        Cmd::Trust => {
+            person_only("gm secrets trust")?;
+            let text = std::fs::read_to_string(root.join(POLICY_FILE)).context("no .gittem/secrets.yaml")?;
+            serde_yaml_ng::from_str::<Policy>(&text).context("reading .gittem/secrets.yaml")?;
+            std::fs::create_dir_all(dir(root))?;
+            write_private(&dir(root).join("trusted-policy"), hash(&text).as_bytes())?;
+            audit(root, &None, "trust", "", &hash(&text), 0, true);
+            println!("✓ agents here now use this copy of {POLICY_FILE}, until it changes");
+            Ok(0)
+        }
+        Cmd::Log { last } => {
+            for e in read_audit(root, last) {
+                println!(
+                    "{}  {:<18} {:<6} {:<12} {:>4} names  {}{}",
+                    crate::sysdetect::fmt_ms_date(e.at),
+                    e.who,
+                    e.action,
+                    e.stage,
+                    e.names,
+                    if e.allowed { "" } else { "DENIED " },
+                    e.detail
+                );
+            }
+            Ok(0)
+        }
+        Cmd::Export { stage, out } => {
+            person_only("gm secrets export")?;
+            let (p, _) = load_policy(root, false)?;
+            let stage = stage.unwrap_or_else(|| p.default_stage());
+            let target = if out.is_absolute() { out.clone() } else { std::env::current_dir()?.join(&out) };
+            let (items, app) = env_for(root, &p, &stage, target.parent().unwrap_or(root))?;
+            let mut s = format!(
+                "# written by gm secrets export ({stage}{}); prefer `gm run`, and delete this file when done\n",
+                app.map(|a| format!(", {a}")).unwrap_or_default()
+            );
+            for (k, i) in &items {
+                s.push_str(&format!(
+                    "{k}=\"{}\"\n",
+                    i.value.replace('\\', "\\\\").replace('"', "\\\"").replace('$', "$$").replace('\n', "\\n")
+                ));
+            }
+            write_private(&target, s.as_bytes())?;
+            audit(root, &None, "export", &stage, &target.to_string_lossy(), items.len(), true);
+            println!("✓ {} variables written to {} (0600)", items.len(), target.display());
+            Ok(0)
+        }
+    }
+}
