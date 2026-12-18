@@ -35,13 +35,28 @@ pub async fn run(a: UpArgs) -> anyhow::Result<()> {
     // 2. A hub (before onboarding, so the project is added to it).
     let token = crate::hub::load_or_create_token(None)?;
     let hub_started = ensure_hub(&a.hub, &token, &root).await?;
-    step(true, &if hub_started { format!("started a hub at {} (log: {})", a.hub, crate::sysdetect::gittem_dir().join("hub.log").display()) } else { format!("hub at {}", a.hub) });
+    step(
+        true,
+        &if hub_started {
+            format!("started a hub at {} (log: {})", a.hub, crate::sysdetect::gittem_dir().join("hub.log").display())
+        } else {
+            format!("hub at {}", a.hub)
+        },
+    );
 
     // 1. Project settings, and the project added to the hub.
     let target = crate::onboard::hub_target(a.hub.clone(), Some(token.clone()), false);
     let fresh = !root.join(crate::onboard::PROJECT_FILE).exists();
     let (_, report) = crate::onboard::init(&root, None, &target).await?;
-    step(true, &format!("project {}{}: {}", report.name, if fresh { " (settings written to .gittem/project.yaml)" } else { "" }, report.hub.as_deref().unwrap_or("")));
+    step(
+        true,
+        &format!(
+            "project {}{}: {}",
+            report.name,
+            if fresh { " (settings written to .gittem/project.yaml)" } else { "" },
+            report.hub.as_deref().unwrap_or("")
+        ),
+    );
 
     // 3. Toolchain.
     let langs = languages(&root);
@@ -56,10 +71,21 @@ pub async fn run(a: UpArgs) -> anyhow::Result<()> {
         for r in &need {
             if a.yes {
                 println!("  installing {} ({}): {}", r.name, r.why, r.script);
-                let ok = Command::new("sh").arg("-c").arg(&r.script).env("PATH", crate::toolchain::path_env()).env("PNPM_HOME", crate::toolchain::pnpm_home()).stdin(Stdio::null()).status().is_ok_and(|s| s.success()) && crate::toolchain::locate(&root, "", r.bin).is_some();
+                let ok = Command::new("sh")
+                    .arg("-c")
+                    .arg(&r.script)
+                    .env("PATH", crate::toolchain::path_env())
+                    .env("PNPM_HOME", crate::toolchain::pnpm_home())
+                    .stdin(Stdio::null())
+                    .status()
+                    .is_ok_and(|s| s.success())
+                    && crate::toolchain::locate(&root, "", r.bin).is_some();
                 step(ok, &format!("{} {}", r.name, if ok { "installed" } else { "failed to install" }));
             } else {
-                step(false, &format!("{} isn't installed ({}): `gm up --yes` installs it with {}", r.name, r.why, r.script));
+                step(
+                    false,
+                    &format!("{} isn't installed ({}): `gm up --yes` installs it with {}", r.name, r.why, r.script),
+                );
             }
         }
         if need.is_empty() || a.yes {
@@ -67,7 +93,8 @@ pub async fn run(a: UpArgs) -> anyhow::Result<()> {
         }
     }
     for t in &tc.tools {
-        let units = if t.units.iter().all(|u| u.is_empty()) { String::new() } else { format!(" in {}", short_units(&t.units)) };
+        let units =
+            if t.units.iter().all(|u| u.is_empty()) { String::new() } else { format!(" in {}", short_units(&t.units)) };
         match &t.path {
             Some(_) => step(true, &format!("{} {}: {}{units}", t.lang, t.job, t.tool)),
             None => step(false, &format!("{} {}: {}{units} is missing — {}", t.lang, t.job, t.tool, t.install)),
@@ -79,8 +106,16 @@ pub async fn run(a: UpArgs) -> anyhow::Result<()> {
         match crate::secrets::load_policy(&root, false) {
             Ok((p, _)) => {
                 let stage = p.default_stage();
-                match crate::secrets::sync(&root, &p, std::slice::from_ref(&stage), crate::secrets::detect_agent()).await {
-                    Ok(r) => step(true, &format!("secrets: {} {stage} secrets synced, encrypted on this machine; commands get them with gm run -- <command>", r.first().map_or(0, |r| r.synced))),
+                match crate::secrets::sync(&root, &p, std::slice::from_ref(&stage), crate::secrets::detect_agent())
+                    .await
+                {
+                    Ok(r) => step(
+                        true,
+                        &format!(
+                            "secrets: {} {stage} secrets synced, encrypted on this machine; commands get them with gm run -- <command>",
+                            r.first().map_or(0, |r| r.synced)
+                        ),
+                    ),
                     Err(e) => step(false, &format!("secrets: {e}; then gm secrets sync")),
                 }
             }
@@ -90,50 +125,81 @@ pub async fn run(a: UpArgs) -> anyhow::Result<()> {
 
     // 4. Agents.
     match write_mcp(&root, &a.hub)? {
-        Some(f) => step(true, &format!("agents: gittem's MCP tools added to {f} (Claude Code, Cursor and others read it)")),
+        Some(f) => {
+            step(true, &format!("agents: gittem's MCP tools added to {f} (Claude Code, Cursor and others read it)"))
+        }
         None => step(true, "agents: gittem's MCP tools already in .mcp.json"),
     }
 
     // 5. Warm-up: the hub starts the resident checkers for this checkout.
     let client = reqwest::Client::new();
-    let url = format!("{}/api/diagnostics?path={}&wait=0", a.hub.trim_end_matches('/'), urlencode(&root.to_string_lossy()));
+    let url =
+        format!("{}/api/diagnostics?path={}&wait=0", a.hub.trim_end_matches('/'), urlencode(&root.to_string_lossy()));
     let _ = client.get(&url).bearer_auth(&token).timeout(Duration::from_secs(10)).send().await;
     step(true, "warming up: type checkers and the code index start in the background");
 
     let missing: Vec<&Resolved> = tc.tools.iter().filter(|t| t.path.is_none()).collect();
     if missing.is_empty() {
-        println!("\nReady in {:.1}s. Agents in this folder now have code search, exact references, new-error checks (diagnostics), affected tests and coverage.", t0.elapsed().as_secs_f64());
+        println!(
+            "\nReady in {:.1}s. Agents in this folder now have code search, exact references, new-error checks (diagnostics), affected tests and coverage.",
+            t0.elapsed().as_secs_f64()
+        );
     } else {
-        println!("\nPartly ready in {:.1}s: code search, references and affected tests work; {} of {} tools are missing, so checks and coverage for them don't run yet.", t0.elapsed().as_secs_f64(), missing.len(), tc.tools.len());
+        println!(
+            "\nPartly ready in {:.1}s: code search, references and affected tests work; {} of {} tools are missing, so checks and coverage for them don't run yet.",
+            t0.elapsed().as_secs_f64(),
+            missing.len(),
+            tc.tools.len()
+        );
     }
-    let added_dirs: Vec<String> = crate::toolchain::user_tool_dirs().into_iter().filter(|d| d.is_dir() && !std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|x| &x == d))).map(|d| d.display().to_string()).collect();
+    let added_dirs: Vec<String> = crate::toolchain::user_tool_dirs()
+        .into_iter()
+        .filter(|d| d.is_dir() && !std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|x| &x == d)))
+        .map(|d| d.display().to_string())
+        .collect();
     if !added_dirs.is_empty() {
-        println!("Tools were installed outside your PATH; open a new shell, or: export PATH=\"{}:$PATH\"", added_dirs.join(":"));
+        println!(
+            "Tools were installed outside your PATH; open a new shell, or: export PATH=\"{}:$PATH\"",
+            added_dirs.join(":")
+        );
     }
     if a.no_install && !missing.is_empty() {
         println!("{} tool(s) missing: `gm up` installs them (without --no-install).", missing.len());
     } else if missing.iter().any(|t| t.source == "default") {
-        println!("{} tool(s) the project doesn't have yet: `gm up --yes` adds them with the commands above.", missing.iter().filter(|t| t.source == "default").count());
+        println!(
+            "{} tool(s) the project doesn't have yet: `gm up --yes` adds them with the commands above.",
+            missing.iter().filter(|t| t.source == "default").count()
+        );
     }
     Ok(())
 }
 
 pub fn git_root(p: &Path) -> Option<PathBuf> {
-    let o = Command::new(crate::sysdetect::git()).arg("-C").arg(p).args(["rev-parse", "--show-toplevel"]).stderr(Stdio::null()).output().ok()?;
+    let o = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(p)
+        .args(["rev-parse", "--show-toplevel"])
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     o.status.success().then(|| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
 }
 
 fn urlencode(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
 }
 
 fn short_units(u: &[String]) -> String {
     let v: Vec<&str> = u.iter().map(|x| if x.is_empty() { "." } else { x.as_str() }).collect();
-    if v.len() > 3 {
-        format!("{} folders", v.len())
-    } else {
-        v.join(", ")
-    }
+    if v.len() > 3 { format!("{} folders", v.len()) } else { v.join(", ") }
 }
 
 pub fn languages(root: &Path) -> std::collections::BTreeMap<String, usize> {
@@ -149,7 +215,8 @@ async fn ensure_hub(url: &str, token: &str, root: &Path) -> anyhow::Result<bool>
         return Ok(false);
     }
     let listen = url.trim_start_matches("http://").trim_end_matches('/').to_string();
-    let log = std::fs::OpenOptions::new().create(true).append(true).open(crate::sysdetect::gittem_dir().join("hub.log"))?;
+    let log =
+        std::fs::OpenOptions::new().create(true).append(true).open(crate::sysdetect::gittem_dir().join("hub.log"))?;
     Command::new(std::env::current_exe()?)
         .args(["hub", "--listen", &listen, "--repo"])
         .arg(root)
@@ -181,37 +248,85 @@ fn runtimes(root: &Path, tc: &Toolchain) -> Vec<Runtime> {
     let mut out = Vec::new();
     let uses = |lang: &str| tc.languages.contains_key(lang);
     if uses("python") && root.join("pyproject.toml").is_file() && !root.join("poetry.lock").is_file() && !has("uv") {
-        out.push(Runtime { name: "uv", bin: "uv", why: "Python and its packages".into(), script: "curl -LsSf https://astral.sh/uv/install.sh | sh".into() });
+        out.push(Runtime {
+            name: "uv",
+            bin: "uv",
+            why: "Python and its packages".into(),
+            script: "curl -LsSf https://astral.sh/uv/install.sh | sh".into(),
+        });
     }
-    if uses("typescript") && (root.join("package.json").is_file() || !crate::toolchain::find_units(root, "package.json").is_empty()) {
+    if uses("typescript")
+        && (root.join("package.json").is_file() || !crate::toolchain::find_units(root, "package.json").is_empty())
+    {
         let pkg = read("package.json");
         let pnpm = root.join("pnpm-lock.yaml").is_file() || pkg.contains("\"pnpm@");
         // Node version: .nvmrc / .node-version, else engines.node's major, else the current LTS.
-        let node = [".nvmrc", ".node-version"].iter().map(|f| read(f).trim().trim_start_matches('v').to_string()).find(|v| !v.is_empty()).or_else(|| {
-            let v: serde_json::Value = serde_json::from_str(&pkg).ok()?;
-            let e = v["engines"]["node"].as_str()?;
-            let major: String = e.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect();
-            (!major.is_empty()).then_some(major)
-        }).unwrap_or_else(|| "lts".into());
-        let pnpm_version = pkg.split("\"pnpm@").nth(1).and_then(|r| r.split(['"', '+']).next()).map(|v| format!("PNPM_VERSION={v} ")).unwrap_or_default();
+        let node = [".nvmrc", ".node-version"]
+            .iter()
+            .map(|f| read(f).trim().trim_start_matches('v').to_string())
+            .find(|v| !v.is_empty())
+            .or_else(|| {
+                let v: serde_json::Value = serde_json::from_str(&pkg).ok()?;
+                let e = v["engines"]["node"].as_str()?;
+                let major: String =
+                    e.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect();
+                (!major.is_empty()).then_some(major)
+            })
+            .unwrap_or_else(|| "lts".into());
+        let pnpm_version = pkg
+            .split("\"pnpm@")
+            .nth(1)
+            .and_then(|r| r.split(['"', '+']).next())
+            .map(|v| format!("PNPM_VERSION={v} "))
+            .unwrap_or_default();
         if !has("pnpm") && (pnpm || !has("node")) {
-            out.push(Runtime { name: "pnpm", bin: "pnpm", why: "Node.js packages".into(), script: format!("curl -fsSL https://get.pnpm.io/install.sh | {}sh -", if pnpm_version.is_empty() { String::new() } else { format!("env {pnpm_version}") }) });
+            out.push(Runtime {
+                name: "pnpm",
+                bin: "pnpm",
+                why: "Node.js packages".into(),
+                script: format!(
+                    "curl -fsSL https://get.pnpm.io/install.sh | {}sh -",
+                    if pnpm_version.is_empty() { String::new() } else { format!("env {pnpm_version}") }
+                ),
+            });
         }
         if !has("node") {
-            out.push(Runtime { name: "node", bin: "node", why: format!("Node.js {node}"), script: format!("pnpm env use --global {node}") });
+            out.push(Runtime {
+                name: "node",
+                bin: "node",
+                why: format!("Node.js {node}"),
+                script: format!("pnpm env use --global {node}"),
+            });
         }
     }
     if uses("csharp") && !has("dotnet") {
         // SDK channel: global.json's sdk.version, else the newest netX.Y target, else LTS.
         let global: serde_json::Value = serde_json::from_str(&read("global.json")).unwrap_or_default();
-        let channel = global["sdk"]["version"].as_str().map(|v| v.split('.').take(2).collect::<Vec<_>>().join(".")).or_else(|| {
-            let re = regex::Regex::new(r"<TargetFrameworks?>[^<]*?net(\d+\.\d+)").unwrap();
-            crate::toolchain::find_units(root, ".csproj").iter().filter_map(|u| std::fs::read_dir(root.join(u)).ok()).flatten().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "csproj")).filter_map(|e| std::fs::read_to_string(e.path()).ok()).filter_map(|t| re.captures(&t).map(|c| c[1].to_string())).max_by(|a, b| a.parse::<f32>().unwrap_or(0.0).total_cmp(&b.parse::<f32>().unwrap_or(0.0)))
-        }).unwrap_or_else(|| "LTS".into());
+        let channel = global["sdk"]["version"]
+            .as_str()
+            .map(|v| v.split('.').take(2).collect::<Vec<_>>().join("."))
+            .or_else(|| {
+                let re = regex::Regex::new(r"<TargetFrameworks?>[^<]*?net(\d+\.\d+)").unwrap();
+                crate::toolchain::find_units(root, ".csproj")
+                    .iter()
+                    .filter_map(|u| std::fs::read_dir(root.join(u)).ok())
+                    .flatten()
+                    .flatten()
+                    .filter(|e| e.path().extension().is_some_and(|x| x == "csproj"))
+                    .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+                    .filter_map(|t| re.captures(&t).map(|c| c[1].to_string()))
+                    .max_by(|a, b| a.parse::<f32>().unwrap_or(0.0).total_cmp(&b.parse::<f32>().unwrap_or(0.0)))
+            })
+            .unwrap_or_else(|| "LTS".into());
         out.push(Runtime { name: ".NET SDK", bin: "dotnet", why: format!("C#, channel {channel}"), script: format!("curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel {channel} --install-dir \"$HOME/.dotnet\"") });
     }
     if uses("rust") && !has("cargo") {
-        out.push(Runtime { name: "rustup", bin: "cargo", why: "Rust".into(), script: "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal".into() });
+        out.push(Runtime {
+            name: "rustup",
+            bin: "cargo",
+            why: "Rust".into(),
+            script: "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal".into(),
+        });
     }
     out
 }
@@ -223,7 +338,9 @@ fn write_tools(root: &Path, tc: &Toolchain) -> anyhow::Result<bool> {
     if text.lines().any(|l| l.starts_with("tools:")) || tc.tools.is_empty() {
         return Ok(false);
     }
-    let mut s = String::from("# The tools gittem and agents use per language (gm tools). Change one, or set it to off.\ntools:\n");
+    let mut s = String::from(
+        "# The tools gittem and agents use per language (gm tools). Change one, or set it to off.\ntools:\n",
+    );
     for lang in tc.languages.keys() {
         let mine: Vec<&Resolved> = tc.tools.iter().filter(|t| &t.lang == lang).collect();
         if mine.is_empty() {
@@ -242,7 +359,12 @@ fn write_tools(root: &Path, tc: &Toolchain) -> anyhow::Result<bool> {
 
 /// Install what's missing: the project's own install for tools it declares (no files change but
 /// the dependency folders), and, with `yes`, gittem's defaults for tools it lacks.
-fn install(root: &Path, tc: Toolchain, langs: &std::collections::BTreeMap<String, usize>, yes: bool) -> anyhow::Result<Toolchain> {
+fn install(
+    root: &Path,
+    tc: Toolchain,
+    langs: &std::collections::BTreeMap<String, usize>,
+    yes: bool,
+) -> anyhow::Result<Toolchain> {
     let mut cmds: Vec<(String, String)> = Vec::new();
     for t in tc.tools.iter().filter(|t| t.path.is_none()) {
         let declared = t.source != "default";
@@ -256,7 +378,9 @@ fn install(root: &Path, tc: Toolchain, langs: &std::collections::BTreeMap<String
             _ => (unit, t.install.clone()),
         };
         // One `uv add --dev a b` (or pnpm add -D ...) per folder instead of one per tool.
-        let adder = ["uv add --dev ", "pnpm add -D ", "npm install -D ", "yarn add -D ", "bun add -d "].into_iter().find(|p| cmd.starts_with(p));
+        let adder = ["uv add --dev ", "pnpm add -D ", "npm install -D ", "yarn add -D ", "bun add -d "]
+            .into_iter()
+            .find(|p| cmd.starts_with(p));
         if let Some(c) = adder.and_then(|p| cmds.iter_mut().find(|c| c.0 == dir && c.1.starts_with(p))) {
             for pkg in cmd.split_whitespace().skip(adder.unwrap().split_whitespace().count()) {
                 if !c.1.split_whitespace().any(|w| w == pkg) {
@@ -277,7 +401,14 @@ fn install(root: &Path, tc: Toolchain, langs: &std::collections::BTreeMap<String
         let ok = cmd.split(" && ").all(|part| {
             let mut words = part.split_whitespace();
             let Some(bin) = words.next() else { return true };
-            Command::new(bin).args(words).current_dir(root.join(dir)).env("PATH", crate::toolchain::path_env()).env("PNPM_HOME", crate::toolchain::pnpm_home()).stdin(Stdio::null()).status().is_ok_and(|s| s.success())
+            Command::new(bin)
+                .args(words)
+                .current_dir(root.join(dir))
+                .env("PATH", crate::toolchain::path_env())
+                .env("PNPM_HOME", crate::toolchain::pnpm_home())
+                .stdin(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
         });
         step(ok, &format!("{cmd} in {at}{}", if ok { "" } else { " failed" }));
     }
@@ -288,7 +419,8 @@ fn install(root: &Path, tc: Toolchain, langs: &std::collections::BTreeMap<String
 fn write_mcp(root: &Path, hub: &str) -> anyhow::Result<Option<String>> {
     let path = root.join(".mcp.json");
     let mut v: serde_json::Value = match std::fs::read_to_string(&path) {
-        Ok(t) => serde_json::from_str(&t).map_err(|e| anyhow::anyhow!(".mcp.json isn't valid JSON ({e}); add gittem by hand: gm mcp"))?,
+        Ok(t) => serde_json::from_str(&t)
+            .map_err(|e| anyhow::anyhow!(".mcp.json isn't valid JSON ({e}); add gittem by hand: gm mcp"))?,
         Err(_) => serde_json::json!({}),
     };
     if v["mcpServers"]["gittem"].is_object() {
@@ -326,7 +458,8 @@ mod tests {
         std::fs::create_dir_all(dir.join(".gittem")).unwrap();
         std::fs::write(dir.join(".mcp.json"), r#"{"mcpServers":{"other":{"command":"x"}}}"#).unwrap();
         assert_eq!(write_mcp(&dir, "http://127.0.0.1:7420").unwrap().as_deref(), Some(".mcp.json"));
-        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join(".mcp.json")).unwrap()).unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join(".mcp.json")).unwrap()).unwrap();
         assert_eq!(v["mcpServers"]["other"]["command"], "x");
         assert_eq!(v["mcpServers"]["gittem"]["args"][0], "mcp");
         assert!(!v.to_string().contains("gt_"), "no token written");
@@ -338,7 +471,10 @@ mod tests {
         let tc = crate::toolchain::resolve(&dir, &languages(&dir));
         assert!(write_tools(&dir, &tc).unwrap());
         let y = std::fs::read_to_string(dir.join(".gittem/project.yaml")).unwrap();
-        assert!(y.contains("tools:\n  python:\n") && y.contains("    typecheck: ty\n") && y.contains("    lint: ruff\n"), "{y}");
+        assert!(
+            y.contains("tools:\n  python:\n") && y.contains("    typecheck: ty\n") && y.contains("    lint: ruff\n"),
+            "{y}"
+        );
         assert!(!write_tools(&dir, &tc).unwrap(), "an existing tools: section is kept");
         // What was written reads back as configured.
         let again = crate::toolchain::resolve(&dir, &languages(&dir));

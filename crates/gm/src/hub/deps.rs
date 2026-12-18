@@ -55,7 +55,11 @@ fn now_ms() -> u64 {
 
 /// The project's inventory, scanning if the cached one is stale, and starting a background
 /// registry lookup when the facts are missing or old. `enrichment.status` is `running` then.
-pub async fn inventory(hub: &SharedHub, project: &crate::hub::projects::Project, rescan: bool) -> anyhow::Result<Arc<Inventory>> {
+pub async fn inventory(
+    hub: &SharedHub,
+    project: &crate::hub::projects::Project,
+    rescan: bool,
+) -> anyhow::Result<Arc<Inventory>> {
     let id = project.id.clone();
     let (cached, facts) = {
         let m = hub.deps.entries.lock().unwrap();
@@ -72,7 +76,10 @@ pub async fn inventory(hub: &SharedHub, project: &crate::hub::projects::Project,
             let inv = tokio::task::spawn_blocking(move || -> anyhow::Result<Inventory> {
                 let mut inv = deps::inventory(&root, None)?;
                 let facts = facts.or_else(|| {
-                    std::fs::read_to_string(facts_path(&id2)).ok().and_then(|t| serde_json::from_str::<FactsFile>(&t).ok()).map(Arc::new)
+                    std::fs::read_to_string(facts_path(&id2))
+                        .ok()
+                        .and_then(|t| serde_json::from_str::<FactsFile>(&t).ok())
+                        .map(Arc::new)
                 });
                 if let Some(f) = &facts {
                     inv.apply_facts(f, &licenses::load_policy(&root).unwrap_or_default());
@@ -82,7 +89,12 @@ pub async fn inventory(hub: &SharedHub, project: &crate::hub::projects::Project,
             .await??;
             let inv = Arc::new(inv);
             let mut m = hub.deps.entries.lock().unwrap();
-            let e = m.entry(id.clone()).or_insert_with(|| Entry { scanned: Instant::now(), inv: inv.clone(), facts: None, enriching: false });
+            let e = m.entry(id.clone()).or_insert_with(|| Entry {
+                scanned: Instant::now(),
+                inv: inv.clone(),
+                facts: None,
+                enriching: false,
+            });
             e.scanned = Instant::now();
             e.inv = inv.clone();
             inv
@@ -130,7 +142,10 @@ fn spawn_enrich(hub: SharedHub, id: String, root: PathBuf, mut inv: Inventory) {
             }
         }
         match r {
-            Ok(()) => hub.emit("deps", &json!({ "project": id, "status": inv.enrichment.status, "vulnerable": inv.summary.vulnerable })),
+            Ok(()) => hub.emit(
+                "deps",
+                &json!({ "project": id, "status": inv.enrichment.status, "vulnerable": inv.summary.vulnerable }),
+            ),
             Err(e) => {
                 tracing::warn!("dependency lookup for {id} failed: {e}");
                 hub.emit("deps", &json!({ "project": id, "status": "failed", "error": e.to_string() }))
@@ -152,7 +167,8 @@ pub async fn versions(hub: &SharedHub, ecosystem: &str, name: &str) -> Value {
         }
     }
     let url = format!("https://api.deps.dev/v3/systems/{sys}/packages/{}", deps::urlenc(name));
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(15)).user_agent("gittem (https://gittem.com)").build();
+    let client =
+        reqwest::Client::builder().timeout(Duration::from_secs(15)).user_agent("gittem (https://gittem.com)").build();
     let Ok(client) = client else { return Value::Null };
     let Ok(resp) = client.get(url).send().await else { return Value::Null };
     let Ok(body) = resp.json::<Value>().await else { return Value::Null };

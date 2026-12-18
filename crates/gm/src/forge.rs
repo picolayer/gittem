@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// A project's remote on a forge.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -141,7 +141,12 @@ pub fn detect(path: &Path) -> Option<RepoRef> {
 }
 
 fn remote_url(path: &Path) -> Option<String> {
-    let out = Command::new(crate::sysdetect::git()).arg("-C").arg(path).args(["remote", "get-url", "origin"]).output().ok()?;
+    let out = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(path)
+        .args(["remote", "get-url", "origin"])
+        .output()
+        .ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
 }
 
@@ -206,7 +211,12 @@ impl ForgeCache {
 
     /// Pull requests for these branches. Cached a minute; a stale or partial answer is served while
     /// a fresh one loads, and only the very first lookup waits for GitHub.
-    pub async fn branch_pulls(&self, project: &str, path: &Path, branches: Vec<String>) -> HashMap<String, ChangeRequest> {
+    pub async fn branch_pulls(
+        &self,
+        project: &str,
+        path: &Path,
+        branches: Vec<String>,
+    ) -> HashMap<String, ChangeRequest> {
         let cached = self.branches.lock().unwrap().get(project).cloned();
         let key = format!("branches:{project}");
         match cached {
@@ -255,7 +265,11 @@ impl ForgeCache {
         match cached {
             Some((at, v)) if !refresh => {
                 // A failure with nothing to show is retried soon, not after a full minute.
-                let ttl = if v.error.is_some() && v.open_pulls.is_empty() && v.runs.is_empty() { Duration::from_secs(10) } else { TTL };
+                let ttl = if v.error.is_some() && v.open_pulls.is_empty() && v.runs.is_empty() {
+                    Duration::from_secs(10)
+                } else {
+                    TTL
+                };
                 if at.elapsed() >= ttl {
                     self.spawn_refresh(project, path);
                 }
@@ -329,13 +343,19 @@ const PULL_FIELDS: &str = "number title url isDraft state createdAt updatedAt ad
 fn parse_pull(p: &Value) -> ChangeRequest {
     let s = |v: &Value| v.as_str().unwrap_or("").to_string();
     let n = |v: &Value| v.as_u64().unwrap_or(0);
-    let names = |v: &Value, key: &str| -> Vec<String> { v["nodes"].as_array().map(|a| a.iter().map(|x| s(&x[key])).collect()).unwrap_or_default() };
+    let names = |v: &Value, key: &str| -> Vec<String> {
+        v["nodes"].as_array().map(|a| a.iter().map(|x| s(&x[key])).collect()).unwrap_or_default()
+    };
     ChangeRequest {
         number: n(&p["number"]),
         title: s(&p["title"]),
         url: s(&p["url"]),
         author: p["author"]["login"].as_str().unwrap_or("ghost").to_string(),
-        state: if p["isDraft"].as_bool() == Some(true) && p["state"] == "OPEN" { "draft".into() } else { s(&p["state"]).to_lowercase() },
+        state: if p["isDraft"].as_bool() == Some(true) && p["state"] == "OPEN" {
+            "draft".into()
+        } else {
+            s(&p["state"]).to_lowercase()
+        },
         branch: s(&p["headRefName"]),
         base: s(&p["baseRefName"]),
         created_at: s(&p["createdAt"]),
@@ -361,8 +381,16 @@ fn parse_pull(p: &Value) -> ChangeRequest {
 pub async fn pulls_for_branches(path: &Path, branches: &[String]) -> Result<HashMap<String, ChangeRequest>, String> {
     let repo = detect(path).ok_or("no GitHub origin")?;
     let (token, _) = github_token(&repo.host).ok_or("not signed in to GitHub")?;
-    let graphql = if repo.host == "github.com" { "https://api.github.com/graphql".to_string() } else { format!("https://{}/api/graphql", repo.host) };
-    let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).user_agent("gittem (https://gittem.com)").build().map_err(|e| e.to_string())?;
+    let graphql = if repo.host == "github.com" {
+        "https://api.github.com/graphql".to_string()
+    } else {
+        format!("https://{}/api/graphql", repo.host)
+    };
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent("gittem (https://gittem.com)")
+        .build()
+        .map_err(|e| e.to_string())?;
     let mut out = HashMap::new();
     for chunk in branches.chunks(40) {
         let fields: String = chunk
@@ -399,9 +427,19 @@ pub async fn pull_by_number(path: &Path, number: u64) -> Result<ChangeRequest, S
     let p = path.to_path_buf();
     let repo = tokio::task::spawn_blocking(move || detect(&p)).await.ok().flatten().ok_or("no GitHub origin")?;
     let (token, _) = github_token(&repo.host).ok_or("not signed in to GitHub")?;
-    let graphql = if repo.host == "github.com" { "https://api.github.com/graphql".to_string() } else { format!("https://{}/api/graphql", repo.host) };
-    let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).user_agent("gittem (https://gittem.com)").build().map_err(|e| e.to_string())?;
-    let query = format!("query($o: String!, $n: String!, $num: Int!) {{ repository(owner: $o, name: $n) {{ pullRequest(number: $num) {{ {PULL_FIELDS} }} }} }}");
+    let graphql = if repo.host == "github.com" {
+        "https://api.github.com/graphql".to_string()
+    } else {
+        format!("https://{}/api/graphql", repo.host)
+    };
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent("gittem (https://gittem.com)")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let query = format!(
+        "query($o: String!, $n: String!, $num: Int!) {{ repository(owner: $o, name: $n) {{ pullRequest(number: $num) {{ {PULL_FIELDS} }} }} }}"
+    );
     let v: Value = http
         .post(&graphql)
         .bearer_auth(&token)
@@ -420,8 +458,13 @@ pub async fn pull_by_number(path: &Path, number: u64) -> Result<ChangeRequest, S
 }
 
 async fn github(repo: &RepoRef, token: &str) -> Result<ForgeView, String> {
-    let api = if repo.host == "github.com" { "https://api.github.com".to_string() } else { format!("https://{}/api/v3", repo.host) };
-    let graphql = if repo.host == "github.com" { format!("{api}/graphql") } else { format!("https://{}/api/graphql", repo.host) };
+    let api = if repo.host == "github.com" {
+        "https://api.github.com".to_string()
+    } else {
+        format!("https://{}/api/v3", repo.host)
+    };
+    let graphql =
+        if repo.host == "github.com" { format!("{api}/graphql") } else { format!("https://{}/api/graphql", repo.host) };
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .user_agent("gittem (https://gittem.com)")
@@ -430,21 +473,31 @@ async fn github(repo: &RepoRef, token: &str) -> Result<ForgeView, String> {
     // One request per section, in parallel: GitHub resolves a combined query's fields one after
     // another (~6 s on a busy repo), separately they take as long as the slowest (~2 s).
     let vars = json!({ "o": repo.owner, "n": repo.name });
-    let q = |body: String| format!("query($o: String!, $n: String!) {{ repository(owner: $o, name: $n) {{ {body} }} }}");
+    let q =
+        |body: String| format!("query($o: String!, $n: String!) {{ repository(owner: $o, name: $n) {{ {body} }} }}");
     let ask = |query: String| {
         http.post(&graphql).bearer_auth(token).json(&json!({ "query": query, "variables": vars })).send()
     };
-    let open = ask(q(format!("open: pullRequests(states: OPEN, first: 100, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ totalCount nodes {{ {PULL_FIELDS} }} }}")));
-    let recent = ask(q(format!("recent: pullRequests(states: [MERGED, CLOSED], first: 20, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ nodes {{ {PULL_FIELDS} }} }}")));
-    let issues = ask(q("issues(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes { \
+    let open = ask(q(format!(
+        "open: pullRequests(states: OPEN, first: 100, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ totalCount nodes {{ {PULL_FIELDS} }} }}"
+    )));
+    let recent = ask(q(format!(
+        "recent: pullRequests(states: [MERGED, CLOSED], first: 20, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ nodes {{ {PULL_FIELDS} }} }}"
+    )));
+    let issues =
+        ask(q("issues(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes { \
         number title url createdAt updatedAt author { login } comments { totalCount } \
-        labels(first: 6) { nodes { name } } assignees(first: 3) { nodes { login } } } }".into()));
+        labels(first: 6) { nodes { name } } assignees(first: 3) { nodes { login } } } }"
+            .into()));
     // Open items only: a long-lived board holds thousands of done ones.
-    let boards = ask(q("projectsV2(first: 10, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { title url number closed \
+    let boards = ask(q(
+        "projectsV2(first: 10, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { title url number closed \
         items(first: 100, query: \"is:open\") { totalCount nodes { \
             status: fieldValueByName(name: \"Status\") { ... on ProjectV2ItemFieldSingleSelectValue { name } } \
             content { __typename ... on Issue { title number url state } ... on PullRequest { title number url state } \
-                ... on DraftIssue { title } } } } } }".into()));
+                ... on DraftIssue { title } } } } } }"
+            .into(),
+    ));
     let runs = http
         .get(format!("{api}/repos/{}/{}/actions/runs?per_page=50", repo.owner, repo.name))
         .bearer_auth(token)
@@ -452,10 +505,14 @@ async fn github(repo: &RepoRef, token: &str) -> Result<ForgeView, String> {
         .send();
     let (open, recent, issues, boards, runs) = tokio::join!(open, recent, issues, boards, runs);
     async fn body(r: reqwest::Result<reqwest::Response>) -> Result<Value, String> {
-        let v: Value = r.map_err(|e| {
-            let cause = std::error::Error::source(&e).map(|c| format!(" ({c})")).unwrap_or_default();
-            format!("GitHub: {e}{cause}")
-        })?.json().await.map_err(|e| format!("GitHub: {e}"))?;
+        let v: Value = r
+            .map_err(|e| {
+                let cause = std::error::Error::source(&e).map(|c| format!(" ({c})")).unwrap_or_default();
+                format!("GitHub: {e}{cause}")
+            })?
+            .json()
+            .await
+            .map_err(|e| format!("GitHub: {e}"))?;
         if let Some(m) = v.get("message").and_then(|m| m.as_str()) {
             return Err(format!("GitHub: {m}"));
         }
@@ -528,7 +585,13 @@ async fn github(repo: &RepoRef, token: &str) -> Result<ForgeView, String> {
                 None => columns.push(BoardColumn { name: col, items: vec![item] }),
             }
         }
-        view.boards.push(Board { title: s(&b["title"]), url: s(&b["url"]), number: n(&b["number"]), items: n(&b["items"]["totalCount"]), columns });
+        view.boards.push(Board {
+            title: s(&b["title"]),
+            url: s(&b["url"]),
+            number: n(&b["number"]),
+            items: n(&b["items"]["totalCount"]),
+            columns,
+        });
     }
     // Actions may be disabled or unreadable: then there are just no runs.
     if let Ok(resp) = runs {
@@ -549,7 +612,10 @@ async fn github(repo: &RepoRef, token: &str) -> Result<ForgeView, String> {
                             conclusion: w["conclusion"].as_str().map(String::from),
                             actor: w["actor"]["login"].as_str().unwrap_or("").to_string(),
                             sha: s(&w["head_sha"]).chars().take(7).collect(),
-                            started_at: w["run_started_at"].as_str().map(String::from).unwrap_or_else(|| s(&w["created_at"])),
+                            started_at: w["run_started_at"]
+                                .as_str()
+                                .map(String::from)
+                                .unwrap_or_else(|| s(&w["created_at"])),
                             updated_at: s(&w["updated_at"]),
                             number: n(&w["run_number"]),
                         })
@@ -592,7 +658,10 @@ impl RunFailure {
         // A job that only checks the others passed says nothing new when they're listed.
         let gate = |j: &JobFailure| {
             let n = j.job.to_lowercase();
-            j.summary.text.contains("alls-green") || j.summary.text.contains("required to succeed jobs failed") || n.contains("required") || (n.contains("all") && ["check", "pass", "green", "status"].iter().any(|w| n.contains(w)))
+            j.summary.text.contains("alls-green")
+                || j.summary.text.contains("required to succeed jobs failed")
+                || n.contains("required")
+                || (n.contains("all") && ["check", "pass", "green", "status"].iter().any(|w| n.contains(w)))
         };
         let others = self.jobs.iter().filter(|j| !gate(j)).count();
         for j in &self.jobs {
@@ -603,20 +672,38 @@ impl RunFailure {
             // Jobs that failed the same way: once, then by name.
             let body = j.summary.text.lines().skip_while(|l| l.starts_with("$ ")).collect::<Vec<_>>().join("\n");
             if let Some((first, _)) = shown.iter().find(|(_, b)| *b == body) {
-                out.push_str(&format!("Job `{}` failed{} the same way as `{first}` ({})\n", j.job, j.step.as_deref().map(|s| format!(" at step `{s}`")).unwrap_or_default(), j.url));
+                out.push_str(&format!(
+                    "Job `{}` failed{} the same way as `{first}` ({})\n",
+                    j.job,
+                    j.step.as_deref().map(|s| format!(" at step `{s}`")).unwrap_or_default(),
+                    j.url
+                ));
                 continue;
             }
             shown.push((j.job.clone(), body));
-            out.push_str(&format!("Job `{}` failed{} ({})\n", j.job, j.step.as_deref().map(|s| format!(" at step `{s}`")).unwrap_or_default(), j.url));
+            out.push_str(&format!(
+                "Job `{}` failed{} ({})\n",
+                j.job,
+                j.step.as_deref().map(|s| format!(" at step `{s}`")).unwrap_or_default(),
+                j.url
+            ));
             if !j.summary.tests.is_empty() {
                 let n = j.summary.tests.len();
-                out.push_str(&format!("Failing test{}: {}{}\n", if n == 1 { "" } else { "s" }, j.summary.tests.iter().take(10).map(|t| format!("`{t}`")).collect::<Vec<_>>().join(", "), if n > 10 { format!(" and {} more", n - 10) } else { String::new() }));
+                out.push_str(&format!(
+                    "Failing test{}: {}{}\n",
+                    if n == 1 { "" } else { "s" },
+                    j.summary.tests.iter().take(10).map(|t| format!("`{t}`")).collect::<Vec<_>>().join(", "),
+                    if n > 10 { format!(" and {} more", n - 10) } else { String::new() }
+                ));
             }
             out.push_str("```\n");
             out.push_str(&j.summary.text);
             out.push_str("\n```\n");
             if let Some(l) = &j.log {
-                out.push_str(&format!("The whole log: {l} ({} lines; the failed step is {} of them)\n", j.summary.log_lines, j.summary.step_lines));
+                out.push_str(&format!(
+                    "The whole log: {l} ({} lines; the failed step is {} of them)\n",
+                    j.summary.log_lines, j.summary.step_lines
+                ));
             }
         }
         out.trim_end().to_string()
@@ -651,9 +738,21 @@ pub async fn run_failure(path: &Path, run: u64) -> RunFailure {
 async fn read_failure(repo: Option<RepoRef>, run: u64, f: &mut RunFailure) -> Result<(), String> {
     let repo = repo.ok_or("the project's `origin` isn't on GitHub")?;
     let host = repo.host.clone();
-    let (token, _) = tokio::task::spawn_blocking(move || github_token(&host)).await.ok().flatten().ok_or("not signed in to GitHub")?;
-    let api = if repo.host == "github.com" { "https://api.github.com".to_string() } else { format!("https://{}/api/v3", repo.host) };
-    let http = reqwest::Client::builder().timeout(Duration::from_secs(60)).user_agent("gittem (https://gittem.com)").build().map_err(|e| e.to_string())?;
+    let (token, _) = tokio::task::spawn_blocking(move || github_token(&host))
+        .await
+        .ok()
+        .flatten()
+        .ok_or("not signed in to GitHub")?;
+    let api = if repo.host == "github.com" {
+        "https://api.github.com".to_string()
+    } else {
+        format!("https://{}/api/v3", repo.host)
+    };
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .user_agent("gittem (https://gittem.com)")
+        .build()
+        .map_err(|e| e.to_string())?;
     let jobs: Value = http
         .get(format!("{api}/repos/{}/{}/actions/runs/{run}/jobs?filter=latest&per_page=100", repo.owner, repo.name))
         .bearer_auth(&token)
@@ -669,11 +768,20 @@ async fn read_failure(repo: Option<RepoRef>, run: u64, f: &mut RunFailure) -> Re
     }
     let all = jobs["jobs"].as_array().cloned().unwrap_or_default();
     if all.is_empty() {
-        return Err(format!("the run failed before any job started, which usually means its workflow file is invalid: {}/actions/runs/{run}", repo.web_url));
+        return Err(format!(
+            "the run failed before any job started, which usually means its workflow file is invalid: {}/actions/runs/{run}",
+            repo.web_url
+        ));
     }
-    let failed: Vec<&Value> = all.iter().filter(|j| matches!(j["conclusion"].as_str(), Some("failure" | "timed_out"))).collect();
+    let failed: Vec<&Value> =
+        all.iter().filter(|j| matches!(j["conclusion"].as_str(), Some("failure" | "timed_out"))).collect();
     if failed.is_empty() {
-        let mut c: Vec<String> = all.iter().map(|j| format!("{}: {}", j["name"].as_str().unwrap_or("?"), j["conclusion"].as_str().unwrap_or("not finished"))).collect();
+        let mut c: Vec<String> = all
+            .iter()
+            .map(|j| {
+                format!("{}: {}", j["name"].as_str().unwrap_or("?"), j["conclusion"].as_str().unwrap_or("not finished"))
+            })
+            .collect();
         c.truncate(6);
         return Err(format!("no job failed in the run's latest attempt ({})", c.join(", ")));
     }
@@ -682,20 +790,38 @@ async fn read_failure(repo: Option<RepoRef>, run: u64, f: &mut RunFailure) -> Re
     let budget = if failed.len() == 1 { 150 } else { 70 };
     for j in failed.iter().take(3) {
         let id = j["id"].as_u64().unwrap_or(0);
-        let step = j["steps"].as_array().and_then(|s| s.iter().find(|x| matches!(x["conclusion"].as_str(), Some("failure" | "timed_out")))).and_then(|x| x["name"].as_str()).map(String::from);
+        let step = j["steps"]
+            .as_array()
+            .and_then(|s| s.iter().find(|x| matches!(x["conclusion"].as_str(), Some("failure" | "timed_out"))))
+            .and_then(|x| x["name"].as_str())
+            .map(String::from);
         // The log is a redirect to storage: reqwest drops the token when the host changes.
-        let text = match http.get(format!("{api}/repos/{}/{}/actions/jobs/{id}/logs", repo.owner, repo.name)).bearer_auth(&token).send().await {
-            Ok(r) if r.status().is_success() => r.bytes().await.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default(),
+        let text = match http
+            .get(format!("{api}/repos/{}/{}/actions/jobs/{id}/logs", repo.owner, repo.name))
+            .bearer_auth(&token)
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => {
+                r.bytes().await.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
+            }
             Ok(r) => return Err(format!("GitHub: the log of job {id}: HTTP {}", r.status().as_u16())),
             Err(e) => return Err(format!("GitHub: {e}")),
         };
         let file = dir.join(format!("{}-{}-{id}.log", repo.owner, repo.name));
         let log = std::fs::write(&file, &text).ok().map(|_| file.to_string_lossy().into_owned());
-        f.jobs.push(JobFailure { job: j["name"].as_str().unwrap_or("").to_string(), url: j["html_url"].as_str().unwrap_or("").to_string(), step, summary: crate::cifail::summarize(&text, budget), log });
+        f.jobs.push(JobFailure {
+            job: j["name"].as_str().unwrap_or("").to_string(),
+            url: j["html_url"].as_str().unwrap_or("").to_string(),
+            step,
+            summary: crate::cifail::summarize(&text, budget),
+            log,
+        });
     }
     // Keep the newest 50 logs.
     if let Ok(rd) = std::fs::read_dir(&dir) {
-        let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = rd.flatten().filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
+        let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> =
+            rd.flatten().filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
         files.sort();
         let n = files.len();
         for (_, p) in files.into_iter().take(n.saturating_sub(50)) {
@@ -711,7 +837,12 @@ mod tests {
 
     #[test]
     fn parses_remotes() {
-        for url in ["git@github.com:acme/app.git", "https://github.com/acme/app.git", "ssh://git@github.com/acme/app", "https://x:y@github.com/acme/app"] {
+        for url in [
+            "git@github.com:acme/app.git",
+            "https://github.com/acme/app.git",
+            "ssh://git@github.com/acme/app",
+            "https://x:y@github.com/acme/app",
+        ] {
             let r = parse_remote(url).unwrap();
             assert_eq!((r.provider, r.owner.as_str(), r.name.as_str()), ("github", "acme", "app"), "{url}");
             assert_eq!(r.web_url, "https://github.com/acme/app");

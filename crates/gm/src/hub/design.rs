@@ -65,7 +65,11 @@ pub async fn get_design(State(hub): State<SharedHub>, Query(q): Query<DesignQ>) 
     };
     let ds = detect_for(&p).await;
     let running = hub.previews.running.lock().await;
-    let previews: HashMap<&str, String> = running.iter().filter(|((proj, _), _)| *proj == p.name).map(|((_, app), pv)| (app.as_str(), format!("http://127.0.0.1:{}/", pv.port))).collect();
+    let previews: HashMap<&str, String> = running
+        .iter()
+        .filter(|((proj, _), _)| *proj == p.name)
+        .map(|((_, app), pv)| (app.as_str(), format!("http://127.0.0.1:{}/", pv.port)))
+        .collect();
     let mut v = serde_json::to_value(&ds).unwrap_or_default();
     if let Some(apps) = v["apps"].as_array_mut() {
         for a in apps {
@@ -137,13 +141,16 @@ pub async fn start_preview(State(hub): State<SharedHub>, Query(q): Query<DesignQ
         let mut running = hub.previews.running.lock().await;
         if let Some(pv) = running.get_mut(&key) {
             if matches!(pv.child.try_wait(), Ok(None)) {
-                return Json(json!({ "url": format!("http://127.0.0.1:{}/", pv.port), "started": pv.started })).into_response();
+                return Json(json!({ "url": format!("http://127.0.0.1:{}/", pv.port), "started": pv.started }))
+                    .into_response();
             }
             running.remove(&key);
         }
     }
     let ds = detect_for(&p).await;
-    let Some(app) = ds.apps.iter().find(|a| a.root == app_root) else { return err(StatusCode::NOT_FOUND, format!("no UI app at `{app_root}`")) };
+    let Some(app) = ds.apps.iter().find(|a| a.root == app_root) else {
+        return err(StatusCode::NOT_FOUND, format!("no UI app at `{app_root}`"));
+    };
     if let Some(why) = &app.preview_blocker {
         return err(StatusCode::UNPROCESSABLE_ENTITY, why.clone());
     }
@@ -169,7 +176,10 @@ pub async fn start_preview(State(hub): State<SharedHub>, Query(q): Query<DesignQ
                 use tokio::io::AsyncReadExt;
                 let _ = e.read_to_string(&mut msg).await;
             }
-            return err(StatusCode::INTERNAL_SERVER_ERROR, format!("Vite exited ({status}): {}", msg.chars().take(600).collect::<String>()));
+            return err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Vite exited ({status}): {}", msg.chars().take(600).collect::<String>()),
+            );
         }
         if started.elapsed().as_secs() > 30 {
             let _ = child.kill().await;

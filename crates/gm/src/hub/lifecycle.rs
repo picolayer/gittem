@@ -56,7 +56,9 @@ pub struct NewReq {
 
 pub async fn create(State(hub): State<SharedHub>, headers: HeaderMap, Json(b): Json<NewReq>) -> Response {
     let found = match &b.repo {
-        Some(r) => Repo::cached(Path::new(r)).map(|r| (String::new(), r)).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string())),
+        Some(r) => Repo::cached(Path::new(r))
+            .map(|r| (String::new(), r))
+            .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string())),
         None => repo_for(&hub, b.project.as_deref()),
     };
     let (project, repo) = match found {
@@ -64,7 +66,14 @@ pub async fn create(State(hub): State<SharedHub>, headers: HeaderMap, Json(b): J
         Err(e) => return e,
     };
     let agent = request_agent(&headers);
-    let o = NewOpts { branch: b.branch, base: b.base, path: b.path.map(PathBuf::from), by: agent.clone(), agent: agent.is_some(), no_setup: b.no_setup };
+    let o = NewOpts {
+        branch: b.branch,
+        base: b.base,
+        path: b.path.map(PathBuf::from),
+        by: agent.clone(),
+        agent: agent.is_some(),
+        no_setup: b.no_setup,
+    };
     match blocking(move || wt::new(&repo, &o, &|_| {})).await {
         Ok(c) => {
             hub.emit("worktree_lifecycle", &json!({ "project": project, "created": c.path }));
@@ -131,7 +140,9 @@ pub async fn setup(State(hub): State<SharedHub>, headers: HeaderMap, Json(b): Js
 /// and its port offset.
 pub async fn status(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Response {
     let found = match &q.repo {
-        Some(r) => Repo::cached(Path::new(r)).map(|r| (String::new(), r)).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string())),
+        Some(r) => Repo::cached(Path::new(r))
+            .map(|r| (String::new(), r))
+            .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string())),
         None => repo_for(&hub, q.project.as_deref()),
     };
     let (project, repo) = match found {
@@ -139,7 +150,8 @@ pub async fn status(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Res
         Err(e) => return e,
     };
     // The watcher's list is in memory; asking git costs a process per request.
-    let known: Option<Vec<std::path::PathBuf>> = (!project.is_empty()).then(|| hub.worktrees(&project).into_iter().map(|w| w.path.into()).collect());
+    let known: Option<Vec<std::path::PathBuf>> =
+        (!project.is_empty()).then(|| hub.worktrees(&project).into_iter().map(|w| w.path.into()).collect());
     let r = blocking(move || {
         let (cfg, from) = repo.config(false).unwrap_or_default();
         let steps: Vec<_> = wt::steps::steps_cached(&repo.main, &repo.common.join("index"), &cfg).into_iter().map(|s| json!({ "name": s.name, "run": s.run, "dir": s.dir })).collect();
@@ -182,7 +194,9 @@ pub struct RestoreReq {
 
 pub async fn restore(State(hub): State<SharedHub>, Json(b): Json<RestoreReq>) -> Response {
     let found = match &b.repo {
-        Some(r) => Repo::cached(Path::new(r)).map(|r| (String::new(), r)).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string())),
+        Some(r) => Repo::cached(Path::new(r))
+            .map(|r| (String::new(), r))
+            .map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string())),
         None => repo_for(&hub, b.project.as_deref()),
     };
     let (project, repo) = match found {
@@ -266,7 +280,8 @@ pub fn spawn_auto_setup(hub: SharedHub) {
                     if seen.contains(&name) {
                         continue;
                     }
-                    let first = *fresh.entry((repo.common.clone(), name.clone())).or_insert_with(std::time::Instant::now);
+                    let first =
+                        *fresh.entry((repo.common.clone(), name.clone())).or_insert_with(std::time::Instant::now);
                     let busy = repo.common.join("worktrees").join(&name).join("index.lock").exists();
                     if first.elapsed() < SETTLE || busy || !path.is_dir() {
                         continue;
@@ -276,18 +291,28 @@ pub fn spawn_auto_setup(hub: SharedHub) {
                     // The setting on the remote's default branch, read when it's needed: a
                     // worktree made a second after the commit that turns it on is set up too.
                     let r = repo.clone();
-                    if !tokio::task::spawn_blocking(move || r.config(true).ok().and_then(|c| c.0.setup_new).unwrap_or(false)).await.unwrap_or(false) {
+                    if !tokio::task::spawn_blocking(move || {
+                        r.config(true).ok().and_then(|c| c.0.setup_new).unwrap_or(false)
+                    })
+                    .await
+                    .unwrap_or(false)
+                    {
                         continue;
                     }
                     let (hub2, repo2, id) = (hub.clone(), repo.clone(), p.id.clone());
                     tokio::spawn(async move {
                         let shown = path.display().to_string();
                         // Left alone if gittem made it, or the tool's own script set it up.
-                        let r = tokio::task::spawn_blocking(move || wt::setup_new(&repo2, &path, "hub (a new worktree)")).await;
+                        let r =
+                            tokio::task::spawn_blocking(move || wt::setup_new(&repo2, &path, "hub (a new worktree)"))
+                                .await;
                         match r {
                             Ok(Ok(Some(c))) => {
                                 tracing::info!("set up a new worktree another tool made: {shown}");
-                                hub2.emit("worktree_lifecycle", &json!({ "project": id, "setup": c.path, "by": "hub" }));
+                                hub2.emit(
+                                    "worktree_lifecycle",
+                                    &json!({ "project": id, "setup": c.path, "by": "hub" }),
+                                );
                             }
                             Ok(Ok(None)) => {}
                             Ok(Err(e)) => tracing::warn!("setting up the new worktree {shown}: {e}"),
@@ -327,7 +352,13 @@ pub fn spawn_upkeep(hub: SharedHub) {
                     let cfg = repo.config(false).map(|c| c.0).unwrap_or_default();
                     wt::purge_trash(&repo, cfg.trash_days.unwrap_or(3));
                     let base = repo.base();
-                    let tip = std::process::Command::new(crate::sysdetect::git()).arg("-C").arg(&repo.main).args(["rev-parse", &base]).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+                    let tip = std::process::Command::new(crate::sysdetect::git())
+                        .arg("-C")
+                        .arg(&repo.main)
+                        .args(["rev-parse", &base])
+                        .output()
+                        .ok()
+                        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
                     // A template in a folder moves into a disk image (macOS) at its next rebuild.
                     // One built in a hurry for a `new` gets its build caches now.
                     if tip.is_some_and(|tip| tip != t.commit) || t.unwarmed {

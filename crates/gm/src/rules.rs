@@ -174,7 +174,9 @@ fn classify(rel: &str) -> Option<(Kind, String)> {
                 Kind::CursorRule
             }
             ".github" if rest == ["copilot-instructions.md"] => Kind::CopilotInstructions,
-            ".github" if rest.len() >= 2 && rest[0] == "instructions" && name.ends_with(".instructions.md") => Kind::CopilotPath,
+            ".github" if rest.len() >= 2 && rest[0] == "instructions" && name.ends_with(".instructions.md") => {
+                Kind::CopilotPath
+            }
             ".windsurf" if rest.len() >= 2 && rest[0] == "rules" && text_ext(name) => Kind::WindsurfRule,
             ".clinerules" if !rest.is_empty() && text_ext(name) => Kind::Cline,
             ".continue" if rest.len() >= 2 && rest[0] == "rules" && text_ext(name) => Kind::Continue,
@@ -338,8 +340,8 @@ pub fn normalize(s: &str) -> String {
 }
 
 const STOP: &[&str] = &[
-    "the", "a", "an", "to", "of", "in", "and", "or", "for", "with", "on", "is", "be", "it", "that", "this", "any", "all",
-    "your", "you", "we", "our", "every", "each",
+    "the", "a", "an", "to", "of", "in", "and", "or", "for", "with", "on", "is", "be", "it", "that", "this", "any",
+    "all", "your", "you", "we", "our", "every", "each",
 ];
 const NEG: &[&str] = &["not", "never", "no", "dont", "avoid", "without"];
 
@@ -387,22 +389,33 @@ pub fn conflicts(a: &str, b: &str) -> bool {
     if negated(a) == negated(b) {
         return false;
     }
-    let strip = |s: &str| s.split(' ').filter(|w| !NEG.contains(w) && !matches!(*w, "do" | "always" | "must" | "should")).collect::<Vec<_>>().join(" ");
+    let strip = |s: &str| {
+        s.split(' ')
+            .filter(|w| !NEG.contains(w) && !matches!(*w, "do" | "always" | "must" | "should"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
     let (sa, sb) = (strip(a), strip(b));
     words(&sa).len() >= 2 && similarity(&sa, &sb) >= 0.8
 }
 
 const IMPERATIVE: &[&str] = &[
-    "always", "never", "do", "don't", "dont", "avoid", "prefer", "use", "run", "keep", "make", "ensure", "write", "add",
-    "follow", "put", "place", "call", "return", "check", "test", "lint", "format", "commit", "push", "create", "update",
-    "remove", "delete", "must", "only", "treat", "name", "import", "export", "store", "read", "wrap", "handle", "log",
-    "validate", "document", "comment", "respect", "stay", "ask", "include", "exclude", "skip", "build", "install",
-    "start", "stop", "describe", "explain", "verify", "fix", "limit", "split", "reuse", "match", "no", "please", "you",
-    "split", "rebase", "squash", "pin", "mock", "prefer", "favor", "favour", "minimize", "default", "type", "use",
+    "always", "never", "do", "don't", "dont", "avoid", "prefer", "use", "run", "keep", "make", "ensure", "write",
+    "add", "follow", "put", "place", "call", "return", "check", "test", "lint", "format", "commit", "push", "create",
+    "update", "remove", "delete", "must", "only", "treat", "name", "import", "export", "store", "read", "wrap",
+    "handle", "log", "validate", "document", "comment", "respect", "stay", "ask", "include", "exclude", "skip",
+    "build", "install", "start", "stop", "describe", "explain", "verify", "fix", "limit", "split", "reuse", "match",
+    "no", "please", "you", "split", "rebase", "squash", "pin", "mock", "prefer", "favor", "favour", "minimize",
+    "default", "type", "use",
 ];
 
 fn is_imperative(line: &str) -> bool {
-    let first = line.split_whitespace().next().unwrap_or("").trim_matches(|c: char| !c.is_alphanumeric() && c != '\'').to_lowercase();
+    let first = line
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_matches(|c: char| !c.is_alphanumeric() && c != '\'')
+        .to_lowercase();
     if IMPERATIVE.contains(&first.as_str()) {
         return true;
     }
@@ -510,8 +523,15 @@ fn strip_bullet(t: &str) -> Option<&str> {
 }
 
 const INSTRUCTION_NAMES: &[&str] = &[
-    "CLAUDE.md", "AGENTS.md", "GEMINI.md", ".cursorrules", "copilot-instructions.md", "CONVENTIONS.md", ".windsurfrules",
-    ".clinerules", "guidelines.md",
+    "CLAUDE.md",
+    "AGENTS.md",
+    "GEMINI.md",
+    ".cursorrules",
+    "copilot-instructions.md",
+    "CONVENTIONS.md",
+    ".windsurfrules",
+    ".clinerules",
+    "guidelines.md",
 ];
 
 /// `@path` imports in a CLAUDE.md / GEMINI.md, resolved relative to the file's directory.
@@ -567,7 +587,9 @@ fn find_files(root: &Path) -> Vec<(String, PathBuf, bool)> {
     let walker = ignore::WalkBuilder::new(root)
         .hidden(false)
         .max_depth(Some(16))
-        .filter_entry(|e| !e.file_name().to_str().map(|n| skip_dir(n) || matches!(n, ".next" | ".turbo" | ".cache")).unwrap_or(false))
+        .filter_entry(|e| {
+            !e.file_name().to_str().map(|n| skip_dir(n) || matches!(n, ".next" | ".turbo" | ".cache")).unwrap_or(false)
+        })
         .build();
     for entry in walker.flatten() {
         if found.len() >= MAX_FILES {
@@ -613,9 +635,9 @@ pub fn scan_with(root: &Path, idx: Option<&crate::index::CodeIndex>) -> anyhow::
         let size = content.len() as u64;
         let dir = rel.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
         let symlink_to = if is_link {
-            std::fs::canonicalize(&path).ok().map(|t| {
-                if t.starts_with(&root) { rel_of(&root, &t) } else { t.display().to_string() }
-            })
+            std::fs::canonicalize(&path)
+                .ok()
+                .map(|t| if t.starts_with(&root) { rel_of(&root, &t) } else { t.display().to_string() })
         } else {
             None
         };
@@ -665,11 +687,14 @@ pub fn scan_with(root: &Path, idx: Option<&crate::index::CodeIndex>) -> anyhow::
     for ptr in pointers.iter_mut().filter(|p| p.kind == "reference") {
         let scope = files.iter().find(|f| f.path == ptr.from).map(|f| f.scope.clone()).unwrap_or_default();
         let cands = [join_rel(&scope, &ptr.to), ptr.to.clone()];
-        if let Some(f) = cands.iter().find_map(|c| files.iter().find(|f| &f.path == c || f.path.ends_with(&format!("/{}", ptr.to)) && f.scope == scope)) {
+        if let Some(f) = cands.iter().find_map(|c| {
+            files.iter().find(|f| &f.path == c || f.path.ends_with(&format!("/{}", ptr.to)) && f.scope == scope)
+        }) {
             ptr.to = f.path.clone();
         }
     }
-    let aider_configured = std::fs::read_to_string(root.join(".aider.conf.yml")).map(|s| s.contains("CONVENTIONS")).unwrap_or(false);
+    let aider_configured =
+        std::fs::read_to_string(root.join(".aider.conf.yml")).map(|s| s.contains("CONVENTIONS")).unwrap_or(false);
     let (agents, mut findings, mut unified) = analyze(&files, &pointers, aider_configured);
     findings.extend(crate::context_health::analyze(&root, &files, &pointers, &agents, idx));
     let (checks, suggested_checks) = crate::checks::suggest::annotate(&root, &mut files, &mut unified);
@@ -691,9 +716,15 @@ pub fn scan_with(root: &Path, idx: Option<&crate::index::CodeIndex>) -> anyhow::
 // Analysis
 
 /// Standing instruction files an agent reads at `scope`, following imports and pointers.
-pub(crate) fn effective<'a>(files: &'a [RuleFile], pointers: &[Pointer], agent: &str, scope: &str) -> Vec<&'a RuleFile> {
+pub(crate) fn effective<'a>(
+    files: &'a [RuleFile],
+    pointers: &[Pointer],
+    agent: &str,
+    scope: &str,
+) -> Vec<&'a RuleFile> {
     let in_scope = |f: &&RuleFile| f.scope == scope && !f.on_demand && !f.personal;
-    let mut set: Vec<&RuleFile> = files.iter().filter(in_scope).filter(|f| f.agents.iter().any(|a| a == agent)).collect();
+    let mut set: Vec<&RuleFile> =
+        files.iter().filter(in_scope).filter(|f| f.agents.iter().any(|a| a == agent)).collect();
     if agent == "opencode" && !files.iter().any(|f| f.kind == "agents_md") {
         set = files.iter().filter(in_scope).filter(|f| f.kind == "claude_md").collect();
     }
@@ -750,15 +781,23 @@ fn finding(kind: &str, severity: &str, scope: &str, title: String, detail: Strin
     }
 }
 
-fn analyze(files: &[RuleFile], pointers: &[Pointer], aider_configured: bool) -> (Vec<AgentCoverage>, Vec<Finding>, Vec<UnifiedRule>) {
+fn analyze(
+    files: &[RuleFile],
+    pointers: &[Pointer],
+    aider_configured: bool,
+) -> (Vec<AgentCoverage>, Vec<Finding>, Vec<UnifiedRule>) {
     let mut findings = Vec::new();
     let mut unified: Vec<UnifiedRule> = Vec::new();
     let mut missing_count: HashMap<&str, usize> = HashMap::new();
-    let scopes: BTreeSet<&str> = files.iter().filter(|f| !f.on_demand && !f.personal).map(|f| f.scope.as_str()).collect();
+    let scopes: BTreeSet<&str> =
+        files.iter().filter(|f| !f.on_demand && !f.personal).map(|f| f.scope.as_str()).collect();
 
     for scope in scopes {
-        let sets: Vec<(&str, Vec<&RuleFile>)> =
-            AGENTS.iter().map(|a| (a.0, effective(files, pointers, a.0, scope))).filter(|(_, s)| !s.is_empty()).collect();
+        let sets: Vec<(&str, Vec<&RuleFile>)> = AGENTS
+            .iter()
+            .map(|a| (a.0, effective(files, pointers, a.0, scope)))
+            .filter(|(_, s)| !s.is_empty())
+            .collect();
         let disp = if scope.is_empty() { "project root".to_string() } else { format!("{scope}/") };
 
         // Every distinct rule in this scope, near-duplicates merged.
@@ -772,7 +811,15 @@ fn analyze(files: &[RuleFile], pointers: &[Pointer], aider_configured: bool) -> 
                     }
                 } else {
                     seen.push(unified.len());
-                    unified.push(UnifiedRule { text: r.text.clone(), norm: r.norm.clone(), scope: scope.to_string(), sources: vec![rr], agents: vec![], missing_for: vec![], enforced_by: vec![] });
+                    unified.push(UnifiedRule {
+                        text: r.text.clone(),
+                        norm: r.norm.clone(),
+                        scope: scope.to_string(),
+                        sources: vec![rr],
+                        agents: vec![],
+                        missing_for: vec![],
+                        enforced_by: vec![],
+                    });
                 }
             }
         }
@@ -793,7 +840,11 @@ fn analyze(files: &[RuleFile], pointers: &[Pointer], aider_configured: bool) -> 
                 }
                 if let Some(n) = near {
                     let first = &unified[u].sources[0];
-                    let key = if first.path < n.path { (first.path.clone() + &first.text, n.path.clone() + &n.text) } else { (n.path.clone() + &n.text, first.path.clone() + &first.text) };
+                    let key = if first.path < n.path {
+                        (first.path.clone() + &first.text, n.path.clone() + &n.text)
+                    } else {
+                        (n.path.clone() + &n.text, first.path.clone() + &first.text)
+                    };
                     if first.path != n.path && drift_seen.insert(key) {
                         let mut fd = finding(
                             "drift",
@@ -839,7 +890,13 @@ fn analyze(files: &[RuleFile], pointers: &[Pointer], aider_configured: bool) -> 
                     list(&present),
                     if mf.is_empty() { list(&names) } else { list(&mf) }
                 ),
-                format!("{} {} not get {}. ({})", list(&names), if lack.len() == 1 { "does" } else { "do" }, if n == 1 { "this rule" } else { "these rules" }, disp),
+                format!(
+                    "{} {} not get {}. ({})",
+                    list(&names),
+                    if lack.len() == 1 { "does" } else { "do" },
+                    if n == 1 { "this rule" } else { "these rules" },
+                    disp
+                ),
             );
             fd.present_in = present;
             fd.missing_for = lack;
@@ -864,14 +921,25 @@ fn analyze(files: &[RuleFile], pointers: &[Pointer], aider_configured: bool) -> 
                                 "conflict",
                                 "warning",
                                 scope,
-                                if fa.path == fb.path { format!("Contradicting rules in {}", fa.path) } else { format!("{} and {} contradict each other", fa.path, fb.path) },
-                                "One file asks for what the other forbids. Agents reading both get mixed signals.".into(),
+                                if fa.path == fb.path {
+                                    format!("Contradicting rules in {}", fa.path)
+                                } else {
+                                    format!("{} and {} contradict each other", fa.path, fb.path)
+                                },
+                                "One file asks for what the other forbids. Agents reading both get mixed signals."
+                                    .into(),
                             );
                             fd.present_in = vec![fa.path.clone(), fb.path.clone()];
                             fd.rules = vec![a, b];
                             findings.push(fd);
                         } else if fa.path == fb.path && (ra.norm == rb.norm || similarity(&ra.norm, &rb.norm) >= 0.9) {
-                            let mut fd = finding("duplicate", "info", scope, format!("Repeated rule in {}", fa.path), "The same rule appears twice in one file.".into());
+                            let mut fd = finding(
+                                "duplicate",
+                                "info",
+                                scope,
+                                format!("Repeated rule in {}", fa.path),
+                                "The same rule appears twice in one file.".into(),
+                            );
                             fd.present_in = vec![fa.path.clone()];
                             fd.rules = vec![a, b];
                             findings.push(fd);
@@ -886,7 +954,10 @@ fn analyze(files: &[RuleFile], pointers: &[Pointer], aider_configured: bool) -> 
         let (sev, detail) = match p.kind.as_str() {
             "symlink" => ("info", "Both names resolve to one file, so the agents stay in sync."),
             "import" => ("info", "The file pulls the other in with an @import, so its rules apply too."),
-            _ => ("warning", "The file only points elsewhere. Agents that don't follow the pointer get no rules from it."),
+            _ => (
+                "warning",
+                "The file only points elsewhere. Agents that don't follow the pointer get no rules from it.",
+            ),
         };
         let mut fd = finding("pointer", sev, "", format!("{} → {} ({})", p.from, p.to, p.kind), detail.into());
         fd.present_in = vec![p.from.clone(), p.to.clone()];
@@ -896,14 +967,20 @@ fn analyze(files: &[RuleFile], pointers: &[Pointer], aider_configured: bool) -> 
     // Coverage per agent.
     let mut agents = Vec::new();
     for (id, name, reads) in AGENTS {
-        let mut paths: Vec<String> = files.iter().filter(|f| f.agents.iter().any(|a| a == id)).map(|f| f.path.clone()).collect();
+        let mut paths: Vec<String> =
+            files.iter().filter(|f| f.agents.iter().any(|a| a == id)).map(|f| f.path.clone()).collect();
         let mut note = None;
-        if *id == "opencode" && !files.iter().any(|f| f.kind == "agents_md") && files.iter().any(|f| f.kind == "claude_md") {
+        if *id == "opencode"
+            && !files.iter().any(|f| f.kind == "agents_md")
+            && files.iter().any(|f| f.kind == "claude_md")
+        {
             paths.extend(files.iter().filter(|f| f.kind == "claude_md").map(|f| f.path.clone()));
             note = Some("No AGENTS.md, so opencode falls back to CLAUDE.md.".to_string());
         }
         if *id == "aider" && paths.iter().any(|p| p.ends_with("CONVENTIONS.md")) && !aider_configured {
-            note = Some("CONVENTIONS.md is only loaded with `read: CONVENTIONS.md` in .aider.conf.yml or --read.".to_string());
+            note = Some(
+                "CONVENTIONS.md is only loaded with `read: CONVENTIONS.md` in .aider.conf.yml or --read.".to_string(),
+            );
         }
         let mut norms: HashSet<&str> = HashSet::new();
         for scope in files.iter().map(|f| f.scope.as_str()).collect::<BTreeSet<_>>() {
@@ -931,13 +1008,29 @@ fn analyze(files: &[RuleFile], pointers: &[Pointer], aider_configured: bool) -> 
             "uncovered",
             "info",
             "",
-            format!("{} agent{} get no project instructions", uncovered.len(), if uncovered.len() == 1 { "" } else { "s" }),
+            format!(
+                "{} agent{} get no project instructions",
+                uncovered.len(),
+                if uncovered.len() == 1 { "" } else { "s" }
+            ),
             format!("{} read none of the files in this project.", list(&names)),
         );
         fd.missing_for = uncovered.iter().map(|a| a.id.clone()).collect();
         findings.push(fd);
     }
-    let rank = |f: &Finding| (match f.kind.as_str() { "conflict" => 0, "missing" => 1, "drift" => 2, "pointer" => 3, "duplicate" => 4, _ => 5 }, f.severity != "warning");
+    let rank = |f: &Finding| {
+        (
+            match f.kind.as_str() {
+                "conflict" => 0,
+                "missing" => 1,
+                "drift" => 2,
+                "pointer" => 3,
+                "duplicate" => 4,
+                _ => 5,
+            },
+            f.severity != "warning",
+        )
+    };
     findings.sort_by_key(|f| rank(f));
     (agents, findings, unified)
 }
@@ -1114,7 +1207,11 @@ fn redact_args(args: &[String]) -> Vec<String> {
         let r = if prev_secret && !a.starts_with('-') {
             REDACTED.to_string()
         } else if let Some((k, v)) = a.split_once('=') {
-            if (secretish_key(k) && !v.is_empty()) || looks_like_token(v) { format!("{k}={REDACTED}") } else { a.clone() }
+            if (secretish_key(k) && !v.is_empty()) || looks_like_token(v) {
+                format!("{k}={REDACTED}")
+            } else {
+                a.clone()
+            }
         } else if looks_like_token(a) {
             REDACTED.to_string()
         } else {
@@ -1142,7 +1239,10 @@ fn redact_url(u: &str) -> String {
     };
     match query {
         Some(q) => {
-            let keys: Vec<String> = q.split('&').map(|kv| kv.split_once('=').map(|(k, _)| format!("{k}=…")).unwrap_or_else(|| kv.to_string())).collect();
+            let keys: Vec<String> = q
+                .split('&')
+                .map(|kv| kv.split_once('=').map(|(k, _)| format!("{k}=…")).unwrap_or_else(|| kv.to_string()))
+                .collect();
             format!("{base}?{}", keys.join("&"))
         }
         None => base,
@@ -1171,7 +1271,9 @@ fn server_from(name: &str, agent: &str, file: &str, v: &Value) -> McpServer {
     }
     let url = s("url").or_else(|| s("httpUrl")).or_else(|| s("serverUrl"));
     let ty = s("type").or_else(|| s("transport")).unwrap_or_default().to_lowercase();
-    let transport = if ty == "sse" || (ty.is_empty() && url.as_deref().map(|u| u.trim_end_matches('/').ends_with("/sse")).unwrap_or(false)) {
+    let transport = if ty == "sse"
+        || (ty.is_empty() && url.as_deref().map(|u| u.trim_end_matches('/').ends_with("/sse")).unwrap_or(false))
+    {
         "sse"
     } else if url.is_some() || matches!(ty.as_str(), "http" | "remote" | "streamable-http" | "streamablehttp") {
         "http"
@@ -1186,7 +1288,8 @@ fn server_from(name: &str, agent: &str, file: &str, v: &Value) -> McpServer {
     env_keys.sort();
     env_keys.dedup();
     let header_keys = keys_of(v.get("headers").or_else(|| v.get("http_headers")));
-    let disabled = v.get("disabled").and_then(|x| x.as_bool()).unwrap_or(false) || v.get("enabled").and_then(|x| x.as_bool()) == Some(false);
+    let disabled = v.get("disabled").and_then(|x| x.as_bool()).unwrap_or(false)
+        || v.get("enabled").and_then(|x| x.as_bool()) == Some(false);
     McpServer {
         name: name.to_string(),
         agent: agent.to_string(),
@@ -1231,13 +1334,24 @@ pub fn scan_mcp(root: &Path) -> anyhow::Result<McpReport> {
         let Ok(text) = std::fs::read_to_string(&p) else { continue };
         match parse_mcp(*format, agent, rel, &text) {
             Ok(s) => {
-                files.push(McpConfigFile { path: rel.to_string(), agents: vec![agent.to_string()], servers: s.len(), error: None });
+                files.push(McpConfigFile {
+                    path: rel.to_string(),
+                    agents: vec![agent.to_string()],
+                    servers: s.len(),
+                    error: None,
+                });
                 servers.extend(s);
             }
-            Err(e) => files.push(McpConfigFile { path: rel.to_string(), agents: vec![agent.to_string()], servers: 0, error: Some(e) }),
+            Err(e) => files.push(McpConfigFile {
+                path: rel.to_string(),
+                agents: vec![agent.to_string()],
+                servers: 0,
+                error: Some(e),
+            }),
         }
     }
-    let agents_with_config: Vec<String> = AGENTS.iter().map(|a| a.0.to_string()).filter(|a| files.iter().any(|f| f.agents.contains(a))).collect();
+    let agents_with_config: Vec<String> =
+        AGENTS.iter().map(|a| a.0.to_string()).filter(|a| files.iter().any(|f| f.agents.contains(a))).collect();
     let mut by_name: BTreeMap<String, Vec<&McpServer>> = BTreeMap::new();
     for s in &servers {
         by_name.entry(s.name.clone()).or_default().push(s);
@@ -1245,7 +1359,8 @@ pub fn scan_mcp(root: &Path) -> anyhow::Result<McpReport> {
     let mut matrix = Vec::new();
     let mut findings = Vec::new();
     for (name, list_) in &by_name {
-        let agents: Vec<String> = agents_with_config.iter().filter(|a| list_.iter().any(|s| &s.agent == *a)).cloned().collect();
+        let agents: Vec<String> =
+            agents_with_config.iter().filter(|a| list_.iter().any(|s| &s.agent == *a)).cloned().collect();
         let missing_for: Vec<String> = agents_with_config.iter().filter(|a| !agents.contains(a)).cloned().collect();
         let variants = list_.iter().map(|s| server_signature(s)).collect::<BTreeSet<_>>().len();
         if !missing_for.is_empty() {
@@ -1260,7 +1375,11 @@ pub fn scan_mcp(root: &Path) -> anyhow::Result<McpReport> {
             );
             fd.present_in = present;
             fd.missing_for = missing_for.clone();
-            fd.missing_files = MCP_FILES.iter().filter(|f| missing_for.iter().any(|a| a == f.1) && files.iter().any(|x| x.path == f.0)).map(|f| f.0.to_string()).collect();
+            fd.missing_files = MCP_FILES
+                .iter()
+                .filter(|f| missing_for.iter().any(|a| a == f.1) && files.iter().any(|x| x.path == f.0))
+                .map(|f| f.0.to_string())
+                .collect();
             findings.push(fd);
         }
         if variants > 1 {
@@ -1277,9 +1396,23 @@ pub fn scan_mcp(root: &Path) -> anyhow::Result<McpReport> {
         matrix.push(McpRow { name: name.clone(), agents, missing_for, variants });
     }
     for f in files.iter().filter(|f| f.error.is_some()) {
-        findings.push(finding("config", "warning", "", format!("{} could not be read", f.path), f.error.clone().unwrap_or_default()));
+        findings.push(finding(
+            "config",
+            "warning",
+            "",
+            format!("{} could not be read", f.path),
+            f.error.clone().unwrap_or_default(),
+        ));
     }
-    Ok(McpReport { root: root.display().to_string(), scanned_at: crate::sysdetect::now_ms(), files, agents_with_config, servers, matrix, findings })
+    Ok(McpReport {
+        root: root.display().to_string(),
+        scanned_at: crate::sysdetect::now_ms(),
+        files,
+        agents_with_config,
+        servers,
+        matrix,
+        findings,
+    })
 }
 
 #[cfg(test)]
@@ -1298,7 +1431,10 @@ mod tests {
         let md = "---\nglobs: src/**/*.ts\nalwaysApply: false\n---\n# Style\n\nThis project is a demo.\n- Use pnpm, not npm.\n1. Run tests before pushing\n* [ ] Keep PRs small\nNever commit secrets.\n```\n- not a rule\n```\n## Notes\nSome long prose paragraph that explains nothing in particular.\n";
         let p = parse(md);
         let texts: Vec<&str> = p.rules.iter().map(|r| r.text.as_str()).collect();
-        assert_eq!(texts, vec!["Use pnpm, not npm.", "Run tests before pushing", "Keep PRs small", "Never commit secrets."]);
+        assert_eq!(
+            texts,
+            vec!["Use pnpm, not npm.", "Run tests before pushing", "Keep PRs small", "Never commit secrets."]
+        );
         assert_eq!(p.headings.len(), 2);
         assert_eq!(p.rules[0].section.as_deref(), Some("Style"));
         assert_eq!(p.applies_to.as_deref(), Some("src/**/*.ts"));
@@ -1311,7 +1447,10 @@ mod tests {
         let b = normalize("Use pnpm for installing all packages.");
         assert!(similarity(&a, &b) >= NEAR);
         assert!(similarity(&a, &normalize("Write tests first")) < 0.3);
-        assert!(conflicts(&normalize("Always use semicolons in TypeScript"), &normalize("Never use semicolons in TypeScript")));
+        assert!(conflicts(
+            &normalize("Always use semicolons in TypeScript"),
+            &normalize("Never use semicolons in TypeScript")
+        ));
         assert!(!conflicts(&normalize("Never use semicolons"), &normalize("Never use semicolons")));
     }
 
@@ -1353,7 +1492,11 @@ mod tests {
         let r = scan(&d).unwrap();
         let paths: Vec<&str> = r.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths, vec!["AGENTS.md", "CLAUDE.md", "GEMINI.md"]);
-        let missing = r.findings.iter().find(|f| f.kind == "missing" && f.present_in == vec!["CLAUDE.md".to_string()]).expect("missing finding");
+        let missing = r
+            .findings
+            .iter()
+            .find(|f| f.kind == "missing" && f.present_in == vec!["CLAUDE.md".to_string()])
+            .expect("missing finding");
         assert!(missing.rules.iter().any(|x| x.text == "Never commit secrets"));
         assert!(missing.missing_for.contains(&"codex".to_string()));
         assert!(missing.missing_files.contains(&"AGENTS.md".to_string()));
@@ -1397,17 +1540,23 @@ mod tests {
         assert_eq!(lin.header_keys, vec!["Authorization"]);
         assert_eq!(lin.url.as_deref(), Some("https://mcp.linear.app/sse?api_key=…"));
 
-        let vscode = format!("{{\n // comment\n \"servers\": {{ \"github\": {{ \"type\": \"stdio\", \"command\": \"npx\", \"env\": {{ \"API_KEY\": \"{secret}\" }}, }}, }}\n}}");
+        let vscode = format!(
+            "{{\n // comment\n \"servers\": {{ \"github\": {{ \"type\": \"stdio\", \"command\": \"npx\", \"env\": {{ \"API_KEY\": \"{secret}\" }}, }}, }}\n}}"
+        );
         let v = parse_mcp(McpFormat::VsCode, "copilot", ".vscode/mcp.json", &vscode).unwrap();
         assert_eq!(v.len(), 1);
         assert!(!serde_json::to_string(&v).unwrap().contains("SUPERSECRET"));
 
-        let codex = format!("model = \"o3\"\n[mcp_servers.github]\ncommand = \"npx\"\nargs = [\"-y\", \"server-github\"]\nenv = {{ GITHUB_TOKEN = \"{secret}\" }}\n");
+        let codex = format!(
+            "model = \"o3\"\n[mcp_servers.github]\ncommand = \"npx\"\nargs = [\"-y\", \"server-github\"]\nenv = {{ GITHUB_TOKEN = \"{secret}\" }}\n"
+        );
         let c = parse_mcp(McpFormat::CodexToml, "codex", ".codex/config.toml", &codex).unwrap();
         assert_eq!(c[0].env_keys, vec!["GITHUB_TOKEN"]);
         assert!(!serde_json::to_string(&c).unwrap().contains("SUPERSECRET"));
 
-        let oc = format!(r#"{{ "mcp": {{ "db": {{ "type": "local", "command": ["bunx", "db-mcp"], "environment": {{ "DB_PASSWORD": "{secret}" }}, "enabled": false }} }} }}"#);
+        let oc = format!(
+            r#"{{ "mcp": {{ "db": {{ "type": "local", "command": ["bunx", "db-mcp"], "environment": {{ "DB_PASSWORD": "{secret}" }}, "enabled": false }} }} }}"#
+        );
         let o = parse_mcp(McpFormat::OpenCode, "opencode", "opencode.json", &oc).unwrap();
         assert_eq!(o[0].command.as_deref(), Some("bunx db-mcp"));
         assert!(o[0].disabled);
@@ -1419,7 +1568,11 @@ mod tests {
         let d = tmp("mcp");
         std::fs::write(d.join(".mcp.json"), r#"{"mcpServers":{"github":{"command":"npx","args":["gh-mcp"],"env":{"T":"secret-value-1"}},"sentry":{"url":"https://mcp.sentry.dev/mcp"}}}"#).unwrap();
         std::fs::create_dir_all(d.join(".cursor")).unwrap();
-        std::fs::write(d.join(".cursor/mcp.json"), r#"{"mcpServers":{"github":{"command":"npx","args":["gh-mcp@2"]}}}"#).unwrap();
+        std::fs::write(
+            d.join(".cursor/mcp.json"),
+            r#"{"mcpServers":{"github":{"command":"npx","args":["gh-mcp@2"]}}}"#,
+        )
+        .unwrap();
         let r = scan_mcp(&d).unwrap();
         assert_eq!(r.agents_with_config, vec!["claude", "cursor"]);
         let sentry = r.matrix.iter().find(|m| m.name == "sentry").unwrap();

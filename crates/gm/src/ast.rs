@@ -188,10 +188,13 @@ pub fn search_files(c: &Compiled, files: &[(&str, Lang, &str)], limit: usize) ->
     let start = Instant::now();
     let cand: Vec<&(&str, Lang, &str)> = files
         .iter()
-        .filter(|(_, l, content)| c.pats.iter().any(|(pl, _)| pl == l) && c.words.iter().all(|w| content.contains(w.as_str())))
+        .filter(|(_, l, content)| {
+            c.pats.iter().any(|(pl, _)| pl == l) && c.words.iter().all(|w| content.contains(w.as_str()))
+        })
         .collect();
     let considered = cand.len();
-    let cand: Vec<&(&str, Lang, &str)> = cand.into_iter().filter(|(_, _, content)| has_pieces(content, &c.pieces)).collect();
+    let cand: Vec<&(&str, Lang, &str)> =
+        cand.into_iter().filter(|(_, _, content)| has_pieces(content, &c.pieces)).collect();
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(cand.len().max(1));
     let chunk = cand.len().div_ceil(threads).max(1);
     let mut per: Vec<(usize, usize, Vec<AstMatch>)> = std::thread::scope(|s| {
@@ -208,7 +211,10 @@ pub fn search_files(c: &Compiled, files: &[(&str, Lang, &str)], limit: usize) ->
                             if pl != lang {
                                 continue;
                             }
-                            let Ok(root) = ast_grep_core::AstGrep::<StrDoc<AgLang>>::try_new(content, AgLang(*lang)) else { continue };
+                            let Ok(root) = ast_grep_core::AstGrep::<StrDoc<AgLang>>::try_new(content, AgLang(*lang))
+                            else {
+                                continue;
+                            };
                             for m in root.root().find_all(pat) {
                                 total += 1;
                                 if out.len() >= limit {
@@ -224,12 +230,22 @@ pub fn search_files(c: &Compiled, files: &[(&str, Lang, &str)], limit: usize) ->
                                     } else {
                                         let multi = env.get_multiple_matches(v);
                                         if !multi.is_empty() {
-                                            let s: Vec<String> = multi.iter().map(|n| n.text().to_string()).filter(|t| t != ",").collect();
+                                            let s: Vec<String> = multi
+                                                .iter()
+                                                .map(|n| n.text().to_string())
+                                                .filter(|t| t != ",")
+                                                .collect();
                                             vars.insert(v.clone(), short(&s.join(", "), 120));
                                         }
                                     }
                                 }
-                                out.push(AstMatch { path: path.to_string(), line, end_line, text: excerpt(&text), vars });
+                                out.push(AstMatch {
+                                    path: path.to_string(),
+                                    line,
+                                    end_line,
+                                    text: excerpt(&text),
+                                    vars,
+                                });
                             }
                         }
                         if total > before {
@@ -283,8 +299,12 @@ pub fn search(idx: &CodeIndex, c: &Compiled, dir: &str, tests: bool, limit: usiz
         .files
         .iter()
         .enumerate()
-        .filter(|(i, f)| allowed.iter().any(|(l, set)| *l == f.lang && set.as_ref().is_none_or(|a| a.contains(&(*i as u32)))))
-        .filter(|(_, f)| dir.is_empty() || f.path.starts_with(dir) && f.path[dir.len()..].starts_with('/') || f.path == dir)
+        .filter(|(i, f)| {
+            allowed.iter().any(|(l, set)| *l == f.lang && set.as_ref().is_none_or(|a| a.contains(&(*i as u32))))
+        })
+        .filter(|(_, f)| {
+            dir.is_empty() || f.path.starts_with(dir) && f.path[dir.len()..].starts_with('/') || f.path == dir
+        })
         .filter(|(_, f)| tests || !crate::index::is_test_path(&f.path))
         .map(|(_, f)| (f.path.as_str(), f.lang, &*f.content))
         .collect();
@@ -307,7 +327,11 @@ fn short(s: &str, n: usize) -> String {
 
 fn excerpt(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
-    let s = if lines.len() <= 4 { text.to_string() } else { format!("{}\n… ({} lines)", lines[..3].join("\n"), lines.len()) };
+    let s = if lines.len() <= 4 {
+        text.to_string()
+    } else {
+        format!("{}\n… ({} lines)", lines[..3].join("\n"), lines.len())
+    };
     if s.len() > 600 { short(&s, 600) } else { s }
 }
 

@@ -68,7 +68,15 @@ pub struct Worktree {
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
     // core.fsmonitor=false: a repo with fsmonitor on would start a monitor daemon in every
     // worktree we look at; the hub's own watcher already sees the changes.
-    let out = Command::new(crate::sysdetect::git()).arg("-C").arg(dir).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").output().ok()?;
+    let out = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "core.fsmonitor=false"])
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -78,7 +86,8 @@ pub fn list(repo: &Path) -> Vec<(PathBuf, String, Option<String>, bool, bool, bo
     let mut out = Vec::new();
     for block in text.split("\n\n") {
         let mut path = None;
-        let (mut head, mut branch, mut detached, mut locked, mut prunable, mut bare) = (String::new(), None, false, false, false, false);
+        let (mut head, mut branch, mut detached, mut locked, mut prunable, mut bare) =
+            (String::new(), None, false, false, false, false);
         for l in block.lines() {
             if let Some(p) = l.strip_prefix("worktree ") {
                 path = Some(PathBuf::from(p));
@@ -108,7 +117,10 @@ pub fn default_branch(repo: &Path) -> Option<String> {
     if let Some(r) = git(repo, &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]) {
         return Some(r.trim().trim_start_matches("refs/remotes/").to_string());
     }
-    ["main", "master", "develop"].iter().find(|b| git(repo, &["rev-parse", "--verify", "--quiet", b]).is_some()).map(|b| b.to_string())
+    ["main", "master", "develop"]
+        .iter()
+        .find(|b| git(repo, &["rev-parse", "--verify", "--quiet", b]).is_some())
+        .map(|b| b.to_string())
 }
 
 /// The commit a ref points at.
@@ -152,7 +164,17 @@ fn status_code(c: char) -> &'static str {
 
 /// Full status of one worktree. `activity`: last watcher write, if any.
 #[allow(clippy::too_many_arguments)]
-pub fn inspect(path: &Path, main: bool, head: &str, branch: Option<String>, detached: bool, locked: bool, prunable: bool, base: Option<&str>, activity: Option<u64>) -> Worktree {
+pub fn inspect(
+    path: &Path,
+    main: bool,
+    head: &str,
+    branch: Option<String>,
+    detached: bool,
+    locked: bool,
+    prunable: bool,
+    base: Option<&str>,
+    activity: Option<u64>,
+) -> Worktree {
     let mut w = Worktree {
         path: path.to_string_lossy().into_owned(),
         main,
@@ -244,6 +266,12 @@ pub fn inspect(path: &Path, main: bool, head: &str, branch: Option<String>, deta
 pub fn link_prs(wts: &mut [Worktree], pulls: &[crate::forge::ChangeRequest]) {
     let by_branch: HashMap<&str, &crate::forge::ChangeRequest> = pulls.iter().map(|p| (p.branch.as_str(), p)).collect();
     for w in wts {
-        w.pr = w.branch.as_deref().and_then(|b| by_branch.get(b)).map(|p| PullRef { number: p.number, title: p.title.clone(), url: p.url.clone(), state: p.state.clone(), checks: p.checks.clone() });
+        w.pr = w.branch.as_deref().and_then(|b| by_branch.get(b)).map(|p| PullRef {
+            number: p.number,
+            title: p.title.clone(),
+            url: p.url.clone(),
+            state: p.state.clone(),
+            checks: p.checks.clone(),
+        });
     }
 }

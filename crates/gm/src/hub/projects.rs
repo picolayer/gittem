@@ -140,11 +140,14 @@ pub fn validate_path(raw: &str) -> Result<PathBuf, ProjectError> {
     if !expanded.is_absolute() {
         return Err(ProjectError::Invalid("use an absolute path, like /Users/you/code/app".into()));
     }
-    let meta = std::fs::metadata(&expanded).map_err(|_| ProjectError::Invalid(format!("{} does not exist on the hub's machine", expanded.display())))?;
+    let meta = std::fs::metadata(&expanded)
+        .map_err(|_| ProjectError::Invalid(format!("{} does not exist on the hub's machine", expanded.display())))?;
     if !meta.is_dir() {
         return Err(ProjectError::Invalid(format!("{} is a file, not a folder", expanded.display())));
     }
-    let canon = expanded.canonicalize().map_err(|e| ProjectError::Invalid(format!("cannot open {}: {e}", expanded.display())))?;
+    let canon = expanded
+        .canonicalize()
+        .map_err(|e| ProjectError::Invalid(format!("cannot open {}: {e}", expanded.display())))?;
     if canon.parent().is_none() {
         return Err(ProjectError::Invalid("the filesystem root can't be a project".into()));
     }
@@ -203,7 +206,10 @@ impl Hub {
     pub fn default_project_id(&self) -> Option<String> {
         let list = self.projects.read().unwrap();
         let d = self.default_project.read().unwrap();
-        d.as_ref().filter(|id| list.iter().any(|p| &p.id == *id)).cloned().or_else(|| list.first().map(|p| p.id.clone()))
+        d.as_ref()
+            .filter(|id| list.iter().any(|p| &p.id == *id))
+            .cloned()
+            .or_else(|| list.first().map(|p| p.id.clone()))
     }
 
     /// The project with `id`, or the default project when `id` is None or empty.
@@ -234,7 +240,12 @@ impl Hub {
     }
 
     /// Add a project. An already-added path is `Exists` unless `allow_existing` (used by `--repo`).
-    pub fn add_project(&self, raw_path: &str, name: Option<String>, allow_existing: bool) -> Result<Arc<Project>, ProjectError> {
+    pub fn add_project(
+        &self,
+        raw_path: &str,
+        name: Option<String>,
+        allow_existing: bool,
+    ) -> Result<Arc<Project>, ProjectError> {
         let path = validate_path(raw_path)?;
         let mut list = self.projects.write().unwrap();
         if let Some(p) = list.iter().find(|p| p.path == path) {
@@ -244,10 +255,9 @@ impl Hub {
                 Err(ProjectError::Exists(format!("{} is already a project (`{}`)", path.display(), p.name)))
             };
         }
-        let name = name
-            .map(|n| n.trim().to_string())
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into()));
+        let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| {
+            path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into())
+        });
         let base = match slug(&name) {
             s if s.is_empty() => "project".to_string(),
             s => s,
@@ -329,11 +339,19 @@ impl Hub {
                     warm.topology();
                     warm.design();
                     let root = warm.root.clone();
-                    warm.derived("rules", || crate::rules::scan_with(&root, Some(&*warm)).ok().and_then(|r| serde_json::to_value(r).ok()));
+                    warm.derived("rules", || {
+                        crate::rules::scan_with(&root, Some(&*warm)).ok().and_then(|r| serde_json::to_value(r).ok())
+                    });
                     warm.derived("deadcode", || serde_json::to_value(crate::deadcode::analyze(&warm)).ok());
                     warm.derived("comments", || serde_json::to_value(crate::comments::analyze(&warm)).ok());
-                    warm.derived("mcp", || crate::rules::scan_mcp(&root).ok().and_then(|r| serde_json::to_value(r).ok()));
-                    warm.derived("checks:tree", || crate::checks::run(&root, crate::checks::Mode::Tree, None).ok().and_then(|r| serde_json::to_value(&r).ok()));
+                    warm.derived("mcp", || {
+                        crate::rules::scan_mcp(&root).ok().and_then(|r| serde_json::to_value(r).ok())
+                    });
+                    warm.derived("checks:tree", || {
+                        crate::checks::run(&root, crate::checks::Mode::Tree, None)
+                            .ok()
+                            .and_then(|r| serde_json::to_value(&r).ok())
+                    });
                 });
                 Ok(idx)
             }
@@ -353,8 +371,16 @@ impl Hub {
         }
         // Through the index snapshot's cache, so the Checks page reads this same result.
         let v = match p.index() {
-            Some(idx) => idx.derived("checks:tree", || crate::checks::run(&p.path, crate::checks::Mode::Tree, None).ok().and_then(|r| serde_json::to_value(&r).ok())).map(|v| (*v).clone()),
-            None => crate::checks::run(&p.path, crate::checks::Mode::Tree, None).ok().and_then(|r| serde_json::to_value(&r).ok()),
+            Some(idx) => idx
+                .derived("checks:tree", || {
+                    crate::checks::run(&p.path, crate::checks::Mode::Tree, None)
+                        .ok()
+                        .and_then(|r| serde_json::to_value(&r).ok())
+                })
+                .map(|v| (*v).clone()),
+            None => crate::checks::run(&p.path, crate::checks::Mode::Tree, None)
+                .ok()
+                .and_then(|r| serde_json::to_value(&r).ok()),
         };
         if let Some(v) = v {
             self.emit("checks", &serde_json::json!({ "project": p.id, "mode": v["mode"], "ok": v["ok"], "summary": v["summary"], "checked_at": v["checked_at"] }));
@@ -369,7 +395,16 @@ impl Hub {
                 match hub.reindex_project(&p) {
                     Ok(idx) => {
                         let s = idx.summary();
-                        tracing::info!("indexed {} ({}): {} files, {} symbols in {} ms ({} of {} parses from the parse cache)", p.id, s.repo, s.files, s.symbols, s.duration_ms, s.cache_hits, s.reparsed)
+                        tracing::info!(
+                            "indexed {} ({}): {} files, {} symbols in {} ms ({} of {} parses from the parse cache)",
+                            p.id,
+                            s.repo,
+                            s.files,
+                            s.symbols,
+                            s.duration_ms,
+                            s.cache_hits,
+                            s.reparsed
+                        )
                     }
                     Err(e) => tracing::warn!("indexing {} failed: {e}", p.id),
                 }

@@ -70,7 +70,8 @@ pub struct Note {
 
 impl Note {
     pub fn title(&self) -> String {
-        let t = self.text.lines().map(|l| l.trim().trim_start_matches('#').trim()).find(|l| !l.is_empty()).unwrap_or("");
+        let t =
+            self.text.lines().map(|l| l.trim().trim_start_matches('#').trim()).find(|l| !l.is_empty()).unwrap_or("");
         t.to_string()
     }
     pub fn proposed(&self) -> bool {
@@ -103,7 +104,8 @@ pub fn render_note(n: &Note) -> String {
 pub fn load(root: &Path) -> (Vec<Note>, Vec<String>) {
     let (mut notes, mut errors) = (Vec::new(), Vec::new());
     let Ok(rd) = std::fs::read_dir(root.join(DIR)) else { return (notes, errors) };
-    let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "md")).collect();
+    let mut files: Vec<PathBuf> =
+        rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "md")).collect();
     files.sort();
     for f in files {
         let id = f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -148,7 +150,11 @@ pub enum Anchor {
     Dir(String),
     File(String),
     /// `path#Container.name`, then optionally `> for[0] > if[1]`: a block inside it.
-    Symbol { path: String, qual: String, steps: Vec<Step> },
+    Symbol {
+        path: String,
+        qual: String,
+        steps: Vec<Step>,
+    },
 }
 
 fn clean(p: &str) -> String {
@@ -235,7 +241,25 @@ pub enum Relation {
 /// Kinds of syntax node a block anchor can name, as `for`, `if`, `while`… (the grammar's kind
 /// without `_statement` or `_expression`).
 const BLOCKS: &[&str] = &[
-    "for", "for_in", "foreach", "while", "do", "loop", "if", "try", "with", "match", "switch", "expression_switch", "type_switch", "select", "closure", "lambda", "arrow_function", "using", "lock",
+    "for",
+    "for_in",
+    "foreach",
+    "while",
+    "do",
+    "loop",
+    "if",
+    "try",
+    "with",
+    "match",
+    "switch",
+    "expression_switch",
+    "type_switch",
+    "select",
+    "closure",
+    "lambda",
+    "arrow_function",
+    "using",
+    "lock",
 ];
 
 fn short(kind: &str) -> &str {
@@ -313,7 +337,11 @@ pub struct Print {
 fn print_of(toks: &[&str]) -> Print {
     let joined = toks.join("\u{1f}");
     let fingerprint = blake3::hash(joined.as_bytes()).to_hex()[..16].to_string();
-    let shingles: Vec<u64> = if toks.len() < 3 { toks.iter().map(|t| hash64(t.as_bytes())).collect() } else { toks.windows(3).map(|w| hash64(w.join("\u{1f}").as_bytes())).collect() };
+    let shingles: Vec<u64> = if toks.len() < 3 {
+        toks.iter().map(|t| hash64(t.as_bytes())).collect()
+    } else {
+        toks.windows(3).map(|w| hash64(w.join("\u{1f}").as_bytes())).collect()
+    };
     let mut sketch = String::with_capacity(SKETCH * 4);
     for i in 0..SKETCH as u64 {
         let seed = mix(i.wrapping_add(0x9e3779b97f4a7c15));
@@ -362,7 +390,10 @@ impl Tsx {
         let last = lines.get(b)?;
         let col = first.len() - first.trim_start().len();
         let end = last.trim_end().len();
-        let n = self.tree.root_node().named_descendant_for_point_range(Point { row: a, column: col }, Point { row: b, column: end })?;
+        let n = self
+            .tree
+            .root_node()
+            .named_descendant_for_point_range(Point { row: a, column: col }, Point { row: b, column: end })?;
         // Decorators are part of what a function is and does.
         Some(match n.parent() {
             Some(p) if p.kind() == "decorated_definition" => p,
@@ -373,7 +404,11 @@ impl Tsx {
     fn name_range(&self, n: Node) -> Option<std::ops::Range<usize>> {
         // `export function f`, `@decorator def f`: the name is on the declaration inside.
         n.child_by_field_name("name")
-            .or_else(|| ["declaration", "definition"].iter().find_map(|f| n.child_by_field_name(f).and_then(|d| d.child_by_field_name("name"))))
+            .or_else(|| {
+                ["declaration", "definition"]
+                    .iter()
+                    .find_map(|f| n.child_by_field_name(f).and_then(|d| d.child_by_field_name("name")))
+            })
             .map(|x| x.byte_range())
     }
 
@@ -388,7 +423,10 @@ impl Tsx {
             Some((c, n)) => (n, Some(c.rsplit('.').next().unwrap_or(c))),
             None => (qual, None),
         };
-        self.syms.iter().find(|s| s.name == name && s.container.as_deref() == container).or_else(|| if container.is_none() { self.syms.iter().find(|s| s.name == name) } else { None })
+        self.syms
+            .iter()
+            .find(|s| s.name == name && s.container.as_deref() == container)
+            .or_else(|| if container.is_none() { self.syms.iter().find(|s| s.name == name) } else { None })
     }
 
     /// The public surface of the file, or of one class in it.
@@ -400,7 +438,12 @@ impl Tsx {
                     continue;
                 }
             }
-            let row = format!("{} {} {}", s.kind, s.qualified(), s.sig.as_deref().unwrap_or(&s.name).split_whitespace().collect::<Vec<_>>().join(" "));
+            let row = format!(
+                "{} {} {}",
+                s.kind,
+                s.qualified(),
+                s.sig.as_deref().unwrap_or(&s.name).split_whitespace().collect::<Vec<_>>().join(" ")
+            );
             // A class's own name isn't part of what a note on it watches: renaming it moves the note.
             rows.insert(match class {
                 Some(c) => mask(&row, c),
@@ -557,7 +600,10 @@ impl<'a> Resolver<'a> {
         if self.disk {
             return std::fs::read_to_string(self.root.join(path)).ok();
         }
-        self.idx.file_content(path).map(|c| c.to_string()).or_else(|| std::fs::read_to_string(self.root.join(path)).ok())
+        self.idx
+            .file_content(path)
+            .map(|c| c.to_string())
+            .or_else(|| std::fs::read_to_string(self.root.join(path)).ok())
     }
 
     fn exists(&self, path: &str) -> bool {
@@ -615,14 +661,19 @@ impl<'a> Resolver<'a> {
     }
 
     /// The print a note would get for `anchor` as the code is now, and the lines it covers.
-    pub fn print_now(&mut self, anchor: &Anchor, watch: Option<&str>) -> Option<(Print, Option<(String, usize, usize)>)> {
+    pub fn print_now(
+        &mut self,
+        anchor: &Anchor,
+        watch: Option<&str>,
+    ) -> Option<(Print, Option<(String, usize, usize)>)> {
         match anchor {
             Anchor::Repo => None,
             Anchor::Dir(d) => {
                 if watch == Some("none") {
                     return None;
                 }
-                let mut files: Vec<String> = self.idx.files.iter().map(|f| f.path.clone()).filter(|p| p.starts_with(&format!("{d}/"))).collect();
+                let mut files: Vec<String> =
+                    self.idx.files.iter().map(|f| f.path.clone()).filter(|p| p.starts_with(&format!("{d}/"))).collect();
                 files.sort();
                 let mut rows = Vec::new();
                 for f in files {
@@ -649,12 +700,18 @@ impl<'a> Resolver<'a> {
                 let n = t.node(&s)?;
                 if !steps.is_empty() {
                     let b = select(n, steps)?;
-                    return Some((t.print(b, false), Some((path.clone(), b.start_position().row + 1, b.end_position().row + 1))));
+                    return Some((
+                        t.print(b, false),
+                        Some((path.clone(), b.start_position().row + 1, b.end_position().row + 1)),
+                    ));
                 }
                 let surface = match watch {
                     Some("surface") => true,
                     Some(_) => false,
-                    None => !matches!(s.kind.as_str(), "function" | "method" | "constructor" | "property" | "field" | "constant" | "variable"),
+                    None => !matches!(
+                        s.kind.as_str(),
+                        "function" | "method" | "constructor" | "property" | "field" | "constant" | "variable"
+                    ),
                 };
                 if watch == Some("none") {
                     return None;
@@ -717,14 +774,25 @@ impl<'a> Resolver<'a> {
     pub fn resolve(&mut self, note: &Note) -> Resolved {
         let anchor = note.anchor();
         let watch = note.front.watch.as_deref();
-        let mut r = Resolved { id: note.id.clone(), anchor: note.front.anchor.clone(), state: State::Current, moved_to: None, path: None, line: None, end_line: None, why: String::new(), print: None };
+        let mut r = Resolved {
+            id: note.id.clone(),
+            anchor: note.front.anchor.clone(),
+            state: State::Current,
+            moved_to: None,
+            path: None,
+            line: None,
+            end_line: None,
+            why: String::new(),
+            print: None,
+        };
         let unchanged = |p: &Print| note.front.fingerprint.as_deref().is_none_or(|f| f == p.fingerprint);
         match &anchor {
             Anchor::Repo => {
                 r.why = "the repository".into();
             }
             Anchor::Dir(d) => {
-                let here = self.idx.files.iter().any(|f| f.path.starts_with(&format!("{d}/"))) || self.root.join(d).is_dir();
+                let here =
+                    self.idx.files.iter().any(|f| f.path.starts_with(&format!("{d}/"))) || self.root.join(d).is_dir();
                 let mut target = anchor.clone();
                 if !here {
                     // Where most of its files went.
@@ -769,7 +837,13 @@ impl<'a> Resolver<'a> {
                 }
                 r.path = Some(target.clone());
                 let p = self.print_now(&Anchor::File(target), watch);
-                self.judge(&mut r, note, p.map(|x| x.0), &unchanged, if watch == Some("body") { "the file changed" } else { "its public surface changed" });
+                self.judge(
+                    &mut r,
+                    note,
+                    p.map(|x| x.0),
+                    &unchanged,
+                    if watch == Some("body") { "the file changed" } else { "its public surface changed" },
+                );
             }
             Anchor::Symbol { path, qual, steps } => self.resolve_symbol(note, &mut r, path, qual, steps, watch),
         }
@@ -789,13 +863,25 @@ impl<'a> Resolver<'a> {
                     r.state = State::Moved;
                     r.why = "followed git's rename".into();
                 } else {
-                    r.why = if note.front.fingerprint.is_some() { "unchanged".into() } else { "no fingerprint to compare".into() };
+                    r.why = if note.front.fingerprint.is_some() {
+                        "unchanged".into()
+                    } else {
+                        "no fingerprint to compare".into()
+                    };
                 }
             }
         }
     }
 
-    fn resolve_symbol(&mut self, note: &Note, r: &mut Resolved, path: &str, qual: &str, steps: &[Step], watch: Option<&str>) {
+    fn resolve_symbol(
+        &mut self,
+        note: &Note,
+        r: &mut Resolved,
+        path: &str,
+        qual: &str,
+        steps: &[Step],
+        watch: Option<&str>,
+    ) {
         let fp = note.front.fingerprint.clone();
         let sk = note.front.sketch.clone();
         // 1. The file, or where git says it went.
@@ -805,7 +891,11 @@ impl<'a> Resolver<'a> {
                 file = n.clone();
             }
         }
-        let anchor_at = |f: &str, q: &str, st: &[Step]| Anchor::Symbol { path: f.to_string(), qual: q.to_string(), steps: st.to_vec() };
+        let anchor_at = |f: &str, q: &str, st: &[Step]| Anchor::Symbol {
+            path: f.to_string(),
+            qual: q.to_string(),
+            steps: st.to_vec(),
+        };
         let set_moved = |r: &mut Resolved, a: Anchor| {
             let a = a.render();
             if a != note.front.anchor {
@@ -829,11 +919,21 @@ impl<'a> Resolver<'a> {
                 }
                 if !steps.is_empty() {
                     // A block: look for it elsewhere in the symbol before calling it changed.
-                    if let Some((st, p2, l, e, exact)) = self.find_block(&file, qual, steps, fp.as_deref(), sk.as_deref()) {
+                    if let Some((st, p2, l, e, exact)) =
+                        self.find_block(&file, qual, steps, fp.as_deref(), sk.as_deref())
+                    {
                         set_moved(r, anchor_at(&file, qual, &st));
                         (r.line, r.end_line) = (Some(l), Some(e));
-                        r.state = if exact { if r.moved_to.is_some() { State::Moved } else { State::Current } } else { State::Changed };
-                        r.why = if exact { "the block moved inside the function".into() } else { "the block's code changed".into() };
+                        r.state = if exact {
+                            if r.moved_to.is_some() { State::Moved } else { State::Current }
+                        } else {
+                            State::Changed
+                        };
+                        r.why = if exact {
+                            "the block moved inside the function".into()
+                        } else {
+                            "the block's code changed".into()
+                        };
                         r.print = Some(p2);
                         return;
                     }
@@ -855,7 +955,11 @@ impl<'a> Resolver<'a> {
                     set_moved(r, anchor_at(&file, qual, &st));
                     (r.path, r.line, r.end_line) = (Some(file.clone()), Some(l), Some(e));
                     r.state = if exact { State::Moved } else { State::Changed };
-                    r.why = if exact { "the block moved inside the function".into() } else { "the block's code changed".into() };
+                    r.why = if exact {
+                        "the block moved inside the function".into()
+                    } else {
+                        "the block's code changed".into()
+                    };
                     r.print = Some(p2);
                     return;
                 }
@@ -871,7 +975,10 @@ impl<'a> Resolver<'a> {
             let container = qual.rsplit_once('.').map(|(c, _)| c.rsplit('.').next().unwrap_or(c).to_string());
             for i in self.idx.defined_named(&name) {
                 let s = self.idx.sym(i).clone();
-                if (s.path == file && s.qualified() == qual) || crate::impact::is_test_path(&s.path) != test || s.container != container {
+                if (s.path == file && s.qualified() == qual)
+                    || crate::impact::is_test_path(&s.path) != test
+                    || s.container != container
+                {
                     continue;
                 }
                 let q = s.qualified();
@@ -887,7 +994,11 @@ impl<'a> Resolver<'a> {
                 (r.line, r.end_line) = (Some(l), Some(e));
                 set_moved(r, a);
                 r.state = if sim >= 1.0 { State::Moved } else { State::Changed };
-                r.why = if sim >= 1.0 { "moved with its function, same code".into() } else { "moved with its function, and edited".into() };
+                r.why = if sim >= 1.0 {
+                    "moved with its function, same code".into()
+                } else {
+                    "moved with its function, and edited".into()
+                };
                 r.print = Some(p);
                 return;
             }
@@ -934,11 +1045,17 @@ impl<'a> Resolver<'a> {
         // 4. The same name elsewhere (a method: in a class of the same name), close enough to be
         // the same code moved, and maybe edited. Not into tests from code. A tie is no answer.
         let test = crate::impact::is_test_path(path);
-        let (_, container) = Anchor::parse(&note.front.anchor).symbol_name().map(|(n, c)| (n.to_string(), c.map(String::from))).unwrap_or_default();
+        let (_, container) = Anchor::parse(&note.front.anchor)
+            .symbol_name()
+            .map(|(n, c)| (n.to_string(), c.map(String::from)))
+            .unwrap_or_default();
         let mut scored: Vec<(f32, String, String, usize, usize)> = Vec::new();
         for i in self.idx.defined_named(&name) {
             let s = self.idx.sym(i).clone();
-            if (s.path == file && s.qualified() == qual) || crate::impact::is_test_path(&s.path) != test || s.container != container {
+            if (s.path == file && s.qualified() == qual)
+                || crate::impact::is_test_path(&s.path) != test
+                || s.container != container
+            {
                 continue;
             }
             let q = s.qualified();
@@ -960,7 +1077,14 @@ impl<'a> Resolver<'a> {
 
     /// A block of the anchor's kind in the symbol with the same code (or the closest, when close
     /// enough): (steps, print, lines, exact).
-    fn find_block(&mut self, file: &str, qual: &str, steps: &[Step], fp: Option<&str>, sk: Option<&str>) -> Option<(Vec<Step>, Print, usize, usize, bool)> {
+    fn find_block(
+        &mut self,
+        file: &str,
+        qual: &str,
+        steps: &[Step],
+        fp: Option<&str>,
+        sk: Option<&str>,
+    ) -> Option<(Vec<Step>, Print, usize, usize, bool)> {
         let kind = steps.last()?.kind.clone();
         let t = self.tsx(file)?;
         let s = t.sym(qual)?.clone();
@@ -968,7 +1092,11 @@ impl<'a> Resolver<'a> {
         let mut best: Option<(f32, Vec<Step>, Print, usize, usize)> = None;
         for b in blocks_in(top, None).into_iter().filter(|b| short(b.kind()) == kind) {
             let p = t.print(b, false);
-            let sim = if fp == Some(p.fingerprint.as_str()) { 1.0 } else { sk.map(|k| similarity(k, &p.sketch)).unwrap_or(0.0) };
+            let sim = if fp == Some(p.fingerprint.as_str()) {
+                1.0
+            } else {
+                sk.map(|k| similarity(k, &p.sketch)).unwrap_or(0.0)
+            };
             if best.as_ref().is_none_or(|x| sim > x.0) {
                 best = Some((sim, steps_to(top, b), p, b.start_position().row + 1, b.end_position().row + 1));
             }
@@ -985,7 +1113,10 @@ impl<'a> Resolver<'a> {
         let lines: Vec<&str> = t.src.split('\n').collect();
         let txt = lines.get(line.saturating_sub(1)).copied().unwrap_or("");
         let col = txt.len() - txt.trim_start().len();
-        let at = t.tree.root_node().descendant_for_point_range(Point { row: line - 1, column: col }, Point { row: line - 1, column: col });
+        let at = t
+            .tree
+            .root_node()
+            .descendant_for_point_range(Point { row: line - 1, column: col }, Point { row: line - 1, column: col });
         let steps = match at {
             // A block counts only if it starts on that line or holds it.
             Some(n) => {
@@ -1025,7 +1156,13 @@ fn slug(s: &str) -> String {
 }
 
 pub fn head(root: &Path) -> Option<String> {
-    let o = std::process::Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["rev-parse", "HEAD"]).env("GIT_OPTIONAL_LOCKS", "0").output().ok()?;
+    let o = std::process::Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(["rev-parse", "HEAD"])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .output()
+        .ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
@@ -1062,7 +1199,15 @@ pub fn anchor_from(rs: &mut Resolver, written: &str) -> Result<Anchor> {
 }
 
 /// Write a new note; returns its id.
-pub fn add(rs: &mut Resolver, anchor: &Anchor, kind: &str, watch: Option<&str>, text: &str, proposed: bool, author: Option<String>) -> Result<Note> {
+pub fn add(
+    rs: &mut Resolver,
+    anchor: &Anchor,
+    kind: &str,
+    watch: Option<&str>,
+    text: &str,
+    proposed: bool,
+    author: Option<String>,
+) -> Result<Note> {
     if !KINDS.contains(&kind) {
         bail!("kind `{kind}` is not one of {}", KINDS.join(", "));
     }
@@ -1075,7 +1220,9 @@ pub fn add(rs: &mut Resolver, anchor: &Anchor, kind: &str, watch: Option<&str>, 
     let place = match anchor {
         Anchor::Repo => "repo",
         Anchor::Dir(d) => d.rsplit('/').next().unwrap_or(d),
-        _ => anchor.symbol_name().map(|(n, _)| n).or(anchor.file().and_then(|f| f.rsplit('/').next())).unwrap_or("note"),
+        _ => {
+            anchor.symbol_name().map(|(n, _)| n).or(anchor.file().and_then(|f| f.rsplit('/').next())).unwrap_or("note")
+        }
     };
     let base = slug(&format!("{place} {first}"));
     let dir = rs.root.join(DIR);
@@ -1278,7 +1425,18 @@ pub fn found_sgx(root: &Path) -> Vec<Found> {
         let title = f.title.unwrap_or_default();
         let kind = f.kind.filter(|k| KINDS.contains(&k.as_str())).unwrap_or_else(|| "concept".into());
         // `path#Name@hash`: the hash is sgx's fingerprint.
-        let anchors = f.anchors.iter().map(|a| a.rsplit_once('@').filter(|(p, h)| p.contains('#') && !h.contains('/')).map(|(p, _)| p).unwrap_or(a).trim_end_matches('/').to_string()).collect();
+        let anchors = f
+            .anchors
+            .iter()
+            .map(|a| {
+                a.rsplit_once('@')
+                    .filter(|(p, h)| p.contains('#') && !h.contains('/'))
+                    .map(|(p, _)| p)
+                    .unwrap_or(a)
+                    .trim_end_matches('/')
+                    .to_string()
+            })
+            .collect();
         out.push(Found {
             from: format!("sgx:{rel}"),
             kind,
@@ -1303,15 +1461,25 @@ pub fn found_reverts(root: &Path) -> Vec<Found> {
         .map(|r| {
             let title = format!("Reverted: {}", r.reverted.as_deref().unwrap_or(&r.subject));
             let short = &r.commit[..r.commit.len().min(10)];
-            let mut text = format!("{title}\n\n{short} undid this change on {} (\"{}\", by {}).", r.date, r.subject, r.author);
+            let mut text =
+                format!("{title}\n\n{short} undid this change on {} (\"{}\", by {}).", r.date, r.subject, r.author);
             if let Some(why) = &r.reason {
                 text.push_str(&format!(" Why: \"{why}\""));
             }
             text.push_str(" Check a new change here doesn't make it again.");
             // Code first, then tests.
-            let mut anchors: Vec<String> = r.funcs.iter().flat_map(|(f, qs)| qs.iter().map(move |q| format!("{f}#{q}"))).collect();
+            let mut anchors: Vec<String> =
+                r.funcs.iter().flat_map(|(f, qs)| qs.iter().map(move |q| format!("{f}#{q}"))).collect();
             anchors.sort_by_key(|a| crate::index::is_test_path(a.split('#').next().unwrap_or(a)));
-            Found { from: format!("revert:{}", r.commit), kind: "lesson".into(), anchors, text, accepted: false, author: None, created: Some(r.date.clone()) }
+            Found {
+                from: format!("revert:{}", r.commit),
+                kind: "lesson".into(),
+                anchors,
+                text,
+                accepted: false,
+                author: None,
+                created: Some(r.date.clone()),
+            }
         })
         .collect()
 }
@@ -1322,10 +1490,23 @@ pub fn found_serena(root: &Path) -> Vec<Found> {
         .into_iter()
         .filter(|(_, t)| !t.trim().is_empty())
         .map(|(rel, text)| {
-            let name = Path::new(&rel).file_stem().map(|s| s.to_string_lossy().replace(['_', '-'], " ")).unwrap_or_default();
+            let name =
+                Path::new(&rel).file_stem().map(|s| s.to_string_lossy().replace(['_', '-'], " ")).unwrap_or_default();
             let text = text.trim();
-            let text = if text.starts_with('#') { text.trim_start_matches('#').trim().to_string() } else { format!("{name}\n\n{text}") };
-            Found { from: format!("serena:{rel}"), kind: "concept".into(), anchors: vec![".".into()], text, accepted: true, author: None, created: None }
+            let text = if text.starts_with('#') {
+                text.trim_start_matches('#').trim().to_string()
+            } else {
+                format!("{name}\n\n{text}")
+            };
+            Found {
+                from: format!("serena:{rel}"),
+                kind: "concept".into(),
+                anchors: vec![".".into()],
+                text,
+                accepted: true,
+                author: None,
+                created: None,
+            }
         })
         .collect()
 }
@@ -1333,7 +1514,16 @@ pub fn found_serena(root: &Path) -> Vec<Found> {
 /// Architecture decision records in the usual folders: the title, status and decision, pointing
 /// to the record. Superseded, deprecated and rejected ones are skipped.
 pub fn found_adr(root: &Path) -> Vec<Found> {
-    const DIRS: &[&str] = &["docs/adr", "doc/adr", "adr", "docs/adrs", "docs/decisions", "docs/architecture/decisions", "architecture/decisions", "docs/design/decisions"];
+    const DIRS: &[&str] = &[
+        "docs/adr",
+        "doc/adr",
+        "adr",
+        "docs/adrs",
+        "docs/decisions",
+        "docs/architecture/decisions",
+        "architecture/decisions",
+        "docs/design/decisions",
+    ];
     let mut out = Vec::new();
     for d in DIRS {
         for (rel, text) in md_files(root, d) {
@@ -1350,7 +1540,12 @@ pub fn found_adr(root: &Path) -> Vec<Found> {
                     title = h.trim().to_string();
                 } else if let Some(h) = t.strip_prefix("## ") {
                     sections.push((h.trim().to_lowercase(), String::new()));
-                } else if let Some(s) = t.strip_prefix("Status:").or(t.strip_prefix("status:")).or(t.strip_prefix("* Status:")).or(t.strip_prefix("- Status:")) {
+                } else if let Some(s) = t
+                    .strip_prefix("Status:")
+                    .or(t.strip_prefix("status:"))
+                    .or(t.strip_prefix("* Status:"))
+                    .or(t.strip_prefix("- Status:"))
+                {
                     status = s.trim().trim_matches('*').trim().to_lowercase();
                 } else if let Some((_, body)) = sections.last_mut() {
                     body.push_str(line);
@@ -1358,19 +1553,45 @@ pub fn found_adr(root: &Path) -> Vec<Found> {
                 }
             }
             if status.is_empty() {
-                status = sections.iter().find(|(h, _)| h == "status").map(|(_, b)| b.trim().lines().next().unwrap_or("").trim_matches('*').trim().to_lowercase()).unwrap_or_default();
+                status = sections
+                    .iter()
+                    .find(|(h, _)| h == "status")
+                    .map(|(_, b)| b.trim().lines().next().unwrap_or("").trim_matches('*').trim().to_lowercase())
+                    .unwrap_or_default();
             }
             if ["superseded", "deprecated", "rejected"].iter().any(|s| status.starts_with(s)) {
                 continue;
             }
-            let decision = sections.iter().find(|(h, _)| h.starts_with("decision")).or(sections.iter().find(|(h, _)| h.starts_with("context"))).map(|(_, b)| b.trim().to_string()).unwrap_or_default();
-            let decision: String = decision.split("\n\n").next().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
-            let decision = if decision.chars().count() > 600 { format!("{}…", decision.chars().take(599).collect::<String>()) } else { decision };
+            let decision = sections
+                .iter()
+                .find(|(h, _)| h.starts_with("decision"))
+                .or(sections.iter().find(|(h, _)| h.starts_with("context")))
+                .map(|(_, b)| b.trim().to_string())
+                .unwrap_or_default();
+            let decision: String =
+                decision.split("\n\n").next().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+            let decision = if decision.chars().count() > 600 {
+                format!("{}…", decision.chars().take(599).collect::<String>())
+            } else {
+                decision
+            };
             if title.is_empty() {
                 title = Path::new(&rel).file_stem().map(|s| s.to_string_lossy().replace('-', " ")).unwrap_or_default();
             }
-            let text = format!("{title}\n\n{}{}The whole record: `{rel}`.", decision, if decision.is_empty() { "" } else { "\n\n" });
-            out.push(Found { from: format!("adr:{rel}"), kind: "decision".into(), anchors: vec![".".into()], text, accepted: true, author: None, created: None });
+            let text = format!(
+                "{title}\n\n{}{}The whole record: `{rel}`.",
+                decision,
+                if decision.is_empty() { "" } else { "\n\n" }
+            );
+            out.push(Found {
+                from: format!("adr:{rel}"),
+                kind: "decision".into(),
+                anchors: vec![".".into()],
+                text,
+                accepted: true,
+                author: None,
+                created: None,
+            });
         }
     }
     out
@@ -1392,7 +1613,13 @@ fn md_files(root: &Path, dir: &str) -> Vec<(String, String)> {
 
 /// Write the found notes that aren't here yet. Returns (written or would be: (id, anchor, from),
 /// skipped as already imported, anchors that didn't resolve and went to a wider place).
-pub fn import(rs: &mut Resolver, existing: &[Note], found: Vec<Found>, by_agent: Option<String>, dry_run: bool) -> Result<(Vec<(String, String, String)>, usize, Vec<String>)> {
+pub fn import(
+    rs: &mut Resolver,
+    existing: &[Note],
+    found: Vec<Found>,
+    by_agent: Option<String>,
+    dry_run: bool,
+) -> Result<(Vec<(String, String, String)>, usize, Vec<String>)> {
     let mut wrote = Vec::new();
     let mut skipped = 0;
     let mut widened = Vec::new();
@@ -1412,15 +1639,25 @@ pub fn import(rs: &mut Resolver, existing: &[Note], found: Vec<Found>, by_agent:
         if anchor.is_none() {
             let wider = f.anchors.iter().find_map(|a| {
                 let file = a.split('#').next().unwrap_or(a);
-                anchor_from(rs, file).ok().or_else(|| Path::new(file).parent().and_then(|p| anchor_from(rs, &p.to_string_lossy()).ok()))
+                anchor_from(rs, file)
+                    .ok()
+                    .or_else(|| Path::new(file).parent().and_then(|p| anchor_from(rs, &p.to_string_lossy()).ok()))
             });
-            widened.push(format!("{} ({} → {})", f.from, f.anchors.join(", "), wider.as_ref().map(|w| w.render()).unwrap_or_else(|| ".".into())));
+            widened.push(format!(
+                "{} ({} → {})",
+                f.from,
+                f.anchors.join(", "),
+                wider.as_ref().map(|w| w.render()).unwrap_or_else(|| ".".into())
+            ));
             anchor = Some(wider.unwrap_or(Anchor::Repo));
         }
         let anchor = anchor.unwrap();
         let mut text = f.text.clone();
         if f.anchors.len() > 1 {
-            text.push_str(&format!("\n\nAlso about: {}.", f.anchors[1..].iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")));
+            text.push_str(&format!(
+                "\n\nAlso about: {}.",
+                f.anchors[1..].iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")
+            ));
         }
         if dry_run {
             wrote.push((String::new(), anchor.render(), f.from));
@@ -1466,7 +1703,14 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
                 bail!("--from is sgx, serena, adr or reverts");
             }
             if found.is_empty() {
-                println!("{}", if which == "reverts" { "No reverts of code in the last year of history." } else { "No notes to import: no .sgx/notes/, .serena/memories/ or decision records here." });
+                println!(
+                    "{}",
+                    if which == "reverts" {
+                        "No reverts of code in the last year of history."
+                    } else {
+                        "No notes to import: no .sgx/notes/, .serena/memories/ or decision records here."
+                    }
+                );
                 return Ok(0);
             }
             let agent = crate::secrets::detect_agent();
@@ -1486,7 +1730,11 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
                 if dry_run { "Would import" } else { "Imported" },
                 wrote.len(),
                 if skipped > 0 { format!(", {skipped} already imported") } else { String::new() },
-                if agent.is_some() && !dry_run && !wrote.is_empty() { ". They're proposed: a person accepts each with `gm notes verify`" } else { "" }
+                if agent.is_some() && !dry_run && !wrote.is_empty() {
+                    ". They're proposed: a person accepts each with `gm notes verify`"
+                } else {
+                    ""
+                }
             );
             Ok(0)
         }
@@ -1494,7 +1742,13 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
             let a = anchor_from(&mut rs, &anchor)?;
             let agent = crate::secrets::detect_agent();
             let n = add(&mut rs, &a, &kind, watch.as_deref(), &message, agent.is_some(), agent)?;
-            println!("{DIR}/{}.md: {} note on `{}`{}", n.id, n.front.kind, n.front.anchor, if n.proposed() { " (proposed: a person accepts it with `gm notes verify`)" } else { "" });
+            println!(
+                "{DIR}/{}.md: {} note on `{}`{}",
+                n.id,
+                n.front.kind,
+                n.front.anchor,
+                if n.proposed() { " (proposed: a person accepts it with `gm notes verify`)" } else { "" }
+            );
             Ok(0)
         }
         Cmd::List { path, json } => {
@@ -1504,7 +1758,12 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
                 let a = n.anchor();
                 let keep = match &path {
                     None => true,
-                    Some(p) => a.relation(p).is_some() || a.render().trim_end_matches('/').starts_with(&format!("{p}/")) || a.file() == Some(p.as_str()) || matches!(&a, Anchor::Dir(d) if d == p),
+                    Some(p) => {
+                        a.relation(p).is_some()
+                            || a.render().trim_end_matches('/').starts_with(&format!("{p}/"))
+                            || a.file() == Some(p.as_str())
+                            || matches!(&a, Anchor::Dir(d) if d == p)
+                    }
                 };
                 if keep {
                     rows.push((n, rs.resolve(n)));
@@ -1517,7 +1776,14 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
                 println!("No notes{}.", path.map(|p| format!(" for {p}")).unwrap_or_default());
             }
             for (n, r) in rows.iter().filter(|_| !json) {
-                println!("{:<9} {:<12} {}  {}{}", n.front.kind, r.state.label(), n.front.anchor, n.title(), if n.proposed() { "  (proposed)" } else { "" });
+                println!(
+                    "{:<9} {:<12} {}  {}{}",
+                    n.front.kind,
+                    r.state.label(),
+                    n.front.anchor,
+                    n.title(),
+                    if n.proposed() { "  (proposed)" } else { "" }
+                );
             }
             Ok(0)
         }
@@ -1525,11 +1791,22 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
             let rows: Vec<Resolved> = notes.iter().map(|n| rs.resolve(n)).collect();
             let followed = if fix { follow(&mut rs, &notes)? } else { vec![] };
             if json {
-                println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "notes": rows, "followed": followed, "errors": errors }))?);
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({ "notes": rows, "followed": followed, "errors": errors })
+                    )?
+                );
             } else {
                 for r in &rows {
                     if r.state != State::Current {
-                        println!("{:<12} {}{}  ({})", r.state.label(), r.anchor, r.moved_to.as_ref().map(|m| format!(" → {m}")).unwrap_or_default(), r.why);
+                        println!(
+                            "{:<12} {}{}  ({})",
+                            r.state.label(),
+                            r.anchor,
+                            r.moved_to.as_ref().map(|m| format!(" → {m}")).unwrap_or_default(),
+                            r.why
+                        );
                     }
                 }
                 let count = |s: State| rows.iter().filter(|r| r.state == s).count();
@@ -1543,12 +1820,22 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
                     count(State::Orphaned)
                 );
             }
-            Ok(if rows.iter().any(|r| matches!(r.state, State::Changed | State::Orphaned)) || !errors.is_empty() { 1 } else { 0 })
+            Ok(if rows.iter().any(|r| matches!(r.state, State::Changed | State::Orphaned)) || !errors.is_empty() {
+                1
+            } else {
+                0
+            })
         }
         Cmd::Verify { id } => {
-            let n = notes.iter().find(|n| n.id == id || n.front.anchor == id).with_context(|| format!("no note `{id}`"))?;
+            let n =
+                notes.iter().find(|n| n.id == id || n.front.anchor == id).with_context(|| format!("no note `{id}`"))?;
             let v = verify(&mut rs, n, crate::secrets::detect_agent().is_none())?;
-            println!("{DIR}/{}.md: verified on `{}`{}", v.id, v.front.anchor, if v.proposed() { " (still proposed: a person accepts it)" } else { "" });
+            println!(
+                "{DIR}/{}.md: verified on `{}`{}",
+                v.id,
+                v.front.anchor,
+                if v.proposed() { " (still proposed: a person accepts it)" } else { "" }
+            );
             Ok(0)
         }
     }
@@ -1577,10 +1864,16 @@ mod tests {
             std::fs::create_dir_all(t.join(p).parent().unwrap()).unwrap();
             std::fs::write(t.join(p), s).unwrap();
         };
-        w(".sgx/notes/a.md", "---\nkind: rule\ntitle: parseFile never throws\nstatus: accepted\nanchors:\n  - src/parse.ts#parseFile@3tx0d5jx\n  - src/v2/\nby: claude df3fe11b 2026-10-19\ncreated: 2026-10-19\n---\n\nA file comes back ok or skipped.\n");
+        w(
+            ".sgx/notes/a.md",
+            "---\nkind: rule\ntitle: parseFile never throws\nstatus: accepted\nanchors:\n  - src/parse.ts#parseFile@3tx0d5jx\n  - src/v2/\nby: claude df3fe11b 2026-10-19\ncreated: 2026-10-19\n---\n\nA file comes back ok or skipped.\n",
+        );
         w(".sgx/notes/b.md", "---\nkind: gotcha\ntitle: Old\nstatus: retired\nanchors:\n  - src/x.ts\n---\nGone.\n");
         w(".serena/memories/project_structure.md", "# Project structure\n\nsrc/ holds the agent.\n");
-        w("docs/adr/0001-use-postgres.md", "# 1. Use Postgres\n\nStatus: Accepted\n\n## Context\n\nWe need a database.\n\n## Decision\n\nWe use Postgres 16 for everything.\n\nMore detail.\n");
+        w(
+            "docs/adr/0001-use-postgres.md",
+            "# 1. Use Postgres\n\nStatus: Accepted\n\n## Context\n\nWe need a database.\n\n## Decision\n\nWe use Postgres 16 for everything.\n\nMore detail.\n",
+        );
         w("docs/adr/0002-use-mongo.md", "# 2. Use Mongo\n\n## Status\n\nSuperseded by 0001\n\n## Decision\n\nMongo.\n");
         w("docs/adr/template.md", "# Title\n");
         let s = found_sgx(&t);
@@ -1592,14 +1885,18 @@ mod tests {
         assert_eq!((m.len(), m[0].anchors[0].as_str(), m[0].text.lines().next()), (1, ".", Some("Project structure")));
         let a = found_adr(&t);
         assert_eq!(a.len(), 1, "superseded records and templates are skipped: {a:?}");
-        assert_eq!(a[0].text, "1. Use Postgres\n\nWe use Postgres 16 for everything.\n\nThe whole record: `docs/adr/0001-use-postgres.md`.");
+        assert_eq!(
+            a[0].text,
+            "1. Use Postgres\n\nWe use Postgres 16 for everything.\n\nThe whole record: `docs/adr/0001-use-postgres.md`."
+        );
         assert_eq!(a[0].from, "adr:docs/adr/0001-use-postgres.md");
         let _ = std::fs::remove_dir_all(&t);
     }
 
     #[test]
     fn anchors_round_trip() {
-        for s in [".", "src/app/", "src/app/x.py", "src/x.py#Batcher.flush", "src/x.py#Batcher.flush > for[0] > if[1]"] {
+        for s in [".", "src/app/", "src/app/x.py", "src/x.py#Batcher.flush", "src/x.py#Batcher.flush > for[0] > if[1]"]
+        {
             assert_eq!(Anchor::parse(s).render(), s);
         }
         assert_eq!(Anchor::parse("src/x.py#A.b").symbol_name(), Some(("b", Some("A"))));
@@ -1614,7 +1911,16 @@ mod tests {
         let a = anchor_from(&mut rs, "src/batch.py:5").unwrap();
         assert_eq!(a.render(), "src/batch.py#Batcher.flush > for[0] > if[0]");
         let block = add(&mut rs, &a, "decision", None, "3 retries match the firmware's backoff.", false, None).unwrap();
-        let m = add(&mut rs, &Anchor::parse("src/batch.py#Batcher.flush"), "gotcha", None, "Must stay idempotent: SQS retries it.", false, None).unwrap();
+        let m = add(
+            &mut rs,
+            &Anchor::parse("src/batch.py#Batcher.flush"),
+            "gotcha",
+            None,
+            "Must stay idempotent: SQS retries it.",
+            false,
+            None,
+        )
+        .unwrap();
         let h = add(&mut rs, &Anchor::parse("src/batch.py#helper"), "concept", None, "Adds one.", false, None).unwrap();
         let (notes, errors) = load(&t);
         assert!(errors.is_empty(), "{errors:?}");
@@ -1628,7 +1934,9 @@ mod tests {
             rs.resolve(n)
         };
         // Comments, docstrings and whitespace don't count.
-        let cosmetic = SRC.replace("\"\"\"Send what's queued.\"\"\"", "\"\"\"Send everything queued, in order.\"\"\"  # docs").replace("return x + 1", "return  x+1  # plus one");
+        let cosmetic = SRC
+            .replace("\"\"\"Send what's queued.\"\"\"", "\"\"\"Send everything queued, in order.\"\"\"  # docs")
+            .replace("return x + 1", "return  x+1  # plus one");
         assert_eq!(state(&cosmetic, &m).state, State::Current);
         assert_eq!(state(&cosmetic, &h).state, State::Current);
         assert_eq!(state(&cosmetic, &block).state, State::Current);
@@ -1642,9 +1950,15 @@ mod tests {
         let r = state(&renamed, &h);
         assert_eq!((r.state, r.moved_to.as_deref()), (State::Moved, Some("src/batch.py#plus_one")));
         // A loop added before the block's loop: the block is found where it went.
-        let shifted = SRC.replace("        for i in range(3):", "        for x in items:\n            x.prepare()\n        for i in range(3):");
+        let shifted = SRC.replace(
+            "        for i in range(3):",
+            "        for x in items:\n            x.prepare()\n        for i in range(3):",
+        );
         let r = state(&shifted, &block);
-        assert_eq!((r.state, r.moved_to.as_deref()), (State::Moved, Some("src/batch.py#Batcher.flush > for[1] > if[0]")));
+        assert_eq!(
+            (r.state, r.moved_to.as_deref()),
+            (State::Moved, Some("src/batch.py#Batcher.flush > for[1] > if[0]"))
+        );
         // Deleted: orphaned.
         let gone = SRC.replace("def helper(x):\n    return x + 1\n", "");
         assert_eq!(state(&gone, &h).state, State::Orphaned);
@@ -1653,14 +1967,20 @@ mod tests {
 
     #[test]
     fn a_namesake_is_not_the_same_symbol() {
-        let t = repo(&[("a.py", "def load(path):\n    with open(path) as f:\n        return json.load(f)\n"), ("b.py", "def unrelated():\n    pass\n")]);
+        let t = repo(&[
+            ("a.py", "def load(path):\n    with open(path) as f:\n        return json.load(f)\n"),
+            ("b.py", "def unrelated():\n    pass\n"),
+        ]);
         let idx = CodeIndex::build(&t).unwrap();
         let mut rs = Resolver::new(&t, &idx);
-        let n = add(&mut rs, &Anchor::parse("a.py#load"), "gotcha", None, "Paths are relative to the repo.", false, None).unwrap();
+        let n =
+            add(&mut rs, &Anchor::parse("a.py#load"), "gotcha", None, "Paths are relative to the repo.", false, None)
+                .unwrap();
         drop(rs);
         // load moves to b.py unchanged: followed. A different `load` in b.py: not followed.
         std::fs::write(t.join("a.py"), "").unwrap();
-        std::fs::write(t.join("b.py"), "def load(path):\n    with open(path) as f:\n        return json.load(f)\n").unwrap();
+        std::fs::write(t.join("b.py"), "def load(path):\n    with open(path) as f:\n        return json.load(f)\n")
+            .unwrap();
         let idx = CodeIndex::build(&t).unwrap();
         let r = Resolver::new(&t, &idx).resolve(&n);
         assert_eq!((r.state, r.moved_to.as_deref()), (State::Moved, Some("b.py#load")));

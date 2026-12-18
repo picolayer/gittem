@@ -98,13 +98,24 @@ pub fn patch(index: &[u8], root: &Path, sha256: bool) -> Result<(Vec<u8>, Patche
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
         let chunk = entries.len().div_ceil(threads).max(1);
         std::thread::scope(|sc| {
-            let hs: Vec<_> = entries.chunks(chunk).map(|c| sc.spawn(move || c.iter().map(|(_, p)| std::fs::symlink_metadata(root.join(std::ffi::OsStr::from_bytes(p))).ok()).collect::<Vec<_>>())).collect();
+            let hs: Vec<_> = entries
+                .chunks(chunk)
+                .map(|c| {
+                    sc.spawn(move || {
+                        c.iter()
+                            .map(|(_, p)| std::fs::symlink_metadata(root.join(std::ffi::OsStr::from_bytes(p))).ok())
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
             hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
         })
     };
     for ((start, _), md) in entries.iter().zip(stats) {
         let (start, Some(md)) = (*start, md) else { continue };
-        let same = md.size() as u32 == u32_at(&out, start + 36) && md.mtime() as u32 == u32_at(&out, start + 8) && md.mtime_nsec() as u32 == u32_at(&out, start + 12);
+        let same = md.size() as u32 == u32_at(&out, start + 36)
+            && md.mtime() as u32 == u32_at(&out, start + 8)
+            && md.mtime_nsec() as u32 == u32_at(&out, start + 12);
         if same {
             put(&mut out, start, md.ctime() as u32);
             put(&mut out, start + 4, md.ctime_nsec() as u32);
@@ -151,7 +162,14 @@ mod tests {
     use std::process::{Command, Stdio};
 
     fn git(dir: &Path, args: &[&str]) -> String {
-        let o = Command::new(crate::sysdetect::git()).arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"]).args(args).stderr(Stdio::null()).output().unwrap();
+        let o = Command::new(crate::sysdetect::git())
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"])
+            .args(args)
+            .stderr(Stdio::null())
+            .output()
+            .unwrap();
         assert!(o.status.success(), "git {args:?}");
         String::from_utf8_lossy(&o.stdout).into_owned()
     }

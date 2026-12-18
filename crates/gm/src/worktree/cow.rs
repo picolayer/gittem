@@ -132,7 +132,9 @@ pub fn copy(src: &Path, dst: &Path) -> Result<(), Unsupported> {
     }
     let e = std::io::Error::last_os_error();
     Err(Unsupported(match e.raw_os_error() {
-        Some(libc::EXDEV) => format!("{} and {} are on different volumes, so they can't share blocks", src.display(), dst.display()),
+        Some(libc::EXDEV) => {
+            format!("{} and {} are on different volumes, so they can't share blocks", src.display(), dst.display())
+        }
         Some(libc::ENOTSUP) => "this volume can't clone files (not APFS)".to_string(),
         _ => format!("clonefile {}: {e}", src.display()),
     }))
@@ -184,12 +186,21 @@ pub fn copy_tree(src: &Path, dst: &Path, plan: &Plan) -> Result<(), Unsupported>
 
 #[cfg(target_os = "linux")]
 pub fn copy(src: &Path, dst: &Path) -> Result<(), Unsupported> {
-    let out = std::process::Command::new("cp").arg("-a").arg("--reflink=always").arg(src).arg(dst).output().map_err(|e| Unsupported(format!("cp: {e}")))?;
+    let out = std::process::Command::new("cp")
+        .arg("-a")
+        .arg("--reflink=always")
+        .arg(src)
+        .arg(dst)
+        .output()
+        .map_err(|e| Unsupported(format!("cp: {e}")))?;
     if out.status.success() {
         return Ok(());
     }
     let _ = std::fs::remove_dir_all(dst);
-    Err(Unsupported(format!("this filesystem can't share blocks (btrfs or XFS can): {}", String::from_utf8_lossy(&out.stderr).trim())))
+    Err(Unsupported(format!(
+        "this filesystem can't share blocks (btrfs or XFS can): {}",
+        String::from_utf8_lossy(&out.stderr).trim()
+    )))
 }
 
 /// `cp` clones file by file, so no plan is needed.
@@ -232,7 +243,10 @@ mod tests {
         assert_eq!(plan.under("src"), None);
         match super::copy_tree(&src, &base.join("dst"), &plan) {
             Ok(()) => {
-                assert_eq!(std::fs::read_to_string(base.join("dst/node_modules/.pnpm/p3/node_modules/f35.js")).unwrap(), "35");
+                assert_eq!(
+                    std::fs::read_to_string(base.join("dst/node_modules/.pnpm/p3/node_modules/f35.js")).unwrap(),
+                    "35"
+                );
                 assert!(std::fs::symlink_metadata(base.join("dst/node_modules/p0")).unwrap().file_type().is_symlink());
                 assert_eq!(std::fs::read_to_string(base.join("dst/src/a.ts")).unwrap(), "a");
             }

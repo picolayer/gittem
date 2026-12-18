@@ -39,7 +39,14 @@ pub fn parse(text: &str) -> Result<Quarantine, String> {
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = std::process::Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(args).env("GIT_OPTIONAL_LOCKS", "0").stderr(std::process::Stdio::null()).output().ok()?;
+    let o = std::process::Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
@@ -54,7 +61,9 @@ pub fn at(root: &Path, rev: &str) -> Result<Option<Quarantine>, String> {
 /// The list as it is on the remote's default branch, and where it was read from. Empty when there
 /// is no such branch, no file, or the file doesn't parse.
 pub fn trusted(root: &Path) -> (Quarantine, String) {
-    let Some(b) = crate::hub::worktrees::default_branch(root) else { return (Quarantine::default(), "no default branch".into()) };
+    let Some(b) = crate::hub::worktrees::default_branch(root) else {
+        return (Quarantine::default(), "no default branch".into());
+    };
     let rev = if b.starts_with("origin/") { b } else { format!("origin/{b}") };
     match at(root, &rev) {
         Ok(Some(q)) => (q, rev),
@@ -107,13 +116,18 @@ pub fn test_path(root: &Path, test: &str) -> Option<String> {
     if !name.starts_with("Test") {
         return None;
     }
-    let module = std::fs::read_to_string(root.join("go.mod")).ok()?.lines().find_map(|l| l.strip_prefix("module ").map(|m| m.trim().to_string()))?;
+    let module = std::fs::read_to_string(root.join("go.mod"))
+        .ok()?
+        .lines()
+        .find_map(|l| l.strip_prefix("module ").map(|m| m.trim().to_string()))?;
     Some(pkg.strip_prefix(&module)?.trim_start_matches('/').to_string()).filter(|p| !p.is_empty())
 }
 
 /// The owner CODEOWNERS gives `path`: the last matching line's first owner.
 pub fn codeowner(root: &Path, path: &str) -> Option<String> {
-    let text = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"].iter().find_map(|f| std::fs::read_to_string(root.join(f)).ok())?;
+    let text = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"]
+        .iter()
+        .find_map(|f| std::fs::read_to_string(root.join(f)).ok())?;
     let mut owner = None;
     for line in text.lines() {
         let line = line.split('#').next().unwrap_or("").trim();
@@ -128,7 +142,8 @@ pub fn codeowner(root: &Path, path: &str) -> Option<String> {
             p.push_str("/**");
         }
         let glob = if anchored || p.contains('/') && !p.starts_with("**") { p.clone() } else { format!("**/{p}") };
-        let hit = globset::Glob::new(&glob).map(|g| g.compile_matcher().is_match(path)).unwrap_or(false) || path == pat.trim_start_matches('/');
+        let hit = globset::Glob::new(&glob).map(|g| g.compile_matcher().is_match(path)).unwrap_or(false)
+            || path == pat.trim_start_matches('/');
         if hit {
             owner = Some(first.to_string());
         }
@@ -150,7 +165,10 @@ pub fn frequent_author(root: &Path, path: &str) -> Option<String> {
 /// most.
 pub fn propose(root: &Path, test: &str, why: &str, today: &str) -> Entry {
     let path = test_path(root, test);
-    let owner = path.as_deref().and_then(|p| codeowner(root, p).or_else(|| frequent_author(root, p))).unwrap_or_else(|| "?".into());
+    let owner = path
+        .as_deref()
+        .and_then(|p| codeowner(root, p).or_else(|| frequent_author(root, p)))
+        .unwrap_or_else(|| "?".into());
     Entry { test: test.to_string(), owner, issue: None, since: Some(today.to_string()), why: Some(why.to_string()) }
 }
 
@@ -160,14 +178,26 @@ pub fn ci_trusted_rev(root: &Path, base: Option<String>) -> String {
     if let Some(b) = base {
         return b;
     }
-    let event: serde_json::Value = std::env::var("GITHUB_EVENT_PATH").ok().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let event: serde_json::Value = std::env::var("GITHUB_EVENT_PATH")
+        .ok()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
     let pr = &event["pull_request"];
     if pr.is_null() {
         return "HEAD".into();
     }
     let head = pr["head"]["sha"].as_str().unwrap_or("");
-    let parents: Vec<String> = git(root, &["cat-file", "-p", "HEAD"]).unwrap_or_default().lines().filter_map(|l| l.strip_prefix("parent ").map(str::to_string)).collect();
-    let rev = if parents.len() == 2 && parents[1] == head { parents[0].clone() } else { pr["base"]["sha"].as_str().unwrap_or("HEAD^1").to_string() };
+    let parents: Vec<String> = git(root, &["cat-file", "-p", "HEAD"])
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.strip_prefix("parent ").map(str::to_string))
+        .collect();
+    let rev = if parents.len() == 2 && parents[1] == head {
+        parents[0].clone()
+    } else {
+        pr["base"]["sha"].as_str().unwrap_or("HEAD^1").to_string()
+    };
     if git(root, &["cat-file", "-e", &format!("{rev}^{{commit}}")]).is_none() {
         let _ = git(root, &["fetch", "--quiet", "--no-tags", "--depth=1", "origin", &rev]);
     }
@@ -201,17 +231,38 @@ pub fn ci_quarantined(root: &Path, log: &Path, base: Option<String>) -> (bool, S
         Err(e) => return (false, e),
     };
     if q.covers(&failing) {
-        return (true, format!("only quarantined tests failed ({} from {}):{}", failing.len(), &rev[..rev.len().min(12)], q.note(&failing)));
+        return (
+            true,
+            format!(
+                "only quarantined tests failed ({} from {}):{}",
+                failing.len(),
+                &rev[..rev.len().min(12)],
+                q.note(&failing)
+            ),
+        );
     }
     let real: Vec<&String> = failing.iter().filter(|t| q.find(t).is_none()).collect();
-    (false, format!("{} failing test{} not quarantined: {}", real.len(), if real.len() == 1 { " is" } else { "s are" }, real.iter().take(10).map(|t| t.as_str()).collect::<Vec<_>>().join(", ")))
+    (
+        false,
+        format!(
+            "{} failing test{} not quarantined: {}",
+            real.len(),
+            if real.len() == 1 { " is" } else { "s are" },
+            real.iter().take(10).map(|t| t.as_str()).collect::<Vec<_>>().join(", ")
+        ),
+    )
 }
 
 /// `gm ci quarantine --propose`: entries for tests on the CI flaky list that aren't quarantined
 /// yet, as YAML; with `write`, added to the working copy's file.
 pub async fn propose_cli(hub: &str, token: &str, root: &Path, days: u64, min: u64, write: bool) -> anyhow::Result<i32> {
-    let url = format!("{}/api/ci/flaky?days={days}&cwd={}", hub.trim_end_matches('/'), crate::mcp::urlencode(&root.to_string_lossy()));
-    let r = reqwest::Client::new().get(url).bearer_auth(token).timeout(std::time::Duration::from_secs(300)).send().await?;
+    let url = format!(
+        "{}/api/ci/flaky?days={days}&cwd={}",
+        hub.trim_end_matches('/'),
+        crate::mcp::urlencode(&root.to_string_lossy())
+    );
+    let r =
+        reqwest::Client::new().get(url).bearer_auth(token).timeout(std::time::Duration::from_secs(300)).send().await?;
     let ok = r.status().is_success();
     let v: serde_json::Value = r.json().await?;
     if !ok {
@@ -222,7 +273,9 @@ pub async fn propose_cli(hub: &str, token: &str, root: &Path, days: u64, min: u6
     let current = std::fs::read_to_string(&path).unwrap_or_default();
     let have = parse(&current).unwrap_or_default();
     let (trusted, _) = trusted(root);
-    let today = crate::cireport::date(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0));
+    let today = crate::cireport::date(
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0),
+    );
     let since = v["flaky"]["since"].as_str().unwrap_or("").to_string();
     let mut new: Vec<Entry> = Vec::new();
     for t in v["flaky"]["tests"].as_array().into_iter().flatten() {
@@ -231,19 +284,30 @@ pub async fn propose_cli(hub: &str, token: &str, root: &Path, days: u64, min: u6
         if n < min.max(1) || have.find(test).is_some() || trusted.find(test).is_some() {
             continue;
         }
-        let why = format!("failed, then passed on a re-run of the same commit {n} time{} since {since}", if n == 1 { "" } else { "s" });
+        let why = format!(
+            "failed, then passed on a re-run of the same commit {n} time{} since {since}",
+            if n == 1 { "" } else { "s" }
+        );
         new.push(propose(root, test, &why, &today));
     }
     if new.is_empty() {
-        println!("Nothing to propose: every test that failed and then passed on a re-run {min} times or more since {since} is quarantined, or there are none.");
+        println!(
+            "Nothing to propose: every test that failed and then passed on a re-run {min} times or more since {since} is quarantined, or there are none."
+        );
         return Ok(0);
     }
     let yaml = serde_yaml_ng::to_string(&new)?;
     // Match the file's own indentation of list items.
-    let indent = current.lines().find(|l| l.trim_start().starts_with("- test:")).map(|l| l.len() - l.trim_start().len()).unwrap_or(2);
+    let indent = current
+        .lines()
+        .find(|l| l.trim_start().starts_with("- test:"))
+        .map(|l| l.len() - l.trim_start().len())
+        .unwrap_or(2);
     let block: String = yaml.lines().map(|l| format!("{}{l}\n", " ".repeat(indent))).collect();
     if !write {
-        println!("# Add to {FILE} (owners from CODEOWNERS, else who changed the test most; `?` when unknown):\ntests:\n{block}");
+        println!(
+            "# Add to {FILE} (owners from CODEOWNERS, else who changed the test most; `?` when unknown):\ntests:\n{block}"
+        );
         return Ok(0);
     }
     let mut text = if current.trim().is_empty() { "tests:\n".to_string() } else { current.clone() };
@@ -256,7 +320,11 @@ pub async fn propose_cli(hub: &str, token: &str, root: &Path, days: u64, min: u6
         std::fs::create_dir_all(p)?;
     }
     std::fs::write(&path, text)?;
-    println!("Added {} test{} to {FILE}. They count once the change is on the default branch: review the owners and add issues.", new.len(), if new.len() == 1 { "" } else { "s" });
+    println!(
+        "Added {} test{} to {FILE}. They count once the change is on the default branch: review the owners and add issues.",
+        new.len(),
+        if new.len() == 1 { "" } else { "s" }
+    );
     Ok(0)
 }
 
@@ -269,7 +337,10 @@ mod tests {
         let q = parse("tests:\n  - test: tests/test_net.py::test_retry\n    owner: \"@ana\"\n    issue: https://example.com/1\n  - test: playground/hmr/__tests__/hmr.spec.ts > hmr > reload\n    owner: \"@bo\"\n").unwrap();
         // A CI id run from another folder ends with the listed one.
         assert!(q.find("pkg/tests/test_net.py::test_retry").is_some());
-        assert!(q.covers(&["tests/test_net.py::test_retry".into(), "playground/hmr/__tests__/hmr.spec.ts > hmr > reload".into()]));
+        assert!(q.covers(&[
+            "tests/test_net.py::test_retry".into(),
+            "playground/hmr/__tests__/hmr.spec.ts > hmr > reload".into()
+        ]));
         assert!(!q.covers(&["tests/test_net.py::test_retry".into(), "tests/test_net.py::test_other".into()]));
         assert!(!q.covers(&[]));
         let n = q.note(&["tests/test_net.py::test_retry".into(), "tests/test_x.py::test_y".into()]);
@@ -292,7 +363,8 @@ mod tests {
         assert_eq!(codeowner(&base, "docs/x.md").as_deref(), Some("@docs"));
         assert_eq!(test_path(&base, "tests/test_a.py::test_b").as_deref(), Some("tests/test_a.py"));
         assert_eq!(test_path(&base, "src/a.test.ts > s > n").as_deref(), Some("src/a.test.ts"));
-        let e = propose(&base, "github.com/o/r/tsdb/wlog.TestX", "failed then passed on a re-run 3 times", "2026-12-18");
+        let e =
+            propose(&base, "github.com/o/r/tsdb/wlog.TestX", "failed then passed on a re-run 3 times", "2026-12-18");
         assert_eq!((e.owner.as_str(), e.since.as_deref()), ("@tsdb-team", Some("2026-12-18")));
         let _ = std::fs::remove_dir_all(&base);
     }

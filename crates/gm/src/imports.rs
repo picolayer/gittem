@@ -33,7 +33,8 @@ pub fn resolve(idx: &CodeIndex) -> Vec<Option<HashSet<usize>>> {
     // C#: a file sees the types of its own namespace (and its parents), of each `using`, and of
     // every `global using` in the repo.
     let ns_re = Regex::new(r"(?m)^\s*namespace\s+([A-Za-z_][\w.]*)").unwrap();
-    let using_re = Regex::new(r"(?m)^\s*(global\s+)?using\s+(?:static\s+)?(?:\w+\s*=\s*)?([A-Za-z_][\w.]*)\s*;").unwrap();
+    let using_re =
+        Regex::new(r"(?m)^\s*(global\s+)?using\s+(?:static\s+)?(?:\w+\s*=\s*)?([A-Za-z_][\w.]*)\s*;").unwrap();
     let mut namespace: Vec<Option<String>> = vec![None; files.len()];
     // `global using` applies to its own project only: keyed by the folder of the nearest .csproj.
     let mut global_usings: HashMap<String, HashSet<String>> = HashMap::new();
@@ -82,7 +83,11 @@ pub fn resolve(idx: &CodeIndex) -> Vec<Option<HashSet<usize>>> {
     // Python packages (folders with __init__.py), and the folders Python code is imported from:
     // the repository root and each folder holding pyproject.toml, setup.py or setup.cfg, or named
     // src, lib or python.
-    let py_packages: HashSet<String> = files.iter().filter(|(p, _)| p == "__init__.py" || p.ends_with("/__init__.py")).map(|(p, _)| module_of(p)).collect();
+    let py_packages: HashSet<String> = files
+        .iter()
+        .filter(|(p, _)| p == "__init__.py" || p.ends_with("/__init__.py"))
+        .map(|(p, _)| module_of(p))
+        .collect();
     let mut roots: HashMap<String, bool> = HashMap::new();
     let mut source_root = |d: &str| -> bool {
         *roots.entry(d.to_string()).or_insert_with(|| {
@@ -190,7 +195,13 @@ pub fn resolve(idx: &CodeIndex) -> Vec<Option<HashSet<usize>>> {
                         let t = line.trim_start();
                         let (module, names): (&str, Vec<&str>) = if let Some(rest) = t.strip_prefix("from ") {
                             let Some((m, n)) = rest.split_once(" import ") else { continue };
-                            (m.trim(), n.trim_matches(|c: char| c == '(' || c == ')' || c.is_whitespace()).split(',').map(|x| x.split(" as ").next().unwrap_or("").trim()).collect())
+                            (
+                                m.trim(),
+                                n.trim_matches(|c: char| c == '(' || c == ')' || c.is_whitespace())
+                                    .split(',')
+                                    .map(|x| x.split(" as ").next().unwrap_or("").trim())
+                                    .collect(),
+                            )
                         } else if let Some(rest) = t.strip_prefix("import ") {
                             for m in rest.split(',') {
                                 let m = m.split(" as ").next().unwrap_or("").trim();
@@ -258,7 +269,12 @@ impl RustModules {
             crates: HashMap::new(),
             paths: files.iter().map(|(p, _)| p.clone()).collect(),
             is_rust: files.iter().map(|(_, l)| l == "rust").collect(),
-            path_ix: files.iter().enumerate().filter(|(_, (_, l))| l == "rust").map(|(i, (p, _))| (p.clone(), i)).collect(),
+            path_ix: files
+                .iter()
+                .enumerate()
+                .filter(|(_, (_, l))| l == "rust")
+                .map(|(i, (p, _))| (p.clone(), i))
+                .collect(),
             reexports: vec![HashSet::new(); files.len()],
             use_re: Regex::new(r"(?s)\buse\s+([^;]+);").unwrap(),
             path_re: Regex::new(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*::").unwrap(),
@@ -279,7 +295,12 @@ impl RustModules {
                 let dir = p.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
                 let crate_dir = dir.strip_suffix("/src").or((dir == "src").then_some("")).unwrap_or(dir);
                 let toml = std::fs::read_to_string(idx.root.join(crate_dir).join("Cargo.toml")).unwrap_or_default();
-                let name = toml.lines().skip_while(|l| l.trim() != "[package]").find_map(|l| l.trim().strip_prefix("name").and_then(|r| r.trim().strip_prefix('=')).map(|v| v.trim().trim_matches('"').replace('-', "_")));
+                let name = toml.lines().skip_while(|l| l.trim() != "[package]").find_map(|l| {
+                    l.trim()
+                        .strip_prefix("name")
+                        .and_then(|r| r.trim().strip_prefix('='))
+                        .map(|v| v.trim().trim_matches('"').replace('-', "_"))
+                });
                 if let Some(n) = name {
                     // lib.rs is what other crates reach.
                     if file == "lib.rs" || !m.crates.contains_key(&n) {
@@ -333,7 +354,9 @@ impl RustModules {
         let p = &self.paths[i];
         let module_dir = if p.ends_with("/mod.rs") { Self::dir(Self::dir(p)) } else { Self::dir(p) };
         let join = |f: &str| if module_dir.is_empty() { f.to_string() } else { format!("{module_dir}/{f}") };
-        self.file(&join("mod.rs")).or_else(|| self.file(&format!("{module_dir}.rs"))).or_else(|| RUST_ROOTS.iter().find_map(|r| self.file(&join(r))))
+        self.file(&join("mod.rs"))
+            .or_else(|| self.file(&format!("{module_dir}.rs")))
+            .or_else(|| RUST_ROOTS.iter().find_map(|r| self.file(&join(r))))
     }
 
     fn crate_root(&self, i: usize) -> Option<usize> {
@@ -453,18 +476,30 @@ mod tests {
         w("src/main.rs", "mod a;\nmod b;\nmod c;\nfn main() {\n    a::run();\n}\n");
         w("src/a.rs", "pub fn run() {}\npub fn key() -> u8 {\n    helper()\n}\nfn helper() -> u8 {\n    1\n}\n");
         w("src/b.rs", "use crate::a::key;\npub fn x() -> u8 {\n    run();\n    key()\n}\nfn run() {}\n");
-        w("src/c.rs", "use crate::a;\npub fn y() -> u8 {\n    a::run();\n    let key = 2;\n    helper(key)\n}\nfn helper(k: u8) -> u8 {\n    k\n}\n");
+        w(
+            "src/c.rs",
+            "use crate::a;\npub fn y() -> u8 {\n    a::run();\n    let key = 2;\n    helper(key)\n}\nfn helper(k: u8) -> u8 {\n    k\n}\n",
+        );
         w("web/app.ts", "export function go() {\n  run();\n  key();\n}\n");
         let idx = crate::index::CodeIndex::build(&d).unwrap();
         let uses = |name: &str| -> Vec<(String, Option<bool>)> {
             let i = idx.symbol_at("src/a.rs", name, None).unwrap();
-            let mut v: Vec<(String, Option<bool>)> = idx.references(i, 100, true).0.into_iter().filter(|r| r.path != "src/a.rs").map(|r| (r.path, r.linked)).collect();
+            let mut v: Vec<(String, Option<bool>)> = idx
+                .references(i, 100, true)
+                .0
+                .into_iter()
+                .filter(|r| r.path != "src/a.rs")
+                .map(|r| (r.path, r.linked))
+                .collect();
             v.sort();
             v.dedup();
             v
         };
         // b.rs's `run` is its own; c.rs reaches a's by path; main.rs too; app.ts is another language.
-        assert_eq!(uses("run"), vec![("src/b.rs".into(), Some(false)), ("src/c.rs".into(), Some(true)), ("src/main.rs".into(), Some(true))]);
+        assert_eq!(
+            uses("run"),
+            vec![("src/b.rs".into(), Some(false)), ("src/c.rs".into(), Some(true)), ("src/main.rs".into(), Some(true))]
+        );
         // b.rs brings `key` in with `use`; c.rs imports the module but its `key` is a local.
         assert_eq!(uses("key"), vec![("src/b.rs".into(), Some(true)), ("src/c.rs".into(), Some(false))]);
         // A private function is seen nowhere else, whatever else shares its name.
@@ -487,7 +522,10 @@ mod tests {
         w("scripts/use.py", "from calc import add\nprint(add(1, 2))\n");
         w("pyproject.toml", "[project]\nname = 'x'\n");
         w("src/mypkg/__init__.py", "def thing():\n    return 1\n");
-        w("tests/test_thing.py", "from mypkg import thing\nimport json\n\ndef test_thing():\n    assert thing() == 1\n");
+        w(
+            "tests/test_thing.py",
+            "from mypkg import thing\nimport json\n\ndef test_thing():\n    assert thing() == 1\n",
+        );
         w("tools/fixtures/json.py", "X = 1\n");
         w("src/mypkg/inner.py", "import json\n");
         let idx = crate::index::CodeIndex::build(&d).unwrap();
@@ -500,7 +538,11 @@ mod tests {
             v
         };
         assert_eq!(deps("scripts/use.py"), vec!["scripts/calc.py"]);
-        assert_eq!(deps("tests/test_thing.py"), vec!["src/mypkg/__init__.py"], "`import json` isn't tools/fixtures/json.py");
+        assert_eq!(
+            deps("tests/test_thing.py"),
+            vec!["src/mypkg/__init__.py"],
+            "`import json` isn't tools/fixtures/json.py"
+        );
         assert!(deps("src/mypkg/inner.py").is_empty(), "inside a package, `import json` is absolute: not a sibling");
         let _ = std::fs::remove_dir_all(&d);
     }

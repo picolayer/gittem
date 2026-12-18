@@ -5,9 +5,15 @@ use std::time::Duration;
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State, ws::{Message, WebSocket, WebSocketUpgrade}},
+    extract::{
+        Path, Query, State,
+        ws::{Message, WebSocket, WebSocketUpgrade},
+    },
     http::{StatusCode, header},
-    response::{IntoResponse, Response, sse::{Event as SseEvent, KeepAlive, Sse}},
+    response::{
+        IntoResponse, Response,
+        sse::{Event as SseEvent, KeepAlive, Sse},
+    },
     routing::{delete, get, post},
 };
 use futures_util::{SinkExt, Stream, StreamExt};
@@ -288,13 +294,19 @@ async fn conflicts_view(State(hub): State<SharedHub>, Query(q): Query<ConflictQ>
     let mut v = serde_json::to_value(&*rep).unwrap_or_default();
     v["project"] = json!(p.id);
     // Paths are relative to the repo; a worktree asker's cwd maps to its own work item.
-    let mine = q.here.as_deref().and_then(|h| rep.work.iter().filter(|w| w.kind == "worktree" && (h == w.id || h.starts_with(&format!("{}/", w.id)))).max_by_key(|w| w.id.len()));
+    let mine = q.here.as_deref().and_then(|h| {
+        rep.work
+            .iter()
+            .filter(|w| w.kind == "worktree" && (h == w.id || h.starts_with(&format!("{}/", w.id))))
+            .max_by_key(|w| w.id.len())
+    });
     if let Some(m) = mine {
         let overlaps: Vec<_> = rep.overlaps.iter().filter(|o| o.a == m.id || o.b == m.id).collect();
         v["you"] = json!({ "work": m, "overlaps": overlaps });
     }
     if let Some(paths) = q.paths.as_deref().filter(|s| !s.is_empty()) {
-        let label: std::collections::HashMap<&str, &super::conflicts::Work> = rep.work.iter().map(|w| (w.id.as_str(), w)).collect();
+        let label: std::collections::HashMap<&str, &super::conflicts::Work> =
+            rep.work.iter().map(|w| (w.id.as_str(), w)).collect();
         let me = mine.map(|m| m.id.as_str());
         let who: serde_json::Map<String, Value> = paths
             .split(',')
@@ -373,7 +385,9 @@ async fn attention(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Resp
         tokio::spawn(async move {
             match last_deps {
                 Some(v) => Some(v),
-                None => super::deps::inventory(&h, &p, false).await.ok().and_then(|i| serde_json::to_value(&i.summary).ok()),
+                None => {
+                    super::deps::inventory(&h, &p, false).await.ok().and_then(|i| serde_json::to_value(&i.summary).ok())
+                }
             }
         })
     };
@@ -383,7 +397,9 @@ async fn attention(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Resp
         tokio::time::timeout(wait, forge),
         tokio::time::timeout(wait, deps)
     );
-    let ok = |r: Result<Result<Option<Value>, tokio::task::JoinError>, tokio::time::error::Elapsed>| r.ok().and_then(|r| r.ok()).flatten();
+    let ok = |r: Result<Result<Option<Value>, tokio::task::JoinError>, tokio::time::error::Elapsed>| {
+        r.ok().and_then(|r| r.ok()).flatten()
+    };
     let dead = dead.ok().and_then(|r| r.ok()).flatten();
     let comments = comments.ok().and_then(|r| r.ok()).flatten();
 
@@ -468,19 +484,33 @@ async fn list_watches(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> R
     Json(json!({ "watches": hub.watches.list(q.project.as_deref()), "events": recent, "seq": seq, "kinds": super::watches::KINDS })).into_response()
 }
 
-async fn add_watch(State(hub): State<SharedHub>, headers: axum::http::HeaderMap, Json(mut n): Json<super::watches::NewWatch>) -> Response {
+async fn add_watch(
+    State(hub): State<SharedHub>,
+    headers: axum::http::HeaderMap,
+    Json(mut n): Json<super::watches::NewWatch>,
+) -> Response {
     n.agent = request_agent(&headers);
     if n.resume {
         // Park: resume the agent session last seen in that worktree when something needs it.
         if n.wake.is_some() {
             return err(StatusCode::BAD_REQUEST, "give resume or wake, not both");
         }
-        let Some(wt) = n.worktree.clone() else { return err(StatusCode::BAD_REQUEST, "resume needs the worktree the agent works in") };
+        let Some(wt) = n.worktree.clone() else {
+            return err(StatusCode::BAD_REQUEST, "resume needs the worktree the agent works in");
+        };
         let Some((session, agent)) = hub.context.session_in(std::path::Path::new(&wt)) else {
-            return err(StatusCode::CONFLICT, format!("no agent session seen in {wt} yet: gittem learns sessions from its hooks (gm context install claude)"));
+            return err(
+                StatusCode::CONFLICT,
+                format!(
+                    "no agent session seen in {wt} yet: gittem learns sessions from its hooks (gm context install claude)"
+                ),
+            );
         };
         if !agent.is_empty() && agent != "Claude Code" {
-            return err(StatusCode::BAD_REQUEST, format!("resume knows how to resume Claude Code sessions, not {agent}: give wake"));
+            return err(
+                StatusCode::BAD_REQUEST,
+                format!("resume knows how to resume Claude Code sessions, not {agent}: give wake"),
+            );
         }
         n.wake = Some(super::watches::resume_command(&wt, &session));
         n.events.get_or_insert_with(|| super::watches::PARK_KINDS.iter().map(|k| k.to_string()).collect());
@@ -537,11 +567,17 @@ async fn rules(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Response
 }
 
 async fn comments(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Response {
-    scan_project(&hub, q, "comments", |_, idx| idx.map(crate::comments::analyze).ok_or_else(|| anyhow::anyhow!("the project isn't indexed yet"))).await
+    scan_project(&hub, q, "comments", |_, idx| {
+        idx.map(crate::comments::analyze).ok_or_else(|| anyhow::anyhow!("the project isn't indexed yet"))
+    })
+    .await
 }
 
 async fn deadcode(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Response {
-    scan_project(&hub, q, "deadcode", |_, idx| idx.map(crate::deadcode::analyze).ok_or_else(|| anyhow::anyhow!("the project isn't indexed yet"))).await
+    scan_project(&hub, q, "deadcode", |_, idx| {
+        idx.map(crate::deadcode::analyze).ok_or_else(|| anyhow::anyhow!("the project isn't indexed yet"))
+    })
+    .await
 }
 
 async fn mcp_configs(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Response {
@@ -575,7 +611,11 @@ async fn run_checks_for(hub: &SharedHub, q: ChecksQ, emit: bool) -> Response {
     let r = tokio::task::spawn_blocking(move || -> anyhow::Result<serde_json::Value> {
         if cacheable {
             if let Some(idx) = p.index() {
-                if let Some(v) = idx.derived("checks:tree", || crate::checks::run(&p.path, crate::checks::Mode::Tree, None).ok().and_then(|r| serde_json::to_value(&r).ok())) {
+                if let Some(v) = idx.derived("checks:tree", || {
+                    crate::checks::run(&p.path, crate::checks::Mode::Tree, None)
+                        .ok()
+                        .and_then(|r| serde_json::to_value(&r).ok())
+                }) {
                     return Ok((*v).clone());
                 }
             }
@@ -707,10 +747,18 @@ struct CreateJob {
 /// Requests without it are a person's (the GUI). Anything holding the hub token can leave it
 /// out, so this sorts honest callers; it is not a boundary (docs/guide/secrets.md).
 pub(super) fn request_agent(h: &axum::http::HeaderMap) -> Option<String> {
-    h.get("x-gittem-agent").and_then(|v| v.to_str().ok()).map(str::trim).filter(|s| !s.is_empty()).map(|s| s.chars().take(64).collect())
+    h.get("x-gittem-agent")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(64).collect())
 }
 
-async fn create_job(State(hub): State<SharedHub>, headers: axum::http::HeaderMap, Json(body): Json<CreateJob>) -> Response {
+async fn create_job(
+    State(hub): State<SharedHub>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<CreateJob>,
+) -> Response {
     let project = body.project.as_deref().filter(|p| !p.is_empty());
     let mut command = body.command;
     let mut selection = None;
@@ -723,7 +771,15 @@ async fn create_job(State(hub): State<SharedHub>, headers: axum::http::HeaderMap
         let depth = a.get("depth").and_then(Value::as_u64).unwrap_or(2) as usize;
         let template = command.clone();
         let planned = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-            let req = crate::impact::Request { base: base.as_deref(), configured_base: None, rev: None, depth, sources_only: false, mentions: true, exact_base: false };
+            let req = crate::impact::Request {
+                base: base.as_deref(),
+                configured_base: None,
+                rev: None,
+                depth,
+                sources_only: false,
+                mentions: true,
+                exact_base: false,
+            };
             let report = crate::impact::analyze(&p.path, &idx, &req)?;
             let run = report.runnable_tests(&p.path);
             Ok((report.test_command(&p.path, Some(template.as_str())), report.selection(&run)))
@@ -735,7 +791,10 @@ async fn create_job(State(hub): State<SharedHub>, headers: axum::http::HeaderMap
                 selection = Some(sel);
             }
             Ok(Ok((None, sel))) => {
-                return Json(json!({ "skipped": true, "reason": "no tests are affected by the change", "selection": sel })).into_response();
+                return Json(
+                    json!({ "skipped": true, "reason": "no tests are affected by the change", "selection": sel }),
+                )
+                .into_response();
             }
             Ok(Err(e)) => return err(StatusCode::BAD_REQUEST, e.to_string()),
             Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -744,7 +803,8 @@ async fn create_job(State(hub): State<SharedHub>, headers: axum::http::HeaderMap
     if command.trim().is_empty() {
         return err(StatusCode::BAD_REQUEST, "command is empty");
     }
-    let who = super::state::JobWho { agent: request_agent(&headers), stage: body.stage.filter(|s| !s.trim().is_empty()) };
+    let who =
+        super::state::JobWho { agent: request_agent(&headers), stage: body.stage.filter(|s| !s.trim().is_empty()) };
     match hub.create_job(command, &body.node, body.sync, project, selection, who) {
         Ok(j) => Json(j).into_response(),
         Err(e) => err(StatusCode::BAD_REQUEST, e),
@@ -795,7 +855,10 @@ async fn cancel_job(State(hub): State<SharedHub>, Path(id): Path<String>) -> Res
 // ---- code index ----
 
 /// Resolve `?project=` (default project when absent) to its code index.
-fn index_for(hub: &SharedHub, project: Option<&str>) -> Result<(std::sync::Arc<Project>, std::sync::Arc<crate::index::CodeIndex>), Response> {
+fn index_for(
+    hub: &SharedHub,
+    project: Option<&str>,
+) -> Result<(std::sync::Arc<Project>, std::sync::Arc<crate::index::CodeIndex>), Response> {
     let p = hub.project(project).map_err(project_err)?;
     match p.index() {
         Some(i) => Ok((p, i)),
@@ -921,7 +984,11 @@ struct ExploreBody {
 
 async fn code_explore(State(hub): State<SharedHub>, Json(b): Json<ExploreBody>) -> Response {
     let (p, idx) = with_project_index!(hub, b.project);
-    let opt = crate::index::ExploreOptions { limit: b.limit.unwrap_or(10).clamp(1, 100), budget: b.budget.unwrap_or(0).min(100_000), tests: b.tests.unwrap_or(false) };
+    let opt = crate::index::ExploreOptions {
+        limit: b.limit.unwrap_or(10).clamp(1, 100),
+        budget: b.budget.unwrap_or(0).min(100_000),
+        tests: b.tests.unwrap_or(false),
+    };
     match tokio::task::spawn_blocking(move || {
         let t = std::time::Instant::now();
         let r = idx.explore(&b.q, &opt);
@@ -966,7 +1033,11 @@ async fn edit_post(State(hub): State<SharedHub>, Json(q): Json<super::edit::Edit
     }
 }
 
-async fn notes_post(State(hub): State<SharedHub>, headers: axum::http::HeaderMap, Json(q): Json<super::context::NotesRequest>) -> Response {
+async fn notes_post(
+    State(hub): State<SharedHub>,
+    headers: axum::http::HeaderMap,
+    Json(q): Json<super::context::NotesRequest>,
+) -> Response {
     let agent = request_agent(&headers);
     match tokio::task::spawn_blocking(move || super::context::notes_add(&hub, &q, agent)).await {
         Ok(Ok(v)) => Json(v).into_response(),
@@ -989,7 +1060,8 @@ struct LedgerQ {
 }
 
 async fn context_ledger(State(hub): State<SharedHub>, Query(q): Query<LedgerQ>) -> Response {
-    Json(json!({ "entries": hub.context.ledger(q.session.as_deref(), q.limit.unwrap_or(100).clamp(1, 2000)) })).into_response()
+    Json(json!({ "entries": hub.context.ledger(q.session.as_deref(), q.limit.unwrap_or(100).clamp(1, 2000)) }))
+        .into_response()
 }
 
 async fn code_symbol(State(hub): State<SharedHub>, Path(id): Path<String>, Query(q): Query<ProjQ>) -> Response {
@@ -1077,16 +1149,28 @@ fn locate_checkout(hub: &SharedHub, path: Option<&str>, project: Option<&str>) -
         Some(p) => {
             let p = std::path::Path::new(p).canonicalize().ok()?;
             for pr in &projects {
-                if let Some(w) = hub.worktrees(&pr.id).into_iter().filter(|w| p.starts_with(&w.path)).max_by_key(|w| w.path.len()) {
+                if let Some(w) =
+                    hub.worktrees(&pr.id).into_iter().filter(|w| p.starts_with(&w.path)).max_by_key(|w| w.path.len())
+                {
                     return Some((pr.id.clone(), std::path::PathBuf::from(&w.path)));
                 }
             }
-            if let Some(found) = projects.iter().find(|pr| pr.path.canonicalize().is_ok_and(|r| p.starts_with(&r))).map(|pr| (pr.id.clone(), pr.path.canonicalize().unwrap())) {
+            if let Some(found) = projects
+                .iter()
+                .find(|pr| pr.path.canonicalize().is_ok_and(|r| p.starts_with(&r)))
+                .map(|pr| (pr.id.clone(), pr.path.canonicalize().unwrap()))
+            {
                 return Some(found);
             }
             // A worktree made a moment ago, before the watcher listed it: ask git which repository it is.
             let repo = crate::worktree::Repo::discover(&p).ok()?;
-            let top = std::process::Command::new(crate::sysdetect::git()).arg("-C").arg(&p).args(["rev-parse", "--show-toplevel"]).output().ok().map(|o| std::path::PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))?;
+            let top = std::process::Command::new(crate::sysdetect::git())
+                .arg("-C")
+                .arg(&p)
+                .args(["rev-parse", "--show-toplevel"])
+                .output()
+                .ok()
+                .map(|o| std::path::PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))?;
             let pr = projects.iter().find(|pr| pr.path.canonicalize().is_ok_and(|r| r == repo.main))?;
             Some((pr.id.clone(), top.canonicalize().ok()?))
         }
@@ -1104,7 +1188,10 @@ async fn diagnostics(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -
         return Json(hub.diag.all()).into_response();
     }
     let Some((project, wt)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(StatusCode::NOT_FOUND, "that folder isn't in a project this hub knows: add it with `gm project add`");
+        return err(
+            StatusCode::NOT_FOUND,
+            "that folder isn't in a project this hub knows: add it with `gm project add`",
+        );
     };
     let wait = std::time::Duration::from_secs(q.wait.unwrap_or(300).min(1800));
     match tokio::task::spawn_blocking(move || super::diag::report(&hub, &project, &wt, wait)).await {
@@ -1145,7 +1232,8 @@ async fn coverage_history(State(hub): State<SharedHub>, Query(q): Query<DiagQuer
         return err(StatusCode::NOT_FOUND, "unknown project");
     };
     let tracked = super::cov::tracking_enabled(&root);
-    let running = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()).is_some_and(|(p, _)| super::cov::running_full(&hub, &p));
+    let running = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref())
+        .is_some_and(|(p, _)| super::cov::running_full(&hub, &p));
     let tc_root = root.clone();
     match tokio::task::spawn_blocking(move || {
         let tools: Vec<serde_json::Value> = crate::toolchain::resolve(&tc_root, &crate::languages_of(&tc_root)).tools.into_iter().filter(|t| t.job == "coverage").map(|t| serde_json::json!({ "lang": t.lang, "tool": t.tool, "source": t.source, "installed": t.path.is_some(), "install": t.install, "units": t.units })).collect();
@@ -1234,7 +1322,8 @@ async fn local_services(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>
         Ok(d) => (d, None),
         Err(e) => (Default::default(), Some(e)),
     };
-    let services: Vec<Value> = defs.iter().map(|(n, d)| json!({ "name": n, "def": d, "status": hub.procs.status(&root, n, d) })).collect();
+    let services: Vec<Value> =
+        defs.iter().map(|(n, d)| json!({ "name": n, "def": d, "status": hub.procs.status(&root, n, d) })).collect();
     // Running elsewhere: the same project's other checkouts.
     let here = root.display().to_string();
     let elsewhere: Vec<_> = hub.procs.all().into_iter().filter(|s| s.checkout != here && s.pid.is_some()).collect();
@@ -1252,7 +1341,12 @@ struct SvcQ {
 }
 
 /// start | stop | restart a local service.
-async fn local_service_action(State(hub): State<SharedHub>, headers: axum::http::HeaderMap, Path((name, action)): Path<(String, String)>, Query(q): Query<SvcQ>) -> Response {
+async fn local_service_action(
+    State(hub): State<SharedHub>,
+    headers: axum::http::HeaderMap,
+    Path((name, action)): Path<(String, String)>,
+    Query(q): Query<SvcQ>,
+) -> Response {
     let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
         return err(StatusCode::NOT_FOUND, "that folder isn't in a project this hub knows");
     };
@@ -1293,7 +1387,8 @@ async fn local_service_logs(State(hub): State<SharedHub>, Path(name): Path<Strin
     loop {
         let (lines, seq) = hub.procs.logs(&root, &name, since, last);
         if !lines.is_empty() || tokio::time::Instant::now() >= deadline {
-            let status = super::procs::load(&root).ok().and_then(|d| d.get(&name).map(|d| hub.procs.status(&root, &name, d)));
+            let status =
+                super::procs::load(&root).ok().and_then(|d| d.get(&name).map(|d| hub.procs.status(&root, &name, d)));
             return Json(json!({ "lines": lines, "seq": seq, "status": status })).into_response();
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
@@ -1318,7 +1413,12 @@ async fn secrets_sync(State(hub): State<SharedHub>, Query(q): Query<SecretsSyncQ
     };
     let stage = q.stage.unwrap_or_else(|| policy.default_stage());
     match crate::secrets::sync(&root, &policy, std::slice::from_ref(&stage), None).await {
-        Ok(r) => Json(serde_json::json!(r.iter().map(|r| serde_json::json!({ "stage": r.stage, "synced": r.synced, "failed": r.failed, "ms": r.ms })).collect::<Vec<_>>())).into_response(),
+        Ok(r) => Json(serde_json::json!(
+            r.iter()
+                .map(|r| serde_json::json!({ "stage": r.stage, "synced": r.synced, "failed": r.failed, "ms": r.ms }))
+                .collect::<Vec<_>>()
+        ))
+        .into_response(),
         Err(e) => err(StatusCode::BAD_GATEWAY, e.to_string()),
     }
 }
@@ -1349,7 +1449,11 @@ async fn tools(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Resp
     let Some((project, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
         return err(StatusCode::NOT_FOUND, "unknown project");
     };
-    let langs = hub.project(Some(&project)).ok().and_then(|p| p.index().map(|i| i.summary().languages.into_iter().collect())).unwrap_or_default();
+    let langs = hub
+        .project(Some(&project))
+        .ok()
+        .and_then(|p| p.index().map(|i| i.summary().languages.into_iter().collect()))
+        .unwrap_or_default();
     match tokio::task::spawn_blocking(move || crate::toolchain::resolve(&root, &langs)).await {
         Ok(t) => Json(t).into_response(),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -1361,9 +1465,16 @@ async fn code_ast(State(hub): State<SharedHub>, Query(q): Query<AstQuery>) -> Re
     let mut langs = Vec::new();
     for l in q.lang.split(',').map(str::trim).filter(|l| !l.is_empty()) {
         match crate::index::Lang::from_name(l) {
-            Some(crate::index::Lang::TypeScript) if !q.lang.contains("tsx") => langs.extend([crate::index::Lang::TypeScript, crate::index::Lang::Tsx]),
+            Some(crate::index::Lang::TypeScript) if !q.lang.contains("tsx") => {
+                langs.extend([crate::index::Lang::TypeScript, crate::index::Lang::Tsx])
+            }
             Some(x) => langs.push(x),
-            None => return err(StatusCode::BAD_REQUEST, format!("unknown language `{l}`: use rust, python, typescript, tsx, javascript, go or csharp")),
+            None => {
+                return err(
+                    StatusCode::BAD_REQUEST,
+                    format!("unknown language `{l}`: use rust, python, typescript, tsx, javascript, go or csharp"),
+                );
+            }
         }
     }
     if q.pattern.trim().is_empty() {
@@ -1436,7 +1547,19 @@ struct CiFailQ {
 /// Without `run`, the newest failed run on `branch` (or the PR's branch), when it's the newest run
 /// of its workflow there.
 async fn ci_failure(State(hub): State<SharedHub>, Query(q): Query<CiFailQ>) -> Response {
-    let by_cwd = q.project.is_none().then(|| q.cwd.as_deref().and_then(|c| hub.projects().into_iter().filter(|p| std::path::Path::new(c).starts_with(&p.path)).max_by_key(|p| p.path.as_os_str().len()).map(|p| p.id.clone()))).flatten();
+    let by_cwd = q
+        .project
+        .is_none()
+        .then(|| {
+            q.cwd.as_deref().and_then(|c| {
+                hub.projects()
+                    .into_iter()
+                    .filter(|p| std::path::Path::new(c).starts_with(&p.path))
+                    .max_by_key(|p| p.path.as_os_str().len())
+                    .map(|p| p.id.clone())
+            })
+        })
+        .flatten();
     let p = match hub.project(q.project.as_deref().or(by_cwd.as_deref())) {
         Ok(p) => p,
         Err(e) => return project_err(e),
@@ -1452,13 +1575,22 @@ async fn ci_failure(State(hub): State<SharedHub>, Query(q): Query<CiFailQ>) -> R
                 (Some(b), _) => b.clone(),
                 (None, Some(n)) => match v.open_pulls.iter().chain(v.recent_pulls.iter()).find(|x| x.number == n) {
                     Some(x) => x.branch.clone(),
-                    None => return err(StatusCode::NOT_FOUND, format!("no pull request #{n} among the open and recent ones")),
+                    None => {
+                        return err(
+                            StatusCode::NOT_FOUND,
+                            format!("no pull request #{n} among the open and recent ones"),
+                        );
+                    }
                 },
                 (None, None) => return err(StatusCode::BAD_REQUEST, String::from("give run, branch or pr")),
             };
             // The newest run of each workflow on the branch; the newest of those that failed.
             let mut seen = std::collections::HashSet::new();
-            let latest: Vec<&crate::forge::PipelineRun> = v.runs.iter().filter(|r| r.branch == branch && r.status == "completed" && seen.insert(r.workflow.clone())).collect();
+            let latest: Vec<&crate::forge::PipelineRun> = v
+                .runs
+                .iter()
+                .filter(|r| r.branch == branch && r.status == "completed" && seen.insert(r.workflow.clone()))
+                .collect();
             match latest.iter().find(|r| matches!(r.conclusion.as_deref(), Some("failure" | "timed_out"))) {
                 Some(r) => r.id,
                 None if latest.is_empty() => return Json(serde_json::json!({ "text": format!("No finished CI run on `{branch}` among the repository's last 50 runs.") })).into_response(),
@@ -1468,7 +1600,8 @@ async fn ci_failure(State(hub): State<SharedHub>, Query(q): Query<CiFailQ>) -> R
     };
     let f = crate::forge::run_failure(&p.path, run).await;
     let tests: Vec<String> = f.jobs.iter().flat_map(|j| j.summary.tests.iter().cloned()).collect();
-    let text = f.render() + &crate::cireport::flaky_note(&p.path, &tests) + &crate::quarantine::note_for(&p.path, &tests);
+    let text =
+        f.render() + &crate::cireport::flaky_note(&p.path, &tests) + &crate::quarantine::note_for(&p.path, &tests);
     Json(serde_json::json!({ "run": f.run, "jobs": f.jobs, "error": f.error, "text": text })).into_response()
 }
 
@@ -1482,15 +1615,33 @@ struct CiReportQ {
 /// Where the time goes between push and merge, for the PRs merged in the last `days` (default 30,
 /// at most 90). Kept for 10 minutes.
 async fn ci_report(State(hub): State<SharedHub>, Query(q): Query<CiReportQ>) -> Response {
-    static CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(std::path::PathBuf, u64), (std::time::Instant, crate::cireport::Report)>>> = std::sync::LazyLock::new(Default::default);
-    let by_cwd = q.project.is_none().then(|| q.cwd.as_deref().and_then(|c| hub.projects().into_iter().filter(|p| std::path::Path::new(c).starts_with(&p.path)).max_by_key(|p| p.path.as_os_str().len()).map(|p| p.id.clone()))).flatten();
+    static CACHE: std::sync::LazyLock<
+        std::sync::Mutex<
+            std::collections::HashMap<(std::path::PathBuf, u64), (std::time::Instant, crate::cireport::Report)>,
+        >,
+    > = std::sync::LazyLock::new(Default::default);
+    let by_cwd = q
+        .project
+        .is_none()
+        .then(|| {
+            q.cwd.as_deref().and_then(|c| {
+                hub.projects()
+                    .into_iter()
+                    .filter(|p| std::path::Path::new(c).starts_with(&p.path))
+                    .max_by_key(|p| p.path.as_os_str().len())
+                    .map(|p| p.id.clone())
+            })
+        })
+        .flatten();
     let p = match hub.project(q.project.as_deref().or(by_cwd.as_deref())) {
         Ok(p) => p,
         Err(e) => return project_err(e),
     };
     let days = q.days.unwrap_or(30).clamp(1, 90);
     let key = (p.path.clone(), days);
-    let cached = CACHE.lock().ok().and_then(|c| c.get(&key).filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(600)).map(|(_, r)| r.clone()));
+    let cached = CACHE.lock().ok().and_then(|c| {
+        c.get(&key).filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(600)).map(|(_, r)| r.clone())
+    });
     let report = match cached {
         Some(r) => r,
         None => match crate::cireport::report(&p.path, days).await {
@@ -1510,7 +1661,19 @@ async fn ci_report(State(hub): State<SharedHub>, Query(q): Query<CiReportQ>) -> 
 /// Tests that failed and then passed on a re-run of the same commit in GitHub Actions, in the last
 /// `days` (default 30, at most 90). Kept for an hour.
 async fn ci_flaky(State(hub): State<SharedHub>, Query(q): Query<CiReportQ>) -> Response {
-    let by_cwd = q.project.is_none().then(|| q.cwd.as_deref().and_then(|c| hub.projects().into_iter().filter(|p| std::path::Path::new(c).starts_with(&p.path)).max_by_key(|p| p.path.as_os_str().len()).map(|p| p.id.clone()))).flatten();
+    let by_cwd = q
+        .project
+        .is_none()
+        .then(|| {
+            q.cwd.as_deref().and_then(|c| {
+                hub.projects()
+                    .into_iter()
+                    .filter(|p| std::path::Path::new(c).starts_with(&p.path))
+                    .max_by_key(|p| p.path.as_os_str().len())
+                    .map(|p| p.id.clone())
+            })
+        })
+        .flatten();
     let p = match hub.project(q.project.as_deref().or(by_cwd.as_deref())) {
         Ok(p) => p,
         Err(e) => return project_err(e),
@@ -1535,15 +1698,36 @@ struct CiTimesQ {
 /// Where CI runs' time goes (L11): one run (`run`), or the slowest successful pull request runs
 /// of the last `days` (default 14, at most 60). Kept for 10 minutes.
 async fn ci_times(State(hub): State<SharedHub>, Query(q): Query<CiTimesQ>) -> Response {
-    static CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(std::path::PathBuf, Option<u64>, u64), (std::time::Instant, crate::citimes::Times)>>> = std::sync::LazyLock::new(Default::default);
-    let by_cwd = q.project.is_none().then(|| q.cwd.as_deref().and_then(|c| hub.projects().into_iter().filter(|p| std::path::Path::new(c).starts_with(&p.path)).max_by_key(|p| p.path.as_os_str().len()).map(|p| p.id.clone()))).flatten();
+    static CACHE: std::sync::LazyLock<
+        std::sync::Mutex<
+            std::collections::HashMap<
+                (std::path::PathBuf, Option<u64>, u64),
+                (std::time::Instant, crate::citimes::Times),
+            >,
+        >,
+    > = std::sync::LazyLock::new(Default::default);
+    let by_cwd = q
+        .project
+        .is_none()
+        .then(|| {
+            q.cwd.as_deref().and_then(|c| {
+                hub.projects()
+                    .into_iter()
+                    .filter(|p| std::path::Path::new(c).starts_with(&p.path))
+                    .max_by_key(|p| p.path.as_os_str().len())
+                    .map(|p| p.id.clone())
+            })
+        })
+        .flatten();
     let p = match hub.project(q.project.as_deref().or(by_cwd.as_deref())) {
         Ok(p) => p,
         Err(e) => return project_err(e),
     };
     let days = q.days.unwrap_or(14).clamp(1, 60);
     let key = (p.path.clone(), q.run, days);
-    let cached = CACHE.lock().ok().and_then(|c| c.get(&key).filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(600)).map(|(_, r)| r.clone()));
+    let cached = CACHE.lock().ok().and_then(|c| {
+        c.get(&key).filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(600)).map(|(_, r)| r.clone())
+    });
     let t = match cached {
         Some(t) => t,
         None => match crate::citimes::times(&p.path, q.run, days).await {
@@ -1563,15 +1747,33 @@ async fn ci_times(State(hub): State<SharedHub>, Query(q): Query<CiTimesQ>) -> Re
 /// Escapes (L9): failures on the default branch the merged PRs' checks didn't catch, over the last
 /// `days` (default 14, at most 60). Kept for 10 minutes.
 async fn ci_escapes(State(hub): State<SharedHub>, Query(q): Query<CiTimesQ>) -> Response {
-    static CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(std::path::PathBuf, u64), (std::time::Instant, crate::ciescapes::CiEscapes)>>> = std::sync::LazyLock::new(Default::default);
-    let by_cwd = q.project.is_none().then(|| q.cwd.as_deref().and_then(|c| hub.projects().into_iter().filter(|p| std::path::Path::new(c).starts_with(&p.path)).max_by_key(|p| p.path.as_os_str().len()).map(|p| p.id.clone()))).flatten();
+    static CACHE: std::sync::LazyLock<
+        std::sync::Mutex<
+            std::collections::HashMap<(std::path::PathBuf, u64), (std::time::Instant, crate::ciescapes::CiEscapes)>,
+        >,
+    > = std::sync::LazyLock::new(Default::default);
+    let by_cwd = q
+        .project
+        .is_none()
+        .then(|| {
+            q.cwd.as_deref().and_then(|c| {
+                hub.projects()
+                    .into_iter()
+                    .filter(|p| std::path::Path::new(c).starts_with(&p.path))
+                    .max_by_key(|p| p.path.as_os_str().len())
+                    .map(|p| p.id.clone())
+            })
+        })
+        .flatten();
     let p = match hub.project(q.project.as_deref().or(by_cwd.as_deref())) {
         Ok(p) => p,
         Err(e) => return project_err(e),
     };
     let days = q.days.unwrap_or(14).clamp(1, 60);
     let key = (p.path.clone(), days);
-    let cached = CACHE.lock().ok().and_then(|c| c.get(&key).filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(600)).map(|(_, r)| r.clone()));
+    let cached = CACHE.lock().ok().and_then(|c| {
+        c.get(&key).filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(600)).map(|(_, r)| r.clone())
+    });
     let e = match cached {
         Some(e) => e,
         None => match crate::ciescapes::escapes(&p.path, days).await {
@@ -1608,16 +1810,32 @@ fn known_root(hub: &SharedHub, dir: &str) -> Result<std::path::PathBuf, Response
 
 fn known_project(hub: &SharedHub, dir: &str) -> Result<(std::path::PathBuf, std::sync::Arc<Project>), Response> {
     let git = |d: &std::path::Path, args: &[&str]| {
-        std::process::Command::new(crate::sysdetect::git()).arg("-C").arg(d).args(args).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        std::process::Command::new(crate::sysdetect::git())
+            .arg("-C")
+            .arg(d)
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
     };
-    let root = git(std::path::Path::new(dir), &["rev-parse", "--show-toplevel"]).map(std::path::PathBuf::from).ok_or_else(|| err(StatusCode::BAD_REQUEST, format!("{dir} is not in a git repository")))?;
+    let root = git(std::path::Path::new(dir), &["rev-parse", "--show-toplevel"])
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, format!("{dir} is not in a git repository")))?;
     let common = |d: &std::path::Path| git(d, &["rev-parse", "--path-format=absolute", "--git-common-dir"]);
     let mine = common(&root);
     let projects = hub.projects();
-    let known = projects.iter().filter(|p| root.starts_with(&p.path)).max_by_key(|p| p.path.as_os_str().len()).or_else(|| projects.iter().find(|p| mine.is_some() && common(&p.path) == mine));
+    let known = projects
+        .iter()
+        .filter(|p| root.starts_with(&p.path))
+        .max_by_key(|p| p.path.as_os_str().len())
+        .or_else(|| projects.iter().find(|p| mine.is_some() && common(&p.path) == mine));
     match known {
         Some(p) => Ok((root, p.clone())),
-        None => Err(err(StatusCode::NOT_FOUND, format!("{} is not a project this hub knows (gm project add)", root.display()))),
+        None => Err(err(
+            StatusCode::NOT_FOUND,
+            format!("{} is not a project this hub knows (gm project add)", root.display()),
+        )),
     }
 }
 
@@ -1633,29 +1851,44 @@ async fn base_impact(State(hub): State<SharedHub>, Query(q): Query<CwdQ>) -> Res
         Ok(x) => x,
         Err(e) => return e,
     };
-    let Some(idx) = p.index() else { return err(StatusCode::SERVICE_UNAVAILABLE, "the project is still being indexed") };
-    let Some(base) = super::worktrees::default_branch(&p.path) else { return err(StatusCode::NOT_FOUND, "no default branch") };
-    let Some(head) = super::worktrees::rev(&p.path, &base) else { return err(StatusCode::NOT_FOUND, format!("can't read {base}")) };
+    let Some(idx) = p.index() else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "the project is still being indexed");
+    };
+    let Some(base) = super::worktrees::default_branch(&p.path) else {
+        return err(StatusCode::NOT_FOUND, "no default branch");
+    };
+    let Some(head) = super::worktrees::rev(&p.path, &base) else {
+        return err(StatusCode::NOT_FOUND, format!("can't read {base}"));
+    };
     let short = base.rsplit('/').next().unwrap_or(&base).to_string();
     match tokio::task::spawn_blocking(move || crate::basemove::assess(&root, &idx, &short, &head)).await {
         Ok(Some(b)) => {
             let (title, detail) = crate::basemove::describe(&b);
             Json(json!({ "impact": b, "text": format!("{title}. {detail}") })).into_response()
         }
-        Ok(None) => Json(json!({ "impact": null, "text": format!("Up to date with {base}, or no change of its own.") })).into_response(),
+        Ok(None) => {
+            Json(json!({ "impact": null, "text": format!("Up to date with {base}, or no change of its own.") }))
+                .into_response()
+        }
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
 
-static VERIFYING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>>> = std::sync::LazyLock::new(Default::default);
+static VERIFYING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>>> =
+    std::sync::LazyLock::new(Default::default);
 
 /// Verifications that run at once: a quarter of the cores (at least one), or `GITTEM_VERIFY_SLOTS`.
 /// The others wait their turn, so several agents' verifications don't slow each other down.
 fn verify_slots() -> usize {
-    std::env::var("GITTEM_VERIFY_SLOTS").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get() / 4).unwrap_or(1).max(1))
+    std::env::var("GITTEM_VERIFY_SLOTS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get() / 4).unwrap_or(1).max(1))
 }
 
-static VERIFY_SLOTS: std::sync::LazyLock<tokio::sync::Semaphore> = std::sync::LazyLock::new(|| tokio::sync::Semaphore::new(verify_slots()));
+static VERIFY_SLOTS: std::sync::LazyLock<tokio::sync::Semaphore> =
+    std::sync::LazyLock::new(|| tokio::sync::Semaphore::new(verify_slots()));
 
 /// Runs `gm verify` on the worktree's committed tree, as the hub, and keeps the signed result.
 /// Agents can ask for this; nothing lets them write a result.
@@ -1674,7 +1907,9 @@ async fn verify_record(State(hub): State<SharedHub>, Json(q): Json<VerifyReq>) -
         )
             .into_response();
     }
-    let Some((commit, tree)) = verified::resolve(&root, "HEAD") else { return err(StatusCode::BAD_REQUEST, "the worktree has no commit") };
+    let Some((commit, tree)) = verified::resolve(&root, "HEAD") else {
+        return err(StatusCode::BAD_REQUEST, "the worktree has no commit");
+    };
     if !VERIFYING.lock().unwrap().insert(root.clone()) {
         return err(StatusCode::CONFLICT, "a verification is already running in this worktree");
     }
@@ -1686,14 +1921,26 @@ async fn verify_record(State(hub): State<SharedHub>, Json(q): Json<VerifyReq>) -
     }
     let _done = Done(root.clone());
     let waited = std::time::Instant::now();
-    let Ok(_slot) = VERIFY_SLOTS.acquire().await else { return err(StatusCode::SERVICE_UNAVAILABLE, "the hub is shutting down") };
+    let Ok(_slot) = VERIFY_SLOTS.acquire().await else {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "the hub is shutting down");
+    };
     let queued_s = (waited.elapsed().as_secs_f64() * 10.0).round() / 10.0;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let started = crate::cireport::timestamp(now);
     let logs = verified::dir().join("logs").join(format!("{}-{now}", &commit[..12]));
-    let Ok(exe) = std::env::current_exe() else { return err(StatusCode::INTERNAL_SERVER_ERROR, "can't find the gm binary") };
+    let Ok(exe) = std::env::current_exe() else {
+        return err(StatusCode::INTERNAL_SERVER_ERROR, "can't find the gm binary");
+    };
     let mut cmd = tokio::process::Command::new(exe);
-    cmd.arg("verify").arg("--repo").arg(&root).arg("--json").arg("--logs").arg(&logs).arg("--timeout").arg(q.timeout.unwrap_or(900).clamp(10, 7200).to_string());
+    cmd.arg("verify")
+        .arg("--repo")
+        .arg(&root)
+        .arg("--json")
+        .arg("--logs")
+        .arg(&logs)
+        .arg("--timeout")
+        .arg(q.timeout.unwrap_or(900).clamp(10, 7200).to_string());
     if let Some(b) = &q.base {
         cmd.arg("--base").arg(b);
     }
@@ -1716,7 +1963,13 @@ async fn verify_record(State(hub): State<SharedHub>, Json(q): Json<VerifyReq>) -
         Ok(v) => v,
         Err(_) => {
             let e = String::from_utf8_lossy(&out.stderr);
-            return err(StatusCode::INTERNAL_SERVER_ERROR, format!("gm verify failed: {}", e.chars().rev().take(600).collect::<String>().chars().rev().collect::<String>()));
+            return err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!(
+                    "gm verify failed: {}",
+                    e.chars().rev().take(600).collect::<String>().chars().rev().collect::<String>()
+                ),
+            );
         }
     };
     if verified::resolve(&root, "HEAD").map(|(c, _)| c) != Some(commit.clone()) {
@@ -1736,7 +1989,11 @@ async fn verify_record(State(hub): State<SharedHub>, Json(q): Json<VerifyReq>) -
         };
         // The record travels with the commit, for `gm ci verified` in CI.
         let (r2, root2) = (rec.clone(), root.clone());
-        let pushed = tokio::task::spawn_blocking(move || verified::store_ref(&root2, &r2).and_then(|_| verified::push_ref(&root2, "origin", &r2.commit))).await.unwrap_or_else(|e| Err(e.to_string()));
+        let pushed = tokio::task::spawn_blocking(move || {
+            verified::store_ref(&root2, &r2).and_then(|_| verified::push_ref(&root2, "origin", &r2.commit))
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
         Some(match pushed {
             Ok(p) => format!("{status}; {p}"),
             Err(e) => format!("{status}; the record wasn't pushed: {e}"),
@@ -1746,7 +2003,11 @@ async fn verify_record(State(hub): State<SharedHub>, Json(q): Json<VerifyReq>) -
     };
     let mut text = verified::render(&rec, true, "this hub");
     if queued_s >= 1.0 {
-        text.push_str(&format!("Waited {queued_s} s for a free slot ({} verification{} run at once on this machine).\n", verify_slots(), if verify_slots() == 1 { "" } else { "s" }));
+        text.push_str(&format!(
+            "Waited {queued_s} s for a free slot ({} verification{} run at once on this machine).\n",
+            verify_slots(),
+            if verify_slots() == 1 { "" } else { "s" }
+        ));
     }
     if let Some(p) = &published {
         text.push_str(&format!("\n{p}\n"));
@@ -1768,7 +2029,9 @@ async fn verified_get(State(hub): State<SharedHub>, Query(q): Query<VerifiedQ>) 
         Err(e) => return e,
     };
     let rev = q.rev.unwrap_or_else(|| "HEAD".into());
-    let Some((commit, tree)) = verified::resolve(&root, &rev) else { return err(StatusCode::NOT_FOUND, format!("no commit {rev}")) };
+    let Some((commit, tree)) = verified::resolve(&root, &rev) else {
+        return err(StatusCode::NOT_FOUND, format!("no commit {rev}"));
+    };
     let Some(rec) = verified::load(&commit) else {
         return err(StatusCode::NOT_FOUND, format!("{} has no verified result: run gm verify --record", &commit[..12]));
     };
@@ -1826,7 +2089,15 @@ async fn code_changes(State(hub): State<SharedHub>, Query(q): Query<ChangesQ>) -
         Err(r) => return r,
     };
     let r = tokio::task::spawn_blocking(move || {
-        let req = crate::impact::Request { base: q.base.as_deref(), configured_base: None, rev: q.rev.as_deref(), depth: q.depth.unwrap_or(2), sources_only: q.sources_only, mentions: q.mentions.unwrap_or(true), exact_base: false };
+        let req = crate::impact::Request {
+            base: q.base.as_deref(),
+            configured_base: None,
+            rev: q.rev.as_deref(),
+            depth: q.depth.unwrap_or(2),
+            sources_only: q.sources_only,
+            mentions: q.mentions.unwrap_or(true),
+            exact_base: false,
+        };
         crate::impact::analyze(&p.path, &idx, &req)
     })
     .await;
@@ -1869,10 +2140,17 @@ async fn deps_package(State(hub): State<SharedHub>, Query(q): Query<DepsQ>) -> R
         Ok(i) => i,
         Err(e) => return err(StatusCode::BAD_REQUEST, e.to_string()),
     };
-    let Some(c) = inv.components.iter().find(|c| c.purl == purl) else { return err(StatusCode::NOT_FOUND, "no such package in this project") };
+    let Some(c) = inv.components.iter().find(|c| c.purl == purl) else {
+        return err(StatusCode::NOT_FOUND, "no such package in this project");
+    };
     let findings: Vec<_> = inv.findings.iter().filter(|f| f.purl == c.purl).collect();
     // Other versions of the same package pinned elsewhere in the project.
-    let others: Vec<&str> = inv.components.iter().filter(|o| o.name == c.name && o.ecosystem == c.ecosystem && o.purl != c.purl).map(|o| o.version.as_str()).collect();
+    let others: Vec<&str> = inv
+        .components
+        .iter()
+        .filter(|o| o.name == c.name && o.ecosystem == c.ecosystem && o.purl != c.purl)
+        .map(|o| o.version.as_str())
+        .collect();
     let versions = if c.public { super::deps::versions(&hub, c.ecosystem, &c.name).await } else { Value::Null };
     Json(json!({
         "component": c,
@@ -1899,7 +2177,8 @@ async fn deps_sbom(State(hub): State<SharedHub>, Query(q): Query<DepsQ>) -> Resp
         "spdx" => (crate::deps::spdx(&inv, &p.name), "spdx"),
         f => return err(StatusCode::BAD_REQUEST, format!("unknown format `{f}`: use cyclonedx or spdx")),
     };
-    let name: String = p.name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
+    let name: String =
+        p.name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
     (
         [
             (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
@@ -1945,7 +2224,11 @@ async fn repo_snapshot(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> 
 }
 
 /// Incremental sync: only files that differ from what the node has, plus deletes (see `crate::sync`).
-async fn repo_sync(State(hub): State<SharedHub>, Query(q): Query<ProjQ>, Json(req): Json<crate::sync::SyncRequest>) -> Response {
+async fn repo_sync(
+    State(hub): State<SharedHub>,
+    Query(q): Query<ProjQ>,
+    Json(req): Json<crate::sync::SyncRequest>,
+) -> Response {
     let p = match hub.project(q.project.as_deref()) {
         Ok(p) => p,
         Err(e) => return project_err(e),
@@ -1962,8 +2245,13 @@ async fn repo_sync(State(hub): State<SharedHub>, Query(q): Query<ProjQ>, Json(re
     })
     .await;
     match built {
-        Ok(Ok(Some((id, bytes)))) => ([(header::CONTENT_TYPE, "application/gzip".to_string()), (header::ETAG, format!("\"{id}\""))], bytes).into_response(),
-        Ok(Ok(None)) => (StatusCode::CONFLICT, Json(json!({ "error": "unknown base manifest", "need": "have" }))).into_response(),
+        Ok(Ok(Some((id, bytes)))) => {
+            ([(header::CONTENT_TYPE, "application/gzip".to_string()), (header::ETAG, format!("\"{id}\""))], bytes)
+                .into_response()
+        }
+        Ok(Ok(None)) => {
+            (StatusCode::CONFLICT, Json(json!({ "error": "unknown base manifest", "need": "have" }))).into_response()
+        }
         Ok(Err(e)) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }

@@ -139,8 +139,24 @@ fn run(c: &mut Command) -> Result<()> {
 pub fn create(path: &Path, volume: &str) -> Result<()> {
     let size = std::env::var("GITTEM_IMAGE_SIZE").unwrap_or_else(|_| "500G".into());
     let made = match Format::of(path) {
-        Format::Asif => run(Command::new(DISKUTIL).args(["image", "create", "blank", "--format", "ASIF", "--size", &size, "--volumeName", volume, "--fs", "APFS"]).arg(path)),
-        Format::Sparse => run(Command::new(HDIUTIL).args(["create", "-quiet", "-type", "SPARSE", "-fs", "APFS", "-size", &size, "-volname", volume]).arg(path)),
+        Format::Asif => run(Command::new(DISKUTIL)
+            .args([
+                "image",
+                "create",
+                "blank",
+                "--format",
+                "ASIF",
+                "--size",
+                &size,
+                "--volumeName",
+                volume,
+                "--fs",
+                "APFS",
+            ])
+            .arg(path)),
+        Format::Sparse => run(Command::new(HDIUTIL)
+            .args(["create", "-quiet", "-type", "SPARSE", "-fs", "APFS", "-size", &size, "-volname", volume])
+            .arg(path)),
     };
     made.map_err(|e| {
         let _ = std::fs::remove_file(path);
@@ -344,7 +360,14 @@ pub fn detach_and_delete(mount: &Path, delete: &[PathBuf]) -> Result<()> {
 
 /// Files macOS may keep at the root of a volume. A worktree is a volume's root, so git is told to
 /// ignore them, in the repository's `info/exclude` (no tracked file changes).
-pub const VOLUME_FILES: &[&str] = &[".fseventsd", ".Trashes", ".TemporaryItems", ".Spotlight-V100", ".DocumentRevisions-V100", ".metadata_never_index"];
+pub const VOLUME_FILES: &[&str] = &[
+    ".fseventsd",
+    ".Trashes",
+    ".TemporaryItems",
+    ".Spotlight-V100",
+    ".DocumentRevisions-V100",
+    ".metadata_never_index",
+];
 
 const EXCLUDE_MARK: &str = "# gittem: files macOS keeps at the root of a worktree's volume";
 
@@ -373,7 +396,13 @@ pub fn keep_out_of_backups(dir: &Path) {
     if cfg!(test) || !cfg!(target_os = "macos") {
         return;
     }
-    let _ = Command::new("/usr/bin/tmutil").arg("addexclusion").arg(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    let _ = Command::new("/usr/bin/tmutil")
+        .arg("addexclusion")
+        .arg(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
 }
 
 #[cfg(test)]

@@ -98,29 +98,55 @@ pub struct ImpactReport {
 
 /// Source extensions the index doesn't parse: a change there can't be traced to tests.
 const UNCOVERED_EXT: &[&str] = &[
-    "fs", "java", "kt", "kts", "scala", "swift", "m", "mm", "c", "cc", "cpp", "cxx", "h", "hpp",
-    "rb", "php", "dart", "ex", "exs", "erl", "hs", "lua", "clj", "vb", "r", "jl", "zig", "sol",
+    "fs", "java", "kt", "kts", "scala", "swift", "m", "mm", "c", "cc", "cpp", "cxx", "h", "hpp", "rb", "php", "dart",
+    "ex", "exs", "erl", "hs", "lua", "clj", "vb", "r", "jl", "zig", "sol",
 ];
 
 /// Root-level files whose change can affect any test.
 const GLOBAL_FILES: &[&str] = &[
-    "pyproject.toml", "uv.lock", "poetry.lock", "Pipfile.lock", "setup.py", "setup.cfg",
-    "pytest.ini", "tox.ini", "package.json", "pnpm-lock.yaml", "package-lock.json", "yarn.lock",
-    "pnpm-workspace.yaml", "Cargo.toml", "Cargo.lock", "go.mod", "go.sum", "rust-toolchain.toml",
+    "pyproject.toml",
+    "uv.lock",
+    "poetry.lock",
+    "Pipfile.lock",
+    "setup.py",
+    "setup.cfg",
+    "pytest.ini",
+    "tox.ini",
+    "package.json",
+    "pnpm-lock.yaml",
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-workspace.yaml",
+    "Cargo.toml",
+    "Cargo.lock",
+    "go.mod",
+    "go.sum",
+    "rust-toolchain.toml",
 ];
 
 /// The folders pytest collects from by default (`testpaths` in pyproject.toml, pytest.ini,
 /// tox.ini or setup.cfg), each ending in `/`. None when no config names them.
 fn pytest_testpaths(root: &Path) -> Option<Vec<String>> {
     let norm = |v: Vec<String>| -> Option<Vec<String>> {
-        let v: Vec<String> = v.into_iter().map(|d| d.trim().trim_start_matches("./").trim_end_matches('/').to_string()).filter(|d| !d.is_empty() && !d.contains('*')).map(|d| format!("{d}/")).collect();
+        let v: Vec<String> = v
+            .into_iter()
+            .map(|d| d.trim().trim_start_matches("./").trim_end_matches('/').to_string())
+            .filter(|d| !d.is_empty() && !d.contains('*'))
+            .map(|d| format!("{d}/"))
+            .collect();
         (!v.is_empty()).then_some(v)
     };
     if let Ok(t) = std::fs::read_to_string(root.join("pyproject.toml")) {
         if let Ok(v) = t.parse::<toml::Table>() {
-            let tp = v.get("tool").and_then(|t| t.get("pytest")).and_then(|p| p.get("ini_options").or(Some(p))).and_then(|o| o.get("testpaths"));
+            let tp = v
+                .get("tool")
+                .and_then(|t| t.get("pytest"))
+                .and_then(|p| p.get("ini_options").or(Some(p)))
+                .and_then(|o| o.get("testpaths"));
             match tp {
-                Some(toml::Value::Array(a)) => return norm(a.iter().filter_map(|x| x.as_str().map(String::from)).collect()),
+                Some(toml::Value::Array(a)) => {
+                    return norm(a.iter().filter_map(|x| x.as_str().map(String::from)).collect());
+                }
                 Some(toml::Value::String(s)) => return norm(s.split_whitespace().map(String::from).collect()),
                 _ => {}
             }
@@ -291,7 +317,11 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
 pub fn is_test_path(p: &str) -> bool {
     let lower = p.to_ascii_lowercase();
     let file = lower.rsplit('/').next().unwrap_or(&lower);
-    let in_test_dir = lower.split('/').rev().skip(1).any(|d| matches!(d, "tests" | "test" | "__tests__" | "spec" | "e2e" | "testing"));
+    let in_test_dir = lower
+        .split('/')
+        .rev()
+        .skip(1)
+        .any(|d| matches!(d, "tests" | "test" | "__tests__" | "spec" | "e2e" | "testing"));
     let named = file.starts_with("test_")
         || file.ends_with("_test.py")
         || file.ends_with("_test.go")
@@ -301,8 +331,14 @@ pub fn is_test_path(p: &str) -> bool {
         || [".test.", ".spec.", ".e2e."].iter().any(|m| file.contains(m))
         || file == "conftest.py";
     // C# test projects: `Foo.Tests/`, `Foo.IntegrationTests/`, `UnitTests/`.
-    let cs_test_dir = file.ends_with(".cs") && lower.split('/').rev().skip(1).any(|d| d.ends_with(".tests") || d.ends_with("tests") || d.ends_with(".test"));
-    let code = [".py", ".rs", ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".cs"].iter().any(|e| file.ends_with(e));
+    let cs_test_dir = file.ends_with(".cs")
+        && lower
+            .split('/')
+            .rev()
+            .skip(1)
+            .any(|d| d.ends_with(".tests") || d.ends_with("tests") || d.ends_with(".test"));
+    let code =
+        [".py", ".rs", ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".cs"].iter().any(|e| file.ends_with(e));
     let named = named || cs_test_dir;
     code && (named || in_test_dir)
 }
@@ -376,7 +412,10 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
             {
                 base.base_sha = Some(sha.trim().to_string());
             }
-            let sha = base.base_sha.clone().ok_or_else(|| anyhow::anyhow!(base.note.clone().unwrap_or_else(|| "no base revision".into())))?;
+            let sha = base
+                .base_sha
+                .clone()
+                .ok_or_else(|| anyhow::anyhow!(base.note.clone().unwrap_or_else(|| "no base revision".into())))?;
             git(root, &["diff", "-U0", "--no-renames", "--no-color", "--relative", &sha]).unwrap_or_default()
         }
     };
@@ -399,9 +438,11 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     let mut changed: Vec<ChangedFile> = Vec::new();
     for (path, (status, ranges)) in &diffs {
         let all = idx.symbols_in(path);
-        let mut hit: Vec<bool> = all.iter().map(|s| status == "added" || overlaps(ranges, s.line, s.end_line)).collect();
+        let mut hit: Vec<bool> =
+            all.iter().map(|s| status == "added" || overlaps(ranges, s.line, s.end_line)).collect();
         for _ in 0..8 {
-            let names: BTreeSet<&str> = all.iter().zip(&hit).filter(|(_, h)| **h).map(|(s, _)| s.name.as_str()).collect();
+            let names: BTreeSet<&str> =
+                all.iter().zip(&hit).filter(|(_, h)| **h).map(|(s, _)| s.name.as_str()).collect();
             let lines: Vec<usize> = names.iter().flat_map(|n| idx.occurrence_lines(path, n)).collect();
             let mut grew = false;
             for (i, s) in all.iter().enumerate() {
@@ -420,7 +461,13 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
             .filter(|(_, h)| **h)
             .map(|(s, _)| ChangedSymbol { id: s.id.clone(), name: s.name.clone(), kind: s.kind.clone(), line: s.line })
             .collect();
-        changed.push(ChangedFile { path: path.clone(), status: status.clone(), ranges: ranges.clone(), symbols: syms, test: is_test_path(path) });
+        changed.push(ChangedFile {
+            path: path.clone(),
+            status: status.clone(),
+            ranges: ranges.clone(),
+            symbols: syms,
+            test: is_test_path(path),
+        });
     }
     let changed_paths: BTreeSet<&str> = changed.iter().map(|c| c.path.as_str()).collect();
 
@@ -454,7 +501,10 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
             for user in deps {
                 if !changed_paths.contains(user) {
                     impacted.entry(user.to_string()).or_insert((1, c.path.clone()));
-                    reached.entry(user.to_string()).or_default().extend(idx.symbols_in(&c.path).into_iter().map(|s| s.name.clone()));
+                    reached
+                        .entry(user.to_string())
+                        .or_default()
+                        .extend(idx.symbols_in(&c.path).into_iter().map(|s| s.name.clone()));
                 }
             }
         }
@@ -473,7 +523,9 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
                 let all = idx.symbols_in(&c.path);
                 let direct_fns: Vec<&str> = all
                     .iter()
-                    .filter(|s| matches!(s.kind.as_str(), "function" | "method") && overlaps(&c.ranges, s.line, s.end_line))
+                    .filter(|s| {
+                        matches!(s.kind.as_str(), "function" | "method") && overlaps(&c.ranges, s.line, s.end_line)
+                    })
                     .map(|s| s.name.as_str())
                     .collect();
                 let call_lines: Vec<usize> = direct_fns.iter().flat_map(|n| idx.occurrence_lines(&c.path, n)).collect();
@@ -483,7 +535,8 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
                             s.name == p.symbol
                                 && s.line <= p.line
                                 && p.line <= s.end_line
-                                && (overlaps(&c.ranges, s.line, s.end_line) || call_lines.iter().any(|&l| l > s.line && l <= s.end_line))
+                                && (overlaps(&c.ranges, s.line, s.end_line)
+                                    || call_lines.iter().any(|&l| l > s.line && l <= s.end_line))
                         })
                     })
                     .map(|p| p.symbol.as_str())
@@ -502,7 +555,8 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     }
 
     //     A resolver or route handler in another file that calls changed code changes too.
-    let depth1: Vec<(String, String)> = impacted.iter().filter(|(_, (d, _))| *d == 1).map(|(p, (_, v))| (p.clone(), v.clone())).collect();
+    let depth1: Vec<(String, String)> =
+        impacted.iter().filter(|(_, (d, _))| *d == 1).map(|(p, (_, v))| (p.clone(), v.clone())).collect();
     for (path, via) in depth1 {
         let Some(ps) = contracts.providers.get(&path) else { continue };
         let lines = idx.occurrence_lines(&path, &via);
@@ -512,7 +566,14 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         let syms = idx.symbols_in(&path);
         let hit: BTreeSet<&str> = ps
             .iter()
-            .filter(|p| syms.iter().any(|s| s.name == p.symbol && s.line <= p.line && p.line <= s.end_line && lines.iter().any(|&l| l >= s.line && l <= s.end_line)))
+            .filter(|p| {
+                syms.iter().any(|s| {
+                    s.name == p.symbol
+                        && s.line <= p.line
+                        && p.line <= s.end_line
+                        && lines.iter().any(|&l| l >= s.line && l <= s.end_line)
+                })
+            })
             .map(|p| p.symbol.as_str())
             .collect();
         for (user, how) in contracts.impacted_by(&path, &hit) {
@@ -543,7 +604,11 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     let literals = if req.mentions { changed_literals(idx, &changed) } else { vec![] };
     if !literals.is_empty() {
         if let Ok(ac) = aho_corasick::AhoCorasick::new(literals.iter()) {
-            let tests: Vec<&crate::index::FileEntry> = idx.files.iter().filter(|f| is_test_path(&f.path) && !changed_paths.contains(f.path.as_str())).collect();
+            let tests: Vec<&crate::index::FileEntry> = idx
+                .files
+                .iter()
+                .filter(|f| is_test_path(&f.path) && !changed_paths.contains(f.path.as_str()))
+                .collect();
             let mut hits: Vec<Vec<usize>> = vec![Vec::new(); literals.len()];
             for (k, f) in tests.iter().enumerate() {
                 let mut seen = std::collections::HashSet::new();
@@ -567,7 +632,8 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     // 3. Depth 2+: in each impacted file, the functions and classes that use what reached it carry
     //    the change on, to the files using their names (tests don't propagate). Module-level code
     //    that uses it carries the whole file.
-    let mut first: Vec<(String, usize)> = impacted.iter().filter(|(p, _)| !is_test_path(p)).map(|(p, (d, _))| (p.clone(), *d)).collect();
+    let mut first: Vec<(String, usize)> =
+        impacted.iter().filter(|(p, _)| !is_test_path(p)).map(|(p, (d, _))| (p.clone(), *d)).collect();
     first.sort_by(|a, b| (a.1, &a.0).cmp(&(b.1, &b.0)));
     let mut queue: VecDeque<(String, usize)> = first.into();
     while let Some((p, d)) = queue.pop_front() {
@@ -581,7 +647,11 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         for name in carried.iter().filter(|n| n.len() >= 3 && !STOP_NAMES.contains(&n.as_str())) {
             let common = idx.definitions_named(name) > AMBIGUOUS_DEFS;
             for (user, _) in idx.files_using(name) {
-                if user == p || changed_paths.contains(user) || (common && !deps.contains(user)) || (family.is_some() && idx.family_of(user) != family) {
+                if user == p
+                    || changed_paths.contains(user)
+                    || (common && !deps.contains(user))
+                    || (family.is_some() && idx.family_of(user) != family)
+                {
                     continue;
                 }
                 let fresh = !impacted.contains_key(user);
@@ -605,16 +675,22 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     imp.sort_by(|a, b| (a.depth, &a.path).cmp(&(b.depth, &b.path)));
 
     // 4. Tests to run.
-    let mut tests: BTreeSet<String> = changed.iter().filter(|c| c.test && c.status != "deleted").map(|c| c.path.clone()).collect();
+    let mut tests: BTreeSet<String> =
+        changed.iter().filter(|c| c.test && c.status != "deleted").map(|c| c.path.clone()).collect();
     tests.extend(imp.iter().filter(|i| i.test).map(|i| i.path.clone()));
     let tests_total = idx.files.iter().filter(|f| is_test_path(&f.path)).count();
 
     // 4a. A conftest.py stands for its whole folder only when a hook, an autouse fixture or
     //     module-level code reaches the change. Otherwise it stands for the tests that use the
     //     fixtures that do (and the fixtures built on those).
-    let changed_names: BTreeSet<&str> = changed.iter().flat_map(|c| c.symbols.iter().map(|s| s.name.as_str())).filter(|n| n.len() >= 3 && !STOP_NAMES.contains(n)).collect();
+    let changed_names: BTreeSet<&str> = changed
+        .iter()
+        .flat_map(|c| c.symbols.iter().map(|s| s.name.as_str()))
+        .filter(|n| n.len() >= 3 && !STOP_NAMES.contains(n))
+        .collect();
     let mut folder_wide: Option<String> = None;
-    let conftests: Vec<String> = tests.iter().filter(|t| t.rsplit('/').next() == Some("conftest.py")).cloned().collect();
+    let conftests: Vec<String> =
+        tests.iter().filter(|t| t.rsplit('/').next() == Some("conftest.py")).cloned().collect();
     for cf in conftests {
         let reach = match changed.iter().find(|c| c.path == cf) {
             Some(c) => conftest_changed(idx, c),
@@ -654,9 +730,19 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     if folder_wide.is_none() {
         let suite = pytest_testpaths(root);
         let in_suite = |p: &str| suite.as_ref().is_none_or(|ds| ds.iter().any(|d| p.starts_with(d.as_str())));
-        let all: Vec<&str> = idx.files.iter().map(|f| f.path.as_str()).filter(|p| is_test_path(p) && in_suite(p) && !p.ends_with("conftest.py") && !p.ends_with("__init__.py")).collect();
-        let dirs: Vec<String> = tests.iter().filter(|t| t.rsplit('/').next() == Some("conftest.py")).map(|t| t.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default()).collect();
-        let reached = all.iter().filter(|p| tests.contains(**p) || dirs.iter().any(|d| p.starts_with(d.as_str()))).count();
+        let all: Vec<&str> = idx
+            .files
+            .iter()
+            .map(|f| f.path.as_str())
+            .filter(|p| is_test_path(p) && in_suite(p) && !p.ends_with("conftest.py") && !p.ends_with("__init__.py"))
+            .collect();
+        let dirs: Vec<String> = tests
+            .iter()
+            .filter(|t| t.rsplit('/').next() == Some("conftest.py"))
+            .map(|t| t.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default())
+            .collect();
+        let reached =
+            all.iter().filter(|p| tests.contains(**p) || dirs.iter().any(|d| p.starts_with(d.as_str()))).count();
         if all.len() >= 2 && reached == all.len() {
             folder_wide = Some(format!("the change reaches all {} test files", all.len()));
         }
@@ -679,7 +765,14 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         .into_iter()
         .filter_map(|(dir, (c, i))| {
             let m = pk.manifest(&dir)?;
-            Some(Package { dir, kind: m.kind.into(), name: m.name.clone(), command: m.command.clone(), changed: c, impacted: i })
+            Some(Package {
+                dir,
+                kind: m.kind.into(),
+                name: m.name.clone(),
+                command: m.command.clone(),
+                changed: c,
+                impacted: i,
+            })
         })
         .collect();
     let commands = commands_for(&tests, &packages, &mut pk);
@@ -688,10 +781,16 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     imp.truncate(MAX_LISTED);
     let uncovered: Vec<String> = changed
         .iter()
-        .filter(|c| c.path.rsplit_once('.').is_some_and(|(_, e)| UNCOVERED_EXT.contains(&e.to_ascii_lowercase().as_str())))
+        .filter(|c| {
+            c.path.rsplit_once('.').is_some_and(|(_, e)| UNCOVERED_EXT.contains(&e.to_ascii_lowercase().as_str()))
+        })
         .map(|c| c.path.clone())
         .collect();
-    let full_suite = changed.iter().find(|c| global_change(&c.path)).map(|c| format!("`{}` changed: it can affect every test", c.path)).or(folder_wide);
+    let full_suite = changed
+        .iter()
+        .find(|c| global_change(&c.path))
+        .map(|c| format!("`{}` changed: it can affect every test", c.path))
+        .or(folder_wide);
     Ok(ImpactReport {
         base,
         rev: req.rev.map(String::from),
@@ -738,12 +837,24 @@ enum Owner {
 }
 
 fn owner_of(syms: &[&crate::index::Symbol], text: &[&str], l: usize) -> Owner {
-    if let Some(i) = syms.iter().enumerate().filter(|(_, s)| s.line <= l && l <= s.end_line).min_by_key(|(_, s)| s.end_line - s.line).map(|(i, _)| i) {
+    if let Some(i) = syms
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.line <= l && l <= s.end_line)
+        .min_by_key(|(_, s)| s.end_line - s.line)
+        .map(|(i, _)| i)
+    {
         return Owner::Sym(i);
     }
     let t = text.get(l.wrapping_sub(1)).map(|t| t.trim()).unwrap_or("");
     if t.starts_with('@') {
-        if let Some(i) = syms.iter().enumerate().filter(|(_, s)| s.line > l && s.line <= l + 12).min_by_key(|(_, s)| (s.line, std::cmp::Reverse(s.end_line))).map(|(i, _)| i) {
+        if let Some(i) = syms
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.line > l && s.line <= l + 12)
+            .min_by_key(|(_, s)| (s.line, std::cmp::Reverse(s.end_line)))
+            .map(|(i, _)| i)
+        {
             return Owner::Sym(i);
         }
     }
@@ -813,7 +924,9 @@ fn conftest_reach(idx: &CodeIndex, path: &str, lines: &[usize], what: &str) -> R
         let uses: Vec<usize> = names.iter().flat_map(|n| idx.occurrence_lines(path, n)).collect();
         let before = hit.len();
         for (i, s) in top.iter().enumerate() {
-            if uses.iter().any(|&l| s.line <= l && l <= s.end_line && !(l == s.line && names.contains(&s.name.as_str()) && hit.contains(&i))) {
+            if uses.iter().any(|&l| {
+                s.line <= l && l <= s.end_line && !(l == s.line && names.contains(&s.name.as_str()) && hit.contains(&i))
+            }) {
                 hit.insert(i);
             }
         }
@@ -830,7 +943,13 @@ fn conftest_reach(idx: &CodeIndex, path: &str, lines: &[usize], what: &str) -> R
             return Reach::Folder(format!("uses {what} in the hook `{}`", s.name));
         }
         // Decorators sit right above the definition.
-        let above = text[..s.line.saturating_sub(1).min(text.len())].iter().rev().take_while(|t| t.trim_start().starts_with('@') || t.trim_start().starts_with(')') || t.trim().ends_with(',')).any(|t| t.contains("autouse=True"));
+        let above = text[..s.line.saturating_sub(1).min(text.len())]
+            .iter()
+            .rev()
+            .take_while(|t| {
+                t.trim_start().starts_with('@') || t.trim_start().starts_with(')') || t.trim().ends_with(',')
+            })
+            .any(|t| t.contains("autouse=True"));
         if above || text.get(s.line.wrapping_sub(1)).is_some_and(|t| t.contains("autouse=True")) {
             return Reach::Folder(format!("uses {what} in the autouse fixture `{}`", s.name));
         }
@@ -898,9 +1017,40 @@ fn changed_literals(idx: &CodeIndex, changed: &[ChangedFile]) -> Vec<String> {
 
 /// File stems too generic to identify a module on their own.
 const GENERIC_STEMS: &[&str] = &[
-    "index", "utils", "util", "helpers", "helper", "types", "config", "constants", "main", "__init__", "models",
-    "schema", "schemas", "common", "base", "client", "server", "service", "services", "handler", "handlers", "api",
-    "routes", "settings", "lib", "mod", "app", "core", "test", "tests", "conftest", "setup", "errors", "exceptions",
+    "index",
+    "utils",
+    "util",
+    "helpers",
+    "helper",
+    "types",
+    "config",
+    "constants",
+    "main",
+    "__init__",
+    "models",
+    "schema",
+    "schemas",
+    "common",
+    "base",
+    "client",
+    "server",
+    "service",
+    "services",
+    "handler",
+    "handlers",
+    "api",
+    "routes",
+    "settings",
+    "lib",
+    "mod",
+    "app",
+    "core",
+    "test",
+    "tests",
+    "conftest",
+    "setup",
+    "errors",
+    "exceptions",
 ];
 
 /// Strings whose presence in a test file links it to a changed source file, with a label.
@@ -927,7 +1077,8 @@ fn mention_patterns(changed: &[ChangedFile]) -> Vec<(String, String)> {
         let parts: Vec<&str> = noext.split('/').collect();
         let stem = *parts.last().unwrap_or(&"");
         let generic = GENERIC_STEMS.contains(&stem);
-        let module = if stem == "__init__" || stem == "index" || stem == "mod" { &parts[..parts.len() - 1] } else { &parts[..] };
+        let module =
+            if stem == "__init__" || stem == "index" || stem == "mod" { &parts[..parts.len() - 1] } else { &parts[..] };
         let label = format!("mentions {p}");
         if ext == "py" && module.len() >= 2 {
             // Last two module segments in dotted form: `permissions.order_visibility`.
@@ -1101,15 +1252,37 @@ impl Packages {
                 .map(String::from);
             return Some(Manifest { kind: "python", name, command: None });
         }
-        if let Some(proj) = std::fs::read_dir(&abs).ok().and_then(|rd| rd.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "csproj"))) {
+        if let Some(proj) = std::fs::read_dir(&abs)
+            .ok()
+            .and_then(|rd| rd.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "csproj")))
+        {
             let name = proj.file_stem().map(|n| n.to_string_lossy().to_string());
             let text = std::fs::read_to_string(&proj).unwrap_or_default();
-            let is_test = text.contains("Microsoft.NET.Test.Sdk") || text.contains("xunit") || text.contains("NUnit") || text.contains("MSTest") || name.as_deref().is_some_and(|n| n.ends_with("Tests"));
-            let rel = if dir.is_empty() { proj.file_name().unwrap().to_string_lossy().to_string() } else { format!("{dir}/{}", proj.file_name().unwrap().to_string_lossy()) };
-            return Some(Manifest { kind: if is_test { "dotnet-test" } else { "dotnet" }, name, command: is_test.then(|| format!("dotnet test {}", shell_quote(&rel))) });
+            let is_test = text.contains("Microsoft.NET.Test.Sdk")
+                || text.contains("xunit")
+                || text.contains("NUnit")
+                || text.contains("MSTest")
+                || name.as_deref().is_some_and(|n| n.ends_with("Tests"));
+            let rel = if dir.is_empty() {
+                proj.file_name().unwrap().to_string_lossy().to_string()
+            } else {
+                format!("{dir}/{}", proj.file_name().unwrap().to_string_lossy())
+            };
+            return Some(Manifest {
+                kind: if is_test { "dotnet-test" } else { "dotnet" },
+                name,
+                command: is_test.then(|| format!("dotnet test {}", shell_quote(&rel))),
+            });
         }
         if abs.join("go.mod").exists() {
-            return Some(Manifest { kind: "go", name: None, command: Some(format!("go test ./{}...", if dir.is_empty() { String::new() } else { format!("{dir}/") })) });
+            return Some(Manifest {
+                kind: "go",
+                name: None,
+                command: Some(format!(
+                    "go test ./{}...",
+                    if dir.is_empty() { String::new() } else { format!("{dir}/") }
+                )),
+            });
         }
         None
     }
@@ -1124,7 +1297,11 @@ mod tests {
         let t = std::env::temp_dir().join(format!("gm-testpaths-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&t).unwrap();
         assert_eq!(pytest_testpaths(&t), None);
-        std::fs::write(t.join("setup.cfg"), "[metadata]\nname = x\n[tool:pytest]\ntestpaths =\n    tests\n    ./docs/\naddopts = -q\n").unwrap();
+        std::fs::write(
+            t.join("setup.cfg"),
+            "[metadata]\nname = x\n[tool:pytest]\ntestpaths =\n    tests\n    ./docs/\naddopts = -q\n",
+        )
+        .unwrap();
         assert_eq!(pytest_testpaths(&t), Some(vec!["tests/".to_string(), "docs/".to_string()]));
         std::fs::write(t.join("pyproject.toml"), "[tool.pytest.ini_options]\ntestpaths = [\"testing\"]\n").unwrap();
         assert_eq!(pytest_testpaths(&t), Some(vec!["testing/".to_string()]));
@@ -1133,7 +1310,14 @@ mod tests {
 
     #[test]
     fn test_paths() {
-        for p in ["tests/test_api.py", "pkg/foo_test.go", "web/src/a.test.tsx", "src/__tests__/x.ts", "tests/conftest.py", "e2e/login.spec.ts"] {
+        for p in [
+            "tests/test_api.py",
+            "pkg/foo_test.go",
+            "web/src/a.test.tsx",
+            "src/__tests__/x.ts",
+            "tests/conftest.py",
+            "e2e/login.spec.ts",
+        ] {
             assert!(is_test_path(p), "{p}");
         }
         for p in ["src/api.py", "tests/fixtures/data.json", "README.md", "src/testing_utils.rs"] {
@@ -1161,31 +1345,68 @@ mod tests {
             std::fs::write(p, s).unwrap();
         };
         let schema = |body: &str| {
-            format!("import strawberry\n\n@strawberry.type\nclass Orders:\n    @strawberry.field\n    def total_amount(self) -> int:\n        return 0\n\n@strawberry.type\nclass Query:\n    @strawberry.field\n    def order_total(self, order_id: int) -> int:\n        {body}\n\n    @strawberry.field\n    def other_order(self) -> int:\n        return 2\n")
+            format!(
+                "import strawberry\n\n@strawberry.type\nclass Orders:\n    @strawberry.field\n    def total_amount(self) -> int:\n        return 0\n\n@strawberry.type\nclass Query:\n    @strawberry.field\n    def order_total(self, order_id: int) -> int:\n        {body}\n\n    @strawberry.field\n    def other_order(self) -> int:\n        return 2\n"
+            )
         };
         w("api/schema.py", &schema("return 1"));
         w("mobile/Shop/OrderTotal.graphql", "query orderTotal($id: Int!) {\n  orderTotal(orderId: $id)\n}\n");
         w("mobile/Shop/OtherOrder.graphql", "query otherOrder { otherOrder }\n");
         w("mobile/App/App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n");
-        w("mobile/App/TotalService.cs", "namespace App;\npublic class TotalService\n{\n    public async Task<int> ReadTotal(IClient client)\n    {\n        var r = await client.OrderTotal.ExecuteAsync(1);\n        return r.Data.OrderTotal;\n    }\n}\n");
-        w("mobile/App/OtherService.cs", "namespace App;\npublic class OtherService\n{\n    public Task Load(IClient c) => c.OtherOrder.ExecuteAsync();\n}\n");
-        w("mobile/UnitTests/UnitTests.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"Microsoft.NET.Test.Sdk\" /></ItemGroup></Project>\n");
-        w("mobile/UnitTests/TotalServiceTests.cs", "namespace UnitTests;\npublic class TotalServiceTests\n{\n    public void ReadsTotal() { var s = new TotalService(); }\n}\n");
-        w("mobile/UnitTests/OtherServiceTests.cs", "namespace UnitTests;\npublic class OtherServiceTests\n{\n    public void Loads() { var s = new OtherService(); }\n}\n");
-        let g = |args: &[&str]| assert!(Command::new(crate::sysdetect::git()).arg("-C").arg(&t).args(args).output().unwrap().status.success());
+        w(
+            "mobile/App/TotalService.cs",
+            "namespace App;\npublic class TotalService\n{\n    public async Task<int> ReadTotal(IClient client)\n    {\n        var r = await client.OrderTotal.ExecuteAsync(1);\n        return r.Data.OrderTotal;\n    }\n}\n",
+        );
+        w(
+            "mobile/App/OtherService.cs",
+            "namespace App;\npublic class OtherService\n{\n    public Task Load(IClient c) => c.OtherOrder.ExecuteAsync();\n}\n",
+        );
+        w(
+            "mobile/UnitTests/UnitTests.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"Microsoft.NET.Test.Sdk\" /></ItemGroup></Project>\n",
+        );
+        w(
+            "mobile/UnitTests/TotalServiceTests.cs",
+            "namespace UnitTests;\npublic class TotalServiceTests\n{\n    public void ReadsTotal() { var s = new TotalService(); }\n}\n",
+        );
+        w(
+            "mobile/UnitTests/OtherServiceTests.cs",
+            "namespace UnitTests;\npublic class OtherServiceTests\n{\n    public void Loads() { var s = new OtherService(); }\n}\n",
+        );
+        let g = |args: &[&str]| {
+            assert!(
+                Command::new(crate::sysdetect::git()).arg("-C").arg(&t).args(args).output().unwrap().status.success()
+            )
+        };
         g(&["init", "-q", "-b", "main"]);
         g(&["add", "-A"]);
         g(&["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base"]);
         w("api/schema.py", &schema("return 1 + 0"));
         let idx = CodeIndex::build(&t).unwrap();
-        let r = analyze(&t, &idx, &Request { base: None, configured_base: None, rev: None, depth: 3, sources_only: false, mentions: false, exact_base: false }).unwrap();
+        let r = analyze(
+            &t,
+            &idx,
+            &Request {
+                base: None,
+                configured_base: None,
+                rev: None,
+                depth: 3,
+                sources_only: false,
+                mentions: false,
+                exact_base: false,
+            },
+        )
+        .unwrap();
         let to: Vec<&str> = r.contract_links.iter().map(|l| l.to.as_str()).collect();
         assert!(to.contains(&"mobile/App/TotalService.cs"), "{to:?}");
         assert!(!to.iter().any(|p| p.contains("Other")), "{to:?}");
         assert!(r.tests.contains(&"mobile/UnitTests/TotalServiceTests.cs".to_string()), "{:?}", r.tests);
         assert!(!r.tests.contains(&"mobile/UnitTests/OtherServiceTests.cs".to_string()), "{:?}", r.tests);
         assert!(r.uncovered.is_empty());
-        assert_eq!(r.commands, vec!["dotnet test mobile/UnitTests/UnitTests.csproj --filter 'FullyQualifiedName~TotalServiceTests'"]);
+        assert_eq!(
+            r.commands,
+            vec!["dotnet test mobile/UnitTests/UnitTests.csproj --filter 'FullyQualifiedName~TotalServiceTests'"]
+        );
         let _ = std::fs::remove_dir_all(&t);
     }
 
@@ -1205,15 +1426,30 @@ mod tests {
         w("testing/test_total.py", "def test_total(total):\n    assert total == 1\n");
         w("testing/test_doubled.py", "def test_doubled(doubled):\n    assert doubled == 2\n");
         w("testing/test_unrelated.py", "def test_unrelated(unrelated):\n    assert unrelated == 3\n");
-        let g = |args: &[&str]| assert!(Command::new(crate::sysdetect::git()).arg("-C").arg(&t).args(args).output().unwrap().status.success());
+        let g = |args: &[&str]| {
+            assert!(
+                Command::new(crate::sysdetect::git()).arg("-C").arg(&t).args(args).output().unwrap().status.success()
+            )
+        };
         g(&["init", "-q", "-b", "main"]);
         g(&["add", "-A"]);
         g(&["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base"]);
-        let req = Request { base: None, configured_base: None, rev: None, depth: 3, sources_only: false, mentions: false, exact_base: false };
+        let req = Request {
+            base: None,
+            configured_base: None,
+            rev: None,
+            depth: 3,
+            sources_only: false,
+            mentions: false,
+            exact_base: false,
+        };
 
         // The conftest uses the changed function in a fixture: the tests using that fixture, and
         // the fixture built on it, not the whole folder.
-        w("src/lib/pricing.py", "def compute_total(items):\n    return sum(items) * 1\n\ndef log_setup():\n    return 1\n");
+        w(
+            "src/lib/pricing.py",
+            "def compute_total(items):\n    return sum(items) * 1\n\ndef log_setup():\n    return 1\n",
+        );
         let r = analyze(&t, &CodeIndex::build(&t).unwrap(), &req).unwrap();
         assert_eq!(r.runnable_tests(&t), vec!["testing/test_doubled.py", "testing/test_total.py"]);
         assert!(r.full_suite.is_none(), "{:?}", r.full_suite);
@@ -1222,7 +1458,11 @@ mod tests {
         w("src/lib/pricing.py", "def compute_total(items):\n    return sum(items)\n\ndef log_setup():\n    return 2\n");
         let r = analyze(&t, &CodeIndex::build(&t).unwrap(), &req).unwrap();
         assert_eq!(r.runnable_tests(&t), vec!["testing/"]);
-        assert!(r.full_suite.as_deref().is_some_and(|w| w.contains("pytest_configure") && w.contains("every test")), "{:?}", r.full_suite);
+        assert!(
+            r.full_suite.as_deref().is_some_and(|w| w.contains("pytest_configure") && w.contains("every test")),
+            "{:?}",
+            r.full_suite
+        );
 
         // A change to one fixture in the conftest itself: the tests using it.
         g(&["checkout", "-q", "--", "."]);
@@ -1241,27 +1481,73 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, s).unwrap();
         };
-        w("lib/pricing.py", "def compute_total(items):\n    return sum(items)\n\ndef unrelated_helper():\n    return 1\n");
-        w("lib/cart.py", "from lib.pricing import compute_total\n\ndef checkout_cart(c):\n    return compute_total(c)\n");
-        w("tests/test_cart.py", "from lib.cart import checkout_cart\n\ndef test_checkout():\n    assert checkout_cart([1]) == 1\n");
-        w("tests/test_other.py", "from lib.pricing import unrelated_helper\n\ndef test_other():\n    assert unrelated_helper() == 1\n");
-        let g = |args: &[&str]| assert!(Command::new(crate::sysdetect::git()).arg("-C").arg(&t).args(args).output().unwrap().status.success());
+        w(
+            "lib/pricing.py",
+            "def compute_total(items):\n    return sum(items)\n\ndef unrelated_helper():\n    return 1\n",
+        );
+        w(
+            "lib/cart.py",
+            "from lib.pricing import compute_total\n\ndef checkout_cart(c):\n    return compute_total(c)\n",
+        );
+        w(
+            "tests/test_cart.py",
+            "from lib.cart import checkout_cart\n\ndef test_checkout():\n    assert checkout_cart([1]) == 1\n",
+        );
+        w(
+            "tests/test_other.py",
+            "from lib.pricing import unrelated_helper\n\ndef test_other():\n    assert unrelated_helper() == 1\n",
+        );
+        let g = |args: &[&str]| {
+            assert!(
+                Command::new(crate::sysdetect::git()).arg("-C").arg(&t).args(args).output().unwrap().status.success()
+            )
+        };
         g(&["init", "-q", "-b", "main"]);
         g(&["add", "-A"]);
         g(&["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base"]);
-        w("lib/pricing.py", "def compute_total(items):\n    return sum(items) * 1\n\ndef unrelated_helper():\n    return 1\n");
+        w(
+            "lib/pricing.py",
+            "def compute_total(items):\n    return sum(items) * 1\n\ndef unrelated_helper():\n    return 1\n",
+        );
         let idx = CodeIndex::build(&t).unwrap();
-        let r = analyze(&t, &idx, &Request { base: None, configured_base: None, rev: None, depth: 3, sources_only: false, mentions: false, exact_base: false }).unwrap();
+        let r = analyze(
+            &t,
+            &idx,
+            &Request {
+                base: None,
+                configured_base: None,
+                rev: None,
+                depth: 3,
+                sources_only: false,
+                mentions: false,
+                exact_base: false,
+            },
+        )
+        .unwrap();
         assert_eq!(r.changed.len(), 1);
         assert_eq!(r.changed[0].symbols.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), vec!["compute_total"]);
         assert!(r.tests.contains(&"tests/test_cart.py".to_string()), "{:?}", r.tests);
         assert!(!r.tests.contains(&"tests/test_other.py".to_string()), "{:?}", r.tests);
         assert_eq!(r.commands, vec!["pytest tests/test_cart.py"]);
         assert!(r.full_suite.is_none());
-        assert_eq!(r.test_command(&t, Some("python -m pytest -q {tests}")).as_deref(), Some("python -m pytest -q tests/test_cart.py"));
-        assert_eq!(r.test_command(&t, None).as_deref(), Some("rc=0; pytest tests/test_cart.py || { r=$?; [ $r -eq 5 ] || [ $rc -ne 0 ] || rc=$r; }; exit $rc"));
+        assert_eq!(
+            r.test_command(&t, Some("python -m pytest -q {tests}")).as_deref(),
+            Some("python -m pytest -q tests/test_cart.py")
+        );
+        assert_eq!(
+            r.test_command(&t, None).as_deref(),
+            Some("rc=0; pytest tests/test_cart.py || { r=$?; [ $r -eq 5 ] || [ $rc -ne 0 ] || rc=$r; }; exit $rc")
+        );
 
-        let req = Request { base: None, configured_base: None, rev: None, depth: 3, sources_only: false, mentions: false, exact_base: false };
+        let req = Request {
+            base: None,
+            configured_base: None,
+            rev: None,
+            depth: 3,
+            sources_only: false,
+            mentions: false,
+            exact_base: false,
+        };
         // A new conftest.py stands for its directory.
         w("tests/conftest.py", "import pytest\n");
         let r = analyze(&t, &CodeIndex::build(&t).unwrap(), &req).unwrap();

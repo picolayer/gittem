@@ -44,7 +44,9 @@ fn this_gm() -> String {
 }
 
 pub(crate) fn claude_settings() -> PathBuf {
-    let home = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".claude"));
+    let home = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".claude"));
     home.join("settings.json")
 }
 
@@ -70,7 +72,10 @@ pub(crate) fn write_json_file(p: &Path, v: &Value) -> Result<()> {
 /// The hook entries gittem owns in Claude Code's settings.
 fn claude_hooks() -> [(&'static str, String); 2] {
     let gm = gm_path();
-    [("WorktreeCreate", format!("{gm} worktree hook claude-create")), ("WorktreeRemove", format!("{gm} worktree hook claude-remove"))]
+    [
+        ("WorktreeCreate", format!("{gm} worktree hook claude-create")),
+        ("WorktreeRemove", format!("{gm} worktree hook claude-remove")),
+    ]
 }
 
 fn is_ours(cmd: &str) -> bool {
@@ -98,15 +103,28 @@ pub fn install(tool: &str, repo_root: Option<&Path>, remove: bool) -> Result<Don
 fn claude(remove: bool) -> Result<Done> {
     let file = claude_settings();
     let mut v = read_json_file(&file)?;
-    let hooks = v.as_object_mut().ok_or_else(|| anyhow!("{} isn't a JSON object", file.display()))?.entry("hooks").or_insert_with(|| json!({}));
+    let hooks = v
+        .as_object_mut()
+        .ok_or_else(|| anyhow!("{} isn't a JSON object", file.display()))?
+        .entry("hooks")
+        .or_insert_with(|| json!({}));
     for (event, cmd) in claude_hooks() {
-        let list = hooks.as_object_mut().ok_or_else(|| anyhow!("hooks isn't an object"))?.entry(event).or_insert_with(|| json!([]));
+        let list = hooks
+            .as_object_mut()
+            .ok_or_else(|| anyhow!("hooks isn't an object"))?
+            .entry(event)
+            .or_insert_with(|| json!([]));
         let arr = list.as_array_mut().ok_or_else(|| anyhow!("hooks.{event} isn't a list"))?;
         // Drop ours (any version), then add the current one.
-        arr.retain(|m| !m["hooks"].as_array().is_some_and(|h| h.iter().any(|h| h["command"].as_str().is_some_and(is_ours))));
+        arr.retain(|m| {
+            !m["hooks"].as_array().is_some_and(|h| h.iter().any(|h| h["command"].as_str().is_some_and(is_ours)))
+        });
         if !remove {
             if arr.iter().any(|m| m["hooks"].as_array().is_some_and(|h| !h.is_empty())) {
-                bail!("{} already has a {event} hook from another tool: Claude Code runs only one. Remove it first", file.display());
+                bail!(
+                    "{} already has a {event} hook from another tool: Claude Code runs only one. Remove it first",
+                    file.display()
+                );
             }
             arr.push(json!({ "hooks": [{ "type": "command", "command": cmd }] }));
         }
@@ -115,7 +133,14 @@ fn claude(remove: bool) -> Result<Done> {
         h.retain(|_, l| !l.as_array().is_some_and(|a| a.is_empty()));
     }
     write_json_file(&file, &v)?;
-    Ok(Done { file, what: if remove { "removed the WorktreeCreate and WorktreeRemove hooks".into() } else { "claude --worktree and subagent worktrees are now gittem worktrees (restart running sessions)".into() } })
+    Ok(Done {
+        file,
+        what: if remove {
+            "removed the WorktreeCreate and WorktreeRemove hooks".into()
+        } else {
+            "claude --worktree and subagent worktrees are now gittem worktrees (restart running sessions)".into()
+        },
+    })
 }
 
 fn t3(root: &Path, remove: bool) -> Result<Done> {
@@ -141,7 +166,14 @@ fn t3(root: &Path, remove: bool) -> Result<Done> {
         );
     }
     write_json_file(&file, &v)?;
-    Ok(Done { file, what: if remove { "removed worktreeLayout".into() } else { "T3 Code threads now get gittem worktrees (approve the commands once in T3 Code's project settings; commit t3.json to share it)".into() } })
+    Ok(Done {
+        file,
+        what: if remove {
+            "removed worktreeLayout".into()
+        } else {
+            "T3 Code threads now get gittem worktrees (approve the commands once in T3 Code's project settings; commit t3.json to share it)".into()
+        },
+    })
 }
 
 const ORCA_BLOCK: &str = "scripts:\n  setup: gm worktree setup --by orca\n  archive: gm worktree teardown\n";
@@ -160,7 +192,9 @@ fn orca(root: &Path, remove: bool) -> Result<Done> {
     }
     let has_scripts = text.lines().any(|l| l.trim_end() == "scripts:" || l.starts_with("scripts:"));
     if has_scripts {
-        bail!("orca.yaml already has scripts: add these to it yourself:\n\n  setup: gm worktree setup --by orca\n  archive: gm worktree teardown\n\n(put `gm worktree setup --by orca` first in an existing setup script)");
+        bail!(
+            "orca.yaml already has scripts: add these to it yourself:\n\n  setup: gm worktree setup --by orca\n  archive: gm worktree teardown\n\n(put `gm worktree setup --by orca` first in an existing setup script)"
+        );
     }
     let sep = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
     std::fs::write(&file, format!("{text}{sep}{ORCA_BLOCK}"))?;
@@ -189,7 +223,14 @@ fn conductor(root: &Path, remove: bool) -> Result<Done> {
         }
     }
     write_json_file(&file, &v)?;
-    Ok(Done { file, what: if remove { "removed gittem's scripts".into() } else { "Conductor runs gittem's setup in each new workspace and its teardown when archiving".into() } })
+    Ok(Done {
+        file,
+        what: if remove {
+            "removed gittem's scripts".into()
+        } else {
+            "Conductor runs gittem's setup in each new workspace and its teardown when archiving".into()
+        },
+    })
 }
 
 const CODEX_FILE: &str = ".codex/environments/environment.toml";
@@ -197,7 +238,8 @@ const CODEX_FILE: &str = ".codex/environments/environment.toml";
 /// Put `line` first in a script (a line of its own, so the rest still runs if it fails), or take
 /// gittem's lines out of it.
 fn with_line(script: &str, line: &str, remove: bool) -> String {
-    let rest: Vec<&str> = script.lines().filter(|l| !l.contains(" worktree setup --by ") && !l.contains(" worktree teardown ")).collect();
+    let rest: Vec<&str> =
+        script.lines().filter(|l| !l.contains(" worktree setup --by ") && !l.contains(" worktree teardown ")).collect();
     let rest = rest.join("\n");
     let rest = rest.trim_matches('\n');
     match (remove, rest.is_empty()) {
@@ -231,7 +273,11 @@ fn codex(root: &Path, remove: bool) -> Result<Done> {
         let new = with_line(&script, line, remove);
         // Several lines go in a literal block, as the app writes them.
         let block = format!("'''\n{new}\n'''");
-        let v = if new.contains('\n') && !new.contains("'''") { block.parse::<toml_edit::Value>().unwrap_or_else(|_| new.clone().into()) } else { new.into() };
+        let v = if new.contains('\n') && !new.contains("'''") {
+            block.parse::<toml_edit::Value>().unwrap_or_else(|_| new.clone().into())
+        } else {
+            new.into()
+        };
         t["script"] = toml_edit::Item::Value(v);
     }
     for (section, line) in [("setup", &setup), ("cleanup", &cleanup)] {
@@ -254,7 +300,11 @@ fn codex(root: &Path, remove: bool) -> Result<Done> {
     std::fs::write(&file, doc.to_string())?;
     Ok(Done {
         file,
-        what: if remove { "removed gittem's setup and cleanup lines".into() } else { "the Codex app runs gittem's setup in each new worktree and its teardown before deleting one (commit the file to share it)".into() },
+        what: if remove {
+            "removed gittem's setup and cleanup lines".into()
+        } else {
+            "the Codex app runs gittem's setup in each new worktree and its teardown before deleting one (commit the file to share it)".into()
+        },
     })
 }
 
@@ -298,19 +348,41 @@ pub fn status(repo_root: Option<&Path>) -> Vec<(String, bool, String)> {
     let mut out = Vec::new();
     let file = claude_settings();
     let v = read_json_file(&file).unwrap_or(Value::Null);
-    let on = v["hooks"]["WorktreeCreate"].as_array().is_some_and(|a| a.iter().any(|m| m["hooks"].as_array().is_some_and(|h| h.iter().any(|h| h["command"].as_str().is_some_and(is_ours)))));
+    let on = v["hooks"]["WorktreeCreate"].as_array().is_some_and(|a| {
+        a.iter().any(|m| {
+            m["hooks"].as_array().is_some_and(|h| h.iter().any(|h| h["command"].as_str().is_some_and(is_ours)))
+        })
+    });
     out.push(("claude".into(), on, file.to_string_lossy().into_owned()));
     if let Some(r) = repo_root {
         let t3 = read_json_file(&r.join("t3.json")).unwrap_or(Value::Null);
-        out.push(("t3".into(), t3["worktreeLayout"]["create"].as_str().is_some_and(|c| c.contains("worktree new")), r.join("t3.json").to_string_lossy().into_owned()));
+        out.push((
+            "t3".into(),
+            t3["worktreeLayout"]["create"].as_str().is_some_and(|c| c.contains("worktree new")),
+            r.join("t3.json").to_string_lossy().into_owned(),
+        ));
         let orca = std::fs::read_to_string(r.join("orca.yaml")).unwrap_or_default();
-        out.push(("orca".into(), orca.contains("gm worktree setup"), r.join("orca.yaml").to_string_lossy().into_owned()));
+        out.push((
+            "orca".into(),
+            orca.contains("gm worktree setup"),
+            r.join("orca.yaml").to_string_lossy().into_owned(),
+        ));
         let c = read_json_file(&r.join("conductor.json")).unwrap_or(Value::Null);
-        out.push(("conductor".into(), c["scripts"]["setup"].as_str().is_some_and(|c| c.contains("gm worktree")), r.join("conductor.json").to_string_lossy().into_owned()));
+        out.push((
+            "conductor".into(),
+            c["scripts"]["setup"].as_str().is_some_and(|c| c.contains("gm worktree")),
+            r.join("conductor.json").to_string_lossy().into_owned(),
+        ));
         let codex = std::fs::read_to_string(r.join(CODEX_FILE)).unwrap_or_default();
-        out.push(("codex".into(), codex.contains("worktree setup --by codex"), r.join(CODEX_FILE).to_string_lossy().into_owned()));
+        out.push((
+            "codex".into(),
+            codex.contains("worktree setup --by codex"),
+            r.join(CODEX_FILE).to_string_lossy().into_owned(),
+        ));
         let cur = read_json_file(&r.join(CURSOR_FILE)).unwrap_or(Value::Null);
-        let on = cur["setup-worktree"].as_array().is_some_and(|a| a.iter().any(|c| c.as_str().is_some_and(|c| c.contains("worktree setup --by cursor"))));
+        let on = cur["setup-worktree"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|c| c.as_str().is_some_and(|c| c.contains("worktree setup --by cursor"))));
         out.push(("cursor".into(), on, r.join(CURSOR_FILE).to_string_lossy().into_owned()));
     }
     out
@@ -325,7 +397,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gm-integrate-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("settings.json"), r#"{"model":"x","hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}"#).unwrap();
+        std::fs::write(
+            dir.join("settings.json"),
+            r#"{"model":"x","hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}"#,
+        )
+        .unwrap();
         // SAFETY: tests in this module run alone on this variable.
         unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", &dir) };
         claude(false).unwrap();
@@ -374,14 +450,30 @@ mod tests {
         codex(&dir, false).unwrap();
         codex(&dir, false).unwrap();
         let text = std::fs::read_to_string(dir.join(CODEX_FILE)).unwrap();
-        assert!(text.starts_with("# THIS IS AUTOGENERATED. DO NOT EDIT MANUALLY\nversion = 1\nname = \"x\"\n\n[setup]\nscript = '''\n"), "order and quoting are kept: {text}");
+        assert!(
+            text.starts_with(
+                "# THIS IS AUTOGENERATED. DO NOT EDIT MANUALLY\nversion = 1\nname = \"x\"\n\n[setup]\nscript = '''\n"
+            ),
+            "order and quoting are kept: {text}"
+        );
         let t: toml::Table = toml::from_str(&text).unwrap();
         let setup = t["setup"]["script"].as_str().unwrap();
-        assert!(setup.lines().next().unwrap().contains("worktree setup --by codex \"${CODEX_WORKTREE_PATH:-$PWD}\""), "{setup}");
+        assert!(
+            setup.lines().next().unwrap().contains("worktree setup --by codex \"${CODEX_WORKTREE_PATH:-$PWD}\""),
+            "{setup}"
+        );
         assert!(setup.trim_end().ends_with("\npnpm install\npnpm build"), "{setup}");
         assert_eq!(setup.matches("worktree setup").count(), 1, "twice adds it once");
-        assert!(t["setup"]["macos"]["script"].as_str().unwrap().trim_end().ends_with("\"${CODEX_WORKTREE_PATH:-$PWD}\"\n./scripts/mac.sh"));
-        assert!(t["cleanup"]["script"].as_str().unwrap().contains("worktree teardown \"${CODEX_WORKTREE_PATH:-$PWD}\""));
+        assert!(
+            t["setup"]["macos"]["script"]
+                .as_str()
+                .unwrap()
+                .trim_end()
+                .ends_with("\"${CODEX_WORKTREE_PATH:-$PWD}\"\n./scripts/mac.sh")
+        );
+        assert!(
+            t["cleanup"]["script"].as_str().unwrap().contains("worktree teardown \"${CODEX_WORKTREE_PATH:-$PWD}\"")
+        );
         assert_eq!(t["actions"].as_array().unwrap()[0]["command"].as_str(), Some("pnpm dev"));
         assert!(status(Some(&dir)).iter().any(|(n, on, _)| n == "codex" && *on));
         codex(&dir, true).unwrap();

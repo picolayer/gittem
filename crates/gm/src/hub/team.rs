@@ -25,8 +25,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::state::{Hub, SharedHub};
-use crate::sysdetect::now_ms;
 use crate::sysdetect::gittem_dir;
+use crate::sysdetect::now_ms;
 
 const MAX_CLOCK_SKEW_MS: u64 = 5 * 60 * 1000;
 const PULL_EVERY_MS: u64 = 3000;
@@ -82,7 +82,8 @@ pub fn verify(id: &str, msg: &[u8], sig: &str) -> bool {
 }
 
 fn git_user() -> Option<String> {
-    let o = std::process::Command::new(crate::sysdetect::git()).args(["config", "--global", "user.name"]).output().ok()?;
+    let o =
+        std::process::Command::new(crate::sysdetect::git()).args(["config", "--global", "user.name"]).output().ok()?;
     let s = String::from_utf8(o.stdout).ok()?.trim().to_string();
     (!s.is_empty()).then_some(s)
 }
@@ -110,7 +111,12 @@ fn load_identity() -> (Identity, Option<String>) {
     let mut seed = [0u8; 32];
     getrandom::fill(&mut seed).expect("system randomness");
     let key = SigningKey::from_bytes(&seed);
-    let user = std::env::var("GITTEM_USER").ok().filter(|u| !u.is_empty()).or_else(git_user).or_else(|| std::env::var("USER").ok()).unwrap_or_else(|| "me".into());
+    let user = std::env::var("GITTEM_USER")
+        .ok()
+        .filter(|u| !u.is_empty())
+        .or_else(git_user)
+        .or_else(|| std::env::var("USER").ok())
+        .unwrap_or_else(|| "me".into());
     let f = IdentityFile { secret: hex(&seed), user: user.clone(), url: None };
     write_private(&path, &serde_json::to_vec_pretty(&f).unwrap_or_default());
     let id = hex(key.verifying_key().as_bytes());
@@ -285,9 +291,16 @@ impl Team {
     pub fn load() -> Team {
         let (me, url) = load_identity();
         let dir = team_dir();
-        let peers: Vec<Peer> = std::fs::read(dir.join("peers.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let settings: Settings = std::fs::read(dir.join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Settings { share_paths: true, private_repos: vec![] });
-        let read: HashMap<String, u64> = std::fs::read(dir.join("read.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let peers: Vec<Peer> = std::fs::read(dir.join("peers.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let settings: Settings = std::fs::read(dir.join("settings.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or(Settings { share_paths: true, private_repos: vec![] });
+        let read: HashMap<String, u64> =
+            std::fs::read(dir.join("read.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let mut logs: HashMap<String, Vec<TeamEvent>> = HashMap::new();
         let mut lamport = 0;
         if let Ok(rd) = std::fs::read_dir(&dir) {
@@ -401,7 +414,8 @@ impl Team {
     }
 
     pub fn trusted_builders(&self) -> HashSet<String> {
-        let mut s: HashSet<String> = self.peers.lock().unwrap().iter().filter(|p| p.trust_builds).map(|p| p.id.clone()).collect();
+        let mut s: HashSet<String> =
+            self.peers.lock().unwrap().iter().filter(|p| p.trust_builds).map(|p| p.id.clone()).collect();
         s.insert(self.me.id.clone());
         s
     }
@@ -467,7 +481,12 @@ impl Team {
     }
 
     fn own_since(&self, since: u64, limit: usize) -> Vec<TeamEvent> {
-        self.logs.lock().unwrap().get(&self.me.id).map(|l| l.iter().filter(|e| e.seq > since).take(limit).cloned().collect()).unwrap_or_default()
+        self.logs
+            .lock()
+            .unwrap()
+            .get(&self.me.id)
+            .map(|l| l.iter().filter(|e| e.seq > since).take(limit).cloned().collect())
+            .unwrap_or_default()
     }
 
     /// All events, ordered the same way on every hub.
@@ -582,11 +601,22 @@ pub fn board(events: &[TeamEvent]) -> Vec<Task> {
 }
 
 pub fn leases(events: &[TeamEvent], me: &str, now: u64) -> Vec<Lease> {
-    let released: HashSet<&str> = events.iter().filter(|e| e.kind == "release").filter_map(|e| e.re.as_deref()).collect();
+    let released: HashSet<&str> =
+        events.iter().filter(|e| e.kind == "release").filter_map(|e| e.re.as_deref()).collect();
     events
         .iter()
         .filter(|e| e.kind == "lease" && !released.contains(e.id.as_str()) && e.expires_at.unwrap_or(0) > now)
-        .map(|e| Lease { id: e.id.clone(), repo: e.repo.clone(), paths: e.paths.clone(), by: e.from.clone(), hub: e.author.clone(), mine: e.author == me, text: e.text.clone(), at: e.at, expires_at: e.expires_at.unwrap_or(0) })
+        .map(|e| Lease {
+            id: e.id.clone(),
+            repo: e.repo.clone(),
+            paths: e.paths.clone(),
+            by: e.from.clone(),
+            hub: e.author.clone(),
+            mine: e.author == me,
+            text: e.text.clone(),
+            at: e.at,
+            expires_at: e.expires_at.unwrap_or(0),
+        })
         .collect()
 }
 
@@ -651,7 +681,10 @@ pub fn post(hub: &SharedHub, p: Post) -> Result<TeamEvent, String> {
     if !matches!(p.kind.as_str(), "msg" | "task" | "claim" | "update" | "lease" | "release") {
         return Err("kind must be msg, task, claim, update, lease or release".into());
     }
-    if matches!(p.kind.as_str(), "msg" | "task") && p.text.trim().is_empty() && p.title.as_deref().unwrap_or("").trim().is_empty() {
+    if matches!(p.kind.as_str(), "msg" | "task")
+        && p.text.trim().is_empty()
+        && p.title.as_deref().unwrap_or("").trim().is_empty()
+    {
         return Err("text is required".into());
     }
     if matches!(p.kind.as_str(), "claim" | "update" | "release") && p.re.is_none() {
@@ -709,22 +742,45 @@ fn request_bytes(method: &str, path: &str, ts: u64, body: &[u8]) -> Vec<u8> {
 }
 
 /// A request to a teammate's hub, signed with this hub's key.
-pub async fn signed(t: &Team, method: reqwest::Method, base: &str, path: &str, body: Option<Vec<u8>>) -> anyhow::Result<reqwest::Response> {
+pub async fn signed(
+    t: &Team,
+    method: reqwest::Method,
+    base: &str,
+    path: &str,
+    body: Option<Vec<u8>>,
+) -> anyhow::Result<reqwest::Response> {
     let ts = now_ms();
     let b = body.unwrap_or_default();
     let sig = t.me.sign(&request_bytes(method.as_str(), path, ts, &b));
     let url = format!("{}{}", base.trim_end_matches('/'), path);
-    let mut rq = t.http.request(method, url).header("x-gittem-id", &t.me.id).header("x-gittem-ts", ts.to_string()).header("x-gittem-sig", sig);
+    let mut rq = t
+        .http
+        .request(method, url)
+        .header("x-gittem-id", &t.me.id)
+        .header("x-gittem-ts", ts.to_string())
+        .header("x-gittem-sig", sig);
     if !b.is_empty() {
         rq = rq.header("content-type", "application/json").body(b);
     }
     let r = rq.send().await?;
-    anyhow::ensure!(r.status().is_success(), "{} {}", r.status(), r.text().await.unwrap_or_default().chars().take(200).collect::<String>());
+    anyhow::ensure!(
+        r.status().is_success(),
+        "{} {}",
+        r.status(),
+        r.text().await.unwrap_or_default().chars().take(200).collect::<String>()
+    );
     Ok(r)
 }
 
 /// Checks a teammate's signed request; returns their id.
-pub fn check_signed(t: &Team, method: &str, path_and_query: &str, headers: &axum::http::HeaderMap, body: &[u8], must_be_peer: bool) -> Result<String, String> {
+pub fn check_signed(
+    t: &Team,
+    method: &str,
+    path_and_query: &str,
+    headers: &axum::http::HeaderMap,
+    body: &[u8],
+    must_be_peer: bool,
+) -> Result<String, String> {
     let h = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let (id, ts, sig) = (h("x-gittem-id"), h("x-gittem-ts"), h("x-gittem-sig"));
     let ts: u64 = ts.parse().map_err(|_| "missing signature".to_string())?;
@@ -796,24 +852,52 @@ fn pair_resp_bytes(r: &PairResp) -> Vec<u8> {
 /// Joiner: redeem an invite with the inviter's hub, then say hello to the rest of the team.
 pub async fn join(hub: &SharedHub, invite: &str) -> Result<Value, String> {
     let t = &hub.team;
-    let (url, code, inviter) = parse_invite(invite).ok_or("That isn't a gittem invite (it starts with gittem-invite:).")?;
+    let (url, code, inviter) =
+        parse_invite(invite).ok_or("That isn't a gittem invite (it starts with gittem-invite:).")?;
     let my_url = t.url.read().unwrap().clone().unwrap_or_default();
     let req = PairReq { code, id: t.me.id.clone(), user: t.me.user.clone(), hub_name: hub.name.clone(), url: my_url };
     let body = serde_json::to_vec(&req).map_err(|e| e.to_string())?;
-    let r = signed(t, reqwest::Method::POST, &url, "/team/pair", Some(body)).await.map_err(|e| format!("Couldn't reach {url}: {e}"))?;
+    let r = signed(t, reqwest::Method::POST, &url, "/team/pair", Some(body))
+        .await
+        .map_err(|e| format!("Couldn't reach {url}: {e}"))?;
     let resp: PairResp = r.json().await.map_err(|e| e.to_string())?;
     if resp.id != inviter || !verify(&inviter, &pair_resp_bytes(&resp), &resp.sig) {
         return Err("The hub that answered isn't the one that made the invite.".into());
     }
-    t.add_peer(Peer { id: resp.id.clone(), user: resp.user.clone(), hub_name: resp.hub_name.clone(), url: url.clone(), added_at: now_ms(), trust_builds: false, introduced_by: None, last_seen: Some(now_ms()), last_error: None });
+    t.add_peer(Peer {
+        id: resp.id.clone(),
+        user: resp.user.clone(),
+        hub_name: resp.hub_name.clone(),
+        url: url.clone(),
+        added_at: now_ms(),
+        trust_builds: false,
+        introduced_by: None,
+        last_seen: Some(now_ms()),
+        last_error: None,
+    });
     let mut introduced = 0;
     for p in resp.team.into_iter().filter(|p| p.id != t.me.id) {
         let hello = json!({ "id": t.me.id, "user": t.me.user, "hub_name": hub.name, "url": t.url.read().unwrap().clone().unwrap_or_default(), "introduced_by": inviter, "intro": resp.intro });
-        match signed(t, reqwest::Method::POST, &p.url, "/team/hello", Some(serde_json::to_vec(&hello).unwrap_or_default())).await {
+        match signed(
+            t,
+            reqwest::Method::POST,
+            &p.url,
+            "/team/hello",
+            Some(serde_json::to_vec(&hello).unwrap_or_default()),
+        )
+        .await
+        {
             Ok(_) => introduced += 1,
             Err(e) => tracing::warn!("team: hello to {} failed: {e}", p.user),
         }
-        t.add_peer(Peer { introduced_by: Some(inviter.clone()), added_at: now_ms(), trust_builds: false, last_seen: None, last_error: None, ..p });
+        t.add_peer(Peer {
+            introduced_by: Some(inviter.clone()),
+            added_at: now_ms(),
+            trust_builds: false,
+            last_seen: None,
+            last_error: None,
+            ..p
+        });
     }
     Ok(json!({ "joined": resp.user, "hub": resp.hub_name, "introduced_to": introduced }))
 }
@@ -833,7 +917,17 @@ pub fn accept_pair(hub: &Hub, signer: &str, req: PairReq) -> Result<PairResp, St
         inv.remove(i);
     }
     let team = t.peers.lock().unwrap().clone();
-    t.add_peer(Peer { id: req.id.clone(), user: req.user, hub_name: req.hub_name, url: req.url, added_at: now_ms(), trust_builds: false, introduced_by: None, last_seen: Some(now_ms()), last_error: None });
+    t.add_peer(Peer {
+        id: req.id.clone(),
+        user: req.user,
+        hub_name: req.hub_name,
+        url: req.url,
+        added_at: now_ms(),
+        trust_builds: false,
+        introduced_by: None,
+        last_seen: Some(now_ms()),
+        last_error: None,
+    });
     let mut resp = PairResp {
         id: t.me.id.clone(),
         user: t.me.user.clone(),
@@ -858,7 +952,17 @@ pub fn accept_hello(hub: &Hub, signer: &str, v: &Value) -> Result<(), String> {
     if !t.is_peer(&by) || !verify(&by, format!("introduce:{signer}").as_bytes(), &s("intro")) {
         return Err("no valid introduction from a teammate".into());
     }
-    t.add_peer(Peer { id: signer.to_string(), user: s("user"), hub_name: s("hub_name"), url: s("url"), added_at: now_ms(), trust_builds: false, introduced_by: Some(by), last_seen: Some(now_ms()), last_error: None });
+    t.add_peer(Peer {
+        id: signer.to_string(),
+        user: s("user"),
+        hub_name: s("hub_name"),
+        url: s("url"),
+        added_at: now_ms(),
+        trust_builds: false,
+        introduced_by: Some(by),
+        last_seen: Some(now_ms()),
+        last_error: None,
+    });
     Ok(())
 }
 
@@ -944,11 +1048,18 @@ fn wake(hub: &SharedHub, e: &TeamEvent) {
     let Some(project) = project else { return };
     let who = t.user_of(&e.author);
     let (kind, title) = match e.kind.as_str() {
-        "msg" if addressed(e, &t.me, &[]) => ("message", format!("{who}: {}", e.text.lines().next().unwrap_or("").chars().take(120).collect::<String>())),
-        "task" => ("board", format!("{who} added a task: {}", e.title.clone().unwrap_or_else(|| e.text.chars().take(100).collect()))),
+        "msg" if addressed(e, &t.me, &[]) => {
+            ("message", format!("{who}: {}", e.text.lines().next().unwrap_or("").chars().take(120).collect::<String>()))
+        }
+        "task" => (
+            "board",
+            format!("{who} added a task: {}", e.title.clone().unwrap_or_else(|| e.text.chars().take(100).collect())),
+        ),
         "claim" | "update" => {
             // Only tasks this hub created or holds.
-            let mine = board(&t.all_events()).into_iter().any(|x| Some(&x.id) == e.re.as_ref() && (x.by_hub == t.me.id || x.claimed_hub.as_deref() == Some(&t.me.id)));
+            let mine = board(&t.all_events()).into_iter().any(|x| {
+                Some(&x.id) == e.re.as_ref() && (x.by_hub == t.me.id || x.claimed_hub.as_deref() == Some(&t.me.id))
+            });
             if !mine {
                 return;
             }
@@ -981,7 +1092,8 @@ pub fn spawn(hub: SharedHub) {
                     let Some(p) = ps.iter_mut().find(|p| p.id == id) else { continue };
                     match r {
                         Ok(n) => {
-                            changed |= n > 0 || p.last_error.is_some() || p.last_seen.is_none_or(|s| now_ms() - s > 15_000);
+                            changed |=
+                                n > 0 || p.last_error.is_some() || p.last_seen.is_none_or(|s| now_ms() - s > 15_000);
                             p.last_seen = Some(now_ms());
                             p.last_error = None;
                         }
@@ -1041,7 +1153,8 @@ fn event_view(t: &Team, e: &TeamEvent) -> Value {
 /// Messages, newest last. `reader`: `me` (the person) or `branch:<name>` (one agent's branch).
 pub fn messages(hub: &Hub, repo: Option<&str>, reader: Option<&str>, since: Option<u64>, limit: usize) -> Value {
     let t = &hub.team;
-    let branches: Vec<String> = reader.and_then(|r| r.strip_prefix("branch:")).map(|b| vec![b.to_string()]).unwrap_or_default();
+    let branches: Vec<String> =
+        reader.and_then(|r| r.strip_prefix("branch:")).map(|b| vec![b.to_string()]).unwrap_or_default();
     let all = t.all_events();
     let msgs: Vec<(usize, &TeamEvent)> = all
         .iter()
@@ -1053,7 +1166,8 @@ pub fn messages(hub: &Hub, repo: Option<&str>, reader: Option<&str>, since: Opti
     let read_key = reader.unwrap_or("me").to_string();
     let read_upto = t.read.lock().unwrap().get(&read_key).copied().unwrap_or(0);
     let unread = msgs.iter().filter(|(i, e)| *i as u64 + 1 > read_upto && e.author != t.me.id).count();
-    let after: Vec<&(usize, &TeamEvent)> = msgs.iter().filter(|(i, _)| since.is_none_or(|s| *i as u64 + 1 > s)).collect();
+    let after: Vec<&(usize, &TeamEvent)> =
+        msgs.iter().filter(|(i, _)| since.is_none_or(|s| *i as u64 + 1 > s)).collect();
     let shown: Vec<Value> = after[after.len().saturating_sub(limit)..]
         .iter()
         .map(|(i, e)| {
@@ -1092,7 +1206,11 @@ pub fn board_view(hub: &Hub, repo: Option<&str>) -> Value {
         })
         .collect();
     let now = now_ms();
-    let ls: Vec<Value> = leases(&all, &t.me.id, now).into_iter().filter(|l| repo.is_none() || l.repo.is_none() || l.repo.as_deref() == repo).map(|l| serde_json::to_value(l).unwrap_or_default()).collect();
+    let ls: Vec<Value> = leases(&all, &t.me.id, now)
+        .into_iter()
+        .filter(|l| repo.is_none() || l.repo.is_none() || l.repo.as_deref() == repo)
+        .map(|l| serde_json::to_value(l).unwrap_or_default())
+        .collect();
     json!({ "tasks": tasks, "leases": ls })
 }
 
@@ -1134,7 +1252,24 @@ mod tests {
     use super::*;
 
     fn ev(author: &str, lamport: u64, kind: &str, id: &str, re: Option<&str>, user: &str) -> TeamEvent {
-        TeamEvent { id: id.into(), author: author.into(), seq: lamport, lamport, at: lamport, kind: kind.into(), repo: None, from: Actor { user: user.into(), agent: None, branch: None }, to: None, re: re.map(String::from), title: Some("t".into()), text: String::new(), status: None, paths: vec![], expires_at: None, sig: String::new() }
+        TeamEvent {
+            id: id.into(),
+            author: author.into(),
+            seq: lamport,
+            lamport,
+            at: lamport,
+            kind: kind.into(),
+            repo: None,
+            from: Actor { user: user.into(), agent: None, branch: None },
+            to: None,
+            re: re.map(String::from),
+            title: Some("t".into()),
+            text: String::new(),
+            status: None,
+            paths: vec![],
+            expires_at: None,
+            sig: String::new(),
+        }
     }
 
     #[test]
@@ -1156,7 +1291,8 @@ mod tests {
 
     #[test]
     fn only_holder_or_creator_moves_a_task() {
-        let mut v = vec![ev("aaaa", 1, "task", "aaaa-1", None, "ann"), ev("bbbb", 2, "claim", "bbbb-1", Some("aaaa-1"), "bob")];
+        let mut v =
+            vec![ev("aaaa", 1, "task", "aaaa-1", None, "ann"), ev("bbbb", 2, "claim", "bbbb-1", Some("aaaa-1"), "bob")];
         let mut u = ev("cccc", 3, "update", "cccc-1", Some("aaaa-1"), "cat");
         u.status = Some("done".into());
         v.push(u);

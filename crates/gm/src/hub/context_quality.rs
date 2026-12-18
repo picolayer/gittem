@@ -71,12 +71,46 @@ pub struct Part {
 fn is_vague(text: &str) -> bool {
     let t = text.to_lowercase();
     // Something concrete to act on: code, a path, a command, a number, a name.
-    let concrete = t.contains('`') || t.contains('/') || t.contains("()") || t.chars().any(|c| c.is_ascii_digit()) || text.split_whitespace().skip(1).any(|w| w.chars().next().is_some_and(|c| c.is_uppercase()) && w.chars().skip(1).any(|c| c.is_uppercase()));
+    let concrete = t.contains('`')
+        || t.contains('/')
+        || t.contains("()")
+        || t.chars().any(|c| c.is_ascii_digit())
+        || text
+            .split_whitespace()
+            .skip(1)
+            .any(|w| w.chars().next().is_some_and(|c| c.is_uppercase()) && w.chars().skip(1).any(|c| c.is_uppercase()));
     if concrete {
         return false;
     }
     const VAGUE: &[&str] = &[
-        "clean code", "best practice", "be careful", "good code", "high quality", "high-quality", "readable", "maintainable", "where possible", "where appropriate", "when appropriate", "as needed", "if necessary", "when necessary", "properly", "appropriate", "sensible", "reasonable", "keep it simple", "think carefully", "be thorough", "consistent with the codebase", "follow conventions", "follow the conventions", "follow existing patterns", "idiomatic", "elegant", "robust",
+        "clean code",
+        "best practice",
+        "be careful",
+        "good code",
+        "high quality",
+        "high-quality",
+        "readable",
+        "maintainable",
+        "where possible",
+        "where appropriate",
+        "when appropriate",
+        "as needed",
+        "if necessary",
+        "when necessary",
+        "properly",
+        "appropriate",
+        "sensible",
+        "reasonable",
+        "keep it simple",
+        "think carefully",
+        "be thorough",
+        "consistent with the codebase",
+        "follow conventions",
+        "follow the conventions",
+        "follow existing patterns",
+        "idiomatic",
+        "elegant",
+        "robust",
     ];
     VAGUE.iter().any(|v| t.contains(v)) && t.split_whitespace().count() < 25
 }
@@ -99,7 +133,8 @@ fn agent_sizes(rules: &Value) -> Vec<AgentSize> {
         let personal = |f: &Value| f["personal"].as_bool() == Some(true);
         let on_demand = |f: &Value| f["on_demand"].as_bool() == Some(true);
         // Standing at the root, following imports and pointers.
-        let mut set: Vec<&Value> = files.iter().filter(|f| reads(f) && !on_demand(f) && !personal(f) && f["scope"] == "").collect();
+        let mut set: Vec<&Value> =
+            files.iter().filter(|f| reads(f) && !on_demand(f) && !personal(f) && f["scope"] == "").collect();
         let mut i = 0;
         while i < set.len() {
             let from = set[i]["path"].clone();
@@ -113,10 +148,23 @@ fn agent_sizes(rules: &Value) -> Vec<AgentSize> {
             i += 1;
         }
         let in_set: HashSet<&str> = set.iter().filter_map(|f| f["path"].as_str()).collect();
-        let standing_files: Vec<(String, u64)> = set.iter().map(|f| (f["path"].as_str().unwrap_or("").to_string(), f["size"].as_u64().unwrap_or(0))).collect();
+        let standing_files: Vec<(String, u64)> = set
+            .iter()
+            .map(|f| (f["path"].as_str().unwrap_or("").to_string(), f["size"].as_u64().unwrap_or(0)))
+            .collect();
         let standing_bytes: u64 = standing_files.iter().map(|(_, b)| b).sum();
         let od: Vec<&Value> = files.iter().filter(|f| reads(f) && on_demand(f)).collect();
-        let scoped: u64 = files.iter().filter(|f| reads(f) && !on_demand(f) && !personal(f) && f["scope"] != "" && !in_set.contains(f["path"].as_str().unwrap_or(""))).map(|f| f["size"].as_u64().unwrap_or(0)).sum();
+        let scoped: u64 = files
+            .iter()
+            .filter(|f| {
+                reads(f)
+                    && !on_demand(f)
+                    && !personal(f)
+                    && f["scope"] != ""
+                    && !in_set.contains(f["path"].as_str().unwrap_or(""))
+            })
+            .map(|f| f["size"].as_u64().unwrap_or(0))
+            .sum();
         out.push(AgentSize {
             name: a["name"].as_str().unwrap_or(&id).to_string(),
             id,
@@ -143,14 +191,18 @@ pub fn evaluate(rules: &Value, checks: Option<&Value>) -> (Snapshot, Vec<Part>, 
     let enforced = rules["checks"]["enforced_rules"].as_u64().unwrap_or(0) as usize;
     let count = |k: &str| findings.iter().filter(|f| f["kind"] == k).count();
     let (stale, inconsistent) = (count("stale"), count("inconsistent"));
-    let gaps = findings.iter().filter(|f| matches!(f["kind"].as_str(), Some("missing" | "conflict" | "drift" | "broken_pointer"))).count();
+    let gaps = findings
+        .iter()
+        .filter(|f| matches!(f["kind"].as_str(), Some("missing" | "conflict" | "drift" | "broken_pointer")))
+        .count();
 
     let vague: Vec<&Value> = unified.iter().filter(|u| is_vague(u["text"].as_str().unwrap_or(""))).collect();
     // The same rule written in several files: every copy after the first is paid for again.
     let mut dup_bytes = 0u64;
     let mut dups: Vec<(usize, &Value)> = Vec::new();
     for u in &unified {
-        let files: HashSet<&str> = u["sources"].as_array().into_iter().flatten().filter_map(|s| s["path"].as_str()).collect();
+        let files: HashSet<&str> =
+            u["sources"].as_array().into_iter().flatten().filter_map(|s| s["path"].as_str()).collect();
         if files.len() > 1 {
             dup_bytes += (files.len() as u64 - 1) * u["text"].as_str().unwrap_or("").len() as u64;
             dups.push((files.len(), u));
@@ -159,8 +211,13 @@ pub fn evaluate(rules: &Value, checks: Option<&Value>) -> (Snapshot, Vec<Part>, 
     dups.sort_by_key(|(n, u)| (std::cmp::Reverse(*n), std::cmp::Reverse(u["text"].as_str().unwrap_or("").len())));
 
     let files = rules["files"].as_array().cloned().unwrap_or_default();
-    let bytes_standing: u64 = files.iter().filter(|f| f["on_demand"] != true && f["personal"] != true).map(|f| f["size"].as_u64().unwrap_or(0)).sum();
-    let bytes_on_demand: u64 = files.iter().filter(|f| f["on_demand"] == true).map(|f| f["size"].as_u64().unwrap_or(0)).sum();
+    let bytes_standing: u64 = files
+        .iter()
+        .filter(|f| f["on_demand"] != true && f["personal"] != true)
+        .map(|f| f["size"].as_u64().unwrap_or(0))
+        .sum();
+    let bytes_on_demand: u64 =
+        files.iter().filter(|f| f["on_demand"] == true).map(|f| f["size"].as_u64().unwrap_or(0)).sum();
     let tokens_max = agents.iter().map(|a| a.standing_tokens).max().unwrap_or(0);
 
     // Rules broken now: failing enforced checks over the whole tree.
@@ -168,22 +225,35 @@ pub fn evaluate(rules: &Value, checks: Option<&Value>) -> (Snapshot, Vec<Part>, 
         Some(c) => {
             let res = c["checks"].as_array().cloned().unwrap_or_default();
             let failing: Vec<Value> = res.iter().filter(|r| r["status"] == "fail").map(|r| json!({ "id": r["id"], "description": r["description"], "source": r["source"], "severity": r["severity"], "violations": r["violation_count"] })).collect();
-            (res.iter().filter(|r| r["status"] == "fail").map(|r| r["violation_count"].as_u64().unwrap_or(0) as usize).sum(), failing)
+            (
+                res.iter()
+                    .filter(|r| r["status"] == "fail")
+                    .map(|r| r["violation_count"].as_u64().unwrap_or(0) as usize)
+                    .sum(),
+                failing,
+            )
         }
         None => (0, vec![]),
     };
 
     let t = tokens_max as f64;
-    let size_score = if t <= TOKENS_GOOD { 100.0 } else { 100.0 * (1.0 - (t - TOKENS_GOOD) / (TOKENS_BAD - TOKENS_GOOD)) };
+    let size_score =
+        if t <= TOKENS_GOOD { 100.0 } else { 100.0 * (1.0 - (t - TOKENS_GOOD) / (TOKENS_BAD - TOKENS_GOOD)) };
     let enf_ratio = if n_rules == 0 { 0.0 } else { enforced as f64 / n_rules as f64 };
     // Not every rule can be a check: a fifth enforced is already strong.
     let enf_score = 100.0 * (enf_ratio / 0.2).min(1.0);
     // Each stale item costs less as they pile up: 1 → 80, 4 → 50, 20 → 17.
     let fresh_score = 100.0 / (1.0 + (stale as f64 + 0.5 * inconsistent as f64) / 4.0);
     let act_score = if n_rules == 0 { 100.0 } else { 100.0 * (1.0 - 4.0 * vague.len() as f64 / n_rules as f64) };
-    let dup_score = if bytes_standing == 0 { 100.0 } else { 100.0 * (1.0 - 5.0 * dup_bytes as f64 / bytes_standing as f64) };
+    let dup_score =
+        if bytes_standing == 0 { 100.0 } else { 100.0 * (1.0 - 5.0 * dup_bytes as f64 / bytes_standing as f64) };
     let used: Vec<&AgentSize> = agents.iter().collect();
-    let cov_score = if used.len() <= 1 || n_rules == 0 { 100.0 } else { 100.0 * used.iter().map(|a| 1.0 - (a.missing as f64 / n_rules.max(1) as f64).min(1.0)).sum::<f64>() / used.len() as f64 };
+    let cov_score = if used.len() <= 1 || n_rules == 0 {
+        100.0
+    } else {
+        100.0 * used.iter().map(|a| 1.0 - (a.missing as f64 / n_rules.max(1) as f64).min(1.0)).sum::<f64>()
+            / used.len() as f64
+    };
     let viol_score = 100.0 - 2.0 * violations as f64;
 
     let fmt_k = |b: u64| if b >= 1024 { format!("{:.1} KB", b as f64 / 1024.0) } else { format!("{b} B") };
@@ -197,7 +267,10 @@ pub fn evaluate(rules: &Value, checks: Option<&Value>) -> (Snapshot, Vec<Part>, 
         Part { key: "coverage", label: "Coverage", score: clamp(cov_score), weight: 10, value: format!("{gaps} gaps between agents"), hint: "Every agent the team uses should get the same rules.".into() },
     ];
     // Parts with nothing to measure don't count.
-    parts.retain(|p| !(p.key == "violations" && checks.is_none()) && !(n_rules == 0 && matches!(p.key, "enforcement" | "actionable" | "duplication" | "coverage" | "size")));
+    parts.retain(|p| {
+        !(p.key == "violations" && checks.is_none())
+            && !(n_rules == 0 && matches!(p.key, "enforcement" | "actionable" | "duplication" | "coverage" | "size"))
+    });
     let wsum: u32 = parts.iter().map(|p| p.weight).sum();
     let score = (parts.iter().map(|p| p.score * p.weight).sum::<u32>() as f64 / wsum.max(1) as f64).round() as u32;
 
@@ -252,7 +325,11 @@ pub struct History {
 
 impl History {
     pub fn new(file: Option<PathBuf>) -> Self {
-        let data = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let data = file
+            .as_ref()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
         History { file, data: Mutex::new(data) }
     }
 
@@ -290,7 +367,14 @@ pub struct SizePoint {
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=off"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").output().ok()?;
+    let out = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=off"])
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .output()
+        .ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -298,7 +382,25 @@ static SIZE_CACHE: Mutex<Option<HashMap<PathBuf, (String, Vec<SizePoint>)>>> = M
 static SIZE_LOADING: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
 const SPEC: &[&str] = &[
-    ":(glob)**/CLAUDE.md", ":(glob)**/CLAUDE.local.md", ":(glob)**/AGENTS.md", ":(glob)**/GEMINI.md", ":(glob)**/.cursorrules", ":(glob)**/.windsurfrules", ":(glob)**/.clinerules", ":(glob)**/.clinerules/**", ":(glob)**/.roorules", ":(glob)**/.cursor/rules/**", ":(glob)**/.github/copilot-instructions.md", ":(glob)**/.github/instructions/**", ":(glob)**/.claude/skills/**", ":(glob)**/.claude/commands/**", ":(glob)**/.windsurf/rules/**", ":(glob)**/.continue/rules/**", ":(glob)**/.roo/**", ":(glob)**/.junie/guidelines.md", ":(glob)**/CONVENTIONS.md",
+    ":(glob)**/CLAUDE.md",
+    ":(glob)**/CLAUDE.local.md",
+    ":(glob)**/AGENTS.md",
+    ":(glob)**/GEMINI.md",
+    ":(glob)**/.cursorrules",
+    ":(glob)**/.windsurfrules",
+    ":(glob)**/.clinerules",
+    ":(glob)**/.clinerules/**",
+    ":(glob)**/.roorules",
+    ":(glob)**/.cursor/rules/**",
+    ":(glob)**/.github/copilot-instructions.md",
+    ":(glob)**/.github/instructions/**",
+    ":(glob)**/.claude/skills/**",
+    ":(glob)**/.claude/commands/**",
+    ":(glob)**/.windsurf/rules/**",
+    ":(glob)**/.continue/rules/**",
+    ":(glob)**/.roo/**",
+    ":(glob)**/.junie/guidelines.md",
+    ":(glob)**/CONVENTIONS.md",
 ];
 
 /// The size trend, from cache. A stale or missing one is refreshed in the background; `None`
@@ -314,7 +416,12 @@ pub fn size_history_cached(root: &Path) -> (Option<Vec<SizePoint>>, bool) {
             std::thread::spawn(move || {
                 let t = std::time::Instant::now();
                 let v = size_history(&root, &head, 80);
-                tracing::info!("context size history for {}: {} points in {} ms", root.display(), v.len(), t.elapsed().as_millis());
+                tracing::info!(
+                    "context size history for {}: {} points in {} ms",
+                    root.display(),
+                    v.len(),
+                    t.elapsed().as_millis()
+                );
                 SIZE_CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(root.clone(), (head, v));
                 SIZE_LOADING.lock().unwrap().get_or_insert_with(HashSet::new).remove(&root);
             });
@@ -326,14 +433,27 @@ pub fn size_history_cached(root: &Path) -> (Option<Vec<SizePoint>>, bool) {
 /// Instruction-file sizes after each commit that changed them (first-parent history, read-only):
 /// one `git log --raw` replayed over a path → blob map, and one batch of blob sizes.
 fn size_history(root: &Path, head: &str, points: usize) -> Vec<SizePoint> {
-    let mut args = vec!["log", "--first-parent", "--reverse", "--diff-merges=first-parent", "--raw", "--no-abbrev", "--no-renames", "--format=C %H %ct %s", head, "--"];
+    let mut args = vec![
+        "log",
+        "--first-parent",
+        "--reverse",
+        "--diff-merges=first-parent",
+        "--raw",
+        "--no-abbrev",
+        "--no-renames",
+        "--format=C %H %ct %s",
+        head,
+        "--",
+    ];
     args.extend(SPEC);
     let Some(log) = git(root, &args) else { return vec![] };
     // Replay: per commit, the instruction files and their blobs after it.
     let mut state: HashMap<String, String> = HashMap::new();
     let mut commits: Vec<(String, u64, String, Vec<(String, String)>)> = Vec::new();
     let mut cur: Option<(String, u64, String)> = None;
-    let flush = |cur: &mut Option<(String, u64, String)>, state: &HashMap<String, String>, commits: &mut Vec<(String, u64, String, Vec<(String, String)>)>| {
+    let flush = |cur: &mut Option<(String, u64, String)>,
+                 state: &HashMap<String, String>,
+                 commits: &mut Vec<(String, u64, String, Vec<(String, String)>)>| {
         if let Some((h, t, s)) = cur.take() {
             commits.push((h, t, s, state.iter().map(|(p, b)| (p.clone(), b.clone())).collect()));
         }
@@ -342,7 +462,11 @@ fn size_history(root: &Path, head: &str, points: usize) -> Vec<SizePoint> {
         if let Some(rest) = l.strip_prefix("C ") {
             flush(&mut cur, &state, &mut commits);
             let mut it = rest.splitn(3, ' ');
-            cur = Some((it.next().unwrap_or("").to_string(), it.next().and_then(|x| x.parse().ok()).unwrap_or(0), it.next().unwrap_or("").to_string()));
+            cur = Some((
+                it.next().unwrap_or("").to_string(),
+                it.next().and_then(|x| x.parse().ok()).unwrap_or(0),
+                it.next().unwrap_or("").to_string(),
+            ));
         } else if let Some(raw) = l.strip_prefix(':') {
             // :<old mode> <new mode> <old sha> <new sha> <status>\t<path>
             let Some((meta, path)) = raw.split_once('\t') else { continue };
@@ -376,7 +500,15 @@ fn size_history(root: &Path, head: &str, points: usize) -> Vec<SizePoint> {
         }
     }
     let mut sizes: HashMap<String, u64> = HashMap::new();
-    if let Ok(mut child) = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["cat-file", "--batch-check=%(objectname) %(objectsize)"]).env("GIT_OPTIONAL_LOCKS", "0").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn() {
+    if let Ok(mut child) = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(["cat-file", "--batch-check=%(objectname) %(objectsize)"])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+    {
         use std::io::Write;
         let input: String = blobs.iter().map(|b| format!("{b}\n")).collect();
         let mut stdin = child.stdin.take();
@@ -412,7 +544,14 @@ fn size_history(root: &Path, head: &str, points: usize) -> Vec<SizePoint> {
                     }
                 }
             }
-            SizePoint { at: ct * 1000, commit: sha.chars().take(10).collect(), subject: subject.chars().take(100).collect(), standing_bytes: per_agent.values().copied().max().unwrap_or(0), total_bytes: total, files: files.len() }
+            SizePoint {
+                at: ct * 1000,
+                commit: sha.chars().take(10).collect(),
+                subject: subject.chars().take(100).collect(),
+                standing_bytes: per_agent.values().copied().max().unwrap_or(0),
+                total_bytes: total,
+                files: files.len(),
+            }
         })
         .collect()
 }

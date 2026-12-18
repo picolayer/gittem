@@ -7,7 +7,9 @@ fn main() {
     let name = if cfg!(windows) { "gm.exe" } else { "gm" };
     let gm = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(name))).filter(|p| p.is_file());
     let Some(gm) = gm else {
-        eprintln!("gittem: no {name} next to this program; install both with `cargo install --path crates/gm` from the gittem repository");
+        eprintln!(
+            "gittem: no {name} next to this program; install both with `cargo install --path crates/gm` from the gittem repository"
+        );
         exit(127);
     };
     let mut cmd = Command::new(&gm);

@@ -182,7 +182,13 @@ struct JobSpec {
     repo: Option<String>,
 }
 
-async fn run_job(ctx: Arc<Ctx>, out: mpsc::UnboundedSender<NodeMsg>, job_id: String, spec: JobSpec, cancel: oneshot::Receiver<()>) {
+async fn run_job(
+    ctx: Arc<Ctx>,
+    out: mpsc::UnboundedSender<NodeMsg>,
+    job_id: String,
+    spec: JobSpec,
+    cancel: oneshot::Receiver<()>,
+) {
     let JobSpec { command, sync, project, agent, stage, repo } = spec;
     let log = |stream: &str, text: String| {
         let _ = out.send(NodeMsg::JobLog { job_id: job_id.clone(), stream: stream.into(), text });
@@ -224,7 +230,12 @@ async fn run_job(ctx: Arc<Ctx>, out: mpsc::UnboundedSender<NodeMsg>, job_id: Str
             c
         }
     };
-    cmd.current_dir(&cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).env("GITTEM_JOB_ID", &job_id).kill_on_drop(true);
+    cmd.current_dir(&cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("GITTEM_JOB_ID", &job_id)
+        .kill_on_drop(true);
     if let Some(r) = &repo {
         // Snapshots have no git remote: name the repo whose secrets store to use.
         cmd.env("GITTEM_SECRETS_REPO", r);
@@ -332,7 +343,11 @@ async fn fetch_snapshot(ctx: &Ctx, project: Option<&str>) -> anyhow::Result<(Pat
     let mut resp = client.post(&url).bearer_auth(&ctx.token).json(&req).send().await?;
     if resp.status() == reqwest::StatusCode::CONFLICT {
         // The hub restarted and forgot our base: tell it everything we have instead.
-        let full = crate::sync::SyncRequest { base: None, have: Some(state.files.iter().map(|(p, (h, _, _))| (p.clone(), h.clone())).collect()), dirty: req.dirty };
+        let full = crate::sync::SyncRequest {
+            base: None,
+            have: Some(state.files.iter().map(|(p, (h, _, _))| (p.clone(), h.clone())).collect()),
+            dirty: req.dirty,
+        };
         resp = client.post(&url).bearer_auth(&ctx.token).json(&full).send().await?;
     }
     let bytes = resp.error_for_status()?.bytes().await?;
@@ -345,7 +360,8 @@ async fn fetch_snapshot(ctx: &Ctx, project: Option<&str>) -> anyhow::Result<(Pat
         Ok(a)
     })
     .await??;
-    let size = if len < 1_000_000 { format!("{:.1} KB", len as f64 / 1e3) } else { format!("{:.1} MB", len as f64 / 1e6) };
+    let size =
+        if len < 1_000_000 { format!("{:.1} KB", len as f64 / 1e3) } else { format!("{:.1} MB", len as f64 / 1e6) };
     let line = format!(
         "{} {} written, {} deleted of {} files ({size}, manifest {})",
         if applied.full { "full sync:" } else { "incremental sync:" },
@@ -364,10 +380,8 @@ fn disk_stats(dir: &std::path::Path) -> (u64, u64, u64) {
     let mut total = 0;
     let mut used = 0;
     if let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() {
-        let best = disks
-            .iter()
-            .filter(|d| dir.starts_with(d.mount_point()))
-            .max_by_key(|d| d.mount_point().as_os_str().len());
+        let best =
+            disks.iter().filter(|d| dir.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len());
         if let Some(d) = best {
             total = d.total_space() / 1024 / 1024;
             used = (d.total_space() - d.available_space()) / 1024 / 1024;

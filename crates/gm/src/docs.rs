@@ -25,7 +25,21 @@ const DEFAULT: &[&str] = &[
 const MAX_UNDOCUMENTED: usize = 50;
 /// Folders of docs that record a plan or a past moment (proposals, decisions, incidents) rather
 /// than describe the system now: the code moving on doesn't make them wrong.
-const RECORD_DIRS: &[&str] = &["proposals", "proposal", "rfcs", "rfc", "adr", "adrs", "decisions", "incidents", "postmortems", "post-mortems", "retros", "archive", "archived"];
+const RECORD_DIRS: &[&str] = &[
+    "proposals",
+    "proposal",
+    "rfcs",
+    "rfc",
+    "adr",
+    "adrs",
+    "decisions",
+    "incidents",
+    "postmortems",
+    "post-mortems",
+    "retros",
+    "archive",
+    "archived",
+];
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -107,26 +121,51 @@ impl Report {
         if self.base.is_none() {
             return self.broken.len();
         }
-        self.breaks.iter().filter(|b| !b.fixed).count() + self.broken.iter().filter(|b| self.touched.contains(&b.doc)).count()
+        self.breaks.iter().filter(|b| !b.fixed).count()
+            + self.broken.iter().filter(|b| self.touched.contains(&b.doc)).count()
     }
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(args).env("GIT_OPTIONAL_LOCKS", "0").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
+    let o = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
 /// Tracked and untracked (not ignored) files.
 fn files(root: &Path) -> Vec<String> {
-    git(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).unwrap_or_default().split('\0').filter(|f| !f.is_empty()).map(String::from).collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+    git(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+        .unwrap_or_default()
+        .split('\0')
+        .filter(|f| !f.is_empty())
+        .map(String::from)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 /// The architecture docs: `docs:` globs in `.gittem/docs.yaml`, or the usual places.
 pub fn select(root: &Path, files: &[String]) -> Vec<String> {
     let cfg = config(root);
-    let pats: Vec<String> = if cfg.docs.is_empty() { DEFAULT.iter().map(|s| s.to_string()).collect() } else { cfg.docs };
+    let pats: Vec<String> =
+        if cfg.docs.is_empty() { DEFAULT.iter().map(|s| s.to_string()).collect() } else { cfg.docs };
     let set = globs(&pats);
-    files.iter().filter(|f| (f.ends_with(".md") || f.ends_with(".mdx")) && !f.split('/').any(|c| c == "node_modules") && set.is_match(f.as_str())).cloned().collect()
+    files
+        .iter()
+        .filter(|f| {
+            (f.ends_with(".md") || f.ends_with(".mdx"))
+                && !f.split('/').any(|c| c == "node_modules")
+                && set.is_match(f.as_str())
+        })
+        .cloned()
+        .collect()
 }
 
 fn dir_of(path: &str) -> &str {
@@ -233,7 +272,11 @@ fn change(root: &Path, base_sha: &str) -> (HashSet<String>, BTreeMap<String, Str
             None => break,
         }
     }
-    for f in git(root, &["ls-files", "-z", "--others", "--exclude-standard"]).unwrap_or_default().split('\0').filter(|f| !f.is_empty()) {
+    for f in git(root, &["ls-files", "-z", "--others", "--exclude-standard"])
+        .unwrap_or_default()
+        .split('\0')
+        .filter(|f| !f.is_empty())
+    {
         touched.insert(f.to_string());
     }
     (deleted, renamed, touched)
@@ -271,12 +314,19 @@ pub fn check(root: &Path, idx: Option<&crate::index::CodeIndex>, o: &Options) ->
     let all = files(root);
     let mut r = Report { docs: select(root, &all), ..Default::default() };
     if r.docs.is_empty() {
-        r.note = Some(format!("no architecture docs found (ARCHITECTURE.md, architecture/, docs/architecture/, adr/); list yours as `docs:` globs in {CONFIG}"));
+        r.note = Some(format!(
+            "no architecture docs found (ARCHITECTURE.md, architecture/, docs/architecture/, adr/); list yours as `docs:` globs in {CONFIG}"
+        ));
         return Ok(r);
     }
     let recs = globs(&config(root).records);
     r.records = r.docs.iter().filter(|d| is_record(d, &recs)).cloned().collect();
-    let mut texts: BTreeMap<String, String> = r.docs.iter().filter(|d| !r.records.contains(d)).map(|d| (d.clone(), std::fs::read_to_string(root.join(d)).unwrap_or_default())).collect();
+    let mut texts: BTreeMap<String, String> = r
+        .docs
+        .iter()
+        .filter(|d| !r.records.contains(d))
+        .map(|d| (d.clone(), std::fs::read_to_string(root.join(d)).unwrap_or_default()))
+        .collect();
     let t = std::time::Instant::now();
     let checker = Checker::new(root, idx);
     tracing::debug!("docs: repository scanned in {} ms", t.elapsed().as_millis());
@@ -304,7 +354,9 @@ pub fn check(root: &Path, idx: Option<&crate::index::CodeIndex>, o: &Options) ->
                 let hit = gone.iter().find(|g| names(&rf, &dir, g)).map(|g| (g.to_string(), renamed.get(*g).cloned()));
                 let hit = hit.or_else(|| {
                     let folder = rf.exact.clone().unwrap_or_else(|| rf.path.clone());
-                    let under = gone.iter().find(|g| g.starts_with(&format!("{folder}/")) || g.contains(&format!("/{folder}/")))?;
+                    let under = gone
+                        .iter()
+                        .find(|g| g.starts_with(&format!("{folder}/")) || g.contains(&format!("/{folder}/")))?;
                     let full = &under[..under.find(&format!("{folder}/"))? + folder.len()];
                     Some((full.to_string(), folder_moved(full, &renamed, &deleted)))
                 });
@@ -335,14 +387,23 @@ pub fn check(root: &Path, idx: Option<&crate::index::CodeIndex>, o: &Options) ->
     let pairs: Vec<(&str, &str)> = texts.iter().map(|(d, t)| (d.as_str(), t.as_str())).collect();
     for ((doc, _), s) in pairs.iter().zip(checker.stale(&pairs)) {
         for (kind, refs) in [("path", s.paths), ("command", s.commands), ("name", s.names)] {
-            r.broken.extend(refs.into_iter().map(|x| Broken { doc: doc.to_string(), line: x.line, kind, text: x.text }));
+            r.broken.extend(refs.into_iter().map(|x| Broken {
+                doc: doc.to_string(),
+                line: x.line,
+                kind,
+                text: x.text,
+            }));
         }
     }
 
     // A reference the change breaks is reported once, as such.
-    let breaks: HashSet<(&str, usize, &str)> = r.breaks.iter().map(|b| (b.doc.as_str(), b.line, b.written.as_str())).collect();
+    let breaks: HashSet<(&str, usize, &str)> =
+        r.breaks.iter().map(|b| (b.doc.as_str(), b.line, b.written.as_str())).collect();
     let broken = std::mem::take(&mut r.broken);
-    r.broken = broken.into_iter().filter(|b| !breaks.iter().any(|(d, l, w)| *d == b.doc && *l == b.line && b.text.contains(&format!("`{w}`")))).collect();
+    r.broken = broken
+        .into_iter()
+        .filter(|b| !breaks.iter().any(|(d, l, w)| *d == b.doc && *l == b.line && b.text.contains(&format!("`{w}`"))))
+        .collect();
     tracing::debug!("docs: references checked in {} ms", t.elapsed().as_millis());
 
     // K7: units of the services map no doc names, by folder or by name.
@@ -378,7 +439,12 @@ pub fn check(root: &Path, idx: Option<&crate::index::CodeIndex>, o: &Options) ->
         }
         for (i, u) in topo.units.iter().enumerate() {
             if !named.contains(&i) {
-                r.undocumented.push(Undocumented { name: u.name.clone(), kind: u.kind.clone(), root: u.root.clone(), files: u.files });
+                r.undocumented.push(Undocumented {
+                    name: u.name.clone(),
+                    kind: u.kind.clone(),
+                    root: u.root.clone(),
+                    files: u.files,
+                });
             }
         }
         r.undocumented.sort_by(|a, b| b.files.cmp(&a.files).then(a.name.cmp(&b.name)));
@@ -455,12 +521,14 @@ fn ref_names(r: &Ref, dir: &str, path: &str) -> Option<bool> {
     let folder = path.starts_with(&format!("{f}/"))
         || path.contains(&format!("/{f}/"))
         || f.starts_with(&format!("{path}/"))
-        || (r.exact.is_none() && format!("/{path}/").contains(&format!("/{}/", f.split('/').next().unwrap_or(&f))) && {
-            // Written relative to a package (`services/x.py`): inside if the asked path ends
-            // with the folders it starts with.
-            let first = f.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-            !first.is_empty() && (path == first || path.ends_with(&format!("/{first}")))
-        });
+        || (r.exact.is_none()
+            && format!("/{path}/").contains(&format!("/{}/", f.split('/').next().unwrap_or(&f)))
+            && {
+                // Written relative to a package (`services/x.py`): inside if the asked path ends
+                // with the folders it starts with.
+                let first = f.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+                !first.is_empty() && (path == first || path.ends_with(&format!("/{first}")))
+            });
     folder.then_some(false)
 }
 
@@ -492,7 +560,12 @@ pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
         Cmd::For { path, json } => {
             let docs = naming(&root, &path);
             if json {
-                println!("{}", serde_json::to_string_pretty(&docs.iter().map(|(d, l)| serde_json::json!({"doc": d, "lines": l})).collect::<Vec<_>>())?);
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &docs.iter().map(|(d, l)| serde_json::json!({"doc": d, "lines": l})).collect::<Vec<_>>()
+                    )?
+                );
             } else if docs.is_empty() {
                 println!("no architecture doc names {path}");
             } else {
@@ -532,7 +605,11 @@ pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
             if r.records.is_empty() {
                 println!("{} architecture docs", r.docs.len());
             } else {
-                println!("{} architecture docs; {} of them proposals, decisions or incident records, not checked against today's code", r.docs.len(), r.records.len());
+                println!(
+                    "{} architecture docs; {} of them proposals, decisions or incident records, not checked against today's code",
+                    r.docs.len(),
+                    r.records.len()
+                );
             }
             if let Some(b) = &r.base {
                 for x in &r.breaks {
@@ -565,12 +642,23 @@ pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
                         println!("  {:>4}  {:<7} {}", x.line, x.kind, x.text);
                     }
                 }
-                println!("{} broken reference(s) in {} of {} docs", r.broken.len(), by_doc.len(), r.docs.len() - r.records.len());
+                println!(
+                    "{} broken reference(s) in {} of {} docs",
+                    r.broken.len(),
+                    by_doc.len(),
+                    r.docs.len() - r.records.len()
+                );
             }
             if !r.undocumented.is_empty() {
                 println!("\n{} of {} units no doc names:", r.undocumented.len(), r.units);
                 for u in r.undocumented.iter().take(MAX_UNDOCUMENTED) {
-                    println!("  {:<12} {:<32} {} ({} files)", u.kind, u.name, if u.root.is_empty() { "." } else { &u.root }, u.files);
+                    println!(
+                        "  {:<12} {:<32} {} ({} files)",
+                        u.kind,
+                        u.name,
+                        if u.root.is_empty() { "." } else { &u.root },
+                        u.files
+                    );
                 }
             }
             Ok(if n > 0 { 1 } else { 0 })
@@ -583,7 +671,23 @@ mod tests {
     use super::*;
 
     fn g(dir: &Path, args: &[&str]) {
-        let ok = Command::new("git").arg("-C").arg(dir).args(["-c", "user.email=t@t", "-c", "user.name=t", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"]).args(args).status().unwrap().success();
+        let ok = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "user.name=t",
+                "-c",
+                "init.defaultBranch=main",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .status()
+            .unwrap()
+            .success();
         assert!(ok, "git {args:?}");
     }
 
@@ -605,7 +709,11 @@ mod tests {
         std::fs::write(t.join("src/app/services/old.py"), "x = 1\n").unwrap();
         // A proposal names code that doesn't exist yet: not a broken reference.
         std::fs::create_dir_all(t.join("architecture/proposals")).unwrap();
-        std::fs::write(t.join("architecture/proposals/next.md"), "Add `src/app/services/future.py` with `plan_ahead()`.\n").unwrap();
+        std::fs::write(
+            t.join("architecture/proposals/next.md"),
+            "Add `src/app/services/future.py` with `plan_ahead()`.\n",
+        )
+        .unwrap();
         std::fs::write(
             t.join("architecture/ingest.md"),
             "# Ingest\n\nSee [the service](../src/app/services/ingest.py) and `services/ingest.py`.\nThe old one: `src/app/services/old.py`.\nGone long ago: `src/app/gone.py`.\n",
@@ -627,7 +735,8 @@ mod tests {
 
         // Against main: the rename and the deletion are the change's; the old breakage isn't.
         let r = check(&t, None, &Options { change: true, base: Some("main"), fix: false, units: false }).unwrap();
-        let got: Vec<(&str, Option<&str>)> = r.breaks.iter().map(|b| (b.written.as_str(), b.renamed_to.as_deref())).collect();
+        let got: Vec<(&str, Option<&str>)> =
+            r.breaks.iter().map(|b| (b.written.as_str(), b.renamed_to.as_deref())).collect();
         assert!(got.contains(&("../src/app/services/ingest.py", Some("src/app/services/ingestion.py"))), "{got:?}");
         assert!(got.contains(&("services/ingest.py", Some("src/app/services/ingestion.py"))), "{got:?}");
         assert!(got.contains(&("src/app/services/old.py", None)), "{got:?}");
@@ -639,7 +748,10 @@ mod tests {
         let r = check(&t, None, &Options { change: true, base: Some("main"), fix: true, units: false }).unwrap();
         assert_eq!(r.problems(), 1, "only the deletion is left: {r:?}");
         let doc = std::fs::read_to_string(t.join("architecture/ingest.md")).unwrap();
-        assert!(doc.contains("](../src/app/services/ingestion.py)") && doc.contains("`services/ingestion.py`"), "{doc}");
+        assert!(
+            doc.contains("](../src/app/services/ingestion.py)") && doc.contains("`services/ingestion.py`"),
+            "{doc}"
+        );
 
         // Which docs name a file, or a folder that holds it.
         assert_eq!(naming(&t, "src/app/services/ingestion.py"), vec![("architecture/ingest.md".to_string(), vec![3])]);

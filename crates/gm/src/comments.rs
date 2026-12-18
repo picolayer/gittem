@@ -15,7 +15,7 @@ use std::time::Instant;
 use regex::Regex;
 use serde::Serialize;
 
-use crate::index::{is_test_path, CodeIndex, Lang};
+use crate::index::{CodeIndex, Lang, is_test_path};
 
 const MAX_ITEMS: usize = 400;
 
@@ -219,8 +219,23 @@ fn lex(src: &str, lang: Lang) -> Lexed {
             i = (i + 2).min(n);
             let raw = &src[start..i];
             let doc = raw.starts_with("/**") && !raw.starts_with("/**/") || raw.starts_with("/*!");
-            let text = raw.trim_start_matches("/**").trim_start_matches("/*!").trim_start_matches("/*").trim_end_matches("*/").lines().map(|l| l.trim().trim_start_matches('*').trim()).collect::<Vec<_>>().join("\n");
-            comments.push(Comment { line: l0, end_line: line, text: text.trim().to_string(), doc, line_style: false, trailing: line_has_code });
+            let text = raw
+                .trim_start_matches("/**")
+                .trim_start_matches("/*!")
+                .trim_start_matches("/*")
+                .trim_end_matches("*/")
+                .lines()
+                .map(|l| l.trim().trim_start_matches('*').trim())
+                .collect::<Vec<_>>()
+                .join("\n");
+            comments.push(Comment {
+                line: l0,
+                end_line: line,
+                text: text.trim().to_string(),
+                doc,
+                line_style: false,
+                trailing: line_has_code,
+            });
             mark(&mut comment_line, l0, line);
             if doc {
                 mark(&mut doc_line, l0, line);
@@ -245,7 +260,14 @@ fn lex(src: &str, lang: Lang) -> Lexed {
             i = (i + 3).min(n);
             // A docstring: a string statement right after a `def`/`class` line or at module start.
             if !line_has_code && (prev_sig == b':' || l0 == 1) {
-                comments.push(Comment { line: l0, end_line: line, text: body.trim().to_string(), doc: true, line_style: false, trailing: false });
+                comments.push(Comment {
+                    line: l0,
+                    end_line: line,
+                    text: body.trim().to_string(),
+                    doc: true,
+                    line_style: false,
+                    trailing: false,
+                });
                 mark(&mut comment_line, l0, line);
                 mark(&mut doc_line, l0, line);
             } else {
@@ -256,7 +278,11 @@ fn lex(src: &str, lang: Lang) -> Lexed {
             continue;
         }
         let raw_go = c == b'`' && matches!(lang, Lang::Go | Lang::TypeScript | Lang::Tsx | Lang::JavaScript);
-        let rust_raw = lang == Lang::Rust && c == b'r' && i + 1 < n && (b[i + 1] == b'"' || b[i + 1] == b'#') && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_'));
+        let rust_raw = lang == Lang::Rust
+            && c == b'r'
+            && i + 1 < n
+            && (b[i + 1] == b'"' || b[i + 1] == b'#')
+            && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_'));
         if rust_raw {
             let mut j = i + 1;
             let mut hashes = 0;
@@ -286,7 +312,11 @@ fn lex(src: &str, lang: Lang) -> Lexed {
                 continue;
             }
         }
-        if c == b'"' || raw_go || (c == b'\'' && lang != Lang::Rust) || (c == b'\'' && lang == Lang::Rust && i + 2 < n && (b[i + 2] == b'\'' || b[i + 1] == b'\\')) {
+        if c == b'"'
+            || raw_go
+            || (c == b'\'' && lang != Lang::Rust)
+            || (c == b'\'' && lang == Lang::Rust && i + 2 < n && (b[i + 2] == b'\'' || b[i + 1] == b'\\'))
+        {
             let q = c;
             let l0 = line;
             let verbatim = lang == Lang::CSharp && i > 0 && b[i - 1] == b'@';
@@ -329,10 +359,20 @@ fn re(cell: &'static OnceLock<Regex>, pat: &str) -> &'static Regex {
 fn marker(text: &str) -> Option<(String, String, Option<String>, Option<String>)> {
     static M: OnceLock<Regex> = OnceLock::new();
     static ISSUE: OnceLock<Regex> = OnceLock::new();
-    let c = re(&M, r"^(?:@)?(TODO|FIXME|HACK|XXX|BUG|DEPRECATED|OPTIMIZE)\b(?:\(([^)]{1,40})\))?(?:\s*@([\w.-]+))?[\s:,-]*(.*)").captures(text)?;
+    let c = re(
+        &M,
+        r"^(?:@)?(TODO|FIXME|HACK|XXX|BUG|DEPRECATED|OPTIMIZE)\b(?:\(([^)]{1,40})\))?(?:\s*@([\w.-]+))?[\s:,-]*(.*)",
+    )
+    .captures(text)?;
     let rest = c.get(4).map(|m| m.as_str().trim()).unwrap_or("");
-    let owner = c.get(2).or(c.get(3)).map(|m| m.as_str().trim().trim_start_matches('@').to_string()).filter(|o| !o.is_empty() && !o.chars().all(|ch| ch.is_ascii_digit() || ch == '#'));
-    let issue = re(&ISSUE, r"(#\d{1,7}\b|\b[A-Z][A-Z0-9]{1,9}-\d{1,7}\b|https?://\S+/(?:issues|pull)/\d+)").find(text).map(|m| m.as_str().to_string());
+    let owner = c
+        .get(2)
+        .or(c.get(3))
+        .map(|m| m.as_str().trim().trim_start_matches('@').to_string())
+        .filter(|o| !o.is_empty() && !o.chars().all(|ch| ch.is_ascii_digit() || ch == '#'));
+    let issue = re(&ISSUE, r"(#\d{1,7}\b|\b[A-Z][A-Z0-9]{1,9}-\d{1,7}\b|https?://\S+/(?:issues|pull)/\d+)")
+        .find(text)
+        .map(|m| m.as_str().to_string());
     Some((c[1].to_string(), rest.chars().take(200).collect(), owner, issue))
 }
 
@@ -369,14 +409,23 @@ fn looks_like_code(t: &str, lang: Lang) -> bool {
     if t.starts_with("http") || t.ends_with('.') && !t.ends_with("..") && t.contains(' ') && !t.contains('(') {
         return false;
     }
-    let ends = t.ends_with(';') || t.ends_with('{') || t.ends_with('}') || t.ends_with("};") || t.ends_with("})") || t.ends_with(");") || (lang == Lang::Python && t.ends_with(':') && !t.contains(". "));
+    let ends = t.ends_with(';')
+        || t.ends_with('{')
+        || t.ends_with('}')
+        || t.ends_with("};")
+        || t.ends_with("})")
+        || t.ends_with(");")
+        || (lang == Lang::Python && t.ends_with(':') && !t.contains(". "));
     if ends && !t.starts_with("e.g") {
         return true;
     }
     if re(&KW, r"^(?:if\s*\(|for\s*\(|for \w+ in |while\s*[\(\w]|return\b|import |from [\w.]+ import |def \w+\(|class \w+[\(:{ ]|const \w+\s*=|let (?:mut )?\w+\s*=|var \w+\s*=|fn \w+\(|pub (?:fn|struct|enum)|func \w+\(|print\(|console\.\w+\(|await \w|self\.\w+|this\.\w+|elif |else:|try:|except\b|raise \w|assert[\s(]|\}\s*else|@\w+\(|#\[)").is_match(t) {
         return true;
     }
-    if re(&ASSIGN, r"^[A-Za-z_][\w.\[\]'\x22]*\s*(?:[+\-*/]?=|:=)\s*\S").is_match(t) && !t.contains(" is ") && t.split_whitespace().count() <= 12 {
+    if re(&ASSIGN, r"^[A-Za-z_][\w.\[\]'\x22]*\s*(?:[+\-*/]?=|:=)\s*\S").is_match(t)
+        && !t.contains(" is ")
+        && t.split_whitespace().count() <= 12
+    {
         return true;
     }
     re(&CALL, r"^[A-Za-z_][\w.]*\([^)]*\)[;,]?$").is_match(t)
@@ -390,7 +439,14 @@ fn suppression(raw_line: &str, comment: Option<&str>) -> Option<(String, Vec<Str
     static ALLOW: OnceLock<Regex> = OnceLock::new();
     static PRAGMA: OnceLock<Regex> = OnceLock::new();
     static NOLINT: OnceLock<Regex> = OnceLock::new();
-    let split = |s: &str| s.split([',', ' ']).map(|x| x.trim()).filter(|x| !x.is_empty() && !x.starts_with("--")).map(String::from).take(8).collect::<Vec<_>>();
+    let split = |s: &str| {
+        s.split([',', ' '])
+            .map(|x| x.trim())
+            .filter(|x| !x.is_empty() && !x.starts_with("--"))
+            .map(String::from)
+            .take(8)
+            .collect::<Vec<_>>()
+    };
     // Attributes and pragmas live outside comments.
     let t = raw_line.trim_start();
     if let Some(c) = re(&ALLOW, r"^#!?\[allow\(([^)]*)\)\]").captures(t) {
@@ -403,10 +459,23 @@ fn suppression(raw_line: &str, comment: Option<&str>) -> Option<(String, Vec<Str
     if let Some(m) = re(&ESLINT, r"^eslint-disable(?:-next-line|-line)?\b\s*([^*]*)").captures(c) {
         return Some(("eslint-disable".into(), split(m[1].split("--").next().unwrap_or(""))));
     }
-    for (pat, kind) in [("@ts-ignore", "@ts-ignore"), ("@ts-expect-error", "@ts-expect-error"), ("@ts-nocheck", "@ts-nocheck"), ("biome-ignore", "biome-ignore"), ("istanbul ignore", "istanbul ignore"), ("c8 ignore", "c8 ignore"), ("prettier-ignore", "prettier-ignore"), ("ReSharper disable", "ReSharper disable")] {
+    for (pat, kind) in [
+        ("@ts-ignore", "@ts-ignore"),
+        ("@ts-expect-error", "@ts-expect-error"),
+        ("@ts-nocheck", "@ts-nocheck"),
+        ("biome-ignore", "biome-ignore"),
+        ("istanbul ignore", "istanbul ignore"),
+        ("c8 ignore", "c8 ignore"),
+        ("prettier-ignore", "prettier-ignore"),
+        ("ReSharper disable", "ReSharper disable"),
+    ] {
         if let Some(rest) = c.strip_prefix(pat) {
             let rest = rest.trim();
-            let rules = if kind == "biome-ignore" || kind == "ReSharper disable" { split(rest.split(':').next().unwrap_or("")) } else { vec![] };
+            let rules = if kind == "biome-ignore" || kind == "ReSharper disable" {
+                split(rest.split(':').next().unwrap_or(""))
+            } else {
+                vec![]
+            };
             return Some((kind.into(), rules));
         }
     }
@@ -441,7 +510,8 @@ fn referenced_names(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for c in re(&TICK, r"`([^`\n]{3,80})`").captures_iter(text) {
         let s = c[1].trim();
-        if let Some(m) = re(&CALL, r"^(?:[A-Za-z_][A-Za-z0-9_]*(?:\.|::))*([A-Za-z_][A-Za-z0-9_]{3,})\(\)$").captures(s) {
+        if let Some(m) = re(&CALL, r"^(?:[A-Za-z_][A-Za-z0-9_]*(?:\.|::))*([A-Za-z_][A-Za-z0-9_]{3,})\(\)$").captures(s)
+        {
             out.push(m[1].to_string());
         }
     }
@@ -461,7 +531,9 @@ fn is_public(lang: Lang, sym_line: &str, name: &str, container: bool) -> bool {
         Lang::Rust => t.starts_with("pub "),
         Lang::Go => name.chars().next().is_some_and(|c| c.is_ascii_uppercase()),
         Lang::Python => !name.starts_with('_'),
-        Lang::TypeScript | Lang::Tsx | Lang::JavaScript => t.starts_with("export ") || container && !t.starts_with("private ") && !t.starts_with('#'),
+        Lang::TypeScript | Lang::Tsx | Lang::JavaScript => {
+            t.starts_with("export ") || container && !t.starts_with("private ") && !t.starts_with('#')
+        }
         Lang::CSharp => t.contains("public ") || t.contains("protected "),
     }
 }
@@ -512,7 +584,8 @@ fn analyze_file(idx: &CodeIndex, fi: usize) -> FileResult {
         documented: 0,
         undocumented: vec![],
     };
-    let item = |line: usize, text: &str| Item { path: f.path.clone(), line, text: text.chars().take(220).collect(), test };
+    let item =
+        |line: usize, text: &str| Item { path: f.path.clone(), line, text: text.chars().take(220).collect(), test };
 
     // Per comment: markers, placeholders, suppressions, stale names.
     let mut comment_on: HashMap<usize, &str> = HashMap::new();
@@ -522,7 +595,15 @@ fn analyze_file(idx: &CodeIndex, fi: usize) -> FileResult {
         for (k, l) in c.text.lines().enumerate() {
             let l = l.trim();
             if let Some((kind, text, owner, issue)) = marker(l) {
-                r.markers.push(Marker { kind, path: f.path.clone(), line: c.line + if c.line_style { 0 } else { k }, text, owner, issue, test });
+                r.markers.push(Marker {
+                    kind,
+                    path: f.path.clone(),
+                    line: c.line + if c.line_style { 0 } else { k },
+                    text,
+                    owner,
+                    issue,
+                    test,
+                });
             }
         }
         // Only a comment that is the placeholder, not prose that mentions "the rest of the file".
@@ -533,7 +614,10 @@ fn analyze_file(idx: &CodeIndex, fi: usize) -> FileResult {
             // In the file's own naming style: SQL, PromQL or another language's API named in a
             // comment isn't this code.
             let style_ok = match f.lang {
-                Lang::Python | Lang::Rust => !name.chars().any(|c| c.is_ascii_uppercase()) || name.chars().next().is_some_and(|c| c.is_ascii_uppercase()) && !name.contains('_'),
+                Lang::Python | Lang::Rust => {
+                    !name.chars().any(|c| c.is_ascii_uppercase())
+                        || name.chars().next().is_some_and(|c| c.is_ascii_uppercase()) && !name.contains('_')
+                }
                 _ => !name.contains('_') || name.starts_with('_'),
             } && !name.chars().all(|c| c.is_ascii_uppercase() || c == '_' || c.is_ascii_digit());
             if style_ok && !idx.knows_identifier(&name) {
@@ -545,7 +629,14 @@ fn analyze_file(idx: &CodeIndex, fi: usize) -> FileResult {
     for (i, raw) in lines.iter().enumerate() {
         let ln = i + 1;
         if let Some((kind, rules)) = suppression(raw, comment_on.get(&ln).copied()) {
-            r.suppressions.push(Suppression { kind, path: f.path.clone(), line: ln, rules, text: raw.trim().chars().take(160).collect(), test });
+            r.suppressions.push(Suppression {
+                kind,
+                path: f.path.clone(),
+                line: ln,
+                rules,
+                text: raw.trim().chars().take(160).collect(),
+                test,
+            });
         }
     }
     // Commented-out code: runs of consecutive line comments that read as code.
@@ -574,24 +665,33 @@ fn analyze_file(idx: &CodeIndex, fi: usize) -> FileResult {
     }
     // Doc coverage of public code (not in tests).
     if !test {
-        let doc_end: HashMap<usize, bool> = lx.comments.iter().filter(|c| !c.trailing).map(|c| (c.end_line, c.doc)).collect();
+        let doc_end: HashMap<usize, bool> =
+            lx.comments.iter().filter(|c| !c.trailing).map(|c| (c.end_line, c.doc)).collect();
         let doc_start: HashMap<usize, bool> = lx.comments.iter().map(|c| (c.line, c.doc)).collect();
         for s in idx.symbols_in(&f.path) {
-            if !matches!(s.kind.as_str(), "function" | "method" | "class" | "struct" | "interface" | "trait" | "enum" | "type" | "record") {
+            if !matches!(
+                s.kind.as_str(),
+                "function" | "method" | "class" | "struct" | "interface" | "trait" | "enum" | "type" | "record"
+            ) {
                 continue;
             }
             let line = lines.get(s.line.saturating_sub(1)).copied().unwrap_or("");
-            if !is_public(f.lang, line, &s.name, s.container.is_some()) || s.name.len() < 3 || s.name.starts_with("test") {
+            if !is_public(f.lang, line, &s.name, s.container.is_some())
+                || s.name.len() < 3
+                || s.name.starts_with("test")
+            {
                 continue;
             }
             r.public += 1;
             // A comment ending right above (skipping attributes / decorators), or a docstring
             // within the first lines of the body.
             let mut l = s.line.saturating_sub(1);
-            while l > 0 && lines.get(l - 1).is_some_and(|t| {
-                let t = t.trim_start();
-                t.starts_with('@') || t.starts_with("#[") || t.starts_with('[') && f.lang == Lang::CSharp
-            }) {
+            while l > 0
+                && lines.get(l - 1).is_some_and(|t| {
+                    let t = t.trim_start();
+                    t.starts_with('@') || t.starts_with("#[") || t.starts_with('[') && f.lang == Lang::CSharp
+                })
+            {
                 l -= 1;
             }
             let above = doc_end.contains_key(&l);
@@ -599,7 +699,13 @@ fn analyze_file(idx: &CodeIndex, fi: usize) -> FileResult {
             if above || below {
                 r.documented += 1;
             } else {
-                r.undocumented.push(Undocumented { name: s.name.clone(), kind: s.kind.clone(), path: f.path.clone(), line: s.line, used_by: 0 });
+                r.undocumented.push(Undocumented {
+                    name: s.name.clone(),
+                    kind: s.kind.clone(),
+                    path: f.path.clone(),
+                    line: s.line,
+                    used_by: 0,
+                });
             }
         }
     }
@@ -612,7 +718,10 @@ pub fn analyze(idx: &CodeIndex) -> CommentsReport {
     let threads = std::thread::available_parallelism().map(|x| x.get()).unwrap_or(4).min(8);
     let chunk = n.div_ceil(threads).max(1);
     let results: Vec<FileResult> = std::thread::scope(|s| {
-        let hs: Vec<_> = (0..n).step_by(chunk).map(|a| s.spawn(move || (a..(a + chunk).min(n)).map(|i| analyze_file(idx, i)).collect::<Vec<_>>())).collect();
+        let hs: Vec<_> = (0..n)
+            .step_by(chunk)
+            .map(|a| s.spawn(move || (a..(a + chunk).min(n)).map(|i| analyze_file(idx, i)).collect::<Vec<_>>()))
+            .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     });
 
@@ -699,12 +808,19 @@ pub fn analyze(idx: &CodeIndex) -> CommentsReport {
     suppression_counts.sort_by(|a, b| b.count.cmp(&a.count));
     let suppressions_total = sups.len();
     // Blanket suppressions (no rule named) first: they hide everything.
-    sups.sort_by(|a, b| (a.test, !a.rules.is_empty(), &a.path, a.line).cmp(&(b.test, !b.rules.is_empty(), &b.path, b.line)));
+    sups.sort_by(|a, b| {
+        (a.test, !a.rules.is_empty(), &a.path, a.line).cmp(&(b.test, !b.rules.is_empty(), &b.path, b.line))
+    });
     sups.truncate(MAX_ITEMS);
 
     // A name no identifier carries may still be text elsewhere (a string, a config key): stale
     // only when no other file mentions it.
-    let names: Vec<String> = stale.iter().filter_map(|i| i.text.split('`').nth(1).map(String::from)).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    let names: Vec<String> = stale
+        .iter()
+        .filter_map(|i| i.text.split('`').nth(1).map(String::from))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
     let found = idx.files_containing(&names);
     stale.retain(|i| {
         let Some(n) = i.text.split('`').nth(1) else { return true };
@@ -730,7 +846,10 @@ pub fn analyze(idx: &CodeIndex) -> CommentsReport {
     // Files that depend on the defining file and use the name: `length` used everywhere
     // counts only where it can be this definition.
     for u in &mut undocumented {
-        if defs.get(u.name.as_str()) == Some(&1) && u.name.len() >= 5 && !crate::index::STOP_NAMES.contains(&u.name.as_str()) {
+        if defs.get(u.name.as_str()) == Some(&1)
+            && u.name.len() >= 5
+            && !crate::index::STOP_NAMES.contains(&u.name.as_str())
+        {
             let users: std::collections::HashSet<&str> = idx.files_using(&u.name).into_iter().map(|(p, _)| p).collect();
             // A name hundreds of files use (`length`, `created_at`) is mostly not this definition.
             if users.len() > 150 {
@@ -742,10 +861,13 @@ pub fn analyze(idx: &CodeIndex) -> CommentsReport {
     undocumented.sort_by(|a, b| b.used_by.cmp(&a.used_by).then(a.path.cmp(&b.path)));
     undocumented.truncate(MAX_ITEMS / 2);
 
-    let mut dirs: Vec<DirStats> = dirs.into_iter().map(|(dir, mut d)| {
-        d.dir = dir;
-        d
-    }).collect();
+    let mut dirs: Vec<DirStats> = dirs
+        .into_iter()
+        .map(|(dir, mut d)| {
+            d.dir = dir;
+            d
+        })
+        .collect();
     dirs.sort_by(|a, b| b.code_lines.cmp(&a.code_lines));
     dirs.truncate(80);
 
@@ -822,9 +944,23 @@ mod tests {
 
     #[test]
     fn suppressions() {
-        assert_eq!(suppression("// eslint-disable-next-line no-console, react/no-danger", Some("eslint-disable-next-line no-console, react/no-danger")).unwrap().1, vec!["no-console", "react/no-danger"]);
-        assert_eq!(suppression("x = 1  # type: ignore[attr-defined]", Some("type: ignore[attr-defined]")).unwrap().0, "type: ignore");
-        assert_eq!(suppression("#[allow(dead_code)]", None).unwrap(), ("#[allow]".into(), vec!["dead_code".to_string()]));
+        assert_eq!(
+            suppression(
+                "// eslint-disable-next-line no-console, react/no-danger",
+                Some("eslint-disable-next-line no-console, react/no-danger")
+            )
+            .unwrap()
+            .1,
+            vec!["no-console", "react/no-danger"]
+        );
+        assert_eq!(
+            suppression("x = 1  # type: ignore[attr-defined]", Some("type: ignore[attr-defined]")).unwrap().0,
+            "type: ignore"
+        );
+        assert_eq!(
+            suppression("#[allow(dead_code)]", None).unwrap(),
+            ("#[allow]".into(), vec!["dead_code".to_string()])
+        );
         assert_eq!(suppression("y()  # noqa: E501", Some("noqa: E501")).unwrap().1, vec!["E501"]);
     }
 }

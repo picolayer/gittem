@@ -1,26 +1,26 @@
 //! `gm hub`: serves the web GUI, the REST/SSE API, and the node WebSocket.
 
 mod api;
-pub mod deps;
-pub mod design;
-pub mod projects;
-pub mod state;
+pub mod cache;
 pub mod conflicts;
 pub mod context;
 pub mod context_quality;
+pub mod cov;
+pub mod deps;
+pub mod design;
+pub mod diag;
+pub mod edit;
 pub mod fresh;
+pub mod lifecycle;
+pub mod lsp;
+pub mod procs;
+pub mod projects;
+pub mod state;
+pub mod team;
+mod team_api;
 pub mod watch;
 pub mod watches;
 pub mod worktrees;
-pub mod team;
-mod team_api;
-pub mod cache;
-pub mod diag;
-pub mod lsp;
-pub mod edit;
-pub mod cov;
-pub mod procs;
-pub mod lifecycle;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -86,7 +86,8 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     let repo = match args.repo {
         Some(p) => {
             let abs = if p.is_absolute() { p } else { std::env::current_dir()?.join(p) };
-            let proj = hub.add_project(&abs.to_string_lossy(), None, true).map_err(|e| anyhow::anyhow!("--repo: {e}"))?;
+            let proj =
+                hub.add_project(&abs.to_string_lossy(), None, true).map_err(|e| anyhow::anyhow!("--repo: {e}"))?;
             hub.set_default_project(&proj.id);
             Some(proj.path.clone())
         }
@@ -104,7 +105,10 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     }
     team::spawn(hub.clone());
     cache::pull_parse_packs(&hub, std::time::Duration::from_secs(20)).await;
-    let api = api::router().merge(team_api::local_router()).merge(team_api::cache_router()).layer(middleware::from_fn_with_state(hub.clone(), auth));
+    let api = api::router()
+        .merge(team_api::local_router())
+        .merge(team_api::cache_router())
+        .layer(middleware::from_fn_with_state(hub.clone(), auth));
     let app = Router::new().nest("/api", api).fallback(static_files).with_state(hub.clone());
 
     // Read each project's forge (GitHub PRs, runs, issues) in the background, so the page is instant.
@@ -133,7 +137,10 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     if let Some(addr) = args.team_listen {
         let peers = team_api::peer_router().with_state(hub.clone());
         let l = tokio::net::TcpListener::bind(addr).await?;
-        println!("  team:   teammates reach this hub at {} (signed requests only)", hub.team.url.read().unwrap().clone().unwrap_or_default());
+        println!(
+            "  team:   teammates reach this hub at {} (signed requests only)",
+            hub.team.url.read().unwrap().clone().unwrap_or_default()
+        );
         tokio::spawn(async move {
             let _ = axum::serve(l, peers).await;
         });
@@ -194,15 +201,14 @@ async fn auth(State(hub): State<SharedHub>, req: Request, next: Next) -> Respons
         .uri()
         .query()
         .map(|q| {
-            q.split('&')
-                .filter_map(|kv| kv.split_once('='))
-                .any(|(k, v)| k == "token" && constant_eq(v, &hub.token))
+            q.split('&').filter_map(|kv| kv.split_once('=')).any(|(k, v)| k == "token" && constant_eq(v, &hub.token))
         })
         .unwrap_or(false);
     if header_ok || query_ok {
         next.run(req).await
     } else {
-        (StatusCode::UNAUTHORIZED, axum::Json(serde_json::json!({ "error": "missing or invalid token" }))).into_response()
+        (StatusCode::UNAUTHORIZED, axum::Json(serde_json::json!({ "error": "missing or invalid token" })))
+            .into_response()
     }
 }
 
@@ -229,11 +235,8 @@ async fn static_files(req: Request) -> Response {
     };
     let mime = mime_guess::from_path(name).first_or_octet_stream();
     let cache = if name == "index.html" { "no-cache" } else { "public, max-age=31536000, immutable" };
-    let accepts_gzip = req
-        .headers()
-        .get(header::ACCEPT_ENCODING)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.contains("gzip"));
+    let accepts_gzip =
+        req.headers().get(header::ACCEPT_ENCODING).and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains("gzip"));
     let compressible = matches!(mime.type_(), mime_guess::mime::TEXT)
         || matches!(mime.subtype().as_str(), "javascript" | "json" | "svg+xml" | "wasm");
     let builder = Response::builder()
@@ -241,10 +244,7 @@ async fn static_files(req: Request) -> Response {
         .header(header::CACHE_CONTROL, cache)
         .header(header::VARY, "accept-encoding");
     if accepts_gzip && compressible && file.data.len() > 1024 {
-        return builder
-            .header(header::CONTENT_ENCODING, "gzip")
-            .body(Body::from(gzipped(name, &file.data)))
-            .unwrap();
+        return builder.header(header::CONTENT_ENCODING, "gzip").body(Body::from(gzipped(name, &file.data))).unwrap();
     }
     builder.body(Body::from(file.data.into_owned())).unwrap()
 }
@@ -268,12 +268,23 @@ fn gzipped(name: &str, data: &[u8]) -> bytes::Bytes {
 
 /// The rules report and whole-tree check run for a project, from the index snapshot's cache
 /// (computed by the warm-up after each reindex) when there is one.
-pub fn context_quality_inputs(hub: &state::Hub, p: &projects::Project) -> anyhow::Result<(serde_json::Value, Option<std::sync::Arc<serde_json::Value>>)> {
+pub fn context_quality_inputs(
+    hub: &state::Hub,
+    p: &projects::Project,
+) -> anyhow::Result<(serde_json::Value, Option<std::sync::Arc<serde_json::Value>>)> {
     let _ = hub;
     match p.index() {
         Some(idx) => {
-            let rules = idx.derived("rules", || crate::rules::scan_with(&p.path, Some(&idx)).ok().and_then(|r| serde_json::to_value(r).ok())).ok_or_else(|| anyhow::anyhow!("rules scan failed"))?;
-            let checks = idx.derived("checks:tree", || crate::checks::run(&p.path, crate::checks::Mode::Tree, None).ok().and_then(|r| serde_json::to_value(&r).ok()));
+            let rules = idx
+                .derived("rules", || {
+                    crate::rules::scan_with(&p.path, Some(&idx)).ok().and_then(|r| serde_json::to_value(r).ok())
+                })
+                .ok_or_else(|| anyhow::anyhow!("rules scan failed"))?;
+            let checks = idx.derived("checks:tree", || {
+                crate::checks::run(&p.path, crate::checks::Mode::Tree, None)
+                    .ok()
+                    .and_then(|r| serde_json::to_value(&r).ok())
+            });
             Ok(((*rules).clone(), checks))
         }
         None => Ok((serde_json::to_value(crate::rules::scan(&p.path)?)?, None)),

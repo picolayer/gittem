@@ -138,11 +138,20 @@ pub async fn run(cmd: Cmd) -> Result<i32> {
             } else if quiet {
                 println!("{}", c.path);
             } else {
-                println!("{}  ({}, {} in {})", c.path, c.branch, if c.how == "copy" { "copied from the template" } else { "checked out" }, secs(c.ms));
+                println!(
+                    "{}  ({}, {} in {})",
+                    c.path,
+                    c.branch,
+                    if c.how == "copy" { "copied from the template" } else { "checked out" },
+                    secs(c.ms)
+                );
                 for n in &c.notes {
                     println!("  {n}");
                 }
-                println!("  {}", c.phases.iter().map(|(p, ms)| format!("{p} {}", secs(*ms))).collect::<Vec<_>>().join(", "));
+                println!(
+                    "  {}",
+                    c.phases.iter().map(|(p, ms)| format!("{p} {}", secs(*ms))).collect::<Vec<_>>().join(", ")
+                );
                 let failed: Vec<_> = c.steps.iter().filter(|s| !s.ok).collect();
                 for f in &failed {
                     println!("  setup step {} failed:\n{}", f.name, f.tail);
@@ -152,7 +161,11 @@ pub async fn run(cmd: Cmd) -> Result<i32> {
                 }
             }
             if let Some(cmd) = exec {
-                let st = std::process::Command::new("sh").args(["-c", &cmd]).current_dir(&c.path).status().map_err(|e| anyhow!("{cmd}: {e}"))?;
+                let st = std::process::Command::new("sh")
+                    .args(["-c", &cmd])
+                    .current_dir(&c.path)
+                    .status()
+                    .map_err(|e| anyhow!("{cmd}: {e}"))?;
                 return Ok(st.code().unwrap_or(1));
             }
             Ok(0)
@@ -172,8 +185,20 @@ pub async fn run(cmd: Cmd) -> Result<i32> {
                 println!("{}", serde_json::to_string_pretty(&rows)?);
             } else {
                 for r in rows {
-                    let extra = [r["by"].as_str().map(|b| format!("by {b}")), r["port_offset"].as_u64().filter(|p| *p > 0).map(|p| format!("ports +{p}"))].into_iter().flatten().collect::<Vec<_>>().join(", ");
-                    println!("{:<40} {}{}", r["branch"].as_str().unwrap_or("(detached)"), r["path"].as_str().unwrap_or(""), if extra.is_empty() { String::new() } else { format!("  ({extra})") });
+                    let extra = [
+                        r["by"].as_str().map(|b| format!("by {b}")),
+                        r["port_offset"].as_u64().filter(|p| *p > 0).map(|p| format!("ports +{p}")),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                    println!(
+                        "{:<40} {}{}",
+                        r["branch"].as_str().unwrap_or("(detached)"),
+                        r["path"].as_str().unwrap_or(""),
+                        if extra.is_empty() { String::new() } else { format!("  ({extra})") }
+                    );
                 }
             }
             Ok(0)
@@ -189,9 +214,16 @@ pub async fn run(cmd: Cmd) -> Result<i32> {
                 })();
                 match r {
                     Ok(r) => {
-                        println!("removed {}{}", r.path, r.trash.as_ref().map(|id| format!(" (gm worktree restore {id})")).unwrap_or_default());
+                        println!(
+                            "removed {}{}",
+                            r.path,
+                            r.trash.as_ref().map(|id| format!(" (gm worktree restore {id})")).unwrap_or_default()
+                        );
                         if r.branch_deleted {
-                            println!("  branch deleted{}", if r.trash.is_some() { " (restore recreates it)" } else { "" });
+                            println!(
+                                "  branch deleted{}",
+                                if r.trash.is_some() { " (restore recreates it)" } else { "" }
+                            );
                         }
                         for n in r.notes {
                             println!("  {n}");
@@ -216,7 +248,13 @@ pub async fn run(cmd: Cmd) -> Result<i32> {
                     }
                     for e in t {
                         let ago = (crate::sysdetect::now_ms().saturating_sub(e.removed)) / 60_000;
-                        println!("{:<40} {} ({} min ago{})", e.id, e.path, ago, if e.changed > 0 { format!(", {} uncommitted", e.changed) } else { String::new() });
+                        println!(
+                            "{:<40} {} ({} min ago{})",
+                            e.id,
+                            e.path,
+                            ago,
+                            if e.changed > 0 { format!(", {} uncommitted", e.changed) } else { String::new() }
+                        );
                     }
                 }
             }
@@ -231,7 +269,10 @@ pub async fn run(cmd: Cmd) -> Result<i32> {
             for n in &c.notes {
                 println!("  {n}");
             }
-            println!("  {}", c.phases.iter().map(|(p, ms)| format!("{p} {}", secs(*ms))).collect::<Vec<_>>().join(", "));
+            println!(
+                "  {}",
+                c.phases.iter().map(|(p, ms)| format!("{p} {}", secs(*ms))).collect::<Vec<_>>().join(", ")
+            );
             let failed = c.steps.iter().filter(|s| !s.ok).count();
             for f in c.steps.iter().filter(|s| !s.ok) {
                 println!("  setup step {} failed:\n{}", f.name, f.tail);
@@ -261,8 +302,17 @@ pub async fn run(cmd: Cmd) -> Result<i32> {
                     continue;
                 }
                 stop_services(&path);
-                match super::remove(&repo, &path, &RemoveOpts { delete_branch, agent: agent(), ..Default::default() }, &log) {
-                    Ok(r) => println!("removed {} ({b}: {why}){}", r.path, if r.branch_deleted { ", branch deleted" } else { "" }),
+                match super::remove(
+                    &repo,
+                    &path,
+                    &RemoveOpts { delete_branch, agent: agent(), ..Default::default() },
+                    &log,
+                ) {
+                    Ok(r) => println!(
+                        "removed {} ({b}: {why}){}",
+                        r.path,
+                        if r.branch_deleted { ", branch deleted" } else { "" }
+                    ),
                     Err(e) => eprintln!("{}: {e}", path.display()),
                 }
             }
@@ -282,13 +332,27 @@ pub async fn run(cmd: Cmd) -> Result<i32> {
             }
             match repo.template() {
                 Some(t) => {
-                    println!("{}\n  {} at {} ({}), built {} min ago in {}", t.image.as_deref().unwrap_or(&t.root), t.base, &t.commit[..10.min(t.commit.len())], t.how, crate::sysdetect::now_ms().saturating_sub(t.built) / 60_000, secs(t.ms));
+                    println!(
+                        "{}\n  {} at {} ({}), built {} min ago in {}",
+                        t.image.as_deref().unwrap_or(&t.root),
+                        t.base,
+                        &t.commit[..10.min(t.commit.len())],
+                        t.how,
+                        crate::sysdetect::now_ms().saturating_sub(t.built) / 60_000,
+                        secs(t.ms)
+                    );
                     for s in &t.steps {
                         println!("  {}: {} in {}", s.name, if s.ok { "ok" } else { "FAILED" }, secs(s.ms));
                     }
-                    println!("  {} step(s) ready: {}", t.hashes.len(), t.hashes.keys().cloned().collect::<Vec<_>>().join(", "));
+                    println!(
+                        "  {} step(s) ready: {}",
+                        t.hashes.len(),
+                        t.hashes.keys().cloned().collect::<Vec<_>>().join(", ")
+                    );
                 }
-                None => println!("no template yet: the first `gm worktree new` builds it (or `gm worktree template build`)"),
+                None => {
+                    println!("no template yet: the first `gm worktree new` builds it (or `gm worktree template build`)")
+                }
             }
             Ok(0)
         }
@@ -344,14 +408,17 @@ async fn hook(event: &str) -> Result<i32> {
             println!("{}", c.path);
         }
         _ => {
-            let path = PathBuf::from(v["worktree_path"].as_str().ok_or_else(|| anyhow!("hook input has no worktree_path"))?);
+            let path =
+                PathBuf::from(v["worktree_path"].as_str().ok_or_else(|| anyhow!("hook input has no worktree_path"))?);
             if !path.exists() {
                 return Ok(0);
             }
             let repo = Repo::discover(&path)?;
             stop_services(&path);
             // Claude Code asked the person already; the trash keeps anything uncommitted.
-            super::remove(&repo, &path, &RemoveOpts { force: true, agent: true, ..Default::default() }, &|s| eprintln!("{s}"))?;
+            super::remove(&repo, &path, &RemoveOpts { force: true, agent: true, ..Default::default() }, &|s| {
+                eprintln!("{s}")
+            })?;
         }
     }
     Ok(0)
@@ -359,7 +426,10 @@ async fn hook(event: &str) -> Result<i32> {
 
 fn hub_token() -> Option<(String, String)> {
     let url = std::env::var("GITTEM_HUB").unwrap_or_else(|_| "http://127.0.0.1:7420".into());
-    let token = std::env::var("GITTEM_TOKEN").ok().or_else(|| std::fs::read_to_string(crate::sysdetect::gittem_dir().join("hub.token")).ok()).map(|t| t.trim().to_string())?;
+    let token = std::env::var("GITTEM_TOKEN")
+        .ok()
+        .or_else(|| std::fs::read_to_string(crate::sysdetect::gittem_dir().join("hub.token")).ok())
+        .map(|t| t.trim().to_string())?;
     Some((url, token))
 }
 
@@ -371,7 +441,12 @@ fn stop_services(path: &Path) {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
         rt.block_on(async {
             let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).build().ok()?;
-            http.post(format!("{url}/api/worktrees/stop-services")).bearer_auth(&token).json(&serde_json::json!({ "path": path })).send().await.ok()
+            http.post(format!("{url}/api/worktrees/stop-services"))
+                .bearer_auth(&token)
+                .json(&serde_json::json!({ "path": path }))
+                .send()
+                .await
+                .ok()
         })
     })
     .join();
@@ -380,9 +455,14 @@ fn stop_services(path: &Path) {
 /// Branches whose pull request was merged, from the hub (when it runs).
 async fn merged_prs() -> Vec<String> {
     let Some((url, token)) = hub_token() else { return Vec::new() };
-    let Ok(http) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(5)).build() else { return Vec::new() };
+    let Ok(http) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(5)).build() else {
+        return Vec::new();
+    };
     let Ok(r) = http.get(format!("{url}/api/worktrees")).bearer_auth(&token).send().await else { return Vec::new() };
     let v: serde_json::Value = r.json().await.unwrap_or_default();
     let list = v["worktrees"].as_array().or_else(|| v.as_array()).cloned().unwrap_or_default();
-    list.iter().filter(|w| w["pr"]["state"].as_str() == Some("merged")).filter_map(|w| w["branch"].as_str().map(String::from)).collect()
+    list.iter()
+        .filter(|w| w["pr"]["state"].as_str() == Some("merged"))
+        .filter_map(|w| w["branch"].as_str().map(String::from))
+        .collect()
 }

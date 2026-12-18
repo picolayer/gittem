@@ -140,7 +140,27 @@ fn looks_like_path(s: &str) -> bool {
 
 fn looks_like_file(s: &str) -> bool {
     let s = s.trim();
-    (s.starts_with('.') && s.len() > 1 && !s.contains(' ') && !s.contains('(')) || (s.contains('.') && !s.contains(' ') && !s.contains('(') && s.rsplit('.').next().is_some_and(|e| matches!(e, "json" | "lock" | "lockb" | "yaml" | "yml" | "toml" | "env" | "pem" | "key" | "md" | "sqlite" | "zip")))
+    (s.starts_with('.') && s.len() > 1 && !s.contains(' ') && !s.contains('('))
+        || (s.contains('.')
+            && !s.contains(' ')
+            && !s.contains('(')
+            && s.rsplit('.').next().is_some_and(|e| {
+                matches!(
+                    e,
+                    "json"
+                        | "lock"
+                        | "lockb"
+                        | "yaml"
+                        | "yml"
+                        | "toml"
+                        | "env"
+                        | "pem"
+                        | "key"
+                        | "md"
+                        | "sqlite"
+                        | "zip"
+                )
+            }))
 }
 
 const LOCKFILES: &[(&str, &[&str])] = &[
@@ -166,7 +186,11 @@ fn item(id: &str, description: &str, kind: &str, body: &[(&str, String)], source
 }
 
 fn list(items: &[String]) -> String {
-    if items.len() == 1 { q(&items[0]) } else { format!("[{}]", items.iter().map(|s| q(s)).collect::<Vec<_>>().join(", ")) }
+    if items.len() == 1 {
+        q(&items[0])
+    } else {
+        format!("[{}]", items.iter().map(|s| q(s)).collect::<Vec<_>>().join(", "))
+    }
 }
 
 /// Draft a check for a prose rule, if it is mechanically checkable.
@@ -176,18 +200,15 @@ pub fn draft(text: &str, scope: &str, source: Option<&str>) -> Option<Draft> {
     let t = text.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
     let spans: Vec<String> = r.span.captures_iter(text).map(|c| c[1].trim().to_string()).collect();
     let negated = r.neg.is_match(&t);
-    let mk = |id: String, kind: &'static str, confidence: &'static str, body: Vec<(&str, String)>, explain: String| Draft {
-        yaml: item(&id, text.trim(), kind, &body, source),
-        id,
-        kind,
-        confidence,
-        explain,
+    let mk = |id: String, kind: &'static str, confidence: &'static str, body: Vec<(&str, String)>, explain: String| {
+        Draft { yaml: item(&id, text.trim(), kind, &body, source), id, kind, confidence, explain }
     };
 
     // 1. Package manager: "use pnpm, not npm" -> no npm/yarn/bun lockfiles.
     if let Some(c) = r.pkg.captures(&t) {
         let (good, bad) = (c[1].to_string(), c[2].to_string());
-        let files: Vec<String> = LOCKFILES.iter().filter(|(p, _)| *p != good).flat_map(|(_, f)| f.iter().map(|s| s.to_string())).collect();
+        let files: Vec<String> =
+            LOCKFILES.iter().filter(|(p, _)| *p != good).flat_map(|(_, f)| f.iter().map(|s| s.to_string())).collect();
         return Some(mk(
             format!("{good}-only"),
             "forbid_file",
@@ -199,26 +220,66 @@ pub fn draft(text: &str, scope: &str, source: Option<&str>) -> Option<Draft> {
     if let Some(c) = r.pkg_neg.captures(&t).filter(|_| !t.contains("script")) {
         let bad = c[1].to_string();
         let files: Vec<String> = lockfiles(&bad).into_iter().map(|f| scoped(f, scope)).collect();
-        return Some(mk(format!("no-{bad}"), "forbid_file", "high", vec![("paths", list(&files))], format!("Using {bad} leaves its lockfile behind.")));
+        return Some(mk(
+            format!("no-{bad}"),
+            "forbid_file",
+            "high",
+            vec![("paths", list(&files))],
+            format!("Using {bad} leaves its lockfile behind."),
+        ));
     }
 
     // 2. File length: "keep files under 400 lines".
-    if let Some(c) = r.max_lines.captures(&t).filter(|_| !["function", "method", "line length", "characters", "chars", "columns", "pr ", "diff", "commit"].iter().any(|w| t.contains(w))) {
+    if let Some(c) = r.max_lines.captures(&t).filter(|_| {
+        !["function", "method", "line length", "characters", "chars", "columns", "pr ", "diff", "commit"]
+            .iter()
+            .any(|w| t.contains(w))
+    }) {
         let n: usize = c[1].parse().ok()?;
-        let paths = spans.iter().find(|s| s.contains('*') || s.starts_with("*.")).map(|s| scoped(&path_glob(s, ""), scope)).unwrap_or_else(|| scoped(&lang_paths(&t, ""), scope));
-        return Some(mk(format!("max-{n}-lines"), "max_lines", "medium", vec![("max", n.to_string()), ("paths", q(&paths))], format!("Flags files longer than {n} lines.")));
+        let paths = spans
+            .iter()
+            .find(|s| s.contains('*') || s.starts_with("*."))
+            .map(|s| scoped(&path_glob(s, ""), scope))
+            .unwrap_or_else(|| scoped(&lang_paths(&t, ""), scope));
+        return Some(mk(
+            format!("max-{n}-lines"),
+            "max_lines",
+            "medium",
+            vec![("max", n.to_string()), ("paths", q(&paths))],
+            format!("Flags files longer than {n} lines."),
+        ));
     }
 
     // 3. Immutable paths: "never edit migrations", "migrations are immutable once merged".
     let edits = ["edit", "modify", "change", "rewrite", "touch", "alter", "immutable", "append-only", "append only"];
-    if t.contains("migration") && edits.iter().any(|w| t.contains(w)) && (negated || t.contains("immutable") || t.contains("append")) {
-        let paths = spans.iter().find(|s| looks_like_path(s)).map(|s| path_glob(s, scope)).unwrap_or_else(|| scoped("**/migrations/**", scope));
-        return Some(mk("immutable-migrations".into(), "immutable", "high", vec![("paths", q(&paths))], "Fails when a migration that exists on the base branch is modified or deleted; new migrations are fine.".into()));
+    if t.contains("migration")
+        && edits.iter().any(|w| t.contains(w))
+        && (negated || t.contains("immutable") || t.contains("append"))
+    {
+        let paths = spans
+            .iter()
+            .find(|s| looks_like_path(s))
+            .map(|s| path_glob(s, scope))
+            .unwrap_or_else(|| scoped("**/migrations/**", scope));
+        return Some(mk(
+            "immutable-migrations".into(),
+            "immutable",
+            "high",
+            vec![("paths", q(&paths))],
+            "Fails when a migration that exists on the base branch is modified or deleted; new migrations are fine."
+                .into(),
+        ));
     }
     if negated && ["edit", "modify", "touch", "change"].iter().any(|w| t.contains(&format!("{w} "))) {
         if let Some(p) = spans.iter().find(|s| looks_like_path(s) || looks_like_file(s)) {
             let g = path_glob(p, scope);
-            return Some(mk(format!("immutable-{}", slug(p)), "immutable", "medium", vec![("paths", q(&g))], format!("Fails when {p} changes vs the base branch.")));
+            return Some(mk(
+                format!("immutable-{}", slug(p)),
+                "immutable",
+                "medium",
+                vec![("paths", q(&g))],
+                format!("Fails when {p} changes vs the base branch."),
+            ));
         }
     }
 
@@ -235,12 +296,18 @@ pub fn draft(text: &str, scope: &str, source: Option<&str>) -> Option<Draft> {
             .or_else(|| r.import_bare.captures(&t).map(|c| (c[1].to_string(), None)));
         if let Some((m, p)) = pair {
             // Prefer the original-case code spans when they line up.
-            let pick = |tok: &str| spans.iter().find(|s| s.to_lowercase() == clean(tok)).cloned().unwrap_or_else(|| clean(tok));
+            let pick = |tok: &str| {
+                spans.iter().find(|s| s.to_lowercase() == clean(tok)).cloned().unwrap_or_else(|| clean(tok))
+            };
             let module = pick(&m);
             let module = module.trim_end_matches('/').to_string();
             if !module.is_empty() && !["anything", "the", "from", "it", "them", "code"].contains(&module.as_str()) {
                 let paths = p.map(|p| path_glob(&pick(&p), scope)).unwrap_or_else(|| scoped("**", scope));
-                let mods = if module.contains('/') && !module.contains('*') && !module.starts_with('@') && !module.starts_with('.') {
+                let mods = if module.contains('/')
+                    && !module.contains('*')
+                    && !module.starts_with('@')
+                    && !module.starts_with('.')
+                {
                     vec![module.clone(), format!("{module}/**")]
                 } else {
                     vec![module.clone()]
@@ -250,7 +317,9 @@ pub fn draft(text: &str, scope: &str, source: Option<&str>) -> Option<Draft> {
                     "forbid_import",
                     "medium",
                     vec![("paths", q(&paths)), ("modules", list(&mods))],
-                    format!("Flags imports of {module} (Rust use/include, TS/JS import/require, Python import, Go import). Add `aliases` if the code uses path aliases like @/."),
+                    format!(
+                        "Flags imports of {module} (Rust use/include, TS/JS import/require, Python import, Go import). Add `aliases` if the code uses path aliases like @/."
+                    ),
                 ));
             }
         }
@@ -260,22 +329,27 @@ pub fn draft(text: &str, scope: &str, source: Option<&str>) -> Option<Draft> {
     if let Some(c) = r.every.captures(&t) {
         let subj = clean(&c[1]);
         let obj = clean(&c[2]);
-        let file = spans.iter().find(|s| looks_like_file(s) || s.to_lowercase().starts_with("readme")).cloned().or_else(|| match obj.as_str() {
-            o if o.starts_with("readme") => Some("README.md".into()),
-            o if o.starts_with("license") => Some("LICENSE".into()),
-            o if o.starts_with("changelog") => Some("CHANGELOG.md".into()),
-            o if o.contains('.') => Some(o.to_string()),
-            _ => None,
-        });
-        let dirs = spans.iter().find(|s| looks_like_path(s)).map(|s| s.trim_end_matches('/').to_string()).or_else(|| match subj.as_str() {
-            "package" => Some("packages/*".into()),
-            "crate" => Some("crates/*".into()),
-            "app" => Some("apps/*".into()),
-            "service" => Some("services/*".into()),
-            "lib" | "librarie" | "library" => Some("libs/*".into()),
-            "plugin" => Some("plugins/*".into()),
-            _ => None,
-        });
+        let file =
+            spans.iter().find(|s| looks_like_file(s) || s.to_lowercase().starts_with("readme")).cloned().or_else(
+                || match obj.as_str() {
+                    o if o.starts_with("readme") => Some("README.md".into()),
+                    o if o.starts_with("license") => Some("LICENSE".into()),
+                    o if o.starts_with("changelog") => Some("CHANGELOG.md".into()),
+                    o if o.contains('.') => Some(o.to_string()),
+                    _ => None,
+                },
+            );
+        let dirs = spans.iter().find(|s| looks_like_path(s)).map(|s| s.trim_end_matches('/').to_string()).or_else(
+            || match subj.as_str() {
+                "package" => Some("packages/*".into()),
+                "crate" => Some("crates/*".into()),
+                "app" => Some("apps/*".into()),
+                "service" => Some("services/*".into()),
+                "lib" | "librarie" | "library" => Some("libs/*".into()),
+                "plugin" => Some("plugins/*".into()),
+                _ => None,
+            },
+        );
         if let (Some(file), Some(dirs)) = (file, dirs) {
             return Some(mk(
                 format!("{}-in-{}", slug(&file), slug(dirs.trim_end_matches("/*"))),
@@ -291,7 +365,12 @@ pub fn draft(text: &str, scope: &str, source: Option<&str>) -> Option<Draft> {
     if negated {
         if let Some(c) = r.commit.captures(&t) {
             let tok = clean(&c[1]);
-            let f = spans.iter().find(|s| looks_like_file(s)).cloned().or_else(|| looks_like_file(&tok).then(|| tok.clone())).or_else(|| (tok.starts_with("secret") || tok.starts_with("env")).then(|| ".env".to_string()));
+            let f = spans
+                .iter()
+                .find(|s| looks_like_file(s))
+                .cloned()
+                .or_else(|| looks_like_file(&tok).then(|| tok.clone()))
+                .or_else(|| (tok.starts_with("secret") || tok.starts_with("env")).then(|| ".env".to_string()));
             if let Some(f) = f {
                 let mut paths = vec![scoped(&f, scope)];
                 if f == ".env" {
@@ -301,17 +380,40 @@ pub fn draft(text: &str, scope: &str, source: Option<&str>) -> Option<Draft> {
                 if f == ".env" {
                     body.push(("except", q("**/.env.example")));
                 }
-                return Some(mk(format!("no-{}", slug(&f)), "forbid_file", "high", body, format!("Fails when {f} is in the tree (gitignored files are not checked).")));
+                return Some(mk(
+                    format!("no-{}", slug(&f)),
+                    "forbid_file",
+                    "high",
+                    body,
+                    format!("Fails when {f} is in the tree (gitignored files are not checked)."),
+                ));
             }
         }
         if let Some(f) = spans.iter().find(|s| looks_like_file(s) && (t.starts_with("no ") || t.contains(" no "))) {
-            return Some(mk(format!("no-{}", slug(f)), "forbid_file", "medium", vec![("paths", q(&scoped(f, scope)))], format!("Fails when {f} is in the tree.")));
+            return Some(mk(
+                format!("no-{}", slug(f)),
+                "forbid_file",
+                "medium",
+                vec![("paths", q(&scoped(f, scope)))],
+                format!("Fails when {f} is in the tree."),
+            ));
         }
     }
 
     // 7. Forbidden code: "no `console.log` in src", "never use `unwrap()` in library code".
     if negated {
-        const KNOWN: &[&str] = &["console.log", "console.debug", "debugger", "dbg!", "println!", "todo!", "unimplemented!", ".only(", "@ts-ignore", "eslint-disable"];
+        const KNOWN: &[&str] = &[
+            "console.log",
+            "console.debug",
+            "debugger",
+            "dbg!",
+            "println!",
+            "todo!",
+            "unimplemented!",
+            ".only(",
+            "@ts-ignore",
+            "eslint-disable",
+        ];
         let snippet = spans
             .iter()
             .find(|s| !looks_like_path(s) && !looks_like_file(s) && s.len() <= 60)
@@ -336,16 +438,36 @@ pub fn draft(text: &str, scope: &str, source: Option<&str>) -> Option<Draft> {
                 None => scoped(&lang_paths(&t, &snip.to_lowercase()), scope),
             };
             let mut body = vec![("pattern", q(&snippet_regex(&snip))), ("paths", q(&paths))];
-            if t.contains("test") && (t.contains("outside") || t.contains("except") || t.contains("production") || t.contains("non-test")) {
+            if t.contains("test")
+                && (t.contains("outside") || t.contains("except") || t.contains("production") || t.contains("non-test"))
+            {
                 body.push(("except", list(&["**/*.test.*".into(), "**/*.spec.*".into(), "**/tests/**".into()])));
             }
-            return Some(mk(format!("no-{}", slug(&snip)), "forbid_pattern", if spans.is_empty() { "medium" } else { "high" }, body, format!("Flags each line containing {snip}. Mark a deliberate exception with `gittem-allow: <id>` on the line or the line above.")));
+            return Some(mk(
+                format!("no-{}", slug(&snip)),
+                "forbid_pattern",
+                if spans.is_empty() { "medium" } else { "high" },
+                body,
+                format!(
+                    "Flags each line containing {snip}. Mark a deliberate exception with `gittem-allow: <id>` on the line or the line above."
+                ),
+            ));
         }
     }
 
     // 8. License headers.
     if (t.contains("license header") || t.contains("spdx") || t.contains("copyright header")) && !negated {
-        return Some(mk("license-header".into(), "require_pattern", "medium", vec![("pattern", q("(?i)(SPDX-License-Identifier|copyright)")), ("within_lines", "5".into()), ("paths", q(&scoped(&lang_paths(&t, ""), scope)))], "Each source file must mention its license in the first 5 lines.".into()));
+        return Some(mk(
+            "license-header".into(),
+            "require_pattern",
+            "medium",
+            vec![
+                ("pattern", q("(?i)(SPDX-License-Identifier|copyright)")),
+                ("within_lines", "5".into()),
+                ("paths", q(&scoped(&lang_paths(&t, ""), scope))),
+            ],
+            "Each source file must mention its license in the first 5 lines.".into(),
+        ));
     }
     None
 }
@@ -399,7 +521,11 @@ pub struct SuggestedCheck {
 }
 
 /// Mark prose rules that a check enforces, and draft checks for the checkable rest.
-pub fn annotate(root: &std::path::Path, files: &mut [RuleFile], unified: &mut [UnifiedRule]) -> (ChecksSummary, Vec<SuggestedCheck>) {
+pub fn annotate(
+    root: &std::path::Path,
+    files: &mut [RuleFile],
+    unified: &mut [UnifiedRule],
+) -> (ChecksSummary, Vec<SuggestedCheck>) {
     let cfg = super::load(root);
     for u in unified.iter_mut() {
         let srcs: Vec<(&str, usize)> = u.sources.iter().map(|s| (s.path.as_str(), s.line)).collect();
@@ -429,7 +555,12 @@ pub fn annotate(root: &std::path::Path, files: &mut [RuleFile], unified: &mut [U
         if d.id != base {
             d.yaml = d.yaml.replacen(&format!("- id: {base}\n"), &format!("- id: {}\n", d.id), 1);
         }
-        suggestions.push(SuggestedCheck { rule: u.text.clone(), scope: u.scope.clone(), sources: u.sources.clone(), draft: d });
+        suggestions.push(SuggestedCheck {
+            rule: u.text.clone(),
+            scope: u.scope.clone(),
+            sources: u.sources.clone(),
+            draft: d,
+        });
     }
     let summary = ChecksSummary {
         found: cfg.found,
@@ -489,7 +620,13 @@ mod tests {
 
     #[test]
     fn not_checkable() {
-        for text in ["Write clear commit messages", "Prefer small functions", "Ask before deleting files", "Run the tests before you finish", "Keep functions under 50 lines"] {
+        for text in [
+            "Write clear commit messages",
+            "Prefer small functions",
+            "Ask before deleting files",
+            "Run the tests before you finish",
+            "Keep functions under 50 lines",
+        ] {
             assert!(draft(text, "", None).is_none(), "{text}: {:?}", draft(text, "", None).map(|d| d.yaml));
         }
     }
@@ -504,7 +641,9 @@ mod tests {
 
     #[test]
     fn enforced_matching() {
-        let cfg = super::super::parse("checks:\n  - id: pnpm\n    kind: forbid_file\n    paths: package-lock.json\n    description: Use pnpm, not npm\n  - id: x\n    kind: max_lines\n    max: 3\n    description: something else entirely\n    source: AGENTS.md:9\n");
+        let cfg = super::super::parse(
+            "checks:\n  - id: pnpm\n    kind: forbid_file\n    paths: package-lock.json\n    description: Use pnpm, not npm\n  - id: x\n    kind: max_lines\n    max: 3\n    description: something else entirely\n    source: AGENTS.md:9\n",
+        );
         assert!(cfg.errors.is_empty(), "{:?}", cfg.errors);
         assert_eq!(enforced_by(&cfg.checks, &normalize("use pnpm not npm"), &[("CLAUDE.md", 1)]), vec!["pnpm"]);
         assert_eq!(enforced_by(&cfg.checks, &normalize("keep it short"), &[("AGENTS.md", 9)]), vec!["x"]);

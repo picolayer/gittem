@@ -149,11 +149,19 @@ fn max_lines() {
 
 #[test]
 fn yaml_errors_have_lines() {
-    let cfg = parse("checks:\n  - id: a\n    kind: forbid_pattern\n    pattern: '('\n  - id: b\n    kind: nope\n  - id: c\n    kind: max_lines\n    colour: red\n    max: 3\n  - id: a\n    kind: max_lines\n    max: 1\n  - id: d\n    kind: max_lines\n");
+    let cfg = parse(
+        "checks:\n  - id: a\n    kind: forbid_pattern\n    pattern: '('\n  - id: b\n    kind: nope\n  - id: c\n    kind: max_lines\n    colour: red\n    max: 3\n  - id: a\n    kind: max_lines\n    max: 1\n  - id: d\n    kind: max_lines\n",
+    );
     let got: Vec<_> = cfg.errors.iter().map(|e| (e.line, e.check.clone().unwrap_or_default())).collect();
     assert_eq!(
         got,
-        vec![(Some(4), "a".into()), (Some(6), "b".into()), (Some(9), "c".into()), (Some(11), "a".into()), (Some(14), "d".into())],
+        vec![
+            (Some(4), "a".into()),
+            (Some(6), "b".into()),
+            (Some(9), "c".into()),
+            (Some(11), "a".into()),
+            (Some(14), "d".into())
+        ],
         "{:#?}",
         cfg.errors
     );
@@ -190,7 +198,9 @@ fn change_mode_and_immutable() {
     r.git(&["add", "-A"]);
     r.git(&["commit", "-q", "-m", "init"]);
     r.git(&["checkout", "-q", "-b", "feature"]);
-    r.write("new.txt", "TODO new\n").write("migrations/001.sql", "create table a2;\n").write("migrations/003.sql", "x\n");
+    r.write("new.txt", "TODO new\n")
+        .write("migrations/001.sql", "create table a2;\n")
+        .write("migrations/003.sql", "x\n");
     r.git(&["add", "new.txt"]);
     r.git(&["commit", "-q", "-m", "feature"]);
     r.write("untracked.txt", "TODO untracked\n");
@@ -199,7 +209,12 @@ fn change_mode_and_immutable() {
     let rep = r.run(Mode::Change, None);
     assert_eq!(rep.base.base.as_deref(), Some("main"));
     let ch = rep.changed_files.clone().unwrap();
-    assert!(ch.contains(&"new.txt".to_string()) && ch.contains(&"untracked.txt".to_string()) && !ch.contains(&"old.txt".to_string()), "{ch:?}");
+    assert!(
+        ch.contains(&"new.txt".to_string())
+            && ch.contains(&"untracked.txt".to_string())
+            && !ch.contains(&"old.txt".to_string()),
+        "{ch:?}"
+    );
     let todo = one(&rep, "no-todo");
     assert_eq!(todo.violations.iter().map(|v| v.path.as_str()).collect::<Vec<_>>(), vec!["new.txt", "untracked.txt"]);
     let m = one(&rep, "migrations");
@@ -220,7 +235,8 @@ fn change_mode_and_immutable() {
 #[test]
 fn not_git_change_mode_falls_back() {
     let r = Repo::new("nogit");
-    r.write(".gittem/checks.yaml", "checks:\n  - id: x\n    kind: forbid_file\n    paths: '*.bak'\n").write("a.bak", "");
+    r.write(".gittem/checks.yaml", "checks:\n  - id: x\n    kind: forbid_file\n    paths: '*.bak'\n")
+        .write("a.bak", "");
     let rep = r.run(Mode::Change, None);
     assert_eq!(rep.mode, Mode::Tree);
     assert_eq!(one(&rep, "x").violation_count, 1);
@@ -246,7 +262,12 @@ fn commit_messages_of_a_change() {
     }
     let c = one(&r.run(Mode::Change, None), "conventional-commits");
     assert_eq!((c.status.as_str(), c.files_checked, c.violation_count), ("fail", 3, 2), "{c:?}");
-    assert!(c.violations[0].message.contains("`chore` isn't one of the types") && c.violations[1].excerpt.as_deref() == Some("fixed things"), "{:?}", c.violations);
+    assert!(
+        c.violations[0].message.contains("`chore` isn't one of the types")
+            && c.violations[1].excerpt.as_deref() == Some("fixed things"),
+        "{:?}",
+        c.violations
+    );
     // The whole tree has no commits to check; the commit before the base isn't checked either.
     assert_eq!(one(&r.run(Mode::Tree, None), "conventional-commits").status, "skipped");
     // The message being committed (the commit-msg hook).
@@ -254,5 +275,9 @@ fn commit_messages_of_a_change() {
     assert!(check_message(&cfg, "docs: say how\n\n# Please enter the commit message\n").is_empty());
     let p = check_message(&cfg, "Update docs\n");
     assert_eq!((p.len(), p[0].0.as_str(), p[0].1.as_str()), (1, "conventional-commits", "error"));
-    assert!(parse("version: 1\nchecks:\n  - id: x\n    kind: commit_message\n    convention: gitmoji\n").errors[0].message.contains("not known"));
+    assert!(
+        parse("version: 1\nchecks:\n  - id: x\n    kind: commit_message\n    convention: gitmoji\n").errors[0]
+            .message
+            .contains("not known")
+    );
 }

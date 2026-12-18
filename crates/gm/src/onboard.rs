@@ -68,7 +68,12 @@ fn git_facts(path: &Path) -> GitFacts {
     }
     let default_branch = git(path, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
         .map(|s| s.trim_start_matches("origin/").to_string())
-        .or_else(|| ["main", "master"].iter().find(|b| git(path, &["rev-parse", "--verify", "-q", b]).is_some()).map(|b| b.to_string()));
+        .or_else(|| {
+            ["main", "master"]
+                .iter()
+                .find(|b| git(path, &["rev-parse", "--verify", "-q", b]).is_some())
+                .map(|b| b.to_string())
+        });
     let branch = git(path, &["branch", "--show-current"]).filter(|s| !s.is_empty());
     GitFacts {
         is_repo: true,
@@ -84,13 +89,18 @@ fn test_frameworks(root: &Path, idx: &crate::index::CodeIndex) -> Vec<String> {
     let has = |p: &str| root.join(p).exists();
     let paths = idx.file_paths();
     let any = |f: &dyn Fn(&str) -> bool| paths.iter().any(|(p, _)| f(p));
-    if has("pytest.ini") || any(&|p| p.ends_with("conftest.py")) || std::fs::read_to_string(root.join("pyproject.toml")).is_ok_and(|s| s.contains("pytest")) {
+    if has("pytest.ini")
+        || any(&|p| p.ends_with("conftest.py"))
+        || std::fs::read_to_string(root.join("pyproject.toml")).is_ok_and(|s| s.contains("pytest"))
+    {
         out.push("pytest".into());
     }
     if has("Cargo.toml") {
         out.push("cargo test".into());
     }
-    if any(&|p| p.ends_with(".test.ts") || p.ends_with(".test.tsx") || p.ends_with(".spec.ts") || p.ends_with(".test.js")) {
+    if any(&|p| {
+        p.ends_with(".test.ts") || p.ends_with(".test.tsx") || p.ends_with(".spec.ts") || p.ends_with(".test.js")
+    }) {
         out.push("vitest / jest".into());
     }
     if any(&|p| p.contains("playwright") || p.ends_with(".e2e.ts")) || has("playwright.config.ts") {
@@ -133,7 +143,9 @@ fn ci(root: &Path) -> Vec<String> {
 /// Look at an existing repository and bring it into gittem.
 pub async fn onboard(path: &Path, name: Option<String>, dry_run: bool, hub: &HubTarget) -> anyhow::Result<Report> {
     let root = std::fs::canonicalize(path)?;
-    let name = name.unwrap_or_else(|| root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into()));
+    let name = name.unwrap_or_else(|| {
+        root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into())
+    });
     let r = root.clone();
     let (idx, index_ms) = tokio::task::spawn_blocking(move || {
         let t = Instant::now();
@@ -187,8 +199,14 @@ pub async fn onboard(path: &Path, name: Option<String>, dry_run: bool, hub: &Hub
                 f.into_iter().map(|f| f.path.clone()).collect()
             })
             .unwrap_or_default(),
-        agents_without_rules: rules.as_ref().map(|r| r.agents.iter().filter(|a| !a.has_instructions).map(|a| a.name.clone()).collect()).unwrap_or_default(),
-        rule_findings: rules.as_ref().map(|r| r.findings.iter().filter(|f| f.severity == "warning").count()).unwrap_or(0),
+        agents_without_rules: rules
+            .as_ref()
+            .map(|r| r.agents.iter().filter(|a| !a.has_instructions).map(|a| a.name.clone()).collect())
+            .unwrap_or_default(),
+        rule_findings: rules
+            .as_ref()
+            .map(|r| r.findings.iter().filter(|f| f.severity == "warning").count())
+            .unwrap_or(0),
         suggested_checks: rules.as_ref().map(|r| r.suggested_checks.len()).unwrap_or(0),
         has_checks: root.join(crate::checks::CONFIG_PATH).is_file(),
         services: topo_units,
@@ -224,10 +242,17 @@ pub async fn init(path: &Path, name: Option<String>, hub: &HubTarget) -> anyhow:
         return Ok((Init::Onboarded, onboard(&root, name, false, hub).await?));
     }
     if git(&root, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Some("true") {
-        let ok = Command::new(crate::sysdetect::git()).arg("-C").arg(&root).args(["init", "-q", "-b", "main"]).status()?.success();
+        let ok = Command::new(crate::sysdetect::git())
+            .arg("-C")
+            .arg(&root)
+            .args(["init", "-q", "-b", "main"])
+            .status()?
+            .success();
         anyhow::ensure!(ok, "git init failed");
     }
-    let name = name.unwrap_or_else(|| root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into()));
+    let name = name.unwrap_or_else(|| {
+        root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into())
+    });
     std::fs::create_dir_all(root.join(".gittem"))?;
     let write = |rel: &str, body: String| -> anyhow::Result<bool> {
         let p = root.join(rel);
@@ -239,7 +264,13 @@ pub async fn init(path: &Path, name: Option<String>, hub: &HubTarget) -> anyhow:
     };
     let mut wrote = Vec::new();
     for (rel, body) in [
-        (PROJECT_FILE, format!("# gittem project settings. Docs: https://gittem.com\nversion: 1\nname: {}\ndefault_branch: main\n", yaml_str(&name))),
+        (
+            PROJECT_FILE,
+            format!(
+                "# gittem project settings. Docs: https://gittem.com\nversion: 1\nname: {}\ndefault_branch: main\n",
+                yaml_str(&name)
+            ),
+        ),
         (crate::checks::CONFIG_PATH, CHECKS_TEMPLATE.to_string()),
         ("AGENTS.md", AGENTS_TEMPLATE.replace("{name}", &name)),
         (".gitignore", ".gittem/cache/\n".to_string()),
@@ -290,17 +321,25 @@ Instructions for coding agents (Claude Code, Codex, Cursor, …). Keep them shor
 ";
 
 fn yaml_str(s: &str) -> String {
-    if s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') { s.to_string() } else { format!("{s:?}") }
+    if s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') {
+        s.to_string()
+    } else {
+        format!("{s:?}")
+    }
 }
 
 fn project_yaml(r: &Report) -> String {
-    let mut s = String::from("# gittem project settings, written by `gm onboard`. Docs: https://gittem.com\nversion: 1\n");
+    let mut s =
+        String::from("# gittem project settings, written by `gm onboard`. Docs: https://gittem.com\nversion: 1\n");
     s += &format!("name: {}\n", yaml_str(&r.name));
     if let Some(b) = &r.git.default_branch {
         s += &format!("default_branch: {}\n", yaml_str(b));
     }
     if let Some(o) = &r.origin {
-        s += &format!("# The forge stays the origin; gittem reads its pull requests, CI runs, issues and boards.\norigin:\n  provider: {}\n  repo: {}/{}\n", o.provider, o.owner, o.name);
+        s += &format!(
+            "# The forge stays the origin; gittem reads its pull requests, CI runs, issues and boards.\norigin:\n  provider: {}\n  repo: {}/{}\n",
+            o.provider, o.owner, o.name
+        );
     }
     if !r.test_frameworks.is_empty() {
         s += "# Detected; `gm test --affected` picks the command per package.\ntests:\n";
@@ -316,7 +355,9 @@ async fn register(root: &Path, name: &str, hub: &HubTarget) -> String {
     if hub.skip {
         return "not added (--no-hub)".into();
     }
-    let token = hub.token.clone().or_else(|| std::fs::read_to_string(crate::sysdetect::gittem_dir().join("hub.token")).ok().map(|t| t.trim().to_string()));
+    let token = hub.token.clone().or_else(|| {
+        std::fs::read_to_string(crate::sysdetect::gittem_dir().join("hub.token")).ok().map(|t| t.trim().to_string())
+    });
     let Some(token) = token else {
         return format!("no hub token: start one with `gm hub --repo {}`", root.display());
     };
@@ -350,7 +391,9 @@ fn next_steps(r: &Report) -> Vec<String> {
         n.push("git init: gittem reads history and changes from git".into());
     }
     if r.origin.is_some() && r.github_auth.is_none() {
-        n.push("gh auth login (or set GITHUB_TOKEN for the hub): to see pull requests, CI runs, issues and boards".into());
+        n.push(
+            "gh auth login (or set GITHUB_TOKEN for the hub): to see pull requests, CI runs, issues and boards".into(),
+        );
     }
     if r.agent_rule_files.is_empty() {
         n.push("add AGENTS.md (and CLAUDE.md with `@AGENTS.md`): standing rules for coding agents".into());
@@ -358,9 +401,14 @@ fn next_steps(r: &Report) -> Vec<String> {
         n.push(format!("{} get no rules: see Agent rules in the GUI", r.agents_without_rules.join(", ")));
     }
     if !r.has_checks && r.suggested_checks > 0 {
-        n.push(format!("{} of your prose rules can be enforced: Agent rules → Checks writes .gittem/checks.yaml", r.suggested_checks));
+        n.push(format!(
+            "{} of your prose rules can be enforced: Agent rules → Checks writes .gittem/checks.yaml",
+            r.suggested_checks
+        ));
     }
-    n.push("claude mcp add gittem -- gm mcp: give coding agents the code index, impact analysis and GitHub view".into());
+    n.push(
+        "claude mcp add gittem -- gm mcp: give coding agents the code index, impact analysis and GitHub view".into(),
+    );
     n.push("gm test --affected: run only the tests a change affects".into());
     n
 }
@@ -378,7 +426,9 @@ pub fn render(r: &Report, created: Option<Init>) -> String {
     let mut s = String::new();
     match created {
         Some(Init::Created) => writeln!(s, "Created gittem project {} at {}", r.name, r.path).ok(),
-        Some(Init::Onboarded) => writeln!(s, "{} already has code: onboarded it instead of creating a new project.", r.path).ok(),
+        Some(Init::Onboarded) => {
+            writeln!(s, "{} already has code: onboarded it instead of creating a new project.", r.path).ok()
+        }
         Some(Init::AlreadyProject) => writeln!(s, "{} is already a gittem project.", r.path).ok(),
         None => writeln!(s, "Onboarded {} ({})", r.name, r.path).ok(),
     };
@@ -391,19 +441,44 @@ pub fn render(r: &Report, created: Option<Init>) -> String {
     s += "\n";
     let git = match (&r.git.branch, r.git.commits) {
         _ if !r.git.is_repo => "not a git repository".to_string(),
-        (b, c) => format!("{} · {} commits · default {}", b.as_deref().unwrap_or("(detached)"), c.unwrap_or(0), r.git.default_branch.as_deref().unwrap_or("?")),
+        (b, c) => format!(
+            "{} · {} commits · default {}",
+            b.as_deref().unwrap_or("(detached)"),
+            c.unwrap_or(0),
+            r.git.default_branch.as_deref().unwrap_or("?")
+        ),
     };
     row(&mut s, "git", git);
     row(
         &mut s,
         "origin",
         match &r.origin {
-            Some(o) => format!("{} ({})", o.web_url, if r.github_auth.is_some() { "signed in: PRs, CI, issues and boards show in gittem" } else { "not signed in" }),
+            Some(o) => format!(
+                "{} ({})",
+                o.web_url,
+                if r.github_auth.is_some() {
+                    "signed in: PRs, CI, issues and boards show in gittem"
+                } else {
+                    "not signed in"
+                }
+            ),
             None => "none on GitHub".into(),
         },
     );
-    row(&mut s, "code", format!("{} files, {} symbols ({langs}) · indexed in {:.1}s", r.files, r.symbols, r.index_ms as f64 / 1000.0));
-    row(&mut s, "tests", format!("{} test files · {}", r.test_files, if r.test_frameworks.is_empty() { "no runner found".into() } else { r.test_frameworks.join(", ") }));
+    row(
+        &mut s,
+        "code",
+        format!("{} files, {} symbols ({langs}) · indexed in {:.1}s", r.files, r.symbols, r.index_ms as f64 / 1000.0),
+    );
+    row(
+        &mut s,
+        "tests",
+        format!(
+            "{} test files · {}",
+            r.test_files,
+            if r.test_frameworks.is_empty() { "no runner found".into() } else { r.test_frameworks.join(", ") }
+        ),
+    );
     row(&mut s, "ci/cd", if r.ci.is_empty() { "none found".into() } else { r.ci.join(", ") });
     row(
         &mut s,
@@ -411,12 +486,33 @@ pub fn render(r: &Report, created: Option<Init>) -> String {
         if r.agent_rule_files.is_empty() {
             "none".into()
         } else {
-            format!("{} files ({}) · {} warnings", r.agent_rule_files.len(), r.agent_rule_files.iter().take(4).cloned().collect::<Vec<_>>().join(", "), r.rule_findings)
+            format!(
+                "{} files ({}) · {} warnings",
+                r.agent_rule_files.len(),
+                r.agent_rule_files.iter().take(4).cloned().collect::<Vec<_>>().join(", "),
+                r.rule_findings
+            )
         },
     );
-    row(&mut s, "checks", if r.has_checks { ".gittem/checks.yaml".into() } else { format!("none yet ({} suggested from your rules)", r.suggested_checks) });
+    row(
+        &mut s,
+        "checks",
+        if r.has_checks {
+            ".gittem/checks.yaml".into()
+        } else {
+            format!("none yet ({} suggested from your rules)", r.suggested_checks)
+        },
+    );
     let services = r.services.iter().map(|(k, v)| format!("{v} {k}")).collect::<Vec<_>>().join(", ");
-    row(&mut s, "services", if services.is_empty() { "none found".into() } else { format!("{services} · {} connections", r.service_links) });
+    row(
+        &mut s,
+        "services",
+        if services.is_empty() {
+            "none found".into()
+        } else {
+            format!("{services} · {} connections", r.service_links)
+        },
+    );
     if !r.wrote.is_empty() {
         row(&mut s, "wrote", r.wrote.join(", "));
     }

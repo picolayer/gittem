@@ -23,7 +23,8 @@ const CHECKED: usize = 200;
 pub fn report(p: &Project, idx: &CodeIndex, answer: &Value, scope: Option<&str>) -> Value {
     let mut cited = BTreeSet::new();
     paths(answer, &mut cited);
-    let changed: Vec<&str> = cited.iter().take(CHECKED).map(String::as_str).filter(|f| idx.disk_differs(f) == Some(true)).collect();
+    let changed: Vec<&str> =
+        cited.iter().take(CHECKED).map(String::as_str).filter(|f| idx.disk_differs(f) == Some(true)).collect();
 
     // Pending files the answer cites first, then the oldest changes.
     let pending = p.pending();
@@ -41,13 +42,17 @@ pub fn report(p: &Project, idx: &CodeIndex, answer: &Value, scope: Option<&str>)
     // What the index couldn't read, where it matters to this answer: inside its folder, or in
     // the languages of the files it cites. Generated files only when the answer covers a folder.
     let scope = scope.map(|s| s.trim_matches('/')).filter(|s| !s.is_empty() && *s != ".");
-    let langs: BTreeSet<&'static str> = cited.iter().filter_map(|f| Lang::from_path(std::path::Path::new(f))).map(|l| l.name()).collect();
+    let langs: BTreeSet<&'static str> =
+        cited.iter().filter_map(|f| Lang::from_path(std::path::Path::new(f))).map(|l| l.name()).collect();
     let here: Vec<(&str, Skip)> = idx
         .unparsed()
         .into_iter()
         .filter(|(f, why)| match scope {
             Some(s) => f.starts_with(&format!("{s}/")),
-            None => *why != Skip::Generated && Lang::from_path(std::path::Path::new(f)).is_some_and(|l| langs.contains(l.name())),
+            None => {
+                *why != Skip::Generated
+                    && Lang::from_path(std::path::Path::new(f)).is_some_and(|l| langs.contains(l.name()))
+            }
         })
         .collect();
 
@@ -126,7 +131,10 @@ pub fn note(r: &Value) -> String {
     let changed = strs(&r["changed"]);
     if !changed.is_empty() {
         let (it, has) = if changed.len() == 1 { ("it", "has") } else { ("them", "have") };
-        out.push(format!("{} {has} changed on disk since gittem indexed {it}: lines here may be off, so read {it} before editing.", names(&changed)));
+        out.push(format!(
+            "{} {has} changed on disk since gittem indexed {it}: lines here may be off, so read {it} before editing.",
+            names(&changed)
+        ));
     }
     let listed = strs(&r["pending"]["files"]);
     let others: Vec<&str> = listed.iter().copied().filter(|f| !changed.contains(f)).collect();
@@ -135,14 +143,25 @@ pub fn note(r: &Value) -> String {
     if n > 0 {
         let more = if n > others.len() { format!(" and {} more", n - others.len()) } else { String::new() };
         let (s, are) = if n == 1 { ("", "isn't") } else { ("s", "aren't") };
-        out.push(format!("{n} other file{s} changed since the last index and {are} in this answer yet: {}{more}.{}", names(&others), if reindexing { " gittem is reindexing now." } else { "" }));
+        out.push(format!(
+            "{n} other file{s} changed since the last index and {are} in this answer yet: {}{more}.{}",
+            names(&others),
+            if reindexing { " gittem is reindexing now." } else { "" }
+        ));
     } else if reindexing && changed.is_empty() {
         out.push("gittem is reindexing: ask again in a moment for the latest.".into());
     }
     if r["state"] == "unwatched" {
         out.push("gittem isn't watching this checkout, so edits since the last index aren't in this answer.".into());
     }
-    let here: Vec<String> = r["unparsed"]["here"].as_array().map(|a| a.iter().map(|x| format!("`{}` ({})", x["path"].as_str().unwrap_or(""), x["why"].as_str().unwrap_or(""))).collect()).unwrap_or_default();
+    let here: Vec<String> = r["unparsed"]["here"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|x| format!("`{}` ({})", x["path"].as_str().unwrap_or(""), x["why"].as_str().unwrap_or("")))
+                .collect()
+        })
+        .unwrap_or_default();
     if !here.is_empty() {
         let total = r["unparsed"]["here_total"].as_u64().unwrap_or(here.len() as u64) as usize;
         let more = if total > here.len() { format!(" and {} more", total - here.len()) } else { String::new() };

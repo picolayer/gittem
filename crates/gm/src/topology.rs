@@ -96,7 +96,8 @@ fn slug(s: &str) -> String {
 }
 
 fn is_test(p: &str) -> bool {
-    crate::impact::is_test_path(p) || p.split('/').any(|d| matches!(d, "tests" | "test" | "__tests__" | "e2e" | "fixtures"))
+    crate::impact::is_test_path(p)
+        || p.split('/').any(|d| matches!(d, "tests" | "test" | "__tests__" | "e2e" | "fixtures"))
 }
 
 /// Job-like folders: batch work rather than a long-running service.
@@ -112,12 +113,18 @@ struct Found {
 
 pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
     let start = std::time::Instant::now();
-    let repo = root.canonicalize().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string())).unwrap_or_else(|| "repo".into());
+    let repo = root
+        .canonicalize()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+        .unwrap_or_else(|| "repo".into());
 
     // 1. Manifests and deploy files.
     let mut manifests: Vec<String> = Vec::new();
     let mut walker = ignore::WalkBuilder::new(root);
-    walker.hidden(false).filter_entry(|e| !e.file_name().to_str().is_some_and(crate::index::skip_dir) && e.file_name() != ".git");
+    walker
+        .hidden(false)
+        .filter_entry(|e| !e.file_name().to_str().is_some_and(crate::index::skip_dir) && e.file_name() != ".git");
     for e in walker.build().flatten() {
         if !e.file_type().is_some_and(|t| t.is_file()) {
             continue;
@@ -128,14 +135,17 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
             || name == "package.json"
             || name == "vercel.json"
             || name.ends_with(".csproj")
-            || ((name.starts_with("docker-compose") || name.starts_with("compose")) && (name.ends_with(".yml") || name.ends_with(".yaml")));
+            || ((name.starts_with("docker-compose") || name.starts_with("compose"))
+                && (name.ends_with(".yml") || name.ends_with(".yaml")));
         if interesting {
             let rel = e.path().strip_prefix(root).unwrap_or(e.path()).to_string_lossy().replace('\\', "/");
             manifests.push(rel);
         }
     }
     manifests.sort();
-    let has = |dir: &str, file: &str| manifests.iter().any(|m| m == &if dir.is_empty() { file.to_string() } else { format!("{dir}/{file}") });
+    let has = |dir: &str, file: &str| {
+        manifests.iter().any(|m| m == &if dir.is_empty() { file.to_string() } else { format!("{dir}/{file}") })
+    };
 
     let mut found = Found { units: Vec::new(), compose_links: Vec::new() };
     let mut ids: BTreeSet<String> = BTreeSet::new();
@@ -162,19 +172,22 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
         }
         let name = last_seg(&dir, &repo);
         let kind = if job_like(&dir) { "job" } else { "service" };
-        let id = add(&mut found, Unit {
-            id: slug(&name),
-            name,
-            kind: kind.into(),
-            runtime: None,
-            root: dir.clone(),
-            entry: m.clone(),
-            deploy,
-            trigger: None,
-            group: None,
-            files: 0,
-            provides: 0,
-        });
+        let id = add(
+            &mut found,
+            Unit {
+                id: slug(&name),
+                name,
+                kind: kind.into(),
+                runtime: None,
+                root: dir.clone(),
+                entry: m.clone(),
+                deploy,
+                trigger: None,
+                group: None,
+                files: 0,
+                provides: 0,
+            },
+        );
         by_root.insert(dir, id);
     }
 
@@ -193,7 +206,20 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
             "mobile-app"
         } else if dep("electron") {
             "desktop-app"
-        } else if ["next", "vite", "react-scripts", "@remix-run/react", "nuxt", "@sveltejs/kit", "astro", "gatsby", "@angular/core"].iter().any(|d| dep(d)) {
+        } else if [
+            "next",
+            "vite",
+            "react-scripts",
+            "@remix-run/react",
+            "nuxt",
+            "@sveltejs/kit",
+            "astro",
+            "gatsby",
+            "@angular/core",
+        ]
+        .iter()
+        .any(|d| dep(d))
+        {
             "web-app"
         } else if ["express", "fastify", "koa", "@nestjs/core", "hono"].iter().any(|d| dep(d)) {
             "service"
@@ -217,20 +243,26 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
             }
             continue;
         }
-        let name = v["name"].as_str().map(|n| n.rsplit('/').next().unwrap_or(n).to_string()).unwrap_or_else(|| last_seg(&dir, &repo));
-        let id = add(&mut found, Unit {
-            id: slug(&name),
-            name,
-            kind: kind.into(),
-            runtime: Some("node".into()),
-            root: dir.clone(),
-            entry: m.clone(),
-            deploy,
-            trigger: None,
-            group: None,
-            files: 0,
-            provides: 0,
-        });
+        let name = v["name"]
+            .as_str()
+            .map(|n| n.rsplit('/').next().unwrap_or(n).to_string())
+            .unwrap_or_else(|| last_seg(&dir, &repo));
+        let id = add(
+            &mut found,
+            Unit {
+                id: slug(&name),
+                name,
+                kind: kind.into(),
+                runtime: Some("node".into()),
+                root: dir.clone(),
+                entry: m.clone(),
+                deploy,
+                trigger: None,
+                group: None,
+                files: 0,
+                provides: 0,
+            },
+        );
         by_root.insert(dir, id);
     }
 
@@ -259,7 +291,9 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
         } else {
             continue;
         };
-        if let Some((_, id)) = by_root.iter().filter(|(r, _)| !r.is_empty() && under(&dir, r)).max_by_key(|(r, _)| r.len()) {
+        if let Some((_, id)) =
+            by_root.iter().filter(|(r, _)| !r.is_empty() && under(&dir, r)).max_by_key(|(r, _)| r.len())
+        {
             if let Some(u) = found.units.iter_mut().find(|u| &u.id == id) {
                 u.runtime = Some("dotnet".into());
                 if u.entry.ends_with("Dockerfile") {
@@ -268,19 +302,22 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
             }
             continue;
         }
-        let id = add(&mut found, Unit {
-            id: slug(&name),
-            name,
-            kind: kind.into(),
-            runtime: Some("dotnet".into()),
-            root: dir.clone(),
-            entry: m.clone(),
-            deploy: if kind == "lambda" { vec!["lambda".into()] } else { vec![] },
-            trigger: None,
-            group: None,
-            files: 0,
-            provides: 0,
-        });
+        let id = add(
+            &mut found,
+            Unit {
+                id: slug(&name),
+                name,
+                kind: kind.into(),
+                runtime: Some("dotnet".into()),
+                root: dir.clone(),
+                entry: m.clone(),
+                deploy: if kind == "lambda" { vec!["lambda".into()] } else { vec![] },
+                trigger: None,
+                group: None,
+                files: 0,
+                provides: 0,
+            },
+        );
         by_root.insert(dir, id);
     }
 
@@ -294,7 +331,9 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
         let mut names: HashMap<String, String> = HashMap::new();
         for (k, svc) in services {
             let Some(sname) = k.as_str() else { continue };
-            let build = svc.get("build").and_then(|b| b.as_str().map(String::from).or_else(|| b.get("context").and_then(|c| c.as_str()).map(String::from)));
+            let build = svc.get("build").and_then(|b| {
+                b.as_str().map(String::from).or_else(|| b.get("context").and_then(|c| c.as_str()).map(String::from))
+            });
             let image = svc.get("image").and_then(|i| i.as_str()).unwrap_or("");
             let id = if let Some(ctx) = build {
                 let dir = normalize(&base, &ctx);
@@ -310,29 +349,49 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
                     None => continue,
                 }
             } else if !image.is_empty() {
-                let img = image.rsplit('/').next().unwrap_or(image).split(':').next().unwrap_or(image).to_ascii_lowercase();
-                let kind = if ["postgres", "timescaledb", "mysql", "mariadb", "mongo", "mssql", "clickhouse", "cockroach", "dynamodb-local"].iter().any(|d| img.contains(d)) {
+                let img =
+                    image.rsplit('/').next().unwrap_or(image).split(':').next().unwrap_or(image).to_ascii_lowercase();
+                let kind = if [
+                    "postgres",
+                    "timescaledb",
+                    "mysql",
+                    "mariadb",
+                    "mongo",
+                    "mssql",
+                    "clickhouse",
+                    "cockroach",
+                    "dynamodb-local",
+                ]
+                .iter()
+                .any(|d| img.contains(d))
+                {
                     "database"
                 } else if ["redis", "memcached", "valkey", "dragonfly"].iter().any(|d| img.contains(d)) {
                     "cache"
-                } else if ["rabbitmq", "kafka", "nats", "elasticmq", "localstack", "redpanda", "pulsar", "activemq"].iter().any(|d| img.contains(d)) {
+                } else if ["rabbitmq", "kafka", "nats", "elasticmq", "localstack", "redpanda", "pulsar", "activemq"]
+                    .iter()
+                    .any(|d| img.contains(d))
+                {
                     "queue"
                 } else {
                     "container"
                 };
-                add(&mut found, Unit {
-                    id: slug(&format!("{sname}-{}", last_seg(&base, &repo))),
-                    name: sname.to_string(),
-                    kind: kind.into(),
-                    runtime: None,
-                    root: String::new(),
-                    entry: m.clone(),
-                    deploy: vec![format!("image:{image}")],
-                    trigger: None,
-                    group: Some(m.clone()),
-                    files: 0,
-                    provides: 0,
-                })
+                add(
+                    &mut found,
+                    Unit {
+                        id: slug(&format!("{sname}-{}", last_seg(&base, &repo))),
+                        name: sname.to_string(),
+                        kind: kind.into(),
+                        runtime: None,
+                        root: String::new(),
+                        entry: m.clone(),
+                        deploy: vec![format!("image:{image}")],
+                        trigger: None,
+                        group: Some(m.clone()),
+                        files: 0,
+                        provides: 0,
+                    },
+                )
             } else {
                 continue;
             };
@@ -342,19 +401,39 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
             let Some(sname) = k.as_str() else { continue };
             let Some(from) = names.get(sname) else { continue };
             let deps: Vec<String> = match svc.get("depends_on") {
-                Some(serde_yaml_ng::Value::Sequence(s)) => s.iter().filter_map(|x| x.as_str().map(String::from)).collect(),
-                Some(serde_yaml_ng::Value::Mapping(mm)) => mm.keys().filter_map(|x| x.as_str().map(String::from)).collect(),
+                Some(serde_yaml_ng::Value::Sequence(s)) => {
+                    s.iter().filter_map(|x| x.as_str().map(String::from)).collect()
+                }
+                Some(serde_yaml_ng::Value::Mapping(mm)) => {
+                    mm.keys().filter_map(|x| x.as_str().map(String::from)).collect()
+                }
                 _ => vec![],
             };
             for d in deps {
                 if let Some(to) = names.get(&d) {
-                    found.compose_links.push((from.clone(), to.clone(), "depends_on".into(), format!("{m}: {sname} depends_on {d}")));
+                    found.compose_links.push((
+                        from.clone(),
+                        to.clone(),
+                        "depends_on".into(),
+                        format!("{m}: {sname} depends_on {d}"),
+                    ));
                 }
             }
-            let env_text = svc.get("environment").map(|e| serde_yaml_ng::to_string(e).unwrap_or_default()).unwrap_or_default();
+            let env_text =
+                svc.get("environment").map(|e| serde_yaml_ng::to_string(e).unwrap_or_default()).unwrap_or_default();
             for (other, to) in &names {
-                if other != sname && to != from && (env_text.contains(&format!("://{other}:")) || env_text.contains(&format!("@{other}:")) || env_text.contains(&format!("://{other}/"))) {
-                    found.compose_links.push((from.clone(), to.clone(), "env".into(), format!("{m}: {sname} environment names {other}")));
+                if other != sname
+                    && to != from
+                    && (env_text.contains(&format!("://{other}:"))
+                        || env_text.contains(&format!("@{other}:"))
+                        || env_text.contains(&format!("://{other}/")))
+                {
+                    found.compose_links.push((
+                        from.clone(),
+                        to.clone(),
+                        "env".into(),
+                        format!("{m}: {sname} environment names {other}"),
+                    ));
                 }
             }
         }
@@ -364,7 +443,10 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
     static PY: OnceLock<Regex> = OnceLock::new();
     static JS: OnceLock<Regex> = OnceLock::new();
     let py = re(&PY, r"(?m)^(?:async\s+)?def\s+(?:lambda_)?handler\s*\(\s*event\b");
-    let js = re(&JS, r"(?m)^export\s+(?:const\s+handler\s*[:=]|(?:async\s+)?function\s+handler\s*\(\s*event)|^exports\.handler\s*=|^module\.exports\.handler\s*=");
+    let js = re(
+        &JS,
+        r"(?m)^export\s+(?:const\s+handler\s*[:=]|(?:async\s+)?function\s+handler\s*\(\s*event)|^exports\.handler\s*=|^module\.exports\.handler\s*=",
+    );
     let mut lambda_files: Vec<(String, &str)> = Vec::new();
     for f in &idx.files {
         if is_test(&f.path) {
@@ -389,7 +471,24 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
         let stem = file.rsplit_once('.').map(|(s, _)| s).unwrap_or(file);
         let dir = parent(path);
         // A generic file or folder name says nothing: use the nearest folder that does.
-        let generic = |s: &str| matches!(s, "index" | "handler" | "handlers" | "main" | "app" | "src" | "lambda" | "lambdas" | "lambda_function" | "function" | "functions" | "api" | "service");
+        let generic = |s: &str| {
+            matches!(
+                s,
+                "index"
+                    | "handler"
+                    | "handlers"
+                    | "main"
+                    | "app"
+                    | "src"
+                    | "lambda"
+                    | "lambdas"
+                    | "lambda_function"
+                    | "function"
+                    | "functions"
+                    | "api"
+                    | "service"
+            )
+        };
         let name = if generic(stem) {
             dir.split('/').rev().find(|d| !generic(d)).map(String::from).unwrap_or_else(|| last_seg(dir, &repo))
         } else {
@@ -410,15 +509,19 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
             }
         }
         if trigger.is_none() {
-            trigger = if content.contains("\"Records\"") || content.contains("'Records'") || content.contains(".Records") {
-                Some("records (queue / stream / bucket events)".into())
-            } else if content.contains("detail-type") || content.contains("\"detail\"") {
-                Some("events".into())
-            } else if content.contains("httpMethod") || content.contains("requestContext") || content.contains("rawPath") {
-                Some("http".into())
-            } else {
-                None
-            };
+            trigger =
+                if content.contains("\"Records\"") || content.contains("'Records'") || content.contains(".Records") {
+                    Some("records (queue / stream / bucket events)".into())
+                } else if content.contains("detail-type") || content.contains("\"detail\"") {
+                    Some("events".into())
+                } else if content.contains("httpMethod")
+                    || content.contains("requestContext")
+                    || content.contains("rawPath")
+                {
+                    Some("http".into())
+                } else {
+                    None
+                };
         }
         let runtime = match path.rsplit('.').next() {
             Some("py") => "python",
@@ -427,19 +530,22 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
             Some("cs") => "dotnet",
             _ => "",
         };
-        add(&mut found, Unit {
-            id: slug(&format!("lambda-{name}")),
-            name,
-            kind: "lambda".into(),
-            runtime: (!runtime.is_empty()).then(|| runtime.to_string()),
-            root: path.clone(),
-            entry: path.clone(),
-            deploy: vec!["lambda".into()],
-            trigger,
-            group: Some(dir.to_string()),
-            files: 1,
-            provides: 0,
-        });
+        add(
+            &mut found,
+            Unit {
+                id: slug(&format!("lambda-{name}")),
+                name,
+                kind: "lambda".into(),
+                runtime: (!runtime.is_empty()).then(|| runtime.to_string()),
+                root: path.clone(),
+                entry: path.clone(),
+                deploy: vec!["lambda".into()],
+                trigger,
+                group: Some(dir.to_string()),
+                files: 1,
+                provides: 0,
+            },
+        );
     }
 
     let Found { mut units, compose_links } = found;
@@ -448,8 +554,18 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
     //    (deepest wins). The repo root owns nothing: it would swallow everything.
     let n = idx.files.len();
     let mut owner: Vec<Option<usize>> = vec![None; n];
-    let lambda_at: HashMap<String, usize> = units.iter().enumerate().filter(|(_, u)| u.kind == "lambda" && u.files == 1).map(|(i, u)| (u.root.clone(), i)).collect();
-    let mut dir_units: Vec<(usize, String)> = units.iter().enumerate().filter(|(_, u)| u.kind != "lambda" && !u.root.is_empty()).map(|(i, u)| (i, u.root.clone())).collect();
+    let lambda_at: HashMap<String, usize> = units
+        .iter()
+        .enumerate()
+        .filter(|(_, u)| u.kind == "lambda" && u.files == 1)
+        .map(|(i, u)| (u.root.clone(), i))
+        .collect();
+    let mut dir_units: Vec<(usize, String)> = units
+        .iter()
+        .enumerate()
+        .filter(|(_, u)| u.kind != "lambda" && !u.root.is_empty())
+        .map(|(i, u)| (i, u.root.clone()))
+        .collect();
     dir_units.sort_by_key(|(_, r)| std::cmp::Reverse(r.len()));
     for (fi, f) in idx.files.iter().enumerate() {
         if let Some(&u) = lambda_at.get(f.path.as_str()) {
@@ -537,12 +653,18 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
                     }
                 }
                 if depth < REACH_DEPTH {
-                    let imports = import_lines.entry(f).or_insert_with(|| import_text(&idx.files[f].content, idx.files[f].lang.name()));
+                    let imports = import_lines
+                        .entry(f)
+                        .or_insert_with(|| import_text(&idx.files[f].content, idx.files[f].lang.name()));
                     for &d in idx.deps_of(f) {
                         // Don't walk into another unit's own code (that is that unit, not a
                         // library), and only follow modules the file imports: a shared name is
                         // not a dependency.
-                        if seen[d] != stamp && (owner[d].is_none() || owner[d] == Some(u)) && !is_test(&idx.files[d].path) && imported(imports.as_deref(), &idx.files[d].path) {
+                        if seen[d] != stamp
+                            && (owner[d].is_none() || owner[d] == Some(u))
+                            && !is_test(&idx.files[d].path)
+                            && imported(imports.as_deref(), &idx.files[d].path)
+                        {
                             seen[d] = stamp;
                             next.push(d);
                         }
@@ -581,7 +703,9 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
     }
     links.sort_by(|a, b| b.count.cmp(&a.count).then(a.from.cmp(&b.from)));
 
-    units.sort_by(|a, b| kind_rank(&a.kind).cmp(&kind_rank(&b.kind)).then(a.group.cmp(&b.group)).then(a.name.cmp(&b.name)));
+    units.sort_by(|a, b| {
+        kind_rank(&a.kind).cmp(&kind_rank(&b.kind)).then(a.group.cmp(&b.group)).then(a.name.cmp(&b.name))
+    });
     let mut stats: BTreeMap<String, usize> = BTreeMap::new();
     for u in &units {
         *stats.entry(u.kind.clone()).or_default() += 1;
@@ -593,10 +717,25 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
 /// Import statements of a file, for languages that import by module path (None: don't filter).
 fn import_text(content: &str, lang: &str) -> Option<String> {
     match lang {
-        "python" => Some(content.lines().filter(|l| { let t = l.trim_start(); t.starts_with("import ") || t.starts_with("from ") }).collect::<Vec<_>>().join("\n")),
-        "typescript" | "tsx" | "javascript" => {
-            Some(content.lines().filter(|l| l.contains("import ") || l.contains("require(") || l.contains("from \"") || l.contains("from '")).collect::<Vec<_>>().join("\n"))
-        }
+        "python" => Some(
+            content
+                .lines()
+                .filter(|l| {
+                    let t = l.trim_start();
+                    t.starts_with("import ") || t.starts_with("from ")
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
+        "typescript" | "tsx" | "javascript" => Some(
+            content
+                .lines()
+                .filter(|l| {
+                    l.contains("import ") || l.contains("require(") || l.contains("from \"") || l.contains("from '")
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
         _ => None,
     }
 }
@@ -606,7 +745,8 @@ fn imported(imports: Option<&str>, path: &str) -> bool {
     let Some(imports) = imports else { return true };
     let file = path.rsplit('/').next().unwrap_or(path);
     let stem = file.split('.').next().unwrap_or(file);
-    let name = if matches!(stem, "__init__" | "index" | "mod") { parent(path).rsplit('/').next().unwrap_or("") } else { stem };
+    let name =
+        if matches!(stem, "__init__" | "index" | "mod") { parent(path).rsplit('/').next().unwrap_or("") } else { stem };
     !name.is_empty() && imports.contains(name)
 }
 
@@ -651,14 +791,23 @@ mod tests {
         };
         w("api/Dockerfile", "FROM python:3.12\n");
         w("api/Dockerrun.aws.json", "{}\n");
-        w("api/schema.py", "import strawberry\n\n@strawberry.type\nclass Query:\n    @strawberry.field\n    def order_total(self) -> int:\n        return 1\n");
+        w(
+            "api/schema.py",
+            "import strawberry\n\n@strawberry.type\nclass Query:\n    @strawberry.field\n    def order_total(self) -> int:\n        return 1\n",
+        );
         w("web/package.json", r#"{"name":"@acme/dashboard","scripts":{"dev":"vite"},"devDependencies":{"vite":"6"}}"#);
         w("web/src/ops.graphql", "query orderTotal { orderTotal }\n");
         w("web/src/use.ts", "import { useOrderTotalQuery } from './gen'\nexport const x = useOrderTotalQuery()\n");
-        w("lambdas/send_digest.py", "from libs.client import read_total\n\ndef handler(event, context):\n    return read_total()\n");
+        w(
+            "lambdas/send_digest.py",
+            "from libs.client import read_total\n\ndef handler(event, context):\n    return read_total()\n",
+        );
         w("lambdas/config/send_digest_config.py", "config = Config(schedule=\"rate(5 minutes)\")\n");
         w("libs/client.py", "QUERY = \"\"\"query { orderTotal }\"\"\"\n\ndef read_total():\n    return post(QUERY)\n");
-        w("docker-compose.yml", "services:\n  api:\n    build: ./api\n    depends_on: [db]\n    environment:\n      DATABASE_URL: postgres://u:p@db:5432/x\n  db:\n    image: postgres:17\n");
+        w(
+            "docker-compose.yml",
+            "services:\n  api:\n    build: ./api\n    depends_on: [db]\n    environment:\n      DATABASE_URL: postgres://u:p@db:5432/x\n  db:\n    image: postgres:17\n",
+        );
         let idx = CodeIndex::build(&t).unwrap();
         let topo = build(&t, &idx);
         let kind = |name: &str| topo.units.iter().find(|u| u.name == name).map(|u| u.kind.as_str());
@@ -667,14 +816,24 @@ mod tests {
         assert_eq!(kind("send_digest"), Some("lambda"));
         assert_eq!(kind("db"), Some("database"));
         let api = topo.units.iter().find(|u| u.name == "api").unwrap();
-        assert!(api.deploy.contains(&"elastic-beanstalk".to_string()) && api.deploy.contains(&"compose".to_string()), "{:?}", api.deploy);
+        assert!(
+            api.deploy.contains(&"elastic-beanstalk".to_string()) && api.deploy.contains(&"compose".to_string()),
+            "{:?}",
+            api.deploy
+        );
         assert_eq!(api.provides, 1);
         let lambda = topo.units.iter().find(|u| u.name == "send_digest").unwrap();
         assert_eq!(lambda.trigger.as_deref(), Some("schedule rate(5 minutes)"));
-        let has = |from: &str, to: &str, kind: &str| topo.links.iter().any(|l| l.from == from && l.to == to && l.kind == kind);
+        let has = |from: &str, to: &str, kind: &str| {
+            topo.links.iter().any(|l| l.from == from && l.to == to && l.kind == kind)
+        };
         assert!(has("dashboard", "api", "api"), "{:#?}", topo.links);
         assert!(has("lambda-send-digest", "api", "api"), "{:#?}", topo.links);
-        assert!(topo.links.iter().any(|l| l.from == "api" && l.kind == "depends_on" && l.to.starts_with("db-")), "{:#?}", topo.links);
+        assert!(
+            topo.links.iter().any(|l| l.from == "api" && l.kind == "depends_on" && l.to.starts_with("db-")),
+            "{:#?}",
+            topo.links
+        );
         assert!(topo.links.iter().any(|l| l.from == "api" && l.kind == "env"), "{:#?}", topo.links);
         let _ = std::fs::remove_dir_all(&t);
     }

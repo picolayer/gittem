@@ -27,7 +27,11 @@ pub fn clean(log: &str) -> Vec<String> {
     static ANSI: OnceLock<Regex> = OnceLock::new();
     let ts = TS.get_or_init(|| Regex::new(r"^\u{feff}?\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z ?").unwrap());
     let ansi = ANSI.get_or_init(|| Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07").unwrap());
-    let lines: Vec<String> = log.lines().map(|l| ansi.replace_all(&ts.replace(l, ""), "").trim_end().to_string()).filter(|l| !l.starts_with("##[debug]")).collect();
+    let lines: Vec<String> = log
+        .lines()
+        .map(|l| ansi.replace_all(&ts.replace(l, ""), "").trim_end().to_string())
+        .filter(|l| !l.starts_with("##[debug]"))
+        .collect();
     // GitHub opens each step with a group echoing its script, shell and environment: keep only
     // the header, when the group closes before anything else starts.
     let mut out = Vec::with_capacity(lines.len());
@@ -56,9 +60,16 @@ pub fn clean(log: &str) -> Vec<String> {
 fn failed_step(lines: &[String]) -> &[String] {
     let Some(err) = lines.iter().position(|l| l.starts_with("##[error]")) else { return lines };
     // The step's own errors can come before "Process completed": take its last header.
-    let start = lines[..err].iter().rposition(|l| l.starts_with("##[group]Run ") || l.starts_with("##[group]")).unwrap_or(0);
+    let start =
+        lines[..err].iter().rposition(|l| l.starts_with("##[group]Run ") || l.starts_with("##[group]")).unwrap_or(0);
     // Its errors run on to the last ##[error] before the next step or the job's cleanup.
-    let next = lines[err..].iter().position(|l| l.starts_with("##[group]") || l == "Post job cleanup." || l.starts_with("Cleaning up orphan processes")).map(|i| err + i).unwrap_or(lines.len());
+    let next = lines[err..]
+        .iter()
+        .position(|l| {
+            l.starts_with("##[group]") || l == "Post job cleanup." || l.starts_with("Cleaning up orphan processes")
+        })
+        .map(|i| err + i)
+        .unwrap_or(lines.len());
     &lines[start..next]
 }
 
@@ -108,7 +119,12 @@ pub fn summarize(log: &str, max_lines: usize) -> Summary {
 fn pytest_blocks(step: &[String], blocks: &mut Vec<Vec<String>>) {
     static HEAD: OnceLock<Regex> = OnceLock::new();
     let head = HEAD.get_or_init(|| Regex::new(r"^_{3,} (.+?) _{3,}$").unwrap());
-    let Some(start) = step.iter().position(|l| l.starts_with('=') && l.contains(" FAILURES ") || l.starts_with('=') && l.contains(" ERRORS ")) else { return };
+    let Some(start) = step
+        .iter()
+        .position(|l| l.starts_with('=') && l.contains(" FAILURES ") || l.starts_with('=') && l.contains(" ERRORS "))
+    else {
+        return;
+    };
     let mut cur: Option<Vec<String>> = None;
     let mut body: Vec<&String> = Vec::new();
     let flush = |cur: &mut Option<Vec<String>>, body: &mut Vec<&String>, blocks: &mut Vec<Vec<String>>| {
@@ -122,11 +138,14 @@ fn pytest_blocks(step: &[String], blocks: &mut Vec<Vec<String>>) {
                 }
                 keep.extend(body[i..].iter().filter(|l| l.starts_with("E ")).take(12).map(|l| l.to_string()));
             } else {
-                let mut last: Vec<String> = body.iter().rev().filter(|l| !l.trim().is_empty()).take(8).map(|l| l.to_string()).collect();
+                let mut last: Vec<String> =
+                    body.iter().rev().filter(|l| !l.trim().is_empty()).take(8).map(|l| l.to_string()).collect();
                 last.reverse();
                 keep.extend(last);
             }
-            if let Some(loc) = body.iter().rev().find(|l| l.contains(".py:") && l.split(':').nth(1).is_some_and(|n| n.trim().chars().all(|c| c.is_ascii_digit()))) {
+            if let Some(loc) = body.iter().rev().find(|l| {
+                l.contains(".py:") && l.split(':').nth(1).is_some_and(|n| n.trim().chars().all(|c| c.is_ascii_digit()))
+            }) {
                 keep.push(loc.to_string());
             }
             b.extend(keep);
@@ -188,7 +207,11 @@ fn cargo_blocks(step: &[String], blocks: &mut Vec<Vec<String>>) {
         if t.starts_with("---- ") && t.ends_with(" stdout ----") {
             let mut b = vec![t.to_string()];
             let mut j = i + 1;
-            while j < step.len() && !step[j].trim().starts_with("---- ") && step[j].trim() != "failures:" && b.len() < 16 {
+            while j < step.len()
+                && !step[j].trim().starts_with("---- ")
+                && step[j].trim() != "failures:"
+                && b.len() < 16
+            {
                 if !step[j].trim().is_empty() && !step[j].contains("note: run with `RUST_BACKTRACE") {
                     b.push(step[j].to_string());
                 }
@@ -213,7 +236,10 @@ fn js_blocks(step: &[String], tests: &mut Vec<String>, blocks: &mut Vec<Vec<Stri
             let name = t.trim_start_matches("● ").trim_start_matches("FAIL ").trim().to_string();
             // Already read, with its file, from the runner's output.
             let short = name.replace(" › ", " > ");
-            if !tests.iter().any(|x| x.ends_with(&short) || crate::cireport::test_key(x) == crate::cireport::test_key(&short)) {
+            if !tests
+                .iter()
+                .any(|x| x.ends_with(&short) || crate::cireport::test_key(x) == crate::cireport::test_key(&short))
+            {
                 tests.push(name.clone());
             }
             let mut b = vec![format!("FAILED {name}")];
@@ -221,7 +247,12 @@ fn js_blocks(step: &[String], tests: &mut Vec<String>, blocks: &mut Vec<Vec<Stri
             let mut frames = 0;
             while j < step.len() {
                 let u = step[j].trim_start();
-                if u.starts_with("● ") || (u.starts_with("FAIL ") && u.contains(" > ")) || u.starts_with("Test Suites:") || u.starts_with("⎯⎯") || u.starts_with("Test Files ") {
+                if u.starts_with("● ")
+                    || (u.starts_with("FAIL ") && u.contains(" > "))
+                    || u.starts_with("Test Suites:")
+                    || u.starts_with("⎯⎯")
+                    || u.starts_with("Test Files ")
+                {
                     break;
                 }
                 let frame = u.starts_with("at ") || u.starts_with("❯ ");
@@ -249,7 +280,12 @@ fn error_blocks(step: &[String], blocks: &mut Vec<Vec<String>>) {
     let err = ERR.get_or_init(|| {
         Regex::new(r"(?i)\berror\b[\[:(]|\berror TS\d+|^\s*error\b|\bERR!|\bfatal:|^panic:|Traceback \(most recent call last\)|\bFAILED\b|\bfailed to\b|Exception:|\bundefined reference\b|cannot find|not found\b|exited with code [1-9]|No such file").unwrap()
     });
-    let hits: Vec<usize> = step.iter().enumerate().filter(|(_, l)| !l.starts_with("##[") && !l.starts_with("[command]") && err.is_match(l)).map(|(i, _)| i).collect();
+    let hits: Vec<usize> = step
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| !l.starts_with("##[") && !l.starts_with("[command]") && err.is_match(l))
+        .map(|(i, _)| i)
+        .collect();
     // The last 12 hits: what stopped the job is usually near its end.
     let hits = &hits[hits.len().saturating_sub(12)..];
     let mut ranges: Vec<(usize, usize)> = Vec::new();
@@ -266,7 +302,12 @@ fn error_blocks(step: &[String], blocks: &mut Vec<Vec<String>>) {
         let b: Vec<String> = if body.len() <= 40 {
             body.iter().map(|l| l.to_string()).collect()
         } else {
-            body[..5].iter().map(|l| l.to_string()).chain(std::iter::once("…".to_string())).chain(body[body.len() - 25..].iter().map(|l| l.to_string())).collect()
+            body[..5]
+                .iter()
+                .map(|l| l.to_string())
+                .chain(std::iter::once("…".to_string()))
+                .chain(body[body.len() - 25..].iter().map(|l| l.to_string()))
+                .collect()
         };
         if !b.is_empty() {
             blocks.push(b);
@@ -274,7 +315,13 @@ fn error_blocks(step: &[String], blocks: &mut Vec<Vec<String>>) {
         return;
     }
     for (a, b) in ranges {
-        blocks.push(step[a..b].iter().filter(|l| !l.starts_with("##[") && !l.starts_with("[command]") && l.as_str() != "Post job cleanup.").cloned().collect());
+        blocks.push(
+            step[a..b]
+                .iter()
+                .filter(|l| !l.starts_with("##[") && !l.starts_with("[command]") && l.as_str() != "Post job cleanup.")
+                .cloned()
+                .collect(),
+        );
     }
 }
 
@@ -317,7 +364,10 @@ mod tests {
         assert!(s.step_lines < s.log_lines);
         // The step's echo of its script, shell and environment isn't output.
         let echo = "##[group]Run ruff check .\nruff check .\nshell: /usr/bin/bash -e {0}\nenv:\n  PY: 3.12\n##[endgroup]\nF402 shadowed import\n##[error]Process completed with exit code 1.\n";
-        assert_eq!(summarize(echo, 50).text, "$ ruff check .\nF402 shadowed import\n\nProcess completed with exit code 1.");
+        assert_eq!(
+            summarize(echo, 50).text,
+            "$ ruff check .\nF402 shadowed import\n\nProcess completed with exit code 1."
+        );
     }
 
     #[test]
@@ -330,13 +380,23 @@ mod tests {
         let cargo = "running 2 tests\ntest calc::adds ... FAILED\ntest calc::subs ... ok\n\nfailures:\n\n---- calc::adds stdout ----\n\nthread 'calc::adds' panicked at src/calc.rs:9:5:\nassertion `left == right` failed\n  left: 4\n right: 3\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\nfailures:\n    calc::adds\n\ntest result: FAILED. 1 passed; 1 failed\n";
         let s = summarize(cargo, 150);
         assert_eq!(s.tests, vec!["calc::adds"]);
-        assert!(s.text.contains("panicked at src/calc.rs:9:5:\nassertion `left == right` failed\n  left: 4\n right: 3"), "{}", s.text);
+        assert!(
+            s.text.contains("panicked at src/calc.rs:9:5:\nassertion `left == right` failed\n  left: 4\n right: 3"),
+            "{}",
+            s.text
+        );
         assert!(!s.text.contains("RUST_BACKTRACE"));
 
         let jest = "FAIL src/cart.test.ts\n  ● Cart › totals items\n\n    expect(received).toBe(expected) // Object.is equality\n\n    Expected: 10\n    Received: 0\n\n      at Object.<anonymous> (src/cart.test.ts:8:27)\n      at Promise.then.completed (node_modules/jest-circus/build/utils.js:298:28)\n\nTest Suites: 1 failed, 1 total\n";
         let s = summarize(jest, 150);
         assert_eq!(s.tests, vec!["src/cart.test.ts > Cart > totals items"]);
-        assert!(s.text.contains("Expected: 10") && s.text.contains("src/cart.test.ts:8:27") && !s.text.contains("node_modules"), "{}", s.text);
+        assert!(
+            s.text.contains("Expected: 10")
+                && s.text.contains("src/cart.test.ts:8:27")
+                && !s.text.contains("node_modules"),
+            "{}",
+            s.text
+        );
     }
 
     #[test]

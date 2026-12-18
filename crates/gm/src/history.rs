@@ -69,7 +69,9 @@ fn revert_reason(body: &str) -> Option<String> {
         let mut t = String::new();
         for line in p.lines() {
             let l = line.trim();
-            let trailer = l.split_once(": ").is_some_and(|(k, _)| !k.is_empty() && !k.contains(' ') && k.chars().next().is_some_and(char::is_uppercase) && k.contains('-'));
+            let trailer = l.split_once(": ").is_some_and(|(k, _)| {
+                !k.is_empty() && !k.contains(' ') && k.chars().next().is_some_and(char::is_uppercase) && k.contains('-')
+            });
             if l.is_empty() || trailer {
                 continue;
             }
@@ -121,7 +123,17 @@ impl History {
         let out = std::process::Command::new(crate::sysdetect::git())
             .arg("-C")
             .arg(root)
-            .args(["-c", "core.fsmonitor=false", "log", "--no-merges", "--no-renames", "-n", &COMMITS.to_string(), "--name-only", "--format=%x1e%H%x1f%aN%x1f%at%x1f%as%x1f%s"])
+            .args([
+                "-c",
+                "core.fsmonitor=false",
+                "log",
+                "--no-merges",
+                "--no-renames",
+                "-n",
+                &COMMITS.to_string(),
+                "--name-only",
+                "--format=%x1e%H%x1f%aN%x1f%at%x1f%as%x1f%s",
+            ])
             .env("GIT_OPTIONAL_LOCKS", "0")
             .stderr(std::process::Stdio::null())
             .output()
@@ -136,7 +148,19 @@ impl History {
     }
 
     fn parse(text: &str, commit: Option<String>) -> History {
-        let mut h = History { commit, me: None, commits: 0, counted: 0, files: Vec::new(), ids: HashMap::new(), touches: Vec::new(), partners: HashMap::new(), owners: HashMap::new(), authors: Vec::new(), reverts: Vec::new() };
+        let mut h = History {
+            commit,
+            me: None,
+            commits: 0,
+            counted: 0,
+            files: Vec::new(),
+            ids: HashMap::new(),
+            touches: Vec::new(),
+            partners: HashMap::new(),
+            owners: HashMap::new(),
+            authors: Vec::new(),
+            reverts: Vec::new(),
+        };
         let mut author_ids: HashMap<String, u32> = HashMap::new();
         let mut pairs: HashMap<(u32, u32), u32> = HashMap::new();
         let mut by_author: HashMap<(u32, u32), u32> = HashMap::new();
@@ -145,7 +169,11 @@ impl History {
             let mut lines = block.lines().filter(|l| !l.trim().is_empty());
             let Some(head) = lines.next() else { continue };
             let mut f = head.split('\u{1f}');
-            let (hash, author, time) = (f.next().unwrap_or(""), f.next().unwrap_or(""), f.next().and_then(|t| t.trim().parse::<i64>().ok()).unwrap_or(0));
+            let (hash, author, time) = (
+                f.next().unwrap_or(""),
+                f.next().unwrap_or(""),
+                f.next().and_then(|t| t.trim().parse::<i64>().ok()).unwrap_or(0),
+            );
             let (date, subject) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
             h.commits += 1;
             let files: Vec<&str> = lines.collect();
@@ -153,9 +181,23 @@ impl History {
                 continue;
             }
             if is_revert(subject) {
-                let code: Vec<String> = files.iter().filter(|p| crate::index::Lang::from_path(Path::new(p)).is_some()).map(|p| p.to_string()).collect();
+                let code: Vec<String> = files
+                    .iter()
+                    .filter(|p| crate::index::Lang::from_path(Path::new(p)).is_some())
+                    .map(|p| p.to_string())
+                    .collect();
                 if !code.is_empty() {
-                    h.reverts.push(Revert { commit: hash.to_string(), date: date.to_string(), author: author.to_string(), subject: subject.to_string(), reverted: reverted_subject(subject), reason: None, funcs: Vec::new(), time, files: code });
+                    h.reverts.push(Revert {
+                        commit: hash.to_string(),
+                        date: date.to_string(),
+                        author: author.to_string(),
+                        subject: subject.to_string(),
+                        reverted: reverted_subject(subject),
+                        reason: None,
+                        funcs: Vec::new(),
+                        time,
+                        files: code,
+                    });
                 }
             }
             let mut ids: Vec<u32> = files.iter().map(|p| h.id(p)).collect();
@@ -227,18 +269,24 @@ impl History {
     /// Files that usually change with `rel`: (path, commits together), most first.
     pub fn partners(&self, rel: &str) -> Vec<(&str, u32)> {
         let Some(&i) = self.ids.get(rel) else { return Vec::new() };
-        self.partners.get(&i).map(|v| v.iter().map(|&(y, n)| (self.files[y as usize].as_str(), n)).collect()).unwrap_or_default()
+        self.partners
+            .get(&i)
+            .map(|v| v.iter().map(|&(y, n)| (self.files[y as usize].as_str(), n)).collect())
+            .unwrap_or_default()
     }
 
     /// Reverts in the window that changed one of `quals` (`Class.method` or a name) in `rel`,
     /// newest first.
     pub fn reverts_of(&self, rel: &str, quals: &[String]) -> Vec<(&Revert, Vec<&str>)> {
-        let same = |a: &str, b: &str| a == b || (!a.contains('.') || !b.contains('.')) && a.rsplit('.').next() == b.rsplit('.').next();
+        let same = |a: &str, b: &str| {
+            a == b || (!a.contains('.') || !b.contains('.')) && a.rsplit('.').next() == b.rsplit('.').next()
+        };
         self.reverts
             .iter()
             .filter_map(|r| {
                 let (_, fs) = r.funcs.iter().find(|(f, _)| f == rel)?;
-                let hit: Vec<&str> = fs.iter().filter(|f| quals.iter().any(|q| same(q, f))).map(String::as_str).collect();
+                let hit: Vec<&str> =
+                    fs.iter().filter(|f| quals.iter().any(|q| same(q, f))).map(String::as_str).collect();
                 (!hit.is_empty()).then_some((r, hit))
             })
             .collect()
@@ -247,7 +295,10 @@ impl History {
     /// Who committed to `rel` most in the year before the newest commit: (name, commits).
     pub fn owners(&self, rel: &str) -> Vec<(&str, u32)> {
         let Some(&i) = self.ids.get(rel) else { return Vec::new() };
-        self.owners.get(&i).map(|v| v.iter().map(|&(a, n)| (self.authors[a as usize].as_str(), n)).collect()).unwrap_or_default()
+        self.owners
+            .get(&i)
+            .map(|v| v.iter().map(|&(a, n)| (self.authors[a as usize].as_str(), n)).collect())
+            .unwrap_or_default()
     }
 }
 
@@ -260,7 +311,13 @@ fn read_reverts(root: &Path, reverts: &mut Vec<Revert>) {
     let git = |args: &[&str], input: Option<String>| -> Option<Vec<u8>> {
         use std::io::Write;
         let mut c = std::process::Command::new(crate::sysdetect::git());
-        c.arg("-C").arg(root).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+        c.arg("-C")
+            .arg(root)
+            .args(["-c", "core.fsmonitor=false"])
+            .args(args)
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null());
         if input.is_some() {
             c.stdin(std::process::Stdio::piped());
         }
@@ -366,7 +423,11 @@ fn read_reverts(root: &Path, reverts: &mut Vec<Revert>) {
                 let Some(p) = crate::index::parse_source(lang, f, src) else { continue };
                 for &(a, b) in rs {
                     // The innermost function or method around the change.
-                    let inner = p.syms.iter().filter(|s| matches!(s.kind.as_str(), "function" | "method") && s.line <= b && s.end_line >= a).max_by_key(|s| s.line);
+                    let inner = p
+                        .syms
+                        .iter()
+                        .filter(|s| matches!(s.kind.as_str(), "function" | "method") && s.line <= b && s.end_line >= a)
+                        .max_by_key(|s| s.line);
                     if let Some(s) = inner {
                         let q = s.qualified();
                         if !quals.contains(&q) {
@@ -385,7 +446,13 @@ fn read_reverts(root: &Path, reverts: &mut Vec<Revert>) {
 
 /// The name git commits under in this checkout, as `%aN` would show it (mailmap aside).
 fn user_name(root: &Path) -> Option<String> {
-    let o = std::process::Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["config", "user.name"]).env("GIT_OPTIONAL_LOCKS", "0").output().ok()?;
+    let o = std::process::Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(["config", "user.name"])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .output()
+        .ok()?;
     let n = String::from_utf8_lossy(&o.stdout).trim().to_string();
     (!n.is_empty()).then_some(n)
 }
@@ -396,7 +463,11 @@ mod tests {
 
     fn log(commits: &[(&str, i64, &[&str])]) -> String {
         // `git log` lists newest first.
-        commits.iter().rev().map(|(a, t, fs)| format!("\u{1e}h\u{1f}{a}\u{1f}{t}\u{1f}2026-01-01\u{1f}Change\n\n{}\n", fs.join("\n"))).collect()
+        commits
+            .iter()
+            .rev()
+            .map(|(a, t, fs)| format!("\u{1e}h\u{1f}{a}\u{1f}{t}\u{1f}2026-01-01\u{1f}Change\n\n{}\n", fs.join("\n")))
+            .collect()
     }
 
     #[test]
@@ -432,7 +503,11 @@ mod tests {
         assert!(is_revert("[4.1.x] Reverted \"Fixed #30711 -- Doc'd KeyTransform().\""));
         assert!(is_revert("revert changes to .printing.theanocode"));
         assert!(!is_revert("Fix revert of migrations") && !is_revert("Reverse the order"));
-        assert_eq!(reverted_subject("Fixed #34148 -- Reverted \"Fixed #32901 -- Optimized BaseForm.__getitem__().\"").as_deref(), Some("Fixed #32901 -- Optimized BaseForm.__getitem__()."));
+        assert_eq!(
+            reverted_subject("Fixed #34148 -- Reverted \"Fixed #32901 -- Optimized BaseForm.__getitem__().\"")
+                .as_deref(),
+            Some("Fixed #32901 -- Optimized BaseForm.__getitem__().")
+        );
         assert_eq!(revert_reason("This reverts commit 7faf25d682b8e8f4fd2006eb7dfc71ed2a2193b7. The same\ncan be achieved with F() so there is no need to expose an extra API.\n").as_deref(), Some("The same can be achieved with F() so there is no need to expose an extra API."));
         assert_eq!(revert_reason("This reverts commit abc123.\n\nSigned-off-by: A <a@b.c>\n"), None);
         assert_eq!(revert_reason("This reverts commit abc123.\n\nThanks Jan for the report.\n"), None);

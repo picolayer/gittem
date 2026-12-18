@@ -11,7 +11,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::context::NotesRequest;
 use super::lsp::TextEdit;
@@ -64,28 +64,46 @@ pub fn edit(hub: &SharedHub, q: &EditRequest) -> Result<Value, String> {
     }
     let place = NotesRequest { cwd: q.cwd.clone(), project: q.project.clone(), ..Default::default() };
     let (_, root, idx) = super::context::notes_place(hub, &place)?;
-    let written = q.anchor.as_deref().ok_or("`anchor` is required: `path#Class.method`, or `path:LINE` for the block or function at that line")?;
-    let written = Path::new(written).strip_prefix(&root).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| written.to_string());
+    let written = q
+        .anchor
+        .as_deref()
+        .ok_or("`anchor` is required: `path#Class.method`, or `path:LINE` for the block or function at that line")?;
+    let written = Path::new(written)
+        .strip_prefix(&root)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| written.to_string());
     let mut rs = crate::notes::Resolver::new(&root, &idx);
     rs.disk = true;
     let a = crate::notes::anchor_from(&mut rs, &written).map_err(|e| e.to_string())?;
     let Some(span) = rs.span(&a) else {
-        return Err(format!("`{}` is a {}: edits take a function, class or block (`path#Class.method`, or `path:LINE`)", a.render(), if matches!(a, Anchor::Dir(_) | Anchor::Repo) { "folder" } else { "file" }));
+        return Err(format!(
+            "`{}` is a {}: edits take a function, class or block (`path#Class.method`, or `path:LINE`)",
+            a.render(),
+            if matches!(a, Anchor::Dir(_) | Anchor::Repo) { "folder" } else { "file" }
+        ));
     };
     if let Some((line, true)) = super::context::generated(&root, &span.path) {
-        return Err(format!("`{}` is generated and says not to edit it (\"{line}\"): change what it's generated from and run its generator", span.path));
+        return Err(format!(
+            "`{}` is generated and says not to edit it (\"{line}\"): change what it's generated from and run its generator",
+            span.path
+        ));
     }
     match q.action.as_str() {
         "rename" => rename(hub, &root, &span, q.new_name.as_deref().ok_or("`new_name` is required for rename")?),
-        "replace" | "insert_before" | "insert_after" | "delete" => splice(hub, &root, &idx, &span, &q.action, q.code.as_deref()),
-        other => Err(format!("action `{other}` is not one of replace, insert_before, insert_after, delete, rename, apply")),
+        "replace" | "insert_before" | "insert_after" | "delete" => {
+            splice(hub, &root, &idx, &span, &q.action, q.code.as_deref())
+        }
+        other => {
+            Err(format!("action `{other}` is not one of replace, insert_before, insert_after, delete, rename, apply"))
+        }
     }
 }
 
 /// `code` without its common indentation, then indented by `indent`; ends with a newline.
 fn reindent(code: &str, indent: &str) -> String {
     let code = code.trim_matches('\n');
-    let common = code.lines().filter(|l| !l.trim().is_empty()).map(|l| l.len() - l.trim_start().len()).min().unwrap_or(0);
+    let common =
+        code.lines().filter(|l| !l.trim().is_empty()).map(|l| l.len() - l.trim_start().len()).min().unwrap_or(0);
     let mut out = String::with_capacity(code.len() + 64);
     for l in code.lines() {
         if l.trim().is_empty() {
@@ -124,7 +142,8 @@ fn preamble_start(text: &str, start: usize, lang: Lang) -> usize {
 /// The bytes to remove to delete `start..end` (whole lines) cleanly: one of the blank-line gaps
 /// around it goes too, or both at the end of the file.
 fn delete_range(text: &str, start: usize, end: usize) -> (usize, usize) {
-    let blank_before: usize = text[..start].split_inclusive('\n').rev().take_while(|l| l.trim().is_empty()).map(str::len).sum();
+    let blank_before: usize =
+        text[..start].split_inclusive('\n').rev().take_while(|l| l.trim().is_empty()).map(str::len).sum();
     let blank_after: usize = text[end..].split_inclusive('\n').take_while(|l| l.trim().is_empty()).map(str::len).sum();
     if end + blank_after >= text.len() {
         // A file that keeps something ends with that line's newline.
@@ -138,10 +157,18 @@ fn line_of(text: &str, byte: usize) -> usize {
     text[..byte].matches('\n').count() + 1
 }
 
-fn splice(hub: &SharedHub, root: &Path, idx: &crate::index::CodeIndex, span: &Span, action: &str, code: Option<&str>) -> Result<Value, String> {
+fn splice(
+    hub: &SharedHub,
+    root: &Path,
+    idx: &crate::index::CodeIndex,
+    span: &Span,
+    action: &str,
+    code: Option<&str>,
+) -> Result<Value, String> {
     let text = &span.text;
     let lang = Lang::from_path(Path::new(&span.path)).ok_or("not a language gittem parses")?;
-    let what = if span.block { format!("the block at {}:{}", span.path, span.line) } else { format!("`{}`", span.qual) };
+    let what =
+        if span.block { format!("the block at {}:{}", span.path, span.line) } else { format!("`{}`", span.qual) };
     let code = || code.filter(|c| !c.trim().is_empty()).ok_or(format!("`code` is required for {action}"));
     // Between a new definition and its neighbour: PEP 8's two lines at a Python module's top
     // level, one elsewhere; none inside a function.
@@ -159,7 +186,12 @@ fn splice(hub: &SharedHub, root: &Path, idx: &crate::index::CodeIndex, span: &Sp
         "replace" => {
             let c = reindent(code()?, &span.indent);
             let first = c.trim_start();
-            let own = first.starts_with("//") || first.starts_with("/*") || first.starts_with("#[") || first.starts_with('@') || first.starts_with('[') || (lang == Lang::Python && first.starts_with('#'));
+            let own = first.starts_with("//")
+                || first.starts_with("/*")
+                || first.starts_with("#[")
+                || first.starts_with('@')
+                || first.starts_with('[')
+                || (lang == Lang::Python && first.starts_with('#'));
             let from = if own { pre } else { span.start };
             (format!("{}{}{}", &text[..from], c, &text[span.end..]), from, c)
         }
@@ -188,8 +220,13 @@ fn splice(hub: &SharedHub, root: &Path, idx: &crate::index::CodeIndex, span: &Sp
             (format!("{}{}", &text[..a], &text[b..]), a, String::new())
         }
     };
-    if let (None, Some((line, near))) = (crate::notes::syntax_error(lang, text), crate::notes::syntax_error(lang, &new)) {
-        return Err(format!("The edit would leave `{}` unparsable at line {line}{}. Nothing was written.", span.path, if near.is_empty() { String::new() } else { format!(": `{near}`") }));
+    if let (None, Some((line, near))) = (crate::notes::syntax_error(lang, text), crate::notes::syntax_error(lang, &new))
+    {
+        return Err(format!(
+            "The edit would leave `{}` unparsable at line {line}{}. Nothing was written.",
+            span.path,
+            if near.is_empty() { String::new() } else { format!(": `{near}`") }
+        ));
     }
     std::fs::write(root.join(&span.path), &new).map_err(|e| format!("{}: {e}", span.path))?;
     super::lsp::files_changed(hub, &[root.join(&span.path)]);
@@ -197,7 +234,9 @@ fn splice(hub: &SharedHub, root: &Path, idx: &crate::index::CodeIndex, span: &Sp
     let last = first + written.matches('\n').count().saturating_sub(1);
     let mut warnings = Vec::new();
     if action == "replace" && !span.block {
-        let still = crate::index::parse_source(lang, &span.path, &new).map(|p| p.syms.iter().any(|s| s.name == span.name)).unwrap_or(true);
+        let still = crate::index::parse_source(lang, &span.path, &new)
+            .map(|p| p.syms.iter().any(|s| s.name == span.name))
+            .unwrap_or(true);
         if !still {
             warnings.push(format!("the new code doesn't define `{}`: code that uses it still calls it by that name (rename moves every use)", span.name));
         }
@@ -211,7 +250,12 @@ fn splice(hub: &SharedHub, root: &Path, idx: &crate::index::CodeIndex, span: &Sp
     let excerpt: String = if written.is_empty() {
         String::new()
     } else {
-        new.lines().enumerate().skip(first - 1).take((last - first + 1).min(30)).map(|(i, l)| format!("{:>5}  {l}\n", i + 1)).collect()
+        new.lines()
+            .enumerate()
+            .skip(first - 1)
+            .take((last - first + 1).min(30))
+            .map(|(i, l)| format!("{:>5}  {l}\n", i + 1))
+            .collect()
     };
     let summary = if action == "delete" {
         format!("{verb} {what} ({}:{}–{}).", span.path, span.line, span.end_line)
@@ -234,12 +278,22 @@ fn uses_outside(hub: &SharedHub, root: &Path, idx: &crate::index::CodeIndex, spa
     let a = super::lsp::references(hub, root, &span.path, span.def_line, &span.name, Duration::from_secs(5));
     if a.status == "ok" {
         let by = format!("found by {}", a.server.as_deref().unwrap_or("the language server"));
-        return (a.refs.iter().filter(|r| !inside(&r.path, r.line)).map(|r| format!("{}:{}", r.path, r.line)).collect(), by);
+        return (
+            a.refs.iter().filter(|r| !inside(&r.path, r.line)).map(|r| format!("{}:{}", r.path, r.line)).collect(),
+            by,
+        );
     }
     let container = span.qual.rsplit_once('.').map(|(c, _)| c.rsplit('.').next().unwrap_or(c));
-    let Some(i) = idx.symbol_at(&span.path, &span.name, container).or_else(|| idx.symbol_at(&span.path, &span.name, None)) else { return (Vec::new(), String::new()) };
+    let Some(i) =
+        idx.symbol_at(&span.path, &span.name, container).or_else(|| idx.symbol_at(&span.path, &span.name, None))
+    else {
+        return (Vec::new(), String::new());
+    };
     let (refs, _, _) = idx.references(i, 500, false);
-    let by = format!("by its name in files that import `{}`; no language server answered, so some may be another `{}`", span.path, span.name);
+    let by = format!(
+        "by its name in files that import `{}`; no language server answered, so some may be another `{}`",
+        span.path, span.name
+    );
     (refs.iter().filter(|r| !inside(&r.path, r.line)).map(|r| format!("{}:{}", r.path, r.line)).collect(), by)
 }
 
@@ -258,7 +312,10 @@ pub fn apply_edits(text: &str, edits: &[TextEdit]) -> Result<String, String> {
         }
         if units >= col - 1 { Ok(s + l.len()) } else { Err(format!("column {col} is past the end of line {line}")) }
     };
-    let mut spans: Vec<(usize, usize, &str)> = edits.iter().map(|e| Ok((offset(e.line, e.col)?, offset(e.end_line, e.end_col)?, e.text.as_str()))).collect::<Result<_, String>>()?;
+    let mut spans: Vec<(usize, usize, &str)> = edits
+        .iter()
+        .map(|e| Ok((offset(e.line, e.col)?, offset(e.end_line, e.end_col)?, e.text.as_str())))
+        .collect::<Result<_, String>>()?;
     spans.sort_by_key(|x| std::cmp::Reverse(x.0));
     let mut out = text.to_string();
     let mut limit = usize::MAX;
@@ -273,7 +330,8 @@ pub fn apply_edits(text: &str, edits: &[TextEdit]) -> Result<String, String> {
 }
 
 fn valid_name(s: &str) -> bool {
-    s.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$') && s.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+    s.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
+        && s.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$')
 }
 
 fn rename(hub: &SharedHub, root: &Path, span: &Span, new_name: &str) -> Result<Value, String> {
@@ -313,9 +371,26 @@ fn rename(hub: &SharedHub, root: &Path, span: &Span, new_name: &str) -> Result<V
     let r = super::lsp::rename(hub, root, &span.path, span.def_line, &span.name, new_name, Duration::from_secs(30));
     match r.status.as_str() {
         "ok" => {}
-        "unsupported" => return Err(format!("Renaming needs the project's language server, so that every use is found and nothing else changes: {}.", r.detail.unwrap_or_default())),
-        "loading" => return Err(format!("{} is still reading the project: ask again in a moment.", r.server.unwrap_or_default())),
-        _ => return Err(format!("{} won't rename `{}`: {}", r.server.unwrap_or_else(|| "The language server".into()), span.qual, r.detail.unwrap_or_default())),
+        "unsupported" => {
+            return Err(format!(
+                "Renaming needs the project's language server, so that every use is found and nothing else changes: {}.",
+                r.detail.unwrap_or_default()
+            ));
+        }
+        "loading" => {
+            return Err(format!(
+                "{} is still reading the project: ask again in a moment.",
+                r.server.unwrap_or_default()
+            ));
+        }
+        _ => {
+            return Err(format!(
+                "{} won't rename `{}`: {}",
+                r.server.unwrap_or_else(|| "The language server".into()),
+                span.qual,
+                r.detail.unwrap_or_default()
+            ));
+        }
     }
     if r.edits.iter().all(|(_, e)| e.is_empty()) {
         return Err(format!("{} found nothing to rename", r.server.unwrap_or_default()));
@@ -325,7 +400,9 @@ fn rename(hub: &SharedHub, root: &Path, span: &Span, new_name: &str) -> Result<V
     let mut total = 0;
     for (rel, es) in &r.edits {
         if let Some((line, true)) = super::context::generated(root, rel) {
-            return Err(format!("the rename would change `{rel}`, which is generated and says not to edit it (\"{line}\"): rename in what it's generated from"));
+            return Err(format!(
+                "the rename would change `{rel}`, which is generated and says not to edit it (\"{line}\"): rename in what it's generated from"
+            ));
         }
         let old = std::fs::read_to_string(root.join(rel)).map_err(|e| format!("{rel}: {e}"))?;
         let new = apply_edits(&old, es).map_err(|e| format!("{rel}: {e}"))?;
@@ -342,7 +419,14 @@ fn rename(hub: &SharedHub, root: &Path, span: &Span, new_name: &str) -> Result<V
         }
         files.push((rel.clone(), digest(&old), new));
     }
-    let id = digest(&format!("{}{}{}{:?}", root.display(), span.qual, new_name, files.iter().map(|f| (&f.0, &f.1)).collect::<Vec<_>>()))[..10].to_string();
+    let id = digest(&format!(
+        "{}{}{}{:?}",
+        root.display(),
+        span.qual,
+        new_name,
+        files.iter().map(|f| (&f.0, &f.1)).collect::<Vec<_>>()
+    ))[..10]
+        .to_string();
     {
         let mut p = previews().lock().unwrap();
         p.retain(|_, v| v.at.elapsed() < PREVIEW_KEEP);
@@ -366,7 +450,11 @@ fn rename(hub: &SharedHub, root: &Path, span: &Span, new_name: &str) -> Result<V
 }
 
 fn apply(hub: &SharedHub, id: &str) -> Result<Value, String> {
-    let p = previews().lock().unwrap().remove(id).ok_or(format!("no preview `{id}`: previews last 30 minutes and apply once; ask for the rename again"))?;
+    let p = previews()
+        .lock()
+        .unwrap()
+        .remove(id)
+        .ok_or(format!("no preview `{id}`: previews last 30 minutes and apply once; ask for the rename again"))?;
     for (rel, before, _) in &p.files {
         let now = std::fs::read_to_string(p.root.join(rel)).map_err(|e| format!("{rel}: {e}"))?;
         if digest(&now) != *before {
@@ -378,7 +466,9 @@ fn apply(hub: &SharedHub, id: &str) -> Result<Value, String> {
     }
     super::lsp::files_changed(hub, &p.files.iter().map(|f| p.root.join(&f.0)).collect::<Vec<_>>());
     let n = p.files.len();
-    Ok(json!({ "action": "apply", "files": p.files.iter().map(|f| f.0.clone()).collect::<Vec<_>>(), "text": format!("Applied the rename to {n} file{}.", if n == 1 { "" } else { "s" }) }))
+    Ok(
+        json!({ "action": "apply", "files": p.files.iter().map(|f| f.0.clone()).collect::<Vec<_>>(), "text": format!("Applied the rename to {n} file{}.", if n == 1 { "" } else { "s" }) }),
+    )
 }
 
 #[cfg(test)]

@@ -14,7 +14,8 @@ use crate::changelog::Bump;
 
 /// The types a project uses when its check doesn't list its own: the specification's two, then
 /// the common set from the Angular convention.
-pub const TYPES: &[&str] = &["feat", "fix", "perf", "refactor", "docs", "test", "build", "ci", "chore", "style", "revert"];
+pub const TYPES: &[&str] =
+    &["feat", "fix", "perf", "refactor", "docs", "test", "build", "ci", "chore", "style", "revert"];
 /// The longest first line a check accepts when it doesn't set `max_header`.
 pub const MAX_HEADER: usize = 100;
 const EXAMPLE: &str = "fix(hub): keep the token out of logs";
@@ -79,7 +80,10 @@ pub fn clean(text: &str) -> String {
 /// Messages git writes itself (merges, `git revert`) or that a tool will squash: not checked.
 pub fn generated(text: &str) -> bool {
     let h = text.lines().next().unwrap_or("").trim();
-    h.starts_with("Merge ") || h.starts_with("Revert \"") || h.starts_with("Automatic merge") || h.starts_with("Auto-merged ")
+    h.starts_with("Merge ")
+        || h.starts_with("Revert \"")
+        || h.starts_with("Automatic merge")
+        || h.starts_with("Auto-merged ")
 }
 
 /// Read a message; the error says what to change.
@@ -92,7 +96,9 @@ pub fn parse(text: &str, rules: &Rules) -> Result<Message, String> {
     let header = lines.next().unwrap_or("").trim_end();
     for p in ["fixup!", "squash!", "amend!"] {
         if header.starts_with(p) {
-            return Err(format!("`{p}` commits are for `git rebase --autosquash`: squash it into the commit it fixes before merging"));
+            return Err(format!(
+                "`{p}` commits are for `git rebase --autosquash`: squash it into the commit it fixes before merging"
+            ));
         }
     }
     let Some((prefix, rest)) = header.split_once(':') else {
@@ -135,7 +141,10 @@ pub fn parse(text: &str, rules: &Rules) -> Result<Message, String> {
     }
     let n = header.chars().count();
     if n > rules.max_header {
-        return Err(format!("the first line is {n} characters: keep it to {} and put the rest in the body", rules.max_header));
+        return Err(format!(
+            "the first line is {n} characters: keep it to {} and put the rest in the body",
+            rules.max_header
+        ));
     }
     let body: Vec<&str> = lines.collect();
     if body.first().is_some_and(|l| !l.trim().is_empty()) {
@@ -150,7 +159,9 @@ pub fn parse(text: &str, rules: &Rules) -> Result<Message, String> {
                 breaking_note = Some(value.trim().to_string()).filter(|v| !v.is_empty());
             }
         } else if token.eq_ignore_ascii_case("breaking change") || token.eq_ignore_ascii_case("breaking-change") {
-            return Err(format!("write the `{token}:` footer in capitals, `BREAKING CHANGE:`, so tools read it as a breaking change"));
+            return Err(format!(
+                "write the `{token}:` footer in capitals, `BREAKING CHANGE:`, so tools read it as a breaking change"
+            ));
         }
     }
     Ok(Message { kind, scope, breaking, description: description.trim_end().to_string(), breaking_note })
@@ -215,7 +226,9 @@ mod tests {
 
     #[test]
     fn reads_the_specification_examples() {
-        let m = ok("feat: allow provided config object to extend other configs\n\nBREAKING CHANGE: `extends` key in config file is now used for extending other config files");
+        let m = ok(
+            "feat: allow provided config object to extend other configs\n\nBREAKING CHANGE: `extends` key in config file is now used for extending other config files",
+        );
         assert!(m.breaking && m.kind == "feat" && m.breaking_note.as_deref().unwrap().starts_with("`extends`"));
         let m = ok("feat!: send an email to the customer when a product is shipped");
         assert!(m.breaking && m.scope.is_none());
@@ -225,11 +238,16 @@ mod tests {
         assert_eq!(m.bump(), Bump::None);
         let m = ok("feat(lang): add Polish language");
         assert_eq!(m.bump(), Bump::Minor);
-        let m = ok("fix: prevent racing of requests\n\nIntroduce a request id and a reference to latest request. Dismiss\nincoming responses other than from latest request.\n\nReviewed-by: Z\nRefs: #123");
+        let m = ok(
+            "fix: prevent racing of requests\n\nIntroduce a request id and a reference to latest request. Dismiss\nincoming responses other than from latest request.\n\nReviewed-by: Z\nRefs: #123",
+        );
         assert!(!m.breaking && m.bump() == Bump::Patch);
         // Units are not case sensitive, except BREAKING CHANGE.
         assert_eq!(ok("Fix(Hub): x").kind, "fix");
-        assert!(ok("chore!: drop support for Node 6\n\nBREAKING-CHANGE: use JavaScript features not available in Node 6.").breaking);
+        assert!(
+            ok("chore!: drop support for Node 6\n\nBREAKING-CHANGE: use JavaScript features not available in Node 6.")
+                .breaking
+        );
     }
 
     #[test]
@@ -252,7 +270,12 @@ mod tests {
 
     #[test]
     fn leaves_out_comments_and_what_git_writes() {
-        assert_eq!(clean("fix: a\n\nbody\n# Please enter the commit message\n# ------------------------ >8 ------------------------\ndiff --git a b\n"), "fix: a\n\nbody");
+        assert_eq!(
+            clean(
+                "fix: a\n\nbody\n# Please enter the commit message\n# ------------------------ >8 ------------------------\ndiff --git a b\n"
+            ),
+            "fix: a\n\nbody"
+        );
         assert!(generated("Merge pull request #7 from x/y\n\nfix: a"));
         assert!(generated("Revert \"feat: a\"\n\nThis reverts commit abc."));
         assert!(!generated("revert: feat: a"));
@@ -262,13 +285,28 @@ mod tests {
     fn lists_a_range_and_its_bump() {
         let t = std::env::temp_dir().join(format!("gm-commits-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&t).unwrap();
-        let g = |a: &[&str]| assert!(Command::new("git").arg("-C").arg(&t).args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"]).args(a).output().unwrap().status.success());
+        let g = |a: &[&str]| {
+            assert!(
+                Command::new("git")
+                    .arg("-C")
+                    .arg(&t)
+                    .args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"])
+                    .args(a)
+                    .output()
+                    .unwrap()
+                    .status
+                    .success()
+            )
+        };
         g(&["init", "-q", "-b", "main"]);
         for m in ["chore: start", "feat(cli): add x", "Update stuff", "fix: y\n\nBREAKING CHANGE: z"] {
             g(&["commit", "-q", "--allow-empty", "-m", m]);
         }
         let all = log(&t, "HEAD~3..HEAD", &Rules::default()).unwrap();
-        assert_eq!(all.iter().map(|l| l.header.as_str()).collect::<Vec<_>>(), ["feat(cli): add x", "Update stuff", "fix: y"]);
+        assert_eq!(
+            all.iter().map(|l| l.header.as_str()).collect::<Vec<_>>(),
+            ["feat(cli): add x", "Update stuff", "fix: y"]
+        );
         assert!(all[1].problem.is_some());
         assert_eq!(bump(all.iter().filter_map(|l| l.message.as_ref())), Bump::Major);
         let _ = std::fs::remove_dir_all(&t);

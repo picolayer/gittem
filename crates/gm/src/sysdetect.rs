@@ -2,12 +2,8 @@
 
 use std::path::Path;
 
-pub const TOOLS: &[&str] = &[
-    "git", "cargo", "rustc", "node", "pnpm", "npm", "bun", "python3", "uv", "go", "docker",
-];
-pub const AGENTS: &[&str] = &[
-    "claude", "codex", "opencode", "gemini", "amp", "cursor-agent", "goose", "aider",
-];
+pub const TOOLS: &[&str] = &["git", "cargo", "rustc", "node", "pnpm", "npm", "bun", "python3", "uv", "go", "docker"];
+pub const AGENTS: &[&str] = &["claude", "codex", "opencode", "gemini", "amp", "cursor-agent", "goose", "aider"];
 
 pub fn on_path(bin: &str) -> bool {
     let Some(path) = std::env::var_os("PATH") else { return false };
@@ -34,7 +30,9 @@ fn is_executable(_p: &Path) -> bool {
 pub fn git() -> &'static Path {
     static GIT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     GIT.get_or_init(|| {
-        let on_path = std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).map(|d| d.join("git")).find(|p| p.is_file() && is_executable(p)));
+        let on_path = std::env::var_os("PATH").and_then(|path| {
+            std::env::split_paths(&path).map(|d| d.join("git")).find(|p| p.is_file() && is_executable(p))
+        });
         if cfg!(target_os = "macos") && on_path.as_deref().is_none_or(|p| p == Path::new("/usr/bin/git")) {
             let dev = std::env::var_os("DEVELOPER_DIR")
                 .filter(|d| !d.is_empty())
@@ -104,10 +102,7 @@ pub fn slug(s: &str) -> String {
 }
 
 pub fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
 /// gittem's data dir: `$GITTEM_HOME`, or `~/.gittem`.

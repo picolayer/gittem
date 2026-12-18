@@ -1,0 +1,3 @@
+# `cargo fmt` formats gm's code; CI checks it. Lines up to 120 columns, short code kept on one line.
+max_width = 120
+use_small_heuristics = "Max"

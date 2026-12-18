@@ -2,7 +2,6 @@
 
 use regex::Regex;
 
-
 #[derive(Debug, PartialEq)]
 pub struct Import {
     pub line: usize,
@@ -76,7 +75,11 @@ pub fn imports(path: &str, content: &str) -> Vec<Import> {
     let dir = dir_of(path);
     let mut out = Vec::new();
     let mut push = |line: usize, spec: &str, file_like: bool| {
-        let resolved = if spec.starts_with("./") || spec.starts_with("../") || file_like { Some(join_norm(dir, spec)) } else { None };
+        let resolved = if spec.starts_with("./") || spec.starts_with("../") || file_like {
+            Some(join_norm(dir, spec))
+        } else {
+            None
+        };
         out.push(Import { line, spec: spec.to_string(), resolved });
     };
     match ext(path) {
@@ -101,7 +104,11 @@ pub fn imports(path: &str, content: &str) -> Vec<Import> {
                     if dots > 0 {
                         let up = "../".repeat(dots - 1);
                         let rest = m[dots..].replace('.', "/");
-                        out.push(Import { line: i + 1, spec: m.to_string(), resolved: Some(join_norm(dir, &format!("./{up}{rest}"))) });
+                        out.push(Import {
+                            line: i + 1,
+                            spec: m.to_string(),
+                            resolved: Some(join_norm(dir, &format!("./{up}{rest}"))),
+                        });
                     } else {
                         out.push(Import { line: i + 1, spec: m.to_string(), resolved: None });
                     }
@@ -149,4 +156,3 @@ pub fn imports(path: &str, content: &str) -> Vec<Import> {
     }
     out
 }
-

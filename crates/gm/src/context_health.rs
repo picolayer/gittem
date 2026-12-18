@@ -19,7 +19,7 @@ use std::sync::{Mutex, OnceLock};
 
 use regex::Regex;
 
-use crate::index::{skip_dir, CodeIndex};
+use crate::index::{CodeIndex, skip_dir};
 use crate::rules::{AgentCoverage, Finding, Pointer, RuleFile, RuleRef};
 
 /// Standing instructions above this many bytes (~10k tokens) cost every session real context.
@@ -137,7 +137,12 @@ fn scan_repo(root: &Path) -> Repo {
                 if rel == "package.json" {
                     if let Some(node) = v.pointer("/engines/node").and_then(|n| n.as_str()) {
                         if let Some(m) = min_version(node, true) {
-                            r.versions.push(Truth { runtime: "Node", version: m, exact: false, source: "package.json engines".into() });
+                            r.versions.push(Truth {
+                                runtime: "Node",
+                                version: m,
+                                exact: false,
+                                source: "package.json engines".into(),
+                            });
                         }
                     }
                 }
@@ -178,7 +183,12 @@ fn scan_repo(root: &Path) -> Repo {
                     if rel == "pyproject.toml" {
                         let rp = re(&RE_REQ_PY, r#"requires-python\s*=\s*["']([^"']+)"#);
                         if let Some(m) = rp.captures(&text).and_then(|c| min_version(&c[1], false)) {
-                            r.versions.push(Truth { runtime: "Python", version: m, exact: false, source: "pyproject.toml requires-python".into() });
+                            r.versions.push(Truth {
+                                runtime: "Python",
+                                version: m,
+                                exact: false,
+                                source: "pyproject.toml requires-python".into(),
+                            });
                         }
                     }
                 }
@@ -213,12 +223,22 @@ fn scan_repo(root: &Path) -> Repo {
                         match (it.next(), it.next()) {
                             (Some("nodejs" | "node"), Some(v)) => {
                                 if let Some(m) = major(v) {
-                                    r.versions.push(Truth { runtime: "Node", version: m, exact: true, source: name.clone() });
+                                    r.versions.push(Truth {
+                                        runtime: "Node",
+                                        version: m,
+                                        exact: true,
+                                        source: name.clone(),
+                                    });
                                 }
                             }
                             (Some("python"), Some(v)) => {
                                 if let Some(m) = major_minor(v) {
-                                    r.versions.push(Truth { runtime: "Python", version: m, exact: true, source: name.clone() });
+                                    r.versions.push(Truth {
+                                        runtime: "Python",
+                                        version: m,
+                                        exact: true,
+                                        source: name.clone(),
+                                    });
                                 }
                             }
                             _ => {}
@@ -226,13 +246,19 @@ fn scan_repo(root: &Path) -> Repo {
                     }
                 }
                 "go.mod" => {
-                    if let Some(v) = read(e.path()).lines().find_map(|l| l.strip_prefix("go ")).and_then(|v| major_minor(v.trim())) {
+                    if let Some(v) =
+                        read(e.path()).lines().find_map(|l| l.strip_prefix("go ")).and_then(|v| major_minor(v.trim()))
+                    {
                         r.versions.push(Truth { runtime: "Go", version: v, exact: false, source: "go.mod".into() });
                     }
                 }
                 "rust-toolchain" | "rust-toolchain.toml" => {
                     let text = read(e.path());
-                    let ch = text.lines().find_map(|l| l.trim().strip_prefix("channel")).map(|l| l.trim_start_matches([' ', '=']).trim_matches(['"', ' ']).to_string()).unwrap_or_else(|| text.trim().to_string());
+                    let ch = text
+                        .lines()
+                        .find_map(|l| l.trim().strip_prefix("channel"))
+                        .map(|l| l.trim_start_matches([' ', '=']).trim_matches(['"', ' ']).to_string())
+                        .unwrap_or_else(|| text.trim().to_string());
                     if let Some(v) = major_minor(&ch) {
                         r.versions.push(Truth { runtime: "Rust", version: v, exact: true, source: name.clone() });
                     }
@@ -301,15 +327,22 @@ fn reference(l: &Line, note: Option<String>) -> RuleRef {
     RuleRef { path: l.path.to_string(), line: l.no, text }
 }
 
-const PLACEHOLDERS: &[&str] = &["path/to", "foo", "bar/", "/bar", "example", "your-", "your_", "xxx", "my-", "my_", "some/", "...", "…", "<", ">", "{", "}", "$", "%", "<name>", "yyyy"];
+const PLACEHOLDERS: &[&str] = &[
+    "path/to", "foo", "bar/", "/bar", "example", "your-", "your_", "xxx", "my-", "my_", "some/", "...", "…", "<", ">",
+    "{", "}", "$", "%", "<name>", "yyyy",
+];
 
 const CODE_EXT: &[&str] = &[
-    "py", "ts", "tsx", "js", "jsx", "mjs", "cjs", "rs", "go", "cs", "java", "kt", "rb", "php", "md", "mdx", "mdc", "json", "yaml", "yml", "toml", "sql", "sh", "css", "scss", "html", "tf", "proto",
-    "graphql", "swift", "c", "cc", "cpp", "h", "hpp", "txt", "ini", "cfg", "env", "lock", "vue", "svelte", "dart", "ex", "exs", "lua",
+    "py", "ts", "tsx", "js", "jsx", "mjs", "cjs", "rs", "go", "cs", "java", "kt", "rb", "php", "md", "mdx", "mdc",
+    "json", "yaml", "yml", "toml", "sql", "sh", "css", "scss", "html", "tf", "proto", "graphql", "swift", "c", "cc",
+    "cpp", "h", "hpp", "txt", "ini", "cfg", "env", "lock", "vue", "svelte", "dart", "ex", "exs", "lua",
 ];
 
 fn has_code_ext(s: &str) -> bool {
-    s.rsplit('/').next().and_then(|f| f.rsplit_once('.')).is_some_and(|(stem, ext)| !stem.is_empty() && CODE_EXT.contains(&ext))
+    s.rsplit('/')
+        .next()
+        .and_then(|f| f.rsplit_once('.'))
+        .is_some_and(|(stem, ext)| !stem.is_empty() && CODE_EXT.contains(&ext))
 }
 
 /// Path-like tokens in a line: in backticks, markdown links, or bare with a known extension.
@@ -354,7 +387,8 @@ pub fn as_repo_path(tok: &str) -> Option<String> {
         Some((a, b)) if b.chars().all(|c| c.is_ascii_digit()) => a,
         _ => t,
     };
-    if !t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '*' | '@' | '+' | '[' | ']')) {
+    if !t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '*' | '@' | '+' | '[' | ']'))
+    {
         return None;
     }
     // Globs: check the folder before the first wildcard.
@@ -371,12 +405,18 @@ pub fn as_repo_path(tok: &str) -> Option<String> {
 }
 
 fn ignored(repo: &Repo, full: &str) -> bool {
-    if full.split('/').any(|c| skip_dir(c) || c == "dist" || c == "build" || c.starts_with(".env")) || full.rsplit('/').next().is_some_and(|n| n.starts_with(".env") || n.ends_with(".key") || n.ends_with(".pem")) {
+    if full.split('/').any(|c| skip_dir(c) || c == "dist" || c == "build" || c.starts_with(".env"))
+        || full.rsplit('/').next().is_some_and(|n| n.starts_with(".env") || n.ends_with(".key") || n.ends_with(".pem"))
+    {
         return true;
     }
     repo.ignores.iter().any(|(dir, gi)| {
-        let sub = if dir.is_empty() { Some(full) } else { full.strip_prefix(dir.as_str()).and_then(|s| s.strip_prefix('/')) };
-        sub.is_some_and(|sub| gi.matched_path_or_any_parents(sub, false).is_ignore() || gi.matched_path_or_any_parents(sub, true).is_ignore())
+        let sub =
+            if dir.is_empty() { Some(full) } else { full.strip_prefix(dir.as_str()).and_then(|s| s.strip_prefix('/')) };
+        sub.is_some_and(|sub| {
+            gi.matched_path_or_any_parents(sub, false).is_ignore()
+                || gi.matched_path_or_any_parents(sub, true).is_ignore()
+        })
     })
 }
 
@@ -429,18 +469,113 @@ fn checkable(root: &Path, repo: &Repo, file_dir: &str, p: &str) -> bool {
 }
 
 const NPM_BUILTIN: &[&str] = &[
-    "install", "i", "ci", "add", "remove", "rm", "uninstall", "un", "up", "update", "upgrade", "dlx", "exec", "x", "create", "init", "why", "outdated", "link", "unlink", "publish", "pack", "audit",
-    "list", "ls", "config", "store", "import", "rebuild", "prune", "dedupe", "patch", "patch-commit", "workspace", "workspaces", "info", "view", "set", "cache", "global", "login", "logout", "version",
-    "help", "start", "stop", "restart", "env", "bin", "root", "prefix", "fund", "doctor", "setup", "node", "licenses", "plugin", "constraints", "dedup", "approve-builds", "self-update", "pm",
-    "whoami", "search", "owner", "deprecate", "token", "team", "access", "explain", "query", "pkg", "sbom", "diff", "ping", "outdated", "upgrade-interactive", "npm", "install-test", "it", "cit",
+    "install",
+    "i",
+    "ci",
+    "add",
+    "remove",
+    "rm",
+    "uninstall",
+    "un",
+    "up",
+    "update",
+    "upgrade",
+    "dlx",
+    "exec",
+    "x",
+    "create",
+    "init",
+    "why",
+    "outdated",
+    "link",
+    "unlink",
+    "publish",
+    "pack",
+    "audit",
+    "list",
+    "ls",
+    "config",
+    "store",
+    "import",
+    "rebuild",
+    "prune",
+    "dedupe",
+    "patch",
+    "patch-commit",
+    "workspace",
+    "workspaces",
+    "info",
+    "view",
+    "set",
+    "cache",
+    "global",
+    "login",
+    "logout",
+    "version",
+    "help",
+    "start",
+    "stop",
+    "restart",
+    "env",
+    "bin",
+    "root",
+    "prefix",
+    "fund",
+    "doctor",
+    "setup",
+    "node",
+    "licenses",
+    "plugin",
+    "constraints",
+    "dedup",
+    "approve-builds",
+    "self-update",
+    "pm",
+    "whoami",
+    "search",
+    "owner",
+    "deprecate",
+    "token",
+    "team",
+    "access",
+    "explain",
+    "query",
+    "pkg",
+    "sbom",
+    "diff",
+    "ping",
+    "outdated",
+    "upgrade-interactive",
+    "npm",
+    "install-test",
+    "it",
+    "cit",
 ];
 
 /// A binary a package provides, without reading node_modules: the dependency itself, or a
 /// scoped package named after it (@playwright/test → playwright), or a well-known alias.
 fn js_bin_known(repo: &Repo, root: &Path, x: &str) -> bool {
-    const ALIASES: &[(&str, &str)] = &[("tsc", "typescript"), ("tsx", "tsx"), ("vite", "vite"), ("next", "next"), ("playwright", "@playwright/test"), ("biome", "@biomejs/biome"), ("changeset", "@changesets/cli"), ("turbo", "turbo"), ("nx", "nx"), ("ng", "@angular/cli"), ("vue-tsc", "vue-tsc"), ("tsup", "tsup"), ("ts-node", "ts-node")];
+    const ALIASES: &[(&str, &str)] = &[
+        ("tsc", "typescript"),
+        ("tsx", "tsx"),
+        ("vite", "vite"),
+        ("next", "next"),
+        ("playwright", "@playwright/test"),
+        ("biome", "@biomejs/biome"),
+        ("changeset", "@changesets/cli"),
+        ("turbo", "turbo"),
+        ("nx", "nx"),
+        ("ng", "@angular/cli"),
+        ("vue-tsc", "vue-tsc"),
+        ("tsup", "tsup"),
+        ("ts-node", "ts-node"),
+    ];
     repo.js_deps.contains(x)
-        || repo.js_deps.iter().any(|d| d.strip_prefix('@').and_then(|d| d.split_once('/')).is_some_and(|(scope, name)| scope == x || name == x || name == format!("{x}-cli")))
+        || repo.js_deps.iter().any(|d| {
+            d.strip_prefix('@')
+                .and_then(|d| d.split_once('/'))
+                .is_some_and(|(scope, name)| scope == x || name == x || name == format!("{x}-cli"))
+        })
         || ALIASES.iter().any(|(b, p)| *b == x && repo.js_deps.contains(*p))
         || root.join("node_modules/.bin").join(x).exists()
 }
@@ -469,7 +604,10 @@ fn command_snippets(line: &str, in_fence: bool) -> Vec<&str> {
 /// Commands in a line: (tool, following tokens).
 fn commands(line: &str) -> Vec<(&'static str, Vec<String>)> {
     static CMD: OnceLock<Regex> = OnceLock::new();
-    let r = re(&CMD, r#"(?:^|[;&|(]\s*|\$\(\s*)(npm|pnpm|yarn|bun|make|just|uv|poetry|pipenv)\b((?:[ \t]+[^\s`'"|;&)]+){0,4})"#);
+    let r = re(
+        &CMD,
+        r#"(?:^|[;&|(]\s*|\$\(\s*)(npm|pnpm|yarn|bun|make|just|uv|poetry|pipenv)\b((?:[ \t]+[^\s`'"|;&)]+){0,4})"#,
+    );
     let mut out = Vec::new();
     for c in r.captures_iter(line) {
         let tool = match &c[1] {
@@ -512,7 +650,8 @@ fn args_after_flags(toks: &[String]) -> Vec<&str> {
 }
 
 fn is_word(s: &str) -> bool {
-    s.chars().any(|c| c.is_ascii_alphanumeric()) && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-' | '.' | '/'))
+    s.chars().any(|c| c.is_ascii_alphanumeric())
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-' | '.' | '/'))
 }
 
 /// Why a command can't run here, if it can't.
@@ -536,7 +675,10 @@ fn check_command(repo: &Repo, root: &Path, tool: &str, toks: &[String]) -> Optio
                     return Some(format!("no package.json script or installed tool `{x}`"));
                 }
             };
-            if repo.scripts.contains(script) || (script == "test" && repo.scripts.is_empty()) || (tool != "npm" && first != "run" && js_bin_known(repo, root, script)) {
+            if repo.scripts.contains(script)
+                || (script == "test" && repo.scripts.is_empty())
+                || (tool != "npm" && first != "run" && js_bin_known(repo, root, script))
+            {
                 None
             } else {
                 Some(format!("no package.json script `{script}`"))
@@ -573,7 +715,11 @@ fn check_command(repo: &Repo, root: &Path, tool: &str, toks: &[String]) -> Optio
                 return None;
             }
             let low = x.to_lowercase();
-            if repo.py_text.contains(&format!("\"{low}")) || repo.py_text.contains(&format!("{low} =")) || repo.py_text.contains(&format!("\n{low}")) || repo.py_text.contains(&format!("'{low}")) {
+            if repo.py_text.contains(&format!("\"{low}"))
+                || repo.py_text.contains(&format!("{low} ="))
+                || repo.py_text.contains(&format!("\n{low}"))
+                || repo.py_text.contains(&format!("'{low}"))
+            {
                 return None;
             }
             Some(format!("`{x}` isn't a dependency or script of this project"))
@@ -617,15 +763,23 @@ fn code_names(line: &str, in_fence: bool) -> Vec<String> {
     let mut out = Vec::new();
     if in_fence {
         let t = line.trim_start();
-        if let Some(c) = re(&IMPORT, r"^(?:import\s*\{([^}]+)\}\s*from|from\s+[\w.]+\s+import\s+([\w, ]+)$)").captures(t) {
+        if let Some(c) =
+            re(&IMPORT, r"^(?:import\s*\{([^}]+)\}\s*from|from\s+[\w.]+\s+import\s+([\w, ]+)$)").captures(t)
+        {
             let list = c.get(1).or(c.get(2)).map(|m| m.as_str()).unwrap_or("");
-            out.extend(list.split(',').filter_map(|x| x.split_whitespace().next()).filter(|x| x.len() > 3 && x.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).map(String::from));
+            out.extend(
+                list.split(',')
+                    .filter_map(|x| x.split_whitespace().next())
+                    .filter(|x| x.len() > 3 && x.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+                    .map(String::from),
+            );
         }
         return out;
     }
     for c in re(&TICK, r"`([^`\n]{3,80})`").captures_iter(line) {
         let s = c[1].trim();
-        if let Some(m) = re(&CALL, r"^(?:[A-Za-z_][A-Za-z0-9_]*(?:\.|::))*([A-Za-z_][A-Za-z0-9_]{3,})\(\)$").captures(s) {
+        if let Some(m) = re(&CALL, r"^(?:[A-Za-z_][A-Za-z0-9_]*(?:\.|::))*([A-Za-z_][A-Za-z0-9_]{3,})\(\)$").captures(s)
+        {
             out.push(m[1].to_string());
         }
     }
@@ -642,7 +796,14 @@ type AgeCache = HashMap<(String, String), HashMap<String, Option<(u64, u64)>>>;
 static AGES: OnceLock<Mutex<AgeCache>> = OnceLock::new();
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").output().ok()?;
+    let out = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "core.fsmonitor=false"])
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .output()
+        .ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
@@ -663,11 +824,15 @@ fn ages(root: &Path, files: &[(&str, &str)]) -> HashMap<String, Option<(u64, u64
                     chunk
                         .iter()
                         .map(|(path, scope)| {
-                            let ts = git(root, &["log", "-1", "--format=%ct", "--", path]).and_then(|t| t.parse::<u64>().ok());
+                            let ts = git(root, &["log", "-1", "--format=%ct", "--", path])
+                                .and_then(|t| t.parse::<u64>().ok());
                             let v = ts.and_then(|ts| {
                                 let since = format!("--since={ts}");
                                 let target = if scope.is_empty() { "." } else { scope };
-                                let n = git(root, &["rev-list", "--count", "--no-merges", &since, "HEAD", "--", target])?.parse::<u64>().ok()?;
+                                let n =
+                                    git(root, &["rev-list", "--count", "--no-merges", &since, "HEAD", "--", target])?
+                                        .parse::<u64>()
+                                        .ok()?;
                                 Some((ts, n))
                             });
                             (path.to_string(), v)
@@ -687,8 +852,26 @@ fn ages(root: &Path, files: &[(&str, &str)]) -> HashMap<String, Option<(u64, u64
 
 // ---------------------------------------------------------------------------------------------
 
-fn finding(kind: &str, severity: &str, scope: &str, title: String, detail: String, present_in: Vec<String>, rules: Vec<RuleRef>) -> Finding {
-    Finding { kind: kind.into(), severity: severity.into(), scope: scope.into(), title, detail, present_in, missing_for: vec![], missing_files: vec![], rules }
+fn finding(
+    kind: &str,
+    severity: &str,
+    scope: &str,
+    title: String,
+    detail: String,
+    present_in: Vec<String>,
+    rules: Vec<RuleRef>,
+) -> Finding {
+    Finding {
+        kind: kind.into(),
+        severity: severity.into(),
+        scope: scope.into(),
+        title,
+        detail,
+        present_in,
+        missing_for: vec![],
+        missing_files: vec![],
+        rules,
+    }
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -723,12 +906,18 @@ impl<'r> Checker<'r> {
     /// What each text says that isn't true. A text's path is its own place in the repository,
     /// which relative references start from. Names are looked up in one pass over the code.
     pub fn stale(&self, texts: &[(&str, &str)]) -> Vec<Stale> {
-        let mut out: Vec<Stale> = texts.iter().map(|(path, text)| check_lines(self.root, &self.repo, None, path, "", text, None)).collect();
+        let mut out: Vec<Stale> =
+            texts.iter().map(|(path, text)| check_lines(self.root, &self.repo, None, path, "", text, None)).collect();
         if let Some(idx) = self.idx {
             for (s, (path, text)) in out.iter_mut().zip(texts) {
                 s.names = unknown_names(&self.repo, idx, path, text);
             }
-            let all: Vec<String> = out.iter().flat_map(|s| s.names.iter().filter_map(|r| r.text.split('`').nth(1).map(String::from))).collect::<HashSet<_>>().into_iter().collect();
+            let all: Vec<String> = out
+                .iter()
+                .flat_map(|s| s.names.iter().filter_map(|r| r.text.split('`').nth(1).map(String::from)))
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect();
             let t = std::time::Instant::now();
             let found = idx.files_containing(&all);
             tracing::debug!("docs: {} names looked up in the code in {} ms", all.len(), t.elapsed().as_millis());
@@ -781,7 +970,10 @@ fn unknown_names(repo: &Repo, idx: &CodeIndex, path: &str, text: &str) -> Vec<Ru
         }
         let l = Line { path, no: i + 1, text: raw };
         for name in code_names(raw, in_fence) {
-            if seen.insert(name.clone()) && !idx.knows_identifier(&name) && !repo.js_deps.iter().any(|d| d.eq_ignore_ascii_case(&name)) {
+            if seen.insert(name.clone())
+                && !idx.knows_identifier(&name)
+                && !repo.js_deps.iter().any(|d| d.eq_ignore_ascii_case(&name))
+            {
                 out.push(reference(&l, Some(format!("`{name}` isn't in the code"))));
             }
         }
@@ -789,7 +981,15 @@ fn unknown_names(repo: &Repo, idx: &CodeIndex, path: &str, text: &str) -> Vec<Ru
     out
 }
 
-fn check_lines<'a>(root: &Path, repo: &Repo, idx: Option<&CodeIndex>, path: &'a str, scope: &str, text: &str, mut mentions: Option<&mut Mentions<'a>>) -> Stale {
+fn check_lines<'a>(
+    root: &Path,
+    repo: &Repo,
+    idx: Option<&CodeIndex>,
+    path: &'a str,
+    scope: &str,
+    text: &str,
+    mut mentions: Option<&mut Mentions<'a>>,
+) -> Stale {
     let file_dir = path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
     let mut missing_paths: Vec<RuleRef> = Vec::new();
     let mut broken_cmds: Vec<RuleRef> = Vec::new();
@@ -815,14 +1015,20 @@ fn check_lines<'a>(root: &Path, repo: &Repo, idx: Option<&CodeIndex>, path: &'a 
         // Links up and out of the file's folder: `[x](../src/a.py)`.
         for c in re(&UP_LINK, r"\]\((\.\./[^)\s#?%]+)").captures_iter(raw) {
             let Some(p) = resolve_up(file_dir, &c[1]) else { continue };
-            if seen.insert(format!("p:{p}")) && !(repo.paths.contains(&p) || root.join(&p).exists() || ignored(repo, &p)) {
+            if seen.insert(format!("p:{p}"))
+                && !(repo.paths.contains(&p) || root.join(&p).exists() || ignored(repo, &p))
+            {
                 missing_paths.push(reference(&l, Some(format!("`{}` doesn't exist", &c[1]))));
             }
         }
         let global = raw.contains(" -g ") || raw.contains("--global") || raw.contains("npm i -g");
         let mut pm_here: HashSet<&str> = HashSet::new();
         for (tool, toks) in command_snippets(raw, in_fence).into_iter().flat_map(commands) {
-            if let Some(m) = mentions.as_deref_mut().filter(|_| matches!(tool, "npm" | "pnpm" | "yarn" | "bun" | "uv" | "poetry" | "pipenv") && !global && pm_here.insert(tool)) {
+            if let Some(m) = mentions.as_deref_mut().filter(|_| {
+                matches!(tool, "npm" | "pnpm" | "yarn" | "bun" | "uv" | "poetry" | "pipenv")
+                    && !global
+                    && pm_here.insert(tool)
+            }) {
                 m.pm.entry(tool).or_default().push(reference(&l, None));
             }
             if let Some(why) = check_command(repo, root, tool, &toks) {
@@ -857,7 +1063,13 @@ fn check_lines<'a>(root: &Path, repo: &Repo, idx: Option<&CodeIndex>, path: &'a 
     Stale { paths: missing_paths, commands: broken_cmds, names: gone_names }
 }
 
-pub fn analyze(root: &Path, files: &[RuleFile], pointers: &[Pointer], agents: &[AgentCoverage], idx: Option<&CodeIndex>) -> Vec<Finding> {
+pub fn analyze(
+    root: &Path,
+    files: &[RuleFile],
+    pointers: &[Pointer],
+    agents: &[AgentCoverage],
+    idx: Option<&CodeIndex>,
+) -> Vec<Finding> {
     let repo = scan_repo(root);
     let mut out = Vec::new();
     let mut mentions = Mentions::default();
@@ -868,8 +1080,13 @@ pub fn analyze(root: &Path, files: &[RuleFile], pointers: &[Pointer], agents: &[
     }
 
     for (f, text) in &texts {
-        let Stale { paths: mut missing_paths, commands: mut broken_cmds, names: mut gone_names } = check_lines(root, &repo, idx, &f.path, &f.scope, text, Some(&mut mentions));
-        let what = if f.on_demand { format!("the {}", f.kind_label.replace("Claude ", "")) } else { "these instructions".to_string() };
+        let Stale { paths: mut missing_paths, commands: mut broken_cmds, names: mut gone_names } =
+            check_lines(root, &repo, idx, &f.path, &f.scope, text, Some(&mut mentions));
+        let what = if f.on_demand {
+            format!("the {}", f.kind_label.replace("Claude ", ""))
+        } else {
+            "these instructions".to_string()
+        };
         if !missing_paths.is_empty() {
             let n = missing_paths.len();
             missing_paths.truncate(MAX_REFS);
@@ -918,7 +1135,9 @@ pub fn analyze(root: &Path, files: &[RuleFile], pointers: &[Pointer], agents: &[
             "npm" | "pnpm" | "yarn" | "bun" => (js_locks.clone(), repo.locks.contains(pm)),
             "poetry" => (vec![], repo.locks.contains("poetry") || repo.poetry_project),
             "pipenv" => (vec![], repo.locks.contains("pipenv")),
-            "uv" => (vec![], repo.locks.contains("uv") || !(repo.locks.contains("poetry") || repo.locks.contains("pipenv"))),
+            "uv" => {
+                (vec![], repo.locks.contains("uv") || !(repo.locks.contains("poetry") || repo.locks.contains("pipenv")))
+            }
             _ => continue,
         };
         if present {
@@ -929,10 +1148,15 @@ pub fn analyze(root: &Path, files: &[RuleFile], pointers: &[Pointer], agents: &[
         }
         let uses = match *pm {
             "npm" | "pnpm" | "yarn" | "bun" => family_locks.join(" and "),
-            _ => ["uv", "poetry", "pipenv"].into_iter().filter(|p| repo.locks.contains(p) || (*p == "poetry" && repo.poetry_project)).collect::<Vec<_>>().join(" and "),
+            _ => ["uv", "poetry", "pipenv"]
+                .into_iter()
+                .filter(|p| repo.locks.contains(p) || (*p == "poetry" && repo.poetry_project))
+                .collect::<Vec<_>>()
+                .join(" and "),
         };
         let mut rs = refs.clone();
-        let paths: Vec<String> = rs.iter().map(|r| r.path.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+        let paths: Vec<String> =
+            rs.iter().map(|r| r.path.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
         rs.truncate(MAX_REFS);
         out.push(finding(
             "inconsistent",
@@ -970,7 +1194,8 @@ pub fn analyze(root: &Path, files: &[RuleFile], pointers: &[Pointer], agents: &[
             }
         }
         if !wrong.is_empty() {
-            let paths: Vec<String> = wrong.iter().map(|r| r.path.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+            let paths: Vec<String> =
+                wrong.iter().map(|r| r.path.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
             out.push(finding(
                 "inconsistent",
                 "warning",
@@ -990,11 +1215,15 @@ pub fn analyze(root: &Path, files: &[RuleFile], pointers: &[Pointer], agents: &[
             by_scope.entry(scope_of.get(m.2).copied().unwrap_or("")).or_default().push(m);
         }
         for (_, ms) in by_scope {
-        let distinct: std::collections::BTreeSet<&str> = ms.iter().map(|(v, _, _)| v.as_str()).collect();
-        let files_with: std::collections::BTreeSet<&str> = ms.iter().map(|(_, _, p)| *p).collect();
-        if distinct.len() > 1 && files_with.len() > 1 {
-            let refs: Vec<RuleRef> = ms.iter().map(|(v, r, _)| RuleRef { text: format!("{runtime} {v} · {}", r.text), ..r.clone() }).take(MAX_REFS).collect();
-            out.push(finding(
+            let distinct: std::collections::BTreeSet<&str> = ms.iter().map(|(v, _, _)| v.as_str()).collect();
+            let files_with: std::collections::BTreeSet<&str> = ms.iter().map(|(_, _, p)| *p).collect();
+            if distinct.len() > 1 && files_with.len() > 1 {
+                let refs: Vec<RuleRef> = ms
+                    .iter()
+                    .map(|(v, r, _)| RuleRef { text: format!("{runtime} {v} · {}", r.text), ..r.clone() })
+                    .take(MAX_REFS)
+                    .collect();
+                out.push(finding(
                 "inconsistent",
                 "warning",
                 "",
@@ -1003,12 +1232,17 @@ pub fn analyze(root: &Path, files: &[RuleFile], pointers: &[Pointer], agents: &[
                 files_with.iter().map(|s| s.to_string()).collect(),
                 refs,
             ));
-        }
+            }
         }
     }
 
     // Standing files that haven't kept up with the code they describe.
-    let standing: Vec<(&str, &str)> = files.iter().filter(|f| !f.on_demand && !f.personal && !f.is_pointer).take(30).map(|f| (f.path.as_str(), f.scope.as_str())).collect();
+    let standing: Vec<(&str, &str)> = files
+        .iter()
+        .filter(|f| !f.on_demand && !f.personal && !f.is_pointer)
+        .take(30)
+        .map(|f| (f.path.as_str(), f.scope.as_str()))
+        .collect();
     if !standing.is_empty() {
         let now = crate::sysdetect::now_ms() / 1000;
         let ages = ages(root, &standing);
@@ -1021,8 +1255,15 @@ pub fn analyze(root: &Path, files: &[RuleFile], pointers: &[Pointer], agents: &[
                     "stale",
                     "info",
                     scope,
-                    format!("{path} hasn't changed in {} while {} landed", if months >= 2 { format!("{months} months") } else { format!("{days} days") }, plural(*commits as usize, "commit", "commits")),
-                    format!("The code {} kept moving; the instructions didn't. Worth a read-through for outdated advice.", if scope.is_empty() { "in this repo".to_string() } else { format!("under {scope}/") }),
+                    format!(
+                        "{path} hasn't changed in {} while {} landed",
+                        if months >= 2 { format!("{months} months") } else { format!("{days} days") },
+                        plural(*commits as usize, "commit", "commits")
+                    ),
+                    format!(
+                        "The code {} kept moving; the instructions didn't. Worth a read-through for outdated advice.",
+                        if scope.is_empty() { "in this repo".to_string() } else { format!("under {scope}/") }
+                    ),
                     vec![path.to_string()],
                     vec![],
                 ));
@@ -1034,7 +1275,8 @@ pub fn analyze(root: &Path, files: &[RuleFile], pointers: &[Pointer], agents: &[
     let size: HashMap<&str, u64> = files.iter().map(|f| (f.path.as_str(), f.size)).collect();
     let mut by_set: BTreeMap<Vec<String>, (u64, Vec<String>)> = BTreeMap::new();
     for a in agents.iter().filter(|a| a.has_instructions) {
-        let set: Vec<String> = crate::rules::effective(files, pointers, &a.id, "").iter().map(|f| f.path.clone()).collect();
+        let set: Vec<String> =
+            crate::rules::effective(files, pointers, &a.id, "").iter().map(|f| f.path.clone()).collect();
         let total: u64 = set.iter().filter_map(|p| size.get(p.as_str())).sum();
         if total > BLOAT_BYTES {
             let mut fs = set;
@@ -1074,7 +1316,10 @@ mod tests {
 
     #[test]
     fn command_parsing() {
-        let c: Vec<_> = command_snippets("Run `pnpm --filter web test:e2e` then `make lint`", false).into_iter().flat_map(commands).collect();
+        let c: Vec<_> = command_snippets("Run `pnpm --filter web test:e2e` then `make lint`", false)
+            .into_iter()
+            .flat_map(commands)
+            .collect();
         assert_eq!(c[0].0, "pnpm");
         assert_eq!(args_after_flags(&c[0].1), vec!["test:e2e"]);
         assert_eq!(c[1].0, "make");
@@ -1082,7 +1327,10 @@ mod tests {
 
     #[test]
     fn versions() {
-        assert_eq!(version_mentions("Use Node 18 and Python 3.11+"), vec![("Node", "18".to_string()), ("Python", "3.11".to_string())]);
+        assert_eq!(
+            version_mentions("Use Node 18 and Python 3.11+"),
+            vec![("Node", "18".to_string()), ("Python", "3.11".to_string())]
+        );
         assert_eq!(min_version(">=3.10,<4", false), Some("3.10".into()));
         assert_eq!(min_version("^20.1.0", true), Some("20".into()));
         assert!(cmp_ver("3.9", "3.10").is_lt());
@@ -1090,7 +1338,10 @@ mod tests {
 
     #[test]
     fn names() {
-        assert_eq!(code_names("call `build_index()` or `Hub::relink_prs()`, render `<AppCard>`, see `CodeIndex`", false), vec!["build_index", "relink_prs"]);
+        assert_eq!(
+            code_names("call `build_index()` or `Hub::relink_prs()`, render `<AppCard>`, see `CodeIndex`", false),
+            vec!["build_index", "relink_prs"]
+        );
         assert_eq!(code_names("import { AppTable, useOrder } from '@/x'", true), vec!["AppTable", "useOrder"]);
         assert!(commands("`bunx gitnexus analyze`").is_empty());
         assert_eq!(commands("make sure it works").len(), 1);

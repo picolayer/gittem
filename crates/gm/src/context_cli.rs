@@ -56,12 +56,16 @@ pub enum Cmd {
 }
 
 fn token(t: Option<String>) -> Option<String> {
-    t.or_else(|| std::fs::read_to_string(crate::sysdetect::gittem_dir().join("hub.token")).ok().map(|t| t.trim().to_string())).filter(|t| !t.is_empty())
+    t.or_else(|| {
+        std::fs::read_to_string(crate::sysdetect::gittem_dir().join("hub.token")).ok().map(|t| t.trim().to_string())
+    })
+    .filter(|t| !t.is_empty())
 }
 
 async fn ask(hub: &str, token: &str, body: &Value, limit: Duration) -> Option<Value> {
     let c = reqwest::Client::builder().connect_timeout(Duration::from_millis(300)).timeout(limit).build().ok()?;
-    let r = c.post(format!("{}/api/context", hub.trim_end_matches('/'))).bearer_auth(token).json(body).send().await.ok()?;
+    let r =
+        c.post(format!("{}/api/context", hub.trim_end_matches('/'))).bearer_auth(token).json(body).send().await.ok()?;
     if !r.status().is_success() {
         return None;
     }
@@ -79,18 +83,31 @@ pub async fn run(cmd: Cmd, hub: String, token_arg: Option<String>) -> anyhow::Re
             None => 0,
         }),
         Cmd::Install { agent, project, remove } => {
-            let d = Dialect::parse(&agent).ok_or_else(|| anyhow::anyhow!("unknown agent {agent}: claude, codex or gemini (others can call the MCP `context` tool)"))?;
+            let d = Dialect::parse(&agent).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "unknown agent {agent}: claude, codex or gemini (others can call the MCP `context` tool)"
+                )
+            })?;
             let root = if project {
-                let top = std::process::Command::new(crate::sysdetect::git()).args(["rev-parse", "--show-toplevel"]).env("GIT_OPTIONAL_LOCKS", "0").output()?;
+                let top = std::process::Command::new(crate::sysdetect::git())
+                    .args(["rev-parse", "--show-toplevel"])
+                    .env("GIT_OPTIONAL_LOCKS", "0")
+                    .output()?;
                 anyhow::ensure!(top.status.success(), "run it inside the repository");
                 Some(PathBuf::from(String::from_utf8_lossy(&top.stdout).trim()))
             } else {
                 None
             };
             let file = hooks_file(d, root.as_deref());
-            let gm = if root.is_some() { crate::worktree::integrate::gm() } else { crate::worktree::integrate::gm_path() };
+            let gm =
+                if root.is_some() { crate::worktree::integrate::gm() } else { crate::worktree::integrate::gm_path() };
             install(&file, d, &gm, remove)?;
-            println!("{} gittem's context hooks {} {}", if remove { "Removed" } else { "Added" }, if remove { "from" } else { "to" }, file.display());
+            println!(
+                "{} gittem's context hooks {} {}",
+                if remove { "Removed" } else { "Added" },
+                if remove { "from" } else { "to" },
+                file.display()
+            );
             if d == Dialect::Codex && !remove {
                 println!("Codex runs them once you trust them: /hooks in Codex.");
             }
@@ -109,7 +126,9 @@ pub async fn run(cmd: Cmd, hub: String, token_arg: Option<String>) -> anyhow::Re
             let cwd = std::env::current_dir()?;
             let path = path.map(|p| absolute(&cwd, &p));
             let body = json!({ "moment": moment_name(&moment), "cwd": cwd, "path": path, "prompt": prompt, "repeat": true, "agent": "cli" });
-            let a = ask(&hub, &t, &body, Duration::from_secs(30)).await.ok_or_else(|| anyhow::anyhow!("no answer from the hub at {hub}"))?;
+            let a = ask(&hub, &t, &body, Duration::from_secs(30))
+                .await
+                .ok_or_else(|| anyhow::anyhow!("no answer from the hub at {hub}"))?;
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&a)?);
             } else if let Some(d) = a["deny"].as_str() {
@@ -134,16 +153,31 @@ pub async fn run(cmd: Cmd, hub: String, token_arg: Option<String>) -> anyhow::Re
                 return Ok(0);
             }
             for e in v["entries"].as_array().into_iter().flatten() {
-                let items: Vec<String> = e["items"].as_array().into_iter().flatten().map(|i| format!("{} ({} ch)", i["key"].as_str().unwrap_or(""), i["chars"])).collect();
+                let items: Vec<String> = e["items"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|i| format!("{} ({} ch)", i["key"].as_str().unwrap_or(""), i["chars"]))
+                    .collect();
                 println!(
                     "{}  {:<13} {:>4} ms  {:>5} ch  {}{}{}",
                     e["session"].as_str().map(|s| &s[..s.len().min(8)]).unwrap_or("-"),
                     e["moment"].as_str().unwrap_or(""),
                     e["ms"],
                     e["chars"],
-                    if e["deny"] == true { "DENIED " } else if e["block"] == true { "BLOCKED " } else { "" },
+                    if e["deny"] == true {
+                        "DENIED "
+                    } else if e["block"] == true {
+                        "BLOCKED "
+                    } else {
+                        ""
+                    },
                     items.join(", "),
-                    if e["repeated"].as_u64().unwrap_or(0) > 0 { format!("  (+{} already given)", e["repeated"]) } else { String::new() }
+                    if e["repeated"].as_u64().unwrap_or(0) > 0 {
+                        format!("  (+{} already given)", e["repeated"])
+                    } else {
+                        String::new()
+                    }
                 );
             }
             Ok(0)
@@ -177,8 +211,16 @@ fn hooks_for(d: Dialect) -> &'static [(&'static str, Option<&'static str>, u64)]
         Dialect::Gemini => &[
             ("SessionStart", None, 10_000),
             ("BeforeAgent", None, 10_000),
-            ("BeforeTool", Some("^(read_file|write_file|replace|run_shell_command|grep_search|search_file_content)$"), 10_000),
-            ("AfterTool", Some("^(write_file|replace|run_shell_command|read_file|grep_search|search_file_content)$"), 10_000),
+            (
+                "BeforeTool",
+                Some("^(read_file|write_file|replace|run_shell_command|grep_search|search_file_content)$"),
+                10_000,
+            ),
+            (
+                "AfterTool",
+                Some("^(write_file|replace|run_shell_command|read_file|grep_search|search_file_content)$"),
+                10_000,
+            ),
             ("AfterAgent", None, 30_000),
         ],
     }
@@ -195,7 +237,10 @@ pub fn hooks_file(d: Dialect, project: Option<&Path>) -> PathBuf {
         (Dialect::Claude, Some(r)) => r.join(".claude/settings.json"),
         (Dialect::Claude, None) => crate::worktree::integrate::claude_settings(),
         (Dialect::Codex, Some(r)) => r.join(".codex/hooks.json"),
-        (Dialect::Codex, None) => std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".codex")).join("hooks.json"),
+        (Dialect::Codex, None) => std::env::var_os("CODEX_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home().join(".codex"))
+            .join("hooks.json"),
         (Dialect::Gemini, Some(r)) => r.join(".gemini/settings.json"),
         (Dialect::Gemini, None) => home().join(".gemini/settings.json"),
     }
@@ -282,7 +327,10 @@ fn edit_texts(tool: &str, input: &Value, old: bool) -> Vec<String> {
     let key = if old { "old_string" } else { "new_string" };
     match tool {
         "Edit" => input[key].as_str().map(|s| vec![s.to_string()]).unwrap_or_default(),
-        "MultiEdit" => input["edits"].as_array().map(|a| a.iter().filter_map(|e| e[key].as_str().map(String::from)).collect()).unwrap_or_default(),
+        "MultiEdit" => input["edits"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|e| e[key].as_str().map(String::from)).collect())
+            .unwrap_or_default(),
         _ => vec![],
     }
 }
@@ -348,7 +396,13 @@ fn shell_before(cmd: &str, cwd: &Path, reads: bool) -> Option<Ask> {
 }
 
 fn shell_after(cmd: &str, response: &Value) -> Option<Ask> {
-    is_test_command(cmd).then(|| Ask { moment: "tested", limit: 4, command: Some(cmd.into()), output: Some(run_output(response)), ..Default::default() })
+    is_test_command(cmd).then(|| Ask {
+        moment: "tested",
+        limit: 4,
+        command: Some(cmd.into()),
+        output: Some(run_output(response)),
+        ..Default::default()
+    })
 }
 
 /// The moment a hook call is, in each agent's own events and tools. None: nothing to ask.
@@ -370,13 +424,24 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
             match (event, tool) {
                 ("SessionStart", _) => lifecycle("session_start", 8),
                 ("UserPromptSubmit", _) => lifecycle("prompt", 8),
-                ("PreToolUse", "Grep") if !elsewhere(&cwd, &input["path"].as_str().map(|p| vec![p.to_string()]).unwrap_or_default()) => {
-                    Some(Ask { moment: "search", limit: 2, pattern: input["pattern"].as_str().map(String::from), ..Default::default() })
+                ("PreToolUse", "Grep")
+                    if !elsewhere(&cwd, &input["path"].as_str().map(|p| vec![p.to_string()]).unwrap_or_default()) =>
+                {
+                    Some(Ask {
+                        moment: "search",
+                        limit: 2,
+                        pattern: input["pattern"].as_str().map(String::from),
+                        ..Default::default()
+                    })
                 }
                 ("PreToolUse", "Bash") => shell_before(&command()?, &cwd, false),
                 ("PreToolUse", "Read") => file_ask("read", 3, file, vec![]),
-                ("PreToolUse", "Edit" | "MultiEdit" | "Write" | "NotebookEdit") => file_ask("edit", 3, file, edit_texts(tool, input, true)),
-                ("PostToolUse", "Edit" | "MultiEdit" | "Write") => file_ask("edited", 3, file, edit_texts(tool, input, false)),
+                ("PreToolUse", "Edit" | "MultiEdit" | "Write" | "NotebookEdit") => {
+                    file_ask("edit", 3, file, edit_texts(tool, input, true))
+                }
+                ("PostToolUse", "Edit" | "MultiEdit" | "Write") => {
+                    file_ask("edited", 3, file, edit_texts(tool, input, false))
+                }
                 ("PostToolUse", "Bash") => shell_after(&command()?, &v["tool_response"]),
                 ("Stop", _) => lifecycle("stop", 25),
                 _ => None,
@@ -404,14 +469,38 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
             ("SessionStart", _) => lifecycle("session_start", 8),
             ("BeforeAgent", _) => lifecycle("prompt", 8),
             ("BeforeTool", "read_file") => file_ask("read", 3, path("file_path"), vec![]),
-            ("BeforeTool", "grep_search" | "search_file_content") if !elsewhere(&cwd, &input["path"].as_str().or(input["dir_path"].as_str()).map(|p| vec![p.to_string()]).unwrap_or_default()) => {
-                Some(Ask { moment: "search", limit: 2, pattern: input["pattern"].as_str().map(String::from), ..Default::default() })
+            ("BeforeTool", "grep_search" | "search_file_content")
+                if !elsewhere(
+                    &cwd,
+                    &input["path"]
+                        .as_str()
+                        .or(input["dir_path"].as_str())
+                        .map(|p| vec![p.to_string()])
+                        .unwrap_or_default(),
+                ) =>
+            {
+                Some(Ask {
+                    moment: "search",
+                    limit: 2,
+                    pattern: input["pattern"].as_str().map(String::from),
+                    ..Default::default()
+                })
             }
             ("BeforeTool", "write_file") => file_ask("edit", 3, path("file_path"), vec![]),
-            ("BeforeTool", "replace") => file_ask("edit", 3, path("file_path"), input["old_string"].as_str().map(|s| vec![s.to_string()]).unwrap_or_default()),
+            ("BeforeTool", "replace") => file_ask(
+                "edit",
+                3,
+                path("file_path"),
+                input["old_string"].as_str().map(|s| vec![s.to_string()]).unwrap_or_default(),
+            ),
             ("BeforeTool", "run_shell_command") => shell_before(&command()?, &cwd, false),
             ("AfterTool", "write_file") => file_ask("edited", 3, path("file_path"), vec![]),
-            ("AfterTool", "replace") => file_ask("edited", 3, path("file_path"), input["new_string"].as_str().map(|s| vec![s.to_string()]).unwrap_or_default()),
+            ("AfterTool", "replace") => file_ask(
+                "edited",
+                3,
+                path("file_path"),
+                input["new_string"].as_str().map(|s| vec![s.to_string()]).unwrap_or_default(),
+            ),
             ("AfterTool", "run_shell_command") => shell_after(&command()?, &v["tool_response"]),
             ("AfterAgent", _) => lifecycle("stop", 25),
             _ => None,
@@ -433,7 +522,8 @@ fn patch_files(patch: &str, cwd: &Path, old: bool) -> Vec<(String, Vec<String>)>
     let mut out: Vec<(String, Vec<String>)> = Vec::new();
     let mut hunk = String::new();
     for line in patch.lines() {
-        let file = ["*** Update File: ", "*** Add File: ", "*** Delete File: "].iter().find_map(|p| line.strip_prefix(p));
+        let file =
+            ["*** Update File: ", "*** Add File: ", "*** Delete File: "].iter().find_map(|p| line.strip_prefix(p));
         if let Some(f) = file {
             flush(&mut out, &mut hunk);
             out.push((absolute(cwd, f.trim()), vec![]));
@@ -457,7 +547,8 @@ fn patch_files(patch: &str, cwd: &Path, old: bool) -> Vec<(String, Vec<String>)>
 fn read_target(cmd: &str, cwd: &Path) -> Option<String> {
     let mut dir = cwd.to_path_buf();
     for words in commands(cmd) {
-        let w: Vec<&str> = words.iter().map(String::as_str).skip_while(|x| x.contains('=') && !x.starts_with('-')).collect();
+        let w: Vec<&str> =
+            words.iter().map(String::as_str).skip_while(|x| x.contains('=') && !x.starts_with('-')).collect();
         let Some(prog) = w.first().map(|p| p.rsplit('/').next().unwrap_or(p)) else { continue };
         if prog == "cd" {
             if let Some(d) = w.get(1) {
@@ -468,7 +559,8 @@ fn read_target(cmd: &str, cwd: &Path) -> Option<String> {
         if !matches!(prog, "cat" | "head" | "tail" | "nl" | "sed" | "bat" | "less") {
             continue;
         }
-        let files: Vec<PathBuf> = w[1..].iter().filter(|a| !a.starts_with('-')).map(|a| dir.join(a)).filter(|p| p.is_file()).collect();
+        let files: Vec<PathBuf> =
+            w[1..].iter().filter(|a| !a.starts_with('-')).map(|a| dir.join(a)).filter(|p| p.is_file()).collect();
         if let [one] = files.as_slice() {
             return Some(one.canonicalize().unwrap_or_else(|_| one.clone()).to_string_lossy().into_owned());
         }
@@ -482,7 +574,8 @@ fn read_target(cmd: &str, cwd: &Path) -> Option<String> {
 fn stash_path(v: &Value) -> PathBuf {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (v["session_id"].as_str().unwrap_or(""), v["tool_name"].as_str().unwrap_or(""), v["tool_input"].to_string()).hash(&mut h);
+    (v["session_id"].as_str().unwrap_or(""), v["tool_name"].as_str().unwrap_or(""), v["tool_input"].to_string())
+        .hash(&mut h);
     crate::sysdetect::gittem_dir().join("state/hook-stash").join(format!("{:016x}", h.finish()))
 }
 
@@ -493,7 +586,10 @@ fn stash(v: &Value, text: &str) {
     // A call that never finished (refused by the agent itself) leaves its note behind for a while.
     if let Ok(rd) = std::fs::read_dir(dir) {
         for e in rd.flatten() {
-            if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a > Duration::from_secs(600))) {
+            if e.metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t.elapsed().is_ok_and(|a| a > Duration::from_secs(600)))
+            {
                 let _ = std::fs::remove_file(e.path());
             }
         }
@@ -510,16 +606,25 @@ fn unstash(v: &Value) -> String {
 
 /// The hub's answer for each of the call's files (or once, without one): the first refusal, the
 /// texts joined, and a stop's block.
-async fn answer(hub: &str, token: &str, d: Dialect, v: &Value, a: &Ask) -> Option<(Option<String>, String, Option<String>)> {
+async fn answer(
+    hub: &str,
+    token: &str,
+    d: Dialect,
+    v: &Value,
+    a: &Ask,
+) -> Option<(Option<String>, String, Option<String>)> {
     let event = v["hook_event_name"].as_str().unwrap_or("");
     let source = v["source"].as_str();
     // After a compaction or a clear the agent no longer has what it was given.
     let reset = event == "SessionStart" && matches!(source, Some("compact" | "clear"));
-    let files: Vec<Option<&(String, Vec<String>)>> = if a.files.is_empty() { vec![None] } else { a.files.iter().map(Some).collect() };
+    let files: Vec<Option<&(String, Vec<String>)>> =
+        if a.files.is_empty() { vec![None] } else { a.files.iter().map(Some).collect() };
     let (mut deny, mut texts, mut block, mut any) = (None, Vec::new(), None, false);
     for f in files {
         let symbols = match f {
-            Some((file, needles)) if matches!(a.moment, "edit" | "edited") => touched(file, &needles.iter().map(String::as_str).collect::<Vec<_>>()),
+            Some((file, needles)) if matches!(a.moment, "edit" | "edited") => {
+                touched(file, &needles.iter().map(String::as_str).collect::<Vec<_>>())
+            }
             _ => vec![],
         };
         let body = json!({
@@ -568,7 +673,9 @@ async fn hook(hub: &str, token: Option<String>, d: Dialect) -> i32 {
     let again = v["stop_hook_active"] != true;
     let out = match (d, event) {
         (Dialect::Claude | Dialect::Codex, "PreToolUse") => match deny {
-            Some(r) => json!({ "hookSpecificOutput": { "hookEventName": event, "permissionDecision": "deny", "permissionDecisionReason": r } }),
+            Some(r) => {
+                json!({ "hookSpecificOutput": { "hookEventName": event, "permissionDecision": "deny", "permissionDecisionReason": r } })
+            }
             None if !text.is_empty() => context(event, &text),
             None => return 0,
         },
@@ -588,7 +695,12 @@ async fn hook(hub: &str, token: Option<String>, d: Dialect) -> i32 {
             }
         }
         (Dialect::Gemini, "AfterTool") => {
-            let all = [held.as_str(), text.as_str()].iter().filter(|t| !t.is_empty()).copied().collect::<Vec<_>>().join("\n\n");
+            let all = [held.as_str(), text.as_str()]
+                .iter()
+                .filter(|t| !t.is_empty())
+                .copied()
+                .collect::<Vec<_>>()
+                .join("\n\n");
             if all.is_empty() {
                 return 0;
             }
@@ -692,7 +804,37 @@ fn shell_search(cmd: &str) -> Option<(String, Vec<String>)> {
         };
         // Options that take a value as the next word.
         let value: &[&str] = &[
-            "-g", "--glob", "--iglob", "-t", "--type", "-T", "--type-not", "-A", "-B", "-C", "--context", "--after-context", "--before-context", "-m", "--max-count", "-f", "--file", "--max-depth", "-M", "--max-columns", "-j", "--threads", "--include", "--exclude", "--exclude-dir", "--ignore-file", "--color", "--colors", "--encoding", "--sort", "--sortr",
+            "-g",
+            "--glob",
+            "--iglob",
+            "-t",
+            "--type",
+            "-T",
+            "--type-not",
+            "-A",
+            "-B",
+            "-C",
+            "--context",
+            "--after-context",
+            "--before-context",
+            "-m",
+            "--max-count",
+            "-f",
+            "--file",
+            "--max-depth",
+            "-M",
+            "--max-columns",
+            "-j",
+            "--threads",
+            "--include",
+            "--exclude",
+            "--exclude-dir",
+            "--ignore-file",
+            "--color",
+            "--colors",
+            "--encoding",
+            "--sort",
+            "--sortr",
         ];
         let rg = prog == "rg"; // rg -r is --replace and -E --encoding; grep's are flags
         let (mut pattern, mut positional) = (None, Vec::new());
@@ -730,7 +872,8 @@ fn shell_search(cmd: &str) -> Option<(String, Vec<String>)> {
 /// command, anywhere in it.
 pub(crate) fn is_test_command(cmd: &str) -> bool {
     commands(cmd).iter().any(|words| {
-        let w: Vec<&str> = words.iter().map(String::as_str).skip_while(|x| x.contains('=') && !x.starts_with('-')).collect();
+        let w: Vec<&str> =
+            words.iter().map(String::as_str).skip_while(|x| x.contains('=') && !x.starts_with('-')).collect();
         let base = |i: usize| w.get(i).map(|p| p.rsplit('/').next().unwrap_or(p)).unwrap_or("");
         // Wrappers: `uv run pytest`, `python -m pytest`, `npx vitest`, `bundle exec rspec`, `gm run -- …`.
         let mut i = 0;
@@ -748,10 +891,28 @@ pub(crate) fn is_test_command(cmd: &str) -> bool {
             }
         }
         let (a, b, c) = (base(i), base(i + 1), base(i + 2));
-        matches!(a, "pytest" | "py.test" | "jest" | "vitest" | "mocha" | "ava" | "rspec" | "phpunit" | "tox" | "nox" | "unittest" | "ctest" | "nextest")
-            || (matches!(a, "cargo") && matches!(b, "test" | "nextest"))
-            || (matches!(a, "go" | "dotnet" | "deno" | "bun" | "mix" | "swift" | "gradle" | "./gradlew" | "mvn" | "sbt" | "zig") && b == "test")
-            || (matches!(a, "npm" | "pnpm" | "yarn") && (b == "test" || b == "t" || (b == "run" && c.starts_with("test")) || b.starts_with("test")))
+        matches!(
+            a,
+            "pytest"
+                | "py.test"
+                | "jest"
+                | "vitest"
+                | "mocha"
+                | "ava"
+                | "rspec"
+                | "phpunit"
+                | "tox"
+                | "nox"
+                | "unittest"
+                | "ctest"
+                | "nextest"
+        ) || (matches!(a, "cargo") && matches!(b, "test" | "nextest"))
+            || (matches!(
+                a,
+                "go" | "dotnet" | "deno" | "bun" | "mix" | "swift" | "gradle" | "./gradlew" | "mvn" | "sbt" | "zig"
+            ) && b == "test")
+            || (matches!(a, "npm" | "pnpm" | "yarn")
+                && (b == "test" || b == "t" || (b == "run" && c.starts_with("test")) || b.starts_with("test")))
             || (a == "make" && b.starts_with("test"))
             || (a == "gm" && matches!(b, "test" | "coverage"))
     })
@@ -830,10 +991,31 @@ mod tests {
 
     #[test]
     fn knows_a_test_command() {
-        for yes in ["pytest -x tests/test_a.py", "uv run pytest -q", "python3 -m pytest", "cargo test -p gm", "cd web && pnpm test", "npm run test:unit", "go test ./...", "npx vitest run", "gm test --affected", "CI=1 bundle exec rspec spec/a_spec.rb", "make test-fast", "timeout 600 cargo nextest run"] {
+        for yes in [
+            "pytest -x tests/test_a.py",
+            "uv run pytest -q",
+            "python3 -m pytest",
+            "cargo test -p gm",
+            "cd web && pnpm test",
+            "npm run test:unit",
+            "go test ./...",
+            "npx vitest run",
+            "gm test --affected",
+            "CI=1 bundle exec rspec spec/a_spec.rb",
+            "make test-fast",
+            "timeout 600 cargo nextest run",
+        ] {
             assert!(is_test_command(yes), "{yes}");
         }
-        for no in ["cargo build", "ls tests", "rg pytest", "git commit -m 'add tests'", "echo pytest", "npm install", "python -m venv .venv"] {
+        for no in [
+            "cargo build",
+            "ls tests",
+            "rg pytest",
+            "git commit -m 'add tests'",
+            "echo pytest",
+            "npm install",
+            "python -m venv .venv",
+        ] {
             assert!(!is_test_command(no), "{no}");
         }
     }
@@ -852,7 +1034,10 @@ mod tests {
         assert_eq!(s("rg QuerySet"), Some(false));
         assert_eq!(s(&format!("rg -e QuerySet {}", here.join("src").display())), Some(false));
         assert_eq!(s("rg -n QuerySet /private/tmp/notes src"), Some(false), "one path in the repository is enough");
-        assert_eq!(shell_search("rg -t py -C 3 -e parse_file src lib"), Some(("parse_file".into(), vec!["src".into(), "lib".into()])));
+        assert_eq!(
+            shell_search("rg -t py -C 3 -e parse_file src lib"),
+            Some(("parse_file".into(), vec!["src".into(), "lib".into()]))
+        );
     }
 
     #[test]
@@ -881,9 +1066,21 @@ mod tests {
     #[test]
     fn plugin_hooks_match_the_installed_ones() {
         for (file, d, root) in [
-            (include_str!("../../../plugins/gittem/hooks/hooks.json"), Dialect::Claude, "\"${CLAUDE_PLUGIN_ROOT}/scripts/gm\" context hook"),
-            (include_str!("../../../plugins/gittem/hooks/codex.json"), Dialect::Codex, "\"${PLUGIN_ROOT}/scripts/gm\" context hook --agent codex"),
-            (include_str!("../../../plugins/gemini/hooks/hooks.json"), Dialect::Gemini, "\"${extensionPath}/scripts/gm\" context hook --agent gemini"),
+            (
+                include_str!("../../../plugins/gittem/hooks/hooks.json"),
+                Dialect::Claude,
+                "\"${CLAUDE_PLUGIN_ROOT}/scripts/gm\" context hook",
+            ),
+            (
+                include_str!("../../../plugins/gittem/hooks/codex.json"),
+                Dialect::Codex,
+                "\"${PLUGIN_ROOT}/scripts/gm\" context hook --agent codex",
+            ),
+            (
+                include_str!("../../../plugins/gemini/hooks/hooks.json"),
+                Dialect::Gemini,
+                "\"${extensionPath}/scripts/gm\" context hook --agent gemini",
+            ),
         ] {
             let v: Value = serde_json::from_str(file).unwrap();
             let h = v["hooks"].as_object().unwrap();
@@ -896,7 +1093,11 @@ mod tests {
                 assert_eq!(g["hooks"][0]["command"].as_str(), Some(root), "{} {event}", d.name());
             }
         }
-        assert_eq!(include_str!("../../../plugins/gittem/scripts/gm"), include_str!("../../../plugins/gemini/scripts/gm"), "one launcher for every plugin");
+        assert_eq!(
+            include_str!("../../../plugins/gittem/scripts/gm"),
+            include_str!("../../../plugins/gemini/scripts/gm"),
+            "one launcher for every plugin"
+        );
     }
 
     #[test]
@@ -904,7 +1105,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gm-ctx-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("settings.json");
-        std::fs::write(&f, r#"{"model":"x","hooks":{"Stop":[{"hooks":[{"type":"command","command":"gm inbox --pending --ack"}]}]}}"#).unwrap();
+        std::fs::write(
+            &f,
+            r#"{"model":"x","hooks":{"Stop":[{"hooks":[{"type":"command","command":"gm inbox --pending --ack"}]}]}}"#,
+        )
+        .unwrap();
         install(&f, Dialect::Claude, "gm", false).unwrap();
         install(&f, Dialect::Claude, "gm", false).unwrap();
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
@@ -930,12 +1135,21 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("hooks.json");
         // Another tool's hooks stay.
-        std::fs::write(&f, r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"rex session-start"}]}]}}"#).unwrap();
+        std::fs::write(
+            &f,
+            r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"rex session-start"}]}]}}"#,
+        )
+        .unwrap();
         install(&f, Dialect::Codex, "gm", false).unwrap();
         install(&f, Dialect::Codex, "gm", false).unwrap();
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
         assert_eq!(v["hooks"]["SessionStart"].as_array().unwrap().len(), 2);
-        assert!(v["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap().ends_with("context hook --agent codex"));
+        assert!(
+            v["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+                .as_str()
+                .unwrap()
+                .ends_with("context hook --agent codex")
+        );
         assert_eq!(v["hooks"]["PreToolUse"][0]["matcher"], "^(Bash|apply_patch)$");
         let g = dir.join("settings.json");
         std::fs::write(&g, r#"{"general":{"vimMode":true}}"#).unwrap();
@@ -963,9 +1177,15 @@ mod tests {
         assert_eq!(a.moment, "edit");
         assert_eq!(a.files.len(), 2);
         assert_eq!(a.files[0].1, vec!["    def flush(self):\n        return 1\n".to_string()]);
-        assert_eq!(touched(&a.files[0].0, &a.files[0].1.iter().map(String::as_str).collect::<Vec<_>>()), vec![json!({ "name": "flush", "container": "Batcher" })]);
+        assert_eq!(
+            touched(&a.files[0].0, &a.files[0].1.iter().map(String::as_str).collect::<Vec<_>>()),
+            vec![json!({ "name": "flush", "container": "Batcher" })]
+        );
         let v = json!({ "hook_event_name": "PostToolUse", "tool_name": "apply_patch", "cwd": cwd, "tool_input": { "command": patch } });
-        assert_eq!(ask_for(Dialect::Codex, &v).unwrap().files[0].1, vec!["    def flush(self):\n        return 2\n".to_string()]);
+        assert_eq!(
+            ask_for(Dialect::Codex, &v).unwrap().files[0].1,
+            vec!["    def flush(self):\n        return 2\n".to_string()]
+        );
         // Codex reads files through the shell.
         let v = json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": cwd, "tool_input": { "command": "cd src && sed -n '1,200p' a.py" } });
         let a = ask_for(Dialect::Codex, &v).unwrap();

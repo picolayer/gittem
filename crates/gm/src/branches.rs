@@ -53,7 +53,16 @@ pub fn settings(root: &Path) -> Settings {
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let o = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "core.fsmonitor=false"])
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
@@ -86,7 +95,10 @@ fn default_branch(root: &Path, remote: Option<&str>) -> Option<String> {
     {
         return h.rsplit_once(&format!("refs/remotes/{r}/")).map(|(_, b)| b.to_string());
     }
-    ["main", "master"].into_iter().find(|b| sha(root, b).is_some() || remote.is_some_and(|r| sha(root, &format!("{r}/{b}")).is_some())).map(str::to_string)
+    ["main", "master"]
+        .into_iter()
+        .find(|b| sha(root, b).is_some() || remote.is_some_and(|r| sha(root, &format!("{r}/{b}")).is_some()))
+        .map(str::to_string)
 }
 
 /// The important branches, default branch first.
@@ -95,7 +107,11 @@ pub fn important(root: &Path, s: &Settings) -> Vec<String> {
     let mut out: Vec<String> = default_branch(root, remote.as_deref()).into_iter().collect();
     let extra: Vec<String> = match &s.keep_current {
         Some(list) => list.clone(),
-        None => ["develop", "dev", "staging"].iter().filter(|b| remote.as_deref().is_some_and(|r| sha(root, &format!("{r}/{b}")).is_some())).map(|b| b.to_string()).collect(),
+        None => ["develop", "dev", "staging"]
+            .iter()
+            .filter(|b| remote.as_deref().is_some_and(|r| sha(root, &format!("{r}/{b}")).is_some()))
+            .map(|b| b.to_string())
+            .collect(),
     };
     for b in extra {
         if !out.contains(&b) {
@@ -149,7 +165,11 @@ fn fetch(root: &Path, remote: &str, branches: &[String]) -> Result<(), String> {
                     use std::io::Read;
                     let _ = e.read_to_string(&mut err);
                 }
-                return if st.success() { Ok(()) } else { Err(err.trim().lines().last().unwrap_or("git fetch failed").to_string()) };
+                return if st.success() {
+                    Ok(())
+                } else {
+                    Err(err.trim().lines().last().unwrap_or("git fetch failed").to_string())
+                };
             }
             Ok(None) if start.elapsed() > Duration::from_secs(120) => {
                 let _ = child.kill();
@@ -218,16 +238,36 @@ pub fn refresh(root: &Path, s: &Settings, update: bool) -> Refresh {
             (Some(o), Some(t)) if is_ancestor(root, &o, &t) => {
                 let behind = count(root, &format!("{o}..{t}"));
                 match used.iter().find(|(x, _)| *x == b) {
-                    Some((_, at)) => kept("checked-out", behind, Some(format!("checked out in {at}: `git pull --ff-only` there"))),
-                    None if !update => kept("behind", behind, Some(format!("`gm base --refresh` fast-forwards it to {remote}/{b}"))),
-                    None => match git(root, &["update-ref", "-m", &format!("gittem: fast-forward to {remote}/{b}"), &format!("refs/heads/{b}"), &t, &o]) {
+                    Some((_, at)) => {
+                        kept("checked-out", behind, Some(format!("checked out in {at}: `git pull --ff-only` there")))
+                    }
+                    None if !update => {
+                        kept("behind", behind, Some(format!("`gm base --refresh` fast-forwards it to {remote}/{b}")))
+                    }
+                    None => match git(
+                        root,
+                        &[
+                            "update-ref",
+                            "-m",
+                            &format!("gittem: fast-forward to {remote}/{b}"),
+                            &format!("refs/heads/{b}"),
+                            &t,
+                            &o,
+                        ],
+                    ) {
                         Some(_) => kept("fast-forwarded", behind, None),
                         None => kept("checked-out", behind, Some("the branch moved while it was updated".into())),
                     },
                 }
             }
-            (Some(o), Some(t)) if is_ancestor(root, &t, &o) => kept("ahead", 0, Some(format!("{} commits not on {remote}/{b}", count(root, &format!("{t}..{o}"))))),
-            (Some(o), Some(t)) => kept("diverged", count(root, &format!("{o}..{t}")), Some(format!("{b} and {remote}/{b} have both moved"))),
+            (Some(o), Some(t)) if is_ancestor(root, &t, &o) => {
+                kept("ahead", 0, Some(format!("{} commits not on {remote}/{b}", count(root, &format!("{t}..{o}")))))
+            }
+            (Some(o), Some(t)) => kept(
+                "diverged",
+                count(root, &format!("{o}..{t}")),
+                Some(format!("{b} and {remote}/{b} have both moved")),
+            ),
         };
         r.branches.push(k);
     }
@@ -283,9 +323,13 @@ pub fn behind(root: &Path, s: &Settings, base: Option<&str>) -> Option<Behind> {
                 let r = remote.as_deref().map(|r| format!("{r}/{b}")).filter(|r| sha(root, r).is_some())?;
                 (r, b.clone())
             } else {
-                imp.iter()
-                    .filter_map(|b| freshest(root, remote.as_deref(), b).map(|r| (r, b.clone())))
-                    .min_by_key(|(r, _)| git(root, &["merge-base", "HEAD", r]).map(|mb| count(root, &format!("{mb}..HEAD"))).unwrap_or(u64::MAX))?
+                imp.iter().filter_map(|b| freshest(root, remote.as_deref(), b).map(|r| (r, b.clone()))).min_by_key(
+                    |(r, _)| {
+                        git(root, &["merge-base", "HEAD", r])
+                            .map(|mb| count(root, &format!("{mb}..HEAD")))
+                            .unwrap_or(u64::MAX)
+                    },
+                )?
             }
         }
     };
@@ -297,7 +341,10 @@ pub fn behind(root: &Path, s: &Settings, base: Option<&str>) -> Option<Behind> {
     let days = if behind == 0 {
         0
     } else {
-        git(root, &["log", "--format=%ct", &format!("{head}..{base_sha}")]).and_then(|o| o.lines().last().and_then(|t| t.trim().parse::<u64>().ok())).map(|t| now.saturating_sub(t) / 86_400).unwrap_or(0)
+        git(root, &["log", "--format=%ct", &format!("{head}..{base_sha}")])
+            .and_then(|o| o.lines().last().and_then(|t| t.trim().parse::<u64>().ok()))
+            .map(|t| now.saturating_sub(t) / 86_400)
+            .unwrap_or(0)
     };
     let mut both_changed = Vec::new();
     if behind > 0 {
@@ -320,8 +367,21 @@ pub fn behind(root: &Path, s: &Settings, base: Option<&str>) -> Option<Behind> {
     let rebase = behind > 0 && !reasons.is_empty();
     let dirty = git(root, &["status", "--porcelain", "--untracked-files=no"]).is_some_and(|o| !o.is_empty());
     let autostash = if dirty { " --autostash" } else { "" };
-    let command = rebase.then(|| if on_base { format!("git pull --rebase{autostash}") } else { format!("git rebase{autostash} {base}") });
-    Some(Behind { branch, base, base_sha, behind, ahead, days, both_changed, rebase, why: (!reasons.is_empty()).then(|| reasons.join("; ")), command })
+    let command = rebase.then(|| {
+        if on_base { format!("git pull --rebase{autostash}") } else { format!("git rebase{autostash} {base}") }
+    });
+    Some(Behind {
+        branch,
+        base,
+        base_sha,
+        behind,
+        ahead,
+        days,
+        both_changed,
+        rebase,
+        why: (!reasons.is_empty()).then(|| reasons.join("; ")),
+        command,
+    })
 }
 
 fn plural(n: usize, w: &str) -> String {
@@ -338,7 +398,8 @@ pub fn advice(b: &Behind) -> String {
     s.push('.');
     if !b.both_changed.is_empty() {
         let list: Vec<String> = b.both_changed.iter().take(6).map(|f| format!("`{f}`")).collect();
-        let more = if b.both_changed.len() > 6 { format!(" and {} more", b.both_changed.len() - 6) } else { String::new() };
+        let more =
+            if b.both_changed.len() > 6 { format!(" and {} more", b.both_changed.len() - 6) } else { String::new() };
         s.push_str(&format!(" Changed on both sides, so a rebase may conflict: {}{more}.", list.join(", ")));
     }
     if let Some(c) = &b.command {
@@ -392,7 +453,18 @@ mod tests {
     use super::*;
 
     fn run(dir: &Path, args: &[&str]) {
-        let st = Command::new("git").arg("-C").arg(dir).args(args).env("GIT_AUTHOR_NAME", "t").env("GIT_AUTHOR_EMAIL", "t@e").env("GIT_COMMITTER_NAME", "t").env("GIT_COMMITTER_EMAIL", "t@e").stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap();
+        let st = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@e")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@e")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
         assert!(st.success(), "git {args:?}");
     }
     fn commit(dir: &Path, file: &str, text: &str) {

@@ -68,7 +68,17 @@ pub static SEPARATE_CARGO_TARGET: std::sync::atomic::AtomicBool = std::sync::ato
 /// checks the whole unit).
 pub fn run(root: &Path, r: &Resolved, unit: &str, files: Option<&[String]>) -> (ToolRun, Vec<Diag>) {
     let def = crate::toolchain::def(r.tool).expect("resolved tool is known");
-    let mut tr = ToolRun { tool: r.tool.into(), job: r.job.clone(), lang: r.lang.clone(), unit: unit.into(), status: "ran".into(), ms: 0, errors: 0, warnings: 0, detail: None };
+    let mut tr = ToolRun {
+        tool: r.tool.into(),
+        job: r.job.clone(),
+        lang: r.lang.clone(),
+        unit: unit.into(),
+        status: "ran".into(),
+        ms: 0,
+        errors: 0,
+        warnings: 0,
+        detail: None,
+    };
     let Some(bin) = crate::toolchain::locate(root, unit, def.bin) else {
         tr.status = "missing".into();
         tr.detail = Some(format!("`{}` isn't installed: {}", def.bin, r.install));
@@ -103,7 +113,8 @@ pub fn run(root: &Path, r: &Resolved, unit: &str, files: Option<&[String]>) -> (
     let mut cmd = Command::new(&bin);
     cmd.env("PATH", crate::toolchain::path_env());
     cmd.args(&args).current_dir(&unit_dir).envs(def.env.iter().copied()).stdin(Stdio::null());
-    if SEPARATE_CARGO_TARGET.load(std::sync::atomic::Ordering::Relaxed) && matches!(def.name, "cargo-check" | "clippy") {
+    if SEPARATE_CARGO_TARGET.load(std::sync::atomic::Ordering::Relaxed) && matches!(def.name, "cargo-check" | "clippy")
+    {
         cmd.env("CARGO_TARGET_DIR", unit_dir.join("target/gittem-check"));
     }
     let out = cmd.output();
@@ -151,7 +162,10 @@ fn rel(root: &Path, unit: &str, p: &str) -> String {
     let abs = if pb.is_absolute() { pb.to_path_buf() } else { root.join(unit).join(pb) };
     let canon_root = root.canonicalize().unwrap_or(root.to_path_buf());
     let abs = abs.canonicalize().unwrap_or(abs);
-    abs.strip_prefix(&canon_root).or_else(|_| abs.strip_prefix(root)).map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|_| p.to_string())
+    abs.strip_prefix(&canon_root)
+        .or_else(|_| abs.strip_prefix(root))
+        .map(|x| x.to_string_lossy().to_string())
+        .unwrap_or_else(|_| p.to_string())
 }
 
 fn sev(s: &str) -> String {
@@ -165,7 +179,10 @@ fn sev(s: &str) -> String {
 /// each pass even into a pipe).
 pub fn strip_ansi(s: &str) -> std::borrow::Cow<'_, str> {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| regex::Regex::new(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])").unwrap()).replace_all(s, "")
+    RE.get_or_init(|| {
+        regex::Regex::new(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])").unwrap()
+    })
+    .replace_all(s, "")
 }
 
 pub fn parse(def: &ToolDef, text: &str, root: &Path, unit: &str) -> Vec<Diag> {
@@ -178,8 +195,14 @@ pub fn parse(def: &ToolDef, text: &str, root: &Path, unit: &str) -> Vec<Diag> {
             // ty:    path:3:8: error[unresolved-import] Cannot resolve imported module `x`
             // mypy:  path:3:8: error: Incompatible types  [assignment]
             // pyright: /abs/path:3:8 - error: Message (reportX)
-            let re = regex::Regex::new(r"^\s*(?P<path>[^\s:][^:]*?):(?P<line>\d+):(?:(?P<col>\d+))?:?\s*(?:-\s*)?(?P<rest>.+)$").unwrap();
-            let sev_code = regex::Regex::new(r"^(?P<sev>error|warning|info|note|information)(?:\[(?P<code>[\w-]+)\])?:?\s*(?P<msg>.*)$").unwrap();
+            let re = regex::Regex::new(
+                r"^\s*(?P<path>[^\s:][^:]*?):(?P<line>\d+):(?:(?P<col>\d+))?:?\s*(?:-\s*)?(?P<rest>.+)$",
+            )
+            .unwrap();
+            let sev_code = regex::Regex::new(
+                r"^(?P<sev>error|warning|info|note|information)(?:\[(?P<code>[\w-]+)\])?:?\s*(?P<msg>.*)$",
+            )
+            .unwrap();
             let ruff_code = regex::Regex::new(r"^(?P<code>[A-Z]+[0-9]+)\s+(?:\[\*\]\s+)?(?P<msg>.*)$").unwrap();
             let tail_code = regex::Regex::new(r"\s+\[(?P<code>[\w-]+)\]$|\s+\((?P<pcode>report\w+)\)$").unwrap();
             for l in text.lines() {
@@ -201,7 +224,9 @@ pub fn parse(def: &ToolDef, text: &str, root: &Path, unit: &str) -> Vec<Diag> {
                     continue;
                 }
                 // oxlint: `debugger` statement is not allowed [Error/eslint(no-debugger)]
-                static OXLINT_RULE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\s+\[(?P<sev>Error|Warning)/(?P<code>[^\]]+)\]$").unwrap());
+                static OXLINT_RULE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+                    regex::Regex::new(r"\s+\[(?P<sev>Error|Warning)/(?P<code>[^\]]+)\]$").unwrap()
+                });
                 if let Some(t) = OXLINT_RULE.captures(&msg.clone()) {
                     severity = sev(&t["sev"]);
                     code = t["code"].to_string();
@@ -216,7 +241,16 @@ pub fn parse(def: &ToolDef, text: &str, root: &Path, unit: &str) -> Vec<Diag> {
                 if severity == "warning" && msg.starts_with("note") {
                     continue;
                 }
-                out.push(Diag { tool: tool.clone(), path: rel(root, unit, path), line: c["line"].parse().unwrap_or(0), col: c.name("col").and_then(|m| m.as_str().parse().ok()).unwrap_or(0), severity, code, message: msg.trim().to_string(), text: String::new() });
+                out.push(Diag {
+                    tool: tool.clone(),
+                    path: rel(root, unit, path),
+                    line: c["line"].parse().unwrap_or(0),
+                    col: c.name("col").and_then(|m| m.as_str().parse().ok()).unwrap_or(0),
+                    severity,
+                    code,
+                    message: msg.trim().to_string(),
+                    text: String::new(),
+                });
             }
         }
         Output::Paren => {
@@ -225,7 +259,16 @@ pub fn parse(def: &ToolDef, text: &str, root: &Path, unit: &str) -> Vec<Diag> {
             let re = regex::Regex::new(r"^\s*(?P<path>[^\s(][^(]*)\((?P<line>\d+),(?P<col>\d+)\):\s*(?P<sev>error|warning)\s+(?P<code>\w+):\s*(?P<msg>.*?)(?:\s+\[[^\]]+\])?\s*$").unwrap();
             for l in text.lines() {
                 let Some(c) = re.captures(l) else { continue };
-                out.push(Diag { tool: tool.clone(), path: rel(root, unit, &c["path"]), line: c["line"].parse().unwrap_or(0), col: c["col"].parse().unwrap_or(0), severity: sev(&c["sev"]), code: c["code"].to_string(), message: c["msg"].to_string(), text: String::new() });
+                out.push(Diag {
+                    tool: tool.clone(),
+                    path: rel(root, unit, &c["path"]),
+                    line: c["line"].parse().unwrap_or(0),
+                    col: c["col"].parse().unwrap_or(0),
+                    severity: sev(&c["sev"]),
+                    code: c["code"].to_string(),
+                    message: c["msg"].to_string(),
+                    text: String::new(),
+                });
             }
             // msbuild prints each problem twice (per project and in the summary).
             let mut seen = std::collections::HashSet::new();
@@ -242,7 +285,9 @@ pub fn parse(def: &ToolDef, text: &str, root: &Path, unit: &str) -> Vec<Diag> {
                 if !matches!(level, "error" | "warning") {
                     continue;
                 }
-                let Some(span) = m["spans"].as_array().and_then(|s| s.iter().find(|x| x["is_primary"] == true)) else { continue };
+                let Some(span) = m["spans"].as_array().and_then(|s| s.iter().find(|x| x["is_primary"] == true)) else {
+                    continue;
+                };
                 // Spans are relative to the workspace root, which is the unit.
                 out.push(Diag {
                     tool: tool.clone(),
@@ -283,7 +328,8 @@ pub fn parse(def: &ToolDef, text: &str, root: &Path, unit: &str) -> Vec<Diag> {
             let re = regex::Regex::new(r"^::(?P<sev>error|warning|notice)\s+(?P<props>[^:]*)::(?P<msg>.*)$").unwrap();
             for l in text.lines() {
                 let Some(c) = re.captures(l) else { continue };
-                let props: HashMap<&str, &str> = c.name("props").unwrap().as_str().split(',').filter_map(|kv| kv.split_once('=')).collect();
+                let props: HashMap<&str, &str> =
+                    c.name("props").unwrap().as_str().split(',').filter_map(|kv| kv.split_once('=')).collect();
                 let Some(file) = props.get("file") else { continue };
                 out.push(Diag {
                     tool: tool.clone(),
@@ -306,7 +352,11 @@ pub fn parse(def: &ToolDef, text: &str, root: &Path, unit: &str) -> Vec<Diag> {
 pub fn fill_text(root: &Path, diags: &mut [Diag]) {
     let mut cache: HashMap<String, Vec<String>> = HashMap::new();
     for d in diags.iter_mut() {
-        let lines = cache.entry(d.path.clone()).or_insert_with(|| std::fs::read_to_string(root.join(&d.path)).map(|s| s.lines().map(|l| l.trim().to_string()).collect()).unwrap_or_default());
+        let lines = cache.entry(d.path.clone()).or_insert_with(|| {
+            std::fs::read_to_string(root.join(&d.path))
+                .map(|s| s.lines().map(|l| l.trim().to_string()).collect())
+                .unwrap_or_default()
+        });
         d.text = lines.get(d.line.wrapping_sub(1)).cloned().unwrap_or_default();
     }
 }
@@ -334,12 +384,24 @@ mod tests {
     use super::*;
 
     fn d(tool: &str, path: &str, line: usize, text: &str, msg: &str) -> Diag {
-        Diag { tool: tool.into(), path: path.into(), line, col: 1, severity: "error".into(), code: "X".into(), message: msg.into(), text: text.into() }
+        Diag {
+            tool: tool.into(),
+            path: path.into(),
+            line,
+            col: 1,
+            severity: "error".into(),
+            code: "X".into(),
+            message: msg.into(),
+            text: text.into(),
+        }
     }
 
     #[test]
     fn introduced_ignores_moved_lines() {
-        let base = vec![d("tsc", "a.ts", 10, "let x: number = 'a'", "Type 'string' is not assignable"), d("tsc", "a.ts", 20, "foo()", "Expected 1 arguments, but got 0.")];
+        let base = vec![
+            d("tsc", "a.ts", 10, "let x: number = 'a'", "Type 'string' is not assignable"),
+            d("tsc", "a.ts", 20, "foo()", "Expected 1 arguments, but got 0."),
+        ];
         let cur = vec![
             d("tsc", "a.ts", 14, "let x: number = 'a'", "Type 'string' is not assignable"),
             d("tsc", "a.ts", 24, "foo()", "Expected 1 arguments, but got 0."),
@@ -353,7 +415,12 @@ mod tests {
     #[test]
     fn strips_screen_clears() {
         let ty = crate::toolchain::def("ty").unwrap();
-        let v = parse(ty, "\x1b[H\x1b[2J\x1b[3Jsrc/a.py:21:31: error[invalid-return-type] Return type does not match\nFound 1 diagnostic\n", Path::new("/r"), "");
+        let v = parse(
+            ty,
+            "\x1b[H\x1b[2J\x1b[3Jsrc/a.py:21:31: error[invalid-return-type] Return type does not match\nFound 1 diagnostic\n",
+            Path::new("/r"),
+            "",
+        );
         assert_eq!((v.len(), v[0].path.as_str(), v[0].line), (1, "src/a.py", 21));
     }
 
@@ -361,30 +428,66 @@ mod tests {
     fn parses_each_format() {
         let root = Path::new("/r");
         let concise = crate::toolchain::def("ty").unwrap();
-        let v = parse(concise, "src/a.py:3:8: error[unresolved-import] Cannot resolve imported module `x`\nFound 1 diagnostic\n", root, "");
-        assert_eq!((v[0].path.as_str(), v[0].line, v[0].code.as_str(), v[0].severity.as_str()), ("src/a.py", 3, "unresolved-import", "error"));
+        let v = parse(
+            concise,
+            "src/a.py:3:8: error[unresolved-import] Cannot resolve imported module `x`\nFound 1 diagnostic\n",
+            root,
+            "",
+        );
+        assert_eq!(
+            (v[0].path.as_str(), v[0].line, v[0].code.as_str(), v[0].severity.as_str()),
+            ("src/a.py", 3, "unresolved-import", "error")
+        );
         let ruff = crate::toolchain::def("ruff").unwrap();
         let v = parse(ruff, "pkg/b.py:1:8: F401 [*] `os` imported but unused\n", root, "svc");
-        assert_eq!((v[0].path.as_str(), v[0].code.as_str(), v[0].message.as_str()), ("svc/pkg/b.py", "F401", "`os` imported but unused"));
+        assert_eq!(
+            (v[0].path.as_str(), v[0].code.as_str(), v[0].message.as_str()),
+            ("svc/pkg/b.py", "F401", "`os` imported but unused")
+        );
         let mypy = crate::toolchain::def("mypy").unwrap();
         let v = parse(mypy, "a.py:4:5: error: Incompatible types in assignment  [assignment]\n", root, "");
         assert_eq!((v[0].code.as_str(), v[0].message.as_str()), ("assignment", "Incompatible types in assignment"));
         let tsc = crate::toolchain::def("tsc").unwrap();
-        let v = parse(tsc, "src/a.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.\n", root, "web");
+        let v = parse(
+            tsc,
+            "src/a.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.\n",
+            root,
+            "web",
+        );
         assert_eq!((v[0].path.as_str(), v[0].line, v[0].col, v[0].code.as_str()), ("web/src/a.ts", 12, 5, "TS2322"));
         let dn = crate::toolchain::def("dotnet-build").unwrap();
-        let v = parse(dn, "/r/api/A.cs(10,13): error CS0103: The name 'x' does not exist in the current context [/r/api/A.csproj]\n/r/api/A.cs(10,13): error CS0103: The name 'x' does not exist in the current context [/r/api/A.csproj]\n", root, "api");
+        let v = parse(
+            dn,
+            "/r/api/A.cs(10,13): error CS0103: The name 'x' does not exist in the current context [/r/api/A.csproj]\n/r/api/A.cs(10,13): error CS0103: The name 'x' does not exist in the current context [/r/api/A.csproj]\n",
+            root,
+            "api",
+        );
         assert_eq!(v.len(), 1);
-        assert_eq!((v[0].path.as_str(), v[0].message.as_str()), ("api/A.cs", "The name 'x' does not exist in the current context"));
+        assert_eq!(
+            (v[0].path.as_str(), v[0].message.as_str()),
+            ("api/A.cs", "The name 'x' does not exist in the current context")
+        );
         let cargo = crate::toolchain::def("clippy").unwrap();
         let line = r#"{"reason":"compiler-message","message":{"level":"warning","message":"unused variable: `x`","code":{"code":"unused_variables"},"spans":[{"is_primary":true,"file_name":"src/main.rs","line_start":3,"column_start":9}]}}"#;
         let v = parse(cargo, line, root, "");
-        assert_eq!((v[0].path.as_str(), v[0].severity.as_str(), v[0].code.as_str()), ("src/main.rs", "warning", "unused_variables"));
+        assert_eq!(
+            (v[0].path.as_str(), v[0].severity.as_str(), v[0].code.as_str()),
+            ("src/main.rs", "warning", "unused_variables")
+        );
         let ox = crate::toolchain::def("oxlint").unwrap();
-        let v = parse(ox, "src/a.ts:1:1: `debugger` statement is not allowed [Error/eslint(no-debugger)]\n", root, "web");
-        assert_eq!((v[0].path.as_str(), v[0].code.as_str(), v[0].severity.as_str(), v[0].message.as_str()), ("web/src/a.ts", "eslint(no-debugger)", "error", "`debugger` statement is not allowed"));
+        let v =
+            parse(ox, "src/a.ts:1:1: `debugger` statement is not allowed [Error/eslint(no-debugger)]\n", root, "web");
+        assert_eq!(
+            (v[0].path.as_str(), v[0].code.as_str(), v[0].severity.as_str(), v[0].message.as_str()),
+            ("web/src/a.ts", "eslint(no-debugger)", "error", "`debugger` statement is not allowed")
+        );
         let biome = crate::toolchain::def("biome").unwrap();
-        let v = parse(biome, "::error title=lint/style/noVar,file=src/a.ts,line=3,endLine=3,col=1,endColumn=4::Use let or const instead of var.\n", root, "web");
+        let v = parse(
+            biome,
+            "::error title=lint/style/noVar,file=src/a.ts,line=3,endLine=3,col=1,endColumn=4::Use let or const instead of var.\n",
+            root,
+            "web",
+        );
         assert_eq!((v[0].path.as_str(), v[0].code.as_str()), ("web/src/a.ts", "lint/style/noVar"));
     }
 }
@@ -393,12 +496,46 @@ mod tests {
 
 /// Files a type checker or linter reads: code and configuration, not data.
 const SNAPSHOT_GLOBS: &[&str] = &[
-    "*.py", "*.pyi", "py.typed", "*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs", "*.d.ts", "*.rs", "*.cs", "*.csproj", "*.props", "*.targets", "*.sln",
-    "*.json", "*.jsonc", "*.toml", "*.yaml", "*.yml", "*.cfg", "*.ini", "*.lock", ".editorconfig", ".python-version", ".nvmrc",
+    "*.py",
+    "*.pyi",
+    "py.typed",
+    "*.ts",
+    "*.tsx",
+    "*.mts",
+    "*.cts",
+    "*.js",
+    "*.jsx",
+    "*.mjs",
+    "*.cjs",
+    "*.d.ts",
+    "*.rs",
+    "*.cs",
+    "*.csproj",
+    "*.props",
+    "*.targets",
+    "*.sln",
+    "*.json",
+    "*.jsonc",
+    "*.toml",
+    "*.yaml",
+    "*.yml",
+    "*.cfg",
+    "*.ini",
+    "*.lock",
+    ".editorconfig",
+    ".python-version",
+    ".nvmrc",
 ];
 
 fn git(root: &Path, args: &[&str]) -> anyhow::Result<String> {
-    let o = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").stderr(Stdio::piped()).output()?;
+    let o = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "core.fsmonitor=false"])
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stderr(Stdio::piped())
+        .output()?;
     anyhow::ensure!(o.status.success(), "git {}: {}", args.join(" "), String::from_utf8_lossy(&o.stderr).trim());
     Ok(String::from_utf8_lossy(&o.stdout).to_string())
 }
@@ -414,7 +551,10 @@ fn snapshot_matcher() -> globset::GlobSet {
 /// Unpack `commit`'s code and config files (or just `paths`) into `dir`.
 fn extract(root: &Path, commit: &str, dir: &Path, paths: &[String]) -> anyhow::Result<()> {
     let mut cmd = Command::new(crate::sysdetect::git());
-    cmd.arg("-C").arg(root).args(["-c", "core.fsmonitor=false", "archive", "--format=tar", commit]).env("GIT_OPTIONAL_LOCKS", "0");
+    cmd.arg("-C")
+        .arg(root)
+        .args(["-c", "core.fsmonitor=false", "archive", "--format=tar", commit])
+        .env("GIT_OPTIONAL_LOCKS", "0");
     if !paths.is_empty() {
         cmd.arg("--").args(paths);
     }
@@ -442,7 +582,8 @@ fn extract(root: &Path, commit: &str, dir: &Path, paths: &[String]) -> anyhow::R
 /// Dependency folders (node_modules, .venv) are linked from the project's checkout.
 pub fn snapshot(root: &Path, commit: &str) -> anyhow::Result<std::path::PathBuf> {
     let repo = crate::parse_cache::repo_id(root);
-    let dir = crate::sysdetect::gittem_dir().join("base").join(&blake3::hash(repo.as_bytes()).to_hex()[..20]).join("tree");
+    let dir =
+        crate::sysdetect::gittem_dir().join("base").join(&blake3::hash(repo.as_bytes()).to_hex()[..20]).join("tree");
     let marker = dir.join(".gittem-snapshot");
     let at = std::fs::read_to_string(&marker).ok().map(|s| s.trim().to_string());
     match at {
@@ -470,7 +611,14 @@ pub fn snapshot(root: &Path, commit: &str) -> anyhow::Result<std::path::PathBuf>
         }
     }
     // Dependencies: link every node_modules and .venv the checkout has (outside dependency folders).
-    let walker = ignore::WalkBuilder::new(root).hidden(false).git_ignore(false).max_depth(Some(4)).filter_entry(|e| !matches!(e.file_name().to_str(), Some("node_modules" | ".venv" | ".git" | "target" | "bin" | "obj"))).build();
+    let walker = ignore::WalkBuilder::new(root)
+        .hidden(false)
+        .git_ignore(false)
+        .max_depth(Some(4))
+        .filter_entry(|e| {
+            !matches!(e.file_name().to_str(), Some("node_modules" | ".venv" | ".git" | "target" | "bin" | "obj"))
+        })
+        .build();
     for e in walker.flatten() {
         if !e.file_type().is_some_and(|t| t.is_dir()) {
             continue;
@@ -510,19 +658,28 @@ pub static SHARED: std::sync::OnceLock<SharedStore> = std::sync::OnceLock::new()
 
 /// A tool's version line (cached per executable).
 fn tool_version(root: &Path, unit: &str, def: &ToolDef) -> String {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<std::path::PathBuf, String>>> = std::sync::OnceLock::new();
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<std::path::PathBuf, String>>> =
+        std::sync::OnceLock::new();
     let Some(bin) = crate::toolchain::locate(root, unit, def.bin) else { return String::new() };
     let mut c = CACHE.get_or_init(Default::default).lock().unwrap();
     c.entry(bin.clone())
         .or_insert_with(|| {
-            let out = Command::new(&bin).env("PATH", crate::toolchain::path_env()).arg("--version").current_dir(root.join(unit)).stdin(Stdio::null()).output();
-            out.map(|o| String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").trim().to_string()).unwrap_or_default()
+            let out = Command::new(&bin)
+                .env("PATH", crate::toolchain::path_env())
+                .arg("--version")
+                .current_dir(root.join(unit))
+                .stdin(Stdio::null())
+                .output();
+            out.map(|o| String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").trim().to_string())
+                .unwrap_or_default()
         })
         .clone()
 }
 
 fn shared_key(commit: &str, t: &Resolved, unit: &str, version: &str) -> String {
-    blake3::hash(format!("gittem-diag-base-v1\0{commit}\0{}\0{unit}\0{version}", t.tool).as_bytes()).to_hex().to_string()
+    blake3::hash(format!("gittem-diag-base-v1\0{commit}\0{}\0{unit}\0{version}", t.tool).as_bytes())
+        .to_hex()
+        .to_string()
 }
 
 /// The base commit's diagnostics for these (tool, unit) pairs: each from the cache, or by running
@@ -531,7 +688,9 @@ fn shared_key(commit: &str, t: &Resolved, unit: &str, version: &str) -> String {
 pub fn baseline(root: &Path, commit: &str, pairs: &[(&Resolved, String)]) -> anyhow::Result<Baseline> {
     let repo = crate::parse_cache::repo_id(root);
     let dir = crate::sysdetect::gittem_dir().join("cache/diag").join(&blake3::hash(repo.as_bytes()).to_hex()[..20]);
-    let file = |t: &Resolved, u: &str| dir.join(format!("{commit}-{}-{}.json", t.tool, &blake3::hash(u.as_bytes()).to_hex()[..10]));
+    let file = |t: &Resolved, u: &str| {
+        dir.join(format!("{commit}-{}-{}.json", t.tool, &blake3::hash(u.as_bytes()).to_hex()[..10]))
+    };
     let mut b = Baseline { commit: commit.into(), ..Default::default() };
     let mut todo: Vec<(&Resolved, String)> = Vec::new();
     for (t, u) in pairs {
@@ -542,7 +701,11 @@ pub fn baseline(root: &Path, commit: &str, pairs: &[(&Resolved, String)]) -> any
             let def = crate::toolchain::def(t.tool)?;
             let x = (shared.get)(&shared_key(commit, t, u, &tool_version(root, u, def)))?;
             let _ = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(file(t, u), &x));
-            tracing::info!("diagnostics: base for {} in {} from the team cache", t.tool, if u.is_empty() { "." } else { u });
+            tracing::info!(
+                "diagnostics: base for {} in {} from the team cache",
+                t.tool,
+                if u.is_empty() { "." } else { u }
+            );
             Some(x)
         };
         match local.or_else(from_team).and_then(|x| serde_json::from_slice::<(ToolRun, Vec<Diag>)>(&x).ok()) {
@@ -599,7 +762,9 @@ pub fn baseline(root: &Path, commit: &str, pairs: &[(&Resolved, String)]) -> any
 pub fn merge_base(root: &Path, base: Option<&str>) -> anyhow::Result<String> {
     let candidates: Vec<String> = match base {
         Some(b) => vec![b.to_string()],
-        None => ["origin/HEAD", "origin/main", "origin/master", "main", "master"].iter().map(|s| s.to_string()).collect(),
+        None => {
+            ["origin/HEAD", "origin/main", "origin/master", "main", "master"].iter().map(|s| s.to_string()).collect()
+        }
     };
     for c in candidates {
         if let Ok(mb) = git(root, &["merge-base", "HEAD", &c]) {
@@ -611,7 +776,8 @@ pub fn merge_base(root: &Path, base: Option<&str>) -> anyhow::Result<String> {
 
 /// Files changed in the checkout vs `base` (committed, staged, unstaged, untracked).
 pub fn changed_files(root: &Path, base: &str) -> Vec<String> {
-    let mut v: Vec<String> = git(root, &["diff", "--name-only", base]).unwrap_or_default().lines().map(String::from).collect();
+    let mut v: Vec<String> =
+        git(root, &["diff", "--name-only", base]).unwrap_or_default().lines().map(String::from).collect();
     v.extend(git(root, &["ls-files", "--others", "--exclude-standard"]).unwrap_or_default().lines().map(String::from));
     v.sort();
     v.dedup();
@@ -632,7 +798,12 @@ pub struct Report {
 
 /// Check a checkout with the project's type checkers and linters; with a base, report only what
 /// the change introduced. Scoped tools check only changed files; the rest check their units.
-pub fn check(root: &Path, tc: &crate::toolchain::Toolchain, base: Option<&str>, jobs: &[&str]) -> anyhow::Result<Report> {
+pub fn check(
+    root: &Path,
+    tc: &crate::toolchain::Toolchain,
+    base: Option<&str>,
+    jobs: &[&str],
+) -> anyhow::Result<Report> {
     check_with(root, tc, base, jobs, &|_, _| None)
 }
 
@@ -640,7 +811,13 @@ pub fn check(root: &Path, tc: &crate::toolchain::Toolchain, base: Option<&str>, 
 pub type Known<'a> = &'a (dyn Fn(&str, &str) -> Option<Vec<Diag>> + Sync);
 
 /// `check`, with some results coming from resident checkers. Every (tool, unit) runs at once.
-pub fn check_with(root: &Path, tc: &crate::toolchain::Toolchain, base: Option<&str>, jobs: &[&str], known: Known) -> anyhow::Result<Report> {
+pub fn check_with(
+    root: &Path,
+    tc: &crate::toolchain::Toolchain,
+    base: Option<&str>,
+    jobs: &[&str],
+    known: Known,
+) -> anyhow::Result<Report> {
     let start = Instant::now();
     let tools: Vec<&Resolved> = tc.tools.iter().filter(|t| jobs.contains(&t.job.as_str())).collect();
     let base_commit = match base {
@@ -648,12 +825,21 @@ pub fn check_with(root: &Path, tc: &crate::toolchain::Toolchain, base: Option<&s
         b => Some(merge_base(root, b)?),
     };
     let changed = base_commit.as_deref().map(|b| changed_files(root, b));
-    let mut report = Report { base: base_commit.clone(), changed_files: changed.as_ref().map(|c| c.len()).unwrap_or(0), ..Default::default() };
+    let mut report = Report {
+        base: base_commit.clone(),
+        changed_files: changed.as_ref().map(|c| c.len()).unwrap_or(0),
+        ..Default::default()
+    };
     // Units with no changed file of their language are skipped: their problems are the base's.
     let pairs: Vec<(&Resolved, String)> = tools
         .iter()
         .flat_map(|t| t.units.iter().map(move |u| (*t, u.clone())))
-        .filter(|(t, u)| changed.as_ref().is_none_or(|c| c.iter().any(|f| (u.is_empty() || f.starts_with(&format!("{u}/"))) && file_lang(f) == Some(t.lang.as_str()))))
+        .filter(|(t, u)| {
+            changed.as_ref().is_none_or(|c| {
+                c.iter()
+                    .any(|f| (u.is_empty() || f.starts_with(&format!("{u}/"))) && file_lang(f) == Some(t.lang.as_str()))
+            })
+        })
         .collect();
     let results: Vec<(ToolRun, Vec<Diag>)> = std::thread::scope(|sc| {
         let hs: Vec<_> = pairs
@@ -664,7 +850,20 @@ pub fn check_with(root: &Path, tc: &crate::toolchain::Toolchain, base: Option<&s
                     let t0 = Instant::now();
                     if let Some(d) = known(t.tool, u) {
                         let errors = d.iter().filter(|x| x.severity == "error").count();
-                        return (ToolRun { tool: t.tool.into(), job: t.job.clone(), lang: t.lang.clone(), unit: u.clone(), status: "warm".into(), ms: t0.elapsed().as_millis() as u64, errors, warnings: d.len() - errors, detail: None }, d);
+                        return (
+                            ToolRun {
+                                tool: t.tool.into(),
+                                job: t.job.clone(),
+                                lang: t.lang.clone(),
+                                unit: u.clone(),
+                                status: "warm".into(),
+                                ms: t0.elapsed().as_millis() as u64,
+                                errors,
+                                warnings: d.len() - errors,
+                                detail: None,
+                            },
+                            d,
+                        );
                     }
                     let def = crate::toolchain::def(t.tool).unwrap();
                     run(root, t, u, if def.scoped { changed } else { None })
@@ -678,12 +877,21 @@ pub fn check_with(root: &Path, tc: &crate::toolchain::Toolchain, base: Option<&s
         report.runs.push(r);
         cur.extend(d);
     }
-    let ran: Vec<(&Resolved, String)> = pairs.into_iter().filter(|(t, u)| report.runs.iter().any(|r| r.tool == t.tool && r.unit == *u && matches!(r.status.as_str(), "ran" | "warm"))).collect();
+    let ran: Vec<(&Resolved, String)> = pairs
+        .into_iter()
+        .filter(|(t, u)| {
+            report.runs.iter().any(|r| r.tool == t.tool && r.unit == *u && matches!(r.status.as_str(), "ran" | "warm"))
+        })
+        .collect();
     match base_commit {
         Some(b) if !ran.is_empty() => {
             let mut bl = baseline(root, &b, &ran)?;
             // Scoped tools ran only on changed files: compare with the base's problems in those files.
-            let scoped: std::collections::HashSet<&str> = ran.iter().filter(|(t, _)| crate::toolchain::def(t.tool).unwrap().scoped).map(|(t, _)| t.tool).collect();
+            let scoped: std::collections::HashSet<&str> = ran
+                .iter()
+                .filter(|(t, _)| crate::toolchain::def(t.tool).unwrap().scoped)
+                .map(|(t, _)| t.tool)
+                .collect();
             if let Some(c) = &changed {
                 bl.diags.retain(|d| !scoped.contains(d.tool.as_str()) || c.contains(&d.path));
             }

@@ -42,7 +42,15 @@ pub struct BaseImpact {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git()).arg("-C").arg(dir).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").stderr(Stdio::null()).output().ok()?;
+    let o = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "core.fsmonitor=false"])
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
@@ -69,7 +77,8 @@ pub fn assess(wt: &Path, idx: &CodeIndex, base_name: &str, base: &str) -> Option
     let same_files: Vec<String> = incoming.iter().filter(|f| ours_files.contains(f.as_str())).cloned().collect();
     // When this change can affect every test, every test the incoming change reaches counts.
     let ours_tests: BTreeSet<&str> = ours.tests.iter().map(String::as_str).collect();
-    let tests: Vec<String> = theirs.tests.iter().filter(|t| ours.full_suite.is_some() || ours_tests.contains(t.as_str())).cloned().collect();
+    let tests: Vec<String> =
+        theirs.tests.iter().filter(|t| ours.full_suite.is_some() || ours_tests.contains(t.as_str())).cloned().collect();
     let everything = theirs.full_suite.clone();
     let verdict = if everything.is_some() {
         "everything"
@@ -106,18 +115,38 @@ fn list(xs: &[String], n: usize) -> String {
 
 /// The event's title and detail.
 pub fn describe(b: &BaseImpact) -> (String, String) {
-    let moved = format!("{} moved ({} commit{}, {} file{})", b.base, b.commits, if b.commits == 1 { "" } else { "s" }, b.incoming.len(), if b.incoming.len() == 1 { "" } else { "s" });
+    let moved = format!(
+        "{} moved ({} commit{}, {} file{})",
+        b.base,
+        b.commits,
+        if b.commits == 1 { "" } else { "s" },
+        b.incoming.len(),
+        if b.incoming.len() == 1 { "" } else { "s" }
+    );
     let title = match b.verdict {
         "disjoint" => format!("{moved}: nothing it changed reaches your change or its tests"),
-        "tests" => format!("{moved}: it reaches {} of the {} test files your change reaches", b.tests.len(), b.ours_tests),
-        "same-files" => format!("{moved}: it changed {} file{} you changed too", b.same_files.len(), if b.same_files.len() == 1 { "" } else { "s" }),
+        "tests" => {
+            format!("{moved}: it reaches {} of the {} test files your change reaches", b.tests.len(), b.ours_tests)
+        }
+        "same-files" => format!(
+            "{moved}: it changed {} file{} you changed too",
+            b.same_files.len(),
+            if b.same_files.len() == 1 { "" } else { "s" }
+        ),
         _ => format!("{moved}: it can affect every test"),
     };
     let mut d = match b.verdict {
         "disjoint" => "A rebase brings in nothing your change's tests can see.".to_string(),
-        "tests" => format!("After a rebase, run these again: {}. Rebase early, before more piles up.", list(&b.tests, 12)),
-        "same-files" => format!("Both sides changed {}. Rebase now, while the difference is small.", list(&b.same_files, 8)),
-        _ => format!("{}. Rebase and run the full suite.", b.everything.as_deref().unwrap_or("It changes what every test depends on")),
+        "tests" => {
+            format!("After a rebase, run these again: {}. Rebase early, before more piles up.", list(&b.tests, 12))
+        }
+        "same-files" => {
+            format!("Both sides changed {}. Rebase now, while the difference is small.", list(&b.same_files, 8))
+        }
+        _ => format!(
+            "{}. Rebase and run the full suite.",
+            b.everything.as_deref().unwrap_or("It changes what every test depends on")
+        ),
     };
     if !b.tests.is_empty() && b.verdict != "tests" && b.verdict != "everything" {
         d.push_str(&format!(" Test files both changes reach: {}.", list(&b.tests, 12)));
@@ -126,7 +155,10 @@ pub fn describe(b: &BaseImpact) -> (String, String) {
         d.push_str(&if *holds {
             format!(" The verified result for {} still holds after a rebase.", &commit[..12.min(commit.len())])
         } else {
-            format!(" The verified result for {} doesn't carry over: verify again after the rebase.", &commit[..12.min(commit.len())])
+            format!(
+                " The verified result for {} doesn't carry over: verify again after the rebase.",
+                &commit[..12.min(commit.len())]
+            )
         });
     }
     (title, d)
@@ -137,7 +169,16 @@ mod tests {
     use super::*;
 
     fn sh(dir: &Path, args: &[&str]) {
-        let o = Command::new("git").arg("-C").arg(dir).args(args).env("GIT_AUTHOR_NAME", "t").env("GIT_AUTHOR_EMAIL", "t@e").env("GIT_COMMITTER_NAME", "t").env("GIT_COMMITTER_EMAIL", "t@e").output().unwrap();
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@e")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@e")
+            .output()
+            .unwrap();
         assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     }
 
@@ -156,9 +197,21 @@ mod tests {
         write(&main, "app/billing.py", "def total(xs):\n    return sum(xs)\n");
         write(&main, "app/users.py", "def name(u):\n    return u['name']\n");
         write(&main, "app/report.py", "from app.billing import total\n\ndef report(xs):\n    return f'{total(xs)}'\n");
-        write(&main, "tests/test_billing.py", "from app.billing import total\n\ndef test_total():\n    assert total([1, 2]) == 3\n");
-        write(&main, "tests/test_users.py", "from app.users import name\n\ndef test_name():\n    assert name({'name': 'a'}) == 'a'\n");
-        write(&main, "tests/test_report.py", "from app.report import report\n\ndef test_report():\n    assert report([1]) == '1'\n");
+        write(
+            &main,
+            "tests/test_billing.py",
+            "from app.billing import total\n\ndef test_total():\n    assert total([1, 2]) == 3\n",
+        );
+        write(
+            &main,
+            "tests/test_users.py",
+            "from app.users import name\n\ndef test_name():\n    assert name({'name': 'a'}) == 'a'\n",
+        );
+        write(
+            &main,
+            "tests/test_report.py",
+            "from app.report import report\n\ndef test_report():\n    assert report([1]) == '1'\n",
+        );
         sh(&main, &["init", "-q", "-b", "main"]);
         sh(&main, &["add", "-A"]);
         sh(&main, &["commit", "-qm", "init"]);
@@ -182,7 +235,11 @@ mod tests {
         assert!(describe(&b).0.contains("nothing it changed reaches your change"));
 
         // The base changes report, which uses billing: test_report is reached by both.
-        write(&main, "app/report.py", "from app.billing import total\n\ndef report(xs):\n    return f'total: {total(xs)}'\n");
+        write(
+            &main,
+            "app/report.py",
+            "from app.billing import total\n\ndef report(xs):\n    return f'total: {total(xs)}'\n",
+        );
         sh(&main, &["commit", "-qam", "report"]);
         let b = assess(&wt, &idx, "main", &head(&main)).unwrap();
         assert_eq!(b.verdict, "tests", "{b:?}");

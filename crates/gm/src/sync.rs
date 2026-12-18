@@ -78,17 +78,18 @@ pub struct SyncCache {
 }
 
 pub enum Diff {
-    Ok { manifest: Arc<Manifest>, changed: Vec<String>, deleted: Vec<String>, full: bool },
+    Ok {
+        manifest: Arc<Manifest>,
+        changed: Vec<String>,
+        deleted: Vec<String>,
+        full: bool,
+    },
     /// The hub doesn't remember `base`; the node should retry with `have`.
     UnknownBase,
 }
 
 fn mtime_ns(m: &std::fs::Metadata) -> i128 {
-    m.modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_nanos() as i128)
-        .unwrap_or(0)
+    m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_nanos() as i128).unwrap_or(0)
 }
 
 /// Relative path with forward slashes, or None if it isn't valid UTF-8.
@@ -227,7 +228,13 @@ impl SyncCache {
 }
 
 /// Builds the sync archive: changed files, then the meta entry last.
-pub fn build_archive(root: &Path, manifest: &Manifest, changed: &[String], deleted: Vec<String>, full: bool) -> anyhow::Result<Vec<u8>> {
+pub fn build_archive(
+    root: &Path,
+    manifest: &Manifest,
+    changed: &[String],
+    deleted: Vec<String>,
+    full: bool,
+) -> anyhow::Result<Vec<u8>> {
     let enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     let mut tar = tar::Builder::new(enc);
     let mut sent = BTreeMap::new();
@@ -348,7 +355,9 @@ pub fn apply_archive(dir: &Path, archive: &[u8], state: &mut NodeState) -> anyho
     for p in &meta.deleted {
         let Some(rel) = safe_rel(p) else { continue };
         let target = dir.join(&rel);
-        if std::fs::symlink_metadata(&target).map(|m| !m.is_dir()).unwrap_or(false) && std::fs::remove_file(&target).is_ok() {
+        if std::fs::symlink_metadata(&target).map(|m| !m.is_dir()).unwrap_or(false)
+            && std::fs::remove_file(&target).is_ok()
+        {
             deleted += 1;
         }
         state.files.remove(p);

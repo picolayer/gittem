@@ -41,7 +41,15 @@ pub fn tag(s: &Settings, version: &str) -> String {
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(args).env("GIT_OPTIONAL_LOCKS", "0").stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let o = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|s| !s.is_empty())
 }
 
@@ -78,7 +86,9 @@ pub fn set_versions(root: &Path, files: &[String], version: &str, dry_run: bool)
                 for k in path.iter() {
                     item = item.and_then(|i| i.get_mut(*k));
                 }
-                if let Some(v) = item.and_then(|i| i.get_mut("version")).and_then(|v| v.as_value_mut()).filter(|v| v.is_str()) {
+                if let Some(v) =
+                    item.and_then(|i| i.get_mut("version")).and_then(|v| v.as_value_mut()).filter(|v| v.is_str())
+                {
                     was = v.as_str().map(String::from);
                     let decor = v.decor().clone();
                     *v = version.into();
@@ -89,10 +99,16 @@ pub fn set_versions(root: &Path, files: &[String], version: &str, dry_run: bool)
                     break;
                 }
             }
-            let Some(was) = was else { bail!("{f}: no version to set ([package], [workspace.package], [project] or [tool.poetry] `version = \"...\"`)") };
+            let Some(was) = was else {
+                bail!(
+                    "{f}: no version to set ([package], [workspace.package], [project] or [tool.poetry] `version = \"...\"`)"
+                )
+            };
             (doc.to_string(), was)
         } else if name.ends_with(".json") {
-            let Some((out, was)) = set_json_version(&text, version) else { bail!("{f}: no top-level \"version\" to set") };
+            let Some((out, was)) = set_json_version(&text, version) else {
+                bail!("{f}: no top-level \"version\" to set")
+            };
             (out, was)
         } else {
             bail!("{f}: a release sets versions in Cargo.toml, pyproject.toml and JSON files");
@@ -102,7 +118,12 @@ pub fn set_versions(root: &Path, files: &[String], version: &str, dry_run: bool)
     // Cargo.lock lists each workspace package with its version. It is the one beside the
     // workspace's Cargo.toml (the nearest with a `[workspace]` table), else the package's own.
     for (name, dir) in crates {
-        let is_workspace = |d: &Path| std::fs::read_to_string(d.join("Cargo.toml")).ok().and_then(|t| t.parse::<toml_edit::DocumentMut>().ok()).is_some_and(|doc| doc.contains_key("workspace"));
+        let is_workspace = |d: &Path| {
+            std::fs::read_to_string(d.join("Cargo.toml"))
+                .ok()
+                .and_then(|t| t.parse::<toml_edit::DocumentMut>().ok())
+                .is_some_and(|doc| doc.contains_key("workspace"))
+        };
         let home = dir.ancestors().take_while(|d| d.starts_with(root)).find(|d| is_workspace(d)).unwrap_or(&dir);
         let lock = home.join("Cargo.lock");
         if !lock.is_file() {
@@ -242,8 +263,16 @@ pub fn commits(root: &Path, s: &Settings) -> Option<Commits> {
         count: log.len(),
         bump: crate::commits::bump(ms.iter().copied()),
         unreadable: log.iter().filter(|l| l.message.is_none()).count(),
-        breaking: log.iter().filter(|l| l.message.as_ref().is_some_and(|m| m.breaking)).map(|l| l.header.clone()).collect(),
-        features: log.iter().filter(|l| l.message.as_ref().is_some_and(|m| m.kind == "feat")).map(|l| l.header.clone()).collect(),
+        breaking: log
+            .iter()
+            .filter(|l| l.message.as_ref().is_some_and(|m| m.breaking))
+            .map(|l| l.header.clone())
+            .collect(),
+        features: log
+            .iter()
+            .filter(|l| l.message.as_ref().is_some_and(|m| m.kind == "feat"))
+            .map(|l| l.header.clone())
+            .collect(),
         since,
     })
 }
@@ -286,17 +315,27 @@ mod tests {
         std::fs::write(t.join("crates/a/Cargo.toml"), "[package]\nname = \"a\"\nversion = \"0.1.0\" # the crate\nedition = \"2024\"\n\n[dependencies]\nserde = { version = \"1\" }\n").unwrap();
         std::fs::write(t.join("Cargo.toml"), "[workspace]\nmembers = [\"crates/a\"]\n").unwrap();
         // A lock left over in the crate's folder isn't the one Cargo reads.
-        std::fs::write(t.join("crates/a/Cargo.lock"), "version = 4\n\n[[package]]\nname = \"a\"\nversion = \"0.0.9\"\n").unwrap();
+        std::fs::write(
+            t.join("crates/a/Cargo.lock"),
+            "version = 4\n\n[[package]]\nname = \"a\"\nversion = \"0.0.9\"\n",
+        )
+        .unwrap();
         std::fs::write(t.join("Cargo.lock"), "version = 4\n\n[[package]]\nname = \"a\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"a\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n").unwrap();
         std::fs::write(t.join("package.json"), "{\n  \"version\": \"0.0.1\"\n}\n").unwrap();
         std::fs::write(t.join("notes.txt"), "v1\n").unwrap();
         let files = vec!["crates/a/Cargo.toml".to_string(), "package.json".to_string()];
         let set = set_versions(&t, &files, "0.2.0", true).unwrap();
-        assert_eq!(set.iter().map(|s| (s.path.as_str(), s.was.as_str())).collect::<Vec<_>>(), [("crates/a/Cargo.toml", "0.1.0"), ("package.json", "0.0.1"), ("Cargo.lock", "0.1.0")]);
+        assert_eq!(
+            set.iter().map(|s| (s.path.as_str(), s.was.as_str())).collect::<Vec<_>>(),
+            [("crates/a/Cargo.toml", "0.1.0"), ("package.json", "0.0.1"), ("Cargo.lock", "0.1.0")]
+        );
         assert!(std::fs::read_to_string(t.join("package.json")).unwrap().contains("0.0.1"), "a dry run writes nothing");
         set_versions(&t, &files, "0.2.0", false).unwrap();
         let toml = std::fs::read_to_string(t.join("crates/a/Cargo.toml")).unwrap();
-        assert!(toml.contains("version = \"0.2.0\" # the crate") && toml.contains("serde = { version = \"1\" }"), "{toml}");
+        assert!(
+            toml.contains("version = \"0.2.0\" # the crate") && toml.contains("serde = { version = \"1\" }"),
+            "{toml}"
+        );
         let lock = std::fs::read_to_string(t.join("Cargo.lock")).unwrap();
         assert_eq!(lock.matches("version = \"0.2.0\"").count(), 1, "only the local package: {lock}");
         assert!(set_versions(&t, &["notes.txt".to_string()], "1", true).is_err());

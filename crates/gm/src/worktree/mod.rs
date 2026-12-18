@@ -75,7 +75,8 @@ fn copy_template(root: &Path, dst: &Path) -> Result<(), cow::Unsupported> {
     if !cfg!(target_os = "macos") {
         return cow::copy(root, dst);
     }
-    let plan = cow::Plan::cached(root, &cow::plan_path(root)).map_err(|e| cow::Unsupported(format!("reading {}: {e}", root.display())))?;
+    let plan = cow::Plan::cached(root, &cow::plan_path(root))
+        .map_err(|e| cow::Unsupported(format!("reading {}: {e}", root.display())))?;
     cow::copy_tree(root, dst, &plan)
 }
 
@@ -86,7 +87,10 @@ fn is_bare(common: &Path) -> bool {
     for line in text.lines().map(str::trim) {
         if let Some(section) = line.strip_prefix('[') {
             core = section.trim_end_matches(']').trim().eq_ignore_ascii_case("core");
-        } else if core && let Some((k, v)) = line.split_once('=') && k.trim().eq_ignore_ascii_case("bare") {
+        } else if core
+            && let Some((k, v)) = line.split_once('=')
+            && k.trim().eq_ignore_ascii_case("bare")
+        {
             return v.trim().eq_ignore_ascii_case("true");
         }
     }
@@ -151,13 +155,17 @@ impl Repo {
     /// The repository any of its checkouts (or a folder inside one) belongs to.
     pub fn discover(any: &Path) -> Result<Repo> {
         // One git call: each costs ~6 ms, and every command starts here.
-        let out = git(any, &["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-object-format"]).map_err(|_| anyhow!("{} is not in a git repository", any.display()))?;
+        let out = git(any, &["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-object-format"])
+            .map_err(|_| anyhow!("{} is not in a git repository", any.display()))?;
         let mut lines = out.lines().map(str::trim);
         let common = PathBuf::from(lines.next().unwrap_or_default());
         let sha256 = lines.next() == Some("sha256");
         let common = common.canonicalize().unwrap_or(common);
         if is_bare(&common) {
-            bail!("{} is a bare repository: gittem manages worktrees of repositories with a main checkout", common.display());
+            bail!(
+                "{} is a bare repository: gittem manages worktrees of repositories with a main checkout",
+                common.display()
+            );
         }
         let main = common.parent().ok_or_else(|| anyhow!("no main checkout"))?.to_path_buf();
         let name = main.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "repo".into());
@@ -386,7 +394,10 @@ pub struct Created {
 
 /// A worktree folder name from a branch name.
 pub fn folder_name(branch: &str) -> String {
-    let s: String = branch.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '-' }).collect();
+    let s: String = branch
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '-' })
+        .collect();
     let s = s.trim_matches(['-', '.']).to_string();
     if s.is_empty() { "worktree".into() } else { s }
 }
@@ -401,14 +412,24 @@ fn unique_admin(common: &Path, name: &str) -> String {
 
 /// Register `tree` (a copy of a worktree whose index is at `index_from`) as a worktree with git's
 /// record in `admin`, at commit `head`.
-fn register_copy(repo: &Repo, tree: &Path, admin: &Path, head: &str, index_from: &Path, hidden: bool) -> Result<String> {
+fn register_copy(
+    repo: &Repo,
+    tree: &Path,
+    admin: &Path,
+    head: &str,
+    index_from: &Path,
+    hidden: bool,
+) -> Result<String> {
     std::fs::create_dir_all(admin)?;
     let common = if hidden { repo.common.to_string_lossy().into_owned() } else { "../..".into() };
     std::fs::write(admin.join("commondir"), format!("{common}\n"))?;
     std::fs::write(admin.join("gitdir"), format!("{}\n", tree.join(".git").display()))?;
     std::fs::write(admin.join("HEAD"), format!("{head}\n"))?;
     std::fs::write(tree.join(".git"), format!("gitdir: {}\n", admin.display()))?;
-    let note = match std::fs::read(index_from).map_err(anyhow::Error::from).and_then(|b| gitindex::patch(&b, tree, repo.sha256)) {
+    let note = match std::fs::read(index_from)
+        .map_err(anyhow::Error::from)
+        .and_then(|b| gitindex::patch(&b, tree, repo.sha256))
+    {
         Ok((bytes, p)) => {
             std::fs::write(admin.join("index"), bytes)?;
             format!("index carried over ({}/{} entries)", p.updated, p.entries)
@@ -426,7 +447,14 @@ fn register_copy(repo: &Repo, tree: &Path, admin: &Path, head: &str, index_from:
 /// Register `tree`, a mounted copy of a template's disk image, as a worktree with git's record in
 /// `admin`, at commit `head`. Its files have the template's inodes and times, so the template's
 /// index is right for it as it is.
-fn register_image(repo: &Repo, tree: &Path, admin: &Path, head: &str, index_from: &Path, hidden: bool) -> Result<String> {
+fn register_image(
+    repo: &Repo,
+    tree: &Path,
+    admin: &Path,
+    head: &str,
+    index_from: &Path,
+    hidden: bool,
+) -> Result<String> {
     std::fs::create_dir_all(admin)?;
     let common = if hidden { repo.common.to_string_lossy().into_owned() } else { "../..".into() };
     std::fs::write(admin.join("commondir"), format!("{common}\n"))?;
@@ -443,7 +471,10 @@ fn register_image(repo: &Repo, tree: &Path, admin: &Path, head: &str, index_from
 /// Lock a worktree on a disk image in git's record: while it isn't mounted (after a restart),
 /// `git worktree prune` would otherwise forget it, and `git worktree remove` would empty its volume.
 fn lock_admin(admin: &Path) {
-    let _ = std::fs::write(admin.join("locked"), "on a disk image that gm mounts (gm worktree mount); remove it with gm worktree rm\n");
+    let _ = std::fs::write(
+        admin.join("locked"),
+        "on a disk image that gm mounts (gm worktree mount); remove it with gm worktree rm\n",
+    );
 }
 
 /// A copy of the template image `from` for a worktree named `name`, next to the other worktrees'
@@ -476,13 +507,34 @@ fn post_checkout_hook(repo: &Repo, path: &Path) -> Option<PathBuf> {
 /// files and index are right already and only HEAD moves: `git checkout` would first look at every
 /// file (0.1–0.4 s, more on a volume just mounted). A post-checkout hook then runs as `git checkout`
 /// would run it. Returns a note when the hook failed.
-fn switch(repo: &Repo, path: &Path, checkout: &[String], start: Option<&str>, at: &str, base: &str) -> Result<Option<String>> {
+fn switch(
+    repo: &Repo,
+    path: &Path,
+    checkout: &[String],
+    start: Option<&str>,
+    at: &str,
+    base: &str,
+) -> Result<Option<String>> {
     if start == Some(at) {
-        let to_branch = |b: &str| git(path, &["symbolic-ref", "-m", &format!("checkout: moving from {at} to {b}"), "HEAD", &format!("refs/heads/{b}")]);
+        let to_branch = |b: &str| {
+            git(
+                path,
+                &[
+                    "symbolic-ref",
+                    "-m",
+                    &format!("checkout: moving from {at} to {b}"),
+                    "HEAD",
+                    &format!("refs/heads/{b}"),
+                ],
+            )
+        };
         let moved = match checkout {
             [b] => to_branch(b).map(|_| true)?,
             [nt, dash_b, b, _] if nt == "--no-track" && dash_b == "-b" => {
-                git(path, &["update-ref", "-m", &format!("branch: Created from {base}"), &format!("refs/heads/{b}"), at, ""])?;
+                git(
+                    path,
+                    &["update-ref", "-m", &format!("branch: Created from {base}"), &format!("refs/heads/{b}"), at, ""],
+                )?;
                 to_branch(b).map(|_| true)?
             }
             _ => false,
@@ -492,7 +544,9 @@ fn switch(repo: &Repo, path: &Path, checkout: &[String], start: Option<&str>, at
                 return Ok(None);
             }
             // The arguments `git checkout` gives it: previous HEAD, new HEAD, 1 for a branch.
-            return Ok(git(path, &["hook", "run", "--ignore-missing", "post-checkout", "--", at, at, "1"]).err().map(|e| format!("the post-checkout hook failed: {}", e.to_string().lines().last().unwrap_or_default())));
+            return Ok(git(path, &["hook", "run", "--ignore-missing", "post-checkout", "--", at, at, "1"]).err().map(
+                |e| format!("the post-checkout hook failed: {}", e.to_string().lines().last().unwrap_or_default()),
+            ));
         }
     }
     let mut args: Vec<&str> = vec!["checkout", "-q", "-f"];
@@ -516,21 +570,33 @@ fn step_env(repo: &Repo, path: &Path, cfg: &Config) -> BTreeMap<String, String> 
         ("GITTEM_WORKTREE_ID".to_string(), id),
         ("GITTEM_MAIN_CHECKOUT".to_string(), repo.main.to_string_lossy().into_owned()),
         // The template takes no slot.
-        ("GITTEM_PORT_OFFSET".to_string(), if path.starts_with(repo.template_dir()) { 0 } else { repo.port_offset(path, cfg) }.to_string()),
+        (
+            "GITTEM_PORT_OFFSET".to_string(),
+            if path.starts_with(repo.template_dir()) { 0 } else { repo.port_offset(path, cfg) }.to_string(),
+        ),
     ])
 }
 
 /// Run the steps that are needed: all without a template, else those whose inputs differ from the
 /// template's or whose outputs are missing.
-fn run_steps(repo: &Repo, path: &Path, cfg: &Config, steps: &[Step], template: Option<&Template>, log: &dyn Fn(&str)) -> Vec<Ran> {
+fn run_steps(
+    repo: &Repo,
+    path: &Path,
+    cfg: &Config,
+    steps: &[Step],
+    template: Option<&Template>,
+    log: &dyn Fn(&str),
+) -> Vec<Ran> {
     let env = step_env(repo, path, cfg);
     let mut out = Vec::new();
     let hashes = steps::input_hashes(path, steps);
     // A template recorded by an older gm hashed differently: hash its tree again, once.
-    let rehashed: Option<BTreeMap<String, String>> = template.filter(|t| t.image.is_none() && t.hashes.values().any(|h| !h.starts_with(steps::HASH_VERSION))).map(|t| {
-        let st: Vec<Step> = steps.iter().filter(|s| t.hashes.contains_key(&s.name)).cloned().collect();
-        st.iter().map(|s| s.name.clone()).zip(steps::input_hashes(Path::new(&t.root), &st)).collect()
-    });
+    let rehashed: Option<BTreeMap<String, String>> = template
+        .filter(|t| t.image.is_none() && t.hashes.values().any(|h| !h.starts_with(steps::HASH_VERSION)))
+        .map(|t| {
+            let st: Vec<Step> = steps.iter().filter(|s| t.hashes.contains_key(&s.name)).cloned().collect();
+            st.iter().map(|s| s.name.clone()).zip(steps::input_hashes(Path::new(&t.root), &st)).collect()
+        });
     for (s, hash) in steps.iter().zip(hashes) {
         let why = match template.and_then(|t| rehashed.as_ref().unwrap_or(&t.hashes).get(&s.name)) {
             _ if s.always && template.is_some() => Some("runs in every worktree"),
@@ -599,7 +665,8 @@ pub fn new(repo: &Repo, o: &NewOpts, log: &dyn Fn(&str)) -> Result<Created> {
     // Which of the branch and its remote counterpart exist: one git call.
     let remote = format!("origin/{branch}");
     let (local_ref, remote_ref) = (format!("refs/heads/{branch}"), format!("refs/remotes/{remote}"));
-    let refs = git_ok(&repo.main, &["for-each-ref", "--format=%(refname) %(objectname)", &local_ref, &remote_ref]).unwrap_or_default();
+    let refs = git_ok(&repo.main, &["for-each-ref", "--format=%(refname) %(objectname)", &local_ref, &remote_ref])
+        .unwrap_or_default();
     let tip = |r: &str| refs.lines().find_map(|l| l.strip_prefix(r)?.strip_prefix(' ').map(String::from));
     let local_tip = tip(&local_ref);
     let (local, on_remote) = (local_tip.is_some(), tip(&remote_ref).is_some());
@@ -630,7 +697,8 @@ pub fn new(repo: &Repo, o: &NewOpts, log: &dyn Fn(&str)) -> Result<Created> {
         (vec!["-b".into(), branch.clone(), "--track".into(), remote.clone()], remote.clone(), None)
     } else {
         let base = o.base.clone().filter(|b| !b.trim().is_empty()).unwrap_or_else(|| repo.base());
-        let at = git(&repo.main, &["rev-parse", "--verify", "--quiet", &format!("{base}^{{commit}}")]).map_err(|_| anyhow!("base {base} doesn't exist"))?;
+        let at = git(&repo.main, &["rev-parse", "--verify", "--quiet", &format!("{base}^{{commit}}")])
+            .map_err(|_| anyhow!("base {base} doesn't exist"))?;
         (vec!["--no-track".into(), "-b".into(), branch.clone(), base.clone()], base, Some(at.trim().to_string()))
     };
     let mut notes = vec![format!("configuration: {from}")];
@@ -642,7 +710,9 @@ pub fn new(repo: &Repo, o: &NewOpts, log: &dyn Fn(&str)) -> Result<Created> {
     };
     let mut template = repo.template();
     if template.is_none() && !o.no_setup && !steps::steps(&repo.main, &cfg).is_empty() {
-        log("building this repository's template once: a checkout with its packages installed, which every new worktree copies");
+        log(
+            "building this repository's template once: a checkout with its packages installed, which every new worktree copies",
+        );
         // Build caches (`warm`) are filled later, in the background.
         match build_template_with(repo, &cfg, false, log) {
             Ok(t) => template = Some(t),
@@ -687,7 +757,8 @@ pub fn new(repo: &Repo, o: &NewOpts, log: &dyn Fn(&str)) -> Result<Created> {
                         Ok(()) => {
                             mark("mount", &mut phases);
                             img = Some(file);
-                            let note = register_image(repo, &path, &admin, &t.commit, &t.admin().join("index"), false).inspect_err(|_| undo(&img))?;
+                            let note = register_image(repo, &path, &admin, &t.commit, &t.admin().join("index"), false)
+                                .inspect_err(|_| undo(&img))?;
                             notes.push(note);
                             mark("register", &mut phases);
                             Ok(())
@@ -757,13 +828,34 @@ pub fn new(repo: &Repo, o: &NewOpts, log: &dyn Fn(&str)) -> Result<Created> {
     mark("setup steps", &mut phases);
     let slot = repo.slot(&path);
     let ms = t0.elapsed().as_millis() as u64;
-    let meta = Meta { name: name.clone(), path: path.to_string_lossy().into_owned(), branch: Some(branch.clone()), base, created: now_ms(), by: o.by.clone(), how: how.into(), ms, steps: ran.clone(), slot, image: img.map(|p| p.to_string_lossy().into_owned()) };
+    let meta = Meta {
+        name: name.clone(),
+        path: path.to_string_lossy().into_owned(),
+        branch: Some(branch.clone()),
+        base,
+        created: now_ms(),
+        by: o.by.clone(),
+        how: how.into(),
+        ms,
+        steps: ran.clone(),
+        slot,
+        image: img.map(|p| p.to_string_lossy().into_owned()),
+    };
     let _ = write_json(&repo.meta_path(&folder_name(&meta.path)), &meta);
     // The next ready copy, once this one's writes are done (an APFS clone slows writes meanwhile).
     if how == "copy" {
         refill_in_background(repo);
     }
-    Ok(Created { path: meta.path, branch, how: how.into(), ms, steps: ran, port_offset: repo.port_offset(&path, &cfg), notes, phases })
+    Ok(Created {
+        path: meta.path,
+        branch,
+        how: how.into(),
+        ms,
+        steps: ran,
+        port_offset: repo.port_offset(&path, &cfg),
+        notes,
+        phases,
+    })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -826,7 +918,8 @@ pub fn fill_spare(repo: &Repo) -> Result<bool> {
                 let _ = std::fs::remove_dir(&mount);
                 return Err(e);
             }
-            if let Err(e) = register_image(repo, &mount, &dir.join("admin"), &t.commit, &t.admin().join("index"), true) {
+            if let Err(e) = register_image(repo, &mount, &dir.join("admin"), &t.commit, &t.admin().join("index"), true)
+            {
                 image::detach_in_background(&mount, &[file]);
                 return Err(e);
             }
@@ -834,7 +927,11 @@ pub fn fill_spare(repo: &Repo) -> Result<bool> {
             // done now, so the first `git status` in the worktree that takes it doesn't (0.47 s
             // against 0.17 s on typescript's 70,000 files).
             let _ = git(&mount, &["status", "--porcelain"]);
-            Spare { generation: t.generation, image: Some(file.to_string_lossy().into_owned()), mount: Some(mount.to_string_lossy().into_owned()) }
+            Spare {
+                generation: t.generation,
+                image: Some(file.to_string_lossy().into_owned()),
+                mount: Some(mount.to_string_lossy().into_owned()),
+            }
         }
         None => {
             let _shared = lock(&repo.template_dir().join("use.lock"), false, true);
@@ -935,7 +1032,11 @@ pub fn refill_in_background(repo: &Repo) {
     }
     let Ok(exe) = std::env::current_exe() else { return };
     let mut c = Command::new(exe);
-    c.args(["worktree", "template", "spare"]).current_dir(&repo.main).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    c.args(["worktree", "template", "spare"])
+        .current_dir(&repo.main)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     use std::os::unix::process::CommandExt;
     c.process_group(0);
     c.env(REFILL_DELAY_ENV, REFILL_DELAY_MS.to_string());
@@ -962,7 +1063,8 @@ pub fn build_template_with(repo: &Repo, cfg: &Config, warm: bool, log: &dyn Fn(&
         return repo.template().ok_or_else(|| anyhow!("the other build made no template"));
     };
     let base = repo.base();
-    let commit = git_ok(&repo.main, &["rev-parse", "--verify", "--quiet", &format!("{base}^{{commit}}")]).ok_or_else(|| anyhow!("{base} doesn't exist"))?;
+    let commit = git_ok(&repo.main, &["rev-parse", "--verify", "--quiet", &format!("{base}^{{commit}}")])
+        .ok_or_else(|| anyhow!("{base} doesn't exist"))?;
     let prev = repo.template();
     let on_image = image::wanted(cfg.store.as_deref(), &repo.main);
     // Up to date, unless it's to move into a disk image (or out of one), or to be warmed.
@@ -1038,7 +1140,18 @@ pub fn build_template_with(repo: &Repo, cfg: &Config, warm: bool, log: &dyn Fn(&
 /// previous generation moved to `commit`, else a checkout of it, then the setup steps that need to
 /// run. Returns how it was made, the steps that ran, and each ready step's input hash.
 #[allow(clippy::too_many_arguments)]
-fn build_tree(repo: &Repo, cfg: &Config, prev: Option<&Template>, file: Option<&Path>, root: &Path, admin: &Path, commit: &str, base: &str, warm: bool, log: &dyn Fn(&str)) -> Result<(&'static str, Vec<Ran>, BTreeMap<String, String>, bool)> {
+fn build_tree(
+    repo: &Repo,
+    cfg: &Config,
+    prev: Option<&Template>,
+    file: Option<&Path>,
+    root: &Path,
+    admin: &Path,
+    commit: &str,
+    base: &str,
+    warm: bool,
+    log: &dyn Fn(&str),
+) -> Result<(&'static str, Vec<Ran>, BTreeMap<String, String>, bool)> {
     let mut how = "checkout";
     // The previous generation, when it's of the same kind.
     let from = prev.filter(|p| p.image.is_some() == file.is_some());
@@ -1085,14 +1198,26 @@ fn build_tree(repo: &Repo, cfg: &Config, prev: Option<&Template>, file: Option<&
     }
     let mut ran = run_steps(repo, root, cfg, &st, from.filter(|_| how == "copy"), log);
     // Build caches every copy inherits; a failure leaves what was built and changes nothing else.
-    let warms: Vec<&Step> = st.iter().filter(|s| s.warm.is_some() && ran.iter().all(|r| r.name != s.name || r.ok)).collect();
+    let warms: Vec<&Step> =
+        st.iter().filter(|s| s.warm.is_some() && ran.iter().all(|r| r.name != s.name || r.ok)).collect();
     if warm && !warms.is_empty() {
         let env = step_env(repo, root, cfg);
         for s in warms.iter().copied() {
-            let w = Step { name: format!("{} (warm)", s.name), run: s.warm.clone().unwrap_or_default(), always: false, warm: None, ..s.clone() };
+            let w = Step {
+                name: format!("{} (warm)", s.name),
+                run: s.warm.clone().unwrap_or_default(),
+                always: false,
+                warm: None,
+                ..s.clone()
+            };
             log(&format!("{}: {}", w.name, w.run));
             let r = steps::run(root, &w, "fills the build cache", &env);
-            log(&format!("{}: {} in {:.1}s", w.name, if r.ok { "done" } else { "FAILED (copies get what was built)" }, r.ms as f64 / 1000.0));
+            log(&format!(
+                "{}: {} in {:.1}s",
+                w.name,
+                if r.ok { "done" } else { "FAILED (copies get what was built)" },
+                r.ms as f64 / 1000.0
+            ));
             ran.push(r);
         }
     }
@@ -1101,7 +1226,8 @@ fn build_tree(repo: &Repo, cfg: &Config, prev: Option<&Template>, file: Option<&
     let mut hashes = BTreeMap::new();
     for (s, h) in st.iter().zip(steps::input_hashes(root, &st)) {
         let ran_ok = ran.iter().find(|r| r.name == s.name).map(|r| r.ok);
-        let carried = from.and_then(|p| p.hashes.get(&s.name)).is_some_and(|p| *p == h || !p.starts_with(steps::HASH_VERSION));
+        let carried =
+            from.and_then(|p| p.hashes.get(&s.name)).is_some_and(|p| *p == h || !p.starts_with(steps::HASH_VERSION));
         if ran_ok == Some(true) || (ran_ok.is_none() && carried) {
             hashes.insert(s.name.clone(), h);
         }
@@ -1190,7 +1316,10 @@ fn setup_in(repo: &Repo, top: &Path, by: Option<String>, agent: bool, log: &dyn 
         mark("copy installed folders", &mut phases);
         let moved = steps::relocate_venvs(&top, troot, &top_steps);
         if copied > 0 {
-            notes.push(format!("{copied} installed folder(s) copied from the template{}", if moved > 0 { format!(", {moved} virtualenv(s) moved") } else { String::new() }));
+            notes.push(format!(
+                "{copied} installed folder(s) copied from the template{}",
+                if moved > 0 { format!(", {moved} virtualenv(s) moved") } else { String::new() }
+            ));
         }
     }
     mark("relocate", &mut phases);
@@ -1205,16 +1334,48 @@ fn setup_in(repo: &Repo, top: &Path, by: Option<String>, agent: bool, log: &dyn 
     let slot = repo.slot(&top);
     let ms = t0.elapsed().as_millis() as u64;
     if top != repo.main {
-        let meta = Meta { name: folder_name(&top.file_name().unwrap_or_default().to_string_lossy()), path: top.to_string_lossy().into_owned(), branch: branch.clone(), base: repo.base(), created: now_ms(), by, how: "adopted".into(), ms, steps: ran.clone(), slot, image: None };
+        let meta = Meta {
+            name: folder_name(&top.file_name().unwrap_or_default().to_string_lossy()),
+            path: top.to_string_lossy().into_owned(),
+            branch: branch.clone(),
+            base: repo.base(),
+            created: now_ms(),
+            by,
+            how: "adopted".into(),
+            ms,
+            steps: ran.clone(),
+            slot,
+            image: None,
+        };
         let _ = write_json(&repo.meta_path(&folder_name(&meta.path)), &meta);
     }
-    Ok(Created { path: top.to_string_lossy().into_owned(), branch: branch.unwrap_or_default(), how: "adopted".into(), ms, steps: ran, port_offset: repo.port_offset(&top, &cfg), notes, phases })
+    Ok(Created {
+        path: top.to_string_lossy().into_owned(),
+        branch: branch.unwrap_or_default(),
+        how: "adopted".into(),
+        ms,
+        steps: ran,
+        port_offset: repo.port_offset(&top, &cfg),
+        notes,
+        phases,
+    })
 }
 
 /// Run the configured teardown commands in a worktree.
 pub fn teardown(repo: &Repo, path: &Path, cfg: &Config) -> Vec<Ran> {
     let env = step_env(repo, path, cfg);
-    cfg.teardown.iter().enumerate().map(|(i, c)| steps::run(path, &Step { name: format!("teardown {}", i + 1), run: c.clone(), ..Default::default() }, "remove", &env)).collect()
+    cfg.teardown
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            steps::run(
+                path,
+                &Step { name: format!("teardown {}", i + 1), run: c.clone(), ..Default::default() },
+                "remove",
+                &env,
+            )
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1288,12 +1449,20 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
         // Folder already gone (another tool deleted it): forget git's record of it.
         let _ = git(&repo.main, &["worktree", "prune"]);
         repo.free_slot(&path);
-        return Ok(Removed { path: path.to_string_lossy().into_owned(), trash: None, branch_deleted: false, notes: vec!["folder was already gone".into()] });
+        return Ok(Removed {
+            path: path.to_string_lossy().into_owned(),
+            trash: None,
+            branch_deleted: false,
+            notes: vec!["folder was already gone".into()],
+        });
     }
     let status = git(&path, &["status", "--porcelain"]).unwrap_or_default();
     let changed = status.lines().filter(|l| !l.is_empty()).count();
     if changed > 0 && !o.force {
-        bail!("{} has {changed} uncommitted change(s). --force removes it anyway: it goes to the trash with them, and `gm worktree restore` brings it back", path.display());
+        bail!(
+            "{} has {changed} uncommitted change(s). --force removes it anyway: it goes to the trash with them, and `gm worktree restore` brings it back",
+            path.display()
+        );
     }
     let branch = git_ok(&path, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
     let head = git_ok(&path, &["rev-parse", "HEAD"]).unwrap_or_default();
@@ -1309,7 +1478,11 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
     let tdir = repo.state.join("trash").join(&id);
     let mut trash = None;
     let meta = repo.meta_for(&path);
-    let img = meta.as_ref().and_then(|m| m.image.as_ref()).map(PathBuf::from).filter(|i| i.is_file() && image::is_mounted(&path));
+    let img = meta
+        .as_ref()
+        .and_then(|m| m.image.as_ref())
+        .map(PathBuf::from)
+        .filter(|i| i.is_file() && image::is_mounted(&path));
     let mut trash_image = None;
     if let Some(img) = &img {
         // The image goes to the trash; its volume is renamed aside in its folder (a mount point
@@ -1325,7 +1498,10 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
                 }
                 Err(e) if changed > 0 => {
                     let _ = std::fs::remove_dir_all(&tdir);
-                    bail!("can't move {}'s disk image to the trash ({e}); --purge deletes it with its {changed} uncommitted change(s)", path.display());
+                    bail!(
+                        "can't move {}'s disk image to the trash ({e}); --purge deletes it with its {changed} uncommitted change(s)",
+                        path.display()
+                    );
                 }
                 Err(_) => {
                     let _ = std::fs::remove_dir_all(&tdir);
@@ -1337,7 +1513,11 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
         if trash.is_none() {
             let _ = std::fs::remove_dir_all(&admin);
         }
-        let aside = path.with_file_name(format!("{DELETING}{}-{}", folder_name(&path.file_name().unwrap_or_default().to_string_lossy()), now_ms()));
+        let aside = path.with_file_name(format!(
+            "{DELETING}{}-{}",
+            folder_name(&path.file_name().unwrap_or_default().to_string_lossy()),
+            now_ms()
+        ));
         let at = if std::fs::rename(&path, &aside).is_ok() { aside } else { path.clone() };
         image::detach_in_background(&at, &delete);
     } else if !o.purge {
@@ -1349,7 +1529,10 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
             }
             Err(e) if changed > 0 => {
                 let _ = std::fs::remove_dir_all(&tdir);
-                bail!("can't move {} to the trash ({e}); --purge deletes it with its {changed} uncommitted change(s)", path.display());
+                bail!(
+                    "can't move {} to the trash ({e}); --purge deletes it with its {changed} uncommitted change(s)",
+                    path.display()
+                );
             }
             Err(_) => {
                 let _ = std::fs::remove_dir_all(&tdir);
@@ -1368,7 +1551,9 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
         && let Some(b) = &branch
     {
         let base = repo.base();
-        let only_here = git_ok(&repo.main, &["rev-list", "--count", b, "--not", "--remotes", &base]).and_then(|n| n.parse::<u64>().ok()).unwrap_or(1);
+        let only_here = git_ok(&repo.main, &["rev-list", "--count", b, "--not", "--remotes", &base])
+            .and_then(|n| n.parse::<u64>().ok())
+            .unwrap_or(1);
         if only_here == 0 {
             branch_deleted = git(&repo.main, &["branch", "-D", b]).is_ok();
         } else {
@@ -1377,7 +1562,18 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
     }
     if let Some(id) = &trash {
         let by = meta.as_ref().and_then(|m| m.by.clone());
-        let e = TrashEntry { id: id.clone(), path: path.to_string_lossy().into_owned(), branch: branch.clone(), head, removed: now_ms(), changed, admin: admin.file_name().unwrap_or_default().to_string_lossy().into_owned(), branch_deleted, by, image: trash_image };
+        let e = TrashEntry {
+            id: id.clone(),
+            path: path.to_string_lossy().into_owned(),
+            branch: branch.clone(),
+            head,
+            removed: now_ms(),
+            changed,
+            admin: admin.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            branch_deleted,
+            by,
+            image: trash_image,
+        };
         write_json(&tdir.join("entry.json"), &e)?;
         // Who made it and how, for `restore` to put back.
         if let Some(m) = &meta {
@@ -1394,7 +1590,11 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
 
 pub fn trash(repo: &Repo) -> Vec<TrashEntry> {
     let Ok(rd) = std::fs::read_dir(repo.state.join("trash")) else { return Vec::new() };
-    let mut v: Vec<TrashEntry> = rd.flatten().filter(|e| !e.file_name().to_string_lossy().starts_with(DELETING)).filter_map(|e| read_json(&e.path().join("entry.json"))).collect();
+    let mut v: Vec<TrashEntry> = rd
+        .flatten()
+        .filter(|e| !e.file_name().to_string_lossy().starts_with(DELETING))
+        .filter_map(|e| read_json(&e.path().join("entry.json")))
+        .collect();
     v.sort_by_key(|e| std::cmp::Reverse(e.removed));
     v
 }
@@ -1440,7 +1640,8 @@ pub fn delete_in_background(dir: &Path) -> std::io::Result<()> {
 /// Put a removed worktree back where it was, with its uncommitted changes.
 pub fn restore(repo: &Repo, id: &str) -> Result<PathBuf> {
     let tdir = repo.state.join("trash").join(id);
-    let e: TrashEntry = read_json(&tdir.join("entry.json")).ok_or_else(|| anyhow!("nothing in the trash called {id}"))?;
+    let e: TrashEntry =
+        read_json(&tdir.join("entry.json")).ok_or_else(|| anyhow!("nothing in the trash called {id}"))?;
     let path = PathBuf::from(&e.path);
     if path.exists() {
         bail!("{} exists again: move it away first", path.display());
@@ -1462,7 +1663,12 @@ pub fn restore(repo: &Repo, id: &str) -> Result<PathBuf> {
     if let Some(f) = &e.image {
         let dir = repo.images_dir();
         std::fs::create_dir_all(&dir)?;
-        let file = dir.join(format!("{}-{}.{}", folder_name(&e.admin), now_ms(), Path::new(f).extension().unwrap_or_default().to_string_lossy()));
+        let file = dir.join(format!(
+            "{}-{}.{}",
+            folder_name(&e.admin),
+            now_ms(),
+            Path::new(f).extension().unwrap_or_default().to_string_lossy()
+        ));
         std::fs::rename(tdir.join(f), &file).context("putting the disk image back")?;
         if let Err(err) = image::attach(&file, &path, false) {
             let _ = std::fs::rename(&file, tdir.join(f));
@@ -1517,11 +1723,12 @@ pub fn mount_all(repo: &Repo) -> (Vec<PathBuf>, Vec<String>) {
 /// request was merged (squash merges leave commits that aren't in the base).
 pub fn landed(repo: &Repo, merged_prs: &[String]) -> Vec<(PathBuf, String, String)> {
     let base = repo.base();
-    let tracks: BTreeMap<String, String> = git_ok(&repo.main, &["for-each-ref", "--format=%(refname:short)\t%(upstream:track)", "refs/heads"])
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| l.split_once('\t').map(|(a, b)| (a.to_string(), b.to_string())))
-        .collect();
+    let tracks: BTreeMap<String, String> =
+        git_ok(&repo.main, &["for-each-ref", "--format=%(refname:short)\t%(upstream:track)", "refs/heads"])
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| l.split_once('\t').map(|(a, b)| (a.to_string(), b.to_string())))
+            .collect();
     let mut out = Vec::new();
     for (path, head, branch, ..) in crate::hub::worktrees::list(&repo.main) {
         let Some(b) = branch else { continue };
@@ -1532,7 +1739,9 @@ pub fn landed(repo: &Repo, merged_prs: &[String]) -> Vec<(PathBuf, String, Strin
             "pull request merged".to_string()
         } else if tracks.get(&b).is_some_and(|t| t.contains("gone")) {
             "its remote branch was deleted".to_string()
-        } else if git_ok(&repo.main, &["rev-list", "--count", &format!("{base}..{head}")]).as_deref() == Some("0") && had_commits(&repo.main, &b) {
+        } else if git_ok(&repo.main, &["rev-list", "--count", &format!("{base}..{head}")]).as_deref() == Some("0")
+            && had_commits(&repo.main, &b)
+        {
             format!("merged into {base}")
         } else {
             continue;
@@ -1548,7 +1757,8 @@ pub fn landed(repo: &Repo, merged_prs: &[String]) -> Vec<(PathBuf, String, Strin
 /// Whether commits were made on the branch (a fresh branch is "in its base" too, but hasn't
 /// landed anything): its reflog has more than the entry that created it.
 fn had_commits(main: &Path, branch: &str) -> bool {
-    git_ok(main, &["reflog", "show", "--format=%H", &format!("refs/heads/{branch}")]).is_some_and(|s| s.lines().count() > 1)
+    git_ok(main, &["reflog", "show", "--format=%H", &format!("refs/heads/{branch}")])
+        .is_some_and(|s| s.lines().count() > 1)
 }
 
 #[cfg(test)]
