@@ -42,7 +42,7 @@ fn branch_ok(c: Option<&Y>, branch: &str) -> bool {
             .is_some_and(|g| g.compile_matcher().is_match(branch))
     };
     if let Some(b) = strings(c.and_then(|c| c.get("branches"))) {
-        return matches_with(&b, branch, pat);
+        return matches_with(&b, pat);
     }
     if let Some(b) = strings(c.and_then(|c| c.get("branches-ignore"))) {
         return !b.iter().any(|p| pat(p));
@@ -50,7 +50,7 @@ fn branch_ok(c: Option<&Y>, branch: &str) -> bool {
     true
 }
 
-fn matches_with(patterns: &[String], s: &str, pat: impl Fn(&str) -> bool) -> bool {
+fn matches_with(patterns: &[String], pat: impl Fn(&str) -> bool) -> bool {
     let mut hit = false;
     for p in patterns {
         match p.strip_prefix('!') {
@@ -59,7 +59,6 @@ fn matches_with(patterns: &[String], s: &str, pat: impl Fn(&str) -> bool) -> boo
             _ => {}
         }
     }
-    let _ = s;
     hit
 }
 

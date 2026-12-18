@@ -274,20 +274,17 @@ fn narrow_cargo(seg: &str, w: &[(usize, usize)], at: usize, sel: &Sel) -> Narrow
     }
     let (mut named, mut drop, mut excluded) = (Vec::new(), BTreeSet::new(), Vec::new());
     let mut i = at + 1;
-    let mut last = at;
     while i < w.len() {
         let x = word(i);
         if is_end(&x) {
             break;
         }
-        last = i;
         match x.split('=').next().unwrap_or("") {
             "-p" | "--package" => {
                 let v = if x.contains('=') {
                     x.split_once('=').map(|(_, v)| v.to_string()).unwrap_or_default()
                 } else {
                     i += 1;
-                    last = i;
                     word(i)
                 };
                 named.push((v, i, x.contains('=')));
@@ -299,7 +296,6 @@ fn narrow_cargo(seg: &str, w: &[(usize, usize)], at: usize, sel: &Sel) -> Narrow
                 drop.insert(i);
                 if !x.contains('=') {
                     i += 1;
-                    last = i;
                     drop.insert(i);
                     excluded.push(word(i));
                 } else {
@@ -339,7 +335,6 @@ fn narrow_cargo(seg: &str, w: &[(usize, usize)], at: usize, sel: &Sel) -> Narrow
     let add: Vec<String> = crates.iter().map(|c| format!("-p {c}")).collect();
     // Before a `--`, after the subcommand.
     let after = if seg[w[at].0..w[at].1].ends_with("nextest") { at + 1 } else { at };
-    let _ = last;
     Narrow::To(
         rewrite(seg, w, &drop, after, &add.join(" ")),
         format!(

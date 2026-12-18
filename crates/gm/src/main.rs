@@ -264,8 +264,7 @@ async fn main() -> anyhow::Result<()> {
             let root = repo.canonicalize()?;
             std::process::exit(mcp::verified_cli(&hub, &token, &root, &rev, json).await?);
         }
-        Cmd::Check { repo, base, all, message_file: Some(file), json } => {
-            let _ = (base, all);
+        Cmd::Check { repo, message_file: Some(file), json, .. } => {
             let text = if file.as_os_str() == "-" {
                 std::io::read_to_string(std::io::stdin())?
             } else {
