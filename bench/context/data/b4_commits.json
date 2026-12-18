@@ -1,0 +1,211 @@
+[
+ {
+  "sha": "1fd3c8223a486b1e66943324d2e254788299f959",
+  "src": [
+   "src/_pytest/mark/__init__.py"
+  ],
+  "tests": [
+   "testing/test_mark.py"
+  ],
+  "subject": "Match filesystem collector paths as pytest keywords"
+ },
+ {
+  "sha": "3b4ac2a8ef6ff4aa4f6724101cda233a032d894c",
+  "src": [
+   "src/_pytest/assertion/_compare_any.py",
+   "src/_pytest/assertion/_guards.py"
+  ],
+  "tests": [
+   "testing/test_assertion.py"
+  ],
+  "subject": "[refactor] Handle ``str`` explicitly instead of guarding against it"
+ },
+ {
+  "sha": "07d2c208802ad099d527b85c54e241ba87c2c5da",
+  "src": [
+   "src/_pytest/assertion/_compare_any.py",
+   "src/_pytest/assertion/_guards.py"
+  ],
+  "tests": [
+   "testing/test_assertion.py"
+  ],
+  "subject": "[match case] Use match case in ``_compare_eq_any``"
+ },
+ {
+  "sha": "9a3fd62e772194bd0b9f2fc8c687613ec18bba61",
+  "src": [
+   "src/_pytest/assertion/_compare_any.py"
+  ],
+  "tests": [
+   "testing/test_assertion.py"
+  ],
+  "subject": "assertion: do not drill into fields when comparing dataclass/attrs classes"
+ },
+ {
+  "sha": "ac33fb0e3d661f42de587e7dfaeec8a3e7a4920f",
+  "src": [
+   "src/_pytest/mark/__init__.py"
+  ],
+  "tests": [
+   "testing/test_mark.py"
+  ],
+  "subject": "Restore path fragments in pytest -k expressions"
+ },
+ {
+  "sha": "f8229198459edd2083b38436fce6ba54eb30d826",
+  "src": [
+   "src/_pytest/assertion/rewrite.py"
+  ],
+  "tests": [
+   "testing/test_assertrewrite.py"
+  ],
+  "subject": "fix(rewrite): skip assertion rewriting in class bodies (#15476)"
+ },
+ {
+  "sha": "b7cd93c1ab3379a242dcd2a52a840eac5eec90b0",
+  "src": [
+   "src/_pytest/pytester.py"
+  ],
+  "tests": [
+   "testing/test_pytester.py"
+  ],
+  "subject": "Explain #12731 correctly and test that inner tmp_path survives"
+ },
+ {
+  "sha": "d02ef191078f9d84b8dfd0792a0b4061d11a80aa",
+  "src": [
+   "src/_pytest/pytester.py"
+  ],
+  "tests": [
+   "testing/test_pytester.py"
+  ],
+  "subject": "Do not share --basetemp between tests in Pytester.runpytest"
+ },
+ {
+  "sha": "98b6887efeeb73a0b0e3703c4e313824183a7f8a",
+  "src": [
+   "src/_pytest/monkeypatch.py"
+  ],
+  "tests": [
+   "testing/test_collection.py",
+   "testing/test_monkeypatch.py",
+   "testing/test_pluginmanager.py"
+  ],
+  "subject": "Warn when `monkeypatch.setenv(prepend=...)` hits a set but empty variable, add `empty=` (#15433)"
+ },
+ {
+  "sha": "4aab11fa64c525593378b5178e4e76fdeb678fc3",
+  "src": [
+   "src/_pytest/config/__init__.py"
+  ],
+  "tests": [
+   "testing/test_conftest.py",
+   "testing/test_pluginmanager.py"
+  ],
+  "subject": "Do not import conftest.py twice for paths differing only in case"
+ },
+ {
+  "sha": "430ba35ae748e85cbd49c426374b722620fe824b",
+  "src": [
+   "src/_pytest/logging.py"
+  ],
+  "tests": [
+   "testing/logging/test_reporting.py"
+  ],
+  "subject": "Restore logger state after --log-disable"
+ },
+ {
+  "sha": "3130b57fc7138b972afbbed56cab26a81761486b",
+  "src": [
+   "src/_pytest/pathlib.py"
+  ],
+  "tests": [
+   "testing/test_tmpdir.py"
+  ],
+  "subject": "Drop the dir_fd lock and cut the tests down, as asked in review"
+ },
+ {
+  "sha": "a0f85117f6b9ce4f5bc44604301298a74b6ee0a8",
+  "src": [
+   "src/_pytest/pathlib.py"
+  ],
+  "tests": [
+   "testing/test_pathlib.py",
+   "testing/test_tmpdir.py"
+  ],
+  "subject": "Fix two races between cleanups of the same temporary root"
+ },
+ {
+  "sha": "c06ded0631dff04ce2b13746f76afb014eb1b4e3",
+  "src": [
+   "src/_pytest/junitxml.py"
+  ],
+  "tests": [
+   "testing/test_junitxml.py"
+  ],
+  "subject": "junitxml: use forward slashes in the testcase file attribute"
+ },
+ {
+  "sha": "e5967d5cab0b822b92b155226a8cf64b1834d48b",
+  "src": [
+   "src/_pytest/pathlib.py"
+  ],
+  "tests": [
+   "testing/test_tmpdir.py"
+  ],
+  "subject": "Do not fail the session when a tmp_path symlink cannot be resolved"
+ },
+ {
+  "sha": "250b1e10ab7d0a42cd9d9ebb1480568dfc62bd1c",
+  "src": [
+   "src/_pytest/_io/terminalwriter.py"
+  ],
+  "tests": [
+   "testing/test_terminal.py"
+  ],
+  "subject": "terminalwriter: apply PYTEST_THEME via 256/truecolor formatter"
+ },
+ {
+  "sha": "560c86cd103dd87bb873aad3c1b0f76a4eee5931",
+  "src": [
+   "src/_pytest/terminal.py"
+  ],
+  "tests": [
+   "testing/test_terminal.py"
+  ],
+  "subject": "terminal: index teardown reports once per summary"
+ },
+ {
+  "sha": "6c2c37b2c0d1d0bff180310a3257c4ad5d29e232",
+  "src": [
+   "src/_pytest/fixtures.py",
+   "src/_pytest/nodes.py",
+   "src/_pytest/python.py",
+   "src/_pytest/warnings.py"
+  ],
+  "tests": [
+   "testing/test_warnings.py"
+  ],
+  "subject": "fix: apply filterwarnings marks farthest node first (#10406)"
+ },
+ {
+  "sha": "60357deafe61414aefc2c801a8b7f8b62eade919",
+  "src": [
+   "src/_pytest/python.py"
+  ],
+  "tests": [
+   "testing/test_mark.py"
+  ],
+  "subject": "fix: find the Class MRO run again when own_markers is rewritten"
+ },
+ {
+  "sha": "70c5da48f70fdbcaa0ae39aca77e22b76d6e87b4",
+  "src": [
+   "src/_pytest/mark/structures.py"
+  ],
+  "tests": [
+   "testing/test_mark.py"
+  ],
+  "subject": "feat: accept any sequence as pytestmark"
+ }
+]

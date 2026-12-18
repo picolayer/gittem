@@ -1,0 +1,287 @@
+{
+ "scikit-learn": {
+  "url": "https://github.com/scikit-learn/scikit-learn",
+  "commit": "e886ce4e1444c61b865e7839c9cff5464ee20ace",
+  "lang": "python",
+  "round": "r3",
+  "benches": [
+   "B3",
+   "B1"
+  ],
+  "pinned": "base commit of the newest B3 task",
+  "probe": [
+   "sklearn/utils/validation.py",
+   "def check_array\\(",
+   "check_array"
+  ],
+  "known": "BaseEstimator"
+ },
+ "matplotlib": {
+  "url": "https://github.com/matplotlib/matplotlib",
+  "commit": "66ba515e671638971bd11a34cff12c107a437e0b",
+  "lang": "python",
+  "round": "r3",
+  "benches": [
+   "B3",
+   "B1"
+  ],
+  "pinned": "base commit of the newest B3 task",
+  "probe": [
+   "lib/matplotlib/colors.py",
+   "def to_rgba\\(",
+   "to_rgba"
+  ],
+  "known": "FigureCanvasBase"
+ },
+ "astropy": {
+  "url": "https://github.com/astropy/astropy",
+  "commit": "80c3854a5f4f4a6ab86c03d9db7854767fcd83c1",
+  "lang": "python",
+  "round": "r3",
+  "benches": [
+   "B3",
+   "B1"
+  ],
+  "pinned": "base commit of the newest B3 task",
+  "probe": [
+   "astropy/utils/misc.py",
+   "def isiterable\\(",
+   "isiterable"
+  ],
+  "known": "SkyCoord"
+ },
+ "prometheus": {
+  "url": "https://github.com/prometheus/prometheus",
+  "commit": "16bba78f1549cfd7909b61ebd7c55c822c86630b",
+  "lang": "go",
+  "round": "r3",
+  "benches": [
+   "B3",
+   "B1"
+  ],
+  "pinned": "base commit of the newest B3 task",
+  "probe": [
+   "tsdb/head.go",
+   "func NewHead\\(",
+   "NewHead"
+  ],
+  "known": "NewEngine"
+ },
+ "hugo": {
+  "url": "https://github.com/gohugoio/hugo",
+  "commit": "83235262d06a060bd22c168b3413903667b8aeb6",
+  "lang": "go",
+  "round": "r3",
+  "benches": [
+   "B3",
+   "B1"
+  ],
+  "pinned": "base commit of the newest B3 task",
+  "probe": [
+   "helpers/general.go",
+   "func UniqueStrings\\(",
+   "UniqueStrings"
+  ],
+  "known": "HugoSites"
+ },
+ "terraform": {
+  "url": "https://github.com/hashicorp/terraform",
+  "commit": "047c1af0b4a9e1e650f3811d011bcb92b2ceb15a",
+  "lang": "go",
+  "round": "r3",
+  "benches": [
+   "B3",
+   "B1"
+  ],
+  "pinned": "base commit of the newest B3 task",
+  "probe": [
+   "internal/configs/parser.go",
+   "func NewParser\\(",
+   "NewParser"
+  ],
+  "known": "BuiltinEvalContext"
+ },
+ "ruff": {
+  "url": "https://github.com/astral-sh/ruff",
+  "commit": "13a6b5600b47489ca6af0b5a13d916bda8e50662",
+  "lang": "rust",
+  "round": "r3",
+  "benches": [
+   "B3",
+   "B1"
+  ],
+  "pinned": "base commit of the newest B3 task",
+  "probe": [
+   "crates/ruff_python_ast/src/helpers.rs",
+   "pub fn is_docstring_stmt\\(",
+   "is_docstring_stmt"
+  ],
+  "known": "Checker"
+ },
+ "tokio": {
+  "url": "https://github.com/tokio-rs/tokio",
+  "commit": "b8ac94ed70df22f885bad7ea3c0ff51c536bad4a",
+  "lang": "rust",
+  "round": "r3",
+  "benches": [
+   "B3",
+   "B1"
+  ],
+  "pinned": "base commit of the newest B3 task",
+  "probe": [
+   "tokio/src/runtime/builder.rs",
+   "pub fn new_multi_thread\\(",
+   "new_multi_thread"
+  ],
+  "known": "JoinHandle"
+ },
+ "nushell": {
+  "url": "https://github.com/nushell/nushell",
+  "commit": "fb34a4fc6c9ca882cc6dc95d437902a45c402e9a",
+  "lang": "rust",
+  "round": "r3",
+  "benches": [
+   "B3",
+   "B1"
+  ],
+  "pinned": "base commit of the newest B3 task",
+  "probe": [
+   "crates/nu-protocol/src/span.rs",
+   "pub fn merge\\(",
+   "merge"
+  ],
+  "known": "EngineState"
+ },
+ "babel": {
+  "url": "https://github.com/babel/babel",
+  "commit": "4e6e3cf1395cafd27f28f113918034232c6c1db5",
+  "lang": "ts",
+  "round": "r3",
+  "benches": [
+   "B3",
+   "B1"
+  ],
+  "pinned": "base commit of the newest B3 task",
+  "probe": [
+   "packages/babel-parser/src/index.ts",
+   "export function parse\\(",
+   "parse"
+  ],
+  "known": "NodePath"
+ },
+ "vue-core": {
+  "url": "https://github.com/vuejs/core",
+  "commit": "d0b513eb463f580e29378e43d112ff6859aa366e",
+  "lang": "ts",
+  "round": "r3",
+  "benches": [
+   "B3",
+   "B1"
+  ],
+  "pinned": "base commit of the newest B3 task",
+  "probe": [
+   "packages/runtime-core/src/apiWatch.ts",
+   "export function createPathGetter\\(",
+   "createPathGetter"
+  ],
+  "known": "createApp"
+ },
+ "docusaurus": {
+  "url": "https://github.com/facebook/docusaurus",
+  "commit": "5e9e1d051b2217b95498ecbc10f7e33f64e7a4d3",
+  "lang": "ts",
+  "round": "r3",
+  "benches": [
+   "B3",
+   "B1"
+  ],
+  "pinned": "base commit of the newest B3 task",
+  "probe": [
+   "packages/docusaurus-utils/src/urlUtils.ts",
+   "export function normalizeUrl\\(",
+   "normalizeUrl"
+  ],
+  "known": "DocusaurusContext"
+ },
+ "preact": {
+  "url": "https://github.com/preactjs/preact",
+  "commit": "13b0afb7a28adb3149d7125fb2b9c16edbcf8e94",
+  "lang": "js",
+  "round": "r3",
+  "benches": [
+   "B3",
+   "B1"
+  ],
+  "pinned": "base commit of the newest B3 task",
+  "probe": [
+   "src/create-element.js",
+   "export function createElement\\(",
+   "createElement"
+  ],
+  "known": "Component"
+ },
+ "kubernetes": {
+  "url": "https://github.com/kubernetes/kubernetes",
+  "commit": "241d4f5fce8a3432b66fea88ee385d4ebd540687",
+  "lang": "go",
+  "round": "r3",
+  "benches": [
+   "B1"
+  ],
+  "pinned": "HEAD of the default branch on 2026-12-18 (shallow clone)",
+  "probe": [
+   "pkg/kubelet/kubelet.go",
+   "func NewMainKubelet\\(",
+   "NewMainKubelet"
+  ],
+  "known": "Kubelet"
+ },
+ "vscode": {
+  "url": "https://github.com/microsoft/vscode",
+  "commit": "e5a173e92971e1dcba5338057f77b8f3824e8886",
+  "lang": "ts",
+  "round": "r3",
+  "benches": [
+   "B1"
+  ],
+  "pinned": "HEAD of the default branch on 2026-12-18 (shallow clone)",
+  "probe": [
+   "src/vs/base/common/strings.ts",
+   "export function escape\\(",
+   "escape"
+  ],
+  "known": "TextModel"
+ },
+ "home-assistant": {
+  "url": "https://github.com/home-assistant/core",
+  "commit": "6f328217040fdb14a0fa9c3f20427a5a0fb56c90",
+  "lang": "python",
+  "round": "r3",
+  "benches": [
+   "B1"
+  ],
+  "pinned": "HEAD of the default branch on 2026-12-18 (shallow clone)",
+  "probe": [
+   "homeassistant/core.py",
+   "def split_entity_id\\(",
+   "split_entity_id"
+  ],
+  "known": "HomeAssistant"
+ },
+ "roslyn": {
+  "url": "https://github.com/dotnet/roslyn",
+  "commit": "567f4b123d50d8840bb624ff4f6d9b8eeac5ace5",
+  "lang": "cs",
+  "round": "r3",
+  "benches": [
+   "B1"
+  ],
+  "pinned": "HEAD of the default branch on 2026-12-18 (shallow clone)",
+  "probe": [
+   "src/Compilers/CSharp/Portable/Syntax/SyntaxFactory.cs",
+   "public static SyntaxTree ParseSyntaxTree\\(",
+   "ParseSyntaxTree"
+  ],
+  "known": "CSharpCompilation"
+ }
+}

@@ -1,0 +1,840 @@
+[
+ {
+  "file": "discovery/kubernetes/endpointslice.go",
+  "line": 252,
+  "col": 6,
+  "name": "endpointSliceSourceFromNamespaceAndName",
+  "recv": null,
+  "callers": [
+   [
+    "discovery/kubernetes/endpointslice.go",
+    "endpointSliceSource"
+   ],
+   [
+    "discovery/kubernetes/endpointslice.go",
+    "process"
+   ]
+  ]
+ },
+ {
+  "file": "storage/remote/queue_manager.go",
+  "line": 1458,
+  "col": 17,
+  "name": "ReturnForReuse",
+  "recv": "queue",
+  "callers": [
+   [
+    "storage/remote/queue_manager.go",
+    "runShard"
+   ]
+  ]
+ },
+ {
+  "file": "storage/series.go",
+  "line": 103,
+  "col": 18,
+  "name": "Len",
+  "recv": "samples",
+  "callers": [
+   [
+    "storage/series.go",
+    "Next"
+   ],
+   [
+    "storage/series.go",
+    "Seek"
+   ],
+   [
+    "tsdb/chunks/chunks.go",
+    "ChunkFromSamplesGeneric"
+   ]
+  ]
+ },
+ {
+  "file": "discovery/metrics_refresh.go",
+  "line": 68,
+  "col": 30,
+  "name": "Register",
+  "recv": "RefreshMetricsVecs",
+  "callers": [
+   [
+    "cmd/promtool/sd.go",
+    "CheckSD"
+   ],
+   [
+    "discovery/consul/consul_test.go",
+    "NewTestMetrics"
+   ],
+   [
+    "discovery/digitalocean/digitalocean_test.go",
+    "TestDigitalOceanSDRefresh"
+   ],
+   [
+    "discovery/dns/dns_test.go",
+    "TestDNS"
+   ],
+   [
+    "discovery/eureka/eureka_test.go",
+    "testUpdateServices"
+   ],
+   [
+    "discovery/file/file_test.go",
+    "run"
+   ],
+   [
+    "discovery/http/http_test.go",
+    "TestHTTPInvalidCode"
+   ],
+   [
+    "discovery/http/http_test.go",
+    "TestHTTPInvalidFormat"
+   ],
+   [
+    "discovery/http/http_test.go",
+    "TestHTTPValidRefresh"
+   ],
+   [
+    "discovery/http/http_test.go",
+    "TestSourceDisappeared"
+   ],
+   [
+    "discovery/kubernetes/kubernetes_test.go",
+    "makeDiscoveryWithVersion"
+   ],
+   [
+    "discovery/linode/linode_test.go",
+    "TestLinodeSDRefresh"
+   ],
+   [
+    "discovery/marathon/marathon_test.go",
+    "TestMarathonSDRemoveApp"
+   ],
+   [
+    "discovery/marathon/marathon_test.go",
+    "testUpdateServices"
+   ],
+   [
+    "discovery/moby/docker_test.go",
+    "TestDockerSDRefresh"
+   ],
+   [
+    "discovery/moby/docker_test.go",
+    "TestDockerSDRefreshMatchAllNetworks"
+   ],
+   [
+    "discovery/moby/nodes_test.go",
+    "TestDockerSwarmNodesSDRefresh"
+   ],
+   [
+    "discovery/moby/services_test.go",
+    "TestDockerSwarmSDServicesRefresh"
+   ],
+   [
+    "discovery/moby/services_test.go",
+    "TestDockerSwarmSDServicesRefreshWithFilters"
+   ],
+   [
+    "discovery/moby/tasks_test.go",
+    "TestDockerSwarmTasksSDRefresh"
+   ],
+   [
+    "discovery/nomad/nomad_test.go",
+    "TestConfiguredService"
+   ],
+   [
+    "discovery/nomad/nomad_test.go",
+    "TestNomadSDRefresh"
+   ],
+   [
+    "discovery/ovhcloud/ovhcloud_test.go",
+    "TestDiscoverer"
+   ],
+   [
+    "discovery/puppetdb/puppetdb_test.go",
+    "TestPuppetDBInvalidCode"
+   ],
+   [
+    "discovery/puppetdb/puppetdb_test.go",
+    "TestPuppetDBInvalidFormat"
+   ],
+   [
+    "discovery/puppetdb/puppetdb_test.go",
+    "TestPuppetDBRefresh"
+   ],
+   [
+    "discovery/puppetdb/puppetdb_test.go",
+    "TestPuppetDBRefreshWithParameters"
+   ],
+   [
+    "discovery/puppetdb/puppetdb_test.go",
+    "TestPuppetSlashInURL"
+   ],
+   [
+    "discovery/refresh/refresh_test.go",
+    "TestRefresh"
+   ],
+   [
+    "discovery/registry.go",
+    "RegisterSDMetrics"
+   ],
+   [
+    "discovery/triton/triton_test.go",
+    "newTritonDiscovery"
+   ],
+   [
+    "discovery/uyuni/uyuni_test.go",
+    "TestUyuniSDSkipLogin"
+   ],
+   [
+    "discovery/uyuni/uyuni_test.go",
+    "testUpdateServices"
+   ],
+   [
+    "discovery/vultr/vultr_test.go",
+    "TestVultrSDRefresh"
+   ],
+   [
+    "discovery/xds/kuma_test.go",
+    "newKumaTestHTTPDiscovery"
+   ],
+   [
+    "discovery/xds/xds_test.go",
+    "TestPollingDisappearingTargets"
+   ],
+   [
+    "discovery/xds/xds_test.go",
+    "TestPollingRefreshAttachesGroupMetadata"
+   ],
+   [
+    "discovery/xds/xds_test.go",
+    "TestPollingRefreshSkipUpdate"
+   ]
+  ]
+ },
+ {
+  "file": "tsdb/wlog/live_reader.go",
+  "line": 53,
+  "col": 6,
+  "name": "NewLiveReader",
+  "recv": null,
+  "callers": [
+   [
+    "tsdb/wlog/reader_test.go",
+    "TestLiveReaderCorrupt_RecordTooLongAndShort"
+   ],
+   [
+    "tsdb/wlog/reader_test.go",
+    "TestLiveReaderCorrupt_ShortFile"
+   ],
+   [
+    "tsdb/wlog/reader_test.go",
+    "TestReaderFuzz_Live"
+   ],
+   [
+    "tsdb/wlog/reader_test.go",
+    "TestReader_Live"
+   ],
+   [
+    "tsdb/wlog/reader_test.go",
+    "init"
+   ],
+   [
+    "tsdb/wlog/watcher.go",
+    "readCheckpoint"
+   ],
+   [
+    "tsdb/wlog/watcher.go",
+    "watch"
+   ],
+   [
+    "tsdb/wlog/watcher_test.go",
+    "TestTailSamples"
+   ]
+  ]
+ },
+ {
+  "file": "discovery/manager.go",
+  "line": 308,
+  "col": 19,
+  "name": "cleaner",
+  "recv": "Manager",
+  "callers": [
+   [
+    "discovery/manager.go",
+    "updater"
+   ]
+  ]
+ },
+ {
+  "file": "model/histogram/float_histogram.go",
+  "line": 757,
+  "col": 26,
+  "name": "AllReverseBucketIterator",
+  "recv": "FloatHistogram",
+  "callers": [
+   [
+    "model/histogram/float_histogram_test.go",
+    "TestAllReverseFloatBucketIterator"
+   ],
+   [
+    "model/histogram/float_histogram_test.go",
+    "TestFloatCustomBucketsIterators"
+   ],
+   [
+    "promql/quantile.go",
+    "histogramQuantile"
+   ]
+  ]
+ },
+ {
+  "file": "storage/merge.go",
+  "line": 126,
+  "col": 6,
+  "name": "filterChunkQueriers",
+  "recv": null,
+  "callers": [
+   [
+    "storage/merge.go",
+    "NewMergeChunkQuerier"
+   ]
+  ]
+ },
+ {
+  "file": "util/annotations/annotations.go",
+  "line": 51,
+  "col": 23,
+  "name": "Merge",
+  "recv": "Annotations",
+  "callers": [
+   [
+    "promql/engine.go",
+    "eval"
+   ],
+   [
+    "promql/engine.go",
+    "rangeEval"
+   ],
+   [
+    "promql/engine.go",
+    "rangeEvalAgg"
+   ],
+   [
+    "promql/engine.go",
+    "rangeEvalTimestampFunctionOverVectorSelector"
+   ],
+   [
+    "promql/engine.go",
+    "recover"
+   ],
+   [
+    "promql/functions.go",
+    "extrapolatedRate"
+   ],
+   [
+    "storage/merge.go",
+    "LabelNames"
+   ],
+   [
+    "storage/merge.go",
+    "Warnings"
+   ],
+   [
+    "storage/merge.go",
+    "lvals"
+   ],
+   [
+    "storage/remote/otlptranslator/prometheusremotewrite/histograms.go",
+    "addExponentialHistogramDataPoints"
+   ],
+   [
+    "storage/remote/otlptranslator/prometheusremotewrite/metrics_to_prw.go",
+    "FromMetrics"
+   ],
+   [
+    "web/api/v1/api.go",
+    "labelNames"
+   ],
+   [
+    "web/api/v1/api.go",
+    "labelValues"
+   ]
+  ]
+ },
+ {
+  "file": "promql/parser/lex.go",
+  "line": 73,
+  "col": 19,
+  "name": "IsKeyword",
+  "recv": "ItemType",
+  "callers": [
+   [
+    "promql/parser/lex.go",
+    "String"
+   ]
+  ]
+ },
+ {
+  "file": "tsdb/chunkenc/xor.go",
+  "line": 404,
+  "col": 6,
+  "name": "xorWrite",
+  "recv": null,
+  "callers": [
+   [
+    "tsdb/chunkenc/float_histogram.go",
+    "writeXorValue"
+   ],
+   [
+    "tsdb/chunkenc/histogram.go",
+    "writeSumDelta"
+   ],
+   [
+    "tsdb/chunkenc/xor.go",
+    "writeVDelta"
+   ]
+  ]
+ },
+ {
+  "file": "storage/remote/codec.go",
+  "line": 59,
+  "col": 20,
+  "name": "Status",
+  "recv": "HTTPError",
+  "callers": [
+   [
+    "storage/remote/read_handler.go",
+    "remoteReadSamples"
+   ],
+   [
+    "storage/remote/read_handler.go",
+    "remoteReadStreamedXORChunks"
+   ]
+  ]
+ },
+ {
+  "file": "tsdb/head.go",
+  "line": 2182,
+  "col": 21,
+  "name": "maxTime",
+  "recv": "memSeries",
+  "callers": [
+   [
+    "tsdb/head.go",
+    "Delete"
+   ],
+   [
+    "tsdb/head_append.go",
+    "appendable"
+   ],
+   [
+    "tsdb/head_append.go",
+    "appendableFloatHistogram"
+   ],
+   [
+    "tsdb/head_append.go",
+    "appendableHistogram"
+   ],
+   [
+    "tsdb/head_test.go",
+    "TestMemSeries_truncateChunks_scenarios"
+   ]
+  ]
+ },
+ {
+  "file": "model/histogram/float_histogram.go",
+  "line": 772,
+  "col": 26,
+  "name": "Validate",
+  "recv": "FloatHistogram",
+  "callers": [
+   [
+    "model/histogram/float_histogram_test.go",
+    "TestFloatHistogramEquals"
+   ],
+   [
+    "model/histogram/float_histogram_test.go",
+    "TestFloatHistogramString"
+   ],
+   [
+    "model/histogram/histogram_test.go",
+    "TestCustomBucketsHistogramToFloat"
+   ],
+   [
+    "model/histogram/histogram_test.go",
+    "TestHistogramValidation"
+   ],
+   [
+    "promql/promqltest/test.go",
+    "appendCustomHistogram"
+   ],
+   [
+    "tsdb/agent/db.go",
+    "AppendHistogram"
+   ],
+   [
+    "tsdb/head_append.go",
+    "AppendHistogram"
+   ]
+  ]
+ },
+ {
+  "file": "prompb/remote.pb.go",
+  "line": 1271,
+  "col": 17,
+  "name": "Unmarshal",
+  "recv": "Query",
+  "callers": [
+   [
+    "prompb/remote.pb.go",
+    "Unmarshal"
+   ],
+   [
+    "prompb/remote.pb.go",
+    "XXX_Unmarshal"
+   ]
+  ]
+ },
+ {
+  "file": "tsdb/ooo_head_read.go",
+  "line": 235,
+  "col": 34,
+  "name": "ChunkOrIterableWithCopy",
+  "recv": "HeadAndOOOChunkReader",
+  "callers": [
+   [
+    "tsdb/querier.go",
+    "next"
+   ]
+  ]
+ },
+ {
+  "file": "model/labels/labels.go",
+  "line": 52,
+  "col": 18,
+  "name": "MatchLabels",
+  "recv": "Labels",
+  "callers": [
+   [
+    "model/labels/labels_test.go",
+    "TestLabels_MatchLabels"
+   ],
+   [
+    "promql/engine.go",
+    "VectorBinop"
+   ]
+  ]
+ },
+ {
+  "file": "cmd/prometheus/main.go",
+  "line": 218,
+  "col": 22,
+  "name": "setFeatureListOptions",
+  "recv": "flagConfig",
+  "callers": [
+   [
+    "cmd/prometheus/main.go",
+    "main"
+   ]
+  ]
+ },
+ {
+  "file": "tsdb/isolation.go",
+  "line": 253,
+  "col": 20,
+  "name": "add",
+  "recv": "txRing",
+  "callers": [
+   [
+    "tsdb/head_append.go",
+    "append"
+   ],
+   [
+    "tsdb/head_append.go",
+    "appendFloatHistogram"
+   ],
+   [
+    "tsdb/head_append.go",
+    "appendHistogram"
+   ]
+  ]
+ },
+ {
+  "file": "model/histogram/generic.go",
+  "line": 141,
+  "col": 39,
+  "name": "At",
+  "recv": "baseBucketIterator",
+  "callers": [
+   [
+    "model/histogram/float_histogram.go",
+    "Next"
+   ]
+  ]
+ },
+ {
+  "file": "tsdb/wlog/watcher.go",
+  "line": 711,
+  "col": 6,
+  "name": "checkpointNum",
+  "recv": null,
+  "callers": [
+   [
+    "tsdb/wlog/watcher.go",
+    "garbageCollectSeries"
+   ],
+   [
+    "tsdb/wlog/watcher.go",
+    "readCheckpoint"
+   ]
+  ]
+ },
+ {
+  "file": "rules/alerting.go",
+  "line": 543,
+  "col": 24,
+  "name": "ForEachActiveAlert",
+  "recv": "AlertingRule",
+  "callers": [
+   [
+    "rules/alerting.go",
+    "sendAlerts"
+   ],
+   [
+    "rules/group.go",
+    "RestoreForState"
+   ]
+  ]
+ },
+ {
+  "file": "web/api/v1/api.go",
+  "line": 1573,
+  "col": 17,
+  "name": "serveRuntimeInfo",
+  "recv": "API",
+  "callers": [
+   [
+    "web/api/v1/api.go",
+    "Register"
+   ]
+  ]
+ },
+ {
+  "file": "promql/parser/parse.go",
+  "line": 982,
+  "col": 18,
+  "name": "setAtModifierPreprocessor",
+  "recv": "parser",
+  "callers": [
+   [
+    "promql/parser/generated_parser.y.go",
+    "Parse"
+   ]
+  ]
+ },
+ {
+  "file": "documentation/examples/remote_storage/remote_storage_adapter/graphite/client.go",
+  "line": 83,
+  "col": 18,
+  "name": "Write",
+  "recv": "Client",
+  "callers": [
+   [
+    "documentation/examples/remote_storage/remote_storage_adapter/main.go",
+    "sendSamples"
+   ]
+  ]
+ },
+ {
+  "file": "tsdb/chunks/head_chunks.go",
+  "line": 301,
+  "col": 29,
+  "name": "openMMapFiles",
+  "recv": "ChunkDiskMapper",
+  "callers": [
+   [
+    "tsdb/chunks/head_chunks.go",
+    "NewChunkDiskMapper"
+   ]
+  ]
+ },
+ {
+  "file": "tsdb/encoding/encoding.go",
+  "line": 306,
+  "col": 18,
+  "name": "Err",
+  "recv": "Decbuf",
+  "callers": [
+   [
+    "tsdb/head_wal.go",
+    "decodeSeriesFromChunkSnapshot"
+   ],
+   [
+    "tsdb/index/index.go",
+    "LabelNamesFor"
+   ],
+   [
+    "tsdb/index/index.go",
+    "LabelNamesOffsetsFor"
+   ],
+   [
+    "tsdb/index/index.go",
+    "LabelValueFor"
+   ],
+   [
+    "tsdb/index/index.go",
+    "Lookup"
+   ],
+   [
+    "tsdb/index/index.go",
+    "NewSymbols"
+   ],
+   [
+    "tsdb/index/index.go",
+    "NewTOCFromByteSlice"
+   ],
+   [
+    "tsdb/index/index.go",
+    "Next"
+   ],
+   [
+    "tsdb/index/index.go",
+    "PostingsFromDecbuf"
+   ],
+   [
+    "tsdb/index/index.go",
+    "PostingsRanges"
+   ],
+   [
+    "tsdb/index/index.go",
+    "ReadPostingsOffsetTable"
+   ],
+   [
+    "tsdb/index/index.go",
+    "ReverseLookup"
+   ],
+   [
+    "tsdb/index/index.go",
+    "Series"
+   ],
+   [
+    "tsdb/index/index.go",
+    "traversePostingOffsets"
+   ],
+   [
+    "tsdb/index/index.go",
+    "writeLabelIndices"
+   ],
+   [
+    "tsdb/index/index.go",
+    "writePostingsOffsetTable"
+   ],
+   [
+    "tsdb/index/index.go",
+    "writePostingsToTmpFiles"
+   ],
+   [
+    "tsdb/index/index_test.go",
+    "TestDecbufUvarintWithInvalidBuffer"
+   ],
+   [
+    "tsdb/index/index_test.go",
+    "TestIndexRW_Postings"
+   ],
+   [
+    "tsdb/record/record.go",
+    "ExemplarsFromBuffer"
+   ],
+   [
+    "tsdb/record/record.go",
+    "FloatHistogramSamples"
+   ],
+   [
+    "tsdb/record/record.go",
+    "HistogramSamples"
+   ],
+   [
+    "tsdb/record/record.go",
+    "Metadata"
+   ],
+   [
+    "tsdb/record/record.go",
+    "MmapMarkers"
+   ],
+   [
+    "tsdb/record/record.go",
+    "Samples"
+   ],
+   [
+    "tsdb/record/record.go",
+    "Series"
+   ],
+   [
+    "tsdb/record/record.go",
+    "Tombstones"
+   ],
+   [
+    "tsdb/tombstones/tombstones.go",
+    "Decode"
+   ],
+   [
+    "tsdb/tombstones/tombstones.go",
+    "ReadTombstones"
+   ]
+  ]
+ },
+ {
+  "file": "web/api/v1/api.go",
+  "line": 1833,
+  "col": 17,
+  "name": "cleanTombstones",
+  "recv": "API",
+  "callers": [
+   [
+    "web/api/v1/api.go",
+    "Register"
+   ],
+   [
+    "web/api/v1/api_test.go",
+    "TestAdminEndpoints"
+   ]
+  ]
+ },
+ {
+  "file": "prompb/io/prometheus/client/metrics.pb.go",
+  "line": 1526,
+  "col": 18,
+  "name": "MarshalToSizedBuffer",
+  "recv": "Bucket",
+  "callers": [
+   [
+    "prompb/io/prometheus/client/metrics.pb.go",
+    "Marshal"
+   ],
+   [
+    "prompb/io/prometheus/client/metrics.pb.go",
+    "MarshalTo"
+   ],
+   [
+    "prompb/io/prometheus/client/metrics.pb.go",
+    "MarshalToSizedBuffer"
+   ],
+   [
+    "prompb/io/prometheus/client/metrics.pb.go",
+    "XXX_Marshal"
+   ]
+  ]
+ },
+ {
+  "file": "rules/group.go",
+  "line": 359,
+  "col": 17,
+  "name": "setEvaluationTime",
+  "recv": "Group",
+  "callers": [
+   [
+    "rules/manager.go",
+    "DefaultEvalIterationFunc"
+   ]
+  ]
+ }
+]

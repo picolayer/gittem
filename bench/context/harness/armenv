@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""armenv ARM [KEY=VAL ...] -- CMD ...: run CMD with the arm's throwaway HOME, XDG dirs and telemetry off."""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import arm_env
+arm = sys.argv[1]
+rest = sys.argv[2:]
+extra = {}
+while rest and rest[0] != "--" and "=" in rest[0]:
+    k, v = rest.pop(0).split("=", 1)
+    extra[k] = v
+if rest and rest[0] == "--":
+    rest.pop(0)
+env = arm_env(arm, extra)
+os.execvpe(rest[0], rest, env)

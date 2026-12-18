@@ -4,6 +4,8 @@ gittem claims to make shipping faster and agents cheaper. This directory checks 
 
 - [`stories.md`](stories.md): 23 stories across 6 personas, each with its status (measurable today, partially, or blocked on a named feature)
 - [`run.py`](run.py): the harness. Python 3 standard library only.
+- [`worktrees.md`](worktrees.md): gittem's worktrees against clove, worktrunk, gtr, wtp and rift on clove's benchmark, with the problems it found
+- [`context/`](context/README.md): gittem's code index and context against sgx, codegraph, codebase-memory-mcp, Graphify, GitNexus, repowise, gortex and Serena (spec §20.5, B1–B6)
 - `results/latest.md` (generated locally, not committed): the latest results table. Raw data is in `results/<date>.json`.
 
 ## Run it
