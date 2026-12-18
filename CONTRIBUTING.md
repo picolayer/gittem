@@ -10,6 +10,7 @@ You need Rust, Node.js 24 with pnpm, and git. `gm` embeds the web GUI, so build 
 (cd web && pnpm install && pnpm build)
 cargo build                       # target/debug/gm and target/debug/gittem
 cargo test                        # gm's tests make throwaway git repositories
+cargo fmt                         # rustfmt.toml: 120 columns
 cargo clippy --all-targets -- -D warnings
 (cd web && pnpm lint && npx tsc -b)
 gm check                          # the rules in .gittem/checks.yaml, for your change
@@ -87,7 +88,7 @@ Types are those of Keep a Changelog: `added`, `changed`, `deprecated`, `removed`
 | Job | What it runs |
 |---|---|
 | Web GUI | `pnpm lint`, Prettier, `pnpm build` (which type-checks with `tsc -b`) |
-| gm (Linux, macOS) | `cargo clippy --all-targets -- -D warnings` (Linux), `cargo test` |
+| gm (Linux, macOS) | `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` (Linux), `cargo test` |
 | gittem checks | `gm check` on the change (enforced rules and commit messages), the pull request title, `gm changelog check` |
 
 The Rust toolchain is pinned in [rust-toolchain.toml](rust-toolchain.toml), which rustup reads here and in CI, so everyone builds with the same compiler and a new clippy release can't fail CI by surprise. Raise it in its own commit.
