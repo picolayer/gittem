@@ -82,7 +82,16 @@ struct File {
 /// The checkout's services; empty when it has no services file.
 pub fn load(root: &Path) -> Result<BTreeMap<String, ServiceDef>, String> {
     match std::fs::read_to_string(root.join(FILE)) {
-        Ok(t) => serde_yaml_ng::from_str::<File>(&t).map(|f| f.services).map(|d| if d.values().any(|d| d.port.is_some()) { shift(d, crate::worktree::port_offset_cached(root)) } else { d }).map_err(|e| format!("{FILE}: {e}")),
+        Ok(t) => serde_yaml_ng::from_str::<File>(&t)
+            .map(|f| f.services)
+            .map(|d| {
+                if d.values().any(|d| d.port.is_some()) {
+                    shift(d, crate::worktree::port_offset_cached(root))
+                } else {
+                    d
+                }
+            })
+            .map_err(|e| format!("{FILE}: {e}")),
         Err(_) => Ok(BTreeMap::new()),
     }
 }
@@ -92,7 +101,8 @@ pub fn load(root: &Path) -> Result<BTreeMap<String, ServiceDef>, String> {
 /// own) and `{port:<name>}` (another's) in `run` and `env` become the shifted numbers, and every
 /// service gets GITTEM_PORT_<NAME> for each one with a port.
 fn shift(mut defs: BTreeMap<String, ServiceDef>, offset: u16) -> BTreeMap<String, ServiceDef> {
-    let ports: BTreeMap<String, u16> = defs.iter().filter_map(|(n, d)| Some((n.clone(), d.port?.saturating_add(offset)))).collect();
+    let ports: BTreeMap<String, u16> =
+        defs.iter().filter_map(|(n, d)| Some((n.clone(), d.port?.saturating_add(offset)))).collect();
     let fill = |text: &str, own: Option<u16>| {
         let mut t = text.to_string();
         if let Some(p) = own {
@@ -205,7 +215,12 @@ fn live(state: &str) -> bool {
 
 impl Procs {
     pub fn status(&self, checkout: &Path, name: &str, def: &ServiceDef) -> Status {
-        self.inner.lock().unwrap().get(&key(checkout, name)).map(|e| e.status.clone()).unwrap_or_else(|| stopped(checkout, name, def))
+        self.inner
+            .lock()
+            .unwrap()
+            .get(&key(checkout, name))
+            .map(|e| e.status.clone())
+            .unwrap_or_else(|| stopped(checkout, name, def))
     }
 
     /// Every service the hub has started, in any checkout.
@@ -225,7 +240,13 @@ impl Procs {
 
     /// Start `name` and what it depends on (dependencies with a port are waited for, up to a
     /// minute). Already running: nothing to do.
-    pub async fn start(&self, hub: &super::state::SharedHub, checkout: &Path, name: &str, agent: Option<String>) -> Result<Status, String> {
+    pub async fn start(
+        &self,
+        hub: &super::state::SharedHub,
+        checkout: &Path,
+        name: &str,
+        agent: Option<String>,
+    ) -> Result<Status, String> {
         let defs = load(checkout)?;
         let mut order = Vec::new();
         visit(&defs, name, &mut order, &mut Vec::new())?;
@@ -250,7 +271,14 @@ impl Procs {
         }
     }
 
-    fn start_one(&self, hub: &super::state::SharedHub, checkout: &Path, name: &str, def: &ServiceDef, agent: Option<String>) -> Result<Status, String> {
+    fn start_one(
+        &self,
+        hub: &super::state::SharedHub,
+        checkout: &Path,
+        name: &str,
+        def: &ServiceDef,
+        agent: Option<String>,
+    ) -> Result<Status, String> {
         let k = key(checkout, name);
         let mut g = self.inner.lock().unwrap();
         if let Some(e) = g.get(&k).filter(|e| live(&e.status.state)) {
@@ -278,13 +306,22 @@ impl Procs {
                 c
             }
         };
-        cmd.current_dir(&cwd).envs(&def.env).env("PATH", crate::toolchain::path_env()).env("GITTEM_SERVICE", name).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+        cmd.current_dir(&cwd)
+            .envs(&def.env)
+            .env("PATH", crate::toolchain::path_env())
+            .env("GITTEM_SERVICE", name)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
         if let Some(p) = def.port {
             cmd.env("PORT", p.to_string());
         }
         // A person's service must not inherit the hub's own agent markers (a hub started from
         // an agent's terminal); an agent's is marked as that agent's.
-        for v in ["GITTEM_AGENT", "CLAUDECODE", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI", "OPENCODE", "AIDER_MODEL"] {
+        for v in
+            ["GITTEM_AGENT", "CLAUDECODE", "CODEX_SANDBOX", "CURSOR_AGENT", "GEMINI_CLI", "OPENCODE", "AIDER_MODEL"]
+        {
             cmd.env_remove(v);
         }
         if let Some(a) = &agent {
@@ -324,13 +361,30 @@ impl Procs {
 
         let map = self.inner.clone();
         let by = agent.as_deref().map(|a| format!(" for {a}")).unwrap_or_default();
-        push(&map, &k, "system", format!("started{by}: {}{}", def.run, def.stage.as_deref().map(|s| format!(" (with {s} secrets)")).unwrap_or_default()));
+        push(
+            &map,
+            &k,
+            "system",
+            format!(
+                "started{by}: {}{}",
+                def.run,
+                def.stage.as_deref().map(|s| format!(" (with {s} secrets)")).unwrap_or_default()
+            ),
+        );
         if let Some(p) = def.port {
             if std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], p).into(), Duration::from_millis(150)).is_ok() {
-                push(&map, &k, "system", format!("port {p} is already in use (another checkout's {name}?): this one may fail to bind"));
+                push(
+                    &map,
+                    &k,
+                    "system",
+                    format!("port {p} is already in use (another checkout's {name}?): this one may fail to bind"),
+                );
             }
         }
-        for (stream, r) in [("stdout", child.stdout.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>)), ("stderr", child.stderr.take().map(|s| Box::new(s) as _))] {
+        for (stream, r) in [
+            ("stdout", child.stdout.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>)),
+            ("stderr", child.stderr.take().map(|s| Box::new(s) as _)),
+        ] {
             let (map, k) = (map.clone(), k.clone());
             if let Some(r) = r {
                 tokio::spawn(async move {
@@ -345,7 +399,12 @@ impl Procs {
             let (map, k, hub) = (map.clone(), k.clone(), hub.clone());
             tokio::spawn(async move {
                 for _ in 0..600 {
-                    let up = tokio::time::timeout(Duration::from_millis(300), tokio::net::TcpStream::connect(("127.0.0.1", port))).await.is_ok_and(|r| r.is_ok());
+                    let up = tokio::time::timeout(
+                        Duration::from_millis(300),
+                        tokio::net::TcpStream::connect(("127.0.0.1", port)),
+                    )
+                    .await
+                    .is_ok_and(|r| r.is_ok());
                     let st = {
                         let mut g = map.lock().unwrap();
                         let Some(e) = g.get_mut(&k) else { return };
@@ -390,14 +449,30 @@ impl Procs {
                 let st = {
                     let mut g = map.lock().unwrap();
                     let Some(e) = g.get_mut(&k) else { return };
-                    e.status.state = if stopping { "stopped" } else if code == Some(0) { "exited" } else { "failed" }.into();
+                    e.status.state = if stopping {
+                        "stopped"
+                    } else if code == Some(0) {
+                        "exited"
+                    } else {
+                        "failed"
+                    }
+                    .into();
                     e.status.exit_code = code;
                     e.status.ended_at = Some(now_ms());
                     e.status.pid = None;
                     e.stop = None;
                     e.status.clone()
                 };
-                push(&map, &k, "system", if stopping { "stopped".into() } else { format!("exited with code {}", code.map(|c| c.to_string()).unwrap_or_else(|| "?".into())) });
+                push(
+                    &map,
+                    &k,
+                    "system",
+                    if stopping {
+                        "stopped".into()
+                    } else {
+                        format!("exited with code {}", code.map(|c| c.to_string()).unwrap_or_else(|| "?".into()))
+                    },
+                );
                 hub.emit("local_service", &st);
                 let procs = Procs { inner: map.clone() };
                 if stopping || SHUTTING_DOWN.load(std::sync::atomic::Ordering::SeqCst) {
@@ -427,7 +502,12 @@ impl Procs {
                     e.crashes.len()
                 };
                 if n > MAX_CRASHES {
-                    push(&map, &k, "system", format!("ended {n} times in 2 minutes: not starting it again (gm services start {name})"));
+                    push(
+                        &map,
+                        &k,
+                        "system",
+                        format!("ended {n} times in 2 minutes: not starting it again (gm services start {name})"),
+                    );
                     procs.save();
                     return;
                 }
@@ -438,7 +518,12 @@ impl Procs {
                     e.status.state = "restarting".into();
                     e.status.clone()
                 };
-                push(&map, &k, "system", format!("starting it again in {} s ({n} of {MAX_CRASHES} in 2 minutes)", delay.as_secs()));
+                push(
+                    &map,
+                    &k,
+                    "system",
+                    format!("starting it again in {} s ({n} of {MAX_CRASHES} in 2 minutes)", delay.as_secs()),
+                );
                 hub.emit("local_service", &st);
                 tokio::time::sleep(delay).await;
                 // Stopped, or started by hand, meanwhile: leave it.
@@ -507,7 +592,10 @@ impl Procs {
             .lock()
             .unwrap()
             .iter()
-            .filter(|(_, e)| e.status.agent.is_none() && (live(&e.status.state) && e.status.state != "stopping" || e.status.state == "restarting"))
+            .filter(|(_, e)| {
+                e.status.agent.is_none()
+                    && (live(&e.status.state) && e.status.state != "stopping" || e.status.state == "restarting")
+            })
             .map(|(k, _)| serde_json::json!({ "checkout": k.0, "name": k.1 }))
             .collect();
         let _ = std::fs::write(running_file(), serde_json::to_vec_pretty(&list).unwrap_or_default());
@@ -515,7 +603,8 @@ impl Procs {
 
     /// Start again the services a person had running when the hub last stopped. Their names.
     pub async fn restore(&self, hub: &super::state::SharedHub) -> Vec<String> {
-        let list: Vec<serde_json::Value> = std::fs::read(running_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let list: Vec<serde_json::Value> =
+            std::fs::read(running_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let mut started = Vec::new();
         for v in list {
             let (Some(c), Some(n)) = (v["checkout"].as_str(), v["name"].as_str()) else { continue };
@@ -536,7 +625,14 @@ impl Procs {
     /// Stop the services of checkouts whose folder is gone (another tool deleted a worktree without
     /// a teardown). Each checkout with what was stopped.
     pub async fn stop_gone(&self) -> Vec<(String, Vec<String>)> {
-        let gone: std::collections::BTreeSet<String> = self.inner.lock().unwrap().iter().filter(|(k, e)| live(&e.status.state) && !Path::new(&k.0).is_dir()).map(|(k, _)| k.0.clone()).collect();
+        let gone: std::collections::BTreeSet<String> = self
+            .inner
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(k, e)| live(&e.status.state) && !Path::new(&k.0).is_dir())
+            .map(|(k, _)| k.0.clone())
+            .collect();
         let mut out = Vec::new();
         for c in gone {
             let names = self.stop_in(Path::new(&c)).await;
@@ -548,7 +644,14 @@ impl Procs {
     /// Stop every service running in `checkout` (before the worktree is removed). Their names.
     pub async fn stop_in(&self, checkout: &Path) -> Vec<String> {
         let c = checkout.display().to_string();
-        let names: Vec<String> = self.inner.lock().unwrap().iter().filter(|(k, e)| k.0 == c && live(&e.status.state)).map(|(k, _)| k.1.clone()).collect();
+        let names: Vec<String> = self
+            .inner
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(k, e)| k.0 == c && live(&e.status.state))
+            .map(|(k, _)| k.1.clone())
+            .collect();
         for n in &names {
             self.stop(checkout, n).await;
         }
@@ -571,8 +674,19 @@ impl Procs {
 }
 
 /// Dependencies first, then `name`.
-fn visit(defs: &BTreeMap<String, ServiceDef>, name: &str, out: &mut Vec<String>, path: &mut Vec<String>) -> Result<(), String> {
-    let def = defs.get(name).ok_or_else(|| if defs.is_empty() { format!("no services here: add {FILE}") } else { format!("no service `{name}` in {FILE} (have: {})", defs.keys().cloned().collect::<Vec<_>>().join(", ")) })?;
+fn visit(
+    defs: &BTreeMap<String, ServiceDef>,
+    name: &str,
+    out: &mut Vec<String>,
+    path: &mut Vec<String>,
+) -> Result<(), String> {
+    let def = defs.get(name).ok_or_else(|| {
+        if defs.is_empty() {
+            format!("no services here: add {FILE}")
+        } else {
+            format!("no service `{name}` in {FILE} (have: {})", defs.keys().cloned().collect::<Vec<_>>().join(", "))
+        }
+    })?;
     if path.iter().any(|p| p == name) {
         return Err(format!("{FILE}: depends_on loops through {name}"));
     }
@@ -598,7 +712,9 @@ mod tests {
 
     #[test]
     fn dependency_order_and_loops() {
-        let d = defs("services:\n  web: { run: x, depends_on: [api] }\n  api: { run: y, depends_on: [db] }\n  db: { run: z }\n");
+        let d = defs(
+            "services:\n  web: { run: x, depends_on: [api] }\n  api: { run: y, depends_on: [db] }\n  db: { run: z }\n",
+        );
         let mut o = Vec::new();
         visit(&d, "web", &mut o, &mut Vec::new()).unwrap();
         assert_eq!(o, ["db", "api", "web"]);
@@ -609,7 +725,12 @@ mod tests {
 
     #[test]
     fn ports_shift_per_worktree() {
-        let d = shift(defs("services:\n  api:\n    run: serve --port {port}\n    port: 8000\n  web:\n    run: vite --port {port}\n    port: 3000\n    env: { API_URL: 'http://localhost:{port:api}' }\n"), 20);
+        let d = shift(
+            defs(
+                "services:\n  api:\n    run: serve --port {port}\n    port: 8000\n  web:\n    run: vite --port {port}\n    port: 3000\n    env: { API_URL: 'http://localhost:{port:api}' }\n",
+            ),
+            20,
+        );
         assert_eq!(d["api"].port, Some(8020));
         assert_eq!(d["api"].run, "serve --port 8020");
         assert_eq!(d["web"].env["API_URL"], "http://localhost:8020");

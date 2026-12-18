@@ -84,8 +84,36 @@ pub struct Times {
     pub trends: Vec<ShardTrend>,
 }
 
-const SETUP: &[&str] = &["set up", "setup", "checkout", "install", "cache", "restore", "download", "post ", "complete job", "dependencies", "initialize containers", "stop containers", "pull "];
-const TEST: &[&str] = &["test", "pytest", "jest", "vitest", "spec", "e2e", "tox", "nox", "ctest", "nextest", "phpunit", "playwright", "cypress"];
+const SETUP: &[&str] = &[
+    "set up",
+    "setup",
+    "checkout",
+    "install",
+    "cache",
+    "restore",
+    "download",
+    "post ",
+    "complete job",
+    "dependencies",
+    "initialize containers",
+    "stop containers",
+    "pull ",
+];
+const TEST: &[&str] = &[
+    "test",
+    "pytest",
+    "jest",
+    "vitest",
+    "spec",
+    "e2e",
+    "tox",
+    "nox",
+    "ctest",
+    "nextest",
+    "phpunit",
+    "playwright",
+    "cypress",
+];
 
 fn span(a: &Value, b: &Value) -> u64 {
     a.as_str().and_then(epoch).zip(b.as_str().and_then(epoch)).map(|(x, y)| (y - x).max(0) as u64).unwrap_or(0)
@@ -106,7 +134,8 @@ pub fn step_kind(name: &str) -> &'static str {
 /// A shard's group key and number: `test (2/4)` → (`test (*/4)`, 2); `unit (ubuntu, 3)` →
 /// (`unit (ubuntu, *)`, 3). Numbers in versions (`3.12`) don't count.
 pub fn shard_key(name: &str) -> Option<(String, u32)> {
-    static OF: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\b(\d{1,3})\s*(?:/|of)\s*(\d{1,3})\b").unwrap());
+    static OF: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"\b(\d{1,3})\s*(?:/|of)\s*(\d{1,3})\b").unwrap());
     if let Some(c) = OF.captures(name) {
         let m = c.get(0).unwrap();
         return Some((format!("{}*/{}{}", &name[..m.start()], &c[2], &name[m.end()..]), c[1].parse().ok()?));
@@ -160,7 +189,8 @@ fn shard_groups(jobs: &[JobTimes]) -> Vec<ShardGroup> {
         setups.sort_unstable();
         let median_setup = setups[(setups.len() - 1) / 2];
         let slow = v.iter().max_by_key(|(_, j)| j.setup_s).unwrap().1;
-        let slow_setup = (slow.setup_s >= 2 * median_setup && slow.setup_s >= median_setup + 120).then(|| (slow.name.clone(), slow.setup_s, median_setup));
+        let slow_setup = (slow.setup_s >= 2 * median_setup && slow.setup_s >= median_setup + 120)
+            .then(|| (slow.name.clone(), slow.setup_s, median_setup));
         out.push(ShardGroup {
             group,
             shards: v.iter().map(|(_, j)| (j.name.clone(), j.total_s)).collect(),
@@ -185,7 +215,8 @@ pub fn run_times(run: &Value, jobs: &[Value]) -> RunTimes {
         .map(|j| {
             let mut t = BTreeMap::from([("setup", 0u64), ("test", 0), ("other", 0)]);
             for s in j["steps"].as_array().into_iter().flatten() {
-                *t.get_mut(step_kind(s["name"].as_str().unwrap_or(""))).unwrap() += span(&s["started_at"], &s["completed_at"]);
+                *t.get_mut(step_kind(s["name"].as_str().unwrap_or(""))).unwrap() +=
+                    span(&s["started_at"], &s["completed_at"]);
             }
             let name = j["name"].as_str().unwrap_or("").to_string();
             JobTimes {
@@ -203,10 +234,19 @@ pub fn run_times(run: &Value, jobs: &[Value]) -> RunTimes {
     out.sort_by(|a, b| b.total_s.cmp(&a.total_s));
     let shards = shard_groups(&out);
     let start = run["run_started_at"].as_str().and_then(epoch);
-    let end = jobs.iter().filter_map(|j| j["completed_at"].as_str().and_then(epoch)).max().or_else(|| run["updated_at"].as_str().and_then(epoch));
+    let end = jobs
+        .iter()
+        .filter_map(|j| j["completed_at"].as_str().and_then(epoch))
+        .max()
+        .or_else(|| run["updated_at"].as_str().and_then(epoch));
     RunTimes {
         id: run["id"].as_u64().unwrap_or(0),
-        workflow: run["path"].as_str().and_then(|p| p.rsplit('/').next()).or(run["name"].as_str()).unwrap_or("").to_string(),
+        workflow: run["path"]
+            .as_str()
+            .and_then(|p| p.rsplit('/').next())
+            .or(run["name"].as_str())
+            .unwrap_or("")
+            .to_string(),
         url: run["html_url"].as_str().unwrap_or("").to_string(),
         duration_s: start.zip(end).map(|(a, b)| (b - a).max(0) as u64).unwrap_or(0),
         path,
@@ -235,7 +275,16 @@ pub fn trends(runs: &[RunTimes]) -> Vec<ShardTrend> {
             let top = slowest.into_iter().max_by_key(|(_, n)| *n).map(|(s, n)| (s.to_string(), n)).unwrap_or_default();
             let worst = v.iter().max_by_key(|(_, g)| g.saving_s).unwrap();
             // The lower median: with two runs, the smaller saving.
-            ShardTrend { workflow, group, runs: v.len(), uneven: v.iter().filter(|(_, g)| g.saving_s >= 60).count(), saving_median_s: savings[(savings.len() - 1) / 2], slowest: top, slow_setup: v.iter().filter(|(_, g)| g.slow_setup.is_some()).count(), example: worst.0.url.clone() }
+            ShardTrend {
+                workflow,
+                group,
+                runs: v.len(),
+                uneven: v.iter().filter(|(_, g)| g.saving_s >= 60).count(),
+                saving_median_s: savings[(savings.len() - 1) / 2],
+                slowest: top,
+                slow_setup: v.iter().filter(|(_, g)| g.slow_setup.is_some()).count(),
+                example: worst.0.url.clone(),
+            }
         })
         .collect();
     out.sort_by(|a, b| b.saving_median_s.cmp(&a.saving_median_s));
@@ -259,16 +308,36 @@ impl RunTimes {
         o.push_str("\njob                                          total   queued   setup    tests    other\n");
         for j in self.jobs.iter().take(25) {
             let name: String = j.name.chars().take(42).collect();
-            o.push_str(&format!("{}{name:<43} {:>7}  {:>7}  {:>6}  {:>7}  {:>7}{}\n", if j.on_path { "*" } else { " " }, dur(j.total_s), dur(j.queued_s), dur(j.setup_s), dur(j.test_s), dur(j.other_s), if j.conclusion != "success" { format!("  ({})", j.conclusion) } else { String::new() }));
+            o.push_str(&format!(
+                "{}{name:<43} {:>7}  {:>7}  {:>6}  {:>7}  {:>7}{}\n",
+                if j.on_path { "*" } else { " " },
+                dur(j.total_s),
+                dur(j.queued_s),
+                dur(j.setup_s),
+                dur(j.test_s),
+                dur(j.other_s),
+                if j.conclusion != "success" { format!("  ({})", j.conclusion) } else { String::new() }
+            ));
         }
         if self.jobs.len() > 25 {
             o.push_str(&format!(" … and {} shorter jobs\n", self.jobs.len() - 25));
         }
         o.push_str("* on the path the run waited on\n");
         for g in &self.shards {
-            o.push_str(&format!("\n{}: {} shards, the slowest ({}) took {}, the mean {}.", g.group, g.shards.len(), g.slowest, dur(g.max_s), dur(g.mean_s)));
+            o.push_str(&format!(
+                "\n{}: {} shards, the slowest ({}) took {}, the mean {}.",
+                g.group,
+                g.shards.len(),
+                g.slowest,
+                dur(g.max_s),
+                dur(g.mean_s)
+            ));
             if g.saving_s >= 60 {
-                o.push_str(&format!(" Split evenly by test time, the run would wait about {} on them: {} sooner.", dur(g.balanced_s), dur(g.saving_s)));
+                o.push_str(&format!(
+                    " Split evenly by test time, the run would wait about {} on them: {} sooner.",
+                    dur(g.balanced_s),
+                    dur(g.saving_s)
+                ));
             } else if g.slow_setup.is_none() {
                 o.push_str(" They're even.");
             }
@@ -290,7 +359,12 @@ impl Times {
         if self.runs.len() == 1 {
             return self.runs[0].render();
         }
-        o.push_str(&format!("The {} slowest successful pull request runs of {} in the last {} days.\n", self.runs.len(), self.repo, self.days));
+        o.push_str(&format!(
+            "The {} slowest successful pull request runs of {} in the last {} days.\n",
+            self.runs.len(),
+            self.repo,
+            self.days
+        ));
         if self.trends.is_empty() {
             o.push_str("\nNo sharded jobs among them.\n");
         }
@@ -310,17 +384,37 @@ impl Times {
             let path_setup: u64 = r.jobs.iter().filter(|j| j.on_path).map(|j| j.setup_s).sum();
             let path_tests: u64 = r.jobs.iter().filter(|j| j.on_path).map(|j| j.test_s).sum();
             let path_queue: u64 = r.jobs.iter().filter(|j| j.on_path).map(|j| j.queued_s).sum();
-            o.push_str(&format!("- {} {}: waited on {}; on that path {} queued, {} setup, {} tests. {}\n", r.workflow, dur(r.duration_s), r.path.last().map(String::as_str).unwrap_or("?"), dur(path_queue), dur(path_setup), dur(path_tests), r.url));
+            o.push_str(&format!(
+                "- {} {}: waited on {}; on that path {} queued, {} setup, {} tests. {}\n",
+                r.workflow,
+                dur(r.duration_s),
+                r.path.last().map(String::as_str).unwrap_or("?"),
+                dur(path_queue),
+                dur(path_setup),
+                dur(path_tests),
+                r.url
+            ));
         }
         o.push_str("\n`gm ci times --run ID` shows one run job by job.\n");
         o
     }
 }
 
-async fn jobs_of(http: &reqwest::Client, token: &str, api: &str, owner_name: &str, id: u64) -> Result<Vec<Value>, String> {
+async fn jobs_of(
+    http: &reqwest::Client,
+    token: &str,
+    api: &str,
+    owner_name: &str,
+    id: u64,
+) -> Result<Vec<Value>, String> {
     let mut jobs = Vec::new();
     for page in 1..=3 {
-        let v = gh_get(http.clone(), token.to_string(), format!("{api}/repos/{owner_name}/actions/runs/{id}/jobs?per_page=100&page={page}")).await?;
+        let v = gh_get(
+            http.clone(),
+            token.to_string(),
+            format!("{api}/repos/{owner_name}/actions/runs/{id}/jobs?per_page=100&page={page}"),
+        )
+        .await?;
         let a = v["jobs"].as_array().cloned().unwrap_or_default();
         let n = a.len();
         jobs.extend(a);
@@ -336,13 +430,21 @@ async fn jobs_of(http: &reqwest::Client, token: &str, api: &str, owner_name: &st
 pub async fn times(path: &Path, run: Option<u64>, days: u64) -> Result<Times, String> {
     let (owner_name, api, http, token) = github(path).await?;
     let picked: Vec<Value> = match run {
-        Some(id) => vec![gh_get(http.clone(), token.clone(), format!("{api}/repos/{owner_name}/actions/runs/{id}")).await?],
+        Some(id) => {
+            vec![gh_get(http.clone(), token.clone(), format!("{api}/repos/{owner_name}/actions/runs/{id}")).await?]
+        }
         None => {
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
             let (runs, _) = runs_from(&http, &token, &api, &owner_name, now - days as i64 * 86_400, now).await?;
             let mut ok: Vec<(u64, Value)> = runs
                 .into_iter()
-                .filter(|r| r["event"].as_str().is_some_and(|e| e.starts_with("pull_request")) && r["conclusion"].as_str() == Some("success"))
+                .filter(|r| {
+                    r["event"].as_str().is_some_and(|e| e.starts_with("pull_request"))
+                        && r["conclusion"].as_str() == Some("success")
+                })
                 .map(|r| (span(&r["run_started_at"], &r["updated_at"]), r))
                 .collect();
             ok.sort_by(|a, b| b.0.cmp(&a.0));
@@ -397,25 +499,63 @@ mod tests {
     fn uneven_shards_and_versions() {
         let t = |m: u32, s: u32| format!("2026-12-01T10:{m:02}:{s:02}Z");
         let jobs = vec![
-            job("lint", &t(0, 0), &t(2, 0), &[("Set up job", &t(0, 0), &t(0, 30)), ("Run ruff check", &t(0, 30), &t(2, 0))]),
-            job("test (1/3)", &t(2, 5), &t(14, 5), &[("Run actions/checkout@v4", &t(2, 5), &t(3, 5)), ("Run pytest --splits 3 --group 1", &t(3, 5), &t(14, 5))]),
-            job("test (2/3)", &t(2, 5), &t(6, 5), &[("Run actions/checkout@v4", &t(2, 5), &t(3, 5)), ("Run pytest --splits 3 --group 2", &t(3, 5), &t(6, 5))]),
-            job("test (3/3)", &t(2, 5), &t(7, 5), &[("Run actions/checkout@v4", &t(2, 5), &t(3, 5)), ("Run pytest --splits 3 --group 3", &t(3, 5), &t(7, 5))]),
+            job(
+                "lint",
+                &t(0, 0),
+                &t(2, 0),
+                &[("Set up job", &t(0, 0), &t(0, 30)), ("Run ruff check", &t(0, 30), &t(2, 0))],
+            ),
+            job(
+                "test (1/3)",
+                &t(2, 5),
+                &t(14, 5),
+                &[
+                    ("Run actions/checkout@v4", &t(2, 5), &t(3, 5)),
+                    ("Run pytest --splits 3 --group 1", &t(3, 5), &t(14, 5)),
+                ],
+            ),
+            job(
+                "test (2/3)",
+                &t(2, 5),
+                &t(6, 5),
+                &[
+                    ("Run actions/checkout@v4", &t(2, 5), &t(3, 5)),
+                    ("Run pytest --splits 3 --group 2", &t(3, 5), &t(6, 5)),
+                ],
+            ),
+            job(
+                "test (3/3)",
+                &t(2, 5),
+                &t(7, 5),
+                &[
+                    ("Run actions/checkout@v4", &t(2, 5), &t(3, 5)),
+                    ("Run pytest --splits 3 --group 3", &t(3, 5), &t(7, 5)),
+                ],
+            ),
             job("py (3.11)", &t(2, 5), &t(4, 0), &[]),
             job("py (3.12)", &t(2, 5), &t(9, 0), &[]),
         ];
-        let r = run_times(&json!({ "id": 1, "path": ".github/workflows/ci.yml", "html_url": "u", "run_started_at": t(0, 0) }), &jobs);
+        let r = run_times(
+            &json!({ "id": 1, "path": ".github/workflows/ci.yml", "html_url": "u", "run_started_at": t(0, 0) }),
+            &jobs,
+        );
         assert_eq!(r.duration_s, 14 * 60 + 5);
         assert_eq!(r.path, vec!["lint", "test (1/3)"]);
         let lint = r.jobs.iter().find(|j| j.name == "lint").unwrap();
         assert_eq!((lint.setup_s, lint.test_s, lint.other_s), (30, 0, 90));
         assert_eq!(r.shards.len(), 1, "{:?}", r.shards);
         let g = &r.shards[0];
-        assert_eq!((g.group.as_str(), g.slowest.as_str(), g.max_s, g.setup_mean_s), ("test (*/3)", "test (1/3)", 720, 60));
+        assert_eq!(
+            (g.group.as_str(), g.slowest.as_str(), g.max_s, g.setup_mean_s),
+            ("test (*/3)", "test (1/3)", 720, 60)
+        );
         // 18 min of tests over 3 shards, plus a minute of setup each.
         assert_eq!((g.balanced_s, g.saving_s), (60 + 360, 300));
         let text = r.render();
-        assert!(text.contains("Split evenly by test time, the run would wait about 7m 0s on them: 5m 0s sooner."), "{text}");
+        assert!(
+            text.contains("Split evenly by test time, the run would wait about 7m 0s on them: 5m 0s sooner."),
+            "{text}"
+        );
         assert!(g.slow_setup.is_none());
         let tr = trends(&[r.clone(), r]);
         assert_eq!((tr[0].runs, tr[0].uneven, tr[0].saving_median_s, tr[0].slow_setup), (2, 2, 300, 0));
@@ -428,7 +568,15 @@ mod tests {
         let jobs: Vec<Value> = (1..=3)
             .map(|i| {
                 let setup_end = if i == 1 { 10 } else { 1 };
-                job(&format!("it ({i}/3)"), &t(0, 0), &t(setup_end + 8, 0), &[("Run actions/setup-go@v5", &t(0, 0), &t(setup_end, 0)), ("Run go test ./...", &t(setup_end, 0), &t(setup_end + 8, 0))])
+                job(
+                    &format!("it ({i}/3)"),
+                    &t(0, 0),
+                    &t(setup_end + 8, 0),
+                    &[
+                        ("Run actions/setup-go@v5", &t(0, 0), &t(setup_end, 0)),
+                        ("Run go test ./...", &t(setup_end, 0), &t(setup_end + 8, 0)),
+                    ],
+                )
             })
             .collect();
         let r = run_times(&json!({ "id": 2, "path": "ci.yml", "html_url": "u", "run_started_at": t(0, 0) }), &jobs);

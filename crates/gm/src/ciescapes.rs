@@ -86,7 +86,14 @@ fn t(v: &Value, k: &str) -> i64 {
 
 /// Push runs on `base` of the repository itself, oldest first.
 pub fn pushes<'a>(runs: &'a [Value], repo: &str, base: &str) -> Vec<&'a Value> {
-    let mut p: Vec<&Value> = runs.iter().filter(|r| r["event"].as_str() == Some("push") && r["head_branch"].as_str() == Some(base) && r["head_repository"]["full_name"].as_str().is_none_or(|n| n == repo)).collect();
+    let mut p: Vec<&Value> = runs
+        .iter()
+        .filter(|r| {
+            r["event"].as_str() == Some("push")
+                && r["head_branch"].as_str() == Some(base)
+                && r["head_repository"]["full_name"].as_str().is_none_or(|n| n == repo)
+        })
+        .collect();
     p.sort_by_key(|r| (t(r, "created_at"), r["id"].as_u64()));
     p
 }
@@ -100,7 +107,11 @@ pub fn breaks<'a>(pushes: &[&'a Value], since: i64) -> Vec<Break<'a>> {
     }
     let mut out = Vec::new();
     for runs in by_wf.values() {
-        let done: Vec<&'a Value> = runs.iter().copied().filter(|r| matches!(r["conclusion"].as_str(), Some("success" | "failure" | "timed_out"))).collect();
+        let done: Vec<&'a Value> = runs
+            .iter()
+            .copied()
+            .filter(|r| matches!(r["conclusion"].as_str(), Some("success" | "failure" | "timed_out")))
+            .collect();
         for (i, r) in done.iter().enumerate() {
             if r["conclusion"].as_str() == Some("success") || i == 0 || t(r, "created_at") < since {
                 continue;
@@ -118,21 +129,44 @@ pub fn breaks<'a>(pushes: &[&'a Value], since: i64) -> Vec<Break<'a>> {
 
 /// Why `pr`'s checks didn't catch what failed in `failed_jobs` of `workflow` on the base branch.
 /// `pr_jobs` are the jobs of the PR's last run of that workflow on its last commit, when read.
-pub fn classify(pr: &Value, runs: &[Value], workflow: &str, failed_jobs: &[String], pr_jobs: Option<&Value>, base_pushes: &[&Value], base: &str) -> (String, String) {
+pub fn classify(
+    pr: &Value,
+    runs: &[Value],
+    workflow: &str,
+    failed_jobs: &[String],
+    pr_jobs: Option<&Value>,
+    base_pushes: &[&Value],
+    base: &str,
+) -> (String, String) {
     let number = pr["number"].as_u64().unwrap_or(0);
     let head = pr["head"]["sha"].as_str().unwrap_or("");
     let name = workflow.rsplit('/').next().unwrap_or(workflow);
     let mine: Vec<&Value> = runs
         .iter()
-        .filter(|r| r["path"].as_str() == Some(workflow) && r["event"].as_str().is_some_and(|e| e.starts_with("pull_request")))
-        .filter(|r| r["pull_requests"].as_array().is_some_and(|a| a.iter().any(|p| p["number"].as_u64() == Some(number))) || r["head_sha"].as_str() == Some(head))
+        .filter(|r| {
+            r["path"].as_str() == Some(workflow) && r["event"].as_str().is_some_and(|e| e.starts_with("pull_request"))
+        })
+        .filter(|r| {
+            r["pull_requests"].as_array().is_some_and(|a| a.iter().any(|p| p["number"].as_u64() == Some(number)))
+                || r["head_sha"].as_str() == Some(head)
+        })
         .collect();
     if mine.is_empty() {
         return ("not_run".into(), format!("{name} didn't run for the PR: its triggers or path filters left it out"));
     }
-    let Some(last) = mine.iter().filter(|r| r["head_sha"].as_str() == Some(head)).max_by_key(|r| (t(r, "created_at"), r["id"].as_u64())) else {
+    let Some(last) = mine
+        .iter()
+        .filter(|r| r["head_sha"].as_str() == Some(head))
+        .max_by_key(|r| (t(r, "created_at"), r["id"].as_u64()))
+    else {
         let older = mine.iter().max_by_key(|r| t(r, "created_at")).and_then(|r| r["head_sha"].as_str()).unwrap_or("");
-        return ("stale".into(), format!("{name} last ran on an older commit of the PR ({}), not the one merged", &older[..older.len().min(7)]));
+        return (
+            "stale".into(),
+            format!(
+                "{name} last ran on an older commit of the PR ({}), not the one merged",
+                &older[..older.len().min(7)]
+            ),
+        );
     };
     let merged = pr["merged_at"].as_str().and_then(epoch).unwrap_or(i64::MAX);
     match last["conclusion"].as_str() {
@@ -153,17 +187,36 @@ pub fn classify(pr: &Value, runs: &[Value], workflow: &str, failed_jobs: &[Strin
     }
     if let Some(jobs) = pr_jobs.and_then(|j| j["jobs"].as_array()) {
         let ran = |n: &str| jobs.iter().find(|j| j["name"].as_str() == Some(n));
-        let skipped: Vec<&str> = failed_jobs.iter().map(String::as_str).filter(|n| ran(n).is_none_or(|j| j["conclusion"].as_str() == Some("skipped"))).collect();
+        let skipped: Vec<&str> = failed_jobs
+            .iter()
+            .map(String::as_str)
+            .filter(|n| ran(n).is_none_or(|j| j["conclusion"].as_str() == Some("skipped")))
+            .collect();
         if !skipped.is_empty() && skipped.len() == failed_jobs.len() {
             return ("job_not_run".into(), format!("{} didn't run on the PR", skipped.join(", ")));
         }
     }
     let ran_at = t(last, "created_at");
-    let landed: HashSet<&str> = base_pushes.iter().filter(|p| (ran_at..merged).contains(&t(p, "created_at"))).filter_map(|p| p["head_sha"].as_str()).collect();
+    let landed: HashSet<&str> = base_pushes
+        .iter()
+        .filter(|p| (ran_at..merged).contains(&t(p, "created_at")))
+        .filter_map(|p| p["head_sha"].as_str())
+        .collect();
     if !landed.is_empty() {
-        return ("merge_skew".into(), format!("passed on the PR, but {} commit{} landed on {base} between its last run and the merge, so the merged code never ran together before it landed", landed.len(), if landed.len() == 1 { "" } else { "s" }));
+        return (
+            "merge_skew".into(),
+            format!(
+                "passed on the PR, but {} commit{} landed on {base} between its last run and the merge, so the merged code never ran together before it landed",
+                landed.len(),
+                if landed.len() == 1 { "" } else { "s" }
+            ),
+        );
     }
-    ("passed".into(), "passed on the PR's own commit: flaky, or something outside the change (a dependency, the runner, the time)".to_string())
+    (
+        "passed".into(),
+        "passed on the PR's own commit: flaky, or something outside the change (a dependency, the runner, the time)"
+            .to_string(),
+    )
 }
 
 fn short(s: &str) -> &str {
@@ -185,14 +238,36 @@ fn dur(s: i64) -> String {
 }
 
 /// Failed jobs of a run (gathering checks left out) and the tests their logs name: at most 3 logs.
-async fn failed_jobs(http: reqwest::Client, token: String, api: String, owner_name: String, run: u64) -> (Vec<String>, Vec<String>) {
-    let Ok(v) = gh_get(http.clone(), token.clone(), format!("{api}/repos/{owner_name}/actions/runs/{run}/jobs?per_page=100")).await else { return (Vec::new(), Vec::new()) };
-    let failed: Vec<&Value> = v["jobs"].as_array().map(|a| a.iter().filter(|j| matches!(j["conclusion"].as_str(), Some("failure" | "timed_out")) && !is_gate(j["name"].as_str().unwrap_or(""))).collect()).unwrap_or_default();
+async fn failed_jobs(
+    http: reqwest::Client,
+    token: String,
+    api: String,
+    owner_name: String,
+    run: u64,
+) -> (Vec<String>, Vec<String>) {
+    let Ok(v) =
+        gh_get(http.clone(), token.clone(), format!("{api}/repos/{owner_name}/actions/runs/{run}/jobs?per_page=100"))
+            .await
+    else {
+        return (Vec::new(), Vec::new());
+    };
+    let failed: Vec<&Value> = v["jobs"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|j| {
+                    matches!(j["conclusion"].as_str(), Some("failure" | "timed_out"))
+                        && !is_gate(j["name"].as_str().unwrap_or(""))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let names: Vec<String> = failed.iter().filter_map(|j| j["name"].as_str().map(str::to_string)).collect();
     let mut tests: Vec<String> = Vec::new();
     for j in failed.iter().take(3) {
         let Some(id) = j["id"].as_u64() else { continue };
-        if let Ok(r) = http.get(format!("{api}/repos/{owner_name}/actions/jobs/{id}/logs")).bearer_auth(&token).send().await
+        if let Ok(r) =
+            http.get(format!("{api}/repos/{owner_name}/actions/jobs/{id}/logs")).bearer_auth(&token).send().await
             && r.status().is_success()
             && let Ok(b) = r.bytes().await
         {
@@ -212,7 +287,8 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
     let get = |url: String| gh_get(http.clone(), token.clone(), url);
     let info = get(format!("{api}/repos/{owner_name}")).await?;
     let base = info["default_branch"].as_str().unwrap_or("main").to_string();
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let since = now - days as i64 * 86_400;
     // Three days more, for the green run before the first break and the PRs' own runs.
     let (runs, truncated) = runs_from(&http, &token, &api, &owner_name, since - 3 * 86_400, now).await?;
@@ -224,7 +300,10 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
         since: when(since)[..10].to_string(),
         days,
         push_runs: in_period.len(),
-        failed_push_runs: in_period.iter().filter(|r| matches!(r["conclusion"].as_str(), Some("failure" | "timed_out"))).count(),
+        failed_push_runs: in_period
+            .iter()
+            .filter(|r| matches!(r["conclusion"].as_str(), Some("failure" | "timed_out")))
+            .count(),
         truncated,
         ..Default::default()
     };
@@ -233,7 +312,11 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
     // Merged PRs, by the commit their merge made on the base branch.
     let mut by_commit: HashMap<String, Value> = HashMap::new();
     'pages: for page in 1..=5 {
-        let v = get(format!("{api}/repos/{owner_name}/pulls?state=closed&base={}&sort=updated&direction=desc&per_page=100&page={page}", crate::mcp::urlencode(&base))).await?;
+        let v = get(format!(
+            "{api}/repos/{owner_name}/pulls?state=closed&base={}&sort=updated&direction=desc&per_page=100&page={page}",
+            crate::mcp::urlencode(&base)
+        ))
+        .await?;
         let a = v.as_array().cloned().unwrap_or_default();
         let n = a.len();
         for pr in a {
@@ -257,14 +340,25 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
         let (jobs, tests) = failed_jobs(http.clone(), token.clone(), api.clone(), owner_name.clone(), run_id).await;
         // The commits that landed between the green run and this one.
         let commits: Vec<String> = match get(format!("{api}/repos/{owner_name}/compare/{from}...{sha}")).await {
-            Ok(c) => c["commits"].as_array().map(|a| a.iter().filter_map(|c| c["sha"].as_str().map(str::to_string)).collect()).unwrap_or_default(),
+            Ok(c) => c["commits"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|c| c["sha"].as_str().map(str::to_string)).collect())
+                .unwrap_or_default(),
             Err(_) => vec![sha.clone()],
         };
         let mut prs: Vec<Value> = commits.iter().filter_map(|c| by_commit.get(c).cloned()).collect();
         if prs.is_empty() {
             // Merged before the period's list reached, or by a rebase: GitHub's own link.
             if let Ok(v) = get(format!("{api}/repos/{owner_name}/commits/{sha}/pulls")).await {
-                prs = v.as_array().map(|a| a.iter().filter(|p| p["merged_at"].is_string() && p["base"]["ref"].as_str() == Some(base.as_str())).cloned().collect()).unwrap_or_default();
+                prs = v
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter(|p| p["merged_at"].is_string() && p["base"]["ref"].as_str() == Some(base.as_str()))
+                            .cloned()
+                            .collect()
+                    })
+                    .unwrap_or_default();
             }
         }
         // Each suspect's last run of the workflow on its last commit: its jobs.
@@ -272,10 +366,20 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
             .iter()
             .map(|pr| {
                 let head = pr["head"]["sha"].as_str().unwrap_or("");
-                runs.iter().filter(|r| r["path"].as_str() == Some(workflow.as_str()) && r["head_sha"].as_str() == Some(head) && r["event"].as_str().is_some_and(|e| e.starts_with("pull_request"))).max_by_key(|r| (t(r, "created_at"), r["id"].as_u64())).and_then(|r| r["id"].as_u64())
+                runs.iter()
+                    .filter(|r| {
+                        r["path"].as_str() == Some(workflow.as_str())
+                            && r["head_sha"].as_str() == Some(head)
+                            && r["event"].as_str().is_some_and(|e| e.starts_with("pull_request"))
+                    })
+                    .max_by_key(|r| (t(r, "created_at"), r["id"].as_u64()))
+                    .and_then(|r| r["id"].as_u64())
             })
             .collect();
-        let urls: Vec<Option<String>> = pr_runs.iter().map(|id| id.map(|id| format!("{api}/repos/{owner_name}/actions/runs/{id}/jobs?per_page=100"))).collect();
+        let urls: Vec<Option<String>> = pr_runs
+            .iter()
+            .map(|id| id.map(|id| format!("{api}/repos/{owner_name}/actions/runs/{id}/jobs?per_page=100")))
+            .collect();
         let job_lists: Vec<Option<Value>> = futures_util::stream::iter(urls.into_iter().map(|url| {
             let (http, token) = (http.clone(), token.clone());
             async move {
@@ -293,7 +397,21 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
             let (reason, why) = classify(pr, &runs, &workflow, &jobs, pr_jobs.as_ref(), &base_pushes, &base);
             let head = pr["head"]["sha"].as_str().unwrap_or("").to_string();
             let r2 = root.to_path_buf();
-            let verified = tokio::task::spawn_blocking(move || crate::verified::read_ref(&r2, &format!("{}{head}", crate::verified::REF_PREFIX))).await.ok().flatten().map(|r| format!("gittem verified it on {}@{} ({}, {})", r.machine.user, r.machine.host, r.selection, crate::verified::headline(&r)));
+            let verified = tokio::task::spawn_blocking(move || {
+                crate::verified::read_ref(&r2, &format!("{}{head}", crate::verified::REF_PREFIX))
+            })
+            .await
+            .ok()
+            .flatten()
+            .map(|r| {
+                format!(
+                    "gittem verified it on {}@{} ({}, {})",
+                    r.machine.user,
+                    r.machine.host,
+                    r.selection,
+                    crate::verified::headline(&r)
+                )
+            });
             suspects.push(Suspect {
                 number: pr["number"].as_u64().unwrap_or(0),
                 title: pr["title"].as_str().unwrap_or("").to_string(),
@@ -399,7 +517,10 @@ impl CiEscapes {
             }
             if !e.tests.is_empty() {
                 let more = if e.tests.len() > 5 { format!(" and {} more", e.tests.len() - 5) } else { String::new() };
-                s.push_str(&format!("  tests: {}{more}\n", e.tests.iter().take(5).cloned().collect::<Vec<_>>().join(", ")));
+                s.push_str(&format!(
+                    "  tests: {}{more}\n",
+                    e.tests.iter().take(5).cloned().collect::<Vec<_>>().join(", ")
+                ));
             }
             if e.suspects.is_empty() {
                 s.push_str(&format!("  no pull request merged in between: {}\n", reason_words("direct_push")));
@@ -444,10 +565,14 @@ mod tests {
         let b = breaks(&p, 0);
         // One break: m3 after m1 (the cancelled run passed over); m4 is a failure after a failure.
         assert_eq!(b.len(), 1);
-        assert_eq!((b[0].run["id"].as_u64(), b[0].last_ok["id"].as_u64(), b[0].next_ok.and_then(|n| n["id"].as_u64())), (Some(4), Some(1), Some(6)));
+        assert_eq!(
+            (b[0].run["id"].as_u64(), b[0].last_ok["id"].as_u64(), b[0].next_ok.and_then(|n| n["id"].as_u64())),
+            (Some(4), Some(1), Some(6))
+        );
         // Before the period: not counted.
         assert!(breaks(&p, epoch("2026-12-01T11:30:00Z").unwrap()).is_empty());
-        let pr = |n: u64, head: &str| json!({ "number": n, "head": { "sha": head }, "merged_at": "2026-12-01T11:00:00Z" });
+        let pr =
+            |n: u64, head: &str| json!({ "number": n, "head": { "sha": head }, "merged_at": "2026-12-01T11:00:00Z" });
         let failed = vec!["test (ubuntu)".to_string()];
         let jobs = |c: &str| json!({ "jobs": [{ "name": "test (ubuntu)", "conclusion": c }] });
         // m2 landed between the PR's run and the merge.

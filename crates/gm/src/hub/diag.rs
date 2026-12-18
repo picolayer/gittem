@@ -118,7 +118,10 @@ pub fn reap_leftovers() {
             let server = cmd.contains("tsserver.js") || cmd.contains("ty server") || cmd.contains("rust-analyzer");
             if checker || server {
                 let _ = Command::new("kill").arg(pid.to_string()).status();
-                tracing::info!("stopped a {} left by a previous hub (pid {pid})", if checker { "checker" } else { "language server" });
+                tracing::info!(
+                    "stopped a {} left by a previous hub (pid {pid})",
+                    if checker { "checker" } else { "language server" }
+                );
             }
         }
         let _ = std::fs::remove_file(&f);
@@ -136,7 +139,19 @@ pub fn share_through_team_cache(hub: &SharedHub, rt: tokio::runtime::Handle) {
         }),
         put: Box::new(move |key, bytes| {
             let Ok(digest) = rt2.block_on(h2.cache.cas_write(bytes)) else { return };
-            let e = super::cache::AcEntry { key: key.to_string(), outputs: vec![super::cache::Output { path: "diagnostics.json".into(), digest, size: bytes.len() as u64, exec: false }], meta: serde_json::json!({ "kind": "diagnostics base" }), at: 0, signer: String::new(), sig: String::new() };
+            let e = super::cache::AcEntry {
+                key: key.to_string(),
+                outputs: vec![super::cache::Output {
+                    path: "diagnostics.json".into(),
+                    digest,
+                    size: bytes.len() as u64,
+                    exec: false,
+                }],
+                meta: serde_json::json!({ "kind": "diagnostics base" }),
+                at: 0,
+                signer: String::new(),
+                sig: String::new(),
+            };
             let _ = super::cache::ac_put(&h2, e);
         }),
     });
@@ -182,7 +197,11 @@ fn dirty_since(wt: &Path, at_ms: u64) -> bool {
 pub fn changed(hub: &SharedHub, project: &str, wt: &Path) {
     let start = {
         let mut st = hub.diag.state.lock().unwrap();
-        let s = st.entry(wt.to_path_buf()).or_insert_with(|| WtState { project: project.into(), worktree: wt.to_string_lossy().into(), ..Default::default() });
+        let s = st.entry(wt.to_path_buf()).or_insert_with(|| WtState {
+            project: project.into(),
+            worktree: wt.to_string_lossy().into(),
+            ..Default::default()
+        });
         if s.running {
             s.stale = true;
             false
@@ -192,7 +211,11 @@ pub fn changed(hub: &SharedHub, project: &str, wt: &Path) {
             true
         }
     };
-    tracing::debug!("diagnostics: {} changed ({})", wt.display(), if start { "checking" } else { "queued after the running check" });
+    tracing::debug!(
+        "diagnostics: {} changed ({})",
+        wt.display(),
+        if start { "checking" } else { "queued after the running check" }
+    );
     if start {
         let (hub, project, wt) = (hub.clone(), project.to_string(), wt.to_path_buf());
         std::thread::spawn(move || run_loop(hub, project, wt));
@@ -221,8 +244,21 @@ fn run_loop(hub: SharedHub, project: String, wt: PathBuf) {
                 Ok(r) => {
                     let after = errors(&r);
                     if after > before {
-                        let first = r.new.iter().find(|d| d.severity == "error").map(|d| format!("{}:{} {}", d.path, d.line, d.message)).unwrap_or_default();
-                        let mut e = super::watches::event(&project, "diagnostics", format!("{after} new type or lint errors in {}", wt.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()), first);
+                        let first = r
+                            .new
+                            .iter()
+                            .find(|d| d.severity == "error")
+                            .map(|d| format!("{}:{} {}", d.path, d.line, d.message))
+                            .unwrap_or_default();
+                        let mut e = super::watches::event(
+                            &project,
+                            "diagnostics",
+                            format!(
+                                "{after} new type or lint errors in {}",
+                                wt.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+                            ),
+                            first,
+                        );
                         e.involves = vec![wt.to_string_lossy().to_string()];
                         super::watches::fire(&hub, e);
                     }
@@ -260,7 +296,11 @@ fn check_now(hub: &SharedHub, project: &str, wt: &Path) -> anyhow::Result<Report
     let t_tc = t.elapsed().as_millis();
     // A resident checker's pass counts if it started after the last edit of a file it checks.
     let dirty = dirty_files(wt);
-    tracing::debug!("diagnostics: index {t_idx} ms, toolchain {} ms, git status {} ms", t_tc - t_idx, t.elapsed().as_millis() - t_tc);
+    tracing::debug!(
+        "diagnostics: index {t_idx} ms, toolchain {} ms, git status {} ms",
+        t_tc - t_idx,
+        t.elapsed().as_millis() - t_tc
+    );
     let warm = |tool: &str, unit: &str| -> Option<Vec<Diag>> {
         let def = crate::toolchain::def(tool)?;
         if def.watch.is_empty() {
@@ -268,7 +308,10 @@ fn check_now(hub: &SharedHub, project: &str, wt: &Path) -> anyhow::Result<Report
         }
         let edited = dirty
             .iter()
-            .filter(|(p, _)| (unit.is_empty() || p.starts_with(&format!("{unit}/"))) && (crate::diagnostics::file_lang(p) == Some(def.lang) || p.ends_with(".json")))
+            .filter(|(p, _)| {
+                (unit.is_empty() || p.starts_with(&format!("{unit}/")))
+                    && (crate::diagnostics::file_lang(p) == Some(def.lang) || p.ends_with(".json"))
+            })
             .map(|(_, t)| *t)
             .max()
             .unwrap_or(0);
@@ -279,13 +322,24 @@ fn check_now(hub: &SharedHub, project: &str, wt: &Path) -> anyhow::Result<Report
 
 /// Files that differ from HEAD, with their modification time (ms).
 fn dirty_files(wt: &Path) -> Vec<(String, u64)> {
-    let Ok(out) = Command::new(crate::sysdetect::git()).arg("-C").arg(wt).args(["-c", "core.fsmonitor=false", "status", "--porcelain", "-uall"]).env("GIT_OPTIONAL_LOCKS", "0").output() else { return Vec::new() };
+    let Ok(out) = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(wt)
+        .args(["-c", "core.fsmonitor=false", "status", "--porcelain", "-uall"])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .output()
+    else {
+        return Vec::new();
+    };
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| l.get(3..))
         .map(|p| p.rsplit(" -> ").next().unwrap_or(p).trim_matches('"').to_string())
         .map(|p| {
-            let t = std::fs::metadata(wt.join(&p)).and_then(|m| m.modified()).map(|t| t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64).unwrap_or(crate::sysdetect::now_ms());
+            let t = std::fs::metadata(wt.join(&p))
+                .and_then(|m| m.modified())
+                .map(|t| t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64)
+                .unwrap_or(crate::sysdetect::now_ms());
             (p, t)
         })
         .collect()
@@ -369,7 +423,16 @@ fn warm_result(hub: &SharedHub, wt: &Path, tool: &str, unit: &str, since_ms: u64
 fn start_warm(wt: &Path, tool: &str, unit: &str) -> Option<Warm> {
     let def = crate::toolchain::def(tool)?;
     let bin = crate::toolchain::locate(wt, unit, def.bin)?;
-    let mut child = Command::new(bin).env("PATH", crate::toolchain::path_env()).args(def.watch).current_dir(wt.join(unit)).envs(def.env.iter().copied()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = Command::new(bin)
+        .env("PATH", crate::toolchain::path_env())
+        .args(def.watch)
+        .current_dir(wt.join(unit))
+        .envs(def.env.iter().copied())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
     let stdout = child.stdout.take()?;
     tracing::info!("diagnostics: {tool} --watch started in {}", wt.join(unit).display());
     let shared: Arc<(Mutex<WarmOut>, Condvar)> = Default::default();
@@ -385,7 +448,9 @@ fn start_warm(wt: &Path, tool: &str, unit: &str) -> Option<Warm> {
                 s2.0.lock().unwrap().current_start = Some(crate::sysdetect::now_ms());
                 continue;
             }
-            let ends = line.contains("Watching for file changes") || line.starts_with("All checks passed") || (line.starts_with("Found ") && line.contains("diagnostic"));
+            let ends = line.contains("Watching for file changes")
+                || line.starts_with("All checks passed")
+                || (line.starts_with("Found ") && line.contains("diagnostic"));
             if ends {
                 let mut diags = crate::diagnostics::parse(def, &buf, &root, &unit);
                 crate::diagnostics::fill_text(&root, &mut diags);

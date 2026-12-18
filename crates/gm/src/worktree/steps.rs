@@ -89,7 +89,20 @@ const BUILD_TOOLS: &[&str] = &["cargo", "go", "bundler", "gradle"];
 /// Folders whose lockfiles belong to code that isn't built here: vendored copies, test
 /// fixtures and examples.
 fn vendored(dir: &str) -> bool {
-    dir.split('/').any(|p| matches!(p, "vendor" | "third_party" | "third-party" | "testdata" | "fixtures" | "test-fixtures" | "examples" | "tests" | "test"))
+    dir.split('/').any(|p| {
+        matches!(
+            p,
+            "vendor"
+                | "third_party"
+                | "third-party"
+                | "testdata"
+                | "fixtures"
+                | "test-fixtures"
+                | "examples"
+                | "tests"
+                | "test"
+        )
+    })
 }
 
 /// The default `copy`: the local env files most projects keep out of git.
@@ -101,28 +114,76 @@ pub fn parse(text: &str) -> Result<Config, String> {
 
 /// Lockfile, step name prefix, command, extra inputs, outputs.
 /// (file that marks it, tool, command, other inputs, outputs, warm command).
-type Kind = (&'static str, &'static str, &'static str, &'static [&'static str], &'static [&'static str], Option<&'static str>);
+type Kind =
+    (&'static str, &'static str, &'static str, &'static [&'static str], &'static [&'static str], Option<&'static str>);
 const KINDS: &[Kind] = &[
-    ("pnpm-lock.yaml", "pnpm", "pnpm install --frozen-lockfile --prefer-offline", &["package.json", "pnpm-workspace.yaml", ".npmrc"], &["node_modules"], None),
+    (
+        "pnpm-lock.yaml",
+        "pnpm",
+        "pnpm install --frozen-lockfile --prefer-offline",
+        &["package.json", "pnpm-workspace.yaml", ".npmrc"],
+        &["node_modules"],
+        None,
+    ),
     ("bun.lock", "bun", "bun install --frozen-lockfile", &["package.json"], &["node_modules"], None),
     ("bun.lockb", "bun", "bun install --frozen-lockfile", &["package.json"], &["node_modules"], None),
     ("yarn.lock", "yarn", "yarn install --frozen-lockfile", &["package.json", ".yarnrc.yml"], &["node_modules"], None),
-    ("package-lock.json", "npm", "npm install --prefer-offline --no-audit --no-fund", &["package.json", ".npmrc"], &["node_modules"], None),
+    (
+        "package-lock.json",
+        "npm",
+        "npm install --prefer-offline --no-audit --no-fund",
+        &["package.json", ".npmrc"],
+        &["node_modules"],
+        None,
+    ),
     ("uv.lock", "uv", "uv sync --frozen", &["pyproject.toml", ".python-version"], &[".venv"], None),
     ("poetry.lock", "poetry", "poetry install --no-interaction", &["pyproject.toml"], &[".venv"], None),
     // Crates download to ~/.cargo, shared already; what a copy gains is the template's target/
     // with them built.
-    ("Cargo.lock", "cargo", "cargo fetch --locked", &["Cargo.toml", "rust-toolchain.toml", "rust-toolchain"], &["target"], Some("cargo build --locked --all-targets")),
+    (
+        "Cargo.lock",
+        "cargo",
+        "cargo fetch --locked",
+        &["Cargo.toml", "rust-toolchain.toml", "rust-toolchain"],
+        &["target"],
+        Some("cargo build --locked --all-targets"),
+    ),
     // Modules and the build cache are per user (~/go, the Go build cache): warming fills them.
     ("go.sum", "go", "go mod download", &["go.mod"], &[], Some("go build ./... && go test -run '^$' ./... >/dev/null")),
     ("Gemfile.lock", "bundler", "BUNDLE_FROZEN=true bundle install", &["Gemfile", ".ruby-version"], &[], None),
-    ("gradlew", "gradle", "./gradlew --quiet help", &["settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts", "gradle.properties", "gradle/libs.versions.toml", "gradle/wrapper/gradle-wrapper.properties"], &["build"], Some("./gradlew --quiet assemble")),
+    (
+        "gradlew",
+        "gradle",
+        "./gradlew --quiet help",
+        &[
+            "settings.gradle",
+            "settings.gradle.kts",
+            "build.gradle",
+            "build.gradle.kts",
+            "gradle.properties",
+            "gradle/libs.versions.toml",
+            "gradle/wrapper/gradle-wrapper.properties",
+        ],
+        &["build"],
+        Some("./gradlew --quiet assemble"),
+    ),
 ];
 
 fn tracked(root: &Path) -> Vec<String> {
-    let out = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["-c", "core.fsmonitor=false", "ls-files", "-z"]).env("GIT_OPTIONAL_LOCKS", "0").stderr(Stdio::null()).output();
+    let out = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "core.fsmonitor=false", "ls-files", "-z"])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stderr(Stdio::null())
+        .output();
     match out {
-        Ok(o) if o.status.success() => o.stdout.split(|&b| b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect(),
+        Ok(o) if o.status.success() => o
+            .stdout
+            .split(|&b| b == 0)
+            .filter(|s| !s.is_empty())
+            .map(|s| String::from_utf8_lossy(s).into_owned())
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -135,7 +196,8 @@ pub fn steps_cached(root: &Path, index: &Path, cfg: &Config) -> Vec<Step> {
     type Cache = BTreeMap<PathBuf, (Key, Vec<Step>)>;
     static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Default::default);
     let meta = std::fs::metadata(index).ok();
-    let key: Key = (meta.as_ref().and_then(|m| m.modified().ok()), meta.map(|m| m.len()).unwrap_or(0), format!("{cfg:?}"));
+    let key: Key =
+        (meta.as_ref().and_then(|m| m.modified().ok()), meta.map(|m| m.len()).unwrap_or(0), format!("{cfg:?}"));
     if let Some((k, v)) = CACHE.lock().unwrap().get(root)
         && *k == key
     {
@@ -173,7 +235,16 @@ pub fn steps(root: &Path, cfg: &Config) -> Vec<Step> {
             let at = |n: &str| if dir.is_empty() { n.to_string() } else { format!("{dir}/{n}") };
             let mut inputs = vec![at(lock)];
             inputs.extend(extra.iter().map(|e| at(e)).filter(|p| set.contains(p.as_str())));
-            let step = Step { name: if dir.is_empty() { tool.to_string() } else { format!("{tool} {dir}") }, run: run.to_string(), dir, inputs, outputs: outputs.iter().map(|s| s.to_string()).collect(), stage: None, always: false, warm: warm.map(str::to_string) };
+            let step = Step {
+                name: if dir.is_empty() { tool.to_string() } else { format!("{tool} {dir}") },
+                run: run.to_string(),
+                dir,
+                inputs,
+                outputs: outputs.iter().map(|s| s.to_string()).collect(),
+                stage: None,
+                always: false,
+                warm: warm.map(str::to_string),
+            };
             if cfg.skip.iter().any(|s| *s == step.name || *s == step.dir) {
                 continue;
             }
@@ -181,10 +252,17 @@ pub fn steps(root: &Path, cfg: &Config) -> Vec<Step> {
         }
         // One per tool down a branch of folders: a nested Go module or Cargo workspace (fuzz/,
         // tools/) builds with the one above it or not at all; dozens of steps would cost more.
-        let tops: Vec<(String, String)> = out.iter().filter(|s| BUILD_TOOLS.iter().any(|t| s.name.split(' ').next() == Some(*t))).map(|s| (s.name.split(' ').next().unwrap_or_default().to_string(), s.dir.clone())).collect();
+        let tops: Vec<(String, String)> = out
+            .iter()
+            .filter(|s| BUILD_TOOLS.iter().any(|t| s.name.split(' ').next() == Some(*t)))
+            .map(|s| (s.name.split(' ').next().unwrap_or_default().to_string(), s.dir.clone()))
+            .collect();
         out.retain(|s| {
             let tool = s.name.split(' ').next().unwrap_or_default();
-            !BUILD_TOOLS.contains(&tool) || !tops.iter().any(|(t, d)| t == tool && *d != s.dir && (d.is_empty() || s.dir.starts_with(&format!("{d}/"))))
+            !BUILD_TOOLS.contains(&tool)
+                || !tops
+                    .iter()
+                    .any(|(t, d)| t == tool && *d != s.dir && (d.is_empty() || s.dir.starts_with(&format!("{d}/"))))
         });
     }
     for s in &cfg.steps {
@@ -202,7 +280,13 @@ pub const HASH_VERSION: &str = "2:";
 
 /// Tracked files and the id git stored for each, from the index (no file is read).
 fn tracked_ids(root: &Path) -> Vec<(String, String)> {
-    let out = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["-c", "core.fsmonitor=false", "ls-files", "-s", "-z"]).env("GIT_OPTIONAL_LOCKS", "0").stderr(Stdio::null()).output();
+    let out = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "core.fsmonitor=false", "ls-files", "-s", "-z"])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stderr(Stdio::null())
+        .output();
     let Ok(o) = out else { return Vec::new() };
     if !o.status.success() {
         return Vec::new();
@@ -223,7 +307,8 @@ fn tracked_ids(root: &Path) -> Vec<(String, String)> {
 /// source folder costs one `git ls-files`, not a read of every file in it.
 pub fn input_hashes(root: &Path, steps: &[Step]) -> Vec<String> {
     let globs = |i: &String| i.contains(['*', '?', '[']);
-    let ids: Vec<(String, String)> = if steps.iter().any(|s| s.inputs.iter().any(globs)) { tracked_ids(root) } else { Vec::new() };
+    let ids: Vec<(String, String)> =
+        if steps.iter().any(|s| s.inputs.iter().any(globs)) { tracked_ids(root) } else { Vec::new() };
     steps
         .iter()
         .map(|s| {
@@ -239,7 +324,8 @@ pub fn input_hashes(root: &Path, steps: &[Step]) -> Vec<String> {
                 if globs(i) {
                     if let Ok(g) = globset::Glob::new(i) {
                         let m = g.compile_matcher();
-                        globbed.extend(ids.iter().filter(|(f, _)| m.is_match(f)).map(|(f, id)| (f.as_str(), id.as_str())));
+                        globbed
+                            .extend(ids.iter().filter(|(f, _)| m.is_match(f)).map(|(f, id)| (f.as_str(), id.as_str())));
                     }
                 } else {
                     named.push(i);
@@ -421,7 +507,12 @@ pub fn relocate_venvs(root: &Path, from_root: &Path, steps: &[Step]) -> usize {
             let chunk = files.len().div_ceil(threads).max(8);
             let any = std::thread::scope(|sc| {
                 let fix = &fix;
-                files.chunks(chunk).map(|c| sc.spawn(move || c.iter().fold(false, |a, f| fix(f) | a))).collect::<Vec<_>>().into_iter().any(|h| h.join().unwrap_or(false))
+                files
+                    .chunks(chunk)
+                    .map(|c| sc.spawn(move || c.iter().fold(false, |a, f| fix(f) | a)))
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .any(|h| h.join().unwrap_or(false))
             });
             moved += any as usize;
         }
@@ -435,7 +526,10 @@ mod tests {
 
     #[test]
     fn config_parses_and_rejects_unknown() {
-        let c = parse("steps:\n  - name: api\n    run: make deps\n    inputs: [api/go.sum]\nskip: [POC]\nport_stride: 100\n").unwrap();
+        let c = parse(
+            "steps:\n  - name: api\n    run: make deps\n    inputs: [api/go.sum]\nskip: [POC]\nport_stride: 100\n",
+        )
+        .unwrap();
         assert_eq!(c.steps[0].name, "api");
         assert_eq!(c.port_stride, Some(100));
         assert!(parse("stepz: []").is_err());
@@ -446,14 +540,35 @@ mod tests {
         let base = std::env::temp_dir().join(format!("gm-steps-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("web")).unwrap();
-        for (f, c) in [("uv.lock", "x"), ("pyproject.toml", "x"), ("web/pnpm-lock.yaml", "x"), ("web/package.json", "{}"), ("POC/package-lock.json", "{}")] {
+        for (f, c) in [
+            ("uv.lock", "x"),
+            ("pyproject.toml", "x"),
+            ("web/pnpm-lock.yaml", "x"),
+            ("web/package.json", "{}"),
+            ("POC/package-lock.json", "{}"),
+        ] {
             std::fs::create_dir_all(base.join(f).parent().unwrap()).unwrap();
             std::fs::write(base.join(f), c).unwrap();
         }
-        let git = |a: &[&str]| assert!(Command::new(crate::sysdetect::git()).arg("-C").arg(&base).args(a).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap().success());
+        let git = |a: &[&str]| {
+            assert!(
+                Command::new(crate::sysdetect::git())
+                    .arg("-C")
+                    .arg(&base)
+                    .args(a)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .unwrap()
+                    .success()
+            )
+        };
         git(&["init", "-q"]);
         git(&["add", "."]);
-        let cfg = parse("skip: [POC]\nsteps:\n  - { name: uv, run: uv sync --all-packages, inputs: [uv.lock], outputs: [.venv] }\n").unwrap();
+        let cfg = parse(
+            "skip: [POC]\nsteps:\n  - { name: uv, run: uv sync --all-packages, inputs: [uv.lock], outputs: [.venv] }\n",
+        )
+        .unwrap();
         let s = steps(&base, &cfg);
         let names: Vec<_> = s.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, vec!["uv", "pnpm web"]);

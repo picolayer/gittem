@@ -13,7 +13,28 @@ use serde::{Deserialize, Serialize};
 
 /// Folders not searched: installs, builds and caches.
 const SKIP: &[&str] = &[
-    ".git", "node_modules", ".venv", "venv", "target", "dist", "build", ".next", ".turbo", ".cache", "coverage", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", ".gradle", "_build", "deps", ".yarn", ".pnpm-store", "vendor",
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "target",
+    "dist",
+    "build",
+    ".next",
+    ".turbo",
+    ".cache",
+    "coverage",
+    "__pycache__",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".tox",
+    ".gradle",
+    "_build",
+    "deps",
+    ".yarn",
+    ".pnpm-store",
+    "vendor",
 ];
 const MAX_DEPTH: usize = 8;
 
@@ -46,7 +67,11 @@ pub fn find(root: &Path, patterns: &[String], cache: &Path) -> Vec<PathBuf> {
         }
     }
     let Ok(set) = b.build() else { return Vec::new() };
-    let old: Cache = std::fs::read(cache).ok().and_then(|b| serde_json::from_slice(&b).ok()).filter(|c: &Cache| c.patterns == patterns).unwrap_or_default();
+    let old: Cache = std::fs::read(cache)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .filter(|c: &Cache| c.patterns == patterns)
+        .unwrap_or_default();
     let mut new = Cache { patterns: patterns.to_vec(), dirs: HashMap::with_capacity(old.dirs.len()) };
     let mut changed = old.dirs.is_empty();
     // The folders seen last time, checked on a few threads: one stat each, but tens of thousands.
@@ -55,7 +80,16 @@ pub fn find(root: &Path, patterns: &[String], cache: &Path) -> Vec<PathBuf> {
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
         let chunk = known.len().div_ceil(threads).max(1);
         std::thread::scope(|sc| {
-            let hs: Vec<_> = known.chunks(chunk).map(|c| sc.spawn(move || c.iter().map(|r| (r.as_str(), mtime(&if r.is_empty() { root.to_path_buf() } else { root.join(r) }))).collect::<Vec<_>>())).collect();
+            let hs: Vec<_> = known
+                .chunks(chunk)
+                .map(|c| {
+                    sc.spawn(move || {
+                        c.iter()
+                            .map(|r| (r.as_str(), mtime(&if r.is_empty() { root.to_path_buf() } else { root.join(r) })))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
             hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
         })
     };
@@ -136,9 +170,18 @@ mod tests {
         std::fs::write(root.join("apps/web/.env.local"), "B=2").unwrap();
         std::fs::create_dir_all(root.join("apps/api")).unwrap();
         std::fs::write(root.join("apps/api/.env"), "C=3").unwrap();
-        assert_eq!(sorted(super::find(&root, &pats, &cache)), vec![".env", "apps/api/.env", "apps/web/.env.local"].into_iter().map(std::path::PathBuf::from).collect::<Vec<_>>());
+        assert_eq!(
+            sorted(super::find(&root, &pats, &cache)),
+            vec![".env", "apps/api/.env", "apps/web/.env.local"]
+                .into_iter()
+                .map(std::path::PathBuf::from)
+                .collect::<Vec<_>>()
+        );
         std::fs::remove_file(root.join(".env")).unwrap();
-        assert_eq!(sorted(super::find(&root, &pats, &cache)), vec!["apps/api/.env", "apps/web/.env.local"].into_iter().map(std::path::PathBuf::from).collect::<Vec<_>>());
+        assert_eq!(
+            sorted(super::find(&root, &pats, &cache)),
+            vec!["apps/api/.env", "apps/web/.env.local"].into_iter().map(std::path::PathBuf::from).collect::<Vec<_>>()
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 }

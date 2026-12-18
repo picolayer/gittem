@@ -35,7 +35,25 @@ const DIAG_QUIET: Duration = Duration::from_millis(400);
 fn skip_component(name: &str) -> bool {
     matches!(
         name,
-        "node_modules" | "target" | "dist" | "build" | ".next" | ".venv" | "venv" | "__pycache__" | "coverage" | ".turbo" | ".cache" | ".pytest_cache" | ".mypy_cache" | ".ruff_cache" | "storybook-static" | ".DS_Store" | ".idea" | "bin" | "obj"
+        "node_modules"
+            | "target"
+            | "dist"
+            | "build"
+            | ".next"
+            | ".venv"
+            | "venv"
+            | "__pycache__"
+            | "coverage"
+            | ".turbo"
+            | ".cache"
+            | ".pytest_cache"
+            | ".mypy_cache"
+            | ".ruff_cache"
+            | "storybook-static"
+            | ".DS_Store"
+            | ".idea"
+            | "bin"
+            | "obj"
     )
 }
 
@@ -63,8 +81,14 @@ impl Ignores {
     fn ignored(&self, rel: &Path) -> bool {
         // The changed path may be a folder, or already gone: try it both as a file and as a
         // folder, so `test-results/` rules match the folder's own create/delete events.
-        let hit = |gi: &Gitignore, p: &Path| gi.matched_path_or_any_parents(p, false).is_ignore() || gi.matched(p, true).is_ignore();
-        hit(&self.root, rel) || self.nested.iter().any(|(dir, gi)| rel.strip_prefix(dir).is_ok_and(|sub| !sub.as_os_str().is_empty() && hit(gi, sub)))
+        let hit = |gi: &Gitignore, p: &Path| {
+            gi.matched_path_or_any_parents(p, false).is_ignore() || gi.matched(p, true).is_ignore()
+        };
+        hit(&self.root, rel)
+            || self
+                .nested
+                .iter()
+                .any(|(dir, gi)| rel.strip_prefix(dir).is_ok_and(|sub| !sub.as_os_str().is_empty() && hit(gi, sub)))
     }
 }
 
@@ -85,7 +109,12 @@ fn gitignore(root: &Path) -> Ignores {
     let root_gi = b.build().unwrap_or_else(|_| Gitignore::empty());
     // Nested .gitignore files (the walk itself skips ignored folders, so this stays quick).
     let mut nested = Vec::new();
-    for e in ignore::WalkBuilder::new(root).hidden(false).filter_entry(|e| !e.file_name().to_str().is_some_and(|n| n == ".git" || skip_component(n))).build().flatten() {
+    for e in ignore::WalkBuilder::new(root)
+        .hidden(false)
+        .filter_entry(|e| !e.file_name().to_str().is_some_and(|n| n == ".git" || skip_component(n)))
+        .build()
+        .flatten()
+    {
         if e.file_name() == ".gitignore" && e.depth() > 1 {
             let dir = e.path().parent().unwrap_or(root);
             let (gi, _) = Gitignore::new(e.path());
@@ -104,7 +133,11 @@ fn read_wts(root: &Path) -> Vec<Wt> {
             // A linked worktree's `.git` file points at its admin folder in the main repo.
             let admin = std::fs::read_to_string(path.join(".git"))
                 .ok()
-                .and_then(|t| t.trim().strip_prefix("gitdir: ").map(|g| Path::new(g).file_name().map(|n| n.to_string_lossy().into_owned())))
+                .and_then(|t| {
+                    t.trim()
+                        .strip_prefix("gitdir: ")
+                        .map(|g| Path::new(g).file_name().map(|n| n.to_string_lossy().into_owned()))
+                })
                 .flatten();
             Wt { main: path == main, path, head, branch, detached, locked, prunable, admin }
         })
@@ -120,7 +153,13 @@ pub fn spawn(hub: SharedHub) {
 
 /// Pull requests for a project's worktree branches (cached a minute in the forge cache; a stale
 /// answer comes back at once and refreshes in the background).
-fn pulls(hub: &SharedHub, rt: &tokio::runtime::Handle, project: &str, root: &Path, branches: Vec<String>) -> Vec<crate::forge::ChangeRequest> {
+fn pulls(
+    hub: &SharedHub,
+    rt: &tokio::runtime::Handle,
+    project: &str,
+    root: &Path,
+    branches: Vec<String>,
+) -> Vec<crate::forge::ChangeRequest> {
     if !branches.is_empty() {
         rt.block_on(hub.forge.branch_pulls(project, root, branches));
     }
@@ -129,7 +168,16 @@ fn pulls(hub: &SharedHub, rt: &tokio::runtime::Handle, project: &str, root: &Pat
 
 /// What a set of worktrees needs: inspected in the background, results stored and announced.
 #[allow(clippy::too_many_arguments)]
-fn refresh_worktrees(hub: &SharedHub, rt: &tokio::runtime::Handle, project: &str, root: &Path, base: Option<String>, targets: Vec<(PathBuf, String, Option<String>, bool, bool, bool, bool)>, activity: HashMap<PathBuf, u64>, busy: Arc<Mutex<HashSet<String>>>) {
+fn refresh_worktrees(
+    hub: &SharedHub,
+    rt: &tokio::runtime::Handle,
+    project: &str,
+    root: &Path,
+    base: Option<String>,
+    targets: Vec<(PathBuf, String, Option<String>, bool, bool, bool, bool)>,
+    activity: HashMap<PathBuf, u64>,
+    busy: Arc<Mutex<HashSet<String>>>,
+) {
     let hub = hub.clone();
     let rt = rt.clone();
     let root = root.to_path_buf();
@@ -142,8 +190,21 @@ fn refresh_worktrees(hub: &SharedHub, rt: &tokio::runtime::Handle, project: &str
             for _ in 0..3 {
                 sc.spawn(|| {
                     loop {
-                        let Some((path, head, branch, detached, locked, prunable, main)) = jobs.lock().unwrap().next() else { break };
-                        let w = worktrees::inspect(&path, main, &head, branch, detached, locked, prunable, base.as_deref(), activity.get(&path).copied());
+                        let Some((path, head, branch, detached, locked, prunable, main)) = jobs.lock().unwrap().next()
+                        else {
+                            break;
+                        };
+                        let w = worktrees::inspect(
+                            &path,
+                            main,
+                            &head,
+                            branch,
+                            detached,
+                            locked,
+                            prunable,
+                            base.as_deref(),
+                            activity.get(&path).copied(),
+                        );
                         results.lock().unwrap().push(w);
                     }
                 });
@@ -212,7 +273,18 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
                     continue;
                 }
                 let root = p.path.canonicalize().unwrap_or_else(|_| p.path.clone());
-                projects.insert(p.id.clone(), Proj { id: p.id.clone(), handle: p.clone(), ignore: gitignore(&root), base: worktrees::default_branch(&root), root, wts: Vec::new(), listed_at: Instant::now() - RELIST });
+                projects.insert(
+                    p.id.clone(),
+                    Proj {
+                        id: p.id.clone(),
+                        handle: p.clone(),
+                        ignore: gitignore(&root),
+                        base: worktrees::default_branch(&root),
+                        root,
+                        wts: Vec::new(),
+                        listed_at: Instant::now() - RELIST,
+                    },
+                );
                 relist.insert(p.id.clone());
             }
         }
@@ -226,7 +298,8 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             let Some(p) = projects.get_mut(&id) else { continue };
             p.listed_at = Instant::now();
             let fresh = read_wts(&p.root);
-            let old: HashMap<PathBuf, (String, Option<String>)> = p.wts.iter().map(|w| (w.path.clone(), (w.head.clone(), w.branch.clone()))).collect();
+            let old: HashMap<PathBuf, (String, Option<String>)> =
+                p.wts.iter().map(|w| (w.path.clone(), (w.head.clone(), w.branch.clone()))).collect();
             let new_paths: HashSet<PathBuf> = fresh.iter().map(|w| w.path.clone()).collect();
             for w in &p.wts {
                 if !new_paths.contains(&w.path) && watched.remove(&w.path) {
@@ -247,17 +320,32 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
                         pending_src.entry(id.clone()).or_insert((now, now, 1));
                     }
                 } else if cant_watch.insert(p.root.clone()) {
-                    tracing::warn!("can't watch {}: edits there are picked up only when it's reindexed", p.root.display());
+                    tracing::warn!(
+                        "can't watch {}: edits there are picked up only when it's reindexed",
+                        p.root.display()
+                    );
                 }
             }
             let mut targets = Vec::new();
             for w in &fresh {
-                if !w.main && !watched.contains(&w.path) && w.path.is_dir() && watcher.watch(&w.path, RecursiveMode::Recursive).is_ok() {
+                if !w.main
+                    && !watched.contains(&w.path)
+                    && w.path.is_dir()
+                    && watcher.watch(&w.path, RecursiveMode::Recursive).is_ok()
+                {
                     watched.insert(w.path.clone());
                 }
                 let changed = old.get(&w.path).is_none_or(|(h, b)| *h != w.head || *b != w.branch);
                 if changed || !hub.has_worktree(&id, &w.path) {
-                    targets.push((w.path.clone(), w.head.clone(), w.branch.clone(), w.detached, w.locked, w.prunable, w.main));
+                    targets.push((
+                        w.path.clone(),
+                        w.head.clone(),
+                        w.branch.clone(),
+                        w.detached,
+                        w.locked,
+                        w.prunable,
+                        w.main,
+                    ));
                 }
             }
             p.wts = fresh;
@@ -277,7 +365,9 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
         // ---- events ----
         // Wake at the next reindex that falls due, so a save isn't held for a whole tick.
         let next_src = pending_src.values().map(|&(first, last, n)| (last + src_quiet(n)).min(first + MAX_WAIT)).min();
-        let deadline = next_src.map_or(Instant::now() + Duration::from_millis(250), |d| d.min(Instant::now() + Duration::from_millis(250)));
+        let deadline = next_src.map_or(Instant::now() + Duration::from_millis(250), |d| {
+            d.min(Instant::now() + Duration::from_millis(250))
+        });
         let mut lsp_changed: HashSet<PathBuf> = HashSet::new();
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -293,7 +383,10 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             for path in &ev.paths {
                 classify(path, &projects, now, &mut pending_src, &mut pending_wt, &mut relist, &mut activity);
                 // Source and config files only: checkers write their own state (tsbuildinfo, caches).
-                let source = crate::diagnostics::file_lang(&path.to_string_lossy()).is_some() || path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e, "json" | "jsonc" | "toml" | "yaml" | "yml" | "cfg" | "ini" | "csproj" | "props"));
+                let source = crate::diagnostics::file_lang(&path.to_string_lossy()).is_some()
+                    || path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                        matches!(e, "json" | "jsonc" | "toml" | "yaml" | "yml" | "cfg" | "ini" | "csproj" | "props")
+                    });
                 if source && !path.components().any(|c| c.as_os_str() == ".git") {
                     if crate::index::Lang::from_path(path).is_some() {
                         lsp_changed.insert(path.clone());
@@ -314,7 +407,8 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
 
         // ---- due work ----
         let now = Instant::now();
-        let due_diag: Vec<(String, PathBuf)> = pending_diag.iter().filter(|(_, last)| now - **last >= DIAG_QUIET).map(|(k, _)| k.clone()).collect();
+        let due_diag: Vec<(String, PathBuf)> =
+            pending_diag.iter().filter(|(_, last)| now - **last >= DIAG_QUIET).map(|(k, _)| k.clone()).collect();
         for k in due_diag {
             pending_diag.remove(&k);
             if let Some(p) = projects.get(&k.0) {
@@ -323,7 +417,11 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
                 }
             }
         }
-        let due: Vec<String> = pending_src.iter().filter(|(_, (first, last, n))| now - *last >= src_quiet(*n) || now - *first >= MAX_WAIT).map(|(id, _)| id.clone()).collect();
+        let due: Vec<String> = pending_src
+            .iter()
+            .filter(|(_, (first, last, n))| now - *last >= src_quiet(*n) || now - *first >= MAX_WAIT)
+            .map(|(id, _)| id.clone())
+            .collect();
         for id in due {
             if !reindexing.lock().unwrap().insert(id.clone()) {
                 continue; // one at a time per project; the pending mark stays for the next round
@@ -342,7 +440,11 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
                 busy.lock().unwrap().remove(&p.id);
             });
         }
-        let due_wt: Vec<(String, PathBuf)> = pending_wt.iter().filter(|(_, (first, last))| now - *last >= WT_QUIET || now - *first >= MAX_WAIT).map(|(k, _)| k.clone()).collect();
+        let due_wt: Vec<(String, PathBuf)> = pending_wt
+            .iter()
+            .filter(|(_, (first, last))| now - *last >= WT_QUIET || now - *first >= MAX_WAIT)
+            .map(|(k, _)| k.clone())
+            .collect();
         let mut per_project: HashMap<String, Vec<PathBuf>> = HashMap::new();
         for k in due_wt {
             per_project.entry(k.0.clone()).or_default().push(k.1.clone());
@@ -362,7 +464,11 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             let all = paths.iter().any(|x| x.as_os_str().is_empty());
             // HEAD/branch may have moved: read them fresh for the targets.
             let fresh = read_wts(&p.root);
-            let targets: Vec<_> = fresh.iter().filter(|w| all || want.contains(&w.path)).map(|w| (w.path.clone(), w.head.clone(), w.branch.clone(), w.detached, w.locked, w.prunable, w.main)).collect();
+            let targets: Vec<_> = fresh
+                .iter()
+                .filter(|w| all || want.contains(&w.path))
+                .map(|w| (w.path.clone(), w.head.clone(), w.branch.clone(), w.detached, w.locked, w.prunable, w.main))
+                .collect();
             refresh_worktrees(&hub, &rt, &id, &p.root, p.base.clone(), targets, activity.clone(), wt_busy.clone());
         }
 
@@ -396,7 +502,8 @@ fn classify(
         // Linked worktrees first: they may live inside the project folder (.claude/worktrees).
         if let Some(w) = p.wts.iter().filter(|w| !w.main).find(|w| path.starts_with(&w.path)) {
             let rel = path.strip_prefix(&w.path).unwrap_or(path);
-            let first = rel.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
+            let first =
+                rel.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
             if first == ".git" || rel.components().any(|c| skip_component(&c.as_os_str().to_string_lossy())) {
                 return;
             }
@@ -447,7 +554,11 @@ fn classify(
             }
             return;
         }
-        if first.is_empty() || std::iter::once(first.as_str()).chain(rel.components().skip(1).map(|c| c.as_os_str().to_str().unwrap_or(""))).any(skip_component) {
+        if first.is_empty()
+            || std::iter::once(first.as_str())
+                .chain(rel.components().skip(1).map(|c| c.as_os_str().to_str().unwrap_or("")))
+                .any(skip_component)
+        {
             return;
         }
         if p.ignore.ignored(rel) {

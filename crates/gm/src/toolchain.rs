@@ -62,43 +62,407 @@ const TSC_ENV: &[(&str, &str)] = &[("NODE_OPTIONS", "--max-old-space-size=8192")
 
 pub const TOOLS: &[ToolDef] = &[
     // Python
-    ToolDef { name: "ruff", lang: "python", job: "lint", unit: "pyproject.toml", bin: "ruff", args: &["check", "--output-format", "concise", "--no-fix", "--force-exclude", "--quiet", "{files}"], scoped: true, output: Output::Concise, watch: &[], install: "uv add --dev ruff", signals: &["ruff", "[tool.ruff]", "ruff.toml"], env: &[] },
-    ToolDef { name: "ty", lang: "python", job: "typecheck", unit: "pyproject.toml", bin: "ty", args: &["check", "--output-format", "concise", "--no-progress"], scoped: false, output: Output::Concise, watch: &["check", "--watch", "--output-format", "concise", "--no-progress"], install: "uv add --dev ty", signals: &["ty", "[tool.ty]", "ty.toml"], env: &[] },
-    ToolDef { name: "pyright", lang: "python", job: "typecheck", unit: "pyproject.toml", bin: "pyright", args: &[], scoped: false, output: Output::Concise, watch: &[], install: "uv add --dev pyright", signals: &["pyright", "[tool.pyright]", "pyrightconfig.json"], env: &[] },
-    ToolDef { name: "mypy", lang: "python", job: "typecheck", unit: "pyproject.toml", bin: "mypy", args: &["--show-column-numbers", "--no-error-summary", "--no-pretty", "."], scoped: false, output: Output::Concise, watch: &[], install: "uv add --dev mypy", signals: &["mypy", "[tool.mypy]", "mypy.ini"], env: &[] },
-    ToolDef { name: "ruff-format", lang: "python", job: "format", unit: "pyproject.toml", bin: "ruff", args: &["format", "--check", "--force-exclude", "--quiet", "{files}"], scoped: true, output: Output::ExitCode, watch: &[], install: "uv add --dev ruff", signals: &["ruff", "[tool.ruff]"], env: &[] },
-    ToolDef { name: "pytest", lang: "python", job: "test", unit: "pyproject.toml", bin: "pytest", args: &["-q", "{files}"], scoped: true, output: Output::ExitCode, watch: &[], install: "uv add --dev pytest", signals: &["pytest", "[tool.pytest", "pytest.ini", "conftest.py"], env: &[] },
-    ToolDef { name: "pytest-cov", lang: "python", job: "coverage", unit: "pyproject.toml", bin: "pytest", args: &["-q", "-p", "no:cacheprovider", "--cov", "--cov-report=lcov:{out}", "{files}"], scoped: true, output: Output::ExitCode, watch: &[], install: "uv add --dev pytest-cov", signals: &["pytest-cov", "coverage", "[tool.coverage"], env: &[] },
+    ToolDef {
+        name: "ruff",
+        lang: "python",
+        job: "lint",
+        unit: "pyproject.toml",
+        bin: "ruff",
+        args: &["check", "--output-format", "concise", "--no-fix", "--force-exclude", "--quiet", "{files}"],
+        scoped: true,
+        output: Output::Concise,
+        watch: &[],
+        install: "uv add --dev ruff",
+        signals: &["ruff", "[tool.ruff]", "ruff.toml"],
+        env: &[],
+    },
+    ToolDef {
+        name: "ty",
+        lang: "python",
+        job: "typecheck",
+        unit: "pyproject.toml",
+        bin: "ty",
+        args: &["check", "--output-format", "concise", "--no-progress"],
+        scoped: false,
+        output: Output::Concise,
+        watch: &["check", "--watch", "--output-format", "concise", "--no-progress"],
+        install: "uv add --dev ty",
+        signals: &["ty", "[tool.ty]", "ty.toml"],
+        env: &[],
+    },
+    ToolDef {
+        name: "pyright",
+        lang: "python",
+        job: "typecheck",
+        unit: "pyproject.toml",
+        bin: "pyright",
+        args: &[],
+        scoped: false,
+        output: Output::Concise,
+        watch: &[],
+        install: "uv add --dev pyright",
+        signals: &["pyright", "[tool.pyright]", "pyrightconfig.json"],
+        env: &[],
+    },
+    ToolDef {
+        name: "mypy",
+        lang: "python",
+        job: "typecheck",
+        unit: "pyproject.toml",
+        bin: "mypy",
+        args: &["--show-column-numbers", "--no-error-summary", "--no-pretty", "."],
+        scoped: false,
+        output: Output::Concise,
+        watch: &[],
+        install: "uv add --dev mypy",
+        signals: &["mypy", "[tool.mypy]", "mypy.ini"],
+        env: &[],
+    },
+    ToolDef {
+        name: "ruff-format",
+        lang: "python",
+        job: "format",
+        unit: "pyproject.toml",
+        bin: "ruff",
+        args: &["format", "--check", "--force-exclude", "--quiet", "{files}"],
+        scoped: true,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "uv add --dev ruff",
+        signals: &["ruff", "[tool.ruff]"],
+        env: &[],
+    },
+    ToolDef {
+        name: "pytest",
+        lang: "python",
+        job: "test",
+        unit: "pyproject.toml",
+        bin: "pytest",
+        args: &["-q", "{files}"],
+        scoped: true,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "uv add --dev pytest",
+        signals: &["pytest", "[tool.pytest", "pytest.ini", "conftest.py"],
+        env: &[],
+    },
+    ToolDef {
+        name: "pytest-cov",
+        lang: "python",
+        job: "coverage",
+        unit: "pyproject.toml",
+        bin: "pytest",
+        args: &["-q", "-p", "no:cacheprovider", "--cov", "--cov-report=lcov:{out}", "{files}"],
+        scoped: true,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "uv add --dev pytest-cov",
+        signals: &["pytest-cov", "coverage", "[tool.coverage"],
+        env: &[],
+    },
     // TypeScript / JavaScript
-    ToolDef { name: "tsc", lang: "typescript", job: "typecheck", unit: "tsconfig.json", bin: "tsc", args: &["--noEmit", "--pretty", "false", "-p", "tsconfig.json"], scoped: false, output: Output::Paren, watch: &["--noEmit", "--pretty", "false", "--watch", "--preserveWatchOutput", "--watchFile", "useFsEventsOnParentDirectory", "--watchDirectory", "useFsEvents", "-p", "tsconfig.json"], install: "pnpm add -D typescript", signals: &["typescript"], env: TSC_ENV },
-    ToolDef { name: "oxlint", lang: "typescript", job: "lint", unit: "package.json", bin: "oxlint", args: &["--format=unix", "{files}"], scoped: true, output: Output::Concise, watch: &[], install: "pnpm add -D oxlint", signals: &["oxlint", ".oxlintrc.json"], env: &[] },
-    ToolDef { name: "oxfmt", lang: "typescript", job: "format", unit: "package.json", bin: "oxfmt", args: &["--check", "{files}"], scoped: true, output: Output::ExitCode, watch: &[], install: "pnpm add -D oxfmt", signals: &["oxfmt", ".oxfmtrc.json"], env: &[] },
-    ToolDef { name: "biome", lang: "typescript", job: "lint", unit: "package.json", bin: "biome", args: &["lint", "--reporter=github", "{files}"], scoped: true, output: Output::Github, watch: &[], install: "pnpm add -D @biomejs/biome", signals: &["@biomejs/biome", "biome.json", "biome.jsonc"], env: &[] },
-    ToolDef { name: "eslint", lang: "typescript", job: "lint", unit: "package.json", bin: "eslint", args: &["-f", "json", "{files}"], scoped: true, output: Output::EslintJson, watch: &[], install: "pnpm add -D eslint", signals: &["eslint", "eslint.config.js", "eslint.config.mjs", ".eslintrc.json", ".eslintrc.js"], env: &[] },
-    ToolDef { name: "biome-format", lang: "typescript", job: "format", unit: "package.json", bin: "biome", args: &["format", "{files}"], scoped: true, output: Output::ExitCode, watch: &[], install: "pnpm add -D @biomejs/biome", signals: &["@biomejs/biome"], env: &[] },
-    ToolDef { name: "prettier", lang: "typescript", job: "format", unit: "package.json", bin: "prettier", args: &["--check", "{files}"], scoped: true, output: Output::ExitCode, watch: &[], install: "pnpm add -D prettier", signals: &["prettier", ".prettierrc", ".prettierrc.json", "prettier.config.js"], env: &[] },
-    ToolDef { name: "vitest", lang: "typescript", job: "test", unit: "package.json", bin: "vitest", args: &["run", "{files}"], scoped: true, output: Output::ExitCode, watch: &[], install: "pnpm add -D vitest", signals: &["vitest"], env: &[] },
-    ToolDef { name: "vitest-cov", lang: "typescript", job: "coverage", unit: "package.json", bin: "vitest", args: &["run", "--coverage", "--coverage.reporter=lcov", "--coverage.reportsDirectory={outdir}", "{files}"], scoped: true, output: Output::ExitCode, watch: &[], install: "pnpm add -D vitest @vitest/coverage-v8", signals: &["@vitest/coverage-v8", "@vitest/coverage-istanbul"], env: &[] },
-    ToolDef { name: "jest-cov", lang: "typescript", job: "coverage", unit: "package.json", bin: "jest", args: &["--coverage", "--coverageReporters=lcov", "--coverageDirectory={outdir}", "{files}"], scoped: true, output: Output::ExitCode, watch: &[], install: "pnpm add -D jest", signals: &["jest"], env: &[] },
-    ToolDef { name: "jest", lang: "typescript", job: "test", unit: "package.json", bin: "jest", args: &["{files}"], scoped: true, output: Output::ExitCode, watch: &[], install: "pnpm add -D jest", signals: &["jest"], env: &[] },
+    ToolDef {
+        name: "tsc",
+        lang: "typescript",
+        job: "typecheck",
+        unit: "tsconfig.json",
+        bin: "tsc",
+        args: &["--noEmit", "--pretty", "false", "-p", "tsconfig.json"],
+        scoped: false,
+        output: Output::Paren,
+        watch: &[
+            "--noEmit",
+            "--pretty",
+            "false",
+            "--watch",
+            "--preserveWatchOutput",
+            "--watchFile",
+            "useFsEventsOnParentDirectory",
+            "--watchDirectory",
+            "useFsEvents",
+            "-p",
+            "tsconfig.json",
+        ],
+        install: "pnpm add -D typescript",
+        signals: &["typescript"],
+        env: TSC_ENV,
+    },
+    ToolDef {
+        name: "oxlint",
+        lang: "typescript",
+        job: "lint",
+        unit: "package.json",
+        bin: "oxlint",
+        args: &["--format=unix", "{files}"],
+        scoped: true,
+        output: Output::Concise,
+        watch: &[],
+        install: "pnpm add -D oxlint",
+        signals: &["oxlint", ".oxlintrc.json"],
+        env: &[],
+    },
+    ToolDef {
+        name: "oxfmt",
+        lang: "typescript",
+        job: "format",
+        unit: "package.json",
+        bin: "oxfmt",
+        args: &["--check", "{files}"],
+        scoped: true,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "pnpm add -D oxfmt",
+        signals: &["oxfmt", ".oxfmtrc.json"],
+        env: &[],
+    },
+    ToolDef {
+        name: "biome",
+        lang: "typescript",
+        job: "lint",
+        unit: "package.json",
+        bin: "biome",
+        args: &["lint", "--reporter=github", "{files}"],
+        scoped: true,
+        output: Output::Github,
+        watch: &[],
+        install: "pnpm add -D @biomejs/biome",
+        signals: &["@biomejs/biome", "biome.json", "biome.jsonc"],
+        env: &[],
+    },
+    ToolDef {
+        name: "eslint",
+        lang: "typescript",
+        job: "lint",
+        unit: "package.json",
+        bin: "eslint",
+        args: &["-f", "json", "{files}"],
+        scoped: true,
+        output: Output::EslintJson,
+        watch: &[],
+        install: "pnpm add -D eslint",
+        signals: &["eslint", "eslint.config.js", "eslint.config.mjs", ".eslintrc.json", ".eslintrc.js"],
+        env: &[],
+    },
+    ToolDef {
+        name: "biome-format",
+        lang: "typescript",
+        job: "format",
+        unit: "package.json",
+        bin: "biome",
+        args: &["format", "{files}"],
+        scoped: true,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "pnpm add -D @biomejs/biome",
+        signals: &["@biomejs/biome"],
+        env: &[],
+    },
+    ToolDef {
+        name: "prettier",
+        lang: "typescript",
+        job: "format",
+        unit: "package.json",
+        bin: "prettier",
+        args: &["--check", "{files}"],
+        scoped: true,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "pnpm add -D prettier",
+        signals: &["prettier", ".prettierrc", ".prettierrc.json", "prettier.config.js"],
+        env: &[],
+    },
+    ToolDef {
+        name: "vitest",
+        lang: "typescript",
+        job: "test",
+        unit: "package.json",
+        bin: "vitest",
+        args: &["run", "{files}"],
+        scoped: true,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "pnpm add -D vitest",
+        signals: &["vitest"],
+        env: &[],
+    },
+    ToolDef {
+        name: "vitest-cov",
+        lang: "typescript",
+        job: "coverage",
+        unit: "package.json",
+        bin: "vitest",
+        args: &["run", "--coverage", "--coverage.reporter=lcov", "--coverage.reportsDirectory={outdir}", "{files}"],
+        scoped: true,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "pnpm add -D vitest @vitest/coverage-v8",
+        signals: &["@vitest/coverage-v8", "@vitest/coverage-istanbul"],
+        env: &[],
+    },
+    ToolDef {
+        name: "jest-cov",
+        lang: "typescript",
+        job: "coverage",
+        unit: "package.json",
+        bin: "jest",
+        args: &["--coverage", "--coverageReporters=lcov", "--coverageDirectory={outdir}", "{files}"],
+        scoped: true,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "pnpm add -D jest",
+        signals: &["jest"],
+        env: &[],
+    },
+    ToolDef {
+        name: "jest",
+        lang: "typescript",
+        job: "test",
+        unit: "package.json",
+        bin: "jest",
+        args: &["{files}"],
+        scoped: true,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "pnpm add -D jest",
+        signals: &["jest"],
+        env: &[],
+    },
     // Rust
-    ToolDef { name: "cargo-check", lang: "rust", job: "typecheck", unit: "Cargo.toml", bin: "cargo", args: &["check", "--all-targets", "--message-format=json", "--quiet"], scoped: false, output: Output::CargoJson, watch: &[], install: "rustup default stable", signals: &["[package]", "[workspace]"], env: &[] },
-    ToolDef { name: "clippy", lang: "rust", job: "lint", unit: "Cargo.toml", bin: "cargo", args: &["clippy", "--all-targets", "--message-format=json", "--quiet"], scoped: false, output: Output::CargoJson, watch: &[], install: "rustup component add clippy", signals: &["[package]", "[workspace]"], env: &[] },
-    ToolDef { name: "rustfmt", lang: "rust", job: "format", unit: "Cargo.toml", bin: "cargo", args: &["fmt", "--check"], scoped: false, output: Output::ExitCode, watch: &[], install: "rustup component add rustfmt", signals: &["[package]", "[workspace]"], env: &[] },
-    ToolDef { name: "cargo-test", lang: "rust", job: "test", unit: "Cargo.toml", bin: "cargo", args: &["test", "--quiet"], scoped: false, output: Output::ExitCode, watch: &[], install: "rustup default stable", signals: &["[package]", "[workspace]"], env: &[] },
-    ToolDef { name: "cargo-llvm-cov", lang: "rust", job: "coverage", unit: "Cargo.toml", bin: "cargo", args: &["llvm-cov", "--lcov", "--output-path", "{out}"], scoped: false, output: Output::ExitCode, watch: &[], install: "cargo install cargo-llvm-cov && rustup component add llvm-tools-preview", signals: &["[package]", "[workspace]"], env: &[] },
+    ToolDef {
+        name: "cargo-check",
+        lang: "rust",
+        job: "typecheck",
+        unit: "Cargo.toml",
+        bin: "cargo",
+        args: &["check", "--all-targets", "--message-format=json", "--quiet"],
+        scoped: false,
+        output: Output::CargoJson,
+        watch: &[],
+        install: "rustup default stable",
+        signals: &["[package]", "[workspace]"],
+        env: &[],
+    },
+    ToolDef {
+        name: "clippy",
+        lang: "rust",
+        job: "lint",
+        unit: "Cargo.toml",
+        bin: "cargo",
+        args: &["clippy", "--all-targets", "--message-format=json", "--quiet"],
+        scoped: false,
+        output: Output::CargoJson,
+        watch: &[],
+        install: "rustup component add clippy",
+        signals: &["[package]", "[workspace]"],
+        env: &[],
+    },
+    ToolDef {
+        name: "rustfmt",
+        lang: "rust",
+        job: "format",
+        unit: "Cargo.toml",
+        bin: "cargo",
+        args: &["fmt", "--check"],
+        scoped: false,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "rustup component add rustfmt",
+        signals: &["[package]", "[workspace]"],
+        env: &[],
+    },
+    ToolDef {
+        name: "cargo-test",
+        lang: "rust",
+        job: "test",
+        unit: "Cargo.toml",
+        bin: "cargo",
+        args: &["test", "--quiet"],
+        scoped: false,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "rustup default stable",
+        signals: &["[package]", "[workspace]"],
+        env: &[],
+    },
+    ToolDef {
+        name: "cargo-llvm-cov",
+        lang: "rust",
+        job: "coverage",
+        unit: "Cargo.toml",
+        bin: "cargo",
+        args: &["llvm-cov", "--lcov", "--output-path", "{out}"],
+        scoped: false,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "cargo install cargo-llvm-cov && rustup component add llvm-tools-preview",
+        signals: &["[package]", "[workspace]"],
+        env: &[],
+    },
     // C#
-    ToolDef { name: "dotnet-build", lang: "csharp", job: "typecheck", unit: ".csproj", bin: "dotnet", args: &["build", "--nologo", "-v", "q", "-clp:NoSummary", "--no-restore"], scoped: false, output: Output::Paren, watch: &[], install: "install the .NET SDK (gm up --yes does)", signals: &[".csproj"], env: &[] },
-    ToolDef { name: "dotnet-format", lang: "csharp", job: "format", unit: ".csproj", bin: "dotnet", args: &["format", "--verify-no-changes", "--no-restore"], scoped: false, output: Output::ExitCode, watch: &[], install: "install the .NET SDK (gm up --yes does)", signals: &[".csproj"], env: &[] },
-    ToolDef { name: "dotnet-test", lang: "csharp", job: "test", unit: ".csproj", bin: "dotnet", args: &["test", "--nologo", "--no-restore"], scoped: false, output: Output::ExitCode, watch: &[], install: "install the .NET SDK (gm up --yes does)", signals: &["Microsoft.NET.Test.Sdk"], env: &[] },
-    ToolDef { name: "dotnet-cov", lang: "csharp", job: "coverage", unit: ".csproj", bin: "dotnet", args: &["test", "--nologo", "--collect:XPlat Code Coverage", "--results-directory", "{outdir}"], scoped: false, output: Output::ExitCode, watch: &[], install: "dotnet add package coverlet.collector", signals: &["coverlet.collector"], env: &[] },
+    ToolDef {
+        name: "dotnet-build",
+        lang: "csharp",
+        job: "typecheck",
+        unit: ".csproj",
+        bin: "dotnet",
+        args: &["build", "--nologo", "-v", "q", "-clp:NoSummary", "--no-restore"],
+        scoped: false,
+        output: Output::Paren,
+        watch: &[],
+        install: "install the .NET SDK (gm up --yes does)",
+        signals: &[".csproj"],
+        env: &[],
+    },
+    ToolDef {
+        name: "dotnet-format",
+        lang: "csharp",
+        job: "format",
+        unit: ".csproj",
+        bin: "dotnet",
+        args: &["format", "--verify-no-changes", "--no-restore"],
+        scoped: false,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "install the .NET SDK (gm up --yes does)",
+        signals: &[".csproj"],
+        env: &[],
+    },
+    ToolDef {
+        name: "dotnet-test",
+        lang: "csharp",
+        job: "test",
+        unit: ".csproj",
+        bin: "dotnet",
+        args: &["test", "--nologo", "--no-restore"],
+        scoped: false,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "install the .NET SDK (gm up --yes does)",
+        signals: &["Microsoft.NET.Test.Sdk"],
+        env: &[],
+    },
+    ToolDef {
+        name: "dotnet-cov",
+        lang: "csharp",
+        job: "coverage",
+        unit: ".csproj",
+        bin: "dotnet",
+        args: &["test", "--nologo", "--collect:XPlat Code Coverage", "--results-directory", "{outdir}"],
+        scoped: false,
+        output: Output::ExitCode,
+        watch: &[],
+        install: "dotnet add package coverlet.collector",
+        signals: &["coverlet.collector"],
+        env: &[],
+    },
 ];
 
 pub const JOBS: &[&str] = &["typecheck", "lint", "format", "test", "coverage"];
 
 /// gittem's defaults for a language with nothing configured: fast and zero-config.
 /// Test runners gittem doesn't run itself; a unit using one gets no default runner.
-const OTHER_TEST_RUNNERS: &[&str] = &["@playwright/test", "mocha", "ava", "cypress", "@web/test-runner", "uvu", "tap", "nose2", "behave"];
+const OTHER_TEST_RUNNERS: &[&str] =
+    &["@playwright/test", "mocha", "ava", "cypress", "@web/test-runner", "uvu", "tap", "nose2", "behave"];
 
 pub fn default_tool(lang: &str, job: &str) -> Option<&'static str> {
     Some(match (lang, job) {
@@ -190,12 +554,21 @@ impl Toolchain {
 /// Folders holding a unit's project file, repo-relative, skipping vendored and build folders.
 pub fn find_units(root: &Path, unit: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let walker = ignore::WalkBuilder::new(root).hidden(true).max_depth(Some(6)).filter_entry(|e| !e.file_name().to_str().map(crate::index::skip_dir).unwrap_or(false)).build();
+    let walker = ignore::WalkBuilder::new(root)
+        .hidden(true)
+        .max_depth(Some(6))
+        .filter_entry(|e| !e.file_name().to_str().map(crate::index::skip_dir).unwrap_or(false))
+        .build();
     for e in walker.flatten() {
         let name = e.file_name().to_string_lossy();
         let hit = if unit.starts_with('.') { name.ends_with(unit) } else { name == unit };
         if hit && e.file_type().is_some_and(|t| t.is_file()) {
-            let dir = e.path().parent().and_then(|p| p.strip_prefix(root).ok()).map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+            let dir = e
+                .path()
+                .parent()
+                .and_then(|p| p.strip_prefix(root).ok())
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default();
             if !out.contains(&dir) {
                 out.push(dir);
             }
@@ -225,7 +598,8 @@ pub fn locate(root: &Path, unit: &str, bin: &str) -> Option<PathBuf> {
 /// rustup), so a tool `gm up` just installed is found before the shell's PATH knows about it.
 pub fn user_tool_dirs() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return vec![] };
-    let mut v = vec![home.join(".local/bin"), home.join(".cargo/bin"), home.join(".dotnet"), home.join(".dotnet/tools")];
+    let mut v =
+        vec![home.join(".local/bin"), home.join(".cargo/bin"), home.join(".dotnet"), home.join(".dotnet/tools")];
     // pnpm 10 links tools into PNPM_HOME, pnpm 11+ into PNPM_HOME/bin.
     let pnpm = pnpm_home();
     v.push(pnpm.join("bin"));
@@ -262,8 +636,29 @@ fn unit_text(root: &Path, unit_dir: &str, lang: &str) -> String {
     let d = root.join(unit_dir);
     let mut s = String::new();
     let files: &[&str] = match lang {
-        "python" => &["pyproject.toml", "ruff.toml", "ty.toml", "mypy.ini", "pyrightconfig.json", "pytest.ini", "conftest.py", "requirements-dev.txt", "requirements.txt"],
-        "typescript" => &["package.json", "biome.json", "biome.jsonc", "eslint.config.js", "eslint.config.mjs", ".eslintrc.json", ".eslintrc.js", ".prettierrc", ".prettierrc.json", "prettier.config.js"],
+        "python" => &[
+            "pyproject.toml",
+            "ruff.toml",
+            "ty.toml",
+            "mypy.ini",
+            "pyrightconfig.json",
+            "pytest.ini",
+            "conftest.py",
+            "requirements-dev.txt",
+            "requirements.txt",
+        ],
+        "typescript" => &[
+            "package.json",
+            "biome.json",
+            "biome.jsonc",
+            "eslint.config.js",
+            "eslint.config.mjs",
+            ".eslintrc.json",
+            ".eslintrc.js",
+            ".prettierrc",
+            ".prettierrc.json",
+            "prettier.config.js",
+        ],
         "rust" => &["Cargo.toml"],
         _ => &[],
     };
@@ -303,7 +698,8 @@ fn lang_of_index(name: &str) -> &'static str {
 fn declares(root: &Path, unit: &str, def: &ToolDef) -> bool {
     let dir = root.join(unit);
     match def.unit {
-        "package.json" | "pyproject.toml" => std::fs::read_to_string(dir.join(def.unit)).is_ok_and(|t| mentions(&t, def.bin) || def.signals.iter().any(|s| mentions(&t, s))),
+        "package.json" | "pyproject.toml" => std::fs::read_to_string(dir.join(def.unit))
+            .is_ok_and(|t| mentions(&t, def.bin) || def.signals.iter().any(|s| mentions(&t, s))),
         // A .NET project's packages (coverlet) and a Cargo project's tools come with its SDK and restore.
         ".csproj" | "Cargo.toml" => true,
         _ => false,
@@ -319,8 +715,19 @@ fn project_install(root: &Path, unit: &str, lang: &str) -> String {
         _ => {}
     }
     let locks: &[(&str, &str)] = match lang {
-        "python" => &[("uv.lock", "uv sync"), ("poetry.lock", "poetry install"), ("Pipfile.lock", "pipenv install --dev"), ("pyproject.toml", "uv sync")],
-        _ => &[("pnpm-lock.yaml", "pnpm install"), ("bun.lock", "bun install"), ("bun.lockb", "bun install"), ("yarn.lock", "yarn install"), ("package-lock.json", "npm install")],
+        "python" => &[
+            ("uv.lock", "uv sync"),
+            ("poetry.lock", "poetry install"),
+            ("Pipfile.lock", "pipenv install --dev"),
+            ("pyproject.toml", "uv sync"),
+        ],
+        _ => &[
+            ("pnpm-lock.yaml", "pnpm install"),
+            ("bun.lock", "bun install"),
+            ("bun.lockb", "bun install"),
+            ("yarn.lock", "yarn install"),
+            ("package-lock.json", "npm install"),
+        ],
     };
     let mut dir = root.join(unit);
     loop {
@@ -340,7 +747,10 @@ fn project_install(root: &Path, unit: &str, lang: &str) -> String {
 }
 
 pub fn resolve(root: &Path, languages: &BTreeMap<String, usize>) -> Toolchain {
-    let configured: ProjectFile = std::fs::read_to_string(root.join(crate::onboard::PROJECT_FILE)).ok().and_then(|t| serde_yaml_ng::from_str(&t).ok()).unwrap_or_default();
+    let configured: ProjectFile = std::fs::read_to_string(root.join(crate::onboard::PROJECT_FILE))
+        .ok()
+        .and_then(|t| serde_yaml_ng::from_str(&t).ok())
+        .unwrap_or_default();
     let mut langs: BTreeMap<String, usize> = BTreeMap::new();
     for (l, n) in languages {
         let g = lang_of_index(l);
@@ -357,7 +767,9 @@ pub fn resolve(root: &Path, languages: &BTreeMap<String, usize>) -> Toolchain {
                 continue;
             }
             let candidates: Vec<&'static ToolDef> = TOOLS.iter().filter(|t| t.lang == lang && t.job == *job).collect();
-            let (def, source): (&ToolDef, &'static str) = if let Some(name) = set.as_deref().and_then(def).filter(|d| d.lang == lang && d.job == *job) {
+            let (def, source): (&ToolDef, &'static str) = if let Some(name) =
+                set.as_deref().and_then(def).filter(|d| d.lang == lang && d.job == *job)
+            {
                 (name, "configured")
             } else {
                 // Detected: a candidate the repo mentions, in any of its units.
@@ -372,7 +784,9 @@ pub fn resolve(root: &Path, languages: &BTreeMap<String, usize>) -> Toolchain {
                     Some(t) => (*t, "detected"),
                     // Defaults only for a language the repo is built in (it has the project file).
                     None => match default_tool(lang, job).and_then(def) {
-                        Some(d) if !unit_cache.entry(d.unit).or_insert_with(|| find_units(root, d.unit)).is_empty() => (d, "default"),
+                        Some(d) if !unit_cache.entry(d.unit).or_insert_with(|| find_units(root, d.unit)).is_empty() => {
+                            (d, "default")
+                        }
                         _ => continue,
                     },
                 }
@@ -382,10 +796,14 @@ pub fn resolve(root: &Path, languages: &BTreeMap<String, usize>) -> Toolchain {
             // Detected and configured tools run in the units that use them (a configured tool no
             // unit mentions runs everywhere its project file is).
             if source != "default" {
-                let using: Vec<String> = units.iter().filter(|u| {
-                    let txt = unit_text(root, u, lang);
-                    def.signals.iter().any(|s| mentions(&txt, s))
-                }).cloned().collect();
+                let using: Vec<String> = units
+                    .iter()
+                    .filter(|u| {
+                        let txt = unit_text(root, u, lang);
+                        def.signals.iter().any(|s| mentions(&txt, s))
+                    })
+                    .cloned()
+                    .collect();
                 if !using.is_empty() || source == "detected" {
                     units = using;
                 }
@@ -396,7 +814,15 @@ pub fn resolve(root: &Path, languages: &BTreeMap<String, usize>) -> Toolchain {
             if source == "default" && matches!(*job, "test" | "coverage") {
                 units.retain(|u| {
                     let txt = unit_text(root, u, lang);
-                    !OTHER_TEST_RUNNERS.iter().chain(TOOLS.iter().filter(|t| t.lang == lang && t.job == "test" && t.name != def.name).flat_map(|t| t.signals.iter())).any(|s| mentions(&txt, s))
+                    !OTHER_TEST_RUNNERS
+                        .iter()
+                        .chain(
+                            TOOLS
+                                .iter()
+                                .filter(|t| t.lang == lang && t.job == "test" && t.name != def.name)
+                                .flat_map(|t| t.signals.iter()),
+                        )
+                        .any(|s| mentions(&txt, s))
                 });
                 if units.is_empty() {
                     continue;
@@ -415,12 +841,24 @@ pub fn resolve(root: &Path, languages: &BTreeMap<String, usize>) -> Toolchain {
                 "clippy" => Some("cargo-clippy"),
                 _ => None,
             };
-            let path = units.iter().find_map(|u| locate(root, u, def.bin)).filter(|_| plugin.is_none_or(|p| locate(root, "", p).is_some())).map(|p| p.to_string_lossy().to_string());
+            let path = units
+                .iter()
+                .find_map(|u| locate(root, u, def.bin))
+                .filter(|_| plugin.is_none_or(|p| locate(root, "", p).is_some()))
+                .map(|p| p.to_string_lossy().to_string());
             let install = match units.iter().find(|u| path.is_none() && source != "default" && declares(root, u, def)) {
                 Some(u) => project_install(root, u, lang),
                 None => def.install.to_string(),
             };
-            tools.push(Resolved { lang: lang.clone(), job: job.to_string(), tool: def.name, source, units, path, install });
+            tools.push(Resolved {
+                lang: lang.clone(),
+                job: job.to_string(),
+                tool: def.name,
+                source,
+                units,
+                path,
+                install,
+            });
         }
     }
     Toolchain { tools, languages: langs }

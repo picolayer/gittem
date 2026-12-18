@@ -203,7 +203,9 @@ impl Hub {
             worktrees: Default::default(),
             conflicts: Default::default(),
             watches: super::watches::Watches::new(projects_file.as_ref().map(|p| p.with_file_name("hub-watches.json"))),
-            context_history: super::context_quality::History::new(projects_file.as_ref().map(|p| p.with_file_name("hub-context-history.json"))),
+            context_history: super::context_quality::History::new(
+                projects_file.as_ref().map(|p| p.with_file_name("hub-context-history.json")),
+            ),
             team: super::team::Team::load(),
             cache: super::cache::Cache::new(),
             diag: Default::default(),
@@ -238,7 +240,12 @@ impl Hub {
                 j.view.status = "failed".into();
                 j.view.finished_at = j.view.finished_at.or(Some(now_ms()));
                 let seq = j.logs.len();
-                j.logs.push(LogLine { seq, stream: "system".into(), text: "hub restarted; the job's result was lost".into(), ts: now_ms() });
+                j.logs.push(LogLine {
+                    seq,
+                    stream: "system".into(),
+                    text: "hub restarted; the job's result was lost".into(),
+                    ts: now_ms(),
+                });
             }
             j.view.log_lines = j.logs.len();
             let id = j.view.id.clone();
@@ -266,7 +273,10 @@ impl Hub {
                     .take(KEEP_JOBS)
                     .rev()
                     .filter_map(|id| st.jobs.get(id))
-                    .map(|j| SavedJob { view: j.view.clone(), logs: j.logs[j.logs.len().saturating_sub(KEEP_LINES)..].to_vec() })
+                    .map(|j| SavedJob {
+                        view: j.view.clone(),
+                        logs: j.logs[j.logs.len().saturating_sub(KEEP_LINES)..].to_vec(),
+                    })
                     .collect(),
             }
         };
@@ -338,9 +348,14 @@ impl Hub {
         let changed: Vec<super::worktrees::Worktree> = {
             let mut all = self.worktrees.lock().unwrap();
             let Some(v) = all.get_mut(project) else { return };
-            let before: Vec<Option<(u64, String, String)>> = v.iter().map(|w| w.pr.as_ref().map(|p| (p.number, p.state.clone(), p.checks.clone()))).collect();
+            let before: Vec<Option<(u64, String, String)>> =
+                v.iter().map(|w| w.pr.as_ref().map(|p| (p.number, p.state.clone(), p.checks.clone()))).collect();
             super::worktrees::link_prs(v, pulls);
-            v.iter().zip(before).filter(|(w, b)| w.pr.as_ref().map(|p| (p.number, p.state.clone(), p.checks.clone())) != *b).map(|(w, _)| w.clone()).collect()
+            v.iter()
+                .zip(before)
+                .filter(|(w, b)| w.pr.as_ref().map(|p| (p.number, p.state.clone(), p.checks.clone())) != *b)
+                .map(|(w, _)| w.clone())
+                .collect()
         };
         for w in changed {
             self.emit("worktree", &serde_json::json!({ "project": project, "worktree": w }));
@@ -380,9 +395,20 @@ impl Hub {
         // Two nodes on one machine (say, one per checkout) share a hostname: tell them apart by
         // their working folder instead of letting each connection replace the other.
         let mut id = slug(&hello.name);
-        let clash = |st: &State, id: &str| st.nodes.get(id).is_some_and(|n| n.tx.is_some() && n.view.workdir != hello.workdir);
-        if clash(&st, &id) || st.nodes.get(&id).is_some_and(|n| n.view.workdir.is_some() && n.view.workdir != hello.workdir && hello.workdir.is_some()) {
-            if let Some(dir) = hello.workdir.as_deref().and_then(|w| std::path::Path::new(w).file_name()).map(|f| f.to_string_lossy().to_string()) {
+        let clash =
+            |st: &State, id: &str| st.nodes.get(id).is_some_and(|n| n.tx.is_some() && n.view.workdir != hello.workdir);
+        if clash(&st, &id)
+            || st
+                .nodes
+                .get(&id)
+                .is_some_and(|n| n.view.workdir.is_some() && n.view.workdir != hello.workdir && hello.workdir.is_some())
+        {
+            if let Some(dir) = hello
+                .workdir
+                .as_deref()
+                .and_then(|w| std::path::Path::new(w).file_name())
+                .map(|f| f.to_string_lossy().to_string())
+            {
                 id = slug(&format!("{}-{dir}", hello.name));
                 hello.name = format!("{} · {dir}", hello.name);
             }
@@ -391,7 +417,8 @@ impl Hub {
         let conn = st.conn_counter;
         let running = st.jobs.values().filter(|j| j.view.node_id == id && j.view.status == "running").count();
         // A node that reconnects keeps its recent usage graph.
-        let (cpu_history, mem_history) = st.nodes.get(&id).map(|n| (n.view.cpu_history.clone(), n.view.mem_history.clone())).unwrap_or_default();
+        let (cpu_history, mem_history) =
+            st.nodes.get(&id).map(|n| (n.view.cpu_history.clone(), n.view.mem_history.clone())).unwrap_or_default();
         let view = NodeView {
             cpu_history,
             mem_history,
@@ -498,16 +525,24 @@ impl Hub {
             .map(|n| &n.view)
             .filter(|n| needed.map(|t| n.tools.iter().any(|x| x == t)).unwrap_or(true))
             // Repo snapshots carry no .git, so git commands need a real checkout of the project.
-            .filter(|n| needed != Some("git") || checkout.map(|c| n.workdir.as_deref() == Some(c)).unwrap_or(n.workdir.is_some()))
+            .filter(|n| {
+                needed != Some("git")
+                    || checkout.map(|c| n.workdir.as_deref() == Some(c)).unwrap_or(n.workdir.is_some())
+            })
             // An agent's job or one with secrets needs a node that applies the rules to it.
             .filter(|n| !secrets || n.caps.iter().any(|c| c == crate::protocol::CAP_JOB_SECRETS))
             .collect();
         if cands.is_empty() {
             if secrets {
-                return Err("no online node can apply agent rules or secrets to jobs: restart a node with the current gm".into());
+                return Err(
+                    "no online node can apply agent rules or secrets to jobs: restart a node with the current gm"
+                        .into(),
+                );
             }
             return Err(match needed {
-                Some("git") if checkout.is_some() => "git needs a checkout of this project: no online node runs with --workdir set to it".into(),
+                Some("git") if checkout.is_some() => {
+                    "git needs a checkout of this project: no online node runs with --workdir set to it".into()
+                }
                 Some(t) => format!("no online node has `{t}`"),
                 None => "no nodes online".into(),
             });
@@ -519,8 +554,12 @@ impl Hub {
             _ => 2,
         };
         cands.sort_by(|a, b| {
-            (rank(&a.kind), !has_checkout(a), a.running_jobs, (a.cpu_usage * 10.0) as i64)
-                .cmp(&(rank(&b.kind), !has_checkout(b), b.running_jobs, (b.cpu_usage * 10.0) as i64))
+            (rank(&a.kind), !has_checkout(a), a.running_jobs, (a.cpu_usage * 10.0) as i64).cmp(&(
+                rank(&b.kind),
+                !has_checkout(b),
+                b.running_jobs,
+                (b.cpu_usage * 10.0) as i64,
+            ))
         });
         let n = cands[0];
         let why_kind = match rank(&n.kind) {
@@ -536,7 +575,15 @@ impl Hub {
 
     // ---- jobs ----
 
-    pub fn create_job(&self, command: String, node: &str, sync: Option<bool>, project: Option<&str>, selection: Option<crate::impact::Selection>, who: JobWho) -> Result<JobView, String> {
+    pub fn create_job(
+        &self,
+        command: String,
+        node: &str,
+        sync: Option<bool>,
+        project: Option<&str>,
+        selection: Option<crate::impact::Selection>,
+        who: JobWho,
+    ) -> Result<JobView, String> {
         let project = match self.project(project) {
             Ok(p) => Some(p),
             Err(super::projects::ProjectError::NoProjects) if project.is_none() => None,
@@ -553,8 +600,13 @@ impl Hub {
         let entry = st.nodes.get_mut(&node_id).ok_or_else(|| format!("unknown node `{node_id}`"))?;
         let tx = entry.tx.clone().ok_or_else(|| format!("node `{}` is offline", entry.view.name))?;
         // An older node would run an agent's job as a person's: refuse rather than guess.
-        if (who.agent.is_some() || who.stage.is_some()) && !entry.view.caps.iter().any(|c| c == crate::protocol::CAP_JOB_SECRETS) {
-            return Err(format!("node `{}` runs an older gm that can't apply agent rules or secrets to jobs: restart it with the current gm", entry.view.name));
+        if (who.agent.is_some() || who.stage.is_some())
+            && !entry.view.caps.iter().any(|c| c == crate::protocol::CAP_JOB_SECRETS)
+        {
+            return Err(format!(
+                "node `{}` runs an older gm that can't apply agent rules or secrets to jobs: restart it with the current gm",
+                entry.view.name
+            ));
         }
         // Run in the node's checkout only if it is this project's checkout; otherwise sync a snapshot.
         let in_checkout = match &checkout {
@@ -588,7 +640,15 @@ impl Hub {
         st.job_order.push(job.id.clone());
         drop(st);
         let repo = project.as_ref().map(|p| crate::parse_cache::repo_id(&p.path));
-        let _ = tx.send(HubMsg::RunJob { job_id: job.id.clone(), command, sync, project: job.project.clone(), agent: job.agent.clone(), stage: job.stage.clone(), repo });
+        let _ = tx.send(HubMsg::RunJob {
+            job_id: job.id.clone(),
+            command,
+            sync,
+            project: job.project.clone(),
+            agent: job.agent.clone(),
+            stage: job.stage.clone(),
+            repo,
+        });
         self.emit("job", &job);
         self.emit("node", &node_view);
         self.job_log(&job.id, "system", &format!("{} → {}", job.placement_reason, job.node_name));

@@ -42,9 +42,48 @@ pub struct DesignIssue {
 }
 
 const KEYWORDS: &[&str] = &[
-    "import", "from", "export", "default", "const", "let", "var", "function", "return", "props", "React", "type", "interface", "extends", "null", "undefined", "true", "false", "this",
-    "new", "else", "async", "await", "children", "className", "string", "number", "boolean", "void", "any", "unknown", "typeof", "keyof", "readonly", "React.FC", "useState",
-    "useEffect", "useMemo", "useCallback", "ReactNode", "JSX", "Element",
+    "import",
+    "from",
+    "export",
+    "default",
+    "const",
+    "let",
+    "var",
+    "function",
+    "return",
+    "props",
+    "React",
+    "type",
+    "interface",
+    "extends",
+    "null",
+    "undefined",
+    "true",
+    "false",
+    "this",
+    "new",
+    "else",
+    "async",
+    "await",
+    "children",
+    "className",
+    "string",
+    "number",
+    "boolean",
+    "void",
+    "any",
+    "unknown",
+    "typeof",
+    "keyof",
+    "readonly",
+    "React.FC",
+    "useState",
+    "useEffect",
+    "useMemo",
+    "useCallback",
+    "ReactNode",
+    "JSX",
+    "Element",
 ];
 
 /// Last PascalCase word: the role (`AppActionIconButton` → `Button`).
@@ -57,7 +96,17 @@ fn role(name: &str) -> &str {
 fn in_shared_dir(c: &Component, ui_dir: Option<&str>) -> bool {
     c.kind == "primitive"
         || ui_dir.is_some_and(|u| c.path.starts_with(u))
-        || ["components/core/", "components/common/", "components/shared/", "components/ui/", "components/base/", "design-system/", "/kit/"].iter().any(|d| c.path.contains(d))
+        || [
+            "components/core/",
+            "components/common/",
+            "components/shared/",
+            "components/ui/",
+            "components/base/",
+            "design-system/",
+            "/kit/",
+        ]
+        .iter()
+        .any(|d| c.path.contains(d))
 }
 
 fn is_shared(c: &Component, ui_dir: Option<&str>) -> bool {
@@ -66,10 +115,14 @@ fn is_shared(c: &Component, ui_dir: Option<&str>) -> bool {
 
 /// Prefixes that mark a general-purpose wrapper (`AppButton`, `BaseDialog`, `StyledCard`), as
 /// opposed to a specialized component (`CaveatAlert`, `InfoTooltip`).
-const WRAPPER_WORDS: &[&str] = &["App", "Base", "Custom", "Shared", "Common", "Core", "Ui", "UI", "Styled", "Ds", "DS", "My", "Our", "Default", "Themed"];
+const WRAPPER_WORDS: &[&str] = &[
+    "App", "Base", "Custom", "Shared", "Common", "Core", "Ui", "UI", "Styled", "Ds", "DS", "My", "Our", "Default",
+    "Themed",
+];
 
 fn words(name: &str) -> Vec<&str> {
-    let mut starts: Vec<usize> = name.char_indices().filter(|(i, c)| *i == 0 || c.is_ascii_uppercase()).map(|(i, _)| i).collect();
+    let mut starts: Vec<usize> =
+        name.char_indices().filter(|(i, c)| *i == 0 || c.is_ascii_uppercase()).map(|(i, _)| i).collect();
     starts.push(name.len());
     starts.windows(2).map(|w| &name[w[0]..w[1]]).collect()
 }
@@ -87,14 +140,21 @@ struct FileFacts {
 pub fn analyze(dir: &Path, components: &[Component], code_files: &[PathBuf], ui_dir: Option<&str>) -> Vec<DesignIssue> {
     let named_re = Regex::new(r#"import\s+(?:type\s+)?(?:\w+\s*,\s*)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]"#).unwrap();
     let default_re = Regex::new(r#"import\s+(\w+)\s+from\s*['"]([^'"]+)['"]"#).unwrap();
-    let color_re = Regex::new(r#"(?:["'`\[\s:(,])(?:#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|rgba?\(\s*\d|hsla?\(\s*\d)"#).unwrap();
+    let color_re = Regex::new(
+        r#"(?:["'`\[\s:(,])(?:#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|rgba?\(\s*\d|hsla?\(\s*\d)"#,
+    )
+    .unwrap();
     let ident_re = Regex::new(r"[A-Za-z_][A-Za-z0-9_]{2,}").unwrap();
     let component_paths: HashSet<&str> = components.iter().map(|c| c.path.as_str()).collect();
     let keywords: HashSet<&str> = KEYWORDS.iter().copied().collect();
     let rel = |p: &Path| p.strip_prefix(dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
     let files: Vec<&PathBuf> = code_files
         .iter()
-        .filter(|p| p.file_name().map(|n| n.to_string_lossy()).is_some_and(|n| !n.contains(".test.") && !n.contains(".spec.") && !n.contains(".stories.") && !n.ends_with(".d.ts")))
+        .filter(|p| {
+            p.file_name().map(|n| n.to_string_lossy()).is_some_and(|n| {
+                !n.contains(".test.") && !n.contains(".spec.") && !n.contains(".stories.") && !n.ends_with(".d.ts")
+            })
+        })
         .collect();
 
     // One parallel pass over the code: imports, literal colors, inline styles, identifiers.
@@ -104,20 +164,32 @@ pub fn analyze(dir: &Path, components: &[Component], code_files: &[PathBuf], ui_
         let hs: Vec<_> = files
             .chunks(chunk)
             .map(|c| {
-                let (named_re, default_re, color_re, ident_re, component_paths, keywords, rel) = (&named_re, &default_re, &color_re, &ident_re, &component_paths, &keywords, &rel);
+                let (named_re, default_re, color_re, ident_re, component_paths, keywords, rel) =
+                    (&named_re, &default_re, &color_re, &ident_re, &component_paths, &keywords, &rel);
                 sc.spawn(move || {
                     c.iter()
                         .filter_map(|p| {
                             let text = std::fs::read_to_string(p).ok()?;
                             let r = rel(p);
                             let mut lib_imports = Vec::new();
-                            let external = |spec: &str| !spec.starts_with('.') && !spec.starts_with("@/") && !spec.starts_with("~/") && !spec.starts_with("#/");
+                            let external = |spec: &str| {
+                                !spec.starts_with('.')
+                                    && !spec.starts_with("@/")
+                                    && !spec.starts_with("~/")
+                                    && !spec.starts_with("#/")
+                            };
                             for m in named_re.captures_iter(&text) {
                                 if !external(&m[2]) {
                                     continue;
                                 }
                                 for part in m[1].split(',') {
-                                    let n = part.trim().trim_start_matches("type ").split(" as ").next().unwrap_or("").trim();
+                                    let n = part
+                                        .trim()
+                                        .trim_start_matches("type ")
+                                        .split(" as ")
+                                        .next()
+                                        .unwrap_or("")
+                                        .trim();
                                     if n.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
                                         lib_imports.push((m[2].to_string(), n.to_string()));
                                     }
@@ -125,14 +197,25 @@ pub fn analyze(dir: &Path, components: &[Component], code_files: &[PathBuf], ui_
                             }
                             for m in default_re.captures_iter(&text) {
                                 // `import Button from '@mui/material/Button'`
-                                if external(&m[2]) && m[1].chars().next().is_some_and(|c| c.is_ascii_uppercase()) && m[2].rsplit('/').next() == Some(&m[1]) {
-                                    lib_imports.push((m[2].rsplit_once('/').map(|(a, _)| a.to_string()).unwrap_or_default(), m[1].to_string()));
+                                if external(&m[2])
+                                    && m[1].chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                                    && m[2].rsplit('/').next() == Some(&m[1])
+                                {
+                                    lib_imports.push((
+                                        m[2].rsplit_once('/').map(|(a, _)| a.to_string()).unwrap_or_default(),
+                                        m[1].to_string(),
+                                    ));
                                 }
                             }
                             let is_component = component_paths.contains(r.as_str());
                             let (colors, inline_styles, words) = if is_component {
                                 let words: Vec<String> = {
-                                    let mut s: Vec<String> = ident_re.find_iter(&text).map(|m| m.as_str()).filter(|w| !keywords.contains(w)).map(String::from).collect();
+                                    let mut s: Vec<String> = ident_re
+                                        .find_iter(&text)
+                                        .map(|m| m.as_str())
+                                        .filter(|w| !keywords.contains(w))
+                                        .map(String::from)
+                                        .collect();
                                     s.sort();
                                     s.dedup();
                                     s
@@ -165,7 +248,12 @@ pub fn analyze(dir: &Path, components: &[Component], code_files: &[PathBuf], ui_
         facts.insert(f.rel.clone(), f);
     }
 
-    let item = |c: &Component, note: Option<String>| IssueItem { name: Some(c.name.clone()), path: c.path.clone(), used_by: Some(c.used_by), note };
+    let item = |c: &Component, note: Option<String>| IssueItem {
+        name: Some(c.name.clone()),
+        path: c.path.clone(),
+        used_by: Some(c.used_by),
+        note,
+    };
     let mut issues = Vec::new();
 
     // ---- duplicate names ----
@@ -214,7 +302,8 @@ pub fn analyze(dir: &Path, components: &[Component], code_files: &[PathBuf], ui_
         let union = a.len() + b.len() - inter;
         if union == 0 { 0.0 } else { inter as f32 / union as f32 }
     };
-    let comp_idents: Vec<&[u32]> = components.iter().map(|c| facts.get(&c.path).map(|f| f.idents.as_slice()).unwrap_or(&[])).collect();
+    let comp_idents: Vec<&[u32]> =
+        components.iter().map(|c| facts.get(&c.path).map(|f| f.idents.as_slice()).unwrap_or(&[])).collect();
     let mut groups: HashMap<String, Vec<usize>> = HashMap::new();
     for (i, c) in components.iter().enumerate() {
         if comp_idents[i].len() < 12 {
@@ -336,7 +425,8 @@ pub fn analyze(dir: &Path, components: &[Component], code_files: &[PathBuf], ui_
             .max_by_key(|(_, n)| n.len());
         let Some((pkg, n)) = base else { continue };
         // It must render the base (not just import its type).
-        let renders = std::fs::read_to_string(dir.join(&c.path)).is_ok_and(|t| t.contains(&format!("<{n}")) || t.contains(&format!("styled({n}")));
+        let renders = std::fs::read_to_string(dir.join(&c.path))
+            .is_ok_and(|t| t.contains(&format!("<{n}")) || t.contains(&format!("styled({n}")));
         if renders {
             wrappers.push((c, pkg.clone(), n.clone()));
         }
@@ -358,7 +448,11 @@ pub fn analyze(dir: &Path, components: &[Component], code_files: &[PathBuf], ui_
         let mut direct: Vec<&str> = facts
             .values()
             .filter(|f| !wrapper_files.contains(f.rel.as_str()) && !ui_dir.is_some_and(|u| f.rel.starts_with(u)))
-            .filter(|f| f.lib_imports.iter().any(|(p, n)| *n == base && (p == &pkg || p.starts_with(&format!("{pkg}/")) || pkg.starts_with(&format!("{p}/")))))
+            .filter(|f| {
+                f.lib_imports.iter().any(|(p, n)| {
+                    *n == base && (p == &pkg || p.starts_with(&format!("{pkg}/")) || pkg.starts_with(&format!("{p}/")))
+                })
+            })
             .map(|f| f.rel.as_str())
             .collect();
         if direct.is_empty() {
@@ -380,7 +474,8 @@ pub fn analyze(dir: &Path, components: &[Component], code_files: &[PathBuf], ui_
     issues.extend(bypass.into_iter().take(15));
 
     // ---- styles outside the system: literal colors (medium), inline style objects (low) ----
-    let mut colors: Vec<(&Component, usize)> = components.iter().filter_map(|c| facts.get(&c.path).map(|f| (c, f.colors))).filter(|(_, n)| *n > 0).collect();
+    let mut colors: Vec<(&Component, usize)> =
+        components.iter().filter_map(|c| facts.get(&c.path).map(|f| (c, f.colors))).filter(|(_, n)| *n > 0).collect();
     if !colors.is_empty() {
         colors.sort_by_key(|(c, n)| std::cmp::Reverse((*n, c.used_by)));
         let total: usize = colors.iter().map(|(_, n)| n).sum();
@@ -394,7 +489,11 @@ pub fn analyze(dir: &Path, components: &[Component], code_files: &[PathBuf], ui_
             items: colors.iter().take(40).map(|(c, n)| item(c, Some(format!("{n} literal color{}", if *n == 1 { "" } else { "s" })))).collect(),
         });
     }
-    let mut inline: Vec<(&Component, usize)> = components.iter().filter_map(|c| facts.get(&c.path).map(|f| (c, f.inline_styles))).filter(|(_, n)| *n > 0).collect();
+    let mut inline: Vec<(&Component, usize)> = components
+        .iter()
+        .filter_map(|c| facts.get(&c.path).map(|f| (c, f.inline_styles)))
+        .filter(|(_, n)| *n > 0)
+        .collect();
     if !inline.is_empty() {
         inline.sort_by_key(|(c, n)| std::cmp::Reverse((*n, c.used_by)));
         issues.push(DesignIssue {
@@ -412,9 +511,14 @@ pub fn analyze(dir: &Path, components: &[Component], code_files: &[PathBuf], ui_
     let barrel_exports = |c: &Component| -> bool {
         let p = Path::new(&c.path);
         let (Some(parent), Some(stem)) = (p.parent(), p.file_stem()) else { return false };
-        ["index.ts", "index.tsx", "index.js"].iter().any(|b| std::fs::read_to_string(dir.join(parent).join(b)).is_ok_and(|t| t.contains(&*stem.to_string_lossy())))
+        ["index.ts", "index.tsx", "index.js"].iter().any(|b| {
+            std::fs::read_to_string(dir.join(parent).join(b)).is_ok_and(|t| t.contains(&*stem.to_string_lossy()))
+        })
     };
-    let unused: Vec<&Component> = components.iter().filter(|c| c.used_by == 0 && c.stories.is_none() && is_shared(c, ui_dir) && !barrel_exports(c)).collect();
+    let unused: Vec<&Component> = components
+        .iter()
+        .filter(|c| c.used_by == 0 && c.stories.is_none() && is_shared(c, ui_dir) && !barrel_exports(c))
+        .collect();
     if !unused.is_empty() {
         issues.push(DesignIssue {
             kind: "unused",

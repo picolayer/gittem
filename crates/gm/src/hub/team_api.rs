@@ -41,7 +41,9 @@ async fn pair(State(hub): State<SharedHub>, method: Method, uri: Uri, headers: H
         Ok(s) => s,
         Err(e) => return err(StatusCode::UNAUTHORIZED, e),
     };
-    let Ok(req) = serde_json::from_slice::<team::PairReq>(&body) else { return err(StatusCode::BAD_REQUEST, "bad pairing request") };
+    let Ok(req) = serde_json::from_slice::<team::PairReq>(&body) else {
+        return err(StatusCode::BAD_REQUEST, "bad pairing request");
+    };
     match team::accept_pair(&hub, &signer, req) {
         Ok(r) => Json(r).into_response(),
         Err(e) => err(StatusCode::FORBIDDEN, e),
@@ -62,7 +64,8 @@ async fn hello(State(hub): State<SharedHub>, method: Method, uri: Uri, headers: 
 
 /// Every other peer route: a teammate's signed request.
 fn peer_auth(hub: &SharedHub, method: &Method, uri: &Uri, headers: &HeaderMap) -> Result<String, Response> {
-    team::check_signed(&hub.team, method.as_str(), &pq(uri), headers, &[], true).map_err(|e| err(StatusCode::UNAUTHORIZED, e))
+    team::check_signed(&hub.team, method.as_str(), &pq(uri), headers, &[], true)
+        .map_err(|e| err(StatusCode::UNAUTHORIZED, e))
 }
 
 #[derive(Deserialize)]
@@ -71,7 +74,13 @@ struct Since {
     since: u64,
 }
 
-async fn feed(State(hub): State<SharedHub>, method: Method, uri: Uri, headers: HeaderMap, Query(q): Query<Since>) -> Response {
+async fn feed(
+    State(hub): State<SharedHub>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    Query(q): Query<Since>,
+) -> Response {
     if let Err(r) = peer_auth(&hub, &method, &uri, &headers) {
         return r;
     }
@@ -87,7 +96,13 @@ async fn nudge(State(hub): State<SharedHub>, method: Method, uri: Uri, headers: 
 }
 
 /// A repo's parse pack (`repo` = blake3 prefix of the repo id, as in the pack's file name).
-async fn parse_pack(State(hub): State<SharedHub>, method: Method, uri: Uri, headers: HeaderMap, Path(repo): Path<String>) -> Response {
+async fn parse_pack(
+    State(hub): State<SharedHub>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    Path(repo): Path<String>,
+) -> Response {
     if let Err(r) = peer_auth(&hub, &method, &uri, &headers) {
         return r;
     }
@@ -101,7 +116,13 @@ async fn parse_pack(State(hub): State<SharedHub>, method: Method, uri: Uri, head
     }
 }
 
-async fn cas_get(State(hub): State<SharedHub>, method: Method, uri: Uri, headers: HeaderMap, Path(hash): Path<String>) -> Response {
+async fn cas_get(
+    State(hub): State<SharedHub>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    Path(hash): Path<String>,
+) -> Response {
     if let Err(r) = peer_auth(&hub, &method, &uri, &headers) {
         return r;
     }
@@ -111,7 +132,13 @@ async fn cas_get(State(hub): State<SharedHub>, method: Method, uri: Uri, headers
     }
 }
 
-async fn ac_get(State(hub): State<SharedHub>, method: Method, uri: Uri, headers: HeaderMap, Path(key): Path<String>) -> Response {
+async fn ac_get(
+    State(hub): State<SharedHub>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    Path(key): Path<String>,
+) -> Response {
     if let Err(r) = peer_auth(&hub, &method, &uri, &headers) {
         return r;
     }
@@ -197,7 +224,11 @@ struct PeerPatch {
 }
 
 async fn patch_peer(State(hub): State<SharedHub>, Path(id): Path<String>, Json(b): Json<PeerPatch>) -> Response {
-    if hub.team.set_trust(&id, b.trust_builds) { Json(json!({ "ok": true })).into_response() } else { err(StatusCode::NOT_FOUND, "no such teammate") }
+    if hub.team.set_trust(&id, b.trust_builds) {
+        Json(json!({ "ok": true })).into_response()
+    } else {
+        err(StatusCode::NOT_FOUND, "no such teammate")
+    }
 }
 
 async fn settings(State(hub): State<SharedHub>, Json(b): Json<team::Settings>) -> Json<Value> {
@@ -316,7 +347,11 @@ async fn ac_local_get(State(hub): State<SharedHub>, Path(k): Path<String>) -> Re
     match super::cache::ac_get(&hub, &k).await {
         Some(e) => {
             let mut v = serde_json::to_value(&e).unwrap_or_default();
-            v["signer_user"] = json!(if e.signer == hub.team.me.id { hub.team.me.user.clone() } else { hub.team.peer(&e.signer).map(|p| p.user).unwrap_or_default() });
+            v["signer_user"] = json!(if e.signer == hub.team.me.id {
+                hub.team.me.user.clone()
+            } else {
+                hub.team.peer(&e.signer).map(|p| p.user).unwrap_or_default()
+            });
             v["mine"] = json!(e.signer == hub.team.me.id);
             Json(v).into_response()
         }
@@ -324,7 +359,11 @@ async fn ac_local_get(State(hub): State<SharedHub>, Path(k): Path<String>) -> Re
     }
 }
 
-async fn ac_local_put(State(hub): State<SharedHub>, Path(k): Path<String>, Json(mut e): Json<super::cache::AcEntry>) -> Response {
+async fn ac_local_put(
+    State(hub): State<SharedHub>,
+    Path(k): Path<String>,
+    Json(mut e): Json<super::cache::AcEntry>,
+) -> Response {
     e.key = k;
     match super::cache::ac_put(&hub, e) {
         Ok(e) => Json(e).into_response(),
@@ -334,7 +373,9 @@ async fn ac_local_put(State(hub): State<SharedHub>, Path(k): Path<String>, Json(
 
 /// Plain key/value for other tools' remote caches (ccache, sccache WebDAV, Bazel, Gradle).
 async fn kv_get(State(hub): State<SharedHub>, Path(key): Path<String>) -> Response {
-    let Some(e) = super::cache::ac_get(&hub, &super::cache::kv_key(&key)).await else { return err(StatusCode::NOT_FOUND, "miss") };
+    let Some(e) = super::cache::ac_get(&hub, &super::cache::kv_key(&key)).await else {
+        return err(StatusCode::NOT_FOUND, "miss");
+    };
     let Some(o) = e.outputs.first() else { return err(StatusCode::NOT_FOUND, "miss") };
     match super::cache::cas_get(&hub, &o.digest).await {
         Some(b) => octets(b),
@@ -356,7 +397,14 @@ async fn kv_put(State(hub): State<SharedHub>, Path(key): Path<String>, body: Byt
         Ok(h) => h,
         Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
-    let e = super::cache::AcEntry { key: super::cache::kv_key(&key), outputs: vec![super::cache::Output { path: "value".into(), digest, size: body.len() as u64, exec: false }], meta: json!({ "kv": key }), at: 0, signer: String::new(), sig: String::new() };
+    let e = super::cache::AcEntry {
+        key: super::cache::kv_key(&key),
+        outputs: vec![super::cache::Output { path: "value".into(), digest, size: body.len() as u64, exec: false }],
+        meta: json!({ "kv": key }),
+        at: 0,
+        signer: String::new(),
+        sig: String::new(),
+    };
     match super::cache::ac_put(&hub, e) {
         Ok(_) => StatusCode::CREATED.into_response(),
         Err(x) => err(StatusCode::BAD_REQUEST, x),

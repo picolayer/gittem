@@ -24,7 +24,10 @@ const GISTS: &[(&str, &str)] = &[
     ("check_changes", "your change against the enforced rules, type and lint errors"),
     ("notes", "the team's notes on the code; propose one"),
     ("why", "why code is like it is: its notes, the commits and PRs that changed it, the docs that name it"),
-    ("edit", "replace, insert next to or delete a function, class or block by its anchor; rename through the language server"),
+    (
+        "edit",
+        "replace, insert next to or delete a function, class or block by its anchor; rename through the language server",
+    ),
     ("ci_failure", "why CI failed: the failing tests and the log lines around them"),
     ("verify", "run what CI would run for your change, here, before you push"),
     ("search_symbols", "definitions by name"),
@@ -68,7 +71,12 @@ fn selected(spec: Option<&str>) -> Option<Vec<String>> {
         "all" => None,
         "default" => Some(DEFAULT_TOOLS.iter().map(|s| s.to_string()).collect()),
         list => {
-            let known: Vec<String> = tools().as_array().into_iter().flatten().filter_map(|t| t["name"].as_str().map(str::to_string)).collect();
+            let known: Vec<String> = tools()
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| t["name"].as_str().map(str::to_string))
+                .collect();
             let mut out = Vec::new();
             for n in list.split(',').map(str::trim).filter(|n| !n.is_empty()) {
                 if n == "default" {
@@ -88,7 +96,13 @@ fn selected(spec: Option<&str>) -> Option<Vec<String>> {
 fn listed(only: &Option<Vec<String>>) -> Value {
     let all = tools();
     let Some(only) = only else { return all };
-    let mut shown: Vec<Value> = all.as_array().into_iter().flatten().filter(|t| t["name"].as_str().is_some_and(|n| only.iter().any(|o| o == n))).cloned().collect();
+    let mut shown: Vec<Value> = all
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["name"].as_str().is_some_and(|n| only.iter().any(|o| o == n)))
+        .cloned()
+        .collect();
     let rest: Vec<String> = all
         .as_array()
         .into_iter()
@@ -118,7 +132,9 @@ fn help(name: &str) -> Value {
     let all = tools();
     match all.as_array().into_iter().flatten().find(|t| t["name"] == name) {
         Some(t) => t.clone(),
-        None => json!({ "tools": all.as_array().into_iter().flatten().map(|t| t["name"].clone()).collect::<Vec<_>>(), "hint": "pass args.name for one tool's parameters" }),
+        None => {
+            json!({ "tools": all.as_array().into_iter().flatten().map(|t| t["name"].clone()).collect::<Vec<_>>(), "hint": "pass args.name for one tool's parameters" })
+        }
     }
 }
 
@@ -146,7 +162,9 @@ fn http_as(agent: Option<String>) -> reqwest::Client {
 
 impl Client {
     fn keep_index(&self, r: &reqwest::Response) {
-        if let Some(v) = r.headers().get("x-gittem-index").and_then(|h| h.to_str().ok()).and_then(|s| serde_json::from_str(s).ok()) {
+        if let Some(v) =
+            r.headers().get("x-gittem-index").and_then(|h| h.to_str().ok()).and_then(|s| serde_json::from_str(s).ok())
+        {
             *self.index.lock().unwrap() = Some(v);
         }
     }
@@ -190,7 +208,14 @@ pub async fn run_tool(hub: String, token: String, name: &str, args: Value) -> an
         return Ok(help(args["name"].as_str().unwrap_or("")));
     }
     let agent = crate::secrets::detect_agent();
-    let client = Client { hub: hub.trim_end_matches('/').to_string(), token, http: http_as(agent), index: Default::default(), told_checkout: Default::default(), told_unparsed: Default::default() };
+    let client = Client {
+        hub: hub.trim_end_matches('/').to_string(),
+        token,
+        http: http_as(agent),
+        index: Default::default(),
+        told_checkout: Default::default(),
+        told_unparsed: Default::default(),
+    };
     call(&client, name, &args).await
 }
 
@@ -550,9 +575,14 @@ fn design_issues_view(ds: &Value, app: &str, component: &str) -> Value {
         for i in a["issues"].as_array().into_iter().flatten() {
             let items = i["items"].as_array().cloned().unwrap_or_default();
             if !component.is_empty() {
-                let hit = items.iter().any(|it| it["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(component)) || it["path"].as_str().is_some_and(|p| p.contains(component)));
+                let hit = items.iter().any(|it| {
+                    it["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(component))
+                        || it["path"].as_str().is_some_and(|p| p.contains(component))
+                });
                 // A bypass names its wrapper in the detail, not among the items.
-                let named = i["detail"].as_str().is_some_and(|d| d.split(|c: char| !c.is_alphanumeric()).any(|w| w.eq_ignore_ascii_case(component)));
+                let named = i["detail"].as_str().is_some_and(|d| {
+                    d.split(|c: char| !c.is_alphanumeric()).any(|w| w.eq_ignore_ascii_case(component))
+                });
                 if !hit && !named {
                     continue;
                 }
@@ -561,7 +591,8 @@ fn design_issues_view(ds: &Value, app: &str, component: &str) -> Value {
                 .iter()
                 .take(10)
                 .map(|it| {
-                    let mut r = format!("{}/{}", root, it["path"].as_str().unwrap_or("")).trim_start_matches('/').to_string();
+                    let mut r =
+                        format!("{}/{}", root, it["path"].as_str().unwrap_or("")).trim_start_matches('/').to_string();
                     if let Some(u) = it["used_by"].as_u64() {
                         r.push_str(&format!(" (used by {u})"));
                     }
@@ -617,10 +648,23 @@ fn forge_view(v: &Value, kind: &str, q: &str) -> Value {
             out["open_pulls"] = json!(list("open_pulls", 15, &pull));
             // Latest run of each workflow: what's green and what's red now.
             let mut seen = std::collections::HashSet::new();
-            out["workflows"] = json!(v["runs"].as_array().map(|a| a.iter().filter(|r| seen.insert(r["workflow"].to_string())).map(run).collect::<Vec<_>>()).unwrap_or_default());
+            out["workflows"] = json!(
+                v["runs"]
+                    .as_array()
+                    .map(|a| a.iter().filter(|r| seen.insert(r["workflow"].to_string())).map(run).collect::<Vec<_>>())
+                    .unwrap_or_default()
+            );
             out["issues_total"] = v["issues_total"].clone();
             out["issues"] = json!(list("issues", 15, &issue));
-            out["boards"] = json!(v["boards"].as_array().map(|a| a.iter().map(|b| json!({ "title": b["title"], "open_items": b["items"] })).collect::<Vec<_>>()).unwrap_or_default());
+            out["boards"] = json!(
+                v["boards"]
+                    .as_array()
+                    .map(|a| a
+                        .iter()
+                        .map(|b| json!({ "title": b["title"], "open_items": b["items"] }))
+                        .collect::<Vec<_>>())
+                    .unwrap_or_default()
+            );
         }
     }
     out
@@ -632,17 +676,35 @@ fn forge_view(v: &Value, kind: &str, q: &str) -> Value {
 /// `gm wait`: one watch, long-polled until it fires.
 #[allow(clippy::too_many_arguments)]
 /// Why CI failed: `GET /ci/failure` for a run, a PR, or a branch (default: the one checked out here).
-async fn ci_failure(c: &Client, run: Option<u64>, pr: Option<u64>, branch: Option<String>, project: Option<String>) -> anyhow::Result<String> {
+async fn ci_failure(
+    c: &Client,
+    run: Option<u64>,
+    pr: Option<u64>,
+    branch: Option<String>,
+    project: Option<String>,
+) -> anyhow::Result<String> {
     let cwd = std::env::current_dir().ok();
     let branch = match (run, pr, branch) {
         (None, None, None) => cwd.as_ref().and_then(|d| {
-            let o = std::process::Command::new(crate::sysdetect::git()).arg("-C").arg(d).args(["rev-parse", "--abbrev-ref", "HEAD"]).env("GIT_OPTIONAL_LOCKS", "0").output().ok()?;
+            let o = std::process::Command::new(crate::sysdetect::git())
+                .arg("-C")
+                .arg(d)
+                .args(["rev-parse", "--abbrev-ref", "HEAD"])
+                .env("GIT_OPTIONAL_LOCKS", "0")
+                .output()
+                .ok()?;
             Some(String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|b| o.status.success() && b != "HEAD")
         }),
         (_, _, b) => b,
     };
     let mut q = String::from("/ci/failure?");
-    for (k, v) in [("run", run.map(|r| r.to_string())), ("pr", pr.map(|p| p.to_string())), ("branch", branch), ("project", project), ("cwd", cwd.map(|d| d.to_string_lossy().into_owned()))] {
+    for (k, v) in [
+        ("run", run.map(|r| r.to_string())),
+        ("pr", pr.map(|p| p.to_string())),
+        ("branch", branch),
+        ("project", project),
+        ("cwd", cwd.map(|d| d.to_string_lossy().into_owned())),
+    ] {
         if let Some(v) = v {
             q.push_str(&format!("{k}={}&", urlencode(&v)));
         }
@@ -652,15 +714,43 @@ async fn ci_failure(c: &Client, run: Option<u64>, pr: Option<u64>, branch: Optio
 }
 
 /// `gm ci`: the same, from a shell.
-pub async fn ci_cli(hub: &str, token: &str, run: Option<u64>, pr: Option<u64>, branch: Option<String>, project: Option<String>) -> anyhow::Result<i32> {
-    let c = Client { hub: hub.trim_end_matches('/').to_string(), token: token.to_string(), http: http_as(crate::secrets::detect_agent()), index: Default::default(), told_checkout: Default::default(), told_unparsed: Default::default() };
+pub async fn ci_cli(
+    hub: &str,
+    token: &str,
+    run: Option<u64>,
+    pr: Option<u64>,
+    branch: Option<String>,
+    project: Option<String>,
+) -> anyhow::Result<i32> {
+    let c = Client {
+        hub: hub.trim_end_matches('/').to_string(),
+        token: token.to_string(),
+        http: http_as(crate::secrets::detect_agent()),
+        index: Default::default(),
+        told_checkout: Default::default(),
+        told_unparsed: Default::default(),
+    };
     println!("{}", ci_failure(&c, run, pr, branch, project).await?);
     Ok(0)
 }
 
 /// `gm ci report` and `gm ci flaky`: `what` is the route under /api/ci.
-pub async fn ci_report_cli(hub: &str, token: &str, what: &str, project: Option<String>, days: u64, as_json: bool) -> anyhow::Result<i32> {
-    let c = Client { hub: hub.trim_end_matches('/').to_string(), token: token.to_string(), http: http_as(crate::secrets::detect_agent()), index: Default::default(), told_checkout: Default::default(), told_unparsed: Default::default() };
+pub async fn ci_report_cli(
+    hub: &str,
+    token: &str,
+    what: &str,
+    project: Option<String>,
+    days: u64,
+    as_json: bool,
+) -> anyhow::Result<i32> {
+    let c = Client {
+        hub: hub.trim_end_matches('/').to_string(),
+        token: token.to_string(),
+        http: http_as(crate::secrets::detect_agent()),
+        index: Default::default(),
+        told_checkout: Default::default(),
+        told_unparsed: Default::default(),
+    };
     let cwd = std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
     let sep = if what.ends_with('?') || what.ends_with('&') { "" } else { "?" };
     let mut url = format!("{}/api/ci/{what}{sep}days={days}&cwd={}", c.hub, urlencode(&cwd));
@@ -676,7 +766,17 @@ pub async fn ci_report_cli(hub: &str, token: &str, what: &str, project: Option<S
         return Ok(1);
     }
     if as_json {
-        println!("{}", serde_json::to_string_pretty(&v[match what { "flaky" => "flaky", "times" => "times", "escapes" => "escapes", _ => "report" }])?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(
+                &v[match what {
+                    "flaky" => "flaky",
+                    "times" => "times",
+                    "escapes" => "escapes",
+                    _ => "report",
+                }]
+            )?
+        );
     } else {
         println!("{}", v["text"].as_str().unwrap_or(""));
     }
@@ -687,7 +787,13 @@ pub async fn ci_report_cli(hub: &str, token: &str, what: &str, project: Option<S
 pub async fn verify_record_cli(hub: &str, token: &str, req: Value, as_json: bool) -> anyhow::Result<i32> {
     let http = http_as(crate::secrets::detect_agent());
     eprintln!("gm verify: the hub is running it on the committed tree…");
-    let r = http.post(format!("{}/api/verify", hub.trim_end_matches('/'))).bearer_auth(token).json(&req).timeout(Duration::from_secs(4 * 3600)).send().await?;
+    let r = http
+        .post(format!("{}/api/verify", hub.trim_end_matches('/')))
+        .bearer_auth(token)
+        .json(&req)
+        .timeout(Duration::from_secs(4 * 3600))
+        .send()
+        .await?;
     let ok = r.status().is_success();
     let v: Value = r.json().await?;
     if !ok {
@@ -706,9 +812,20 @@ pub async fn verify_record_cli(hub: &str, token: &str, req: Value, as_json: bool
 }
 
 /// `gm verified`: the kept result for a commit and whether it checks out.
-pub async fn verified_cli(hub: &str, token: &str, root: &std::path::Path, rev: &str, as_json: bool) -> anyhow::Result<i32> {
+pub async fn verified_cli(
+    hub: &str,
+    token: &str,
+    root: &std::path::Path,
+    rev: &str,
+    as_json: bool,
+) -> anyhow::Result<i32> {
     let http = http_as(crate::secrets::detect_agent());
-    let url = format!("{}/api/verified?cwd={}&rev={}", hub.trim_end_matches('/'), urlencode(&root.to_string_lossy()), urlencode(rev));
+    let url = format!(
+        "{}/api/verified?cwd={}&rev={}",
+        hub.trim_end_matches('/'),
+        urlencode(&root.to_string_lossy()),
+        urlencode(rev)
+    );
     let r = http.get(url).bearer_auth(token).timeout(Duration::from_secs(30)).send().await?;
     let found = r.status().is_success();
     let v: Value = r.json().await?;
@@ -724,8 +841,24 @@ pub async fn verified_cli(hub: &str, token: &str, root: &std::path::Path, rev: &
     Ok(if v["valid"].as_bool() == Some(true) && v["record"]["ok"].as_bool() == Some(true) { 0 } else { 1 })
 }
 
-pub async fn wait(hub: &str, token: &str, pr: Option<u64>, branch: Option<String>, until: &str, project: Option<String>, timeout: Option<u64>, as_json: bool) -> anyhow::Result<i32> {
-    let c = Client { hub: hub.trim_end_matches('/').to_string(), token: token.to_string(), http: http_as(crate::secrets::detect_agent()), index: Default::default(), told_checkout: Default::default(), told_unparsed: Default::default() };
+pub async fn wait(
+    hub: &str,
+    token: &str,
+    pr: Option<u64>,
+    branch: Option<String>,
+    until: &str,
+    project: Option<String>,
+    timeout: Option<u64>,
+    as_json: bool,
+) -> anyhow::Result<i32> {
+    let c = Client {
+        hub: hub.trim_end_matches('/').to_string(),
+        token: token.to_string(),
+        http: http_as(crate::secrets::detect_agent()),
+        index: Default::default(),
+        told_checkout: Default::default(),
+        told_unparsed: Default::default(),
+    };
     let mut events: Vec<&str> = Vec::new();
     for u in until.split(',').map(str::trim).filter(|u| !u.is_empty()) {
         match u {
@@ -738,12 +871,17 @@ pub async fn wait(hub: &str, token: &str, pr: Option<u64>, branch: Option<String
     let seq = c.get("/watches").await?["seq"].as_u64().unwrap_or(0);
     let w = c.post("/watches", watch_body(&args, true)).await?;
     let id = w["id"].as_str().unwrap_or("").to_string();
-    let target = w["pr"].as_u64().map(|p| format!("#{p}")).or_else(|| w["branch"].as_str().map(String::from)).unwrap_or_else(|| "the project".into());
+    let target = w["pr"]
+        .as_u64()
+        .map(|p| format!("#{p}"))
+        .or_else(|| w["branch"].as_str().map(String::from))
+        .unwrap_or_else(|| "the project".into());
     eprintln!("gm: waiting for {} on {target} (watch {id})", events.join(", "));
     let deadline = timeout.map(|t| std::time::Instant::now() + Duration::from_secs(t));
     let mut since = seq;
     loop {
-        let left = deadline.map(|d| d.saturating_duration_since(std::time::Instant::now()).as_secs()).unwrap_or(300).min(300);
+        let left =
+            deadline.map(|d| d.saturating_duration_since(std::time::Instant::now()).as_secs()).unwrap_or(300).min(300);
         if deadline.is_some() && left == 0 {
             let _ = c.http.delete(format!("{}/api/watches/{id}", c.hub)).bearer_auth(&c.token).send().await;
             eprintln!("gm: timed out");
@@ -773,7 +911,13 @@ pub async fn wait(hub: &str, token: &str, pr: Option<u64>, branch: Option<String
                     println!("{f}");
                 }
             }
-            return Ok(if matches!(e["kind"].as_str(), Some("ci_failed" | "changes_requested" | "conflict" | "job_failed")) { 2 } else { 0 });
+            return Ok(
+                if matches!(e["kind"].as_str(), Some("ci_failed" | "changes_requested" | "conflict" | "job_failed")) {
+                    2
+                } else {
+                    0
+                },
+            );
         }
         if v["watching"].as_bool() == Some(false) {
             anyhow::bail!("the watch expired or was removed");
@@ -796,7 +940,15 @@ fn team_actor(mut body: Value) -> Value {
     };
     body["agent"] = json!(agent);
     if let Ok(dir) = std::env::current_dir() {
-        let br = std::process::Command::new(crate::sysdetect::git()).arg("-C").arg(&dir).args(["rev-parse", "--abbrev-ref", "HEAD"]).env("GIT_OPTIONAL_LOCKS", "0").output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+        let br = std::process::Command::new(crate::sysdetect::git())
+            .arg("-C")
+            .arg(&dir)
+            .args(["rev-parse", "--abbrev-ref", "HEAD"])
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
         if let Some(b) = br.filter(|b| b != "HEAD") {
             body["branch"] = json!(b);
         }
@@ -820,8 +972,24 @@ fn my_changed_paths() -> String {
 
 fn changed_paths_now() -> String {
     let Ok(dir) = std::env::current_dir() else { return String::new() };
-    let git = |a: &[&str]| std::process::Command::new(crate::sysdetect::git()).arg("-C").arg(&dir).args(["-c", "core.fsmonitor=false"]).args(a).env("GIT_OPTIONAL_LOCKS", "0").output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
-    let mut paths: Vec<String> = git(&["status", "--porcelain"]).lines().filter_map(|l| l.get(3..)).map(|p| p.rsplit(" -> ").next().unwrap_or(p).trim_matches('"').to_string()).collect();
+    let git = |a: &[&str]| {
+        std::process::Command::new(crate::sysdetect::git())
+            .arg("-C")
+            .arg(&dir)
+            .args(["-c", "core.fsmonitor=false"])
+            .args(a)
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+            .unwrap_or_default()
+    };
+    let mut paths: Vec<String> = git(&["status", "--porcelain"])
+        .lines()
+        .filter_map(|l| l.get(3..))
+        .map(|p| p.rsplit(" -> ").next().unwrap_or(p).trim_matches('"').to_string())
+        .collect();
     let base = git(&["merge-base", "HEAD", "origin/HEAD"]);
     if !base.trim().is_empty() {
         paths.extend(git(&["diff", "--name-only", base.trim(), "HEAD"]).lines().map(String::from));
@@ -840,9 +1008,21 @@ fn watch_body(args: &Value, once: bool) -> Value {
         }
     }
     b["once"] = json!(once || args["once"].as_bool() == Some(true));
-    if b["pr"].is_null() && b["branch"].is_null() && b["worktree"].is_null() || (args["resume"].as_bool() == Some(true) && b["worktree"].is_null()) {
+    if b["pr"].is_null() && b["branch"].is_null() && b["worktree"].is_null()
+        || (args["resume"].as_bool() == Some(true) && b["worktree"].is_null())
+    {
         if let Ok(dir) = std::env::current_dir() {
-            let git = |a: &[&str]| std::process::Command::new(crate::sysdetect::git()).arg("-C").arg(&dir).args(a).env("GIT_OPTIONAL_LOCKS", "0").output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+            let git = |a: &[&str]| {
+                std::process::Command::new(crate::sysdetect::git())
+                    .arg("-C")
+                    .arg(&dir)
+                    .args(a)
+                    .env("GIT_OPTIONAL_LOCKS", "0")
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            };
             if let Some(br) = git(&["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD") {
                 b["branch"] = json!(br);
             }
@@ -861,8 +1041,13 @@ fn conflicts_view(r: &Value, with_paths: bool) -> Value {
     if r["pending"].as_bool() == Some(true) {
         return json!({ "pending": "gittem is still diffing in-flight work; try again in a few seconds" });
     }
-    let labels: std::collections::HashMap<&str, &Value> = r["work"].as_array().map(|a| a.iter().filter_map(|w| Some((w["id"].as_str()?, w))).collect()).unwrap_or_default();
-    let who = |id: &str| labels.get(id).map(|w| json!({ "label": w["label"], "kind": w["kind"], "agent": w["agent"], "pr": w["pr"], "branch": w["branch"], "active": w["active"], "path": if w["kind"] == "worktree" { w["id"].clone() } else { Value::Null } })).unwrap_or(json!(id));
+    let labels: std::collections::HashMap<&str, &Value> = r["work"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|w| Some((w["id"].as_str()?, w))).collect())
+        .unwrap_or_default();
+    let who = |id: &str| {
+        labels.get(id).map(|w| json!({ "label": w["label"], "kind": w["kind"], "agent": w["agent"], "pr": w["pr"], "branch": w["branch"], "active": w["active"], "path": if w["kind"] == "worktree" { w["id"].clone() } else { Value::Null } })).unwrap_or(json!(id))
+    };
     let mut out = json!({ "target": r["base"] });
     if let Some(you) = r.get("you") {
         let me = you["work"]["id"].as_str().unwrap_or("");
@@ -871,7 +1056,8 @@ fn conflicts_view(r: &Value, with_paths: bool) -> Value {
             .map(|a| {
                 a.iter()
                     .map(|o| {
-                        let other = if o["a"] == me { o["b"].as_str().unwrap_or("") } else { o["a"].as_str().unwrap_or("") };
+                        let other =
+                            if o["a"] == me { o["b"].as_str().unwrap_or("") } else { o["a"].as_str().unwrap_or("") };
                         json!({ "with": who(other), "risk": o["risk"], "files": o["files"] })
                     })
                     .collect()
@@ -903,13 +1089,17 @@ fn dead_view(r: &Value, path: &str, kind: &str) -> Value {
         out["symbols"] = json!(r["symbols"].as_array().map(|a| a.iter().filter(keep).take(80).map(|s| json!({ "name": s["name"], "kind": s["kind"], "path": s["path"], "line": s["line"], "lines": s["lines"], "confidence": s["confidence"] })).collect::<Vec<_>>()));
     }
     if kind != "symbols" {
-        out["files"] = json!(r["files"].as_array().map(|a| a.iter().filter(keep).take(40).cloned().collect::<Vec<_>>()));
+        out["files"] =
+            json!(r["files"].as_array().map(|a| a.iter().filter(keep).take(40).cloned().collect::<Vec<_>>()));
     }
     out
 }
 
 fn comments_view(r: &Value, kind: &str, path: &str, tests: bool) -> Value {
-    let keep = |it: &Value| (tests || it["test"].as_bool() != Some(true)) && (path.is_empty() || it["path"].as_str().is_some_and(|p| p.starts_with(path)));
+    let keep = |it: &Value| {
+        (tests || it["test"].as_bool() != Some(true))
+            && (path.is_empty() || it["path"].as_str().is_some_and(|p| p.starts_with(path)))
+    };
     let list = |key: &str, fields: &[&str]| -> Value {
         let items: Vec<Value> = r[key]
             .as_array()
@@ -982,12 +1172,16 @@ fn services_view(t: &Value, unit: &str) -> Value {
     let edge = |l: &Value, other: &Value| json!({ "unit": name_of(other), "kind": l["kind"], "count": l["count"], "via": l["via"] });
     if !unit.is_empty() {
         let lc = unit.to_lowercase();
-        let Some(u) = units.iter().find(|u| u["name"].as_str().is_some_and(|n| n.to_lowercase() == lc) || u["id"].as_str() == Some(unit)) else {
+        let Some(u) = units
+            .iter()
+            .find(|u| u["name"].as_str().is_some_and(|n| n.to_lowercase() == lc) || u["id"].as_str() == Some(unit))
+        else {
             return json!({ "error": format!("no unit named {unit}"), "units": units.iter().filter(|u| u["kind"] != "lambda").map(|u| u["name"].clone()).collect::<Vec<_>>() });
         };
         let calls: Vec<Value> = links.iter().filter(|l| l["from"] == u["id"]).map(|l| edge(l, &l["to"])).collect();
         let callers: Vec<Value> = links.iter().filter(|l| l["to"] == u["id"]).map(|l| edge(l, &l["from"])).collect();
-        let lambda_callers = callers.iter().filter(|c| units.iter().any(|x| x["name"] == c["unit"] && x["kind"] == "lambda")).count();
+        let lambda_callers =
+            callers.iter().filter(|c| units.iter().any(|x| x["name"] == c["unit"] && x["kind"] == "lambda")).count();
         let mut r = row(u);
         r["calls"] = json!(calls);
         r["called_by"] = json!(callers.into_iter().take(40).collect::<Vec<_>>());
@@ -996,13 +1190,17 @@ fn services_view(t: &Value, unit: &str) -> Value {
         }
         return r;
     }
-    let mut fleets: std::collections::BTreeMap<String, (usize, std::collections::BTreeMap<String, usize>)> = Default::default();
+    let mut fleets: std::collections::BTreeMap<String, (usize, std::collections::BTreeMap<String, usize>)> =
+        Default::default();
     let mut rows = Vec::new();
     for u in &units {
         if u["kind"] == "lambda" {
             let f = fleets.entry(u["group"].as_str().unwrap_or("").to_string()).or_default();
             f.0 += 1;
-            *f.1.entry(u["trigger"].as_str().map(|t| t.split(' ').next().unwrap_or(t)).unwrap_or("unknown").to_string()).or_default() += 1;
+            *f.1.entry(
+                u["trigger"].as_str().map(|t| t.split(' ').next().unwrap_or(t)).unwrap_or("unknown").to_string(),
+            )
+            .or_default() += 1;
         } else {
             rows.push(row(u));
         }
@@ -1010,7 +1208,9 @@ fn services_view(t: &Value, unit: &str) -> Value {
     let non_lambda: Vec<Value> = links
         .iter()
         .filter(|l| !units.iter().any(|u| u["id"] == l["from"] && u["kind"] == "lambda"))
-        .map(|l| json!({ "from": name_of(&l["from"]), "to": name_of(&l["to"]), "kind": l["kind"], "count": l["count"] }))
+        .map(
+            |l| json!({ "from": name_of(&l["from"]), "to": name_of(&l["to"]), "kind": l["kind"], "count": l["count"] }),
+        )
         .collect();
     let mut lambda_targets: std::collections::BTreeMap<String, usize> = Default::default();
     for l in links.iter().filter(|l| units.iter().any(|u| u["id"] == l["from"] && u["kind"] == "lambda")) {
@@ -1046,14 +1246,24 @@ fn deps_view(inv: &Value, name: &str, filter: &str) -> Value {
     let enrichment = &inv["enrichment"]["status"];
     if !name.is_empty() {
         let n = name.to_ascii_lowercase();
-        let hits: Vec<Value> = comps.iter().filter(|c| c["name"].as_str().is_some_and(|x| x.to_ascii_lowercase() == n)).map(|c| {
-            let mut r = row(c);
-            r["required_by"] = json!(c["required_by"].as_array().map(|a| a.iter().take(10).cloned().collect::<Vec<_>>()));
-            r["lockfiles"] = c["lockfiles"].clone();
-            r["license_class"] = c["license_class"].clone();
-            r
-        }).collect();
-        let findings: Vec<&Value> = inv["findings"].as_array().into_iter().flatten().filter(|f| f["name"].as_str().is_some_and(|x| x.to_ascii_lowercase() == n)).collect();
+        let hits: Vec<Value> = comps
+            .iter()
+            .filter(|c| c["name"].as_str().is_some_and(|x| x.to_ascii_lowercase() == n))
+            .map(|c| {
+                let mut r = row(c);
+                r["required_by"] =
+                    json!(c["required_by"].as_array().map(|a| a.iter().take(10).cloned().collect::<Vec<_>>()));
+                r["lockfiles"] = c["lockfiles"].clone();
+                r["license_class"] = c["license_class"].clone();
+                r
+            })
+            .collect();
+        let findings: Vec<&Value> = inv["findings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|f| f["name"].as_str().is_some_and(|x| x.to_ascii_lowercase() == n))
+            .collect();
         if hits.is_empty() {
             return json!({ "found": false, "name": name, "note": "not pinned by any lockfile in this project", "project_license": inv["project"]["spdx"] });
         }
@@ -1068,12 +1278,33 @@ fn deps_view(inv: &Value, name: &str, filter: &str) -> Value {
     };
     let mut out = json!({ "summary": inv["summary"], "project_license": inv["project"]["spdx"], "distribution": inv["distribution"], "registry_lookup": enrichment });
     if filter == "license" {
-        out["findings"] = json!(inv["findings"].as_array().map(|a| a.iter().filter(|f| f["severity"] != "info").take(100).cloned().collect::<Vec<_>>()));
+        out["findings"] = json!(
+            inv["findings"].as_array().map(|a| a
+                .iter()
+                .filter(|f| f["severity"] != "info")
+                .take(100)
+                .cloned()
+                .collect::<Vec<_>>())
+        );
         return out;
     }
     if filter.is_empty() {
-        out["license_errors"] = json!(inv["findings"].as_array().map(|a| a.iter().filter(|f| f["severity"] == "error").take(20).cloned().collect::<Vec<_>>()));
-        out["vulnerable"] = json!(comps.iter().filter(|c| c["vulns"].as_array().is_some_and(|v| !v.is_empty())).take(20).map(row).collect::<Vec<_>>());
+        out["license_errors"] = json!(
+            inv["findings"].as_array().map(|a| a
+                .iter()
+                .filter(|f| f["severity"] == "error")
+                .take(20)
+                .cloned()
+                .collect::<Vec<_>>())
+        );
+        out["vulnerable"] = json!(
+            comps
+                .iter()
+                .filter(|c| c["vulns"].as_array().is_some_and(|v| !v.is_empty()))
+                .take(20)
+                .map(row)
+                .collect::<Vec<_>>()
+        );
         return out;
     }
     let rows: Vec<Value> = comps.iter().filter(|c| pick(c)).map(row).collect();
@@ -1090,7 +1321,10 @@ fn changes_view(r: &Value) -> Value {
             a.iter()
                 .take(100)
                 .map(|c| {
-                    let syms: Vec<&str> = c["symbols"].as_array().map(|s| s.iter().filter_map(|x| x["name"].as_str()).take(20).collect()).unwrap_or_default();
+                    let syms: Vec<&str> = c["symbols"]
+                        .as_array()
+                        .map(|s| s.iter().filter_map(|x| x["name"].as_str()).take(20).collect())
+                        .unwrap_or_default();
                     json!({ "path": c["path"], "status": c["status"], "symbols": syms })
                 })
                 .collect()
@@ -1102,7 +1336,15 @@ fn changes_view(r: &Value) -> Value {
     }
     let direct: Vec<Value> = r["impacted"]
         .as_array()
-        .map(|a| a.iter().filter(|i| i["depth"] == 1 && i["test"] == false).take(30).map(|i| json!(format!("{} (uses {})", i["path"].as_str().unwrap_or(""), i["via"].as_str().unwrap_or("")))).collect())
+        .map(|a| {
+            a.iter()
+                .filter(|i| i["depth"] == 1 && i["test"] == false)
+                .take(30)
+                .map(|i| {
+                    json!(format!("{} (uses {})", i["path"].as_str().unwrap_or(""), i["via"].as_str().unwrap_or("")))
+                })
+                .collect()
+        })
         .unwrap_or_default();
     let tests: Vec<Value> = r["tests"].as_array().cloned().unwrap_or_default();
     let mut v = json!({
@@ -1162,19 +1404,24 @@ fn symbol_view(d: &Value, max_files: usize) -> Value {
             }
         }
     }
-    let impacted: Vec<String> = d["impacted_files"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    let impacted: Vec<String> = d["impacted_files"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .unwrap_or_default();
     let shown: Vec<Value> = by_file
         .iter()
         .take(max_files)
         .map(|(p, lines, first)| {
-            let mut o = json!({ "path": p, "lines": lines.iter().take(LINES_PER_FILE).collect::<Vec<_>>(), "first": first });
+            let mut o =
+                json!({ "path": p, "lines": lines.iter().take(LINES_PER_FILE).collect::<Vec<_>>(), "first": first });
             if lines.len() > LINES_PER_FILE {
                 o["more_lines"] = json!(lines.len() - LINES_PER_FILE);
             }
             o
         })
         .collect();
-    let shown_paths: std::collections::HashSet<&str> = by_file.iter().take(max_files).map(|(p, _, _)| p.as_str()).collect();
+    let shown_paths: std::collections::HashSet<&str> =
+        by_file.iter().take(max_files).map(|(p, _, _)| p.as_str()).collect();
     let rest: Vec<&String> = impacted.iter().filter(|p| !shown_paths.contains(p.as_str())).collect();
     let mut out = json!({
         "symbol": {
@@ -1305,7 +1552,9 @@ fn check_view(r: &Value) -> Value {
 
 fn coverage_view(s: &Value) -> Value {
     if s["running"] == true {
-        return Value::String("Still running the affected tests under coverage; call coverage again in a minute.".into());
+        return Value::String(
+            "Still running the affected tests under coverage; call coverage again in a minute.".into(),
+        );
     }
     if let Some(e) = s["error"].as_str() {
         return Value::String(format!("Couldn't measure coverage: {e}"));
@@ -1318,22 +1567,40 @@ fn coverage_view(s: &Value) -> Value {
     if !failed.is_empty() && p["lines"].as_u64().unwrap_or(0) == 0 {
         let mut out = String::from("Couldn't measure coverage: the tests didn't produce a report.");
         for r in failed {
-            out.push_str(&format!("\n{}: {}", r["tool"].as_str().unwrap_or(""), r["detail"].as_str().unwrap_or("").trim_start_matches("no coverage report; ")));
+            out.push_str(&format!(
+                "\n{}: {}",
+                r["tool"].as_str().unwrap_or(""),
+                r["detail"].as_str().unwrap_or("").trim_start_matches("no coverage report; ")
+            ));
         }
         return Value::String(out);
     }
     let (lines, covered) = (p["lines"].as_u64().unwrap_or(0), p["covered"].as_u64().unwrap_or(0));
-    let mut out = format!("{covered} of {lines} changed code lines are run by the {} affected test files ({} s).", s["tests"], s["ms"].as_u64().unwrap_or(0) / 1000);
+    let mut out = format!(
+        "{covered} of {lines} changed code lines are run by the {} affected test files ({} s).",
+        s["tests"],
+        s["ms"].as_u64().unwrap_or(0) / 1000
+    );
     for r in s["runs"].as_array().into_iter().flatten().filter(|r| r["status"] != "skipped") {
         if let Some(d) = r["detail"].as_str() {
-            out.push_str(&format!("\n{} ({}): {}", r["tool"].as_str().unwrap_or(""), r["status"].as_str().unwrap_or(""), d.lines().next().unwrap_or("")));
+            out.push_str(&format!(
+                "\n{} ({}): {}",
+                r["tool"].as_str().unwrap_or(""),
+                r["status"].as_str().unwrap_or(""),
+                d.lines().next().unwrap_or("")
+            ));
         }
     }
     for u in p["uncovered"].as_array().into_iter().flatten() {
-        let ranges: Vec<String> = u[1].as_array().into_iter().flatten().map(|r| {
-            let (a, b) = (r[0].as_u64().unwrap_or(0), r[1].as_u64().unwrap_or(0));
-            if a == b { a.to_string() } else { format!("{a}-{b}") }
-        }).collect();
+        let ranges: Vec<String> = u[1]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| {
+                let (a, b) = (r[0].as_u64().unwrap_or(0), r[1].as_u64().unwrap_or(0));
+                if a == b { a.to_string() } else { format!("{a}-{b}") }
+            })
+            .collect();
         out.push_str(&format!("\nnot run by any test: {}:{}", u[0].as_str().unwrap_or(""), ranges.join(",")));
     }
     for f in p["not_measured"].as_array().into_iter().flatten() {
@@ -1365,7 +1632,11 @@ fn diagnostics_view(s: &Value, all: bool) -> Value {
             let at = if unit.is_empty() { String::new() } else { format!(" in {unit}") };
             match t["status"].as_str().unwrap_or("") {
                 "ran" | "warm" => format!("{}{at}", t["tool"].as_str().unwrap_or("")),
-                st => format!("{}{at} ({st}{})", t["tool"].as_str().unwrap_or(""), t["detail"].as_str().map(|d| format!(": {}", d.lines().next().unwrap_or(""))).unwrap_or_default()),
+                st => format!(
+                    "{}{at} ({st}{})",
+                    t["tool"].as_str().unwrap_or(""),
+                    t["detail"].as_str().map(|d| format!(": {}", d.lines().next().unwrap_or(""))).unwrap_or_default()
+                ),
             }
         })
         .collect();
@@ -1377,7 +1648,11 @@ fn diagnostics_view(s: &Value, all: bool) -> Value {
         "{} new error{}{} from your change ({}; {} already on the base branch, not shown).",
         errors.len(),
         if errors.len() == 1 { "" } else { "s" },
-        if warnings > 0 { format!(", {warnings} new warning{}", if warnings == 1 { "" } else { "s" }) } else { String::new() },
+        if warnings > 0 {
+            format!(", {warnings} new warning{}", if warnings == 1 { "" } else { "s" })
+        } else {
+            String::new()
+        },
         ran.join(", "),
         r["existing"].as_u64().unwrap_or(0)
     ));
@@ -1405,11 +1680,7 @@ fn diagnostics_view(s: &Value, all: bool) -> Value {
 }
 
 fn short(s: &str, n: usize) -> String {
-    if s.chars().count() <= n {
-        s.to_string()
-    } else {
-        format!("{}…", s.chars().take(n).collect::<String>())
-    }
+    if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n).collect::<String>()) }
 }
 
 /// `?project=` / `&project=` suffix for the optional project argument.
@@ -1433,7 +1704,16 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
         "notes" => notes(c, args).await?,
         "why" => why(c, args).await?,
         "edit" => edit(c, args).await?,
-        "ci_failure" => Value::String(ci_failure(c, args["run"].as_u64(), args["pr"].as_u64(), args["branch"].as_str().filter(|b| !b.is_empty()).map(String::from), args["project"].as_str().filter(|p| !p.is_empty()).map(String::from)).await?),
+        "ci_failure" => Value::String(
+            ci_failure(
+                c,
+                args["run"].as_u64(),
+                args["pr"].as_u64(),
+                args["branch"].as_str().filter(|b| !b.is_empty()).map(String::from),
+                args["project"].as_str().filter(|p| !p.is_empty()).map(String::from),
+            )
+            .await?,
+        ),
         "search_symbols" => {
             let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(20);
             let q = s("query");
@@ -1446,7 +1726,8 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
             if id.is_empty() {
                 let name = s("name");
                 anyhow::ensure!(!name.is_empty(), "pass `id` or `name`");
-                let found = c.get(&format!("/code/symbols?q={}&limit=200{}", urlencode(&name), proj(args, false))).await?;
+                let found =
+                    c.get(&format!("/code/symbols?q={}&limit=200{}", urlencode(&name), proj(args, false))).await?;
                 let found = found.as_array().cloned().unwrap_or_default();
                 let path = s("path");
                 let exact: Vec<&Value> = found
@@ -1458,7 +1739,10 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
                     0 => {
                         let first = found.first().ok_or_else(|| anyhow::anyhow!("no symbol named `{name}`"))?;
                         id = first["id"].as_str().unwrap_or_default().to_string();
-                        note = Some(format!("no definition named exactly `{name}`{}; showing the closest match", if path.is_empty() { String::new() } else { format!(" in a path containing `{path}`") }));
+                        note = Some(format!(
+                            "no definition named exactly `{name}`{}; showing the closest match",
+                            if path.is_empty() { String::new() } else { format!(" in a path containing `{path}`") }
+                        ));
                     }
                     1 => id = exact[0]["id"].as_str().unwrap_or_default().to_string(),
                     n => {
@@ -1471,7 +1755,12 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
                         }));
                     }
                 }
-                others = exact.iter().filter(|x| x["id"].as_str() != Some(id.as_str())).take(10).map(|x| brief_symbol(x)).collect();
+                others = exact
+                    .iter()
+                    .filter(|x| x["id"].as_str() != Some(id.as_str()))
+                    .take(10)
+                    .map(|x| brief_symbol(x))
+                    .collect();
             }
             let files = args.get("files").and_then(|v| v.as_u64()).unwrap_or(20).clamp(1, 200) as usize;
             let d = c.get(&format!("/code/symbols/{}{}", urlencode(&id), proj(args, true))).await?;
@@ -1490,7 +1779,13 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
         "repo_map" => {
             let budget = args.get("budget").and_then(|v| v.as_u64()).unwrap_or(8000);
             let tests = args.get("tests").and_then(|v| v.as_bool()).unwrap_or(false);
-            let v = c.get(&format!("/code/map?dir={}&budget={budget}&tests={tests}{}", urlencode(&s("path")), proj(args, false))).await?;
+            let v = c
+                .get(&format!(
+                    "/code/map?dir={}&budget={budget}&tests={tests}{}",
+                    urlencode(&s("path")),
+                    proj(args, false)
+                ))
+                .await?;
             Value::String(v["map"].as_str().unwrap_or("").to_string())
         }
         "file_outline" => outline(c, args).await?,
@@ -1529,13 +1824,21 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
             let mut v = check_view(&c.get(&q).await?);
             // The type checkers' and linters' verdict on the same change, from the hub's warm checkers.
             if let Some(root) = local_root() {
-                if let Ok(d) = c.get(&format!("/diagnostics?path={}&wait=120", urlencode(&root.to_string_lossy()))).await {
-                    let new = d["report"]["new"].as_array().map(|a| a.iter().filter(|x| x["severity"] == "error").count()).unwrap_or(0);
+                if let Ok(d) =
+                    c.get(&format!("/diagnostics?path={}&wait=120", urlencode(&root.to_string_lossy()))).await
+                {
+                    let new = d["report"]["new"]
+                        .as_array()
+                        .map(|a| a.iter().filter(|x| x["severity"] == "error").count())
+                        .unwrap_or(0);
                     if !d["report"].is_null() {
                         v["type_and_lint_errors"] = json!(new);
                         if new > 0 {
                             v["ok"] = json!(false);
-                            v["hint"] = json!(format!("{new} new type or lint errors: call diagnostics for the list. {}", v["hint"].as_str().unwrap_or("")));
+                            v["hint"] = json!(format!(
+                                "{new} new type or lint errors: call diagnostics for the list. {}",
+                                v["hint"].as_str().unwrap_or("")
+                            ));
                         }
                     }
                 }
@@ -1555,12 +1858,22 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
             let dirty = crate::verified::uncommitted(&root);
             if !plan && dirty.is_empty() {
                 let body = json!({ "cwd": root, "all": args["all"].as_bool() == Some(true), "job": args["job"].as_str().filter(|v| !v.is_empty()), "base": args["base"].as_str().filter(|v| !v.is_empty()), "publish": args["publish"].as_bool() == Some(true) });
-                let r = c.http.post(format!("{}/api/verify", c.hub)).bearer_auth(&c.token).json(&body).timeout(Duration::from_secs(4 * 3600)).send().await;
+                let r = c
+                    .http
+                    .post(format!("{}/api/verify", c.hub))
+                    .bearer_auth(&c.token)
+                    .json(&body)
+                    .timeout(Duration::from_secs(4 * 3600))
+                    .send()
+                    .await;
                 if let Ok(r) = r {
                     let ok = r.status().is_success();
                     let v: Value = r.json().await.unwrap_or(Value::Null);
                     if ok {
-                        return Ok(Value::String(format!("{}\nThe hub ran this and kept the signed result for this commit: `gm verified` shows it.", v["text"].as_str().unwrap_or(""))));
+                        return Ok(Value::String(format!(
+                            "{}\nThe hub ran this and kept the signed result for this commit: `gm verified` shows it.",
+                            v["text"].as_str().unwrap_or("")
+                        )));
                     }
                     // Not a project the hub knows, or busy: run it here instead.
                 }
@@ -1589,7 +1902,9 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
         }
         "coverage" => {
             let root = local_root().ok_or_else(|| anyhow::anyhow!("run this from inside a git checkout"))?;
-            coverage_view(&c.get(&format!("/coverage/patch?path={}&wait=50", urlencode(&root.to_string_lossy()))).await?)
+            coverage_view(
+                &c.get(&format!("/coverage/patch?path={}&wait=50", urlencode(&root.to_string_lossy()))).await?,
+            )
         }
         "architecture_docs" => {
             let root = local_root().ok_or_else(|| anyhow::anyhow!("run this from inside a git checkout"))?;
@@ -1598,13 +1913,23 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
                     if s("path").is_empty() {
                         anyhow::bail!("give path: a file or folder");
                     }
-                    json!(crate::docs::naming(&root, &s("path")).into_iter().map(|(d, l)| json!({ "doc": d, "lines": l })).collect::<Vec<_>>())
+                    json!(
+                        crate::docs::naming(&root, &s("path"))
+                            .into_iter()
+                            .map(|(d, l)| json!({ "doc": d, "lines": l }))
+                            .collect::<Vec<_>>()
+                    )
                 }
                 "check" => {
                     let all = args["all"].as_bool() == Some(true);
                     let idx = if all { Some(crate::index::CodeIndex::build(&root)?) } else { None };
                     let base = Some(s("base")).filter(|b| !b.is_empty());
-                    let o = crate::docs::Options { change: !all, base: base.as_deref(), fix: args["fix"].as_bool() == Some(true), units: all };
+                    let o = crate::docs::Options {
+                        change: !all,
+                        base: base.as_deref(),
+                        fix: args["fix"].as_bool() == Some(true),
+                        units: all,
+                    };
                     let mut r = crate::docs::check(&root, idx.as_ref(), &o)?;
                     if !all {
                         let touched = r.touched.clone();
@@ -1632,7 +1957,13 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
                     if s("type").is_empty() || s("text").trim().is_empty() {
                         anyhow::bail!("add needs type and text");
                     }
-                    let e = crate::changelog::Entry { id: String::new(), kind: s("type"), breaking: args["breaking"].as_bool(), scope: Some(s("scope")).filter(|x| !x.is_empty()), text: s("text") };
+                    let e = crate::changelog::Entry {
+                        id: String::new(),
+                        kind: s("type"),
+                        breaking: args["breaking"].as_bool(),
+                        scope: Some(s("scope")).filter(|x| !x.is_empty()),
+                        text: s("text"),
+                    };
                     let p = crate::changelog::add(&root, &e)?;
                     json!({ "written": p.strip_prefix(&root).unwrap_or(&p).display().to_string() })
                 }
@@ -1712,11 +2043,19 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
             deps_view(&c.get(&q).await?, &s("name"), &s("filter"))
         }
         "github" => {
-            let q = if s("project").is_empty() { "/forge".to_string() } else { format!("/forge?project={}", urlencode(&s("project"))) };
+            let q = if s("project").is_empty() {
+                "/forge".to_string()
+            } else {
+                format!("/forge?project={}", urlencode(&s("project")))
+            };
             forge_view(&c.get(&q).await?, &s("kind"), &s("q"))
         }
         "comments" => {
-            let q = if s("project").is_empty() { "/comments".to_string() } else { format!("/comments?project={}", urlencode(&s("project"))) };
+            let q = if s("project").is_empty() {
+                "/comments".to_string()
+            } else {
+                format!("/comments?project={}", urlencode(&s("project")))
+            };
             comments_view(&c.get(&q).await?, &s("kind"), &s("path"), args["tests"].as_bool() == Some(true))
         }
         "conflicts" => {
@@ -1746,17 +2085,32 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
             v
         }
         "dead_code" => {
-            let q = if s("project").is_empty() { "/deadcode".to_string() } else { format!("/deadcode?project={}", urlencode(&s("project"))) };
+            let q = if s("project").is_empty() {
+                "/deadcode".to_string()
+            } else {
+                format!("/deadcode?project={}", urlencode(&s("project")))
+            };
             dead_view(&c.get(&q).await?, &s("path"), &s("kind"))
         }
         "watch" => {
             if args["list"].as_bool() == Some(true) {
-                let q = if s("project").is_empty() { "/watches".to_string() } else { format!("/watches?project={}", urlencode(&s("project"))) };
+                let q = if s("project").is_empty() {
+                    "/watches".to_string()
+                } else {
+                    format!("/watches?project={}", urlencode(&s("project")))
+                };
                 let v = c.get(&q).await?;
-                return Ok(json!({ "watches": v["watches"], "recent_events": v["events"].as_array().map(|a| a.iter().take(20).cloned().collect::<Vec<_>>()) }));
+                return Ok(
+                    json!({ "watches": v["watches"], "recent_events": v["events"].as_array().map(|a| a.iter().take(20).cloned().collect::<Vec<_>>()) }),
+                );
             }
             if !s("remove").is_empty() {
-                let r = c.http.delete(format!("{}/api/watches/{}", c.hub, urlencode(&s("remove")))).bearer_auth(&c.token).send().await?;
+                let r = c
+                    .http
+                    .delete(format!("{}/api/watches/{}", c.hub, urlencode(&s("remove"))))
+                    .bearer_auth(&c.token)
+                    .send()
+                    .await?;
                 return Ok(r.json().await?);
             }
             c.post("/watches", watch_body(args, false)).await?
@@ -1775,12 +2129,20 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
             let v = c.get(&format!("/watch/events?watch={}&since={since}&wait={timeout}", urlencode(&id))).await?;
             match v["events"].as_array().and_then(|a| a.first()) {
                 Some(e) => json!({ "event": e }),
-                None if v["watching"].as_bool() == Some(false) => json!({ "error": "the watch is gone (expired or removed)" }),
-                None => json!({ "timed_out": true, "watch": id, "since": v["next"], "hint": "call wait_for again with this watch and since to keep waiting" }),
+                None if v["watching"].as_bool() == Some(false) => {
+                    json!({ "error": "the watch is gone (expired or removed)" })
+                }
+                None => {
+                    json!({ "timed_out": true, "watch": id, "since": v["next"], "hint": "call wait_for again with this watch and since to keep waiting" })
+                }
             }
         }
         "services" => {
-            let q = if s("project").is_empty() { "/services".to_string() } else { format!("/services?project={}", urlencode(&s("project"))) };
+            let q = if s("project").is_empty() {
+                "/services".to_string()
+            } else {
+                format!("/services?project={}", urlencode(&s("project")))
+            };
             services_view(&c.get(&q).await?, &s("unit"))
         }
         "design_system" => {
@@ -1817,13 +2179,17 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
             let person = |p: &Value| json!({ "user": p["user"], "online": p["online"], "work": p["work"].as_array().map(|a| a.iter().take(15).map(|w| json!({ "branch": w["branch"], "pr": w["pr"], "agent": w["agent"], "active": w["active"], "changed": w["changed"], "paths": w["paths"].as_array().map(|x| x.iter().take(25).cloned().collect::<Vec<_>>()) })).collect::<Vec<_>>()) });
             let peers: Vec<Value> = t["peers"].as_array().map(|a| a.iter().map(person).collect()).unwrap_or_default();
             if peers.is_empty() {
-                return Ok(json!({ "teammates": [], "note": "No teammates yet. A person adds one in the gittem GUI (Team → Invite) or with `gm team invite` / `gm team join`." }));
+                return Ok(
+                    json!({ "teammates": [], "note": "No teammates yet. A person adds one in the gittem GUI (Team → Invite) or with `gm team invite` / `gm team join`." }),
+                );
             }
             let open: Vec<Value> = b["tasks"].as_array().map(|a| a.iter().filter(|x| x["status"] != "done").map(|x| json!({ "id": x["id"], "title": x["title"], "status": x["status"], "by": x["by"]["user"], "claimed_by": x["claimed_by"], "paths": x["paths"] })).collect()).unwrap_or_default();
             json!({ "you": t["me"]["user"], "teammates": peers, "board": open, "leases": b["leases"] })
         }
         "send_message" => {
-            let mut body = team_actor(json!({ "kind": "msg", "text": s("text"), "to": if s("to").is_empty() { "all".to_string() } else { s("to") } }));
+            let mut body = team_actor(
+                json!({ "kind": "msg", "text": s("text"), "to": if s("to").is_empty() { "all".to_string() } else { s("to") } }),
+            );
             if !s("re").is_empty() {
                 body["re"] = json!(s("re"));
             }
@@ -1834,7 +2200,8 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
             json!({ "sent": e["id"], "to": e["to"] })
         }
         "inbox" => {
-            let reader = team_actor(json!({}))["branch"].as_str().map(|b| format!("branch:{b}")).unwrap_or_else(|| "me".into());
+            let reader =
+                team_actor(json!({}))["branch"].as_str().map(|b| format!("branch:{b}")).unwrap_or_else(|| "me".into());
             let all = args["all"].as_bool() == Some(true);
             let mut q = format!("/team/messages?limit=50{}", proj(args, false));
             if !all {
@@ -1876,7 +2243,11 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
                     c.post("/team/events", body).await?;
                     // The fold decides who holds it; report the outcome.
                     let b = c.get(&format!("/team/board{}", proj(args, true))).await?;
-                    let t = b["tasks"].as_array().and_then(|a| a.iter().find(|x| x["id"] == json!(s("task")))).cloned().unwrap_or(Value::Null);
+                    let t = b["tasks"]
+                        .as_array()
+                        .and_then(|a| a.iter().find(|x| x["id"] == json!(s("task"))))
+                        .cloned()
+                        .unwrap_or(Value::Null);
                     if action == "claim" && t["mine"] != json!(true) {
                         json!({ "claimed": false, "held_by": t["claimed_by"], "task": t["title"], "hint": "Someone claimed it first. Pick another task or message them." })
                     } else {
@@ -1907,7 +2278,8 @@ async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
                     body["project"] = json!(s("project"));
                 }
                 let e = c.post("/team/events", body).await?;
-                let p: Vec<String> = paths.as_array().unwrap().iter().filter_map(|x| x.as_str().map(String::from)).collect();
+                let p: Vec<String> =
+                    paths.as_array().unwrap().iter().filter_map(|x| x.as_str().map(String::from)).collect();
                 let who = c.get(&format!("/team/who?paths={}{}", urlencode(&p.join(",")), proj(args, false))).await?;
                 json!({ "lease": e["id"], "until": e["expires_at"], "already_there": who["paths"] })
             } else {
@@ -1960,8 +2332,12 @@ fn index_note(c: &Client, report: &Value) -> String {
     let mut report = report.clone();
     if let Some(here) = report["unparsed"]["here"].as_array().cloned() {
         let mut told = c.told_unparsed.lock().unwrap();
-        let new: Vec<Value> = here.into_iter().filter(|x| x["path"].as_str().is_some_and(|p| told.insert(p.to_string()))).collect();
-        let unshown = report["unparsed"]["here_total"].as_u64().unwrap_or(0).saturating_sub(report["unparsed"]["here"].as_array().map_or(0, |a| a.len() as u64));
+        let new: Vec<Value> =
+            here.into_iter().filter(|x| x["path"].as_str().is_some_and(|p| told.insert(p.to_string()))).collect();
+        let unshown = report["unparsed"]["here_total"]
+            .as_u64()
+            .unwrap_or(0)
+            .saturating_sub(report["unparsed"]["here"].as_array().map_or(0, |a| a.len() as u64));
         report["unparsed"]["here_total"] = json!(if new.is_empty() { 0 } else { new.len() as u64 + unshown });
         report["unparsed"]["here"] = json!(new);
     }
@@ -1970,7 +2346,9 @@ fn index_note(c: &Client, report: &Value) -> String {
     let root = report["root"].as_str().map(std::path::PathBuf::from);
     let here = local_root().and_then(|r| r.canonicalize().ok());
     if let (Some(root), Some(here)) = (root, here) {
-        if root.canonicalize().unwrap_or(root.clone()) != here && !c.told_checkout.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        if root.canonicalize().unwrap_or(root.clone()) != here
+            && !c.told_checkout.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
             let at = match (report["branch"].as_str(), report["commit"].as_str()) {
                 (Some(b), Some(h)) => format!(" ({b} at {})", &h[..h.len().min(10)]),
                 (None, Some(h)) => format!(" (at {})", &h[..h.len().min(10)]),
@@ -2002,7 +2380,14 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
     // Whoever talks MCP is an agent; name it if we can tell which.
     let agent = crate::secrets::detect_agent().unwrap_or_else(|| "agent".into());
     let only = selected(args.tools.as_deref());
-    let client = Client { hub: args.hub.trim_end_matches('/').to_string(), token: args.token, http: http_as(Some(agent)), index: Default::default(), told_checkout: Default::default(), told_unparsed: Default::default() };
+    let client = Client {
+        hub: args.hub.trim_end_matches('/').to_string(),
+        token: args.token,
+        http: http_as(Some(agent)),
+        index: Default::default(),
+        told_checkout: Default::default(),
+        told_unparsed: Default::default(),
+    };
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut stdout = tokio::io::stdout();
     while let Some(line) = lines.next_line().await? {
@@ -2027,15 +2412,25 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
                 // The `gittem` tool runs any other tool; listed or not, every tool answers by name.
                 if name == "gittem" {
                     name = args["tool"].as_str().unwrap_or("help").to_string();
-                    args = if name == "help" { args["args"].clone() } else { args.get("args").cloned().filter(Value::is_object).unwrap_or_else(|| json!({})) };
+                    args = if name == "help" {
+                        args["args"].clone()
+                    } else {
+                        args.get("args").cloned().filter(Value::is_object).unwrap_or_else(|| json!({}))
+                    };
                 }
                 *client.index.lock().unwrap() = None;
-                let res = if name == "help" { Ok(help(args["name"].as_str().unwrap_or(""))) } else { call(&client, &name, &args).await };
+                let res = if name == "help" {
+                    Ok(help(args["name"].as_str().unwrap_or("")))
+                } else {
+                    call(&client, &name, &args).await
+                };
                 let mut r = match res {
                     // Code and other text-shaped answers go out as text, not as a JSON string.
                     Ok(Value::String(t)) => json!({ "content": [{ "type": "text", "text": t }] }),
                     Ok(v) => json!({ "content": [{ "type": "text", "text": serde_json::to_string(&v)? }] }),
-                    Err(e) => json!({ "content": [{ "type": "text", "text": format!("error: {e}") }], "isError": true }),
+                    Err(e) => {
+                        json!({ "content": [{ "type": "text", "text": format!("error: {e}") }], "isError": true })
+                    }
                 };
                 // What an answer from the index may be missing, as a line of its own.
                 let report = client.index.lock().unwrap().take();
@@ -2072,7 +2467,13 @@ fn local_root() -> Option<std::path::PathBuf> {
     static ROOT: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
     ROOT.get_or_init(|| {
         let dir = std::env::current_dir().ok()?;
-        let o = std::process::Command::new(crate::sysdetect::git()).arg("-C").arg(&dir).args(["-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"]).env("GIT_OPTIONAL_LOCKS", "0").output().ok()?;
+        let o = std::process::Command::new(crate::sysdetect::git())
+            .arg("-C")
+            .arg(&dir)
+            .args(["-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"])
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .output()
+            .ok()?;
         o.status.success().then(|| std::path::PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
     })
     .clone()
@@ -2108,7 +2509,10 @@ async fn find_defs(c: &Client, args: &Value) -> anyhow::Result<Vec<Value>> {
         return Ok(vec![d["symbol"].clone()]);
     }
     let raw = s("name");
-    anyhow::ensure!(!raw.is_empty(), "pass `name` (a function, method, class…; `Class.method` works) or an `id` from search_symbols");
+    anyhow::ensure!(
+        !raw.is_empty(),
+        "pass `name` (a function, method, class…; `Class.method` works) or an `id` from search_symbols"
+    );
     let (container, name) = split_qualified(&raw);
     let found = c.get(&format!("/code/symbols?q={}&limit=500{}", urlencode(&name), proj(args, false))).await?;
     let path = s("path");
@@ -2121,21 +2525,32 @@ async fn find_defs(c: &Client, args: &Value) -> anyhow::Result<Vec<Value>> {
         .filter(|x| container.as_deref().is_none_or(|cn| x["container"].as_str() == Some(cn)))
         .filter(|x| path.is_empty() || x["path"].as_str().is_some_and(|p| p.contains(path.as_str())))
         .collect();
-    anyhow::ensure!(!defs.is_empty(), "no definition named `{raw}`{}; try search_symbols", if path.is_empty() { String::new() } else { format!(" in a path containing `{path}`") });
+    anyhow::ensure!(
+        !defs.is_empty(),
+        "no definition named `{raw}`{}; try search_symbols",
+        if path.is_empty() { String::new() } else { format!(" in a path containing `{path}`") }
+    );
     // A helper of the same name in tests isn't what's meant, unless only tests define it.
-    let (code, tests): (Vec<Value>, Vec<Value>) = defs.into_iter().partition(|x| !crate::index::is_test_path(x["path"].as_str().unwrap_or("")));
+    let (code, tests): (Vec<Value>, Vec<Value>) =
+        defs.into_iter().partition(|x| !crate::index::is_test_path(x["path"].as_str().unwrap_or("")));
     Ok(if code.is_empty() { tests } else { code })
 }
 
 fn def_line(x: &Value) -> String {
     let mut l = format!("{}:{}", x["path"].as_str().unwrap_or(""), x["line"]);
-    let head = x["sig"].as_str().map(String::from).unwrap_or_else(|| format!("{} {}", x["kind"].as_str().unwrap_or(""), x["name"].as_str().unwrap_or("")));
+    let head = x["sig"]
+        .as_str()
+        .map(String::from)
+        .unwrap_or_else(|| format!("{} {}", x["kind"].as_str().unwrap_or(""), x["name"].as_str().unwrap_or("")));
     l.push_str(&format!("  {head}"));
     l
 }
 
 fn ambiguous(defs: &[Value], tool: &str) -> String {
-    let mut out = format!("{} definitions match; call {tool} again with `path` (part of the file path), `Container.name`, or `id`:\n", defs.len());
+    let mut out = format!(
+        "{} definitions match; call {tool} again with `path` (part of the file path), `Container.name`, or `id`:\n",
+        defs.len()
+    );
     for d in defs.iter().take(25) {
         out.push_str(&format!("  {}  (id {})\n", def_line(d), d["id"].as_str().unwrap_or("")));
     }
@@ -2175,14 +2590,17 @@ async fn symbol_source(c: &Client, args: &Value, d: &Value, max_lines: usize) ->
                 .min_by_key(|s| s.line.abs_diff(hub_line));
             match here {
                 Some(s) => (content, s),
-                None => anyhow::bail!("`{name}` is no longer in {path} in your checkout (it was at line {hub_line} when the hub indexed it); search_symbols to find where it went"),
+                None => anyhow::bail!(
+                    "`{name}` is no longer in {path} in your checkout (it was at line {hub_line} when the hub indexed it); search_symbols to find where it went"
+                ),
             }
         }
         None => {
             origin = " (from the hub's index; not in your checkout)";
             let f = c.get(&format!("/code/file?path={}{}", urlencode(&path), proj(args, false))).await?;
             let content = f["content"].as_str().unwrap_or("").to_string();
-            let s: crate::index::Symbol = serde_json::from_value(d.clone()).map_err(|e| anyhow::anyhow!("bad symbol: {e}"))?;
+            let s: crate::index::Symbol =
+                serde_json::from_value(d.clone()).map_err(|e| anyhow::anyhow!("bad symbol: {e}"))?;
             (content, s)
         }
     };
@@ -2193,14 +2611,24 @@ async fn symbol_source(c: &Client, args: &Value, d: &Value, max_lines: usize) ->
     let n = last + 1 - first;
     if n > max_lines {
         // Too long to show whole: a type shows its members' signatures; a function its start.
-        let inner: Vec<crate::index::Symbol> = local_parse(&path).map(|(_, p)| p.syms).unwrap_or_default().into_iter().filter(|s| s.line > sym.line && s.end_line <= sym.end_line).collect();
+        let inner: Vec<crate::index::Symbol> = local_parse(&path)
+            .map(|(_, p)| p.syms)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|s| s.line > sym.line && s.end_line <= sym.end_line)
+            .collect();
         if !inner.is_empty() {
             for l in first..=sym.line {
                 out.push_str(&format!("{l}\t{}\n", lines[l - 1]));
             }
             out.push_str(&format!("… {n} lines; its members:\n"));
             for s in &inner {
-                out.push_str(&format!("{}-{}\t  {}\n", s.line, s.end_line, s.sig.clone().unwrap_or_else(|| format!("{} {}", s.kind, s.name))));
+                out.push_str(&format!(
+                    "{}-{}\t  {}\n",
+                    s.line,
+                    s.end_line,
+                    s.sig.clone().unwrap_or_else(|| format!("{} {}", s.kind, s.name))
+                ));
             }
             out.push_str(&format!("read_symbol `{}.<member>` for one of them, or pass max_lines.\n", sym.name));
             return Ok(out);
@@ -2227,7 +2655,12 @@ async fn notes(c: &Client, args: &Value) -> anyhow::Result<Value> {
             body["project"] = json!(p);
         }
         let v = c.post("/notes", body).await?;
-        return Ok(Value::String(format!("Wrote `{}`: a proposed {} note on `{}`. A person accepts it with `gm notes verify`.", v["file"].as_str().unwrap_or(""), v["note"]["kind"].as_str().unwrap_or("note"), v["note"]["anchor"].as_str().unwrap_or(""))));
+        return Ok(Value::String(format!(
+            "Wrote `{}`: a proposed {} note on `{}`. A person accepts it with `gm notes verify`.",
+            v["file"].as_str().unwrap_or(""),
+            v["note"]["kind"].as_str().unwrap_or("note"),
+            v["note"]["anchor"].as_str().unwrap_or("")
+        )));
     }
     let mut q = vec![format!("cwd={}", urlencode(cwd.as_deref().unwrap_or("")))];
     if let Some(p) = args["path"].as_str().filter(|p| !p.is_empty()) {
@@ -2248,12 +2681,19 @@ async fn notes(c: &Client, args: &Value) -> anyhow::Result<Value> {
         let state = match st["state"].as_str() {
             Some("current") => String::new(),
             Some("moved") => format!(" (its code moved to `{}`)", st["moved_to"].as_str().unwrap_or("?")),
-            Some("changed") => format!(" (its code changed since: check it still holds; {})", st["why"].as_str().unwrap_or("")),
+            Some("changed") => {
+                format!(" (its code changed since: check it still holds; {})", st["why"].as_str().unwrap_or(""))
+            }
             Some("orphaned") => " (the code it describes is gone)".into(),
             _ => String::new(),
         };
         let proposed = if n["status"] == "proposed" { ", proposed" } else { "" };
-        out.push_str(&format!("- {} on `{}`{proposed}{state}: {}\n", n["kind"].as_str().unwrap_or("note"), n["anchor"].as_str().unwrap_or(""), n["text"].as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ")));
+        out.push_str(&format!(
+            "- {} on `{}`{proposed}{state}: {}\n",
+            n["kind"].as_str().unwrap_or("note"),
+            n["anchor"].as_str().unwrap_or(""),
+            n["text"].as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ")
+        ));
     }
     Ok(Value::String(out))
 }
@@ -2273,7 +2713,10 @@ async fn edit(c: &Client, args: &Value) -> anyhow::Result<Value> {
 
 async fn why(c: &Client, args: &Value) -> anyhow::Result<Value> {
     let cwd = std::env::current_dir().ok().map(|d| d.to_string_lossy().into_owned());
-    let mut q = vec![format!("cwd={}", urlencode(cwd.as_deref().unwrap_or(""))), format!("anchor={}", urlencode(args["anchor"].as_str().unwrap_or("")))];
+    let mut q = vec![
+        format!("cwd={}", urlencode(cwd.as_deref().unwrap_or(""))),
+        format!("anchor={}", urlencode(args["anchor"].as_str().unwrap_or(""))),
+    ];
     if let Some(p) = args.get("project").and_then(|v| v.as_str()).filter(|p| !p.is_empty()) {
         q.push(format!("project={}", urlencode(p)));
     }
@@ -2306,10 +2749,20 @@ fn render_why(v: &Value) -> String {
     }
     let commits = v["commits"].as_array().cloned().unwrap_or_default();
     if !commits.is_empty() {
-        out.push_str(&format!("\nCommits that changed {}, newest first{}:\n", v["history_of"].as_str().unwrap_or("it"), if v["uncommitted"] == true { " (the file also has uncommitted changes)" } else { "" }));
+        out.push_str(&format!(
+            "\nCommits that changed {}, newest first{}:\n",
+            v["history_of"].as_str().unwrap_or("it"),
+            if v["uncommitted"] == true { " (the file also has uncommitted changes)" } else { "" }
+        ));
         for c in &commits {
             let hash: String = c["commit"].as_str().unwrap_or("").chars().take(10).collect();
-            out.push_str(&format!("- {} {} {}: {}", c["date"].as_str().unwrap_or(""), hash, c["author"].as_str().unwrap_or(""), c["subject"].as_str().unwrap_or("")));
+            out.push_str(&format!(
+                "- {} {} {}: {}",
+                c["date"].as_str().unwrap_or(""),
+                hash,
+                c["author"].as_str().unwrap_or(""),
+                c["subject"].as_str().unwrap_or("")
+            ));
             if let Some(u) = c["url"].as_str() {
                 out.push_str(&format!(" <{u}>"));
             }
@@ -2325,8 +2778,14 @@ fn render_why(v: &Value) -> String {
     if !docs.is_empty() {
         out.push_str("\nDocs that name it:\n");
         for d in &docs {
-            let ls: Vec<String> = d["lines"].as_array().map(|a| a.iter().map(|x| x.to_string()).collect()).unwrap_or_default();
-            out.push_str(&format!("- `{}`:{} names `{}`\n", d["doc"].as_str().unwrap_or(""), ls.join(","), d["names"].as_str().unwrap_or("")));
+            let ls: Vec<String> =
+                d["lines"].as_array().map(|a| a.iter().map(|x| x.to_string()).collect()).unwrap_or_default();
+            out.push_str(&format!(
+                "- `{}`:{} names `{}`\n",
+                d["doc"].as_str().unwrap_or(""),
+                ls.join(","),
+                d["names"].as_str().unwrap_or("")
+            ));
         }
     }
     if notes.is_empty() && commits.is_empty() && docs.is_empty() {
@@ -2338,10 +2797,11 @@ fn render_why(v: &Value) -> String {
 /// The context engine's answer for a moment, asked for instead of pushed by a hook.
 async fn context(c: &Client, args: &Value) -> anyhow::Result<Value> {
     let cwd = std::env::current_dir().ok();
-    let path = args["path"].as_str().filter(|p| !p.is_empty()).map(|p| match (&cwd, std::path::Path::new(p).is_absolute()) {
-        (Some(d), false) => d.join(p).to_string_lossy().into_owned(),
-        _ => p.to_string(),
-    });
+    let path =
+        args["path"].as_str().filter(|p| !p.is_empty()).map(|p| match (&cwd, std::path::Path::new(p).is_absolute()) {
+            (Some(d), false) => d.join(p).to_string_lossy().into_owned(),
+            _ => p.to_string(),
+        });
     let mut body = json!({ "moment": args["moment"], "cwd": cwd, "path": path, "prompt": args["prompt"], "pattern": args["pattern"], "command": args["command"], "repeat": true, "agent": "mcp" });
     if let Some(p) = args.get("project").and_then(|v| v.as_str()).filter(|p| !p.is_empty()) {
         body["project"] = json!(p);
@@ -2372,19 +2832,31 @@ async fn explore(c: &Client, args: &Value) -> anyhow::Result<Value> {
     let r = c.post("/code/explore", body).await?;
     let files = r["files"].as_array().cloned().unwrap_or_default();
     if files.is_empty() {
-        return Ok(Value::String("Nothing in the index matches these words. Try names from the code, or search_symbols.".into()));
+        return Ok(Value::String(
+            "Nothing in the index matches these words. Try names from the code, or search_symbols.".into(),
+        ));
     }
     let mut out = String::new();
     for (i, f) in files.iter().enumerate() {
         let path = f["path"].as_str().unwrap_or("");
-        let why: Vec<&str> = f["why"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
-        out.push_str(&format!("{}. {path}{}\n", i + 1, if why.is_empty() { String::new() } else { format!("  ({})", why.join("; ")) }));
+        let why: Vec<&str> =
+            f["why"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
+        out.push_str(&format!(
+            "{}. {path}{}\n",
+            i + 1,
+            if why.is_empty() { String::new() } else { format!("  ({})", why.join("; ")) }
+        ));
         for s in f["symbols"].as_array().map(|a| a.iter().take(3).collect::<Vec<_>>()).unwrap_or_default() {
             let name = match s["container"].as_str() {
                 Some(c) => format!("{c}.{}", s["name"].as_str().unwrap_or("")),
                 None => s["name"].as_str().unwrap_or("").to_string(),
             };
-            out.push_str(&format!("   {}-{} {name}{}\n", s["line"], s["end_line"], s["sig"].as_str().map(|x| format!("  {x}")).unwrap_or_default()));
+            out.push_str(&format!(
+                "   {}-{} {name}{}\n",
+                s["line"],
+                s["end_line"],
+                s["sig"].as_str().map(|x| format!("  {x}")).unwrap_or_default()
+            ));
         }
     }
     if budget == 0 {
@@ -2393,7 +2865,15 @@ async fn explore(c: &Client, args: &Value) -> anyhow::Result<Value> {
     // Code in rank order, two symbols per file. The one that doesn't fit is cut to what's left of
     // the budget and ends the list, so a long best match is never passed over for a short one
     // from a file further down.
-    let picks: Vec<(&Value, &Value)> = files.iter().flat_map(|f| f["symbols"].as_array().map(|a| a.iter().take(2).map(move |s| (f, s)).collect::<Vec<_>>()).unwrap_or_default()).collect();
+    let picks: Vec<(&Value, &Value)> = files
+        .iter()
+        .flat_map(|f| {
+            f["symbols"]
+                .as_array()
+                .map(|a| a.iter().take(2).map(move |s| (f, s)).collect::<Vec<_>>())
+                .unwrap_or_default()
+        })
+        .collect();
     let mut code = String::new();
     let mut shown = 0;
     for &(f, s) in &picks {
@@ -2478,7 +2958,9 @@ async fn find_references(c: &Client, args: &Value) -> anyhow::Result<Value> {
     let all = args.get("all").and_then(|v| v.as_bool()).unwrap_or(false);
     let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(100).clamp(1, 1000);
     // The language's own server first: exact uses, not same-name matches.
-    let mut precise_note = String::from("; matched by name, not checked by a language server (run from the project's checkout for exact uses)");
+    let mut precise_note = String::from(
+        "; matched by name, not checked by a language server (run from the project's checkout for exact uses)",
+    );
     if let Some(root) = local_root() {
         let mut found: Vec<(String, u64, String, String)> = Vec::new();
         let mut server = String::new();
@@ -2500,19 +2982,30 @@ async fn find_references(c: &Client, args: &Value) -> anyhow::Result<Value> {
                 Some("ok") => {
                     server = a["server"].as_str().unwrap_or("").to_string();
                     for x in a["refs"].as_array().into_iter().flatten() {
-                        let item = (x["path"].as_str().unwrap_or("").to_string(), x["line"].as_u64().unwrap_or(0), String::new(), x["text"].as_str().unwrap_or("").to_string());
+                        let item = (
+                            x["path"].as_str().unwrap_or("").to_string(),
+                            x["line"].as_u64().unwrap_or(0),
+                            String::new(),
+                            x["text"].as_str().unwrap_or("").to_string(),
+                        );
                         if !found.iter().any(|r| r.0 == item.0 && r.1 == item.1) {
                             found.push(item);
                         }
                     }
                 }
                 Some("loading") => {
-                    precise_note = format!("; {} is still loading the project, so these are name matches (ask again in a minute for exact ones)", a["server"].as_str().unwrap_or("the language server"));
+                    precise_note = format!(
+                        "; {} is still loading the project, so these are name matches (ask again in a minute for exact ones)",
+                        a["server"].as_str().unwrap_or("the language server")
+                    );
                     ok = false;
                     break;
                 }
                 _ => {
-                    precise_note = format!("; matched by name, not checked by a language server: {}", a["detail"].as_str().unwrap_or("none answered"));
+                    precise_note = format!(
+                        "; matched by name, not checked by a language server: {}",
+                        a["detail"].as_str().unwrap_or("none answered")
+                    );
                     ok = false;
                     break;
                 }
@@ -2526,11 +3019,26 @@ async fn find_references(c: &Client, args: &Value) -> anyhow::Result<Value> {
     let mut refs: Vec<(String, u64, String, String)> = Vec::new();
     let (mut total, mut unlinked) = (0u64, 0u64);
     for d in &defs {
-        let r = c.get(&format!("/code/references/{}?limit={limit}&all={all}{}", urlencode(d["id"].as_str().unwrap_or("")), proj(args, false))).await?;
+        let r = c
+            .get(&format!(
+                "/code/references/{}?limit={limit}&all={all}{}",
+                urlencode(d["id"].as_str().unwrap_or("")),
+                proj(args, false)
+            ))
+            .await?;
         total = total.max(r["total"].as_u64().unwrap_or(0));
-        unlinked = if refs.is_empty() { r["unlinked"].as_u64().unwrap_or(0) } else { unlinked.min(r["unlinked"].as_u64().unwrap_or(0)) };
+        unlinked = if refs.is_empty() {
+            r["unlinked"].as_u64().unwrap_or(0)
+        } else {
+            unlinked.min(r["unlinked"].as_u64().unwrap_or(0))
+        };
         for x in r["references"].as_array().into_iter().flatten() {
-            let item = (x["path"].as_str().unwrap_or("").to_string(), x["line"].as_u64().unwrap_or(0), x["in_symbol"].as_str().unwrap_or("(top level)").to_string(), x["snippet"].as_str().unwrap_or("").to_string());
+            let item = (
+                x["path"].as_str().unwrap_or("").to_string(),
+                x["line"].as_u64().unwrap_or(0),
+                x["in_symbol"].as_str().unwrap_or("(top level)").to_string(),
+                x["snippet"].as_str().unwrap_or("").to_string(),
+            );
             if !refs.iter().any(|r| r.0 == item.0 && r.1 == item.1) {
                 refs.push(item);
             }
@@ -2550,14 +3058,20 @@ async fn find_references(c: &Client, args: &Value) -> anyhow::Result<Value> {
             if p.syms.iter().any(|s| s.line == line && s.name == name) {
                 continue;
             }
-            let within = crate::index::enclosing(&p.syms, line).map(|s| s.qualified()).unwrap_or_else(|| "(top level)".into());
+            let within =
+                crate::index::enclosing(&p.syms, line).map(|s| s.qualified()).unwrap_or_else(|| "(top level)".into());
             refs.push((path.clone(), line as u64, within, lines.get(line - 1).unwrap_or(&"").trim().to_string()));
             local_note += 1;
         }
     }
     let mut out = String::new();
     for d in &defs {
-        out.push_str(&format!("{} {} — {}\n", d["kind"].as_str().unwrap_or(""), d["name"].as_str().unwrap_or(""), def_line(d)));
+        out.push_str(&format!(
+            "{} {} — {}\n",
+            d["kind"].as_str().unwrap_or(""),
+            d["name"].as_str().unwrap_or(""),
+            def_line(d)
+        ));
     }
     let files: std::collections::BTreeSet<&str> = refs.iter().map(|r| r.0.as_str()).collect();
     out.push_str(&format!("{} uses shown in {} files", refs.len(), files.len()));
@@ -2609,11 +3123,20 @@ fn precise_view(defs: &[Value], mut refs: Vec<(String, u64, String, String)>, se
     let mut parsed: std::collections::HashMap<String, Option<crate::index::FileParse>> = Default::default();
     for r in refs.iter_mut() {
         let p = parsed.entry(r.0.clone()).or_insert_with(|| local_parse(&r.0).map(|(_, p)| p));
-        r.2 = p.as_ref().and_then(|p| crate::index::enclosing(&p.syms, r.1 as usize)).map(|s| s.qualified()).unwrap_or_else(|| "(top level)".into());
+        r.2 = p
+            .as_ref()
+            .and_then(|p| crate::index::enclosing(&p.syms, r.1 as usize))
+            .map(|s| s.qualified())
+            .unwrap_or_else(|| "(top level)".into());
     }
     let mut out = String::new();
     for d in defs {
-        out.push_str(&format!("{} {} — {}\n", d["kind"].as_str().unwrap_or(""), d["name"].as_str().unwrap_or(""), def_line(d)));
+        out.push_str(&format!(
+            "{} {} — {}\n",
+            d["kind"].as_str().unwrap_or(""),
+            d["name"].as_str().unwrap_or(""),
+            def_line(d)
+        ));
     }
     let files: std::collections::BTreeSet<&str> = refs.iter().map(|r| r.0.as_str()).collect();
     out.push_str(&format!("{} uses in {} files (exact, from {server})", total, files.len()));
@@ -2660,13 +3183,28 @@ fn cut(s: &str, n: usize) -> String {
 async fn ast_search(c: &Client, args: &Value) -> anyhow::Result<Value> {
     let s = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
     let pattern = s("pattern");
-    anyhow::ensure!(!pattern.is_empty(), "pass a pattern: code with $VARS for any expression, like `$X.unwrap()` or `useEffect($F, [])`");
+    anyhow::ensure!(
+        !pattern.is_empty(),
+        "pass a pattern: code with $VARS for any expression, like `$X.unwrap()` or `useEffect($F, [])`"
+    );
     let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(50).clamp(1, 500) as usize;
     let (lang, path) = (s("lang"), s("path"));
-    let r = c.get(&format!("/code/ast?pattern={}&lang={}&path={}&limit={limit}{}", urlencode(&pattern), urlencode(&lang), urlencode(&path), proj(args, false))).await?;
+    let r = c
+        .get(&format!(
+            "/code/ast?pattern={}&lang={}&path={}&limit={limit}{}",
+            urlencode(&pattern),
+            urlencode(&lang),
+            urlencode(&path),
+            proj(args, false)
+        ))
+        .await?;
     let mut res: crate::ast::AstResult = serde_json::from_value(r).map_err(|e| anyhow::anyhow!("bad answer: {e}"))?;
     // Files changed in this checkout: search their current content.
-    let changed: Vec<String> = my_changed_paths().split(',').filter(|p| !p.is_empty() && (path.is_empty() || p.starts_with(path.as_str()))).map(String::from).collect();
+    let changed: Vec<String> = my_changed_paths()
+        .split(',')
+        .filter(|p| !p.is_empty() && (path.is_empty() || p.starts_with(path.as_str())))
+        .map(String::from)
+        .collect();
     if !changed.is_empty() {
         let mut langs = Vec::new();
         for l in lang.split(',').map(str::trim).filter(|l| !l.is_empty()) {
@@ -2685,7 +3223,8 @@ async fn ast_search(c: &Client, args: &Value) -> anyhow::Result<Value> {
                 Some((p.clone(), crate::index::Lang::from_path(&full)?, std::fs::read_to_string(&full).ok()?))
             })
             .collect();
-        let files: Vec<(&str, crate::index::Lang, &str)> = local.iter().map(|(p, l, c)| (p.as_str(), *l, c.as_str())).collect();
+        let files: Vec<(&str, crate::index::Lang, &str)> =
+            local.iter().map(|(p, l, c)| (p.as_str(), *l, c.as_str())).collect();
         let mine = crate::ast::search_files(&crate::ast::compile(&pattern, &langs), &files, limit);
         let before = res.matches.len();
         res.matches.retain(|m| !changed.contains(&m.path));
@@ -2694,7 +3233,14 @@ async fn ast_search(c: &Client, args: &Value) -> anyhow::Result<Value> {
         res.matches.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
         res.matches.truncate(limit);
     }
-    let mut out = format!("`{pattern}` in {}: {} matches in {} files (parsed {} files in {} ms)", res.languages.join(", "), res.total, res.files_matched, res.files_scanned, res.ms);
+    let mut out = format!(
+        "`{pattern}` in {}: {} matches in {} files (parsed {} files in {} ms)",
+        res.languages.join(", "),
+        res.total,
+        res.files_matched,
+        res.files_scanned,
+        res.ms
+    );
     if res.total > res.matches.len() {
         out.push_str(&format!("; first {}", res.matches.len()));
     }
@@ -2723,7 +3269,12 @@ async fn ast_search(c: &Client, args: &Value) -> anyhow::Result<Value> {
 async fn outline(c: &Client, args: &Value) -> anyhow::Result<Value> {
     let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("").trim().trim_start_matches("./").to_string();
     let (lines, syms, lang, origin) = match local_parse(&path) {
-        Some((content, p)) => (content.lines().count(), p.syms, crate::index::Lang::from_path(std::path::Path::new(&path)).map(|l| l.name()).unwrap_or(""), ""),
+        Some((content, p)) => (
+            content.lines().count(),
+            p.syms,
+            crate::index::Lang::from_path(std::path::Path::new(&path)).map(|l| l.name()).unwrap_or(""),
+            "",
+        ),
         None => {
             let v = c.get(&format!("/code/file?path={}{}", urlencode(&path), proj(args, false))).await?;
             let syms: Vec<crate::index::Symbol> = serde_json::from_value(v["symbols"].clone()).unwrap_or_default();
@@ -2737,18 +3288,29 @@ async fn outline(c: &Client, args: &Value) -> anyhow::Result<Value> {
                 Some("csharp") => "csharp",
                 _ => "",
             };
-            (v["content"].as_str().map(|c| c.lines().count()).unwrap_or(0), syms, lang, " (from the hub's index; not in your checkout)")
+            (
+                v["content"].as_str().map(|c| c.lines().count()).unwrap_or(0),
+                syms,
+                lang,
+                " (from the hub's index; not in your checkout)",
+            )
         }
     };
     let mut out = format!("{path} ({lang}, {lines} lines){origin}\n");
     let mut group: Option<String> = None;
     for s in &syms {
-        let mut depth = syms.iter().filter(|o| o.line <= s.line && s.end_line <= o.end_line && (o.line, o.end_line) != (s.line, s.end_line)).count();
+        let mut depth = syms
+            .iter()
+            .filter(|o| o.line <= s.line && s.end_line <= o.end_line && (o.line, o.end_line) != (s.line, s.end_line))
+            .count();
         // Rust impl blocks and Go receivers aren't symbols: group their methods under a header.
         if depth == 0 && s.container.is_some() && matches!(lang, "rust" | "go") {
             let c = s.container.clone().unwrap_or_default();
             if group.as_deref() != Some(c.as_str()) {
-                out.push_str(&format!("{}\n", if lang == "rust" { format!("impl {c}") } else { format!("methods of {c}") }));
+                out.push_str(&format!(
+                    "{}\n",
+                    if lang == "rust" { format!("impl {c}") } else { format!("methods of {c}") }
+                ));
                 group = Some(c);
             }
             depth = 1;
@@ -2773,7 +3335,14 @@ fn secrets_view(root: &std::path::Path) -> String {
         Err(e) => return format!("No secrets for agents here: {e}"),
     };
     let glob = |g: &str, n: &str| globset::Glob::new(g).is_ok_and(|g| g.compile_matcher().is_match(n));
-    let mut out = format!("Policy: {}. Use them with: gm run [--stage <stage>] -- <command> (values are never shown; output shows [secret:NAME]).\n", match from { s::PolicyFrom::Reviewed(r) => format!("reviewed, on {r}"), s::PolicyFrom::Trusted => "trusted by a person".into(), s::PolicyFrom::Working => "working copy".into() });
+    let mut out = format!(
+        "Policy: {}. Use them with: gm run [--stage <stage>] -- <command> (values are never shown; output shows [secret:NAME]).\n",
+        match from {
+            s::PolicyFrom::Reviewed(r) => format!("reviewed, on {r}"),
+            s::PolicyFrom::Trusted => "trusted by a person".into(),
+            s::PolicyFrom::Working => "working copy".into(),
+        }
+    );
     if !p.agents.commands.is_empty() {
         out.push_str(&format!("Only these commands may run with secrets: {}\n", p.agents.commands.join(", ")));
     }
@@ -2785,18 +3354,33 @@ fn secrets_view(root: &std::path::Path) -> String {
             continue;
         }
         match s::read_meta(root, &st) {
-            None => out.push_str(&format!("\n{st}{}: not synced on this machine; a person runs gm secrets sync --stage {st} (or gm up).\n", if st == p.default_stage() { " (default)" } else { "" })),
+            None => out.push_str(&format!(
+                "\n{st}{}: not synced on this machine; a person runs gm secrets sync --stage {st} (or gm up).\n",
+                if st == p.default_stage() { " (default)" } else { "" }
+            )),
             Some(m) => {
-                let (ok, withheld): (Vec<&String>, Vec<&String>) = m.names.keys().partition(|n| !p.agents.deny.iter().any(|g| glob(g, n)));
-                out.push_str(&format!("\n{st}{}: {} names: {}\n", if st == p.default_stage() { " (default)" } else { "" }, ok.len(), ok.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")));
+                let (ok, withheld): (Vec<&String>, Vec<&String>) =
+                    m.names.keys().partition(|n| !p.agents.deny.iter().any(|g| glob(g, n)));
+                out.push_str(&format!(
+                    "\n{st}{}: {} names: {}\n",
+                    if st == p.default_stage() { " (default)" } else { "" },
+                    ok.len(),
+                    ok.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+                ));
                 if !withheld.is_empty() {
-                    out.push_str(&format!("  withheld from agents: {}\n", withheld.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")));
+                    out.push_str(&format!(
+                        "  withheld from agents: {}\n",
+                        withheld.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+                    ));
                 }
             }
         }
     }
     if !p.apps.is_empty() {
-        out.push_str(&format!("\nInside {} a command gets that app's own set.\n", p.apps.iter().map(|a| a.path.clone()).collect::<Vec<_>>().join(", ")));
+        out.push_str(&format!(
+            "\nInside {} a command gets that app's own set.\n",
+            p.apps.iter().map(|a| a.path.clone()).collect::<Vec<_>>().join(", ")
+        ));
     }
     out
 }

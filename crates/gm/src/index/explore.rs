@@ -50,14 +50,141 @@ pub(crate) struct TextIndex {
 }
 
 const STOP: &[&str] = &[
-    "a", "an", "and", "are", "as", "at", "be", "been", "but", "by", "can", "could", "did", "do", "does", "for", "from", "had", "has",
-    "have", "he", "her", "his", "how", "i", "if", "in", "into", "is", "it", "its", "just", "me", "my", "no", "not", "of", "on", "or",
-    "our", "she", "so", "than", "that", "the", "their", "them", "then", "there", "these", "they", "this", "those", "to", "too", "us",
-    "was", "we", "were", "what", "when", "where", "which", "while", "who", "why", "will", "with", "would", "you", "your", "also",
-    "should", "may", "might", "some", "any", "all", "more", "most", "other", "such", "only", "same", "very", "here", "about", "after",
-    "before", "because", "each", "both", "like", "get", "got", "seem", "seems", "think", "want", "way", "well", "one", "two", "e",
-    "g", "eg", "ie", "etc", "http", "https", "www", "com", "org", "github", "issue", "ticket", "thank", "thanks", "please", "hi",
-    "hello", "let", "lets", "know", "make", "made", "see", "said", "say", "use", "used", "using", "currently", "now", "still",
+    "a",
+    "an",
+    "and",
+    "are",
+    "as",
+    "at",
+    "be",
+    "been",
+    "but",
+    "by",
+    "can",
+    "could",
+    "did",
+    "do",
+    "does",
+    "for",
+    "from",
+    "had",
+    "has",
+    "have",
+    "he",
+    "her",
+    "his",
+    "how",
+    "i",
+    "if",
+    "in",
+    "into",
+    "is",
+    "it",
+    "its",
+    "just",
+    "me",
+    "my",
+    "no",
+    "not",
+    "of",
+    "on",
+    "or",
+    "our",
+    "she",
+    "so",
+    "than",
+    "that",
+    "the",
+    "their",
+    "them",
+    "then",
+    "there",
+    "these",
+    "they",
+    "this",
+    "those",
+    "to",
+    "too",
+    "us",
+    "was",
+    "we",
+    "were",
+    "what",
+    "when",
+    "where",
+    "which",
+    "while",
+    "who",
+    "why",
+    "will",
+    "with",
+    "would",
+    "you",
+    "your",
+    "also",
+    "should",
+    "may",
+    "might",
+    "some",
+    "any",
+    "all",
+    "more",
+    "most",
+    "other",
+    "such",
+    "only",
+    "same",
+    "very",
+    "here",
+    "about",
+    "after",
+    "before",
+    "because",
+    "each",
+    "both",
+    "like",
+    "get",
+    "got",
+    "seem",
+    "seems",
+    "think",
+    "want",
+    "way",
+    "well",
+    "one",
+    "two",
+    "e",
+    "g",
+    "eg",
+    "ie",
+    "etc",
+    "http",
+    "https",
+    "www",
+    "com",
+    "org",
+    "github",
+    "issue",
+    "ticket",
+    "thank",
+    "thanks",
+    "please",
+    "hi",
+    "hello",
+    "let",
+    "lets",
+    "know",
+    "make",
+    "made",
+    "see",
+    "said",
+    "say",
+    "use",
+    "used",
+    "using",
+    "currently",
+    "now",
+    "still",
 ];
 
 fn is_stop(w: &str) -> bool {
@@ -125,7 +252,9 @@ fn parts(word: &str) -> Vec<&str> {
         if i > start {
             let (p, c) = (b[i - 1], b[i]);
             let lower_to_upper = (p.is_ascii_lowercase() || p.is_ascii_digit()) && c.is_ascii_uppercase();
-            let acronym_end = p.is_ascii_uppercase() && c.is_ascii_uppercase() && b.get(i + 1).is_some_and(|n| n.is_ascii_lowercase());
+            let acronym_end = p.is_ascii_uppercase()
+                && c.is_ascii_uppercase()
+                && b.get(i + 1).is_some_and(|n| n.is_ascii_lowercase());
             if lower_to_upper || acronym_end {
                 out.push(&word[start..i]);
                 start = i;
@@ -218,10 +347,12 @@ impl TextIndex {
         let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(parsed.len().max(1));
         std::thread::scope(|sc| {
             for _ in 0..workers {
-                sc.spawn(|| loop {
-                    let k = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(p) = parsed.get(k) else { break };
-                    p.terms.get_or_init(|| file_terms(p));
+                sc.spawn(|| {
+                    loop {
+                        let k = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(p) = parsed.get(k) else { break };
+                        p.terms.get_or_init(|| file_terms(p));
+                    }
                 });
             }
         });
@@ -315,13 +446,18 @@ struct Question {
     idents: Vec<String>,
 }
 
-const CODE_EXT: &[&str] = &["py", "pyi", "rs", "go", "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "cs", "java", "kt", "rb", "php", "c", "h", "cc", "cpp", "hpp", "swift"];
+const CODE_EXT: &[&str] = &[
+    "py", "pyi", "rs", "go", "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "cs", "java", "kt", "rb", "php",
+    "c", "h", "cc", "cpp", "hpp", "swift",
+];
 
 fn looks_like_code(w: &str) -> bool {
     let b = w.as_bytes();
     w.contains('_') && w.len() > 2
         || b.windows(2).any(|p| p[0].is_ascii_lowercase() && p[1].is_ascii_uppercase())
-        || (b[0].is_ascii_uppercase() && b[1..].iter().any(|c| c.is_ascii_uppercase()) && b.iter().any(|c| c.is_ascii_lowercase()))
+        || (b[0].is_ascii_uppercase()
+            && b[1..].iter().any(|c| c.is_ascii_uppercase())
+            && b.iter().any(|c| c.is_ascii_lowercase()))
 }
 
 /// The question without the parts of an issue template that are the same for every issue and
@@ -379,7 +515,9 @@ fn strip_template(text: &str) -> String {
 
 /// A stack frame or a compiler location: worth reading as code even inside program output.
 fn frame_line(t: &str) -> bool {
-    t.starts_with("File \"") || t.starts_with("at ") || [".py:", ".go:", ".rs:", ".ts:", ".tsx:", ".js:", ".cs:"].iter().any(|e| t.contains(e))
+    t.starts_with("File \"")
+        || t.starts_with("at ")
+        || [".py:", ".go:", ".rs:", ".ts:", ".tsx:", ".js:", ".cs:"].iter().any(|e| t.contains(e))
 }
 
 fn read_question(text: &str) -> Question {
@@ -397,7 +535,19 @@ fn read_question(text: &str) -> Question {
         if t.starts_with("```") {
             in_block = !in_block;
             let info = t.trim_start_matches('`').trim().to_ascii_lowercase();
-            transcript = in_block && matches!(info.as_str(), "console" | "shell-session" | "sh-session" | "text" | "txt" | "log" | "output" | "plaintext" | "terminal");
+            transcript = in_block
+                && matches!(
+                    info.as_str(),
+                    "console"
+                        | "shell-session"
+                        | "sh-session"
+                        | "text"
+                        | "txt"
+                        | "log"
+                        | "output"
+                        | "plaintext"
+                        | "terminal"
+                );
             first = in_block;
             continue;
         }
@@ -418,7 +568,12 @@ fn read_question(text: &str) -> Question {
             }
             continue;
         }
-        if in_block || line.starts_with("    ") || line.starts_with('\t') || t.starts_with("File \"") || t.starts_with(">>>") {
+        if in_block
+            || line.starts_with("    ")
+            || line.starts_with('\t')
+            || t.starts_with("File \"")
+            || t.starts_with(">>>")
+        {
             code.push_str(line);
             code.push('\n');
         }
@@ -494,7 +649,10 @@ fn read_question(text: &str) -> Question {
                 }
             } else if !tok.contains('/') && tok.contains('.') {
                 let ps: Vec<String> = tok.split('.').filter(|p| !p.is_empty()).map(str::to_string).collect();
-                if ps.len() >= 2 && ps.iter().all(|p| p.as_bytes()[0].is_ascii_alphabetic() || p.starts_with('_')) && !dotted.contains(&ps) {
+                if ps.len() >= 2
+                    && ps.iter().all(|p| p.as_bytes()[0].is_ascii_alphabetic() || p.starts_with('_'))
+                    && !dotted.contains(&ps)
+                {
                     dotted.push(ps);
                 }
             }
@@ -536,8 +694,14 @@ impl CodeIndex {
     pub fn explore(&self, question: &str, opt: &Options) -> Explored {
         let ti = self.text_index();
         let q = read_question(question);
-        let qterms: Vec<(u32, f32)> = q.terms.iter().map(|t| (t.id, t.weight * ti.idf(t.id))).filter(|x| x.1 > 0.0).collect();
-        let mut top_terms: Vec<(f32, &str)> = q.terms.iter().filter(|t| ti.df.contains_key(&t.id)).map(|t| (t.weight * ti.idf(t.id), t.text.as_str())).collect();
+        let qterms: Vec<(u32, f32)> =
+            q.terms.iter().map(|t| (t.id, t.weight * ti.idf(t.id))).filter(|x| x.1 > 0.0).collect();
+        let mut top_terms: Vec<(f32, &str)> = q
+            .terms
+            .iter()
+            .filter(|t| ti.df.contains_key(&t.id))
+            .map(|t| (t.weight * ti.idf(t.id), t.text.as_str()))
+            .collect();
         top_terms.sort_by(|a, b| b.0.total_cmp(&a.0));
 
         // 1. BM25F over every file.
@@ -578,17 +742,32 @@ impl CodeIndex {
             // The longest prefix that is a module file; what follows may be a symbol in it.
             for k in (1..=d.len()).rev() {
                 let module = d[..k].join("/");
-                let hits: Vec<usize> = [format!("{module}.py"), format!("{module}/__init__.py"), format!("{module}.rs"), format!("{module}/mod.rs"), format!("{module}.go"), format!("{module}.ts"), format!("{module}/index.ts"), format!("{module}.js")]
-                    .iter()
-                    .flat_map(|c| self.files_ending_with(c))
-                    .collect();
+                let hits: Vec<usize> = [
+                    format!("{module}.py"),
+                    format!("{module}/__init__.py"),
+                    format!("{module}.rs"),
+                    format!("{module}/mod.rs"),
+                    format!("{module}.go"),
+                    format!("{module}.ts"),
+                    format!("{module}/index.ts"),
+                    format!("{module}.js"),
+                ]
+                .iter()
+                .flat_map(|c| self.files_ending_with(c))
+                .collect();
                 if hits.is_empty() || (k == 1 && hits.len() > 1) {
                     continue;
                 }
                 for &f in hits.iter().take(3) {
                     let rest = d.get(k);
                     let defines = rest.is_some_and(|r| self.parsed[f].syms.iter().any(|s| &s.name == r));
-                    boost[f] += if defines { 0.6 } else if k >= 2 { 0.4 } else { 0.2 };
+                    boost[f] += if defines {
+                        0.6
+                    } else if k >= 2 {
+                        0.4
+                    } else {
+                        0.2
+                    };
                     why.entry(f).or_default().push(format!("module {}", d.join(".")));
                 }
                 break;
@@ -596,10 +775,18 @@ impl CodeIndex {
             // `Class.method`: the files defining that method in that class.
             if d.len() >= 2 {
                 let (c, m) = (&d[d.len() - 2], &d[d.len() - 1]);
-                let defs: Vec<usize> = self.files_with_name(m).map(|s| s.into_iter().map(|x| x as usize).collect()).unwrap_or_default();
+                let defs: Vec<usize> =
+                    self.files_with_name(m).map(|s| s.into_iter().map(|x| x as usize).collect()).unwrap_or_default();
                 let mut found: Vec<usize> = defs
                     .into_iter()
-                    .filter(|&f| self.parsed.get(f).is_some_and(|p| p.syms.iter().any(|s| &s.name == m && s.container.as_deref().is_some_and(|x| x == c || x.ends_with(&format!(".{c}"))))))
+                    .filter(|&f| {
+                        self.parsed.get(f).is_some_and(|p| {
+                            p.syms.iter().any(|s| {
+                                &s.name == m
+                                    && s.container.as_deref().is_some_and(|x| x == c || x.ends_with(&format!(".{c}")))
+                            })
+                        })
+                    })
                     .collect();
                 found.sort_unstable();
                 found.dedup();
@@ -697,10 +884,16 @@ impl CodeIndex {
         // 5. Tests after code, unless asked for; demos, examples and benchmarks too, unless the
         // question is about them.
         let tests_asked = opt.tests;
-        let asides_asked = q.terms.iter().any(|t| ["demo", "example", "sample", "playground", "bench", "stories", "storybook"].iter().any(|w| t.text.starts_with(w)));
+        let asides_asked = q.terms.iter().any(|t| {
+            ["demo", "example", "sample", "playground", "bench", "stories", "storybook"]
+                .iter()
+                .any(|w| t.text.starts_with(w))
+        });
         let mut order: Vec<usize> = (0..nf).filter(|&f| score[f] > 0.0).collect();
         for &f in &order {
-            if (!tests_asked && is_test_path(&self.parsed[f].path)) || (!asides_asked && is_aside_path(&self.parsed[f].path)) {
+            if (!tests_asked && is_test_path(&self.parsed[f].path))
+                || (!asides_asked && is_aside_path(&self.parsed[f].path))
+            {
                 score[f] *= 0.35;
             }
         }
@@ -727,7 +920,12 @@ impl CodeIndex {
                 Some(v) if !v.is_empty() => v.iter().map(|&(_, i)| hit(&p.syms[i])).collect(),
                 _ => Vec::new(),
             };
-            files.push(FileHit { path: p.path.clone(), score: (score[f] * 1000.0).round() / 1000.0, why: reasons, symbols: syms });
+            files.push(FileHit {
+                path: p.path.clone(),
+                score: (score[f] * 1000.0).round() / 1000.0,
+                why: reasons,
+                symbols: syms,
+            });
         }
         let code = if opt.budget > 0 { self.code_for(&files, opt.budget) } else { String::new() };
         Explored { terms: top_terms.iter().take(12).map(|x| x.1.to_string()).collect(), files, code, not_found }
@@ -741,12 +939,19 @@ impl CodeIndex {
         }
         let suffix = format!("/{p}");
         // A path from another machine (a traceback): match its tail.
-        let mut out: Vec<usize> = self.parsed.iter().enumerate().filter(|(_, x)| x.path.ends_with(&suffix)).map(|(i, _)| i).collect();
+        let mut out: Vec<usize> =
+            self.parsed.iter().enumerate().filter(|(_, x)| x.path.ends_with(&suffix)).map(|(i, _)| i).collect();
         if out.is_empty() && p.contains('/') {
             let segs: Vec<&str> = p.split('/').collect();
             for k in 1..segs.len().saturating_sub(1) {
                 let tail = segs[k..].join("/");
-                out = self.parsed.iter().enumerate().filter(|(_, x)| x.path == tail || x.path.ends_with(&format!("/{tail}"))).map(|(i, _)| i).collect();
+                out = self
+                    .parsed
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, x)| x.path == tail || x.path.ends_with(&format!("/{tail}")))
+                    .map(|(i, _)| i)
+                    .collect();
                 if !out.is_empty() {
                     break;
                 }
@@ -761,7 +966,11 @@ impl CodeIndex {
         let mut out = HashSet::new();
         if let Some(files) = self.files_with_name(name) {
             for f in files {
-                if self.parsed.get(f as usize).is_some_and(|p| p.syms.iter().any(|s| s.name == name && s.kind != "variable")) {
+                if self
+                    .parsed
+                    .get(f as usize)
+                    .is_some_and(|p| p.syms.iter().any(|s| s.name == name && s.kind != "variable"))
+                {
                     out.insert(f as usize);
                 }
             }
@@ -782,7 +991,8 @@ impl CodeIndex {
                     continue;
                 }
                 let body = lines[s.line - 1..end].join("\n");
-                let more = if end < s.end_line { format!("\n… {} more lines", s.end_line - end) } else { String::new() };
+                let more =
+                    if end < s.end_line { format!("\n… {} more lines", s.end_line - end) } else { String::new() };
                 let piece = format!("── {}:{}-{} {}\n{body}{more}\n\n", f.path, s.line, s.end_line, s.name);
                 if out.len() + piece.len() > budget {
                     return out;
@@ -795,7 +1005,15 @@ impl CodeIndex {
 }
 
 fn hit(s: &Symbol) -> SymbolHit {
-    SymbolHit { id: s.id.clone(), name: s.name.clone(), kind: s.kind.clone(), line: s.line, end_line: s.end_line, container: s.container.clone(), sig: s.sig.clone() }
+    SymbolHit {
+        id: s.id.clone(),
+        name: s.name.clone(),
+        kind: s.kind.clone(),
+        line: s.line,
+        end_line: s.end_line,
+        container: s.container.clone(),
+        sig: s.sig.clone(),
+    }
 }
 
 /// How well a symbol's name, container, declaration and doc line match the question.
@@ -831,8 +1049,25 @@ pub(super) type TermsCell = OnceLock<FileTerms>;
 fn is_aside_path(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     let file = lower.rsplit('/').next().unwrap_or(&lower);
-    lower.split('/').rev().skip(1).any(|seg| matches!(seg, "demo" | "demos" | "example" | "examples" | "sample" | "samples" | "playground" | "playgrounds" | "benchmark" | "benchmarks" | "bench" | "benches" | "stories" | "storybook"))
-        || file.contains(".stories.")
+    lower.split('/').rev().skip(1).any(|seg| {
+        matches!(
+            seg,
+            "demo"
+                | "demos"
+                | "example"
+                | "examples"
+                | "sample"
+                | "samples"
+                | "playground"
+                | "playgrounds"
+                | "benchmark"
+                | "benchmarks"
+                | "bench"
+                | "benches"
+                | "stories"
+                | "storybook"
+        )
+    }) || file.contains(".stories.")
 }
 
 #[cfg(test)]
@@ -841,7 +1076,9 @@ mod tests {
 
     #[test]
     fn terminal_output_is_prose_but_its_frames_are_code() {
-        let q = read_question("Apply fails\n```\n% terraform apply\nnull_resource.main: Destroying...\n  at internal/terraform/eval.go:42\n```\n```go\nfunc removedBlock() {}\n```\n");
+        let q = read_question(
+            "Apply fails\n```\n% terraform apply\nnull_resource.main: Destroying...\n  at internal/terraform/eval.go:42\n```\n```go\nfunc removedBlock() {}\n```\n",
+        );
         let w = |t: &str| q.terms.iter().find(|x| x.text.eq_ignore_ascii_case(t)).map(|x| x.weight).unwrap_or(0.0);
         assert!(w("destroying") > 0.0 && w("destroying") < 1.5, "output words count as prose: {}", w("destroying"));
         assert!(w("removedblock") >= 3.0, "a go block is code");
@@ -853,13 +1090,25 @@ mod tests {
         let issue = "### Prerequisites\n- [X] I have tried the `npm run clear` command.\n### Description\nImages next to `file.md` break.\n```\n### not a heading in code\n```\n### Configuration\n| version | 0.93.1 |\n### Terraform Configuration Files\nremoved { from = x }\n";
         let s = strip_template(issue);
         assert!(!s.contains("npm run clear") && !s.contains("0.93.1"), "{s}");
-        assert!(s.contains("Images next to") && s.contains("not a heading in code") && s.contains("removed { from"), "{s}");
+        assert!(
+            s.contains("Images next to") && s.contains("not a heading in code") && s.contains("removed { from"),
+            "{s}"
+        );
     }
 
     #[test]
     fn asides_are_demos_examples_and_benchmarks() {
-        assert!(is_aside_path("demo/people/profile.tsx") && is_aside_path("examples/misc/plot.py") && is_aside_path("benches/sync.rs") && is_aside_path("src/Button.stories.tsx"));
-        assert!(!is_aside_path("src/diff/index.js") && !is_aside_path("examples.py") && !is_aside_path("src/sample_weight.py"));
+        assert!(
+            is_aside_path("demo/people/profile.tsx")
+                && is_aside_path("examples/misc/plot.py")
+                && is_aside_path("benches/sync.rs")
+                && is_aside_path("src/Button.stories.tsx")
+        );
+        assert!(
+            !is_aside_path("src/diff/index.js")
+                && !is_aside_path("examples.py")
+                && !is_aside_path("src/sample_weight.py")
+        );
     }
 
     #[test]
@@ -889,7 +1138,11 @@ mod tests {
         assert!(q.paths.iter().any(|p| p.ends_with("django/db/models/query.py")), "{:?}", q.paths);
         assert!(q.dotted.iter().any(|d| d == &["QuerySet", "bulk_create"]), "{:?}", q.dotted);
         assert!(q.idents.iter().any(|i| i == "bulk_create"));
-        assert!(q.terms.iter().any(|t| t.text == "QuerySet"), "{:?}", q.terms.iter().map(|t| &t.text).collect::<Vec<_>>());
+        assert!(
+            q.terms.iter().any(|t| t.text == "QuerySet"),
+            "{:?}",
+            q.terms.iter().map(|t| &t.text).collect::<Vec<_>>()
+        );
     }
 
     #[test]
@@ -904,18 +1157,32 @@ mod tests {
             "class QuerySet:\n    def bulk_create(self, objs, batch_size=None):\n        \"\"\"Insert many rows at once.\"\"\"\n        return self._batched_insert(objs, batch_size)\n",
         )
         .unwrap();
-        std::fs::write(t.join("app/web/views.py"), "from app.db.query import QuerySet\n\ndef index(request):\n    return render(request, 'index.html')\n").unwrap();
-        std::fs::write(t.join("app/web/forms.py"), "class Form:\n    def clean(self):\n        return self.cleaned_data\n").unwrap();
+        std::fs::write(
+            t.join("app/web/views.py"),
+            "from app.db.query import QuerySet\n\ndef index(request):\n    return render(request, 'index.html')\n",
+        )
+        .unwrap();
+        std::fs::write(
+            t.join("app/web/forms.py"),
+            "class Form:\n    def clean(self):\n        return self.cleaned_data\n",
+        )
+        .unwrap();
         std::fs::write(t.join("tests/test_query.py"), "from app.db.query import QuerySet\n\ndef test_bulk_create_batch_size():\n    QuerySet().bulk_create([], batch_size=2)\n").unwrap();
         let idx = CodeIndex::build(&t).unwrap();
-        let r = idx.explore("bulk_create ignores the batch size when inserting rows", &Options { limit: 5, budget: 2000, tests: false });
+        let r = idx.explore(
+            "bulk_create ignores the batch size when inserting rows",
+            &Options { limit: 5, budget: 2000, tests: false },
+        );
         assert_eq!(r.files[0].path, "app/db/query.py", "{:#?}", r.files);
         assert_eq!(r.files[0].symbols[0].name, "bulk_create");
         assert!(r.code.contains("def bulk_create"), "{}", r.code);
         let test_rank = r.files.iter().position(|f| f.path == "tests/test_query.py");
         assert!(test_rank.is_none_or(|k| k > 0));
         // A path from a traceback on another machine still finds the file.
-        let r = idx.explore("Crash in /home/x/venv/lib/site-packages/app/db/query.py line 4", &Options { limit: 3, budget: 0, tests: false });
+        let r = idx.explore(
+            "Crash in /home/x/venv/lib/site-packages/app/db/query.py line 4",
+            &Options { limit: 3, budget: 0, tests: false },
+        );
         assert_eq!(r.files[0].path, "app/db/query.py");
         assert!(r.files[0].why.iter().any(|w| w.starts_with("named:")), "{:?}", r.files[0].why);
         let _ = std::fs::remove_dir_all(&t);

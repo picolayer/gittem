@@ -308,7 +308,13 @@ fn repo_slug(root: &Path) -> Option<String> {
         return s;
     }
     let slug = ["upstream", "origin"].iter().find_map(|r| {
-        let o = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["remote", "get-url", r]).stderr(Stdio::null()).output().ok()?;
+        let o = Command::new(crate::sysdetect::git())
+            .arg("-C")
+            .arg(root)
+            .args(["remote", "get-url", r])
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
         let url = String::from_utf8_lossy(&o.stdout).trim().trim_end_matches(".git").to_string();
         let rest = url.split("github.com").nth(1)?.trim_start_matches([':', '/']).to_string();
         (rest.matches('/').count() == 1).then_some(rest)
@@ -355,7 +361,9 @@ fn lookup(id: &str, c: &Ctx) -> V {
                 "event.pull_request.draft" => V::B(false),
                 "event.pull_request.head.repo.fork" => V::B(true),
                 "event.pull_request.head.repo.full_name" => s("a-fork/of-this"),
-                "actor" | "triggering_actor" | "event.pull_request.user.login" | "event.sender.login" => s("a-contributor"),
+                "actor" | "triggering_actor" | "event.pull_request.user.login" | "event.sender.login" => {
+                    s("a-contributor")
+                }
                 r if r.ends_with("labels.*.name") || r.ends_with("labels") => V::Arr(Vec::new()),
                 _ => V::Unknown,
             }
@@ -499,7 +507,9 @@ fn call(f: &str, a: &[V]) -> V {
             _ => V::Unknown,
         },
         "startswith" | "endswith" => match (a.first().and_then(str_of), a.get(1).and_then(str_of)) {
-            (Some(h), Some(n)) => V::B(if f.eq_ignore_ascii_case("startswith") { h.starts_with(&n) } else { h.ends_with(&n) }),
+            (Some(h), Some(n)) => {
+                V::B(if f.eq_ignore_ascii_case("startswith") { h.starts_with(&n) } else { h.ends_with(&n) })
+            }
             _ => V::Unknown,
         },
         "format" => {
@@ -594,7 +604,13 @@ fn strings(v: Option<&Y>) -> Option<Vec<String>> {
 /// Ok when a pull request with these changed files starts the workflow; Err with why not.
 /// Whether a branch filter (`branches` / `branches-ignore`) lets `branch` through.
 fn branch_ok(c: Option<&Y>, branch: &str) -> bool {
-    let pat = |p: &str| globset::GlobBuilder::new(p).literal_separator(true).build().ok().is_some_and(|g| g.compile_matcher().is_match(branch));
+    let pat = |p: &str| {
+        globset::GlobBuilder::new(p)
+            .literal_separator(true)
+            .build()
+            .ok()
+            .is_some_and(|g| g.compile_matcher().is_match(branch))
+    };
     if let Some(b) = strings(c.and_then(|c| c.get("branches"))) {
         return matches_with(&b, branch, pat);
     }
@@ -659,19 +675,27 @@ fn started(on: Option<&Y>, changed: &[String], branch: &str, base: &str) -> Resu
     }
     if names.iter().any(|n| n == "push") {
         let c = cfg("push");
-        let tags_only = c.is_some_and(|c| c.get("tags").is_some() && c.get("branches").is_none() && c.get("branches-ignore").is_none());
+        let tags_only = c.is_some_and(|c| {
+            c.get("tags").is_some() && c.get("branches").is_none() && c.get("branches-ignore").is_none()
+        });
         if tags_only {
             return Err("runs on tags".into());
         }
         if !branch_ok(c, branch) {
-            return Err(format!("runs on pushes to {}", strings(c.and_then(|c| c.get("branches"))).unwrap_or_default().join(", ")));
+            return Err(format!(
+                "runs on pushes to {}",
+                strings(c.and_then(|c| c.get("branches"))).unwrap_or_default().join(", ")
+            ));
         }
         return paths(c);
     }
     if let Some(w) = why {
         return Err(w);
     }
-    Err(format!("runs on {}", if names.is_empty() { "nothing a pull request starts".to_string() } else { names.join(", ") }))
+    Err(format!(
+        "runs on {}",
+        if names.is_empty() { "nothing a pull request starts".to_string() } else { names.join(", ") }
+    ))
 }
 
 // ---- matrix ----
@@ -700,9 +724,45 @@ fn version(v: &str) -> Option<Vec<u64>> {
 /// commands.
 fn pick_one(key: &str, vals: &[Vars]) -> bool {
     let words: Vec<String> = key.to_lowercase().split(['-', '_', '.']).map(str::to_string).collect();
-    let named = words.iter().any(|w| ["os", "python", "py", "node", "go", "golang", "rust", "toolchain", "version", "versions", "runner", "platform", "java", "jdk", "ruby", "php", "dotnet", "arch", "image", "container", "ver", "msrv", "deno", "bun", "zig", "elixir", "otp", "erlang"].contains(&w.as_str()));
+    let named = words.iter().any(|w| {
+        [
+            "os",
+            "python",
+            "py",
+            "node",
+            "go",
+            "golang",
+            "rust",
+            "toolchain",
+            "version",
+            "versions",
+            "runner",
+            "platform",
+            "java",
+            "jdk",
+            "ruby",
+            "php",
+            "dotnet",
+            "arch",
+            "image",
+            "container",
+            "ver",
+            "msrv",
+            "deno",
+            "bun",
+            "zig",
+            "elixir",
+            "otp",
+            "erlang",
+        ]
+        .contains(&w.as_str())
+    });
     let first = |v: &Vars| v.values().next().cloned().unwrap_or_default();
-    named || vals.iter().all(|v| { let s = first(v); os_like(&s) || version(&s).is_some() || ["stable", "beta", "nightly", "latest", "lts"].contains(&s.as_str()) })
+    named
+        || vals.iter().all(|v| {
+            let s = first(v);
+            os_like(&s) || version(&s).is_some() || ["stable", "beta", "nightly", "latest", "lts"].contains(&s.as_str())
+        })
 }
 
 /// The value of a pick-one axis to run: this machine's OS; the newest version; `stable`.
@@ -712,7 +772,10 @@ fn best(vals: &[Vars]) -> Vars {
         return v.clone();
     }
     if vals.iter().any(|v| os_like(&first(v))) {
-        if let Some(v) = vals.iter().find(|v| { let s = first(v).to_lowercase(); s.contains("ubuntu") || s.contains("linux") }) {
+        if let Some(v) = vals.iter().find(|v| {
+            let s = first(v).to_lowercase();
+            s.contains("ubuntu") || s.contains("linux")
+        }) {
             return v.clone();
         }
     }
@@ -736,7 +799,10 @@ fn flatten(key: &str, v: &Y, out: &mut Vars) {
             }
         }
         Y::Sequence(s) => {
-            out.insert(key.to_string(), serde_json::to_string(&s.iter().filter_map(scalar).collect::<Vec<_>>()).unwrap_or_default());
+            out.insert(
+                key.to_string(),
+                serde_json::to_string(&s.iter().filter_map(scalar).collect::<Vec<_>>()).unwrap_or_default(),
+            );
         }
         x => {
             if let Some(s) = scalar(x) {
@@ -777,7 +843,14 @@ fn combos(m: &Y) -> Result<Vec<Vars>, String> {
             continue;
         }
         let chosen: Vec<Vars> = if one_keys.contains(k) { vec![best(vals)] } else { vals.clone() };
-        out = out.iter().flat_map(|c| chosen.iter().map(move |v| c.iter().chain(v.iter()).map(|(a, b)| (a.clone(), b.clone())).collect::<Vars>())).collect();
+        out = out
+            .iter()
+            .flat_map(|c| {
+                chosen
+                    .iter()
+                    .map(move |v| c.iter().chain(v.iter()).map(|(a, b)| (a.clone(), b.clone())).collect::<Vars>())
+            })
+            .collect();
     }
     if let Some(ex) = map.get("exclude").and_then(Y::as_sequence) {
         let ex: Vec<Vars> = ex.iter().map(|e| one("", e)).collect();
@@ -813,17 +886,35 @@ fn combos(m: &Y) -> Result<Vec<Vars>, String> {
     }
     // Combinations for an OS this machine can't stand in for: Windows away from Windows, macOS
     // on Linux. Copies for other OSes merge later, by command.
-    out.retain(|c| !c.values().any(|v| { let v = v.to_lowercase(); (v.contains("windows") && runner_os() != "Windows") || (v.contains("macos") && runner_os() == "Linux") }));
+    out.retain(|c| {
+        !c.values().any(|v| {
+            let v = v.to_lowercase();
+            (v.contains("windows") && runner_os() != "Windows") || (v.contains("macos") && runner_os() == "Linux")
+        })
+    });
     if out.is_empty() {
         return Err("every combination runs on another OS".into());
     }
     // Combinations that differ only in versions: the newest.
-    let pick = |k: &str| -> bool { one_keys.contains(k) || one_keys.iter().any(|o| k.starts_with(&format!("{o}."))) || k.split(['-', '_', '.']).any(|w| ["os", "python", "node", "go", "rust", "toolchain", "version", "runner", "platform"].contains(&w.to_lowercase().as_str())) };
+    let pick = |k: &str| -> bool {
+        one_keys.contains(k)
+            || one_keys.iter().any(|o| k.starts_with(&format!("{o}.")))
+            || k.split(['-', '_', '.']).any(|w| {
+                ["os", "python", "node", "go", "rust", "toolchain", "version", "runner", "platform"]
+                    .contains(&w.to_lowercase().as_str())
+            })
+    };
     let mut groups: BTreeMap<Vec<(String, String)>, Vars> = BTreeMap::new();
     let mut order = Vec::new();
     for c in out {
-        let key: Vec<(String, String)> = c.iter().filter(|(k, _)| !pick(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
-        let rank = |c: &Vars| -> (bool, Vec<Vec<u64>>) { (c.values().any(|v| os_here(v)), c.iter().filter(|(k, _)| pick(k)).map(|(_, v)| version(v).unwrap_or_default()).collect()) };
+        let key: Vec<(String, String)> =
+            c.iter().filter(|(k, _)| !pick(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let rank = |c: &Vars| -> (bool, Vec<Vec<u64>>) {
+            (
+                c.values().any(|v| os_here(v)),
+                c.iter().filter(|(k, _)| pick(k)).map(|(_, v)| version(v).unwrap_or_default()).collect(),
+            )
+        };
         match groups.get(&key) {
             Some(prev) if rank(prev) >= rank(&c) => {}
             _ => {
@@ -845,12 +936,18 @@ static INSTALL: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
-static NOISE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(echo|printf|export|cd|pushd|popd|mkdir|ls|cat|which|type|env|set|unset|ulimit|sleep|df|du|free|nproc|uname|date|pwd|true|git\s+(config|fetch|submodule|log|status|--version)|[A-Za-z_][A-Za-z0-9_]*=\S*$|\S+\s+(--version|-V|version)$)\b").unwrap());
+static NOISE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(echo|printf|export|cd|pushd|popd|mkdir|ls|cat|which|type|env|set|unset|ulimit|sleep|df|du|free|nproc|uname|date|pwd|true|git\s+(config|fetch|submodule|log|status|--version)|[A-Za-z_][A-Za-z0-9_]*=\S*$|\S+\s+(--version|-V|version)$)\b").unwrap()
+});
 static CHECK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\b(ruff|flake8|pylint|mypy|dmypy|pyright|basedpyright|black|isort|bandit|codespell|typos|yamllint|shellcheck|hadolint|actionlint|markdownlint|eslint|prettier|biome|oxlint|stylelint|tsc|vue-tsc|svelte-check|clippy|rustfmt|gofmt|goimports|golangci-lint|staticcheck|govulncheck|pre-commit|prek|lint|lint:\S+|typecheck|type-check|check-types|fmt|format|vet|deny|machete|taplo|zizmor|ty\s+check)\b").unwrap()
 });
-static BUILD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(cargo\s+(build|check|doc|hack)|go\s+build|make|cmake|ninja|bazel|meson|npm\s+run\s+build|pnpm\s+(run\s+)?build|yarn\s+(run\s+)?build|bun\s+run\s+build|vite\s+build|python[0-9.]*\s+-m\s+build|mvn|gradle|\./gradlew|dotnet\s+build|maturin|tsc\s+(-b|--build))\b").unwrap());
-static CI_ONLY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"((^|\s)--?publish\b|\bdeploy\b|\bgh\s|\bgit\s+(push|commit|tag)\b|\b(docker|podman|buildah)\b|\b(twine|npm|pnpm|yarn|cargo)\s+publish\b|\bcodecov\b|\bcoveralls\b|\bsentry-cli\b|\b(aws|gcloud|az|kubectl|helm|terraform|vercel|netlify|firebase|wrangler)\s|::(set-output|add-mask|save-state)|\$\{?GITHUB_(TOKEN|EVENT_PATH|REF|SHA|RUN_ID)\b)").unwrap());
+static BUILD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b(cargo\s+(build|check|doc|hack)|go\s+build|make|cmake|ninja|bazel|meson|npm\s+run\s+build|pnpm\s+(run\s+)?build|yarn\s+(run\s+)?build|bun\s+run\s+build|vite\s+build|python[0-9.]*\s+-m\s+build|mvn|gradle|\./gradlew|dotnet\s+build|maturin|tsc\s+(-b|--build))\b").unwrap()
+});
+static CI_ONLY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"((^|\s)--?publish\b|\bdeploy\b|\bgh\s|\bgit\s+(push|commit|tag)\b|\b(docker|podman|buildah)\b|\b(twine|npm|pnpm|yarn|cargo)\s+publish\b|\bcodecov\b|\bcoveralls\b|\bsentry-cli\b|\b(aws|gcloud|az|kubectl|helm|terraform|vercel|netlify|firebase|wrangler)\s|::(set-output|add-mask|save-state)|\$\{?GITHUB_(TOKEN|EVENT_PATH|REF|SHA|RUN_ID)\b)").unwrap()
+});
 
 /// A script's simple commands, by line and by `&&`: continuation lines joined, comments out.
 fn lines(script: &str) -> Vec<Vec<String>> {
@@ -878,13 +975,32 @@ fn lines(script: &str) -> Vec<Vec<String>> {
 
 /// A shell script that's more than one simple command per line: dropping a line could break it.
 fn compound(script: &str) -> bool {
-    script.contains("<<") || lines(script).iter().flatten().any(|c| {
-        let w = c.split_whitespace().next().unwrap_or("");
-        matches!(w, "if" | "then" | "else" | "elif" | "fi" | "for" | "while" | "until" | "do" | "done" | "case" | "esac" | "function" | "{" | "}") || c.ends_with('{') || c.ends_with("()")
-    })
+    script.contains("<<")
+        || lines(script).iter().flatten().any(|c| {
+            let w = c.split_whitespace().next().unwrap_or("");
+            matches!(
+                w,
+                "if" | "then"
+                    | "else"
+                    | "elif"
+                    | "fi"
+                    | "for"
+                    | "while"
+                    | "until"
+                    | "do"
+                    | "done"
+                    | "case"
+                    | "esac"
+                    | "function"
+                    | "{"
+                    | "}"
+            ) || c.ends_with('{')
+                || c.ends_with("()")
+        })
 }
 
-static INSTALLPKG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s--installpkg(=|\s+)(`[^`]*`|\$\([^)]*\)|\S+)").unwrap());
+static INSTALLPKG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\s--installpkg(=|\s+)(`[^`]*`|\$\([^)]*\)|\S+)").unwrap());
 
 /// A script as it runs here: `tox --installpkg dist/…` installs what another job built and
 /// uploaded; here tox builds the package itself.
@@ -897,7 +1013,12 @@ fn classify(script: &str, setup: bool) -> (&'static str, String, Vec<String>) {
     let ls = lines(script);
     let cmds: Vec<&String> = ls.iter().flatten().collect();
     let install = |c: &str| INSTALL.is_match(c);
-    let env_only = !cmds.is_empty() && cmds.iter().all(|c| (c.starts_with("echo ") || c.starts_with("printf ")) && (c.contains("GITHUB_ENV") || c.contains("GITHUB_PATH")) || (NOISE.is_match(c) && !install(c)));
+    let env_only = !cmds.is_empty()
+        && cmds.iter().all(|c| {
+            (c.starts_with("echo ") || c.starts_with("printf "))
+                && (c.contains("GITHUB_ENV") || c.contains("GITHUB_PATH"))
+                || (NOISE.is_match(c) && !install(c))
+        });
     let kind = if cmds.is_empty() {
         "setup"
     } else if env_only && cmds.iter().any(|c| c.contains("GITHUB_ENV") || c.contains("GITHUB_PATH")) {
@@ -907,7 +1028,9 @@ fn classify(script: &str, setup: bool) -> (&'static str, String, Vec<String>) {
         "test"
     } else if cmds.iter().all(|c| install(c) || NOISE.is_match(c)) {
         "setup"
-    } else if cmds.iter().any(|c| CI_ONLY.is_match(c)) || script.contains("GITHUB_OUTPUT") && cmds.iter().all(|c| NOISE.is_match(c) || c.contains("GITHUB_")) {
+    } else if cmds.iter().any(|c| CI_ONLY.is_match(c))
+        || script.contains("GITHUB_OUTPUT") && cmds.iter().all(|c| NOISE.is_match(c) || c.contains("GITHUB_"))
+    {
         "ci"
     } else if script.contains("GITHUB_OUTPUT") && !cmds.iter().any(|c| CHECK.is_match(c) || BUILD.is_match(c)) {
         // It computes outputs for other jobs.
@@ -927,35 +1050,73 @@ fn classify(script: &str, setup: bool) -> (&'static str, String, Vec<String>) {
         // Can't take the installs out without breaking it: run it whole only on request.
         return (kind, script.to_string(), dropped);
     }
-    let kept: Vec<String> = ls.iter().map(|l| l.iter().filter(|c| !install(c)).cloned().collect::<Vec<_>>().join(" && ")).filter(|l| !l.is_empty()).collect();
+    let kept: Vec<String> = ls
+        .iter()
+        .map(|l| l.iter().filter(|c| !install(c)).cloned().collect::<Vec<_>>().join(" && "))
+        .filter(|l| !l.is_empty())
+        .collect();
     (kind, kept.join("\n"), dropped)
 }
 
 /// What an action does, as a command when it's a known checker.
 fn action(uses: &str, with: Option<&Mapping>, c: &Ctx, changed: &[String]) -> (&'static str, Option<String>, String) {
     let name = uses.split('@').next().unwrap_or(uses).to_lowercase();
-    let arg = |k: &str| with.and_then(|w| w.get(k)).and_then(scalar).and_then(|v| subst(&v, c).ok()).filter(|v| !v.trim().is_empty());
+    let arg = |k: &str| {
+        with.and_then(|w| w.get(k)).and_then(scalar).and_then(|v| subst(&v, c).ok()).filter(|v| !v.trim().is_empty())
+    };
     let cmd = |s: String| ("check", Some(s), String::new());
     match name.as_str() {
-        "astral-sh/ruff-action" | "chartboost/ruff-action" => cmd(format!("ruff {} {}", arg("args").unwrap_or_else(|| "check".into()), arg("src").unwrap_or_default()).trim().to_string()),
-        "golangci/golangci-lint-action" => cmd(format!("golangci-lint run {}", arg("args").unwrap_or_default()).trim().to_string()),
+        "astral-sh/ruff-action" | "chartboost/ruff-action" => {
+            cmd(format!("ruff {} {}", arg("args").unwrap_or_else(|| "check".into()), arg("src").unwrap_or_default())
+                .trim()
+                .to_string())
+        }
+        "golangci/golangci-lint-action" => {
+            cmd(format!("golangci-lint run {}", arg("args").unwrap_or_default()).trim().to_string())
+        }
         "pre-commit/action" => {
             let extra = arg("extra_args").unwrap_or_else(|| "--all-files".into());
             let files: Vec<String> = changed.iter().map(|f| crate::impact::shell_quote(f)).collect();
-            let narrowed = if extra.trim() == "--all-files" && !files.is_empty() { format!("--files {}", files.join(" ")) } else { extra };
+            let narrowed = if extra.trim() == "--all-files" && !files.is_empty() {
+                format!("--files {}", files.join(" "))
+            } else {
+                extra
+            };
             cmd(format!("pre-commit run --show-diff-on-failure {narrowed}"))
         }
-        "psf/black" => cmd(format!("black {} {}", arg("options").unwrap_or_else(|| "--check --diff".into()), arg("src").unwrap_or_else(|| ".".into()))),
+        "psf/black" => cmd(format!(
+            "black {} {}",
+            arg("options").unwrap_or_else(|| "--check --diff".into()),
+            arg("src").unwrap_or_else(|| ".".into())
+        )),
         "isort/isort-action" => cmd("isort --check-only --diff .".into()),
         "crate-ci/typos" => cmd("typos".into()),
         "codespell-project/actions-codespell" => cmd("codespell".into()),
-        "jakebailey/pyright-action" => cmd(format!("pyright {}", arg("project").map(|p| format!("-p {p}")).unwrap_or_default()).trim().to_string()),
+        "jakebailey/pyright-action" => {
+            cmd(format!("pyright {}", arg("project").map(|p| format!("-p {p}")).unwrap_or_default()).trim().to_string())
+        }
         "actions-rs/cargo" => {
-            let s = format!("cargo {} {}", arg("command").unwrap_or_else(|| "build".into()), arg("args").unwrap_or_default()).trim().to_string();
+            let s = format!(
+                "cargo {} {}",
+                arg("command").unwrap_or_else(|| "build".into()),
+                arg("args").unwrap_or_default()
+            )
+            .trim()
+            .to_string();
             let (kind, s, _) = classify(&s, true);
             (kind, Some(s), String::new())
         }
-        n if n.starts_with("actions/checkout") || n.starts_with("actions/setup-") || n.starts_with("actions/cache") || n.ends_with("rust-toolchain") || n.ends_with("rust-cache") || n.contains("install-action") || n.contains("setup-") || n.ends_with("/toolchain") => ("setup", None, format!("sets up the runner ({uses})")),
+        n if n.starts_with("actions/checkout")
+            || n.starts_with("actions/setup-")
+            || n.starts_with("actions/cache")
+            || n.ends_with("rust-toolchain")
+            || n.ends_with("rust-cache")
+            || n.contains("install-action")
+            || n.contains("setup-")
+            || n.ends_with("/toolchain") =>
+        {
+            ("setup", None, format!("sets up the runner ({uses})"))
+        }
         _ => ("ci", None, format!("runs the action {uses}")),
     }
 }
@@ -1053,30 +1214,67 @@ fn narrow_pytest(seg: &str, w: &[(usize, usize)], at: usize, dir: &str, sel: &Se
         last = i;
         let base = x.split('=').next().unwrap_or(&x).to_string();
         match base.as_str() {
-            "-k" | "-m" | "--lf" | "--last-failed" | "--deselect" | "--sw" | "--stepwise" | "--co" | "--collect-only" => return Narrow::Keep(Some("runs as written: it picks its tests itself".into())),
-            "--pyargs" | "--doctest-modules" | "--doctest-glob" => return Narrow::Keep(Some("runs as written: it runs packages or doctests".into())),
+            "-k" | "-m" | "--lf" | "--last-failed" | "--deselect" | "--sw" | "--stepwise" | "--co"
+            | "--collect-only" => return Narrow::Keep(Some("runs as written: it picks its tests itself".into())),
+            "--pyargs" | "--doctest-modules" | "--doctest-glob" => {
+                return Narrow::Keep(Some("runs as written: it runs packages or doctests".into()));
+            }
             _ if base.starts_with("--cov") => {
                 // A coverage floor fails on a subset of the tests.
                 drop.insert(i);
-                if base == "--cov" && !x.contains('=') && i + 1 < w.len() && !word(i + 1).starts_with('-') && !word(i + 1).ends_with(".py") && !is_end(&word(i + 1)) {
+                if base == "--cov"
+                    && !x.contains('=')
+                    && i + 1 < w.len()
+                    && !word(i + 1).starts_with('-')
+                    && !word(i + 1).ends_with(".py")
+                    && !is_end(&word(i + 1))
+                {
                     i += 1;
                     drop.insert(i);
                     last = i;
                 }
             }
-            "-p" | "-c" | "-o" | "-n" | "-W" | "-r" | "--rootdir" | "--tb" | "--junitxml" | "--junit-xml" | "--durations" | "--timeout" | "--basetemp" | "--confcutdir" | "--dist" | "--log-level" | "--color" | "--import-mode" | "--maxfail" | "--ignore" | "--ignore-glob" | "--numprocesses" | "--reruns" | "--capture" | "--override-ini" | "--benchmark-columns" => {
+            "-p"
+            | "-c"
+            | "-o"
+            | "-n"
+            | "-W"
+            | "-r"
+            | "--rootdir"
+            | "--tb"
+            | "--junitxml"
+            | "--junit-xml"
+            | "--durations"
+            | "--timeout"
+            | "--basetemp"
+            | "--confcutdir"
+            | "--dist"
+            | "--log-level"
+            | "--color"
+            | "--import-mode"
+            | "--maxfail"
+            | "--ignore"
+            | "--ignore-glob"
+            | "--numprocesses"
+            | "--reruns"
+            | "--capture"
+            | "--override-ini"
+            | "--benchmark-columns" => {
                 if !x.contains('=') {
                     i += 1;
                     last = i;
                 }
             }
             _ if x.starts_with('-') => {}
-            _ if x.contains("::") || x.contains('$') => return Narrow::Keep(Some("runs as written: it names its tests".into())),
+            _ if x.contains("::") || x.contains('$') => {
+                return Narrow::Keep(Some("runs as written: it names its tests".into()));
+            }
             _ => pos.push(i),
         }
         i += 1;
     }
-    let scopes: Vec<String> = if pos.is_empty() { vec![dir.to_string()] } else { pos.iter().map(|&p| join(dir, &word(p))).collect() };
+    let scopes: Vec<String> =
+        if pos.is_empty() { vec![dir.to_string()] } else { pos.iter().map(|&p| join(dir, &word(p))).collect() };
     let picked: Vec<String> = sel
         .files
         .iter()
@@ -1086,7 +1284,10 @@ fn narrow_pytest(seg: &str, w: &[(usize, usize)], at: usize, dir: &str, sel: &Se
         .filter_map(|f| rel_to(dir, &f))
         .collect();
     if picked.is_empty() {
-        return Narrow::Skip(format!("no test it runs is affected ({})", scopes.iter().map(|s| if s.is_empty() { "." } else { s }).collect::<Vec<_>>().join(", ")));
+        return Narrow::Skip(format!(
+            "no test it runs is affected ({})",
+            scopes.iter().map(|s| if s.is_empty() { "." } else { s }).collect::<Vec<_>>().join(", ")
+        ));
     }
     drop.extend(pos);
     let add: Vec<String> = picked.iter().map(|p| crate::impact::shell_quote(p)).collect();
@@ -1109,7 +1310,33 @@ fn narrow_go(seg: &str, w: &[(usize, usize)], at: usize, dir: &str, sel: &Sel) -
             if matches!(flag.as_str(), "run" | "skip") {
                 return Narrow::Keep(Some("runs as written: it picks its tests itself".into()));
             }
-            if !x.contains('=') && matches!(flag.as_str(), "timeout" | "count" | "p" | "parallel" | "tags" | "coverprofile" | "covermode" | "coverpkg" | "bench" | "benchtime" | "cpu" | "exec" | "ldflags" | "gcflags" | "mod" | "o" | "outputdir" | "shuffle" | "vet" | "C" | "json") && flag != "json" {
+            if !x.contains('=')
+                && matches!(
+                    flag.as_str(),
+                    "timeout"
+                        | "count"
+                        | "p"
+                        | "parallel"
+                        | "tags"
+                        | "coverprofile"
+                        | "covermode"
+                        | "coverpkg"
+                        | "bench"
+                        | "benchtime"
+                        | "cpu"
+                        | "exec"
+                        | "ldflags"
+                        | "gcflags"
+                        | "mod"
+                        | "o"
+                        | "outputdir"
+                        | "shuffle"
+                        | "vet"
+                        | "C"
+                        | "json"
+                )
+                && flag != "json"
+            {
                 i += 1;
                 last = i;
             }
@@ -1141,12 +1368,19 @@ fn narrow_go(seg: &str, w: &[(usize, usize)], at: usize, dir: &str, sel: &Sel) -
         .map(|f| f.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default())
         .filter(|d| scopes.iter().any(|(s, deep)| if *deep { under(d, s) } else { d == s }))
         .collect();
-    let picked: Vec<String> = dirs.iter().filter_map(|d| rel_to(dir, d).or_else(|| (d == dir).then(|| ".".into()))).map(|r| if r == "." { r } else { format!("./{r}") }).collect();
+    let picked: Vec<String> = dirs
+        .iter()
+        .filter_map(|d| rel_to(dir, d).or_else(|| (d == dir).then(|| ".".into())))
+        .map(|r| if r == "." { r } else { format!("./{r}") })
+        .collect();
     if picked.is_empty() {
         return Narrow::Skip("no package it tests is affected".into());
     }
     let drop: BTreeSet<usize> = pos.into_iter().collect();
-    Narrow::To(rewrite(seg, w, &drop, last, &picked.join(" ")), format!("{} package{}", picked.len(), if picked.len() == 1 { "" } else { "s" }))
+    Narrow::To(
+        rewrite(seg, w, &drop, last, &picked.join(" ")),
+        format!("{} package{}", picked.len(), if picked.len() == 1 { "" } else { "s" }),
+    )
 }
 
 fn narrow_cargo(seg: &str, w: &[(usize, usize)], at: usize, sel: &Sel) -> Narrow {
@@ -1165,7 +1399,13 @@ fn narrow_cargo(seg: &str, w: &[(usize, usize)], at: usize, sel: &Sel) -> Narrow
         last = i;
         match x.split('=').next().unwrap_or("") {
             "-p" | "--package" => {
-                let v = if x.contains('=') { x.split_once('=').map(|(_, v)| v.to_string()).unwrap_or_default() } else { i += 1; last = i; word(i) };
+                let v = if x.contains('=') {
+                    x.split_once('=').map(|(_, v)| v.to_string()).unwrap_or_default()
+                } else {
+                    i += 1;
+                    last = i;
+                    word(i)
+                };
                 named.push((v, i, x.contains('=')));
             }
             "--workspace" | "--all" => {
@@ -1189,7 +1429,10 @@ fn narrow_cargo(seg: &str, w: &[(usize, usize)], at: usize, sel: &Sel) -> Narrow
     if !named.is_empty() {
         let keep: Vec<&String> = named.iter().map(|(n, _, _)| n).filter(|n| sel.crates.contains(n)).collect();
         if keep.is_empty() {
-            return Narrow::Skip(format!("no crate it tests is affected ({})", named.iter().map(|(n, _, _)| n.as_str()).collect::<Vec<_>>().join(", ")));
+            return Narrow::Skip(format!(
+                "no crate it tests is affected ({})",
+                named.iter().map(|(n, _, _)| n.as_str()).collect::<Vec<_>>().join(", ")
+            ));
         }
         let mut drop = BTreeSet::new();
         for (n, at, eq) in &named {
@@ -1213,12 +1456,22 @@ fn narrow_cargo(seg: &str, w: &[(usize, usize)], at: usize, sel: &Sel) -> Narrow
     // Before a `--`, after the subcommand.
     let after = if seg[w[at].0..w[at].1].ends_with("nextest") { at + 1 } else { at };
     let _ = last;
-    Narrow::To(rewrite(seg, w, &drop, after, &add.join(" ")), format!("{} crate{}: {}", crates.len(), if crates.len() == 1 { "" } else { "s" }, crates.iter().map(|c| c.as_str()).collect::<Vec<_>>().join(", ")))
+    Narrow::To(
+        rewrite(seg, w, &drop, after, &add.join(" ")),
+        format!(
+            "{} crate{}: {}",
+            crates.len(),
+            if crates.len() == 1 { "" } else { "s" },
+            crates.iter().map(|c| c.as_str()).collect::<Vec<_>>().join(", ")
+        ),
+    )
 }
 
 fn js_test(f: &str) -> bool {
     let name = f.rsplit('/').next().unwrap_or(f);
-    [".test.", ".spec.", "_test.", "-test."].iter().any(|m| name.contains(m)) && [".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".mts", ".cts"].iter().any(|e| name.ends_with(e)) || (f.contains("__tests__/") && [".js", ".ts", ".jsx", ".tsx"].iter().any(|e| name.ends_with(e)))
+    [".test.", ".spec.", "_test.", "-test."].iter().any(|m| name.contains(m))
+        && [".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".mts", ".cts"].iter().any(|e| name.ends_with(e))
+        || (f.contains("__tests__/") && [".js", ".ts", ".jsx", ".tsx"].iter().any(|e| name.ends_with(e)))
 }
 
 fn narrow_js(seg: &str, w: &[(usize, usize)], at: usize, dir: &str, sel: &Sel, npm: bool) -> Narrow {
@@ -1234,8 +1487,26 @@ fn narrow_js(seg: &str, w: &[(usize, usize)], at: usize, dir: &str, sel: &Sel, n
         last = i;
         let flag = x.split('=').next().unwrap_or("");
         match flag {
-            "-t" | "--testNamePattern" | "--grep" | "-g" | "--changed" | "--related" | "--findRelatedTests" | "--onlyChanged" | "-o" => return Narrow::Keep(Some("runs as written: it picks its tests itself".into())),
-            "-c" | "--config" | "--project" | "--reporter" | "--shard" | "--testTimeout" | "--pool" | "--environment" | "-r" | "--root" | "--dir" | "--maxWorkers" | "-w" | "--workspace" | "--outputFile" | "--coverage.reporter" | "--mode" | "--selectProjects" => {
+            "-t" | "--testNamePattern" | "--grep" | "-g" | "--changed" | "--related" | "--findRelatedTests"
+            | "--onlyChanged" | "-o" => return Narrow::Keep(Some("runs as written: it picks its tests itself".into())),
+            "-c"
+            | "--config"
+            | "--project"
+            | "--reporter"
+            | "--shard"
+            | "--testTimeout"
+            | "--pool"
+            | "--environment"
+            | "-r"
+            | "--root"
+            | "--dir"
+            | "--maxWorkers"
+            | "-w"
+            | "--workspace"
+            | "--outputFile"
+            | "--coverage.reporter"
+            | "--mode"
+            | "--selectProjects" => {
                 if !x.contains('=') {
                     i += 1;
                     last = i;
@@ -1248,14 +1519,24 @@ fn narrow_js(seg: &str, w: &[(usize, usize)], at: usize, dir: &str, sel: &Sel, n
         i += 1;
     }
     let filters: Vec<String> = pos.iter().map(|&p| word(p)).collect();
-    let picked: Vec<String> = sel.files.iter().filter(|f| js_test(f)).filter_map(|f| rel_to(dir, f)).filter(|f| filters.is_empty() || filters.iter().any(|x| f.contains(x.trim_start_matches("./")))).collect();
+    let picked: Vec<String> = sel
+        .files
+        .iter()
+        .filter(|f| js_test(f))
+        .filter_map(|f| rel_to(dir, f))
+        .filter(|f| filters.is_empty() || filters.iter().any(|x| f.contains(x.trim_start_matches("./"))))
+        .collect();
     if picked.is_empty() {
         return Narrow::Skip("no test it runs is affected".into());
     }
     let drop: BTreeSet<usize> = pos.into_iter().collect();
     let add: Vec<String> = picked.iter().map(|p| crate::impact::shell_quote(p)).collect();
     // A config whose own include matches none of them still passes.
-    let add = if npm { format!("-- {} --passWithNoTests", add.join(" ")) } else { format!("{} --passWithNoTests", add.join(" ")) };
+    let add = if npm {
+        format!("-- {} --passWithNoTests", add.join(" "))
+    } else {
+        format!("{} --passWithNoTests", add.join(" "))
+    };
     Narrow::To(rewrite(seg, w, &drop, last, &add), format!("{} of {} test files", picked.len(), sel.total))
 }
 
@@ -1269,7 +1550,8 @@ fn js_script(root: &Path, dir: &str, name: &str) -> Option<String> {
 
 /// Whether tox or nox passes the words after `--` on to the test runner.
 fn passes_posargs(root: &Path, dir: &str, runner: &str) -> bool {
-    let files: &[&str] = if runner == "nox" { &["noxfile.py"] } else { &["tox.ini", "tox.toml", "pyproject.toml", "setup.cfg"] };
+    let files: &[&str] =
+        if runner == "nox" { &["noxfile.py"] } else { &["tox.ini", "tox.toml", "pyproject.toml", "setup.cfg"] };
     files.iter().any(|f| std::fs::read_to_string(root.join(dir).join(f)).is_ok_and(|t| t.contains("posargs")))
 }
 
@@ -1283,18 +1565,30 @@ fn narrow_tox(seg: &str, w: &[(usize, usize)], dir: &str, root: &Path, sel: &Sel
         return Narrow::Keep(Some(format!("runs as written: {runner} doesn't pass arguments on")));
     }
     let last = (0..w.len()).take_while(|&i| !is_end(&word(i)) || word(i) == "--").last().unwrap_or(0);
-    let picked: Vec<String> = sel.files.iter().filter(|f| f.ends_with(".py") || f.ends_with('/')).filter_map(|f| rel_to(dir, f.trim_end_matches('/'))).collect();
+    let picked: Vec<String> = sel
+        .files
+        .iter()
+        .filter(|f| f.ends_with(".py") || f.ends_with('/'))
+        .filter_map(|f| rel_to(dir, f.trim_end_matches('/')))
+        .collect();
     if picked.is_empty() {
         return Narrow::Skip("no test it runs is affected".into());
     }
     let add: Vec<String> = picked.iter().map(|p| crate::impact::shell_quote(p)).collect();
-    Narrow::To(rewrite(seg, w, &BTreeSet::new(), last, &format!("-- {}", add.join(" "))), format!("{} of {} test files", picked.len(), sel.total))
+    Narrow::To(
+        rewrite(seg, w, &BTreeSet::new(), last, &format!("-- {}", add.join(" "))),
+        format!("{} of {} test files", picked.len(), sel.total),
+    )
 }
 
 /// One simple command of a test step, narrowed.
 fn narrow_one(seg: &str, dir: &str, root: &Path, sel: &Sel) -> Narrow {
     let w = words(seg);
-    let word = |i: usize| -> String { w.get(i).map(|(a, b)| seg[*a..*b].trim_matches(['"', '\'']).rsplit('/').next().unwrap_or("").to_string()).unwrap_or_default() };
+    let word = |i: usize| -> String {
+        w.get(i)
+            .map(|(a, b)| seg[*a..*b].trim_matches(['"', '\'']).rsplit('/').next().unwrap_or("").to_string())
+            .unwrap_or_default()
+    };
     for i in 0..w.len() {
         let (a, b) = (word(i), word(i + 1));
         if a == "pytest" || a == "py.test" {
@@ -1436,7 +1730,9 @@ fn artifact_paths(st: &Y) -> Vec<String> {
     ["path", "directory"]
         .iter()
         .filter_map(|k| with.and_then(|w| w.get(*k)).and_then(scalar))
-        .flat_map(|v| v.lines().map(|l| l.trim().trim_start_matches("./").trim_end_matches('/').to_string()).collect::<Vec<_>>())
+        .flat_map(|v| {
+            v.lines().map(|l| l.trim().trim_start_matches("./").trim_end_matches('/').to_string()).collect::<Vec<_>>()
+        })
         .filter(|p| !p.is_empty() && p != "." && !p.starts_with('!') && !p.contains("${{"))
         .collect()
 }
@@ -1450,7 +1746,12 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
     let raw_name = st.get("name").and_then(scalar).map(|n| subst(&n, &ctx).unwrap_or(n));
     let uses = st.get("uses").and_then(scalar);
     let run = st.get("run").and_then(scalar);
-    let label = raw_name.clone().unwrap_or_else(|| run.as_deref().map(|r| r.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().chars().take(70).collect()).or_else(|| uses.clone()).unwrap_or_default());
+    let label = raw_name.clone().unwrap_or_else(|| {
+        run.as_deref()
+            .map(|r| r.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().chars().take(70).collect())
+            .or_else(|| uses.clone())
+            .unwrap_or_default()
+    });
     let mut s = Step {
         workflow: j.workflow.to_string(),
         job: j.job.clone(),
@@ -1479,8 +1780,13 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
         // A local composite action: its steps, with its inputs.
         if let (Some(local), 0) = (uses.strip_prefix("./"), depth) {
             let dir = cx.root.join(local);
-            let doc = ["action.yml", "action.yaml"].iter().find_map(|f| std::fs::read_to_string(dir.join(f)).ok()).and_then(|t| serde_yaml_ng::from_str::<Y>(&t).ok());
-            if let Some(doc) = doc.filter(|d| d.get("runs").and_then(|r| r.get("using")).and_then(scalar).as_deref() == Some("composite")) {
+            let doc = ["action.yml", "action.yaml"]
+                .iter()
+                .find_map(|f| std::fs::read_to_string(dir.join(f)).ok())
+                .and_then(|t| serde_yaml_ng::from_str::<Y>(&t).ok());
+            if let Some(doc) = doc
+                .filter(|d| d.get("runs").and_then(|r| r.get("using")).and_then(scalar).as_deref() == Some("composite"))
+            {
                 let mut inputs = Vars::new();
                 if let Some(m) = doc.get("inputs").and_then(Y::as_mapping) {
                     for (k, v) in m {
@@ -1491,7 +1797,17 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
                 }
                 let (with, _) = mapping_vars(st.get("with"), &step_ctx);
                 inputs.extend(with);
-                let sub = JobCx { workflow: j.workflow, job: j.job.clone(), job_id: j.job_id.clone(), env: s.env.clone(), inputs, matrix: j.matrix.clone(), dir: j.dir.clone(), shell: j.shell.clone(), artifacts: j.artifacts.clone() };
+                let sub = JobCx {
+                    workflow: j.workflow,
+                    job: j.job.clone(),
+                    job_id: j.job_id.clone(),
+                    env: s.env.clone(),
+                    inputs,
+                    matrix: j.matrix.clone(),
+                    dir: j.dir.clone(),
+                    shell: j.shell.clone(),
+                    artifacts: j.artifacts.clone(),
+                };
                 let skip_all = s.skip.clone();
                 for st2 in doc.get("runs").and_then(|r| r.get("steps")).and_then(Y::as_sequence).into_iter().flatten() {
                     let before = plan.steps.len();
@@ -1527,7 +1843,9 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
                 s.skip.get_or_insert_with(|| "sets up the runner (--setup runs it)".into());
             }
             "ci" => {
-                s.skip.get_or_insert_with(|| "needs CI (it publishes, uploads, uses containers or the CI's own variables)".into());
+                s.skip.get_or_insert_with(|| {
+                    "needs CI (it publishes, uploads, uses containers or the CI's own variables)".into()
+                });
             }
             _ => {}
         }
@@ -1545,9 +1863,20 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
                 (Some(x), Some(inc)) => (inc, Some(x.commit[..12.min(x.commit.len())].to_string())),
                 _ => (cx.sel, None),
             };
-            match narrow(&script, &s.dir, cx.root, sel).map(|(n, note)| (n, match &short { Some(c) => Some(format!("since the verified {c}: {}", note.unwrap_or_else(|| "as written".into()))), None => note })) {
+            match narrow(&script, &s.dir, cx.root, sel).map(|(n, note)| {
+                (
+                    n,
+                    match &short {
+                        Some(c) => {
+                            Some(format!("since the verified {c}: {}", note.unwrap_or_else(|| "as written".into())))
+                        }
+                        None => note,
+                    },
+                )
+            }) {
                 Err(_) if short.is_some() => {
-                    s.skip = Some(format!("{CARRIED} {}, and nothing it tests changed since", short.unwrap_or_default()));
+                    s.skip =
+                        Some(format!("{CARRIED} {}, and nothing it tests changed since", short.unwrap_or_default()));
                 }
                 Ok((n, note)) => {
                     s.command = Some(n);
@@ -1588,26 +1917,44 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
     plan.steps.push(s);
 }
 
-fn add_jobs(cx: &Cx, doc: &Y, inputs: &Vars, wenv: &Vars, wdef: (Option<String>, Option<String>), prefix: &str, depth: usize, plan: &mut Plan) {
+fn add_jobs(
+    cx: &Cx,
+    doc: &Y,
+    inputs: &Vars,
+    wenv: &Vars,
+    wdef: (Option<String>, Option<String>),
+    prefix: &str,
+    depth: usize,
+    plan: &mut Plan,
+) {
     let Some(jobs) = doc.get("jobs").and_then(Y::as_mapping) else { return };
     let empty = Vars::new();
     for (id, job) in jobs {
         let id = scalar(id).unwrap_or_default();
         let ctx = Ctx { matrix: &empty, env: wenv, inputs, root: cx.root };
-        let label = format!("{prefix}{}", job.get("name").and_then(scalar).filter(|n| !n.contains("${{")).unwrap_or_else(|| id.clone()));
+        let label = format!(
+            "{prefix}{}",
+            job.get("name").and_then(scalar).filter(|n| !n.contains("${{")).unwrap_or_else(|| id.clone())
+        );
         if let Some(why) = job.get("if").and_then(|c| condition(c, &ctx)) {
             plan.jobs_left_out.push((label, why));
             continue;
         }
         if let Some(uses) = job.get("uses").and_then(scalar) {
-            let local = uses.strip_prefix("./").filter(|_| depth == 0).and_then(|l| std::fs::read_to_string(cx.root.join(l)).ok()).and_then(|t| serde_yaml_ng::from_str::<Y>(&t).ok());
+            let local = uses
+                .strip_prefix("./")
+                .filter(|_| depth == 0)
+                .and_then(|l| std::fs::read_to_string(cx.root.join(l)).ok())
+                .and_then(|t| serde_yaml_ng::from_str::<Y>(&t).ok());
             let Some(sub) = local else {
                 plan.jobs_left_out.push((label, format!("calls the workflow {uses}")));
                 continue;
             };
             let mut inp = Vars::new();
             let on = sub.get("on").or_else(|| sub.as_mapping().and_then(|m| m.get(Y::Bool(true))));
-            if let Some(m) = on.and_then(|o| o.get("workflow_call")).and_then(|w| w.get("inputs")).and_then(Y::as_mapping) {
+            if let Some(m) =
+                on.and_then(|o| o.get("workflow_call")).and_then(|w| w.get("inputs")).and_then(Y::as_mapping)
+            {
                 for (k, v) in m {
                     if let (Some(k), Some(d)) = (scalar(k), v.get("default").and_then(scalar)) {
                         inp.insert(k, d);
@@ -1615,7 +1962,8 @@ fn add_jobs(cx: &Cx, doc: &Y, inputs: &Vars, wenv: &Vars, wdef: (Option<String>,
                 }
             }
             inp.extend(mapping_vars(job.get("with"), &ctx).0);
-            let (env, _) = mapping_vars(sub.get("env"), &Ctx { matrix: &empty, env: &empty, inputs: &inp, root: cx.root });
+            let (env, _) =
+                mapping_vars(sub.get("env"), &Ctx { matrix: &empty, env: &empty, inputs: &inp, root: cx.root });
             add_jobs(cx, &sub, &inp, &env, run_defaults(sub.get("defaults")), &format!("{label} / "), depth + 1, plan);
             continue;
         }
@@ -1642,8 +1990,24 @@ fn add_jobs(cx: &Cx, doc: &Y, inputs: &Vars, wenv: &Vars, wdef: (Option<String>,
                 None if matrix.is_empty() => format!("{prefix}{id}"),
                 None => {
                     // GitHub names a job by the values of the matrix's own keys, in their order.
-                    let axes: Vec<String> = job.get("strategy").and_then(|s| s.get("matrix")).and_then(Y::as_mapping).map(|m| m.keys().filter_map(scalar).filter(|k| k != "include" && k != "exclude").collect()).unwrap_or_default();
-                    let vals: Vec<String> = if axes.is_empty() { matrix.values().cloned().collect() } else { axes.iter().flat_map(|a| matrix.iter().filter(move |(k, _)| *k == a || k.starts_with(&format!("{a}."))).map(|(_, v)| v.clone())).collect() };
+                    let axes: Vec<String> = job
+                        .get("strategy")
+                        .and_then(|s| s.get("matrix"))
+                        .and_then(Y::as_mapping)
+                        .map(|m| m.keys().filter_map(scalar).filter(|k| k != "include" && k != "exclude").collect())
+                        .unwrap_or_default();
+                    let vals: Vec<String> = if axes.is_empty() {
+                        matrix.values().cloned().collect()
+                    } else {
+                        axes.iter()
+                            .flat_map(|a| {
+                                matrix
+                                    .iter()
+                                    .filter(move |(k, _)| *k == a || k.starts_with(&format!("{a}.")))
+                                    .map(|(_, v)| v.clone())
+                            })
+                            .collect()
+                    };
                     format!("{prefix}{id} ({})", vals.join(", "))
                 }
             };
@@ -1651,7 +2015,11 @@ fn add_jobs(cx: &Cx, doc: &Y, inputs: &Vars, wenv: &Vars, wdef: (Option<String>,
                 continue;
             }
             let runs_on = job.get("runs-on").map(|r| match r {
-                Y::Mapping(m) => m.get("labels").map(|l| strings(Some(l)).unwrap_or_default().join(" ")).or_else(|| m.get("group").and_then(scalar)).unwrap_or_default(),
+                Y::Mapping(m) => m
+                    .get("labels")
+                    .map(|l| strings(Some(l)).unwrap_or_default().join(" "))
+                    .or_else(|| m.get("group").and_then(scalar))
+                    .unwrap_or_default(),
                 x => strings(Some(x)).unwrap_or_default().join(" "),
             });
             let runs_on = runs_on.map(|r| subst(&r, &mctx).unwrap_or(r)).unwrap_or_default().to_lowercase();
@@ -1666,9 +2034,30 @@ fn add_jobs(cx: &Cx, doc: &Y, inputs: &Vars, wenv: &Vars, wdef: (Option<String>,
             let mut env = wenv.clone();
             env.extend(mapping_vars(job.get("env"), &mctx).0);
             let steps: Vec<&Y> = job.get("steps").and_then(Y::as_sequence).into_iter().flatten().collect();
-            let downloads: Vec<&Y> = steps.iter().copied().filter(|st| { let u = uses_of(st); u.contains("download-artifact") || u.contains("artifacts/restore") }).collect();
-            let artifacts: Vec<String> = if downloads.is_empty() { Vec::new() } else { cx.uploaded.iter().cloned().chain(downloads.iter().flat_map(|st| artifact_paths(st))).collect() };
-            let j = JobCx { workflow: &cx.file, job: name, job_id: id.clone(), env, inputs: inputs.clone(), matrix, dir: jdir.clone().or_else(|| wdef.0.clone()), shell: jshell.clone().or_else(|| wdef.1.clone()), artifacts };
+            let downloads: Vec<&Y> = steps
+                .iter()
+                .copied()
+                .filter(|st| {
+                    let u = uses_of(st);
+                    u.contains("download-artifact") || u.contains("artifacts/restore")
+                })
+                .collect();
+            let artifacts: Vec<String> = if downloads.is_empty() {
+                Vec::new()
+            } else {
+                cx.uploaded.iter().cloned().chain(downloads.iter().flat_map(|st| artifact_paths(st))).collect()
+            };
+            let j = JobCx {
+                workflow: &cx.file,
+                job: name,
+                job_id: id.clone(),
+                env,
+                inputs: inputs.clone(),
+                matrix,
+                dir: jdir.clone().or_else(|| wdef.0.clone()),
+                shell: jshell.clone().or_else(|| wdef.1.clone()),
+                artifacts,
+            };
             plan.jobs += 1;
             for st in job.get("steps").and_then(Y::as_sequence).into_iter().flatten() {
                 add_step(cx, &j, st, "", 0, plan);
@@ -1680,7 +2069,15 @@ fn add_jobs(cx: &Cx, doc: &Y, inputs: &Vars, wenv: &Vars, wdef: (Option<String>,
 /// What `gm verify` would run for the change against `opts.base`.
 pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
     let idx = crate::index::CodeIndex::build(root)?;
-    let req = crate::impact::Request { base: opts.base.as_deref(), configured_base: None, rev: None, depth: 2, sources_only: false, mentions: true, exact_base: false };
+    let req = crate::impact::Request {
+        base: opts.base.as_deref(),
+        configured_base: None,
+        rev: None,
+        depth: 2,
+        sources_only: false,
+        mentions: true,
+        exact_base: false,
+    };
     let report = crate::impact::analyze(root, &idx, &req)?;
     let files = report.runnable_tests(root);
     let sel = Sel {
@@ -1688,7 +2085,12 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
         full: report.full_suite.clone(),
         nothing: files.is_empty() && report.full_suite.is_none() && report.uncovered.is_empty(),
         total: report.tests_total,
-        crates: report.packages.iter().filter(|p| p.kind == "cargo" && p.changed + p.impacted > 0).filter_map(|p| p.name.clone()).collect(),
+        crates: report
+            .packages
+            .iter()
+            .filter(|p| p.kind == "cargo" && p.changed + p.impacted > 0)
+            .filter_map(|p| p.name.clone())
+            .collect(),
         files,
     };
     // The diff since a verified commit, for the test steps that passed there.
@@ -1696,14 +2098,31 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
         Some(x) => {
             // Against that commit itself: after a rebase it isn't an ancestor, and everything that
             // differs from it (the base's changes too) has to be reached by nothing a step tests.
-            let r = crate::impact::analyze(root, &idx, &crate::impact::Request { base: Some(&x.commit), configured_base: None, rev: None, depth: 2, sources_only: false, mentions: true, exact_base: true })?;
+            let r = crate::impact::analyze(
+                root,
+                &idx,
+                &crate::impact::Request {
+                    base: Some(&x.commit),
+                    configured_base: None,
+                    rev: None,
+                    depth: 2,
+                    sources_only: false,
+                    mentions: true,
+                    exact_base: true,
+                },
+            )?;
             let files = r.runnable_tests(root);
             Some(Sel {
                 all: false,
                 full: r.full_suite.clone(),
                 nothing: files.is_empty() && r.full_suite.is_none() && r.uncovered.is_empty(),
                 total: r.tests_total,
-                crates: r.packages.iter().filter(|p| p.kind == "cargo" && p.changed + p.impacted > 0).filter_map(|p| p.name.clone()).collect(),
+                crates: r
+                    .packages
+                    .iter()
+                    .filter(|p| p.kind == "cargo" && p.changed + p.impacted > 0)
+                    .filter_map(|p| p.name.clone())
+                    .collect(),
                 files,
             })
         }
@@ -1721,15 +2140,39 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
         },
         ..Default::default()
     };
-    let mut wf: Vec<PathBuf> = std::fs::read_dir(root.join(".github/workflows")).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "yml" || e == "yaml")).collect()).unwrap_or_default();
+    let mut wf: Vec<PathBuf> = std::fs::read_dir(root.join(".github/workflows"))
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|e| e == "yml" || e == "yaml"))
+                .collect()
+        })
+        .unwrap_or_default();
     wf.sort();
     let changed = plan.changed.clone();
     // The branch pushed (a stand-in name without `/` when detached) and the branch it merges into.
-    let branch = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["symbolic-ref", "--quiet", "--short", "HEAD"]).stderr(Stdio::null()).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|b| !b.is_empty()).unwrap_or_else(|| "change".into());
-    let base_name = plan.base.clone().map(|b| b.rsplit('/').next().unwrap_or(&b).to_string()).filter(|b| !b.is_empty() && b.chars().any(|c| !c.is_ascii_hexdigit())).unwrap_or_else(|| "main".into());
+    let branch = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(["symbolic-ref", "--quiet", "--short", "HEAD"])
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|b| !b.is_empty())
+        .unwrap_or_else(|| "change".into());
+    let base_name = plan
+        .base
+        .clone()
+        .map(|b| b.rsplit('/').next().unwrap_or(&b).to_string())
+        .filter(|b| !b.is_empty() && b.chars().any(|c| !c.is_ascii_hexdigit()))
+        .unwrap_or_else(|| "main".into());
     for path in wf {
         let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-        let doc: Y = match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| serde_yaml_ng::from_str(&t).map_err(|e| e.to_string())) {
+        let doc: Y = match std::fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|t| serde_yaml_ng::from_str(&t).map_err(|e| e.to_string()))
+        {
             Ok(d) => d,
             Err(e) => {
                 plan.not_started.push((file, format!("can't read it: {e}")));
@@ -1750,7 +2193,10 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
             .into_iter()
             .flat_map(|m| m.values())
             .flat_map(|j| j.get("steps").and_then(Y::as_sequence).cloned().unwrap_or_default())
-            .filter(|st| { let u = uses_of(st); u.contains("upload-artifact") || u.contains("artifacts/save") })
+            .filter(|st| {
+                let u = uses_of(st);
+                u.contains("upload-artifact") || u.contains("artifacts/save")
+            })
             .flat_map(|st| artifact_paths(&st))
             .collect();
         let (jobs0, left0) = (plan.jobs, plan.jobs_left_out.len());
@@ -1758,26 +2204,56 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
         add_jobs(&cx, &doc, &empty, &wenv, run_defaults(doc.get("defaults")), "", 0, &mut plan);
         // Every job's `if:` is false for a pull request: GitHub shows the run as skipped.
         let left = &plan.jobs_left_out[left0..];
-        if plan.jobs == jobs0 && !left.is_empty() && left.iter().all(|(_, w)| w.starts_with("its condition is false") || w.starts_with("runs only")) {
+        if plan.jobs == jobs0
+            && !left.is_empty()
+            && left.iter().all(|(_, w)| w.starts_with("its condition is false") || w.starts_with("runs only"))
+        {
             plan.workflows.pop();
-            plan.not_started.push((file, format!("no job's condition holds for a pull request ({})", left.iter().map(|(j, _)| j.as_str()).collect::<Vec<_>>().join(", "))));
+            plan.not_started.push((
+                file,
+                format!(
+                    "no job's condition holds for a pull request ({})",
+                    left.iter().map(|(j, _)| j.as_str()).collect::<Vec<_>>().join(", ")
+                ),
+            ));
         }
     }
-    plan.carried = plan.steps.iter().filter(|s| s.skip.as_deref().is_some_and(|w| w.starts_with(CARRIED))).map(|s| step_key(&s.workflow, &s.job, &s.name)).collect();
+    plan.carried = plan
+        .steps
+        .iter()
+        .filter(|s| s.skip.as_deref().is_some_and(|w| w.starts_with(CARRIED)))
+        .map(|s| step_key(&s.workflow, &s.job, &s.name))
+        .collect();
     // The same command in the same place runs once; copies that differ only in a Python version
     // run on one that's installed here, the newest.
     let pythons = local_pythons();
     let mut groups: BTreeMap<(String, String, String, String), Vec<usize>> = BTreeMap::new();
     for (i, s) in plan.steps.iter().enumerate().filter(|(_, s)| s.skip.is_none()) {
         let env: Vec<String> = s.env.iter().map(|(a, b)| format!("{a}={b}")).collect();
-        groups.entry((s.dir.clone(), s.shell.clone(), unversioned(s.command.as_deref().unwrap_or("")), unversioned(&env.join(" ")))).or_default().push(i);
+        groups
+            .entry((
+                s.dir.clone(),
+                s.shell.clone(),
+                unversioned(s.command.as_deref().unwrap_or("")),
+                unversioned(&env.join(" ")),
+            ))
+            .or_default()
+            .push(i);
     }
     for idx in groups.into_values().filter(|g| g.len() > 1) {
         let score = |i: usize| -> (bool, bool, Vec<u64>) {
             let s = &plan.steps[i];
-            let text = format!("{} {}", s.command.as_deref().unwrap_or(""), s.env.values().cloned().collect::<Vec<_>>().join(" "));
+            let text = format!(
+                "{} {}",
+                s.command.as_deref().unwrap_or(""),
+                s.env.values().cloned().collect::<Vec<_>>().join(" ")
+            );
             let v = py_versions(&text);
-            (pythons.is_empty() || v.iter().all(|x| pythons.contains(x)), os_here(&s.job), v.iter().map(|x| x.1).collect())
+            (
+                pythons.is_empty() || v.iter().all(|x| pythons.contains(x)),
+                os_here(&s.job),
+                v.iter().map(|x| x.1).collect(),
+            )
         };
         let keep = *idx.iter().max_by_key(|&&i| (score(i), std::cmp::Reverse(i))).unwrap();
         let kept = plan.steps[keep].job.to_string();
@@ -1788,14 +2264,21 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
     // PyPy, when it isn't here.
     let path = std::env::var_os("PATH").unwrap_or_default();
     if !std::env::split_paths(&path).any(|d| d.join("pypy3").is_file()) {
-        for s in plan.steps.iter_mut().filter(|s| s.skip.is_none() && s.command.as_deref().is_some_and(|c| c.contains("pypy"))) {
+        for s in plan
+            .steps
+            .iter_mut()
+            .filter(|s| s.skip.is_none() && s.command.as_deref().is_some_and(|c| c.contains("pypy")))
+        {
             s.skip = Some("needs PyPy, not installed here".into());
         }
     }
     // A Python the command names that isn't installed here (when any `python3.N` is).
     if !pythons.is_empty() {
         for s in plan.steps.iter_mut().filter(|s| s.skip.is_none()) {
-            let named: Vec<(u64, u64)> = PYNAMED.captures_iter(s.command.as_deref().unwrap_or("")).filter_map(|c| Some((3, c.get(1)?.as_str().parse().ok()?))).collect();
+            let named: Vec<(u64, u64)> = PYNAMED
+                .captures_iter(s.command.as_deref().unwrap_or(""))
+                .filter_map(|c| Some((3, c.get(1)?.as_str().parse().ok()?)))
+                .collect();
             if let Some(v) = named.iter().find(|v| !pythons.contains(v)) {
                 s.skip = Some(format!("needs Python {}.{}, not installed here", v.0, v.1));
             }
@@ -1804,16 +2287,20 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
     Ok(plan)
 }
 
-static PYVER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(py|python|cp)(3)\.?(\d{1,2})\b|\b(3)\.(\d{1,2})\b").unwrap());
+static PYVER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(py|python|cp)(3)\.?(\d{1,2})\b|\b(3)\.(\d{1,2})\b").unwrap());
 
 static PYNAMED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(?:py|python)3\.?(\d{1,2})\b").unwrap());
 
 /// Python versions named in a command or its environment: `py313`, `python3.12`, `3.11`.
 fn py_versions(s: &str) -> Vec<(u64, u64)> {
-    PYVER.captures_iter(s).filter_map(|c| match (c.get(2).or(c.get(4)), c.get(3).or(c.get(5))) {
-        (Some(a), Some(b)) => Some((a.as_str().parse().ok()?, b.as_str().parse().ok()?)),
-        _ => None,
-    }).collect()
+    PYVER
+        .captures_iter(s)
+        .filter_map(|c| match (c.get(2).or(c.get(4)), c.get(3).or(c.get(5))) {
+            (Some(a), Some(b)) => Some((a.as_str().parse().ok()?, b.as_str().parse().ok()?)),
+            _ => None,
+        })
+        .collect()
 }
 
 fn unversioned(s: &str) -> String {
@@ -1823,8 +2310,16 @@ fn unversioned(s: &str) -> String {
 /// The Pythons on PATH: each `python3.N`, and what `python3` is.
 fn local_pythons() -> Vec<(u64, u64)> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let mut out: Vec<(u64, u64)> = (6..=20).filter(|n| std::env::split_paths(&path).any(|d| d.join(format!("python3.{n}")).is_file())).map(|n| (3, n)).collect();
-    if let Ok(o) = Command::new("python3").args(["-c", "import sys; print(sys.version_info[1])"]).stdin(Stdio::null()).stderr(Stdio::null()).output() {
+    let mut out: Vec<(u64, u64)> = (6..=20)
+        .filter(|n| std::env::split_paths(&path).any(|d| d.join(format!("python3.{n}")).is_file()))
+        .map(|n| (3, n))
+        .collect();
+    if let Ok(o) = Command::new("python3")
+        .args(["-c", "import sys; print(sys.version_info[1])"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+    {
         if let Ok(n) = String::from_utf8_lossy(&o.stdout).trim().parse::<u64>() {
             out.push((3, n));
         }
@@ -1882,7 +2377,13 @@ fn job_env(tmp: &Path, path: &str) -> Vars {
             out.insert(k.to_string(), v.to_string());
         }
     }
-    let dirs: Vec<String> = std::fs::read_to_string(tmp.join("github_path")).unwrap_or_default().lines().rev().filter(|l| !l.trim().is_empty()).map(str::to_string).collect();
+    let dirs: Vec<String> = std::fs::read_to_string(tmp.join("github_path"))
+        .unwrap_or_default()
+        .lines()
+        .rev()
+        .filter(|l| !l.trim().is_empty())
+        .map(str::to_string)
+        .collect();
     if !dirs.is_empty() {
         out.insert("PATH".into(), format!("{}:{path}", dirs.join(":")));
     }
@@ -1896,7 +2397,12 @@ fn step_path(root: &Path) -> String {
     if std::env::var_os("VIRTUAL_ENV").is_some() {
         return path;
     }
-    let venvs: Vec<String> = [".venv/bin", "venv/bin"].iter().map(|v| root.join(v)).filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).collect();
+    let venvs: Vec<String> = [".venv/bin", "venv/bin"]
+        .iter()
+        .map(|v| root.join(v))
+        .filter(|p| p.is_dir())
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
     if venvs.is_empty() { path } else { format!("{}:{path}", venvs.join(":")) }
 }
 
@@ -1946,7 +2452,13 @@ fn run_one(root: &Path, s: &Step, tmp: &Path, timeout: Duration) -> (Option<i32>
     };
     let out = Arc::new(Mutex::new(Vec::<u8>::new()));
     let mut readers = Vec::new();
-    for pipe in [child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>), child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>)].into_iter().flatten() {
+    for pipe in [
+        child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
+        child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
+    ]
+    .into_iter()
+    .flatten()
+    {
         let out = out.clone();
         readers.push(std::thread::spawn(move || {
             let mut pipe = pipe;
@@ -1991,7 +2503,8 @@ fn run_one(root: &Path, s: &Step, tmp: &Path, timeout: Duration) -> (Option<i32>
     (status.and_then(|s| s.code()), timed_out, text, t.elapsed().as_secs_f64())
 }
 
-static DIFF_CHECK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bgit\s+diff((\s+--[a-z-]+)*\s+--(exit-code|quiet)\b)").unwrap());
+static DIFF_CHECK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\bgit\s+diff((\s+--[a-z-]+)*\s+--(exit-code|quiet)\b)").unwrap());
 
 /// `git diff --exit-code` after a formatter asks "did the step change anything?" In CI the tree
 /// was clean before; here it may hold the change being verified. So it compares against a
@@ -2017,7 +2530,12 @@ fn clean_tree_checks(root: &Path, script: &str) -> String {
 /// Changed and untracked files with their content hashes, to see what the steps wrote.
 fn dirty(root: &Path) -> BTreeMap<String, String> {
     let git = crate::sysdetect::git();
-    let out = Command::new(git).arg("-C").arg(root).args(["-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--untracked-files=all"]).env("GIT_OPTIONAL_LOCKS", "0").output();
+    let out = Command::new(git)
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--untracked-files=all"])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .output();
     let Ok(out) = out else { return BTreeMap::new() };
     let mut files: Vec<String> = Vec::new();
     let text = String::from_utf8_lossy(&out.stdout);
@@ -2034,7 +2552,14 @@ fn dirty(root: &Path) -> BTreeMap<String, String> {
     files
         .into_iter()
         .map(|f| {
-            let h = std::fs::read(root.join(&f)).map(|b| { use std::hash::{Hash, Hasher}; let mut h = std::collections::hash_map::DefaultHasher::new(); b.hash(&mut h); format!("{:x}", h.finish()) }).unwrap_or_else(|_| "deleted".into());
+            let h = std::fs::read(root.join(&f))
+                .map(|b| {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    b.hash(&mut h);
+                    format!("{:x}", h.finish())
+                })
+                .unwrap_or_else(|_| "deleted".into());
             (f, h)
         })
         .collect()
@@ -2042,7 +2567,14 @@ fn dirty(root: &Path) -> BTreeMap<String, String> {
 
 /// Runs the plan's steps. `progress` gets each result as it comes.
 /// With `logs`, each step's output is kept there as `<step>.log`.
-pub fn run(root: &Path, plan: Plan, timeout: Duration, fail_fast: bool, logs: Option<&Path>, mut progress: impl FnMut(&Step, &Ran)) -> Outcome {
+pub fn run(
+    root: &Path,
+    plan: Plan,
+    timeout: Duration,
+    fail_fast: bool,
+    logs: Option<&Path>,
+    mut progress: impl FnMut(&Step, &Ran),
+) -> Outcome {
     let t = Instant::now();
     let tmp = std::env::temp_dir().join(format!("gm-verify-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&tmp);
@@ -2064,10 +2596,20 @@ pub fn run(root: &Path, plan: Plan, timeout: Duration, fail_fast: bool, logs: Op
         let (code, timed_out, text, secs) = run_one(root, s, &tmp, timeout);
         if let Some(d) = logs {
             let _ = std::fs::create_dir_all(d);
-            let _ = std::fs::write(d.join(format!("{i}.log")), format!("$ {}\n{text}", s.command.as_deref().unwrap_or("")));
+            let _ =
+                std::fs::write(d.join(format!("{i}.log")), format!("$ {}\n{text}", s.command.as_deref().unwrap_or("")));
         }
         let passed = code == Some(0) && !timed_out;
-        let mut r = Ran { step: i, ok: passed, code, secs, timed_out, failing_tests: Vec::new(), summary: None, quarantined: Vec::new() };
+        let mut r = Ran {
+            step: i,
+            ok: passed,
+            code,
+            secs,
+            timed_out,
+            failing_tests: Vec::new(),
+            summary: None,
+            quarantined: Vec::new(),
+        };
         let cmd = s.command.clone().unwrap_or_default();
         if s.kind == "test" {
             let cwd = root.join(&s.dir);
@@ -2077,16 +2619,27 @@ pub fn run(root: &Path, plan: Plan, timeout: Duration, fail_fast: bool, logs: Op
             }
         }
         if !passed {
-            let log = format!("##[group]Run {}\n##[endgroup]\n{text}\n##[error]Process completed with exit code {}.\n", cmd.lines().next().unwrap_or(""), code.unwrap_or(-1));
+            let log = format!(
+                "##[group]Run {}\n##[endgroup]\n{text}\n##[error]Process completed with exit code {}.\n",
+                cmd.lines().next().unwrap_or(""),
+                code.unwrap_or(-1)
+            );
             let sum = crate::cifail::summarize(&log, 40);
             if r.failing_tests.is_empty() {
                 r.failing_tests = sum.tests.clone();
             }
-            r.summary = Some(if timed_out { format!("Stopped after {} s.\n{}", timeout.as_secs(), sum.text) } else { sum.text });
+            r.summary = Some(if timed_out {
+                format!("Stopped after {} s.\n{}", timeout.as_secs(), sum.text)
+            } else {
+                sum.text
+            });
             if s.kind == "test" && !timed_out && quarantine.covers(&r.failing_tests) {
                 r.ok = true;
                 r.quarantined = r.failing_tests.clone();
-                r.summary = Some(format!("Only quarantined tests failed, so the step counts as passed:{}", quarantine.note(&r.failing_tests)));
+                r.summary = Some(format!(
+                    "Only quarantined tests failed, so the step counts as passed:{}",
+                    quarantine.note(&r.failing_tests)
+                ));
             } else if !s.may_fail {
                 ok = false;
             }
@@ -2099,7 +2652,12 @@ pub fn run(root: &Path, plan: Plan, timeout: Duration, fail_fast: bool, logs: Op
     }
     let _ = std::fs::remove_dir_all(&tmp);
     let after = dirty(root);
-    let wrote: Vec<String> = after.iter().filter(|(f, h)| before.get(*f) != Some(*h)).map(|(f, _)| f.clone()).chain(before.keys().filter(|f| !after.contains_key(*f)).cloned()).collect();
+    let wrote: Vec<String> = after
+        .iter()
+        .filter(|(f, h)| before.get(*f) != Some(*h))
+        .map(|(f, _)| f.clone())
+        .chain(before.keys().filter(|f| !after.contains_key(*f)).cloned())
+        .collect();
     Outcome { plan, ran, ok, secs: t.elapsed().as_secs_f64(), wrote }
 }
 
@@ -2145,7 +2703,12 @@ pub fn render_plan(p: &Plan) -> String {
             o.push_str(&format!("\n{j}\n"));
             job = j;
         }
-        o.push_str(&format!("  {:<5}  {}{}\n", s.kind, if s.dir.is_empty() { String::new() } else { format!("({}) ", s.dir) }, first_line(s.command.as_deref().unwrap_or(""))));
+        o.push_str(&format!(
+            "  {:<5}  {}{}\n",
+            s.kind,
+            if s.dir.is_empty() { String::new() } else { format!("({}) ", s.dir) },
+            first_line(s.command.as_deref().unwrap_or(""))
+        ));
         if let Some(n) = &s.note {
             o.push_str(&format!("         {n}\n"));
         }
@@ -2190,8 +2753,20 @@ pub fn render_left_out(p: &Plan) -> String {
 }
 
 pub fn render_ran(s: &Step, r: &Ran) -> String {
-    let mark = if r.ok && r.quarantined.is_empty() { "✓" } else if r.ok || s.may_fail { "!" } else { "✗" };
-    let mut o = format!("  {mark} {:<5}  {}{}  {}\n", s.kind, if s.dir.is_empty() { String::new() } else { format!("({}) ", s.dir) }, first_line(s.command.as_deref().unwrap_or("")), secs(r.secs));
+    let mark = if r.ok && r.quarantined.is_empty() {
+        "✓"
+    } else if r.ok || s.may_fail {
+        "!"
+    } else {
+        "✗"
+    };
+    let mut o = format!(
+        "  {mark} {:<5}  {}{}  {}\n",
+        s.kind,
+        if s.dir.is_empty() { String::new() } else { format!("({}) ", s.dir) },
+        first_line(s.command.as_deref().unwrap_or("")),
+        secs(r.secs)
+    );
     if let Some(sum) = &r.summary {
         for l in sum.lines() {
             o.push_str(&format!("      {l}\n"));
@@ -2206,7 +2781,12 @@ pub fn render_ran(s: &Step, r: &Ran) -> String {
 pub fn render_end(out: &Outcome) -> String {
     let mut o = render_left_out(&out.plan);
     if !out.wrote.is_empty() {
-        o.push_str(&format!("\nSteps changed {} file{} here: {}. See `git diff`.\n", out.wrote.len(), if out.wrote.len() == 1 { "" } else { "s" }, out.wrote.iter().take(8).cloned().collect::<Vec<_>>().join(", ")));
+        o.push_str(&format!(
+            "\nSteps changed {} file{} here: {}. See `git diff`.\n",
+            out.wrote.len(),
+            if out.wrote.len() == 1 { "" } else { "s" },
+            out.wrote.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
+        ));
     }
     let failed = out.ran.iter().filter(|r| !r.ok && !out.plan.steps[r.step].may_fail).count();
     let n = out.ran.len();
@@ -2242,7 +2822,15 @@ mod tests {
         assert!(on("{pull_request: {paths: ['rust/**']}}").is_err());
         assert!(on("{pull_request: {paths: ['src/**', '!src/*.py']}}").is_err());
         assert!(on("{pull_request: {paths-ignore: ['docs/**']}}").is_ok());
-        assert!(started(Some(&y("{pull_request: {paths-ignore: ['docs/**', '**.md']}}")), &["docs/x.md".to_string()], "fix-1", "main").is_err());
+        assert!(
+            started(
+                Some(&y("{pull_request: {paths-ignore: ['docs/**', '**.md']}}")),
+                &["docs/x.md".to_string()],
+                "fix-1",
+                "main"
+            )
+            .is_err()
+        );
         assert!(on("{push: {branches: [main, 'v[0-9]*']}}").is_err());
         assert!(on("{push: {branches-ignore: [main]}}").is_ok());
         assert!(on("{pull_request: {types: [labeled]}}").is_err());
@@ -2253,17 +2841,29 @@ mod tests {
 
     #[test]
     fn matrices_run_once_per_command_on_this_machine() {
-        let c = combos(&y("{os: [ubuntu-latest, macos-latest, windows-latest], python-version: ['3.9', '3.13', '3.11']}")).unwrap();
+        let c =
+            combos(&y("{os: [ubuntu-latest, macos-latest, windows-latest], python-version: ['3.9', '3.13', '3.11']}"))
+                .unwrap();
         assert_eq!(c.len(), 1);
         assert_eq!(c[0]["python-version"], "3.13");
         assert!(os_here(&c[0]["os"]));
         let c = combos(&y("{features: ['', full], rust: [stable, nightly]}")).unwrap();
         assert_eq!(c.len(), 2);
         assert!(c.iter().all(|c| c["rust"] == "stable"));
-        let c = combos(&y("{include: [{os: ubuntu-latest, name: a}, {os: macos-latest, name: a}, {os: windows-latest, name: b}]}")).unwrap();
+        let c = combos(&y(
+            "{include: [{os: ubuntu-latest, name: a}, {os: macos-latest, name: a}, {os: windows-latest, name: b}]}",
+        ))
+        .unwrap();
         assert_eq!(c.len(), 1, "{c:?}");
         let c = combos(&y("{name: [ubuntu-py312, macos-py313, windows-py312, plugins], include: [{name: plugins, os: ubuntu-latest}]}")).unwrap();
-        assert_eq!(c.iter().map(|c| c["name"].as_str()).collect::<Vec<_>>(), if runner_os() == "Linux" { vec!["ubuntu-py312", "plugins"] } else { vec!["ubuntu-py312", "macos-py313", "plugins"] });
+        assert_eq!(
+            c.iter().map(|c| c["name"].as_str()).collect::<Vec<_>>(),
+            if runner_os() == "Linux" {
+                vec!["ubuntu-py312", "plugins"]
+            } else {
+                vec!["ubuntu-py312", "macos-py313", "plugins"]
+            }
+        );
         assert!(combos(&y("'${{ fromJson(needs.x.outputs.m) }}'")).is_err());
         let c = combos(&y("{python: ['3.12'], include: [{python: '3.12', extra: x}]}")).unwrap();
         assert_eq!(c[0]["extra"], "x");
@@ -2285,14 +2885,27 @@ mod tests {
         assert_eq!(classify("npm ci && npm test", false).1, "npm test");
         assert_eq!(classify("pnpm runtime set node 24 -g", false).0, "setup");
         assert_eq!(classify("corepack enable", false).0, "setup");
-        assert_eq!(DIFF_CHECK.replace_all("pnpm format && git diff --exit-code", |c: &regex::Captures| format!("git diff{} SNAP", &c[1])), "pnpm format && git diff --exit-code SNAP");
+        assert_eq!(
+            DIFF_CHECK.replace_all("pnpm format && git diff --exit-code", |c: &regex::Captures| format!(
+                "git diff{} SNAP",
+                &c[1]
+            )),
+            "pnpm format && git diff --exit-code SNAP"
+        );
     }
 
     #[test]
     fn expressions_and_conditions() {
-        let (m, e, i) = (Vars::from([("python-version".to_string(), "3.12".to_string()), ("os".into(), "ubuntu-latest".into())]), Vars::from([("FOO".to_string(), "bar".to_string())]), Vars::new());
+        let (m, e, i) = (
+            Vars::from([("python-version".to_string(), "3.12".to_string()), ("os".into(), "ubuntu-latest".into())]),
+            Vars::from([("FOO".to_string(), "bar".to_string())]),
+            Vars::new(),
+        );
         let c = Ctx { matrix: &m, env: &e, inputs: &i, root: Path::new("/r") };
-        assert_eq!(subst("py${{ matrix.python-version }} ${{ env.FOO }} ${{ inputs.x || 'd' }}", &c).unwrap(), "py3.12 bar d");
+        assert_eq!(
+            subst("py${{ matrix.python-version }} ${{ env.FOO }} ${{ inputs.x || 'd' }}", &c).unwrap(),
+            "py3.12 bar d"
+        );
         assert_eq!(subst("${{ secrets.TOKEN }}", &c), Err("secrets.TOKEN".to_string()));
         assert!(condition(&y("github.event_name == 'push'"), &c).is_some());
         assert!(condition(&y("github.event_name == 'pull_request'"), &c).is_none());
@@ -2306,7 +2919,9 @@ mod tests {
         assert!(cond("!(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v2.')) && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v3.'))").is_none());
         assert!(cond("github.repository == 'vitejs/vite' && (github.event_name == 'push' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'trigger: preview')))").is_some());
         assert!(cond("${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}").is_some());
-        assert!(cond("${{ !(contains(needs.*.result, 'failure')) && !(contains(needs.*.result, 'cancelled')) }}").is_none());
+        assert!(
+            cond("${{ !(contains(needs.*.result, 'failure')) && !(contains(needs.*.result, 'cancelled')) }}").is_none()
+        );
         assert!(cond("${{ github.event.pull_request.user.login == 'dependabot[bot]' && github.repository_owner == 'prometheus' }}").is_some());
         assert!(cond("(!cancelled() && !failure())").is_none());
         assert!(cond("runner.os != 'Windows'").is_none());
@@ -2319,10 +2934,20 @@ mod tests {
 
     #[test]
     fn test_commands_narrow_to_what_the_change_reaches() {
-        let sel = Sel { all: false, full: None, files: vec!["tests/test_a.py".into(), "pkg/b/b_test.go".into(), "web/src/x.test.ts".into()], total: 40, crates: vec!["core".into()], nothing: false };
+        let sel = Sel {
+            all: false,
+            full: None,
+            files: vec!["tests/test_a.py".into(), "pkg/b/b_test.go".into(), "web/src/x.test.ts".into()],
+            total: 40,
+            crates: vec!["core".into()],
+            nothing: false,
+        };
         let root = Path::new("/nonexistent");
         let n = |s: &str, dir: &str| narrow(s, dir, root, &sel);
-        assert_eq!(n("pytest -n auto --cov=src --cov-fail-under=90 tests", "").unwrap().0, "pytest -n auto tests/test_a.py");
+        assert_eq!(
+            n("pytest -n auto --cov=src --cov-fail-under=90 tests", "").unwrap().0,
+            "pytest -n auto tests/test_a.py"
+        );
         assert_eq!(n("python -m pytest -q", "").unwrap().0, "python -m pytest -q tests/test_a.py");
         assert!(n("pytest other/", "").is_err());
         assert_eq!(n("pytest -k slow", "").unwrap().0, "pytest -k slow");

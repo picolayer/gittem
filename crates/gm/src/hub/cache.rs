@@ -21,8 +21,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::state::SharedHub;
-use crate::sysdetect::now_ms;
 use super::team;
+use crate::sysdetect::now_ms;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Output {
@@ -106,7 +106,9 @@ impl Cache {
         let p = self.cas_path(&h);
         if !p.exists() {
             let bytes = bytes.to_vec();
-            tokio::task::spawn_blocking(move || crate::parse_cache::write_atomic(&p, &bytes)).await.map_err(std::io::Error::other)??;
+            tokio::task::spawn_blocking(move || crate::parse_cache::write_atomic(&p, &bytes))
+                .await
+                .map_err(std::io::Error::other)??;
         }
         Ok(h)
     }
@@ -150,7 +152,8 @@ impl Cache {
                 }
             }
         }
-        let by_peer: Vec<Value> = s.by_peer.lock().unwrap().iter().map(|(u, (n, b))| json!({ "user": u, "hits": n, "bytes": b })).collect();
+        let by_peer: Vec<Value> =
+            s.by_peer.lock().unwrap().iter().map(|(u, (n, b))| json!({ "user": u, "hits": n, "bytes": b })).collect();
         json!({
             "local_hits": s.local_hits.load(Ordering::Relaxed),
             "peer_hits": s.peer_hits.load(Ordering::Relaxed),
@@ -176,7 +179,9 @@ pub async fn cas_get(hub: &SharedHub, h: &str) -> Option<Vec<u8>> {
     }
     let peers = hub.team.peers.lock().unwrap().clone();
     for p in peers.iter().filter(|p| p.last_error.is_none()) {
-        let Ok(r) = team::signed(&hub.team, reqwest::Method::GET, &p.url, &format!("/team/cas/{h}"), None).await else { continue };
+        let Ok(r) = team::signed(&hub.team, reqwest::Method::GET, &p.url, &format!("/team/cas/{h}"), None).await else {
+            continue;
+        };
         let Ok(b) = r.bytes().await else { continue };
         if blake3::hash(&b).to_hex().as_str() != h {
             hub.cache.stats.refused.fetch_add(1, Ordering::Relaxed);
@@ -198,14 +203,19 @@ pub async fn ac_get(hub: &SharedHub, k: &str) -> Option<AcEntry> {
     }
     let trusted = hub.team.trusted_builders();
     if let Some(e) = hub.cache.ac_read_local(k) {
-        if trusted.contains(&e.signer) && team::verify(&e.signer, &e.signing_bytes(), &e.sig) && e.outputs.iter().all(|o| hub.cache.cas_has_local(&o.digest)) {
+        if trusted.contains(&e.signer)
+            && team::verify(&e.signer, &e.signing_bytes(), &e.sig)
+            && e.outputs.iter().all(|o| hub.cache.cas_has_local(&o.digest))
+        {
             hub.cache.stats.local_hits.fetch_add(1, Ordering::Relaxed);
             return Some(e);
         }
     }
     let peers = hub.team.peers.lock().unwrap().clone();
     for p in peers.iter().filter(|p| p.last_error.is_none()) {
-        let Ok(r) = team::signed(&hub.team, reqwest::Method::GET, &p.url, &format!("/team/ac/{k}"), None).await else { continue };
+        let Ok(r) = team::signed(&hub.team, reqwest::Method::GET, &p.url, &format!("/team/ac/{k}"), None).await else {
+            continue;
+        };
         let Ok(e) = r.json::<AcEntry>().await else { continue };
         if e.key != k || !team::verify(&e.signer, &e.signing_bytes(), &e.sig) || !trusted.contains(&e.signer) {
             hub.cache.stats.refused.fetch_add(1, Ordering::Relaxed);
@@ -272,7 +282,12 @@ pub async fn pull_parse_packs(hub: &SharedHub, timeout: std::time::Duration) {
             let name = file.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
             for peer in &peers {
                 let t = std::time::Instant::now();
-                let Ok(r) = team::signed(&hub.team, reqwest::Method::GET, &peer.url, &format!("/team/parse/{name}"), None).await else { continue };
+                let Ok(r) =
+                    team::signed(&hub.team, reqwest::Method::GET, &peer.url, &format!("/team/parse/{name}"), None)
+                        .await
+                else {
+                    continue;
+                };
                 let Ok(b) = r.bytes().await else { continue };
                 // Parse results are data, not code: a pack that decodes is safe to use, and a
                 // wrong entry only mislabels symbols until the file is parsed again.

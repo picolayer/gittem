@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use serde::Serialize;
 
-use crate::index::{is_test_path, skip_dir, CodeIndex, Lang, STOP_NAMES};
+use crate::index::{CodeIndex, Lang, STOP_NAMES, is_test_path, skip_dir};
 
 const MAX_ITEMS: usize = 1500;
 
@@ -61,14 +61,62 @@ pub struct DeadCodeReport {
 }
 
 const NEXT_NAMES: &[&str] = &[
-    "Page", "Layout", "Loading", "NotFound", "Template", "Default", "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "generateMetadata", "generateStaticParams", "generateViewport",
-    "middleware", "config", "metadata", "revalidate", "dynamic", "runtime", "getServerSideProps", "getStaticProps", "getStaticPaths",
+    "Page",
+    "Layout",
+    "Loading",
+    "NotFound",
+    "Template",
+    "Default",
+    "GET",
+    "POST",
+    "PUT",
+    "PATCH",
+    "DELETE",
+    "HEAD",
+    "OPTIONS",
+    "generateMetadata",
+    "generateStaticParams",
+    "generateViewport",
+    "middleware",
+    "config",
+    "metadata",
+    "revalidate",
+    "dynamic",
+    "runtime",
+    "getServerSideProps",
+    "getStaticProps",
+    "getStaticPaths",
 ];
 
 /// Names frameworks call by convention, wherever they're defined.
 const CONVENTION: &[&str] = &[
-    "main", "init", "setup", "teardown", "handler", "lambda_handler", "handle", "run", "Main", "Configure", "ConfigureServices", "OnModelCreating", "Up", "Down", "BuildTargetModel", "Dispose",
-    "ToString", "Equals", "GetHashCode", "render", "constructor", "setUp", "tearDown", "Program", "Startup", "App", "default",
+    "main",
+    "init",
+    "setup",
+    "teardown",
+    "handler",
+    "lambda_handler",
+    "handle",
+    "run",
+    "Main",
+    "Configure",
+    "ConfigureServices",
+    "OnModelCreating",
+    "Up",
+    "Down",
+    "BuildTargetModel",
+    "Dispose",
+    "ToString",
+    "Equals",
+    "GetHashCode",
+    "render",
+    "constructor",
+    "setUp",
+    "tearDown",
+    "Program",
+    "Startup",
+    "App",
+    "default",
 ];
 
 fn decorated(lines: &[&str], line: usize, lang: Lang) -> bool {
@@ -99,22 +147,35 @@ fn decorated(lines: &[&str], line: usize, lang: Lang) -> bool {
 fn word_count(text: &str, name: &str) -> usize {
     let b = text.as_bytes();
     let w = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
-    text.match_indices(name).filter(|(i, _)| (*i == 0 || !w(b[i - 1])) && (i + name.len() >= b.len() || !w(b[i + name.len()]))).count()
+    text.match_indices(name)
+        .filter(|(i, _)| (*i == 0 || !w(b[i - 1])) && (i + name.len() >= b.len() || !w(b[i + name.len()])))
+        .count()
 }
 
 /// Text files outside the index that can name code: configs, templates, infra.
 fn other_text(idx: &CodeIndex) -> Vec<String> {
-    const EXT: &[&str] = &["yml", "yaml", "json", "toml", "ini", "cfg", "html", "xml", "xaml", "csproj", "graphql", "gql", "sql", "tf", "j2", "jinja", "env", "conf", "props", "targets", "razor", "cshtml", "vue", "svelte", "proto"];
+    const EXT: &[&str] = &[
+        "yml", "yaml", "json", "toml", "ini", "cfg", "html", "xml", "xaml", "csproj", "graphql", "gql", "sql", "tf",
+        "j2", "jinja", "env", "conf", "props", "targets", "razor", "cshtml", "vue", "svelte", "proto",
+    ];
     let indexed: HashSet<&str> = idx.files.iter().map(|f| f.path.as_str()).collect();
     let mut out = Vec::new();
-    let walker = ignore::WalkBuilder::new(&idx.root).hidden(false).filter_entry(|e| e.file_name().to_str().is_none_or(|n| n != ".git" && !skip_dir(n))).build();
+    let walker = ignore::WalkBuilder::new(&idx.root)
+        .hidden(false)
+        .filter_entry(|e| e.file_name().to_str().is_none_or(|n| n != ".git" && !skip_dir(n)))
+        .build();
     for e in walker.flatten() {
         if !e.file_type().is_some_and(|t| t.is_file()) {
             continue;
         }
         let name = e.file_name().to_string_lossy();
-        let ext_ok = name.rsplit_once('.').is_some_and(|(_, x)| EXT.contains(&x)) || matches!(name.as_ref(), "Dockerfile" | "Procfile" | "Makefile" | "justfile");
-        if !ext_ok || e.metadata().map(|m| m.len() > 2_000_000).unwrap_or(true) || name.ends_with(".lock") || name == "package-lock.json" {
+        let ext_ok = name.rsplit_once('.').is_some_and(|(_, x)| EXT.contains(&x))
+            || matches!(name.as_ref(), "Dockerfile" | "Procfile" | "Makefile" | "justfile");
+        if !ext_ok
+            || e.metadata().map(|m| m.len() > 2_000_000).unwrap_or(true)
+            || name.ends_with(".lock")
+            || name == "package-lock.json"
+        {
             continue;
         }
         let rel = e.path().strip_prefix(&idx.root).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
@@ -156,11 +217,58 @@ fn is_entry_file(path: &str) -> bool {
     let file = path.rsplit('/').next().unwrap_or(path);
     let stem = file.split('.').next().unwrap_or(file);
     let dirs: Vec<&str> = path.split('/').collect();
-    matches!(stem, "index" | "main" | "app" | "App" | "__init__" | "__main__" | "manage" | "setup" | "conftest" | "wsgi" | "asgi" | "server" | "cli" | "handler" | "lambda_function" | "page" | "layout" | "route" | "middleware" | "instrumentation" | "env" | "vite-env" | "global" | "globals")
-        || file.contains(".config.")
+    matches!(
+        stem,
+        "index"
+            | "main"
+            | "app"
+            | "App"
+            | "__init__"
+            | "__main__"
+            | "manage"
+            | "setup"
+            | "conftest"
+            | "wsgi"
+            | "asgi"
+            | "server"
+            | "cli"
+            | "handler"
+            | "lambda_function"
+            | "page"
+            | "layout"
+            | "route"
+            | "middleware"
+            | "instrumentation"
+            | "env"
+            | "vite-env"
+            | "global"
+            | "globals"
+    ) || file.contains(".config.")
         || file.ends_with(".d.ts")
         || file.contains(".stories.")
-        || dirs.iter().any(|d| matches!(*d, "pages" | "app" | "routes" | "scripts" | "bin" | "migrations" | "alembic" | "versions" | "lambdas" | "handlers" | "commands" | "management" | "tools" | "examples" | "e2e" | "fixtures" | "public" | "stories"))
+        || dirs.iter().any(|d| {
+            matches!(
+                *d,
+                "pages"
+                    | "app"
+                    | "routes"
+                    | "scripts"
+                    | "bin"
+                    | "migrations"
+                    | "alembic"
+                    | "versions"
+                    | "lambdas"
+                    | "handlers"
+                    | "commands"
+                    | "management"
+                    | "tools"
+                    | "examples"
+                    | "e2e"
+                    | "fixtures"
+                    | "public"
+                    | "stories"
+            )
+        })
 }
 
 pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
@@ -180,7 +288,14 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
     let mut cands = Vec::new();
     for s in &all_syms {
         let name = s.name.as_str();
-        if name.len() < 3 || STOP_NAMES.contains(&name) || CONVENTION.contains(&name) || is_test_path(&s.path) || name.starts_with("test") || name.starts_with("Test") || name.starts_with("__") {
+        if name.len() < 3
+            || STOP_NAMES.contains(&name)
+            || CONVENTION.contains(&name)
+            || is_test_path(&s.path)
+            || name.starts_with("test")
+            || name.starts_with("Test")
+            || name.starts_with("__")
+        {
             continue;
         }
         let occurrences: usize = idx.files_using(name).iter().map(|(_, c)| *c).sum();
@@ -198,10 +313,16 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
         let f = &idx.files[fi];
         let lines = texts_by_file.entry(f.path.as_str()).or_insert_with(|| f.content.lines().collect());
         let def_line = lines.get(s.line.saturating_sub(1)).copied().unwrap_or("").trim_start();
-        if decorated(lines, s.line, f.lang) || def_line.contains("export default") || def_line.contains("override ") || def_line.contains("impl ") {
+        if decorated(lines, s.line, f.lang)
+            || def_line.contains("export default")
+            || def_line.contains("override ")
+            || def_line.contains("impl ")
+        {
             continue;
         }
-        if (s.path.contains("/app/") || s.path.starts_with("app/") || s.path.contains("/pages/")) && NEXT_NAMES.contains(&s.name.as_str()) {
+        if (s.path.contains("/app/") || s.path.starts_with("app/") || s.path.contains("/pages/"))
+            && NEXT_NAMES.contains(&s.name.as_str())
+        {
             continue;
         }
         // Generated clients and code: regenerated, not hand-pruned.
@@ -213,13 +334,29 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
             let n = s.name.as_str();
             // MVVM source-generator hooks (`partial void OnXChanged`), XAML markup extensions,
             // converters and behaviors (named without their suffix in XAML), extension-method holders.
-            let hook = (n.starts_with("On") && (n.ends_with("Changed") || n.ends_with("Changing"))) || def_line.contains("partial ");
-            let xaml = ["Extension", "Extensions", "Converter", "Behavior", "Effect", "Renderer", "Handler", "TemplateSelector"].iter().any(|x| n.ends_with(x));
+            let hook = (n.starts_with("On") && (n.ends_with("Changed") || n.ends_with("Changing")))
+                || def_line.contains("partial ");
+            let xaml = [
+                "Extension",
+                "Extensions",
+                "Converter",
+                "Behavior",
+                "Effect",
+                "Renderer",
+                "Handler",
+                "TemplateSelector",
+            ]
+            .iter()
+            .any(|x| n.ends_with(x));
             if hook || xaml {
                 continue;
             }
         }
-        let method = s.container.is_some() || s.kind == "method" || s.kind == "property" || s.kind == "constructor" || s.kind == "event";
+        let method = s.container.is_some()
+            || s.kind == "method"
+            || s.kind == "property"
+            || s.kind == "constructor"
+            || s.kind == "event";
         let confidence = match f.lang {
             Lang::Python => {
                 if method {
@@ -280,7 +417,8 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
 
     // 3. Text mentions: the name in a string or comment in another indexed file, or the same file
     // more often than it's defined there, or in a config/template outside the index.
-    let names: Vec<String> = kept.iter().map(|(s, _)| s.name.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    let names: Vec<String> =
+        kept.iter().map(|(s, _)| s.name.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
     let found = idx.files_containing(&names);
     let others = other_text(idx);
     let outside = mentioned(&others, &names);
@@ -298,7 +436,8 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
             continue;
         }
         let homes = &def_paths[s.name.as_str()];
-        if found.get(&s.name).is_some_and(|fs| fs.iter().any(|&f| !homes.contains(idx.files[f as usize].path.as_str()))) {
+        if found.get(&s.name).is_some_and(|fs| fs.iter().any(|&f| !homes.contains(idx.files[f as usize].path.as_str())))
+        {
             continue;
         }
         let content = idx.file_content(&s.path).unwrap_or_default();
@@ -333,27 +472,41 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
     let mut file_cands: Vec<usize> = (0..idx.files.len())
         .filter(|&i| {
             let f = &idx.files[i];
-            matches!(f.lang, Lang::Python | Lang::TypeScript | Lang::Tsx | Lang::JavaScript) && imports[i].is_some() && importers[i] == 0 && f.fan_in == 0 && !is_test_path(&f.path) && !is_entry_file(&f.path) && !is_generated(&f.path.to_lowercase())
+            matches!(f.lang, Lang::Python | Lang::TypeScript | Lang::Tsx | Lang::JavaScript)
+                && imports[i].is_some()
+                && importers[i] == 0
+                && f.fan_in == 0
+                && !is_test_path(&f.path)
+                && !is_entry_file(&f.path)
+                && !is_generated(&f.path.to_lowercase())
         })
         .collect();
-    let stems: Vec<String> = file_cands.iter().map(|&i| {
-        let p = &idx.files[i].path;
-        let file = p.rsplit('/').next().unwrap_or(p);
-        file.split('.').next().unwrap_or(file).to_string()
-    }).collect();
+    let stems: Vec<String> = file_cands
+        .iter()
+        .map(|&i| {
+            let p = &idx.files[i].path;
+            let file = p.rsplit('/').next().unwrap_or(p);
+            file.split('.').next().unwrap_or(file).to_string()
+        })
+        .collect();
     let uniq: Vec<String> = stems.iter().cloned().collect::<std::collections::BTreeSet<_>>().into_iter().collect();
     let stem_found = idx.files_containing(&uniq);
     let stem_outside = mentioned(&others, &uniq);
     file_cands = file_cands
         .into_iter()
         .zip(stems)
-        .filter(|(i, stem)| !stem_outside.contains(stem) && !stem_found.get(stem).is_some_and(|fs| fs.iter().any(|&f| f as usize != *i)))
+        .filter(|(i, stem)| {
+            !stem_outside.contains(stem) && !stem_found.get(stem).is_some_and(|fs| fs.iter().any(|&f| f as usize != *i))
+        })
         .map(|(i, _)| i)
         .collect();
-    let mut files: Vec<DeadFile> = file_cands.iter().map(|&i| {
-        let f = &idx.files[i];
-        DeadFile { path: f.path.clone(), lines: f.content.lines().count(), symbols: f.symbols.len() }
-    }).collect();
+    let mut files: Vec<DeadFile> = file_cands
+        .iter()
+        .map(|&i| {
+            let f = &idx.files[i];
+            DeadFile { path: f.path.clone(), lines: f.content.lines().count(), symbols: f.symbols.len() }
+        })
+        .collect();
     let dead_files: HashSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
     // A symbol inside a dead file is covered by the file.
     symbols.retain(|s| !dead_files.contains(s.path.as_str()));
@@ -373,21 +526,39 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
         d.files += 1;
         d.lines += f.lines;
     }
-    let mut dirs: Vec<DeadDir> = dirs.into_iter().map(|(dir, mut d)| {
-        d.dir = dir;
-        d
-    }).collect();
+    let mut dirs: Vec<DeadDir> = dirs
+        .into_iter()
+        .map(|(dir, mut d)| {
+            d.dir = dir;
+            d
+        })
+        .collect();
     dirs.sort_by(|a, b| b.lines.cmp(&a.lines));
     dirs.truncate(60);
 
     let symbols_total = symbols.len();
     let symbol_lines = symbols.iter().map(|s| s.lines).sum();
-    symbols.sort_by(|a, b| (a.confidence != "high", std::cmp::Reverse(a.lines), &a.path).cmp(&(b.confidence != "high", std::cmp::Reverse(b.lines), &b.path)));
+    symbols.sort_by(|a, b| {
+        (a.confidence != "high", std::cmp::Reverse(a.lines), &a.path).cmp(&(
+            b.confidence != "high",
+            std::cmp::Reverse(b.lines),
+            &b.path,
+        ))
+    });
     symbols.truncate(MAX_ITEMS);
     let file_lines = files.iter().map(|f| f.lines).sum();
     files.sort_by(|a, b| b.lines.cmp(&a.lines));
     files.truncate(MAX_ITEMS);
-    DeadCodeReport { symbols, symbols_total, symbol_lines, files, file_lines, dirs, checked_symbols: checked, duration_ms: start.elapsed().as_millis() as u64 }
+    DeadCodeReport {
+        symbols,
+        symbols_total,
+        symbol_lines,
+        files,
+        file_lines,
+        dirs,
+        checked_symbols: checked,
+        duration_ms: start.elapsed().as_millis() as u64,
+    }
 }
 
 #[cfg(test)]

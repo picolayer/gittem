@@ -88,7 +88,22 @@ pub struct DesignSystem {
 }
 
 fn skip_dir(name: &str) -> bool {
-    matches!(name, "node_modules" | ".git" | "target" | "dist" | "build" | ".next" | ".venv" | "venv" | "__pycache__" | "coverage" | ".turbo" | "storybook-static" | "out")
+    matches!(
+        name,
+        "node_modules"
+            | ".git"
+            | "target"
+            | "dist"
+            | "build"
+            | ".next"
+            | ".venv"
+            | "venv"
+            | "__pycache__"
+            | "coverage"
+            | ".turbo"
+            | "storybook-static"
+            | "out"
+    )
 }
 
 fn walk(root: &Path, max_depth: Option<usize>) -> impl Iterator<Item = ignore::DirEntry> {
@@ -112,8 +127,13 @@ pub fn detect(root: &Path) -> DesignSystem {
             continue;
         }
         let dir = e.path().parent().unwrap_or(root);
-        let Ok(pkg) = std::fs::read_to_string(e.path()).map(|t| serde_json::from_str::<Value>(&t).unwrap_or(Value::Null)) else { continue };
-        let has = |n: &str| ["dependencies", "devDependencies", "peerDependencies"].iter().any(|k| pkg[k].get(n).is_some());
+        let Ok(pkg) =
+            std::fs::read_to_string(e.path()).map(|t| serde_json::from_str::<Value>(&t).unwrap_or(Value::Null))
+        else {
+            continue;
+        };
+        let has =
+            |n: &str| ["dependencies", "devDependencies", "peerDependencies"].iter().any(|k| pkg[k].get(n).is_some());
         let framework = if has("react") || has("next") {
             "react"
         } else if has("vue") || has("nuxt") {
@@ -150,7 +170,15 @@ pub fn detect(root: &Path) -> DesignSystem {
     let mut guidance = Vec::new();
     for e in walk(root, Some(4)) {
         let n = e.file_name().to_string_lossy().to_ascii_lowercase();
-        if matches!(n.as_str(), "design.md" | "design-system.md" | "design_system.md" | "styleguide.md" | "style-guide.md" | "ui-guidelines.md") {
+        if matches!(
+            n.as_str(),
+            "design.md"
+                | "design-system.md"
+                | "design_system.md"
+                | "styleguide.md"
+                | "style-guide.md"
+                | "ui-guidelines.md"
+        ) {
             guidance.push(rel(root, e.path()));
         }
     }
@@ -159,24 +187,40 @@ pub fn detect(root: &Path) -> DesignSystem {
 }
 
 fn read_app(root: &Path, dir: &Path, pkg: &Value, framework: &'static str, bundler: &'static str) -> App {
-    let shadcn: Option<Value> = std::fs::read_to_string(dir.join("components.json")).ok().and_then(|t| serde_json::from_str(&t).ok());
+    let shadcn: Option<Value> =
+        std::fs::read_to_string(dir.join("components.json")).ok().and_then(|t| serde_json::from_str(&t).ok());
     let base = if dir.join("src").is_dir() { "src/" } else { "" };
     // The shadcn ui alias (@/components/ui) → a folder, else the usual places.
     let ui_dir = shadcn
         .as_ref()
         .and_then(|s| s["aliases"]["ui"].as_str())
         .map(|a| format!("{base}{}", a.trim_start_matches("@/").trim_start_matches("~/")))
-        .or_else(|| ["src/components/ui", "components/ui", "src/ui", "src/components/primitives"].iter().find(|d| dir.join(d).is_dir()).map(|d| d.to_string()))
+        .or_else(|| {
+            ["src/components/ui", "components/ui", "src/ui", "src/components/primitives"]
+                .iter()
+                .find(|d| dir.join(d).is_dir())
+                .map(|d| d.to_string())
+        })
         .filter(|d| dir.join(d).is_dir());
     let css = shadcn
         .as_ref()
         .and_then(|s| s["tailwind"]["css"].as_str().map(String::from))
         .filter(|c| dir.join(c).is_file())
         .or_else(|| {
-            ["src/index.css", "src/app/globals.css", "app/globals.css", "src/styles/globals.css", "styles/globals.css", "src/global.css", "src/main.css", "src/styles.css", "src/App.css"]
-                .iter()
-                .find(|c| dir.join(c).is_file())
-                .map(|c| c.to_string())
+            [
+                "src/index.css",
+                "src/app/globals.css",
+                "app/globals.css",
+                "src/styles/globals.css",
+                "styles/globals.css",
+                "src/global.css",
+                "src/main.css",
+                "src/styles.css",
+                "src/App.css",
+            ]
+            .iter()
+            .find(|c| dir.join(c).is_file())
+            .map(|c| c.to_string())
         });
 
     let mut tokens: Vec<Token> = Vec::new();
@@ -194,13 +238,18 @@ fn read_app(root: &Path, dir: &Path, pkg: &Value, framework: &'static str, bundl
             if let Ok(t) = std::fs::read_to_string(p) {
                 css_tokens(&t, &rel(dir, p), &mut tokens);
             }
-        } else if name.ends_with(".tokens.json") || (name.ends_with(".json") && p.parent().is_some_and(|d| d.ends_with("tokens"))) {
+        } else if name.ends_with(".tokens.json")
+            || (name.ends_with(".json") && p.parent().is_some_and(|d| d.ends_with("tokens")))
+        {
             if let Ok(Ok(v)) = std::fs::read_to_string(p).map(|t| serde_json::from_str::<Value>(&t)) {
                 w3c_tokens(&v, "", &rel(dir, p), &mut tokens);
             }
         } else if [".stories.tsx", ".stories.ts", ".stories.jsx", ".stories.js"].iter().any(|s| name.ends_with(s)) {
             stories.push(p.to_path_buf());
-        } else if [".tsx", ".jsx", ".vue", ".svelte"].iter().any(|s| name.ends_with(s)) && !name.contains(".test.") && !name.contains(".spec.") {
+        } else if [".tsx", ".jsx", ".vue", ".svelte"].iter().any(|s| name.ends_with(s))
+            && !name.contains(".test.")
+            && !name.contains(".spec.")
+        {
             component_files.push(p.to_path_buf());
             all_code.push(p.to_path_buf());
         } else if name.ends_with(".ts") || name.ends_with(".js") {
@@ -212,7 +261,10 @@ fn read_app(root: &Path, dir: &Path, pkg: &Value, framework: &'static str, bundl
         if let Some(v) = &t.light {
             if let Some(first) = v.split(',').next() {
                 let f = first.trim().trim_matches(['"', '\'']).to_string();
-                if !f.starts_with("var(") && !f.is_empty() && !["ui-sans-serif", "ui-monospace", "system-ui", "sans-serif", "monospace"].contains(&f.as_str()) {
+                if !f.starts_with("var(")
+                    && !f.is_empty()
+                    && !["ui-sans-serif", "ui-monospace", "system-ui", "sans-serif", "monospace"].contains(&f.as_str())
+                {
                     fonts.insert(f);
                 }
             }
@@ -228,7 +280,14 @@ fn read_app(root: &Path, dir: &Path, pkg: &Value, framework: &'static str, bundl
         .filter_map(|s| {
             let text = std::fs::read_to_string(s).ok()?;
             let stem = s.file_name()?.to_string_lossy().split(".stories").next()?.to_string();
-            let names: Vec<String> = text.lines().filter_map(|l| l.strip_prefix("export const ").and_then(|r| r.split(|c: char| !c.is_alphanumeric() && c != '_').next())).map(String::from).collect();
+            let names: Vec<String> = text
+                .lines()
+                .filter_map(|l| {
+                    l.strip_prefix("export const ")
+                        .and_then(|r| r.split(|c: char| !c.is_alphanumeric() && c != '_').next())
+                })
+                .map(String::from)
+                .collect();
             Some((stem.to_ascii_lowercase(), (rel(dir, s), names)))
         })
         .collect();
@@ -241,10 +300,22 @@ fn read_app(root: &Path, dir: &Path, pkg: &Value, framework: &'static str, bundl
             continue;
         }
         let stem = f.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-        let primary = exported.iter().find(|n| n.to_ascii_lowercase().replace('-', "") == stem.to_ascii_lowercase().replace(['-', '_'], "")).cloned().unwrap_or_else(|| exported[0].clone());
+        let primary = exported
+            .iter()
+            .find(|n| n.to_ascii_lowercase().replace('-', "") == stem.to_ascii_lowercase().replace(['-', '_'], ""))
+            .cloned()
+            .unwrap_or_else(|| exported[0].clone());
         let in_ui = ui_dir.as_ref().is_some_and(|u| r.starts_with(&format!("{u}/")));
         // Only the UI kit and files that look like reusable components (not pages, routes, apps).
-        let looks_page = r.contains("/pages/") || r.contains("/routes/") || r.starts_with("app/") || r.starts_with("src/app/") || stem == "App" || stem == "main" || stem.ends_with("Page") || stem == "page" || stem == "layout";
+        let looks_page = r.contains("/pages/")
+            || r.contains("/routes/")
+            || r.starts_with("app/")
+            || r.starts_with("src/app/")
+            || stem == "App"
+            || stem == "main"
+            || stem.ends_with("Page")
+            || stem == "page"
+            || stem == "layout";
         if !in_ui && (looks_page || !r.contains("components")) {
             continue;
         }
@@ -282,22 +353,43 @@ fn read_app(root: &Path, dir: &Path, pkg: &Value, framework: &'static str, bundl
     .filter(|(n, _)| dep(n))
     .map(|(_, l)| l.to_string())
     .collect();
-    if pkg["dependencies"].as_object().is_some_and(|d| d.keys().any(|k| k.starts_with("@radix-ui/react-"))) && !libraries.iter().any(|l| l == "Radix Themes") {
+    if pkg["dependencies"].as_object().is_some_and(|d| d.keys().any(|k| k.starts_with("@radix-ui/react-")))
+        && !libraries.iter().any(|l| l == "Radix Themes")
+    {
         libraries.push("Radix UI".into());
     }
     if shadcn.is_some() {
         libraries.insert(0, "shadcn/ui".into());
     }
     libraries.dedup();
-    let theme_file = ["src/theme/theme.ts", "src/theme/index.ts", "src/theme.ts", "theme/theme.ts", "theme/index.ts", "theme.ts", "src/styles/theme.ts", "src/theme/theme.tsx", "tailwind.config.ts", "tailwind.config.js"]
-        .iter()
-        .find(|f| dir.join(f).is_file())
-        .map(|f| f.to_string());
-    let mut guidance: Vec<String> = ["DESIGN.md", "STYLEGUIDE.md", "STYLE_GUIDE.md", "design-system.md", "docs/DESIGN.md", "docs/design-system.md", "docs/STYLEGUIDE.md"]
-        .iter()
-        .filter(|f| dir.join(f).is_file())
-        .map(|f| rel(root, &dir.join(f)))
-        .collect();
+    let theme_file = [
+        "src/theme/theme.ts",
+        "src/theme/index.ts",
+        "src/theme.ts",
+        "theme/theme.ts",
+        "theme/index.ts",
+        "theme.ts",
+        "src/styles/theme.ts",
+        "src/theme/theme.tsx",
+        "tailwind.config.ts",
+        "tailwind.config.js",
+    ]
+    .iter()
+    .find(|f| dir.join(f).is_file())
+    .map(|f| f.to_string());
+    let mut guidance: Vec<String> = [
+        "DESIGN.md",
+        "STYLEGUIDE.md",
+        "STYLE_GUIDE.md",
+        "design-system.md",
+        "docs/DESIGN.md",
+        "docs/design-system.md",
+        "docs/STYLEGUIDE.md",
+    ]
+    .iter()
+    .filter(|f| dir.join(f).is_file())
+    .map(|f| rel(root, &dir.join(f)))
+    .collect();
     guidance.dedup();
     let storybook = dir.join(".storybook").is_dir();
     let preview_blocker = preview_support(dir).err();
@@ -314,10 +406,18 @@ fn read_app(root: &Path, dir: &Path, pkg: &Value, framework: &'static str, bundl
         framework,
         bundler,
         icon_library: shadcn.as_ref().and_then(|s| s["iconLibrary"].as_str().map(String::from)).or_else(|| {
-            ["lucide-react", "@heroicons/react", "@tabler/icons-react", "react-icons", "@phosphor-icons/react", "@mui/icons-material", "@radix-ui/react-icons"]
-                .iter()
-                .find(|n| pkg["dependencies"].get(**n).is_some())
-                .map(|n| n.to_string())
+            [
+                "lucide-react",
+                "@heroicons/react",
+                "@tabler/icons-react",
+                "react-icons",
+                "@phosphor-icons/react",
+                "@mui/icons-material",
+                "@radix-ui/react-icons",
+            ]
+            .iter()
+            .find(|n| pkg["dependencies"].get(**n).is_some())
+            .map(|n| n.to_string())
         }),
         shadcn,
         css,
@@ -333,45 +433,52 @@ fn read_app(root: &Path, dir: &Path, pkg: &Value, framework: &'static str, bundl
 fn import_counts(dir: &Path, files: &[PathBuf]) -> std::collections::HashMap<String, usize> {
     let base = if dir.join("src").is_dir() { "src/" } else { "" };
     let read = |p: &PathBuf| -> Option<BTreeSet<String>> {
-            let text = std::fs::read_to_string(p).ok()?;
-            let from_dir = p.parent()?.strip_prefix(dir).ok()?.to_path_buf();
-            let mut out = BTreeSet::new();
-            for line in text.lines() {
-                let l = line.trim_start();
-                if !(l.starts_with("import") || l.starts_with("export") || l.starts_with("} from") || l.contains("import(")) {
-                    continue;
-                }
-                for q in ['"', '\''] {
-                    let mut parts = l.split(q);
-                    parts.next();
-                    let Some(spec) = parts.next() else { continue };
-                    let resolved = if let Some(r) = spec.strip_prefix("@/").or_else(|| spec.strip_prefix("~/")) {
-                        format!("{base}{r}")
-                    } else if spec.starts_with('.') {
-                        let mut acc: Vec<String> = from_dir.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
-                        for seg in spec.split('/') {
-                            match seg {
-                                "." | "" => {}
-                                ".." => {
-                                    acc.pop();
-                                }
-                                s => acc.push(s.to_string()),
-                            }
-                        }
-                        acc.join("/")
-                    } else {
-                        continue;
-                    };
-                    let r = resolved.rsplit_once('.').filter(|(_, ext)| matches!(*ext, "tsx" | "ts" | "jsx" | "js" | "vue" | "svelte")).map(|(a, _)| a.to_string()).unwrap_or(resolved);
-                    out.insert(r.strip_suffix("/index").map(String::from).unwrap_or(r));
-                }
+        let text = std::fs::read_to_string(p).ok()?;
+        let from_dir = p.parent()?.strip_prefix(dir).ok()?.to_path_buf();
+        let mut out = BTreeSet::new();
+        for line in text.lines() {
+            let l = line.trim_start();
+            if !(l.starts_with("import") || l.starts_with("export") || l.starts_with("} from") || l.contains("import("))
+            {
+                continue;
             }
-            Some(out)
+            for q in ['"', '\''] {
+                let mut parts = l.split(q);
+                parts.next();
+                let Some(spec) = parts.next() else { continue };
+                let resolved = if let Some(r) = spec.strip_prefix("@/").or_else(|| spec.strip_prefix("~/")) {
+                    format!("{base}{r}")
+                } else if spec.starts_with('.') {
+                    let mut acc: Vec<String> =
+                        from_dir.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
+                    for seg in spec.split('/') {
+                        match seg {
+                            "." | "" => {}
+                            ".." => {
+                                acc.pop();
+                            }
+                            s => acc.push(s.to_string()),
+                        }
+                    }
+                    acc.join("/")
+                } else {
+                    continue;
+                };
+                let r = resolved
+                    .rsplit_once('.')
+                    .filter(|(_, ext)| matches!(*ext, "tsx" | "ts" | "jsx" | "js" | "vue" | "svelte"))
+                    .map(|(a, _)| a.to_string())
+                    .unwrap_or(resolved);
+                out.insert(r.strip_suffix("/index").map(String::from).unwrap_or(r));
+            }
+        }
+        Some(out)
     };
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(16);
     let chunk = files.len().div_ceil(threads).max(1);
     let per_file: Vec<BTreeSet<String>> = std::thread::scope(|sc| {
-        let hs: Vec<_> = files.chunks(chunk).map(|c| sc.spawn(move || c.iter().filter_map(read).collect::<Vec<_>>())).collect();
+        let hs: Vec<_> =
+            files.chunks(chunk).map(|c| sc.spawn(move || c.iter().filter_map(read).collect::<Vec<_>>())).collect();
         hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     });
     let mut counts = std::collections::HashMap::new();
@@ -430,7 +537,12 @@ fn css_tokens(css: &str, source: &str, out: &mut Vec<Token>) {
         let sel = selector.split("*/").last().unwrap_or(&selector).trim();
         let mode = if sel == ":root" || sel.starts_with("@theme") || sel == "html" || sel == ":host" {
             Some(false)
-        } else if sel == ".dark" || sel == "[data-theme=\"dark\"]" || sel == ":root.dark" || sel == ".dark:root" || sel == "html.dark" {
+        } else if sel == ".dark"
+            || sel == "[data-theme=\"dark\"]"
+            || sel == ":root.dark"
+            || sel == ".dark:root"
+            || sel == "html.dark"
+        {
             Some(true)
         } else {
             None
@@ -496,7 +608,11 @@ fn w3c_tokens(v: &Value, path: &str, source: &str, out: &mut Vec<Token>) {
 /// Exported PascalCase components: `export function X`, `export const X =`, `export default
 /// function X`, and names in `export { X, Y }` that are declared as functions or consts here.
 fn exported_components(text: &str) -> Vec<String> {
-    let pascal = |s: &str| s.chars().next().is_some_and(|c| c.is_ascii_uppercase()) && s.chars().any(|c| c.is_ascii_lowercase()) && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    let pascal = |s: &str| {
+        s.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+            && s.chars().any(|c| c.is_ascii_lowercase())
+            && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
     let ident = |s: &str| s.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).next().unwrap_or("").to_string();
     let mut out: Vec<String> = Vec::new();
     let mut declared: BTreeSet<String> = BTreeSet::new();
@@ -537,7 +653,9 @@ fn exported_components(text: &str) -> Vec<String> {
         rest = &after[end..];
     }
     // Context providers and type-only names aren't components to preview.
-    out.retain(|n| !n.ends_with("Context") && !n.ends_with("Props") && !n.ends_with("Provider") || n == "TooltipProvider");
+    out.retain(|n| {
+        !n.ends_with("Context") && !n.ends_with("Props") && !n.ends_with("Provider") || n == "TooltipProvider"
+    });
     out
 }
 
@@ -550,7 +668,8 @@ pub fn cva_variants(text: &str) -> Vec<VariantGroup> {
         let Some(v) = text[i..].find("variants:").map(|v| v + i) else { break };
         if let Some(obj) = object_after(text, v + "variants:".len()) {
             for (g, body) in keys(obj) {
-                let options: Vec<String> = body.map(|b| keys(b).into_iter().map(|(k, _)| k).collect()).unwrap_or_default();
+                let options: Vec<String> =
+                    body.map(|b| keys(b).into_iter().map(|(k, _)| k).collect()).unwrap_or_default();
                 if !options.is_empty() && !groups.iter().any(|x| x.name == g) {
                     groups.push(VariantGroup { name: g, options, default: None });
                 }
@@ -622,7 +741,11 @@ fn keys(body: &str) -> Vec<(String, Option<&str>)> {
                     if let Some(s) = key_start.take() {
                         let key = body[s..k].trim().trim_matches(['"', '\'']).to_string();
                         if !key.is_empty() && !key.starts_with("//") {
-                            let nested = body[k + 1..].trim_start().starts_with('{').then(|| object_after(body, k + 1)).flatten();
+                            let nested = body[k + 1..]
+                                .trim_start()
+                                .starts_with('{')
+                                .then(|| object_after(body, k + 1))
+                                .flatten();
                             out.push((key.lines().last().unwrap_or("").trim().to_string(), nested));
                         }
                     }
@@ -642,7 +765,10 @@ pub fn guide(ds: &DesignSystem) -> String {
     use std::fmt::Write;
     let mut o = String::new();
     let _ = writeln!(o, "# Design system\n");
-    let _ = writeln!(o, "Generated by gittem from the code. Agents: build UI from what is listed here. Reuse a component before writing a new one, and style with the tokens, never with literal colors.\n");
+    let _ = writeln!(
+        o,
+        "Generated by gittem from the code. Agents: build UI from what is listed here. Reuse a component before writing a new one, and style with the tokens, never with literal colors.\n"
+    );
     for app in ds.apps.iter().filter(|a| !a.components.is_empty() || !a.tokens.is_empty()) {
         let at = |p: &str| if app.root.is_empty() { p.to_string() } else { format!("{}/{p}", app.root) };
         let root = if app.root.is_empty() { "(repo root)".to_string() } else { format!("`{}`", app.root) };
@@ -670,24 +796,54 @@ pub fn guide(ds: &DesignSystem) -> String {
         for g in &app.guidance {
             let _ = writeln!(o, "Read `{g}` first: it is the team's own guide and wins over this file.\n");
         }
-        let colors: Vec<&Token> = app.tokens.iter().filter(|t| t.kind == "color" && !t.name.starts_with("--color-")).collect();
+        let colors: Vec<&Token> =
+            app.tokens.iter().filter(|t| t.kind == "color" && !t.name.starts_with("--color-")).collect();
         if !colors.is_empty() {
-            let _ = writeln!(o, "### Colors\n\nUse these through their utilities (`bg-primary`, `text-muted-foreground`, `border-border`) or `var(--name)`. They switch with the theme.\n");
+            let _ = writeln!(
+                o,
+                "### Colors\n\nUse these through their utilities (`bg-primary`, `text-muted-foreground`, `border-border`) or `var(--name)`. They switch with the theme.\n"
+            );
             for t in colors.iter().take(60) {
-                let _ = writeln!(o, "- `{}`: {}{}", t.name, t.light.as_deref().unwrap_or("—"), t.dark.as_deref().map(|d| format!(" (dark: {d})")).unwrap_or_default());
+                let _ = writeln!(
+                    o,
+                    "- `{}`: {}{}",
+                    t.name,
+                    t.light.as_deref().unwrap_or("—"),
+                    t.dark.as_deref().map(|d| format!(" (dark: {d})")).unwrap_or_default()
+                );
             }
             let _ = writeln!(o);
         }
         let radii: Vec<&Token> = app.tokens.iter().filter(|t| t.kind == "radius").collect();
         if !radii.is_empty() {
-            let _ = writeln!(o, "### Radius\n\n{}\n", radii.iter().map(|t| format!("`{}`", t.name)).collect::<Vec<_>>().join(", "));
+            let _ = writeln!(
+                o,
+                "### Radius\n\n{}\n",
+                radii.iter().map(|t| format!("`{}`", t.name)).collect::<Vec<_>>().join(", ")
+            );
         }
         let prims: Vec<&Component> = app.components.iter().filter(|c| c.kind == "primitive").collect();
         if !prims.is_empty() {
-            let _ = writeln!(o, "### Components (`{}`)\n\nUse these instead of raw elements (`<button>`, `<input>`, `<select>`, `<dialog>`):\n", at(app.ui_dir.as_deref().unwrap_or("ui")));
+            let _ = writeln!(
+                o,
+                "### Components (`{}`)\n\nUse these instead of raw elements (`<button>`, `<input>`, `<select>`, `<dialog>`):\n",
+                at(app.ui_dir.as_deref().unwrap_or("ui"))
+            );
             for c in &prims {
-                let v = c.variants.iter().map(|g| format!("{}: {}", g.name, g.options.join(" | "))).collect::<Vec<_>>().join("; ");
-                let _ = writeln!(o, "- `{}` ({}){}{}", c.name, at(&c.path), if c.parts.is_empty() { String::new() } else { format!(" with {}", c.parts.join(", ")) }, if v.is_empty() { String::new() } else { format!(". Variants: {v}") });
+                let v = c
+                    .variants
+                    .iter()
+                    .map(|g| format!("{}: {}", g.name, g.options.join(" | ")))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                let _ = writeln!(
+                    o,
+                    "- `{}` ({}){}{}",
+                    c.name,
+                    at(&c.path),
+                    if c.parts.is_empty() { String::new() } else { format!(" with {}", c.parts.join(", ")) },
+                    if v.is_empty() { String::new() } else { format!(". Variants: {v}") }
+                );
             }
             let _ = writeln!(o);
         }
@@ -701,9 +857,16 @@ pub fn guide(ds: &DesignSystem) -> String {
         }
     }
     let _ = writeln!(o, "## Rules\n");
-    let _ = writeln!(o, "- No literal colors (`#hex`, `rgb()`, `oklch()`, arbitrary `bg-[#…]`) in components: use a token. Add a token if one is missing.");
-    let _ = writeln!(o, "- No raw interactive elements where a component exists: `Button`, `Input`, `Select`, `Dialog`, …");
-    let _ = writeln!(o, "- New variants go into the component's `cva` variants, not into one-off class strings at the call site.");
+    let _ = writeln!(
+        o,
+        "- No literal colors (`#hex`, `rgb()`, `oklch()`, arbitrary `bg-[#…]`) in components: use a token. Add a token if one is missing."
+    );
+    let _ =
+        writeln!(o, "- No raw interactive elements where a component exists: `Button`, `Input`, `Select`, `Dialog`, …");
+    let _ = writeln!(
+        o,
+        "- New variants go into the component's `cva` variants, not into one-off class strings at the call site."
+    );
     let _ = writeln!(o, "- Check both light and dark themes. Previews: gittem → Design system.");
     o
 }
@@ -719,10 +882,17 @@ pub fn suggested_checks(ds: &DesignSystem) -> String {
         let slug = if slug.is_empty() { "app".to_string() } else { slug };
         let ui = app.ui_dir.as_deref().map(|u| format!("{root}{u}/**")).unwrap_or_default();
         let _ = writeln!(o, "  - id: {slug}-no-literal-colors");
-        let _ = writeln!(o, "    description: Components use design tokens, not literal colors ({root}{})", app.css.as_deref().unwrap_or("tokens"));
+        let _ = writeln!(
+            o,
+            "    description: Components use design tokens, not literal colors ({root}{})",
+            app.css.as_deref().unwrap_or("tokens")
+        );
         let _ = writeln!(o, "    kind: forbid_pattern");
         // Hex colors are 3, 4, 6 or 8 digits (so `#12345` isn't one); comments are skipped (`PR #150`).
-        let _ = writeln!(o, "    pattern: '(^|[^\\w.$&#])#([0-9a-fA-F]{{8}}|[0-9a-fA-F]{{6}}|[0-9a-fA-F]{{3,4}})\\b|\\b(rgba?|hsla?|oklch)\\(|-\\[(#|rgb|hsl|oklch)'");
+        let _ = writeln!(
+            o,
+            "    pattern: '(^|[^\\w.$&#])#([0-9a-fA-F]{{8}}|[0-9a-fA-F]{{6}}|[0-9a-fA-F]{{3,4}})\\b|\\b(rgba?|hsla?|oklch)\\(|-\\[(#|rgb|hsl|oklch)'"
+        );
         let _ = writeln!(o, "    code_only: true");
         let _ = writeln!(o, "    paths: '{root}{src}**/*.{{tsx,jsx}}'");
         let mut except: Vec<String> = vec!["**/*.test.*".into(), "**/*.spec.*".into(), "**/*.stories.*".into()];
@@ -730,10 +900,14 @@ pub fn suggested_checks(ds: &DesignSystem) -> String {
             except.push(ui.clone());
         }
         if let Some(t) = &app.theme_file {
-            except.push(format!("{root}{}", t.rsplit_once('/').map(|(d, _)| format!("{d}/**")).unwrap_or_else(|| t.clone())));
+            except.push(format!(
+                "{root}{}",
+                t.rsplit_once('/').map(|(d, _)| format!("{d}/**")).unwrap_or_else(|| t.clone())
+            ));
         }
         if !except.is_empty() {
-            let _ = writeln!(o, "    except: [{}]", except.iter().map(|e| format!("'{e}'")).collect::<Vec<_>>().join(", "));
+            let _ =
+                writeln!(o, "    except: [{}]", except.iter().map(|e| format!("'{e}'")).collect::<Vec<_>>().join(", "));
         }
         if app.components.iter().any(|c| c.name == "Button" && c.kind == "primitive") {
             let _ = writeln!(o, "\n  - id: {slug}-use-button");
@@ -758,7 +932,10 @@ const GALLERY: &str = include_str!("../assets/preview/gallery.tsx");
 /// The app's own Vite binary and config, if it has them (previews need its toolchain).
 pub fn preview_support(app_dir: &Path) -> Result<(PathBuf, PathBuf), String> {
     let vite = app_dir.join("node_modules/.bin/vite");
-    let config = ["vite.config.ts", "vite.config.mts", "vite.config.js", "vite.config.mjs"].iter().map(|c| app_dir.join(c)).find(|p| p.is_file());
+    let config = ["vite.config.ts", "vite.config.mts", "vite.config.js", "vite.config.mjs"]
+        .iter()
+        .map(|c| app_dir.join(c))
+        .find(|p| p.is_file());
     match (config, vite.exists()) {
         (Some(c), true) => Ok((vite, c)),
         (Some(_), false) => Err("dependencies aren't installed (no node_modules/.bin/vite): run the package manager's install in this app first".into()),
@@ -781,7 +958,10 @@ pub fn write_harness(app_dir: &Path, app: &App, port: u16) -> anyhow::Result<Pat
         // Tailwind resolves @source relative to this file (absolute paths are not honored): the
         // harness is always <app>/node_modules/.gittem/preview, three levels below the app.
         let src = if app_dir.join("src").is_dir() { "../../../src" } else { "../../.." };
-        std::fs::write(dir.join("preview.css"), format!("@import {};\n@source {};\n", js(&format!("../../../{css}")), js(src)))?;
+        std::fs::write(
+            dir.join("preview.css"),
+            format!("@import {};\n@source {};\n", js(&format!("../../../{css}")), js(src)),
+        )?;
         comps.push_str("import \"./preview.css\"\n");
     }
     let mut entries = Vec::new();

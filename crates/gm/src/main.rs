@@ -1,56 +1,56 @@
 //! gm: the gittem binary. One binary, several modes (see docs/spec/08-architecture.md).
 #![recursion_limit = "256"]
 
-mod changelog;
-mod release;
-mod commits;
-mod mcp_cli;
-mod cifail;
-mod cireport;
+mod ast;
 mod basemove;
 mod branches;
-mod ciescapes;
-mod quarantine;
-mod citimes;
-mod verified;
-mod verify;
-mod docs;
-mod notes;
+mod changelog;
 mod checks;
+mod ciescapes;
+mod cifail;
+mod cireport;
+mod citimes;
+mod comments;
+mod commits;
+mod context_cli;
+mod context_health;
 mod contracts;
-mod topology;
-mod imports;
-mod forge;
-mod history;
-mod onboard;
-mod hub;
+mod coverage;
+mod deadcode;
 mod deps;
 mod design;
 mod design_issues;
-mod context_cli;
-mod context_health;
-mod comments;
-mod deadcode;
-mod impact;
-mod licenses;
-mod index;
-mod team_cli;
-mod ast;
-mod toolchain;
 mod diagnostics;
-mod coverage;
+mod docs;
+mod forge;
+mod history;
+mod hub;
+mod impact;
+mod imports;
+mod index;
+mod licenses;
+mod mcp;
+mod mcp_cli;
+mod node;
+mod notes;
+mod onboard;
+mod parse_cache;
+mod protocol;
+mod quarantine;
+mod release;
+mod rules;
 mod secrets;
 mod services_cli;
-mod worktree;
-mod up;
-mod parse_cache;
-mod mcp;
-mod node;
-mod protocol;
-mod rules;
 mod sync;
 mod sysdetect;
+mod team_cli;
 mod testruns;
+mod toolchain;
+mod topology;
+mod up;
+mod verified;
+mod verify;
+mod worktree;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -748,7 +748,8 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     // MCP speaks JSON-RPC on stdout, so logs go to stderr. Commands that print an answer and
     // exit keep to warnings, so the answer isn't buried.
-    let level = if matches!(cli.cmd, Cmd::Notes { .. } | Cmd::Explore { .. } | Cmd::Context { .. }) { "warn" } else { "info" };
+    let level =
+        if matches!(cli.cmd, Cmd::Notes { .. } | Cmd::Explore { .. } | Cmd::Context { .. }) { "warn" } else { "info" };
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| level.into()))
@@ -772,7 +773,9 @@ async fn main() -> anyhow::Result<()> {
             }
             Ok(())
         }
-        Cmd::Hub { listen, repo, token, name, team_listen, team_url } => hub::run(hub::HubArgs { listen, repo, token, name, team_listen, team_url }).await,
+        Cmd::Hub { listen, repo, token, name, team_listen, team_url } => {
+            hub::run(hub::HubArgs { listen, repo, token, name, team_listen, team_url }).await
+        }
         Cmd::Node { hub, token, name, kind, workdir, labels } => {
             node::run(node::NodeArgs { hub, token, name, kind, workdir, labels }).await
         }
@@ -783,7 +786,9 @@ async fn main() -> anyhow::Result<()> {
             };
             let token = match token {
                 Some(t) => t,
-                None => std::fs::read_to_string(crate::sysdetect::gittem_dir().join("hub.token")).map(|t| t.trim().to_string()).map_err(|_| anyhow::anyhow!("no hub token: run `gm up` (or pass --token / GITTEM_TOKEN)"))?,
+                None => std::fs::read_to_string(crate::sysdetect::gittem_dir().join("hub.token"))
+                    .map(|t| t.trim().to_string())
+                    .map_err(|_| anyhow::anyhow!("no hub token: run `gm up` (or pass --token / GITTEM_TOKEN)"))?,
             };
             match mcp::run_tool(hub, token, &name, mcp_cli::parse_args(&args)?).await? {
                 serde_json::Value::String(t) => println!("{t}"),
@@ -794,16 +799,37 @@ async fn main() -> anyhow::Result<()> {
         Cmd::Mcp { hub, token, tools } => {
             let token = match token {
                 Some(t) => t,
-                None => std::fs::read_to_string(crate::sysdetect::gittem_dir().join("hub.token")).map(|t| t.trim().to_string()).map_err(|_| anyhow::anyhow!("no hub token: run `gm up` (or pass --token / GITTEM_TOKEN)"))?,
+                None => std::fs::read_to_string(crate::sysdetect::gittem_dir().join("hub.token"))
+                    .map(|t| t.trim().to_string())
+                    .map_err(|_| anyhow::anyhow!("no hub token: run `gm up` (or pass --token / GITTEM_TOKEN)"))?,
             };
             mcp::run(mcp::McpArgs { hub, token, tools }).await
         }
         Cmd::Ci { what, hub, token, run, pr, branch, project } => {
-            let token = token.or_else(|| std::fs::read_to_string(sysdetect::gittem_dir().join("hub.token")).ok().map(|t| t.trim().to_string())).unwrap_or_default();
+            let token = token
+                .or_else(|| {
+                    std::fs::read_to_string(sysdetect::gittem_dir().join("hub.token"))
+                        .ok()
+                        .map(|t| t.trim().to_string())
+                })
+                .unwrap_or_default();
             match what {
-                Some(CiWhat::Report { days, json }) => std::process::exit(mcp::ci_report_cli(&hub, &token, "report", project, days, json).await?),
+                Some(CiWhat::Report { days, json }) => {
+                    std::process::exit(mcp::ci_report_cli(&hub, &token, "report", project, days, json).await?)
+                }
                 Some(CiWhat::Verified { job, matrix, workflow, commit, base, remote, repo }) => {
-                    let o = verified::CiCheck { job, matrix: matrix.as_deref().and_then(|m| serde_json::from_str(m).ok()).map(|v| verified::strmap(&v)).unwrap_or_default(), workflow, commit, base, remote };
+                    let o = verified::CiCheck {
+                        job,
+                        matrix: matrix
+                            .as_deref()
+                            .and_then(|m| serde_json::from_str(m).ok())
+                            .map(|v| verified::strmap(&v))
+                            .unwrap_or_default(),
+                        workflow,
+                        commit,
+                        base,
+                        remote,
+                    };
                     let (ok, why) = verified::ci_check(&repo, &o);
                     let line = why.replace(['\n', '\r'], " ");
                     if let Ok(p) = std::env::var("GITHUB_OUTPUT") {
@@ -815,28 +841,57 @@ async fn main() -> anyhow::Result<()> {
                     if let Ok(p) = std::env::var("GITHUB_STEP_SUMMARY") {
                         use std::io::Write;
                         if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(p) {
-                            let _ = writeln!(f, "{} **gittem**: {}\n", if ok { "✅ Skipped, verified." } else { "Runs as usual." }, line);
+                            let _ = writeln!(
+                                f,
+                                "{} **gittem**: {}\n",
+                                if ok { "✅ Skipped, verified." } else { "Runs as usual." },
+                                line
+                            );
                         }
                     }
                     println!("{}: {line}", if ok { "verified, skipping" } else { "not verified, running" });
                     Ok(())
                 }
-                Some(CiWhat::Flaky { days, json }) => std::process::exit(mcp::ci_report_cli(&hub, &token, "flaky", project, days, json).await?),
+                Some(CiWhat::Flaky { days, json }) => {
+                    std::process::exit(mcp::ci_report_cli(&hub, &token, "flaky", project, days, json).await?)
+                }
                 Some(CiWhat::Quarantined { log, base }) => {
                     let root = std::env::current_dir()?;
                     let (ok, why) = quarantine::ci_quarantined(&root, &log, base);
                     if let Ok(p) = std::env::var("GITHUB_STEP_SUMMARY") {
                         use std::io::Write;
                         if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(p) {
-                            let _ = writeln!(f, "{} **gittem**: {}\n", if ok { "⚠️ Passed with quarantined failures." } else { "❌" }, why.replace('\n', " "));
+                            let _ = writeln!(
+                                f,
+                                "{} **gittem**: {}\n",
+                                if ok { "⚠️ Passed with quarantined failures." } else { "❌" },
+                                why.replace('\n', " ")
+                            );
                         }
                     }
                     println!("{why}");
                     std::process::exit(if ok { 0 } else { 1 });
                 }
-                Some(CiWhat::Quarantine { write, days, min }) => std::process::exit(quarantine::propose_cli(&hub, &token, &std::env::current_dir()?, days, min, write).await?),
-                Some(CiWhat::Escapes { days, json }) => std::process::exit(mcp::ci_report_cli(&hub, &token, "escapes", project, days, json).await?),
-                Some(CiWhat::Times { run, days, json }) => std::process::exit(mcp::ci_report_cli(&hub, &token, &match run { Some(r) => format!("times?run={r}&"), None => "times?".into() }, project, days, json).await?),
+                Some(CiWhat::Quarantine { write, days, min }) => std::process::exit(
+                    quarantine::propose_cli(&hub, &token, &std::env::current_dir()?, days, min, write).await?,
+                ),
+                Some(CiWhat::Escapes { days, json }) => {
+                    std::process::exit(mcp::ci_report_cli(&hub, &token, "escapes", project, days, json).await?)
+                }
+                Some(CiWhat::Times { run, days, json }) => std::process::exit(
+                    mcp::ci_report_cli(
+                        &hub,
+                        &token,
+                        &match run {
+                            Some(r) => format!("times?run={r}&"),
+                            None => "times?".into(),
+                        },
+                        project,
+                        days,
+                        json,
+                    )
+                    .await?,
+                ),
                 None => std::process::exit(mcp::ci_cli(&hub, &token, run, pr, branch, project).await?),
             }
         }
@@ -844,10 +899,33 @@ async fn main() -> anyhow::Result<()> {
             let code = mcp::wait(&hub, &token, pr, branch, &until, project, timeout, json).await?;
             std::process::exit(code);
         }
-        Cmd::Verify { repo, base, plan, all, setup, only, job, fail_fast, timeout, record, publish, logs, since, hub, token, json } => {
+        Cmd::Verify {
+            repo,
+            base,
+            plan,
+            all,
+            setup,
+            only,
+            job,
+            fail_fast,
+            timeout,
+            record,
+            publish,
+            logs,
+            since,
+            hub,
+            token,
+            json,
+        } => {
             let root = repo.canonicalize()?;
             if record {
-                let token = token.or_else(|| std::fs::read_to_string(sysdetect::gittem_dir().join("hub.token")).ok().map(|t| t.trim().to_string())).unwrap_or_default();
+                let token = token
+                    .or_else(|| {
+                        std::fs::read_to_string(sysdetect::gittem_dir().join("hub.token"))
+                            .ok()
+                            .map(|t| t.trim().to_string())
+                    })
+                    .unwrap_or_default();
                 let req = serde_json::json!({ "cwd": root, "base": base, "all": all, "job": job, "timeout": timeout, "publish": publish });
                 std::process::exit(mcp::verify_record_cli(&hub, &token, req, json).await?);
             }
@@ -855,8 +933,11 @@ async fn main() -> anyhow::Result<()> {
                 None => None,
                 Some("auto") => verified::nearest(&root).map(|r| verified::since_of(&r)),
                 Some(rev) => {
-                    let (commit, _) = verified::resolve(&root, rev).ok_or_else(|| anyhow::anyhow!("no commit {rev}"))?;
-                    let r = verified::load(&commit).filter(|r| r.ok && verified::valid(r)).ok_or_else(|| anyhow::anyhow!("{} has no passing verified result (gm verify --record)", &commit[..12]))?;
+                    let (commit, _) =
+                        verified::resolve(&root, rev).ok_or_else(|| anyhow::anyhow!("no commit {rev}"))?;
+                    let r = verified::load(&commit).filter(|r| r.ok && verified::valid(r)).ok_or_else(|| {
+                        anyhow::anyhow!("{} has no passing verified result (gm verify --record)", &commit[..12])
+                    })?;
                     Some(verified::since_of(&r))
                 }
             };
@@ -874,19 +955,20 @@ async fn main() -> anyhow::Result<()> {
                 print!("{}", verify::render_header(&p));
             }
             let mut job = String::new();
-            let out = verify::run(&root, p, std::time::Duration::from_secs(timeout), fail_fast, logs.as_deref(), |s, r| {
-                if json {
-                    return;
-                }
-                let j = format!("{} · {}", s.workflow, s.job);
-                if j != job {
-                    println!("\n{j}");
-                    job = j;
-                }
-                print!("{}", verify::render_ran(s, r));
-                use std::io::Write;
-                let _ = std::io::stdout().flush();
-            });
+            let out =
+                verify::run(&root, p, std::time::Duration::from_secs(timeout), fail_fast, logs.as_deref(), |s, r| {
+                    if json {
+                        return;
+                    }
+                    let j = format!("{} · {}", s.workflow, s.job);
+                    if j != job {
+                        println!("\n{j}");
+                        job = j;
+                    }
+                    print!("{}", verify::render_ran(s, r));
+                    use std::io::Write;
+                    let _ = std::io::stdout().flush();
+                });
             if json {
                 println!("{}", serde_json::to_string_pretty(&out)?);
             } else {
@@ -912,8 +994,14 @@ async fn main() -> anyhow::Result<()> {
             }
             match &b {
                 Some(b) if b.rebase => println!("{}", branches::advice(b)),
-                Some(b) if b.behind > 0 => println!("{}. Not far enough to rebase yet.", branches::advice(b).trim_end_matches('.')),
-                Some(b) => println!("Up to date with `{}`{}.", b.base, if b.ahead > 0 { format!(", {} ahead", b.ahead) } else { String::new() }),
+                Some(b) if b.behind > 0 => {
+                    println!("{}. Not far enough to rebase yet.", branches::advice(b).trim_end_matches('.'))
+                }
+                Some(b) => println!(
+                    "Up to date with `{}`{}.",
+                    b.base,
+                    if b.ahead > 0 { format!(", {} ahead", b.ahead) } else { String::new() }
+                ),
                 None => println!("No base found: this checkout has no commits, or none of the important branches."),
             }
             if let Some(e) = &kept.error {
@@ -921,30 +1009,52 @@ async fn main() -> anyhow::Result<()> {
             }
             for k in &kept.branches {
                 let behind = if k.behind > 0 { format!(", {} behind", k.behind) } else { String::new() };
-                println!("  {}: {}{behind}{}", k.branch, k.state, k.note.as_deref().map(|n| format!(" ({n})")).unwrap_or_default());
+                println!(
+                    "  {}: {}{behind}{}",
+                    k.branch,
+                    k.state,
+                    k.note.as_deref().map(|n| format!(" ({n})")).unwrap_or_default()
+                );
             }
             Ok(())
         }
         Cmd::Verified { rev, repo, hub, token, json, .. } => {
-            let token = token.or_else(|| std::fs::read_to_string(sysdetect::gittem_dir().join("hub.token")).ok().map(|t| t.trim().to_string())).unwrap_or_default();
+            let token = token
+                .or_else(|| {
+                    std::fs::read_to_string(sysdetect::gittem_dir().join("hub.token"))
+                        .ok()
+                        .map(|t| t.trim().to_string())
+                })
+                .unwrap_or_default();
             let root = repo.canonicalize()?;
             std::process::exit(mcp::verified_cli(&hub, &token, &root, &rev, json).await?);
         }
         Cmd::Check { repo, base, all, message_file: Some(file), json } => {
             let _ = (base, all);
-            let text = if file.as_os_str() == "-" { std::io::read_to_string(std::io::stdin())? } else { std::fs::read_to_string(&file).map_err(|e| anyhow::anyhow!("reading {}: {e}", file.display()))? };
+            let text = if file.as_os_str() == "-" {
+                std::io::read_to_string(std::io::stdin())?
+            } else {
+                std::fs::read_to_string(&file).map_err(|e| anyhow::anyhow!("reading {}: {e}", file.display()))?
+            };
             let cfg = checks::load(&repo);
             let problems = checks::check_message(&cfg, &text);
             let failed = problems.iter().any(|(_, sev, _)| sev == "error");
             if json {
-                println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "ok": !failed, "problems": problems.iter().map(|(id, sev, p)| serde_json::json!({ "check": id, "severity": sev, "problem": p })).collect::<Vec<_>>() }))?);
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({ "ok": !failed, "problems": problems.iter().map(|(id, sev, p)| serde_json::json!({ "check": id, "severity": sev, "problem": p })).collect::<Vec<_>>() })
+                    )?
+                );
             } else if !problems.is_empty() {
                 let header = commits::clean(&text).lines().next().unwrap_or("").to_string();
                 eprintln!("gm check: the commit message `{header}` doesn't follow the project's rules:");
                 for (id, sev, p) in &problems {
                     eprintln!("  {}  {id}: {p}", if sev == "error" { "FAIL" } else { "warn" });
                 }
-                eprintln!("  Format: type(scope): description, e.g. `feat(cli): add gm base`. See https://www.conventionalcommits.org/en/v1.0.0/");
+                eprintln!(
+                    "  Format: type(scope): description, e.g. `feat(cli): add gm base`. See https://www.conventionalcommits.org/en/v1.0.0/"
+                );
             }
             std::process::exit(if failed { 1 } else { 0 });
         }
@@ -956,7 +1066,13 @@ async fn main() -> anyhow::Result<()> {
             } else {
                 print!("{}", checks::render(&report));
             }
-            let code = if !report.parse_errors.is_empty() { 2 } else if report.ok { 0 } else { 1 };
+            let code = if !report.parse_errors.is_empty() {
+                2
+            } else if report.ok {
+                0
+            } else {
+                1
+            };
             std::process::exit(code);
         }
         Cmd::Tools { repo, json } => {
@@ -966,9 +1082,25 @@ async fn main() -> anyhow::Result<()> {
                 println!("{}", serde_json::to_string_pretty(&tc)?);
             } else {
                 for t in &tc.tools {
-                    let units = t.units.iter().map(|u| if u.is_empty() { "." } else { u.as_str() }).collect::<Vec<_>>().join(", ");
+                    let units = t
+                        .units
+                        .iter()
+                        .map(|u| if u.is_empty() { "." } else { u.as_str() })
+                        .collect::<Vec<_>>()
+                        .join(", ");
                     let units = if units.len() > 60 { format!("{} folders", t.units.len()) } else { units };
-                    println!("{:<11} {:<10} {:<13} {:<10} {:<24} {}", t.lang, t.job, t.tool, t.source, units, match &t.path { Some(_) => "ok".to_string(), None => format!("missing: {}", t.install) });
+                    println!(
+                        "{:<11} {:<10} {:<13} {:<10} {:<24} {}",
+                        t.lang,
+                        t.job,
+                        t.tool,
+                        t.source,
+                        units,
+                        match &t.path {
+                            Some(_) => "ok".to_string(),
+                            None => format!("missing: {}", t.install),
+                        }
+                    );
                 }
             }
             Ok(())
@@ -982,13 +1114,29 @@ async fn main() -> anyhow::Result<()> {
                 println!("{}", serde_json::to_string_pretty(&r)?);
             } else {
                 for run in &r.runs {
-                    println!("{} {} in {}: {} ({} ms){}", run.job, run.tool, if run.unit.is_empty() { "." } else { &run.unit }, run.status, run.ms, run.detail.as_deref().map(|d| format!("\n    {}", d.replace('\n', "\n    "))).unwrap_or_default());
+                    println!(
+                        "{} {} in {}: {} ({} ms){}",
+                        run.job,
+                        run.tool,
+                        if run.unit.is_empty() { "." } else { &run.unit },
+                        run.status,
+                        run.ms,
+                        run.detail
+                            .as_deref()
+                            .map(|d| format!("\n    {}", d.replace('\n', "\n    ")))
+                            .unwrap_or_default()
+                    );
                 }
                 for d in &r.new {
                     println!("{}:{}:{}: {} {} {} [{}]", d.path, d.line, d.col, d.severity, d.tool, d.message, d.code);
                 }
                 let errors = r.new.iter().filter(|d| d.severity == "error").count();
-                println!("{} new problems ({errors} errors){}; {} ms", r.new.len(), if r.base.is_some() { format!(", {} already in the base", r.existing) } else { String::new() }, r.ms);
+                println!(
+                    "{} new problems ({errors} errors){}; {} ms",
+                    r.new.len(),
+                    if r.base.is_some() { format!(", {} already in the base", r.existing) } else { String::new() },
+                    r.ms
+                );
             }
             if r.new.iter().any(|d| d.severity == "error") {
                 std::process::exit(1);
@@ -1022,7 +1170,17 @@ async fn main() -> anyhow::Result<()> {
                     let mut prev: Option<f64> = None;
                     for p in &h {
                         let d = prev.map(|x| format!("{:+.1}", p.pct - x)).unwrap_or_default();
-                        println!("{}  {}  {:<8} {:>6.1}% {:>6}  {} of {} lines{}", crate::sysdetect::fmt_ms_date(p.at), p.commit.get(..9).unwrap_or(""), p.scope, p.pct, d, p.covered, p.lines, if p.dirty { " (uncommitted changes)" } else { "" });
+                        println!(
+                            "{}  {}  {:<8} {:>6.1}% {:>6}  {} of {} lines{}",
+                            crate::sysdetect::fmt_ms_date(p.at),
+                            p.commit.get(..9).unwrap_or(""),
+                            p.scope,
+                            p.pct,
+                            d,
+                            p.covered,
+                            p.lines,
+                            if p.dirty { " (uncommitted changes)" } else { "" }
+                        );
                         if p.scope == "full" {
                             prev = Some(p.pct);
                         }
@@ -1033,7 +1191,15 @@ async fn main() -> anyhow::Result<()> {
             let tc = crate::toolchain::resolve(&root, &languages_of(&root));
             let (tests, base_commit) = if affected {
                 let idx = index::CodeIndex::build(&root)?;
-                let req = impact::Request { base: base.as_deref(), configured_base: None, rev: None, depth: 3, sources_only: false, mentions: true, exact_base: false };
+                let req = impact::Request {
+                    base: base.as_deref(),
+                    configured_base: None,
+                    rev: None,
+                    depth: 3,
+                    sources_only: false,
+                    mentions: true,
+                    exact_base: false,
+                };
                 let report = impact::analyze(&root, &idx, &req)?;
                 let run = crate::coverage::tests_for_patch(&root, &idx, &report);
                 let sel = report.selection(&report.runnable_tests(&root));
@@ -1057,18 +1223,37 @@ async fn main() -> anyhow::Result<()> {
             }
             let patch = base_commit.as_deref().map(|b| crate::coverage::patch(&root, b, &r));
             if json {
-                println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "run": { "commit": r.commit, "scope": r.scope, "pct": r.pct(), "lines": r.lines, "covered": r.covered, "runs": r.runs, "ms": r.ms }, "patch": patch }))?);
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({ "run": { "commit": r.commit, "scope": r.scope, "pct": r.pct(), "lines": r.lines, "covered": r.covered, "runs": r.runs, "ms": r.ms }, "patch": patch })
+                    )?
+                );
                 return Ok(());
             }
             for t in &r.runs {
-                println!("{} in {}: {} ({} ms{}){}", t.tool, if t.unit.is_empty() { "." } else { &t.unit }, t.status, t.ms, t.exit.map(|c| format!(", exit {c}")).unwrap_or_default(), t.detail.as_deref().map(|d| format!("\n    {}", d.replace('\n', "\n    "))).unwrap_or_default());
+                println!(
+                    "{} in {}: {} ({} ms{}){}",
+                    t.tool,
+                    if t.unit.is_empty() { "." } else { &t.unit },
+                    t.status,
+                    t.ms,
+                    t.exit.map(|c| format!(", exit {c}")).unwrap_or_default(),
+                    t.detail.as_deref().map(|d| format!("\n    {}", d.replace('\n', "\n    "))).unwrap_or_default()
+                );
             }
             println!("{:.1}% of {} lines in {} files run by these tests", r.pct(), r.lines, r.files.len());
             if let Some(p) = patch {
                 let pct = if p.lines == 0 { 100.0 } else { 100.0 * p.covered as f64 / p.lines as f64 };
                 println!("\nYour change: {} of {} changed code lines run by tests ({pct:.0}%)", p.covered, p.lines);
                 for (f, rs) in &p.uncovered {
-                    println!("  not run: {f}:{}", rs.iter().map(|(a, b)| if a == b { a.to_string() } else { format!("{a}-{b}") }).collect::<Vec<_>>().join(","));
+                    println!(
+                        "  not run: {f}:{}",
+                        rs.iter()
+                            .map(|(a, b)| if a == b { a.to_string() } else { format!("{a}-{b}") })
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    );
                 }
                 for f in &p.not_measured {
                     println!("  no test loads {f}");
@@ -1076,8 +1261,15 @@ async fn main() -> anyhow::Result<()> {
                 for d in p.files.iter().filter(|d| d.before.is_some()) {
                     println!("  {}: {:.1}% → {:.1}%", d.path, d.before.unwrap_or(0.0), d.now);
                 }
-            } else if let Some(prev) = crate::coverage::history(&root).iter().rev().filter(|p| p.scope == "full").nth(1) {
-                println!("previous full run ({}): {:.1}% → now {:.1}% ({:+.1})", prev.commit.get(..9).unwrap_or(""), prev.pct, r.pct(), r.pct() - prev.pct);
+            } else if let Some(prev) = crate::coverage::history(&root).iter().rev().filter(|p| p.scope == "full").nth(1)
+            {
+                println!(
+                    "previous full run ({}): {:.1}% → now {:.1}% ({:+.1})",
+                    prev.commit.get(..9).unwrap_or(""),
+                    prev.pct,
+                    r.pct(),
+                    r.pct() - prev.pct
+                );
             }
             Ok(())
         }
@@ -1099,7 +1291,15 @@ async fn main() -> anyhow::Result<()> {
             if !affected {
                 anyhow::bail!("only `gm test --affected` is supported: run your full suite with its own command");
             }
-            std::process::exit(affected_tests(&repo, base.as_deref(), rev.as_deref(), cmd.as_deref(), depth, plan, json)?);
+            std::process::exit(affected_tests(
+                &repo,
+                base.as_deref(),
+                rev.as_deref(),
+                cmd.as_deref(),
+                depth,
+                plan,
+                json,
+            )?);
         }
         Cmd::Deps { repo, offline, check, fail_on, json } => {
             let mut inv = deps::inventory(&repo, None)?;
@@ -1112,7 +1312,12 @@ async fn main() -> anyhow::Result<()> {
                 print!("{}", render_deps(&inv));
             }
             let rank = |s: &str| ["critical", "high", "moderate", "low"].iter().position(|x| *x == s).unwrap_or(9);
-            let vuln_fail = fail_on.as_deref().is_some_and(|f| inv.components.iter().flat_map(|c| &c.vulns).any(|v| rank(v.severity.as_deref().unwrap_or("")) <= rank(f)));
+            let vuln_fail = fail_on.as_deref().is_some_and(|f| {
+                inv.components
+                    .iter()
+                    .flat_map(|c| &c.vulns)
+                    .any(|v| rank(v.severity.as_deref().unwrap_or("")) <= rank(f))
+            });
             if check && (inv.summary.license_errors > 0 || vuln_fail) {
                 std::process::exit(1);
             }
@@ -1123,7 +1328,10 @@ async fn main() -> anyhow::Result<()> {
             if !offline {
                 deps::enrich(&mut inv, &repo).await?;
             }
-            let name = std::fs::canonicalize(&repo)?.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into());
+            let name = std::fs::canonicalize(&repo)?
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "project".into());
             let doc = match format.as_str() {
                 "cyclonedx" | "cdx" => deps::cyclonedx(&inv, &name),
                 "spdx" => deps::spdx(&inv, &name),
@@ -1142,7 +1350,12 @@ async fn main() -> anyhow::Result<()> {
         Cmd::Design { repo, write, preview, port, json } => {
             let ds = design::detect(&repo);
             if let Some(app) = preview {
-                let a = ds.apps.iter().find(|a| a.root == app.trim_matches('/')).ok_or_else(|| anyhow::anyhow!("no UI app at `{app}` (found: {})", ds.apps.iter().map(|a| a.root.as_str()).collect::<Vec<_>>().join(", ")))?;
+                let a = ds.apps.iter().find(|a| a.root == app.trim_matches('/')).ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "no UI app at `{app}` (found: {})",
+                        ds.apps.iter().map(|a| a.root.as_str()).collect::<Vec<_>>().join(", ")
+                    )
+                })?;
                 let dir = repo.join(&a.root);
                 let harness = design::write_harness(&dir, a, port)?;
                 eprintln!("gallery of {} components: http://127.0.0.1:{port}/  (Ctrl-C to stop)", a.components.len());
@@ -1266,20 +1479,39 @@ async fn main() -> anyhow::Result<()> {
     }
 }
 
-fn affected_tests(repo: &std::path::Path, base: Option<&str>, rev: Option<&str>, cmd: Option<&str>, depth: usize, plan: bool, json: bool) -> anyhow::Result<i32> {
+fn affected_tests(
+    repo: &std::path::Path,
+    base: Option<&str>,
+    rev: Option<&str>,
+    cmd: Option<&str>,
+    depth: usize,
+    plan: bool,
+    json: bool,
+) -> anyhow::Result<i32> {
     let t0 = std::time::Instant::now();
     let idx = index::CodeIndex::build(repo)?;
     let index_ms = t0.elapsed().as_millis() as u64;
-    let req = impact::Request { base, configured_base: None, rev, depth, sources_only: false, mentions: true, exact_base: false };
+    let req = impact::Request {
+        base,
+        configured_base: None,
+        rev,
+        depth,
+        sources_only: false,
+        mentions: true,
+        exact_base: false,
+    };
     let report = impact::analyze(repo, &idx, &req)?;
     let run = report.runnable_tests(repo);
     let command = report.test_command(repo, cmd);
     let sel = report.selection(&run);
     if plan && json {
-        println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-            "selection": sel, "index_ms": index_ms, "paths": run, "command": command, "changed": report.changed.iter().map(|c| &c.path).collect::<Vec<_>>(),
-            "contract_links": report.contract_links, "commands": report.commands,
-        }))?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "selection": sel, "index_ms": index_ms, "paths": run, "command": command, "changed": report.changed.iter().map(|c| &c.path).collect::<Vec<_>>(),
+                "contract_links": report.contract_links, "commands": report.commands,
+            }))?
+        );
         return Ok(0);
     }
     let what = match (&sel.full_suite, command.is_some()) {
@@ -1290,7 +1522,11 @@ fn affected_tests(repo: &std::path::Path, base: Option<&str>, rev: Option<&str>,
     let what = if report.uncovered.is_empty() {
         what
     } else {
-        format!("{what}; {} changed file(s) in languages gittem doesn't index (e.g. {}) need their own suite", report.uncovered.len(), report.uncovered[0])
+        format!(
+            "{what}; {} changed file(s) in languages gittem doesn't index (e.g. {}) need their own suite",
+            report.uncovered.len(),
+            report.uncovered[0]
+        )
     };
     eprintln!("gm test: {what} (index {index_ms} ms, analysis {} ms)", report.duration_ms);
     let Some(command) = command else { return Ok(0) };
@@ -1300,7 +1536,12 @@ fn affected_tests(repo: &std::path::Path, base: Option<&str>, rev: Option<&str>,
     }
     eprintln!("gm test: {command}");
     // Shown as it runs, and kept (the last 4 MB) to record which tests failed and passed.
-    let mut child = std::process::Command::new("sh").arg("-c").arg(format!("exec 2>&1\n{command}")).current_dir(repo).stdout(std::process::Stdio::piped()).spawn()?;
+    let mut child = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("exec 2>&1\n{command}"))
+        .current_dir(repo)
+        .stdout(std::process::Stdio::piped())
+        .spawn()?;
     let mut kept: Vec<u8> = Vec::new();
     if let Some(mut out) = child.stdout.take() {
         use std::io::{Read, Write};
@@ -1324,7 +1565,11 @@ fn affected_tests(repo: &std::path::Path, base: Option<&str>, rev: Option<&str>,
     let root = up::git_root(repo).unwrap_or(repo.to_path_buf());
     let r = testruns::record(&root, repo, &command, &String::from_utf8_lossy(&kept), "gm test");
     for f in &r.flaky_failed {
-        eprintln!("gm test: `{}` failed, but it's flaky: {}. Run it again before changing code for it.", f.id, f.counts());
+        eprintln!(
+            "gm test: `{}` failed, but it's flaky: {}. Run it again before changing code for it.",
+            f.id,
+            f.counts()
+        );
     }
     for f in &r.flaky_passed {
         eprintln!("gm test: `{}` passed, but it's flaky: {}.", f.id, f.counts());
@@ -1336,12 +1581,46 @@ fn render_deps(inv: &deps::Inventory) -> String {
     use std::fmt::Write;
     let s = &inv.summary;
     let mut o = String::new();
-    let _ = writeln!(o, "{} packages ({} direct, {} dev-only) from {} lockfile(s) in {} ms", s.total, s.direct, s.dev, inv.lockfiles.len(), inv.duration_ms);
-    let _ = writeln!(o, "  by ecosystem: {}", s.by_ecosystem.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", "));
-    let _ = writeln!(o, "  licenses: {} of {} known; {}", s.license_known, s.total, s.by_license_class.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", "));
-    let _ = writeln!(o, "  project license: {} ({}), distribution: {}", inv.project.spdx.as_deref().unwrap_or("none declared"), inv.project.source.as_deref().unwrap_or("no LICENSE file"), inv.distribution);
+    let _ = writeln!(
+        o,
+        "{} packages ({} direct, {} dev-only) from {} lockfile(s) in {} ms",
+        s.total,
+        s.direct,
+        s.dev,
+        inv.lockfiles.len(),
+        inv.duration_ms
+    );
+    let _ = writeln!(
+        o,
+        "  by ecosystem: {}",
+        s.by_ecosystem.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", ")
+    );
+    let _ = writeln!(
+        o,
+        "  licenses: {} of {} known; {}",
+        s.license_known,
+        s.total,
+        s.by_license_class.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", ")
+    );
+    let _ = writeln!(
+        o,
+        "  project license: {} ({}), distribution: {}",
+        inv.project.spdx.as_deref().unwrap_or("none declared"),
+        inv.project.source.as_deref().unwrap_or("no LICENSE file"),
+        inv.distribution
+    );
     if inv.enrichment.status != "none" {
-        let _ = writeln!(o, "  online ({} looked up in {} ms): {} vulnerable packages ({} advisories: {}), {} outdated, {} deprecated", inv.enrichment.looked_up, inv.enrichment.duration_ms, s.vulnerable, s.vulns, s.vulns_by_severity.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", "), s.outdated, s.deprecated);
+        let _ = writeln!(
+            o,
+            "  online ({} looked up in {} ms): {} vulnerable packages ({} advisories: {}), {} outdated, {} deprecated",
+            inv.enrichment.looked_up,
+            inv.enrichment.duration_ms,
+            s.vulnerable,
+            s.vulns,
+            s.vulns_by_severity.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", "),
+            s.outdated,
+            s.deprecated
+        );
         for e in &inv.enrichment.errors {
             let _ = writeln!(o, "  ! {e}");
         }
@@ -1356,12 +1635,34 @@ fn render_deps(inv: &deps::Inventory) -> String {
         }
     }
     let mut vul: Vec<&deps::Component> = inv.components.iter().filter(|c| !c.vulns.is_empty()).collect();
-    vul.sort_by_key(|c| (c.vulns.iter().map(|v| match v.severity.as_deref() { Some("critical") => 0, Some("high") => 1, Some("moderate") => 2, _ => 3 }).min(), c.name.clone()));
+    vul.sort_by_key(|c| {
+        (
+            c.vulns
+                .iter()
+                .map(|v| match v.severity.as_deref() {
+                    Some("critical") => 0,
+                    Some("high") => 1,
+                    Some("moderate") => 2,
+                    _ => 3,
+                })
+                .min(),
+            c.name.clone(),
+        )
+    });
     if !vul.is_empty() {
         let _ = writeln!(o, "\nvulnerable:");
         for c in vul.iter().take(30) {
-            let fix = c.vulns.iter().filter_map(|v| v.fixed.as_deref()).max_by(|a, b| a.len().cmp(&b.len()).then(a.cmp(b)));
-            let _ = writeln!(o, "  {}@{}  {} advisories (worst: {}){}", c.name, c.version, c.vulns.len(), c.vulns[0].severity.as_deref().unwrap_or("?"), fix.map(|f| format!(", fixed in {f}")).unwrap_or_default());
+            let fix =
+                c.vulns.iter().filter_map(|v| v.fixed.as_deref()).max_by(|a, b| a.len().cmp(&b.len()).then(a.cmp(b)));
+            let _ = writeln!(
+                o,
+                "  {}@{}  {} advisories (worst: {}){}",
+                c.name,
+                c.version,
+                c.vulns.len(),
+                c.vulns[0].severity.as_deref().unwrap_or("?"),
+                fix.map(|f| format!(", fixed in {f}")).unwrap_or_default()
+            );
         }
     }
     o
@@ -1370,7 +1671,10 @@ fn render_deps(inv: &deps::Inventory) -> String {
 /// File counts per language, by extension (no index needed).
 pub(crate) fn languages_of(root: &std::path::Path) -> std::collections::BTreeMap<String, usize> {
     let mut m = std::collections::BTreeMap::new();
-    let walker = ignore::WalkBuilder::new(root).hidden(true).filter_entry(|e| !e.file_name().to_str().map(crate::index::skip_dir).unwrap_or(false)).build();
+    let walker = ignore::WalkBuilder::new(root)
+        .hidden(true)
+        .filter_entry(|e| !e.file_name().to_str().map(crate::index::skip_dir).unwrap_or(false))
+        .build();
     for e in walker.flatten() {
         if let Some(l) = crate::index::Lang::from_path(e.path()) {
             *m.entry(l.name().to_string()).or_default() += 1;

@@ -25,8 +25,17 @@ use serde_json::{Value, json};
 use crate::index::skip_dir;
 
 pub const CONFIG_PATH: &str = ".gittem/checks.yaml";
-pub const KINDS: &[&str] =
-    &["forbid_pattern", "require_pattern", "forbid_import", "require_file", "forbid_file", "max_lines", "immutable", "command", "commit_message"];
+pub const KINDS: &[&str] = &[
+    "forbid_pattern",
+    "require_pattern",
+    "forbid_import",
+    "require_file",
+    "forbid_file",
+    "max_lines",
+    "immutable",
+    "command",
+    "commit_message",
+];
 const MAX_VIOLATIONS: usize = 200;
 const MAX_FILE_BYTES: u64 = 2_000_000;
 const ALLOW_MARKER: &str = "gittem-allow:";
@@ -129,13 +138,28 @@ pub struct ParseError {
 }
 
 enum Spec {
-    ForbidPattern { re: Regex, code_only: bool },
-    RequirePattern { re: Regex, within: Option<usize> },
-    ForbidImport { modules: Vec<ModPat>, aliases: Vec<(String, String)> },
+    ForbidPattern {
+        re: Regex,
+        code_only: bool,
+    },
+    RequirePattern {
+        re: Regex,
+        within: Option<usize>,
+    },
+    ForbidImport {
+        modules: Vec<ModPat>,
+        aliases: Vec<(String, String)>,
+    },
     /// `root`: the repository root itself is one of the dirs (`dirs: .`).
-    RequireFile { dirs: GlobSet, root: bool, files: Vec<String> },
+    RequireFile {
+        dirs: GlobSet,
+        root: bool,
+        files: Vec<String>,
+    },
     ForbidFile,
-    MaxLines { max: usize },
+    MaxLines {
+        max: usize,
+    },
     Immutable,
     Command,
     CommitMessage(crate::commits::Rules),
@@ -240,7 +264,10 @@ fn glob_pattern(p: &str) -> String {
 fn glob_set(pats: &[String]) -> Result<GlobSet, String> {
     let mut b = GlobSetBuilder::new();
     for p in pats {
-        let g = GlobBuilder::new(&glob_pattern(p)).literal_separator(true).build().map_err(|e| format!("bad glob `{p}`: {e}"))?;
+        let g = GlobBuilder::new(&glob_pattern(p))
+            .literal_separator(true)
+            .build()
+            .map_err(|e| format!("bad glob `{p}`: {e}"))?;
         b.add(g);
     }
     b.build().map_err(|e| e.to_string())
@@ -249,7 +276,9 @@ fn glob_set(pats: &[String]) -> Result<GlobSet, String> {
 /// Lines where each item of the top-level `checks:` list starts (1-based).
 fn item_lines(text: &str) -> Vec<usize> {
     let lines: Vec<&str> = text.lines().collect();
-    let Some(start) = lines.iter().position(|l| l.trim_end() == "checks:" || l.starts_with("checks:")) else { return vec![] };
+    let Some(start) = lines.iter().position(|l| l.trim_end() == "checks:" || l.starts_with("checks:")) else {
+        return vec![];
+    };
     let mut indent = None;
     let mut out = Vec::new();
     for (i, l) in lines.iter().enumerate().skip(start + 1) {
@@ -298,7 +327,12 @@ pub fn parse(text: &str) -> Config {
         }
     };
     if let Some(v) = raw.version.filter(|v| *v != 1) {
-        cfg.errors.push(ParseError { line: field_line(text, 1, usize::MAX, "version"), column: None, check: None, message: format!("unsupported version {v} (expected 1)") });
+        cfg.errors.push(ParseError {
+            line: field_line(text, 1, usize::MAX, "version"),
+            column: None,
+            check: None,
+            message: format!("unsupported version {v} (expected 1)"),
+        });
     }
     cfg.base = raw.base;
     let starts = item_lines(text);
@@ -321,7 +355,8 @@ pub fn parse(text: &str) -> Config {
                 continue;
             }
         };
-        if rc.id.trim().is_empty() || !rc.id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+        if rc.id.trim().is_empty() || !rc.id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        {
             fail("id", format!("check id `{}` must be non-empty and use only letters, digits, - _ .", rc.id));
             continue;
         }
@@ -342,12 +377,22 @@ pub fn parse(text: &str) -> Config {
         let except = rc.except.clone().map(StrList::into_vec).unwrap_or_default();
         let (include, exclude) = match (glob_set(&paths), glob_set(&except)) {
             (Ok(a), Ok(b)) => (a, b),
-            (Err(e), _) => { fail("paths", format!("`{}`: {e}", rc.id)); continue }
-            (_, Err(e)) => { fail("except", format!("`{}`: {e}", rc.id)); continue }
+            (Err(e), _) => {
+                fail("paths", format!("`{}`: {e}", rc.id));
+                continue;
+            }
+            (_, Err(e)) => {
+                fail("except", format!("`{}`: {e}", rc.id));
+                continue;
+            }
         };
         let regex = |p: &Option<String>| -> Result<Regex, String> {
             let p = p.as_deref().ok_or_else(|| format!("`{}`: {} needs `pattern`", rc.id, rc.kind))?;
-            RegexBuilder::new(p).case_insensitive(rc.ignore_case.unwrap_or(false)).multi_line(true).build().map_err(|e| format!("`{}`: bad pattern: {e}", rc.id))
+            RegexBuilder::new(p)
+                .case_insensitive(rc.ignore_case.unwrap_or(false))
+                .multi_line(true)
+                .build()
+                .map_err(|e| format!("`{}`: bad pattern: {e}", rc.id))
         };
         let mut params = serde_json::Map::new();
         let spec = match kind {
@@ -366,7 +411,10 @@ pub fn parse(text: &str) -> Config {
                         Spec::RequirePattern { re, within: rc.within_lines }
                     }
                 }
-                Err(e) => { fail("pattern", e); continue }
+                Err(e) => {
+                    fail("pattern", e);
+                    continue;
+                }
             },
             Kind::ForbidImport => {
                 let mods = rc.modules.clone().map(StrList::into_vec).unwrap_or_default();
@@ -386,7 +434,10 @@ pub fn parse(text: &str) -> Config {
                         modules.push(ModPat::Prefix(m.clone()));
                     }
                 }
-                if let Some(e) = bad { fail("modules", e); continue }
+                if let Some(e) = bad {
+                    fail("modules", e);
+                    continue;
+                }
                 params.insert("modules".into(), json!(mods));
                 let aliases: Vec<(String, String)> = rc.aliases.clone().unwrap_or_default().into_iter().collect();
                 if !aliases.is_empty() {
@@ -398,12 +449,19 @@ pub fn parse(text: &str) -> Config {
                 let dirs = rc.dirs.clone().map(StrList::into_vec).unwrap_or_default();
                 let files = rc.file.clone().map(StrList::into_vec).unwrap_or_default();
                 if dirs.is_empty() || files.is_empty() {
-                    fail(if dirs.is_empty() { "dirs" } else { "file" }, format!("`{}`: require_file needs `dirs` and `file`", rc.id));
+                    fail(
+                        if dirs.is_empty() { "dirs" } else { "file" },
+                        format!("`{}`: require_file needs `dirs` and `file`", rc.id),
+                    );
                     continue;
                 }
-                let set = match glob_set(&dirs.iter().map(|d| d.trim_end_matches('/').to_string()).collect::<Vec<_>>()) {
+                let set = match glob_set(&dirs.iter().map(|d| d.trim_end_matches('/').to_string()).collect::<Vec<_>>())
+                {
                     Ok(s) => s,
-                    Err(e) => { fail("dirs", format!("`{}`: {e}", rc.id)); continue }
+                    Err(e) => {
+                        fail("dirs", format!("`{}`: {e}", rc.id));
+                        continue;
+                    }
                 };
                 params.insert("dirs".into(), json!(dirs));
                 params.insert("file".into(), json!(files));
@@ -422,7 +480,10 @@ pub fn parse(text: &str) -> Config {
                     params.insert("max".into(), json!(max));
                     Spec::MaxLines { max }
                 }
-                _ => { fail("max", format!("`{}`: max_lines needs `max` (a positive number)", rc.id)); continue }
+                _ => {
+                    fail("max", format!("`{}`: max_lines needs `max` (a positive number)", rc.id));
+                    continue;
+                }
             },
             Kind::Immutable => {
                 if rc.paths.is_none() {
@@ -438,12 +499,23 @@ pub fn parse(text: &str) -> Config {
             Kind::CommitMessage => {
                 let convention = rc.convention.clone().unwrap_or_else(|| "conventional".into());
                 if convention != "conventional" {
-                    fail("convention", format!("`{}`: convention `{convention}` is not known (conventional: Conventional Commits 1.0.0)", rc.id));
+                    fail(
+                        "convention",
+                        format!(
+                            "`{}`: convention `{convention}` is not known (conventional: Conventional Commits 1.0.0)",
+                            rc.id
+                        ),
+                    );
                     continue;
                 }
                 let mut rules = crate::commits::Rules::default();
                 if let Some(t) = rc.types.clone() {
-                    rules.types = t.into_vec().into_iter().map(|t| t.trim().to_ascii_lowercase()).filter(|t| !t.is_empty()).collect();
+                    rules.types = t
+                        .into_vec()
+                        .into_iter()
+                        .map(|t| t.trim().to_ascii_lowercase())
+                        .filter(|t| !t.is_empty())
+                        .collect();
                 }
                 if let Some(n) = rc.max_header {
                     rules.max_header = n;
@@ -522,7 +594,11 @@ pub fn resolve_base(root: &Path, requested: Option<&str>, configured: Option<&st
         None => vec!["main", "master", "origin/main", "origin/master", "HEAD"],
     };
     for c in candidates {
-        let Some(sha) = git(root, &["rev-parse", "--verify", "-q", &format!("{c}^{{commit}}")]).map(|s| s.trim().to_string()) else { continue };
+        let Some(sha) =
+            git(root, &["rev-parse", "--verify", "-q", &format!("{c}^{{commit}}")]).map(|s| s.trim().to_string())
+        else {
+            continue;
+        };
         let mb = git(root, &["merge-base", &sha, &head]).map(|s| s.trim().to_string()).unwrap_or(sha);
         info.base = Some(c.to_string());
         info.base_sha = Some(mb);
@@ -540,7 +616,9 @@ pub fn changed_files(root: &Path, base: &BaseInfo) -> Option<Vec<String>> {
     }
     let mut set = BTreeSet::new();
     match &base.base_sha {
-        Some(sha) => set.extend(nul_list(&git(root, &["diff", "--name-only", "--no-renames", "--relative", "-z", sha])?)),
+        Some(sha) => {
+            set.extend(nul_list(&git(root, &["diff", "--name-only", "--no-renames", "--relative", "-z", sha])?))
+        }
         None if base.note.is_some() && base.note.as_deref().unwrap_or("").starts_with("no commits") => {
             set.extend(nul_list(&git(root, &["ls-files", "-z", "--cached"])?));
         }
@@ -552,7 +630,9 @@ pub fn changed_files(root: &Path, base: &BaseInfo) -> Option<Vec<String>> {
 
 /// Files that existed in the base commit and were modified (`M`) or deleted (`D`) since.
 fn modified_since(root: &Path, sha: &str) -> Vec<(String, char)> {
-    let Some(out) = git(root, &["diff", "--name-status", "--no-renames", "--relative", "-z", sha]) else { return vec![] };
+    let Some(out) = git(root, &["diff", "--name-status", "--no-renames", "--relative", "-z", sha]) else {
+        return vec![];
+    };
     let parts = nul_list(&out);
     parts
         .chunks(2)
@@ -698,7 +778,23 @@ pub fn run(root: &Path, mode: Mode, base: Option<&str>) -> anyhow::Result<CheckR
 /// templates). String literals are kept, so `"#fff"` still matches; `//` inside a string is not a comment.
 pub(crate) fn strip_comments(lines: &[&str], path: &str) -> Vec<String> {
     let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    let hash = matches!(ext.as_str(), "py" | "sh" | "bash" | "zsh" | "yaml" | "yml" | "toml" | "rb" | "pl" | "r" | "cfg" | "ini" | "dockerfile" | "mk") || path.ends_with("Makefile") || path.ends_with("Dockerfile");
+    let hash = matches!(
+        ext.as_str(),
+        "py" | "sh"
+            | "bash"
+            | "zsh"
+            | "yaml"
+            | "yml"
+            | "toml"
+            | "rb"
+            | "pl"
+            | "r"
+            | "cfg"
+            | "ini"
+            | "dockerfile"
+            | "mk"
+    ) || path.ends_with("Makefile")
+        || path.ends_with("Dockerfile");
     let html = matches!(ext.as_str(), "html" | "htm" | "md" | "mdx" | "vue" | "svelte" | "xml" | "svg");
     let cstyle = !hash;
     let mut out = Vec::with_capacity(lines.len());
@@ -784,7 +880,11 @@ fn truncate(s: &str, n: usize) -> String {
 }
 
 fn allowed(lines: &[&str], i: usize, id: &str) -> bool {
-    let has = |l: &str| l.split(ALLOW_MARKER).skip(1).any(|r| r.split(|c: char| c == ',' || c.is_whitespace()).filter(|s| !s.is_empty()).any(|s| s == id || s == "all"));
+    let has = |l: &str| {
+        l.split(ALLOW_MARKER).skip(1).any(|r| {
+            r.split(|c: char| c == ',' || c.is_whitespace()).filter(|s| !s.is_empty()).any(|s| s == id || s == "all")
+        })
+    };
     has(lines[i]) || (i > 0 && has(lines[i - 1]))
 }
 
@@ -792,7 +892,8 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
     let start = Instant::now();
     let mut tree = Tree::walk(root);
     let needs_git = mode == Mode::Change || cfg.checks.iter().any(|c| c.kind == Kind::Immutable && c.enabled);
-    let base_info = if needs_git && cfg.found { resolve_base(root, base, cfg.base.as_deref()) } else { BaseInfo::default() };
+    let base_info =
+        if needs_git && cfg.found { resolve_base(root, base, cfg.base.as_deref()) } else { BaseInfo::default() };
     let mut mode = mode;
     let mut base_info = base_info;
     let changed = if mode == Mode::Change && cfg.found {
@@ -859,7 +960,12 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                             let hay: &str = code.as_ref().map(|c| c[i].as_str()).unwrap_or(l);
                             if let Some(m) = re.find(hay) {
                                 if !allowed(&lines, i, &check.id) {
-                                    hits.push(Violation { path: f.clone(), line: Some(i + 1), excerpt: Some(truncate(l, 200)), message: msg(format!("`{}` is not allowed here", truncate(m.as_str(), 60))) });
+                                    hits.push(Violation {
+                                        path: f.clone(),
+                                        line: Some(i + 1),
+                                        excerpt: Some(truncate(l, 200)),
+                                        message: msg(format!("`{}` is not allowed here", truncate(m.as_str(), 60))),
+                                    });
                                 }
                             }
                         }
@@ -878,7 +984,15 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                         };
                         if !re.is_match(&hay) {
                             let where_ = within.map(|n| format!(" in the first {n} lines")).unwrap_or_default();
-                            add(&mut res, Violation { path: f.clone(), line: Some(1), excerpt: text.lines().next().map(|l| truncate(l, 200)), message: msg(format!("missing `{}`{where_}", re.as_str())) });
+                            add(
+                                &mut res,
+                                Violation {
+                                    path: f.clone(),
+                                    line: Some(1),
+                                    excerpt: text.lines().next().map(|l| truncate(l, 200)),
+                                    message: msg(format!("missing `{}`{where_}", re.as_str())),
+                                },
+                            );
                         }
                     }
                 }
@@ -905,12 +1019,19 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                                     continue;
                                 }
                                 let target = cands.last().cloned().unwrap_or_default();
-                                add(&mut res, Violation {
-                                    path: f.clone(),
-                                    line: Some(imp.line),
-                                    excerpt: lines.get(i).map(|l| truncate(l, 200)),
-                                    message: msg(if target != imp.spec { format!("imports `{}` ({target})", imp.spec) } else { format!("imports `{}`", imp.spec) }),
-                                });
+                                add(
+                                    &mut res,
+                                    Violation {
+                                        path: f.clone(),
+                                        line: Some(imp.line),
+                                        excerpt: lines.get(i).map(|l| truncate(l, 200)),
+                                        message: msg(if target != imp.spec {
+                                            format!("imports `{}` ({target})", imp.spec)
+                                        } else {
+                                            format!("imports `{}`", imp.spec)
+                                        }),
+                                    },
+                                );
                             }
                         }
                     }
@@ -921,13 +1042,18 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                         Some(ch) => d.is_empty() || ch.iter().any(|f| f.starts_with(&format!("{d}/"))),
                     };
                     let mut targets: Vec<&str> = if *at_root { vec![""] } else { vec![] };
-                    targets.extend(tree.dirs.iter().map(String::as_str).filter(|d| dirs.is_match(d) && !check.exclude.is_match(d)));
+                    targets.extend(
+                        tree.dirs.iter().map(String::as_str).filter(|d| dirs.is_match(d) && !check.exclude.is_match(d)),
+                    );
                     for d in targets.into_iter().filter(|d| touched(d)) {
                         res.files_checked += 1;
                         let join = |name: &str| if d.is_empty() { name.to_string() } else { format!("{d}/{name}") };
                         let ok = files.iter().any(|name| {
                             if name.contains(['*', '?', '[', '{']) {
-                                let g = GlobBuilder::new(&join(name)).literal_separator(true).build().map(|g| g.compile_matcher());
+                                let g = GlobBuilder::new(&join(name))
+                                    .literal_separator(true)
+                                    .build()
+                                    .map(|g| g.compile_matcher());
                                 g.map(|g| tree.files.iter().any(|f| g.is_match(f))).unwrap_or(false)
                             } else {
                                 file_set.contains(join(name).as_str()) || root.join(join(name)).exists()
@@ -935,14 +1061,30 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                         });
                         if !ok {
                             let shown = if d.is_empty() { "./".to_string() } else { format!("{d}/") };
-                            add(&mut res, Violation { path: shown, line: None, excerpt: None, message: msg(format!("missing {}", files.join(" or "))) });
+                            add(
+                                &mut res,
+                                Violation {
+                                    path: shown,
+                                    line: None,
+                                    excerpt: None,
+                                    message: msg(format!("missing {}", files.join(" or "))),
+                                },
+                            );
                         }
                     }
                 }
                 Spec::ForbidFile => {
                     for f in candidates.iter().filter(|f| in_scope(f)) {
                         res.files_checked += 1;
-                        add(&mut res, Violation { path: f.clone(), line: None, excerpt: None, message: msg("this file must not be in the repository".into()) });
+                        add(
+                            &mut res,
+                            Violation {
+                                path: f.clone(),
+                                line: None,
+                                excerpt: None,
+                                message: msg("this file must not be in the repository".into()),
+                            },
+                        );
                     }
                 }
                 Spec::MaxLines { max } => {
@@ -951,7 +1093,15 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                         res.files_checked += 1;
                         let n = text.lines().count();
                         if n > *max {
-                            add(&mut res, Violation { path: f.clone(), line: Some(max + 1), excerpt: None, message: msg(format!("{n} lines (max {max})")) });
+                            add(
+                                &mut res,
+                                Violation {
+                                    path: f.clone(),
+                                    line: Some(max + 1),
+                                    excerpt: None,
+                                    message: msg(format!("{n} lines (max {max})")),
+                                },
+                            );
                         }
                     }
                 }
@@ -965,22 +1115,47 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                             res.files_checked += 1;
                             let line = if *st == 'M' { first_changed_line(root, sha, f) } else { None };
                             let what = if *st == 'D' { "deleted" } else { "modified" };
-                            add(&mut res, Violation { path: f.clone(), line, excerpt: None, message: msg(format!("{what} since {}; files matching this rule are immutable once they exist", &sha[..sha.len().min(10)])) });
+                            add(
+                                &mut res,
+                                Violation {
+                                    path: f.clone(),
+                                    line,
+                                    excerpt: None,
+                                    message: msg(format!(
+                                        "{what} since {}; files matching this rule are immutable once they exist",
+                                        &sha[..sha.len().min(10)]
+                                    )),
+                                },
+                            );
                         }
                     }
                 },
                 Spec::Command => {
                     res.status = "planned".into();
-                    res.note = Some("command checks will run as node jobs; the hub never executes them on request".into());
+                    res.note =
+                        Some("command checks will run as node jobs; the hub never executes them on request".into());
                 }
                 Spec::CommitMessage(rules) => match (&base_info.base_sha, mode) {
                     (Some(sha), Mode::Change) => match crate::commits::log(root, &format!("{sha}..HEAD"), rules) {
                         Ok(commits) => {
-                            res.note = Some(format!("{} commit{} since {}", commits.len(), if commits.len() == 1 { "" } else { "s" }, &sha[..sha.len().min(10)]));
+                            res.note = Some(format!(
+                                "{} commit{} since {}",
+                                commits.len(),
+                                if commits.len() == 1 { "" } else { "s" },
+                                &sha[..sha.len().min(10)]
+                            ));
                             for c in commits {
                                 res.files_checked += 1;
                                 if let Some(p) = c.problem {
-                                    add(&mut res, Violation { path: format!("commit {}", &c.sha[..c.sha.len().min(10)]), line: None, excerpt: Some(truncate(&c.header, 200)), message: msg(p) });
+                                    add(
+                                        &mut res,
+                                        Violation {
+                                            path: format!("commit {}", &c.sha[..c.sha.len().min(10)]),
+                                            line: None,
+                                            excerpt: Some(truncate(&c.header, 200)),
+                                            message: msg(p),
+                                        },
+                                    );
                                 }
                             }
                         }
@@ -991,7 +1166,13 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                     },
                     _ => {
                         res.status = "skipped".into();
-                        res.note = Some(base_info.note.clone().filter(|_| mode == Mode::Change).unwrap_or_else(|| "checks the commits of a change, against a base".into()));
+                        res.note = Some(
+                            base_info
+                                .note
+                                .clone()
+                                .filter(|_| mode == Mode::Change)
+                                .unwrap_or_else(|| "checks the commits of a change, against a base".into()),
+                        );
                     }
                 },
             }
@@ -1043,7 +1224,9 @@ pub fn check_message(cfg: &Config, text: &str) -> Vec<(String, String, String)> 
         .iter()
         .filter(|c| c.enabled)
         .filter_map(|c| match &c.spec {
-            Spec::CommitMessage(rules) => crate::commits::parse(&text, rules).err().map(|e| (c.id.clone(), c.severity.clone(), c.message.clone().unwrap_or(e))),
+            Spec::CommitMessage(rules) => crate::commits::parse(&text, rules)
+                .err()
+                .map(|e| (c.id.clone(), c.severity.clone(), c.message.clone().unwrap_or(e))),
             _ => None,
         })
         .collect()
@@ -1070,7 +1253,13 @@ pub fn render(r: &CheckReport) -> String {
         }
         _ => format!("whole tree · {} files", r.files_scanned),
     };
-    let _ = writeln!(o, "gm check · {} check{} · {scope} · {} ms", r.checks.len(), if r.checks.len() == 1 { "" } else { "s" }, r.duration_ms);
+    let _ = writeln!(
+        o,
+        "gm check · {} check{} · {scope} · {} ms",
+        r.checks.len(),
+        if r.checks.len() == 1 { "" } else { "s" },
+        r.duration_ms
+    );
     if let Some(n) = &r.base.note {
         let _ = writeln!(o, "  note: {n}");
     }
@@ -1088,7 +1277,11 @@ pub fn render(r: &CheckReport) -> String {
             ("planned", _) => "plan",
             _ => "skip",
         };
-        let count = if c.violation_count > 0 { format!("  ({} violation{})", c.violation_count, if c.violation_count == 1 { "" } else { "s" }) } else { String::new() };
+        let count = if c.violation_count > 0 {
+            format!("  ({} violation{})", c.violation_count, if c.violation_count == 1 { "" } else { "s" })
+        } else {
+            String::new()
+        };
         let _ = writeln!(o, "  {tag}  {:<w$}  {}{count}", c.def.id, c.def.description);
         if let Some(n) = &c.note {
             let _ = writeln!(o, "        {:<w$}  {n}", "");

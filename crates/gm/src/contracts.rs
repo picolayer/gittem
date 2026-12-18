@@ -89,7 +89,13 @@ fn norm_path(p: &str) -> String {
     let p = p.trim().trim_end_matches('/');
     let segs: Vec<String> = p
         .split('/')
-        .map(|s| if s.starts_with('{') || s.starts_with(':') || s.starts_with('<') { "{}".to_string() } else { s.to_ascii_lowercase() })
+        .map(|s| {
+            if s.starts_with('{') || s.starts_with(':') || s.starts_with('<') {
+                "{}".to_string()
+            } else {
+                s.to_ascii_lowercase()
+            }
+        })
         .collect();
     let j = segs.join("/");
     if j.starts_with('/') { j } else { format!("/{j}") }
@@ -112,7 +118,10 @@ fn python_providers(path: &str, text: &str, out: &mut Vec<Provider>) {
     let route = re(&ROUTE, r#"^\s*@\w+\.(get|post|put|patch|delete|api_route)\(\s*["']([^"']*)["']"#);
     let prefix = re(&PREFIX, r#"APIRouter\([^)]*prefix\s*=\s*["']([^"']+)["']"#);
     let name_arg = re(&NAME, r#"name\s*=\s*["'](\w+)["']"#);
-    let resolver = re(&RESOLVER, r"^\s*(\w+)\s*(?::[^=]+)?=\s*strawberry\.(?:field|mutation|subscription)\([^)]*resolver\s*=\s*(\w+)");
+    let resolver = re(
+        &RESOLVER,
+        r"^\s*(\w+)\s*(?::[^=]+)?=\s*strawberry\.(?:field|mutation|subscription)\([^)]*resolver\s*=\s*(\w+)",
+    );
     let has_gql = text.contains("strawberry");
     let has_http = text.contains("APIRouter") || text.contains("FastAPI");
     if !has_gql && !has_http {
@@ -129,7 +138,9 @@ fn python_providers(path: &str, text: &str, out: &mut Vec<Provider>) {
         .unwrap_or_default();
     let is_root = |class: &str| {
         schema_roots.iter().any(|r| r == class)
-            || ["Query", "Queries", "Mutation", "Mutations", "Subscription", "Subscriptions"].iter().any(|s| class.ends_with(s))
+            || ["Query", "Queries", "Mutation", "Mutations", "Subscription", "Subscriptions"]
+                .iter()
+                .any(|s| class.ends_with(s))
     };
     let mut class = String::new();
     let lines: Vec<&str> = text.lines().collect();
@@ -142,23 +153,49 @@ fn python_providers(path: &str, text: &str, out: &mut Vec<Provider>) {
         if has_gql && !is_root(&class) && t.starts_with("@strawberry.") {
             continue;
         }
-        if has_gql && (t.starts_with("@strawberry.field") || t.starts_with("@strawberry.mutation") || t.starts_with("@strawberry.subscription")) {
+        if has_gql
+            && (t.starts_with("@strawberry.field")
+                || t.starts_with("@strawberry.mutation")
+                || t.starts_with("@strawberry.subscription"))
+        {
             let renamed = name_arg.captures(t).map(|c| c[1].to_string());
-            if let Some((j, fname)) = lines.iter().enumerate().skip(i + 1).take(8).find_map(|(j, x)| def.captures(x).map(|c| (j, c[1].to_string()))) {
+            if let Some((j, fname)) = lines
+                .iter()
+                .enumerate()
+                .skip(i + 1)
+                .take(8)
+                .find_map(|(j, x)| def.captures(x).map(|c| (j, c[1].to_string())))
+            {
                 let field = renamed.unwrap_or_else(|| camel(&fname));
                 out.push(Provider { key: format!("graphql:{field}"), path: path.into(), symbol: fname, line: j + 1 });
             }
         } else if has_gql && is_root(&class) && t.contains("strawberry.") && t.contains("resolver") {
             if let Some(c) = resolver.captures(l) {
                 let field = name_arg.captures(t).map(|c| c[1].to_string()).unwrap_or_else(|| camel(&c[1]));
-                out.push(Provider { key: format!("graphql:{field}"), path: path.into(), symbol: c[2].to_string(), line: i + 1 });
+                out.push(Provider {
+                    key: format!("graphql:{field}"),
+                    path: path.into(),
+                    symbol: c[2].to_string(),
+                    line: i + 1,
+                });
             }
         } else if has_http && t.starts_with('@') {
             if let Some(c) = route.captures(l) {
-                if let Some((j, fname)) = lines.iter().enumerate().skip(i + 1).take(8).find_map(|(j, x)| def.captures(x).map(|c| (j, c[1].to_string()))) {
+                if let Some((j, fname)) = lines
+                    .iter()
+                    .enumerate()
+                    .skip(i + 1)
+                    .take(8)
+                    .find_map(|(j, x)| def.captures(x).map(|c| (j, c[1].to_string())))
+                {
                     let method = if &c[1] == "api_route" { "ANY".to_string() } else { c[1].to_ascii_uppercase() };
                     let full = format!("{}/{}", router_prefix.trim_end_matches('/'), c[2].trim_start_matches('/'));
-                    out.push(Provider { key: format!("http:{method} {}", norm_path(&full)), path: path.into(), symbol: fname, line: j + 1 });
+                    out.push(Provider {
+                        key: format!("http:{method} {}", norm_path(&full)),
+                        path: path.into(),
+                        symbol: fname,
+                        line: j + 1,
+                    });
                 }
             }
         }
@@ -198,13 +235,33 @@ fn csharp_providers(path: &str, text: &str, out: &mut Vec<Provider>) {
         }
         if let Some(c) = verb.captures(l) {
             let sub = c.get(2).map(|m| m.as_str()).unwrap_or("");
-            let full = if sub.starts_with('/') || sub.starts_with('~') { sub.trim_start_matches('~').to_string() } else { format!("{}/{}", base.trim_end_matches('/'), sub) };
-            if let Some((j, m)) = lines.iter().enumerate().skip(i + 1).take(6).find_map(|(j, x)| method.captures(x).map(|c| (j, c[1].to_string()))) {
-                out.push(Provider { key: format!("http:{} {}", c[1].to_ascii_uppercase(), norm_path(&full)), path: path.into(), symbol: m, line: j + 1 });
+            let full = if sub.starts_with('/') || sub.starts_with('~') {
+                sub.trim_start_matches('~').to_string()
+            } else {
+                format!("{}/{}", base.trim_end_matches('/'), sub)
+            };
+            if let Some((j, m)) = lines
+                .iter()
+                .enumerate()
+                .skip(i + 1)
+                .take(6)
+                .find_map(|(j, x)| method.captures(x).map(|c| (j, c[1].to_string())))
+            {
+                out.push(Provider {
+                    key: format!("http:{} {}", c[1].to_ascii_uppercase(), norm_path(&full)),
+                    path: path.into(),
+                    symbol: m,
+                    line: j + 1,
+                });
             }
         } else if let Some(c) = map.captures(l) {
             let sym = c.get(3).map(|m| m.as_str().to_string()).unwrap_or_else(|| format!("Map{}", &c[1]));
-            out.push(Provider { key: format!("http:{} {}", c[1].to_ascii_uppercase(), norm_path(&c[2])), path: path.into(), symbol: sym, line: i + 1 });
+            out.push(Provider {
+                key: format!("http:{} {}", c[1].to_ascii_uppercase(), norm_path(&c[2])),
+                path: path.into(),
+                symbol: sym,
+                line: i + 1,
+            });
         }
     }
 }
@@ -339,7 +396,8 @@ fn prose_ranges(text: &str, py: bool) -> Vec<(usize, usize)> {
     for line in text.split_inclusive('\n') {
         let t = line.trim_start();
         let indent = line.len() - t.len();
-        let comment = if py { t.starts_with('#') } else { t.starts_with("//") || t.starts_with('*') || t.starts_with("/*") };
+        let comment =
+            if py { t.starts_with('#') } else { t.starts_with("//") || t.starts_with('*') || t.starts_with("/*") };
         if comment {
             out.push((at + indent, at + line.len()));
         } else if let Some(i) = line.find(if py { " #" } else { " //" }) {
@@ -409,20 +467,21 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
     }
     c.stats.graphql_resolvers = providers.iter().filter(|p| p.key.starts_with("graphql:")).count();
     c.stats.http_routes = providers.iter().filter(|p| p.key.starts_with("http:")).count();
-    let provider_lang: HashMap<String, String> = providers
-        .iter()
-        .map(|p| (p.key.clone(), p.path.rsplit('.').next().unwrap_or("").to_string()))
-        .collect();
+    let provider_lang: HashMap<String, String> =
+        providers.iter().map(|p| (p.key.clone(), p.path.rsplit('.').next().unwrap_or("").to_string())).collect();
     for p in providers {
         c.providers.entry(p.path.clone()).or_default().push(p);
     }
-    let gql_fields: BTreeSet<String> = provider_lang.keys().filter_map(|k| k.strip_prefix("graphql:").map(String::from)).collect();
+    let gql_fields: BTreeSet<String> =
+        provider_lang.keys().filter_map(|k| k.strip_prefix("graphql:").map(String::from)).collect();
 
     let contents: HashMap<&str, &str> = idx.files.iter().map(|f| (f.path.as_str(), &*f.content)).collect();
 
     // 2. GraphQL documents (not schema files) and the code generated from them.
     let mut walker = ignore::WalkBuilder::new(root);
-    walker.hidden(false).filter_entry(|e| !e.file_name().to_str().is_some_and(crate::index::skip_dir) && e.file_name() != ".git");
+    walker
+        .hidden(false)
+        .filter_entry(|e| !e.file_name().to_str().is_some_and(crate::index::skip_dir) && e.file_name() != ".git");
     for e in walker.build().flatten() {
         let p = e.path();
         let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("");
@@ -445,7 +504,10 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
         for (name, fields) in &ops {
             let wanted: Vec<&String> = fields.iter().filter(|f| gql_fields.contains(*f)).collect();
             for f in &wanted {
-                c.consumers.entry(format!("graphql:{f}")).or_default().insert(rel.clone(), format!("operation {}", name.as_deref().unwrap_or(f)));
+                c.consumers
+                    .entry(format!("graphql:{f}"))
+                    .or_default()
+                    .insert(rel.clone(), format!("operation {}", name.as_deref().unwrap_or(f)));
             }
             let Some(n) = name else { continue };
             // Code using what is generated from this operation consumes the operation's fields.
@@ -462,13 +524,20 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
             let p = pascal(n);
             let marks = [format!(".{p}.ExecuteAsync"), format!(".{p}.Watch("), format!("I{p}Result"), format!("I{p}_")];
             for (user, _) in idx.files_using(&p).into_iter().chain(idx.files_using(&format!("I{p}Result"))) {
-                if user.ends_with(".cs") && top_dir(user) == scope && contents.get(user).is_some_and(|t| marks.iter().any(|m| t.contains(m.as_str()))) {
+                if user.ends_with(".cs")
+                    && top_dir(user) == scope
+                    && contents.get(user).is_some_and(|t| marks.iter().any(|m| t.contains(m.as_str())))
+                {
                     users.insert(user.to_string());
                 }
             }
             for u in &users {
                 for f in &wanted {
-                    c.consumers.entry(format!("graphql:{f}")).or_default().entry(u.clone()).or_insert_with(|| format!("uses {} from {rel}", pascal(n)));
+                    c.consumers
+                        .entry(format!("graphql:{f}"))
+                        .or_default()
+                        .entry(u.clone())
+                        .or_insert_with(|| format!("uses {} from {rel}", pascal(n)));
                 }
             }
             c.document_users.entry(rel.clone()).or_default().extend(users);
@@ -477,16 +546,21 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
 
     // 3. Queries embedded in code (another language than the resolver), and HTTP path literals.
     static EMBEDDED: OnceLock<Regex> = OnceLock::new();
-    let embedded = re(&EMBEDDED, r"\b(?:query|mutation|subscription)\b\s*(\w+)?\s*(?:\([^)]*\))?\s*\{\s*(?:\w+\s*:\s*)?(\w+)");
+    let embedded =
+        re(&EMBEDDED, r"\b(?:query|mutation|subscription)\b\s*(\w+)?\s*(?:\([^)]*\))?\s*\{\s*(?:\w+\s*:\s*)?(\w+)");
     let routes: Vec<(String, String, String)> = provider_lang
         .iter()
         .filter_map(|(k, lang)| {
             let path = k.strip_prefix("http:")?.split_once(' ')?.1;
             let pre = static_prefix(path);
-            (pre.len() >= 5 && pre.matches('/').count() >= 2).then(|| (k.clone(), pre.trim_start_matches('/').to_string(), lang.clone()))
+            (pre.len() >= 5 && pre.matches('/').count() >= 2)
+                .then(|| (k.clone(), pre.trim_start_matches('/').to_string(), lang.clone()))
         })
         .collect();
-    let route_ac = aho_corasick::AhoCorasickBuilder::new().ascii_case_insensitive(true).build(routes.iter().map(|r| r.1.as_str())).ok();
+    let route_ac = aho_corasick::AhoCorasickBuilder::new()
+        .ascii_case_insensitive(true)
+        .build(routes.iter().map(|r| r.1.as_str()))
+        .ok();
     for f in &idx.files {
         let ext = f.path.rsplit('.').next().unwrap_or("");
         let text: &str = &f.content;
@@ -495,7 +569,11 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
                 let field = &m[2];
                 let key = format!("graphql:{field}");
                 if provider_lang.contains_key(&key) && !c.providers.contains_key(&f.path) {
-                    c.consumers.entry(key).or_default().entry(f.path.clone()).or_insert_with(|| format!("embedded {}", m.get(1).map_or(field, |n| n.as_str())));
+                    c.consumers
+                        .entry(key)
+                        .or_default()
+                        .entry(f.path.clone())
+                        .or_insert_with(|| format!("embedded {}", m.get(1).map_or(field, |n| n.as_str())));
                 }
             }
         }
@@ -515,7 +593,13 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
                 let starts = quote(before)
                     || (before == b'/' && m.start() >= 2 && {
                         let c = b[m.start() - 2];
-                        quote(c) || c == b'}' || c.is_ascii_alphanumeric() || c == b'.' || c == b':' || c == b'-' || c == b'+'
+                        quote(c)
+                            || c == b'}'
+                            || c.is_ascii_alphanumeric()
+                            || c == b'.'
+                            || c == b':'
+                            || c == b'-'
+                            || c == b'+'
                     });
                 let after = b.get(m.end()).copied().unwrap_or(b'"');
                 let ends = quote(after) || matches!(after, b'/' | b'?' | b'{' | b'$' | b'#');
@@ -526,7 +610,11 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
                 if ranges.iter().any(|&(a, z)| m.start() >= a && m.start() < z) {
                     continue;
                 }
-                c.consumers.entry(key.clone()).or_default().entry(f.path.clone()).or_insert_with(|| "calls the route".into());
+                c.consumers
+                    .entry(key.clone())
+                    .or_default()
+                    .entry(f.path.clone())
+                    .or_insert_with(|| "calls the route".into());
             }
         }
     }
@@ -583,7 +671,14 @@ mod tests {
         let mut out = Vec::new();
         python_providers("api/schema.py", py, &mut out);
         let keys: Vec<(&str, &str)> = out.iter().map(|p| (p.key.as_str(), p.symbol.as_str())).collect();
-        assert_eq!(keys, vec![("graphql:aggregatedData", "aggregated_data"), ("graphql:me", "current_user"), ("graphql:thing", "get_thing")]);
+        assert_eq!(
+            keys,
+            vec![
+                ("graphql:aggregatedData", "aggregated_data"),
+                ("graphql:me", "current_user"),
+                ("graphql:thing", "get_thing")
+            ]
+        );
 
         let fast = "router = APIRouter(prefix=\"/api/wells\")\n@router.get(\"/{well_id}/status\")\nasync def well_status(well_id: int): ...\n";
         let mut out = Vec::new();

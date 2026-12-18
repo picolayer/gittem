@@ -18,9 +18,11 @@ use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 
-static ANSI: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]").unwrap());
+static ANSI: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]").unwrap());
 /// A trailing duration: ` 3ms`, ` 1.2s`, ` (5 ms)`.
-static JS_TIME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\s+\(?\d+(\.\d+)?\s?m?s\)?$").unwrap());
+static JS_TIME: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"\s+\(?\d+(\.\d+)?\s?m?s\)?$").unwrap());
 
 /// Runs kept: the newest, by line.
 const KEEP_RUNS: usize = 2000;
@@ -75,7 +77,11 @@ pub struct Flaky {
 impl Flaky {
     /// The test's file, when its id names one (pytest, vitest, jest).
     pub fn file(&self) -> Option<&str> {
-        self.id.split_once("::").map(|(f, _)| f).filter(|f| f.ends_with(".py")).or_else(|| self.id.split_once(" > ").map(|(f, _)| f).filter(|f| js_file(f)))
+        self.id
+            .split_once("::")
+            .map(|(f, _)| f)
+            .filter(|f| f.ends_with(".py"))
+            .or_else(|| self.id.split_once(" > ").map(|(f, _)| f).filter(|f| js_file(f)))
     }
 
     /// The test function's name: `test_x` in `a/test_b.py::TestC::test_x[1]`, `TestX` in
@@ -137,7 +143,8 @@ pub fn parse(output: &str) -> Parsed {
         // go test -json
         if t.starts_with("{\"") && t.contains("\"Action\"") {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(t) {
-                let (act, pkg, test) = (v["Action"].as_str().unwrap_or(""), v["Package"].as_str().unwrap_or(""), v["Test"].as_str());
+                let (act, pkg, test) =
+                    (v["Action"].as_str().unwrap_or(""), v["Package"].as_str().unwrap_or(""), v["Test"].as_str());
                 p.runner = "go";
                 match (act, test) {
                     ("pass", Some(tn)) if !tn.contains('/') => p.passed.push(format!("{pkg}.{tn}")),
@@ -193,7 +200,9 @@ pub fn parse(output: &str) -> Parsed {
         if let Some(rest) = t.strip_prefix("Running ") {
             // "Running unittests src/lib.rs (target/debug/deps/gm-0123abcd)", on Windows
             // "Running tests\main.rs (target\ci\deps\tests-0123abcd.exe)".
-            if let Some(b) = rest.rsplit(['/', '\\']).next().and_then(|x| x.strip_suffix(')')).map(|x| x.trim_end_matches(".exe")) {
+            if let Some(b) =
+                rest.rsplit(['/', '\\']).next().and_then(|x| x.strip_suffix(')')).map(|x| x.trim_end_matches(".exe"))
+            {
                 cargo_bin = b.rsplit_once('-').map(|(n, _)| n.to_string()).unwrap_or_else(|| b.to_string());
                 in_doctests = false;
             }
@@ -229,7 +238,9 @@ pub fn parse(output: &str) -> Parsed {
         // summary: keep the longer.
         let all = v.clone();
         v.retain(|x| match x.split_once(" > ") {
-            Some((file, name)) if js_file(file) && !name.contains(" > ") => !all.iter().any(|y| y.len() > x.len() && y.starts_with(&format!("{file} > ")) && y.ends_with(&format!(" > {name}"))),
+            Some((file, name)) if js_file(file) && !name.contains(" > ") => !all.iter().any(|y| {
+                y.len() > x.len() && y.starts_with(&format!("{file} > ")) && y.ends_with(&format!(" > {name}"))
+            }),
             _ => true,
         });
     }
@@ -254,7 +265,11 @@ fn js_line(t: &str, current: &mut Option<String>, p: &mut Parsed) -> bool {
             return rest.trim().to_string();
         }
         match s.split_once("  ") {
-            Some((label, rest)) if !label.contains('/') && rest.trim_start().split([' ', ':']).next().is_some_and(js_file) => rest.trim_start().to_string(),
+            Some((label, rest))
+                if !label.contains('/') && rest.trim_start().split([' ', ':']).next().is_some_and(js_file) =>
+            {
+                rest.trim_start().to_string()
+            }
             _ => s.to_string(),
         }
     };
@@ -277,7 +292,11 @@ fn js_line(t: &str, current: &mut Option<String>, p: &mut Parsed) -> bool {
             if p.runner == "vitest" && mark != "❯ " {
                 if let Some(f) = current.as_ref() {
                     let id = format!("{f} > {}", untime(&rest));
-                    if ok { p.passed.push(id) } else { p.failed.push(id) }
+                    if ok {
+                        p.passed.push(id)
+                    } else {
+                        p.failed.push(id)
+                    }
                     return true;
                 }
             }
@@ -317,7 +336,8 @@ fn js_line(t: &str, current: &mut Option<String>, p: &mut Parsed) -> bool {
         }
     }
     // Summaries: vitest `Test Files  1 failed | 1 passed (2)`, jest `Tests:       1 failed, 4 passed, 5 total`.
-    let vitest_summary = t.starts_with("Test Files ") && t.ends_with(')') && (t.contains("passed") || t.contains("failed"));
+    let vitest_summary =
+        t.starts_with("Test Files ") && t.ends_with(')') && (t.contains("passed") || t.contains("failed"));
     let jest_summary = t.starts_with("Tests:") && t.ends_with("total");
     if vitest_summary || jest_summary {
         p.complete = true;
@@ -332,13 +352,31 @@ fn js_line(t: &str, current: &mut Option<String>, p: &mut Parsed) -> bool {
 /// A vitest or jest command that picks tests by name (`-t`), so a passing file doesn't say each of
 /// its tests passed.
 fn js_filtered(cmd: &str) -> bool {
-    cmd.split_whitespace().any(|w| w == "-t" || w.starts_with("--testNamePattern") || w.starts_with("--grep") || w.starts_with("-t="))
+    cmd.split_whitespace()
+        .any(|w| w == "-t" || w.starts_with("--testNamePattern") || w.starts_with("--grep") || w.starts_with("-t="))
 }
 
 /// What a vitest or jest command narrows its files to: the filters it names (substrings of a
 /// path), or None for every file.
 pub fn js_selection(cmd: &str) -> Option<Vec<String>> {
-    const TAKES: &[&str] = &["-t", "-c", "--config", "--project", "--reporter", "--root", "-r", "--dir", "--environment", "--shard", "--maxWorkers", "--testTimeout", "--testNamePattern", "--outputFile", "--pool", "--mode"];
+    const TAKES: &[&str] = &[
+        "-t",
+        "-c",
+        "--config",
+        "--project",
+        "--reporter",
+        "--root",
+        "-r",
+        "--dir",
+        "--environment",
+        "--shard",
+        "--maxWorkers",
+        "--testTimeout",
+        "--testNamePattern",
+        "--outputFile",
+        "--pool",
+        "--mode",
+    ];
     let words: Vec<&str> = cmd.split_whitespace().collect();
     let start = words.iter().position(|w| w.ends_with("vitest") || w.ends_with("jest"))?;
     let mut out = Vec::new();
@@ -371,7 +409,23 @@ fn pytest_summary(t: &str) -> bool {
     time.ends_with('s')
         && time.trim_end_matches('s').replace(['.', ':'], "").chars().all(|c| c.is_ascii_digit())
         && counts.split(", ").all(|c| {
-            c.split_once(' ').is_some_and(|(n, w)| n.chars().all(|d| d.is_ascii_digit()) && matches!(w, "passed" | "failed" | "error" | "errors" | "skipped" | "deselected" | "xfailed" | "xpassed" | "warning" | "warnings" | "rerun"))
+            c.split_once(' ').is_some_and(|(n, w)| {
+                n.chars().all(|d| d.is_ascii_digit())
+                    && matches!(
+                        w,
+                        "passed"
+                            | "failed"
+                            | "error"
+                            | "errors"
+                            | "skipped"
+                            | "deselected"
+                            | "xfailed"
+                            | "xpassed"
+                            | "warning"
+                            | "warnings"
+                            | "rerun"
+                    )
+            })
         })
 }
 
@@ -435,10 +489,13 @@ pub fn pytest_selection(cmd: &str, cwd_rel: &str) -> Option<Vec<String>> {
         let w = w.trim_matches(|c| c == '"' || c == '\'');
         let base = w.split('=').next().unwrap_or(w);
         match base {
-            "-k" | "-m" | "--lf" | "--last-failed" | "--deselect" | "-x" | "--exitfirst" | "--maxfail" | "--sw" | "--stepwise" | "--sw-skip" | "--co" | "--collect-only" | "--ignore" | "--ignore-glob" => return None,
+            "-k" | "-m" | "--lf" | "--last-failed" | "--deselect" | "-x" | "--exitfirst" | "--maxfail" | "--sw"
+            | "--stepwise" | "--sw-skip" | "--co" | "--collect-only" | "--ignore" | "--ignore-glob" => return None,
             _ if w.starts_with("-k") || w.starts_with("-m") && w.len() > 2 => return None,
             // Options that take a value as the next word.
-            "-p" | "-c" | "-o" | "-n" | "-W" | "--rootdir" | "--tb" | "--junitxml" | "--junit-xml" | "--cov" | "--cov-report" | "--durations" | "--timeout" | "-r" | "--basetemp" | "--confcutdir" | "--dist" | "--log-level" | "--color" | "--import-mode" => {
+            "-p" | "-c" | "-o" | "-n" | "-W" | "--rootdir" | "--tb" | "--junitxml" | "--junit-xml" | "--cov"
+            | "--cov-report" | "--durations" | "--timeout" | "-r" | "--basetemp" | "--confcutdir" | "--dist"
+            | "--log-level" | "--color" | "--import-mode" => {
                 if !w.contains('=') {
                     it.next();
                 }
@@ -457,7 +514,8 @@ pub fn pytest_selection(cmd: &str, cwd_rel: &str) -> Option<Vec<String>> {
 }
 
 fn go_filtered(cmd: &str) -> bool {
-    cmd.split_whitespace().any(|w| w == "-run" || w.starts_with("-run=") || w == "-skip" || w.starts_with("-skip=") || w == "-failfast")
+    cmd.split_whitespace()
+        .any(|w| w == "-run" || w.starts_with("-run=") || w == "-skip" || w.starts_with("-skip=") || w == "-failfast")
 }
 
 // ---- the code a run saw ----
@@ -465,7 +523,15 @@ fn go_filtered(cmd: &str) -> bool {
 /// The commit plus every changed or untracked file's content, as one id. None outside git.
 pub fn tree_id(root: &Path) -> Option<(String, String)> {
     let git = |args: &[&str]| -> Option<Vec<u8>> {
-        let o = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").stderr(Stdio::null()).output().ok()?;
+        let o = Command::new(crate::sysdetect::git())
+            .arg("-C")
+            .arg(root)
+            .args(["-c", "core.fsmonitor=false"])
+            .args(args)
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
         o.status.success().then_some(o.stdout)
     };
     let head = String::from_utf8(git(&["rev-parse", "HEAD"])?).ok()?.trim().to_string();
@@ -473,8 +539,23 @@ pub fn tree_id(root: &Path) -> Option<(String, String)> {
     // What test runs write themselves (caches, bytecode, coverage data) isn't the code.
     let made_by_runs = |p: &[u8]| {
         let p = String::from_utf8_lossy(p);
-        p.split('/').any(|s| matches!(s, "__pycache__" | ".pytest_cache" | ".mypy_cache" | ".ruff_cache" | ".hypothesis" | ".tox" | ".nox" | "node_modules" | ".coverage" | "htmlcov" | "coverage" | ".nyc_output"))
-            || p.ends_with(".pyc")
+        p.split('/').any(|s| {
+            matches!(
+                s,
+                "__pycache__"
+                    | ".pytest_cache"
+                    | ".mypy_cache"
+                    | ".ruff_cache"
+                    | ".hypothesis"
+                    | ".tox"
+                    | ".nox"
+                    | "node_modules"
+                    | ".coverage"
+                    | "htmlcov"
+                    | "coverage"
+                    | ".nyc_output"
+            )
+        }) || p.ends_with(".pyc")
             || p.starts_with("target/")
             || p.rsplit('/').next().is_some_and(|f| f.starts_with(".coverage") || f == "junit.xml")
     };
@@ -513,7 +594,11 @@ fn dir(root: &Path) -> PathBuf {
 }
 
 pub fn runs(root: &Path) -> Vec<Run> {
-    std::fs::read_to_string(dir(root).join("runs.jsonl")).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+    std::fs::read_to_string(dir(root).join("runs.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
 }
 
 /// What recording a run found.
@@ -544,7 +629,13 @@ pub fn record(root: &Path, cwd: &Path, cmd: &str, output: &str, source: &str) ->
     let cwd_rel = rel_of(cwd);
     // pytest ids are relative to its rootdir: make them repo-relative.
     let js = matches!(p.runner, "vitest" | "jest");
-    let base = if p.runner == "pytest" { p.rootdir.as_ref().map(|r| rel_of(Path::new(r))).unwrap_or_else(|| cwd_rel.clone()) } else if js { cwd_rel.clone() } else { String::new() };
+    let base = if p.runner == "pytest" {
+        p.rootdir.as_ref().map(|r| rel_of(Path::new(r))).unwrap_or_else(|| cwd_rel.clone())
+    } else if js {
+        cwd_rel.clone()
+    } else {
+        String::new()
+    };
     let fix = |id: &String| if base.is_empty() { id.clone() } else { format!("{base}/{id}") };
     let selected = if pytest_finished { pytest_selection(cmd, &cwd_rel) } else { None };
     if p.failed.is_empty() && p.passed.is_empty() && selected.is_none() && p.ok_pkgs.is_empty() {
@@ -586,8 +677,16 @@ pub fn record(root: &Path, cwd: &Path, cmd: &str, output: &str, source: &str) ->
     let flaky = flaky_in(&all);
     let failed: HashSet<&String> = run.failed.iter().collect();
     let before = all.iter().rev().skip(1).find(|r| r.tree == run.tree);
-    let passed_now: Vec<Flaky> = flaky.iter().filter(|f| passed_in(&run, &f.id) && before.is_some_and(|b| b.failed.contains(&f.id))).cloned().collect();
-    Recorded { flaky_failed: flaky.iter().filter(|f| failed.contains(&f.id)).cloned().collect(), flaky_passed: passed_now, run: Some(run) }
+    let passed_now: Vec<Flaky> = flaky
+        .iter()
+        .filter(|f| passed_in(&run, &f.id) && before.is_some_and(|b| b.failed.contains(&f.id)))
+        .cloned()
+        .collect();
+    Recorded {
+        flaky_failed: flaky.iter().filter(|f| failed.contains(&f.id)).cloned().collect(),
+        flaky_passed: passed_now,
+        run: Some(run),
+    }
 }
 
 /// Whether `run` shows `id` passing: named, or implied by its selection or its package.
@@ -600,7 +699,14 @@ fn passed_in(run: &Run, id: &str) -> bool {
     }
     if let Some(sel) = &run.selected {
         let file = id.split("::").next().unwrap_or(id);
-        return sel.iter().any(|s| s.is_empty() || id == s || id.starts_with(&format!("{s}::")) || id.starts_with(&format!("{s}[")) || file == s || file.starts_with(&format!("{s}/")));
+        return sel.iter().any(|s| {
+            s.is_empty()
+                || id == s
+                || id.starts_with(&format!("{s}::"))
+                || id.starts_with(&format!("{s}["))
+                || file == s
+                || file.starts_with(&format!("{s}/"))
+        });
     }
     // vitest, jest: the file passed whole.
     if let Some((file, _)) = id.split_once(" > ") {
@@ -630,7 +736,13 @@ pub fn flaky_in(runs: &[Run]) -> Vec<Flaky> {
             if passes.is_empty() {
                 continue;
             }
-            let e = out.entry(id.clone()).or_insert(Flaky { id: id.clone(), fails: 0, passes: 0, last_fail: 0, last_pass: 0 });
+            let e = out.entry(id.clone()).or_insert(Flaky {
+                id: id.clone(),
+                fails: 0,
+                passes: 0,
+                last_fail: 0,
+                last_pass: 0,
+            });
             e.fails += fails.len();
             e.passes += passes.len();
             e.last_fail = e.last_fail.max(fails.iter().copied().max().unwrap_or(0));
@@ -652,11 +764,22 @@ mod tests {
 
     #[test]
     fn reads_vitest_and_jest_output() {
-        let twice = parse(" ❯ src/a.test.ts (2 tests | 1 failed) 5ms\n   × works 3ms\n FAIL  src/a.test.ts > suite > works\n");
+        let twice =
+            parse(" ❯ src/a.test.ts (2 tests | 1 failed) 5ms\n   × works 3ms\n FAIL  src/a.test.ts > suite > works\n");
         assert_eq!(twice.failed, vec!["src/a.test.ts > suite > works".to_string()]);
-        let labelled = parse(" FAIL  build  playground/a/__tests__/a.spec.ts > build tests > works\n FAIL  e2e-browser (chromium)  packages/vue/e2e/T.spec.ts > T > x\n");
-        assert_eq!(labelled.failed, vec!["playground/a/__tests__/a.spec.ts > build tests > works".to_string(), "packages/vue/e2e/T.spec.ts > T > x".to_string()]);
-        let win = parse("     Running tests\\main.rs (target\\ci\\deps\\tests-0123abcd.exe)\ntest commands::job::spawn ... FAILED\n");
+        let labelled = parse(
+            " FAIL  build  playground/a/__tests__/a.spec.ts > build tests > works\n FAIL  e2e-browser (chromium)  packages/vue/e2e/T.spec.ts > T > x\n",
+        );
+        assert_eq!(
+            labelled.failed,
+            vec![
+                "playground/a/__tests__/a.spec.ts > build tests > works".to_string(),
+                "packages/vue/e2e/T.spec.ts > T > x".to_string()
+            ]
+        );
+        let win = parse(
+            "     Running tests\\main.rs (target\\ci\\deps\\tests-0123abcd.exe)\ntest commands::job::spawn ... FAILED\n",
+        );
         assert_eq!(win.failed, vec!["tests::commands::job::spawn".to_string()]);
         let vitest = " \u{1b}[32m✓\u{1b}[39m src/a.test.ts (3 tests) 5ms\n ❯ |unit| src/b.test.ts (2 tests | 1 failed) 7ms\n   × math > adds 3ms\n     → expected 1 to be 2\n   ✓ math > subtracts 1ms\n\n⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n\n FAIL  |unit| src/b.test.ts > math > adds\nAssertionError: expected 1 to be 2\n\n Test Files  1 failed | 1 passed (2)\n      Tests  1 failed | 4 passed (5)\n";
         let p = parse(vitest);
@@ -693,18 +816,29 @@ mod tests {
 
         let go = "--- FAIL: TestAdd (0.00s)\n    calc_test.go:9: want 3\n    --- FAIL: TestAdd/neg (0.00s)\nFAIL\nFAIL\texample.com/m/calc\t0.01s\nok  \texample.com/m/str\t(cached)\n";
         let p = parse(go);
-        assert_eq!((p.runner, p.failed.clone(), p.ok_pkgs.clone()), ("go", vec!["example.com/m/calc.TestAdd".to_string()], vec!["example.com/m/str".to_string()]));
-        let p = parse("{\"Action\":\"fail\",\"Package\":\"m/a\",\"Test\":\"TestZ\"}\n{\"Action\":\"pass\",\"Package\":\"m/a\",\"Test\":\"TestW\"}\n");
+        assert_eq!(
+            (p.runner, p.failed.clone(), p.ok_pkgs.clone()),
+            ("go", vec!["example.com/m/calc.TestAdd".to_string()], vec!["example.com/m/str".to_string()])
+        );
+        let p = parse(
+            "{\"Action\":\"fail\",\"Package\":\"m/a\",\"Test\":\"TestZ\"}\n{\"Action\":\"pass\",\"Package\":\"m/a\",\"Test\":\"TestW\"}\n",
+        );
         assert_eq!((p.failed, p.passed), (vec!["m/a.TestZ".to_string()], vec!["m/a.TestW".to_string()]));
 
         let cargo = "     Running unittests src/main.rs (target/debug/deps/gm-2e763d0104ba2e56)\n\nrunning 2 tests\ntest history::tests::reads ... ok\ntest notes::tests::x ... FAILED\ntest slow ... ignored\n\ntest result: FAILED. 1 passed; 1 failed\n   Doc-tests gm\ntest src/lib.rs - f (line 3) ... ok\n";
         let p = parse(cargo);
-        assert_eq!((p.passed, p.failed), (vec!["gm::history::tests::reads".to_string()], vec!["gm::notes::tests::x".to_string()]));
+        assert_eq!(
+            (p.passed, p.failed),
+            (vec!["gm::history::tests::reads".to_string()], vec!["gm::notes::tests::x".to_string()])
+        );
     }
 
     #[test]
     fn finds_what_a_pytest_command_selects() {
-        assert_eq!(pytest_selection("uv run pytest -n 4 tests/a.py tests/b/", "").unwrap(), vec!["tests/a.py", "tests/b"]);
+        assert_eq!(
+            pytest_selection("uv run pytest -n 4 tests/a.py tests/b/", "").unwrap(),
+            vec!["tests/a.py", "tests/b"]
+        );
         assert_eq!(pytest_selection("pytest -q", "sub").unwrap(), vec!["sub"]);
         assert_eq!(pytest_selection("cd x && pytest tests/t.py::test_q -v", "").unwrap(), vec!["tests/t.py::test_q"]);
         assert!(pytest_selection("pytest -k slow tests", "").is_none());
@@ -713,7 +847,14 @@ mod tests {
 
     #[test]
     fn a_test_that_failed_and_passed_on_the_same_code_is_flaky() {
-        let run = |at, tree: &str, failed: &[&str], passed: &[&str], selected: Option<Vec<String>>| Run { at, tree: tree.into(), failed: failed.iter().map(|s| s.to_string()).collect(), passed: passed.iter().map(|s| s.to_string()).collect(), selected, ..Default::default() };
+        let run = |at, tree: &str, failed: &[&str], passed: &[&str], selected: Option<Vec<String>>| Run {
+            at,
+            tree: tree.into(),
+            failed: failed.iter().map(|s| s.to_string()).collect(),
+            passed: passed.iter().map(|s| s.to_string()).collect(),
+            selected,
+            ..Default::default()
+        };
         let runs = vec![
             run(1, "t1", &["tests/a.py::test_x"], &[], None),
             // Changed code: a pass there says nothing.

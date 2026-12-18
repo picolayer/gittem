@@ -12,10 +12,16 @@ pub enum Cmd {
         json: bool,
     },
     /// Start services (and what they depend on). Without names: all of them.
-    Start { names: Vec<String> },
+    Start {
+        names: Vec<String>,
+    },
     /// Stop services (each with everything it started). Without names: all of them.
-    Stop { names: Vec<String> },
-    Restart { names: Vec<String> },
+    Stop {
+        names: Vec<String>,
+    },
+    Restart {
+        names: Vec<String>,
+    },
     /// A service's recent output. --follow keeps printing until Ctrl-C.
     Logs {
         name: String,
@@ -37,7 +43,13 @@ struct Hub {
 impl Hub {
     async fn call(&self, method: reqwest::Method, path: &str, extra: &str) -> Result<Value> {
         let url = format!("{}/api{path}?path={}{extra}", self.url, urlencode(&self.path));
-        let r = self.http.request(method, url).bearer_auth(&self.token).send().await.map_err(|e| anyhow!("can't reach the hub at {}: {e}. Start it with `gm up`", self.url))?;
+        let r = self
+            .http
+            .request(method, url)
+            .bearer_auth(&self.token)
+            .send()
+            .await
+            .map_err(|e| anyhow!("can't reach the hub at {}: {e}. Start it with `gm up`", self.url))?;
         let ok = r.status().is_success();
         let v: Value = r.json().await?;
         if !ok {
@@ -48,13 +60,23 @@ impl Hub {
 }
 
 fn urlencode(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
 }
 
 pub async fn run(hub: String, token: Option<String>, cmd: Option<Cmd>) -> Result<i32> {
     let token = match token {
         Some(t) => t,
-        None => std::fs::read_to_string(crate::sysdetect::gittem_dir().join("hub.token")).map(|t| t.trim().to_string()).map_err(|_| anyhow!("no hub token: run `gm up` (or pass --token / GITTEM_TOKEN)"))?,
+        None => std::fs::read_to_string(crate::sysdetect::gittem_dir().join("hub.token"))
+            .map(|t| t.trim().to_string())
+            .map_err(|_| anyhow!("no hub token: run `gm up` (or pass --token / GITTEM_TOKEN)"))?,
     };
     let cwd = std::env::current_dir()?;
     let root = crate::up::git_root(&cwd).unwrap_or(cwd);
@@ -62,7 +84,12 @@ pub async fn run(hub: String, token: Option<String>, cmd: Option<Cmd>) -> Result
     if let Some(v) = crate::secrets::detect_agent().and_then(|a| reqwest::header::HeaderValue::from_str(&a).ok()) {
         headers.insert("x-gittem-agent", v);
     }
-    let h = Hub { url: hub.trim_end_matches('/').to_string(), token, path: root.display().to_string(), http: reqwest::Client::builder().default_headers(headers).build()? };
+    let h = Hub {
+        url: hub.trim_end_matches('/').to_string(),
+        token,
+        path: root.display().to_string(),
+        http: reqwest::Client::builder().default_headers(headers).build()?,
+    };
     let list = h.call(reqwest::Method::GET, "/local-services", "").await?;
     let names = |given: Vec<String>| -> Vec<String> {
         if !given.is_empty() {
@@ -87,7 +114,12 @@ pub async fn run(hub: String, token: Option<String>, cmd: Option<Cmd>) -> Result
                 println!("{}", line(s));
             }
             for s in list["elsewhere"].as_array().into_iter().flatten() {
-                println!("  ({} is {} in {})", s["name"].as_str().unwrap_or(""), s["state"].as_str().unwrap_or(""), s["checkout"].as_str().unwrap_or(""));
+                println!(
+                    "  ({} is {} in {})",
+                    s["name"].as_str().unwrap_or(""),
+                    s["state"].as_str().unwrap_or(""),
+                    s["checkout"].as_str().unwrap_or("")
+                );
             }
         }
         Cmd::Start { names: n } => {
@@ -111,7 +143,8 @@ pub async fn run(hub: String, token: Option<String>, cmd: Option<Cmd>) -> Result
         }
         Cmd::Restart { names: n } => {
             for n in names(n) {
-                let s = h.call(reqwest::Method::POST, &format!("/local-services/{}/restart", urlencode(&n)), "").await?;
+                let s =
+                    h.call(reqwest::Method::POST, &format!("/local-services/{}/restart", urlencode(&n)), "").await?;
                 println!("{}", line(&serde_json::json!({ "name": n, "status": s, "def": {} })));
             }
         }

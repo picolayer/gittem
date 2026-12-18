@@ -2,7 +2,13 @@
 use super::*;
 
 fn sh(dir: &Path, args: &[&str]) -> String {
-    let o = Command::new(crate::sysdetect::git()).arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"]).args(args).output().unwrap();
+    let o = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"])
+        .args(args)
+        .output()
+        .unwrap();
     assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     String::from_utf8_lossy(&o.stdout).into_owned()
 }
@@ -71,7 +77,10 @@ fn new_copies_the_template_and_reruns_only_what_changed() {
     assert_eq!(runs(&base), 1);
     let t = repo.template().unwrap();
     assert!(!Path::new(&t.root).join(".git").is_dir(), "the template's .git is a file");
-    assert!(!sh(&repo.main, &["worktree", "list"]).contains("template"), "the template is hidden from git worktree list");
+    assert!(
+        !sh(&repo.main, &["worktree", "list"]).contains("template"),
+        "the template is hidden from git worktree list"
+    );
     let p = PathBuf::from(&c.path);
     assert_eq!(c.path, repo.root(&Config::default()).join("feat-a").to_string_lossy());
     assert_eq!(sh(&p, &["symbolic-ref", "--short", "HEAD"]).trim(), "feat/a");
@@ -107,7 +116,11 @@ fn new_checks_out_when_the_template_cant_be_copied() {
     assert_eq!(runs(&base), 1);
     let hook = repo.common.join("hooks/post-checkout");
     std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(&hook, format!("#!/bin/sh\necho \"$3 $(git symbolic-ref --short HEAD)\" >> {}\n", base.join("hook.log").display())).unwrap();
+    std::fs::write(
+        &hook,
+        format!("#!/bin/sh\necho \"$3 $(git symbolic-ref --short HEAD)\" >> {}\n", base.join("hook.log").display()),
+    )
+    .unwrap();
     std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let c = new(&repo, &NewOpts { branch: "feat/plain".into(), ..Default::default() }, &nolog).unwrap();
     assert_eq!(c.how, "checkout");
@@ -134,11 +147,22 @@ fn post_checkout_hook_runs_without_a_checkout() {
     build_template(&repo, &repo.config(false).unwrap().0, &nolog).unwrap();
     let hook = repo.common.join("hooks/post-checkout");
     std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(&hook, format!("#!/bin/sh\necho \"$1 $2 $3 $(git symbolic-ref --short HEAD)\" >> {}\n", base.join("hook.log").display())).unwrap();
+    std::fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\necho \"$1 $2 $3 $(git symbolic-ref --short HEAD)\" >> {}\n",
+            base.join("hook.log").display()
+        ),
+    )
+    .unwrap();
     std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let c = new(&repo, &NewOpts { branch: "hooked".into(), ..Default::default() }, &nolog).unwrap();
     let at = sh(&repo.main, &["rev-parse", "origin/main"]).trim().to_string();
-    assert_eq!(std::fs::read_to_string(base.join("hook.log")).unwrap().trim(), format!("{at} {at} 1 hooked"), "run once, as git checkout runs it, on the new branch");
+    assert_eq!(
+        std::fs::read_to_string(base.join("hook.log")).unwrap().trim(),
+        format!("{at} {at} 1 hooked"),
+        "run once, as git checkout runs it, on the new branch"
+    );
     assert!(!c.notes.iter().any(|n| n.contains("hook failed")), "{:?}", c.notes);
     // A failing hook is reported; the worktree stays.
     std::fs::write(&hook, "#!/bin/sh\necho nope >&2\nexit 3\n").unwrap();
@@ -152,7 +176,8 @@ fn post_checkout_hook_runs_without_a_checkout() {
 fn remove_restore_and_trash() {
     let (base, repo) = fixture("rm");
     let nolog = |_: &str| {};
-    let c = new(&repo, &NewOpts { branch: "work".into(), by: Some("test".into()), ..Default::default() }, &nolog).unwrap();
+    let c =
+        new(&repo, &NewOpts { branch: "work".into(), by: Some("test".into()), ..Default::default() }, &nolog).unwrap();
     let p = PathBuf::from(&c.path);
     std::fs::write(p.join("f1.txt"), "edited").unwrap();
     let err = remove(&repo, &p, &RemoveOpts::default(), &nolog).unwrap_err().to_string();
@@ -216,12 +241,52 @@ fn landed_needs_commits() {
 fn branch_names_follow_git() {
     for ok in ["feature/login", "fix-1", "a.b", "user/x@y", "v1.2"] {
         assert!(super::valid_branch_name(ok), "{ok}");
-        assert!(std::process::Command::new(crate::sysdetect::git()).args(["check-ref-format", "--branch", ok]).output().unwrap().status.success(), "git rejects {ok}");
+        assert!(
+            std::process::Command::new(crate::sysdetect::git())
+                .args(["check-ref-format", "--branch", ok])
+                .output()
+                .unwrap()
+                .status
+                .success(),
+            "git rejects {ok}"
+        );
     }
-    for bad in ["", "-x", "a..b", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[b", "a\\b", "/a", "a/", "a//b", ".a", "a/.b", "a.lock", "a/b.lock/c", "a.", "a@{1}", "@", "a\u{7f}"] {
+    for bad in [
+        "",
+        "-x",
+        "a..b",
+        "a b",
+        "a~1",
+        "a^",
+        "a:b",
+        "a?",
+        "a*",
+        "a[b",
+        "a\\b",
+        "/a",
+        "a/",
+        "a//b",
+        ".a",
+        "a/.b",
+        "a.lock",
+        "a/b.lock/c",
+        "a.",
+        "a@{1}",
+        "@",
+        "a\u{7f}",
+    ] {
         assert!(!super::valid_branch_name(bad), "{bad:?}");
         // `--branch` reads "@" as the current branch; as a new branch's name it's refused.
-        assert!(bad == "@" || !std::process::Command::new(crate::sysdetect::git()).args(["check-ref-format", "--branch", bad]).output().unwrap().status.success(), "git accepts {bad:?}");
+        assert!(
+            bad == "@"
+                || !std::process::Command::new(crate::sysdetect::git())
+                    .args(["check-ref-format", "--branch", bad])
+                    .output()
+                    .unwrap()
+                    .status
+                    .success(),
+            "git accepts {bad:?}"
+        );
     }
 }
 
@@ -233,7 +298,10 @@ struct Unmount(PathBuf);
 impl Drop for Unmount {
     fn drop(&mut self) {
         let base = self.0.canonicalize().unwrap_or_else(|_| self.0.clone());
-        let out = Command::new("/sbin/mount").output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+        let out = Command::new("/sbin/mount")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default();
         for l in out.lines() {
             if let Some((_, rest)) = l.split_once(" on ")
                 && let Some((m, _)) = rest.rsplit_once(" (")
@@ -325,7 +393,21 @@ fn worktrees_on_a_disk_image() {
 fn build_tools_are_detected_once_per_tree() {
     let base = std::env::temp_dir().join(format!("gm-wt-kinds-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
-    for f in ["Cargo.lock", "Cargo.toml", "fuzz/Cargo.lock", "vendor/x/Cargo.lock", "svc/go.sum", "svc/go.mod", "svc/tools/go.sum", "testdata/m/go.sum", "web/Gemfile.lock", "android/gradlew", "android/settings.gradle.kts", "examples/js/package-lock.json", "uv.lock"] {
+    for f in [
+        "Cargo.lock",
+        "Cargo.toml",
+        "fuzz/Cargo.lock",
+        "vendor/x/Cargo.lock",
+        "svc/go.sum",
+        "svc/go.mod",
+        "svc/tools/go.sum",
+        "testdata/m/go.sum",
+        "web/Gemfile.lock",
+        "android/gradlew",
+        "android/settings.gradle.kts",
+        "examples/js/package-lock.json",
+        "uv.lock",
+    ] {
         let p = base.join(f);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(&p, "x").unwrap();
@@ -338,11 +420,17 @@ fn build_tools_are_detected_once_per_tree() {
     // the top of its tree and outside vendored and test folders.
     assert_eq!(names, vec!["cargo", "gradle android", "npm examples/js", "go svc", "uv", "bundler web"]);
     let cargo = &st[0];
-    assert_eq!((cargo.run.as_str(), cargo.outputs.clone(), cargo.inputs.clone()), ("cargo fetch --locked", vec!["target".to_string()], vec!["Cargo.lock".to_string(), "Cargo.toml".to_string()]));
+    assert_eq!(
+        (cargo.run.as_str(), cargo.outputs.clone(), cargo.inputs.clone()),
+        ("cargo fetch --locked", vec!["target".to_string()], vec!["Cargo.lock".to_string(), "Cargo.toml".to_string()])
+    );
     assert!(cargo.warm.as_deref().is_some_and(|w| w.starts_with("cargo build")));
     assert!(st.iter().find(|s| s.name == "bundler web").unwrap().warm.is_none());
     // A step of your own can warm too, and `skip` drops a detected one.
-    let cfg = steps::parse("skip: [gradle android]\nsteps:\n  - name: cargo\n    run: cargo fetch\n    warm: cargo build --release\n").unwrap();
+    let cfg = steps::parse(
+        "skip: [gradle android]\nsteps:\n  - name: cargo\n    run: cargo fetch\n    warm: cargo build --release\n",
+    )
+    .unwrap();
     let st = steps::steps(&base, &cfg);
     assert!(!st.iter().any(|s| s.name == "gradle android"));
     assert_eq!(st.iter().find(|s| s.name == "cargo").unwrap().warm.as_deref(), Some("cargo build --release"));

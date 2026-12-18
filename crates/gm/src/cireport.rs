@@ -189,8 +189,17 @@ fn kind_of(pr: &Value) -> String {
     }
     let branch = pr["head"]["ref"].as_str().unwrap_or("").to_lowercase();
     let body = pr["body"].as_str().unwrap_or("");
-    for (agent, branch_prefix, marker) in [("Claude Code", "claude/", "Claude Code"), ("Codex", "codex/", "Codex"), ("Copilot", "copilot/", "Copilot coding agent"), ("Cursor", "cursor/", "Cursor Agent"), ("Devin", "devin/", "Devin")] {
-        if branch.starts_with(branch_prefix) || body.contains(&format!("Generated with [{marker}]")) || body.contains(&format!("Generated with {marker}")) {
+    for (agent, branch_prefix, marker) in [
+        ("Claude Code", "claude/", "Claude Code"),
+        ("Codex", "codex/", "Codex"),
+        ("Copilot", "copilot/", "Copilot coding agent"),
+        ("Cursor", "cursor/", "Cursor Agent"),
+        ("Devin", "devin/", "Devin"),
+    ] {
+        if branch.starts_with(branch_prefix)
+            || body.contains(&format!("Generated with [{marker}]"))
+            || body.contains(&format!("Generated with {marker}"))
+        {
             return agent.into();
         }
     }
@@ -227,7 +236,8 @@ impl Run {
         self.attempt > 1 && self.previous.as_deref() != Some("action_required")
     }
     fn passed_after_failing(&self) -> bool {
-        self.conclusion.as_deref() == Some("success") && matches!(self.previous.as_deref(), Some("failure" | "timed_out"))
+        self.conclusion.as_deref() == Some("success")
+            && matches!(self.previous.as_deref(), Some("failure" | "timed_out"))
     }
 }
 
@@ -241,7 +251,10 @@ fn run_of(v: &Value) -> Option<Run> {
         sha: v["head_sha"].as_str().unwrap_or("").to_string(),
         branch: v["head_branch"].as_str().unwrap_or("").to_string(),
         head_repo: v["head_repository"]["full_name"].as_str().unwrap_or("").to_string(),
-        prs: v["pull_requests"].as_array().map(|a| a.iter().filter_map(|p| p["number"].as_u64()).collect()).unwrap_or_default(),
+        prs: v["pull_requests"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|p| p["number"].as_u64()).collect())
+            .unwrap_or_default(),
         event: v["event"].as_str().unwrap_or("").to_string(),
         message: v["head_commit"]["message"].as_str().and_then(|m| m.lines().next()).unwrap_or("").to_string(),
         created,
@@ -271,7 +284,14 @@ struct Pr<'a> {
 
 fn pr_of(v: &Value) -> Option<Pr<'_>> {
     let merged = v["merged_at"].as_str().and_then(epoch)?;
-    Some(Pr { v, number: v["number"].as_u64()?, opened: v["created_at"].as_str().and_then(epoch).unwrap_or(merged), merged, head_repo: v["head"]["repo"]["full_name"].as_str().unwrap_or(""), head_ref: v["head"]["ref"].as_str().unwrap_or("") })
+    Some(Pr {
+        v,
+        number: v["number"].as_u64()?,
+        opened: v["created_at"].as_str().and_then(epoch).unwrap_or(merged),
+        merged,
+        head_repo: v["head"]["repo"]["full_name"].as_str().unwrap_or(""),
+        head_ref: v["head"]["ref"].as_str().unwrap_or(""),
+    })
 }
 
 /// The runs of a PR: linked by GitHub, or of its head repository and branch while it was open.
@@ -312,7 +332,8 @@ fn ends_unknown(pulls: &[Value], runs: &[Value], base: &str) -> Vec<u64> {
 pub fn merges_base(message: &str, base: &str) -> bool {
     let m = message.trim();
     let b = regex::escape(base);
-    static CACHE: std::sync::LazyLock<std::sync::Mutex<HashMap<String, regex::Regex>>> = std::sync::LazyLock::new(Default::default);
+    static CACHE: std::sync::LazyLock<std::sync::Mutex<HashMap<String, regex::Regex>>> =
+        std::sync::LazyLock::new(Default::default);
     let mut c = CACHE.lock().unwrap();
     let re = c.entry(base.to_string()).or_insert_with(|| regex::Regex::new(&format!(r"^Merge (?:remote-tracking )?branch '(?:[\w.-]+/)?{b}'|^Merge (?:upstream/|origin/)?{b} into |^Merge branch '{b}' of ")).unwrap());
     re.is_match(m)
@@ -322,7 +343,14 @@ pub fn merges_base(message: &str, base: &str) -> bool {
 /// head that merges the base, or the same commit message pushed again after the base moved (a
 /// rebase). `mine` is the PR's runs.
 fn base_moves(mine: &[&Run], pushes: &[(i64, &str)], base: &str, from: i64, to: i64) -> (usize, usize, usize) {
-    let moved = |a: i64, b: i64| pushes.iter().filter(|(t, _)| *t > a && *t < b).map(|(_, s)| *s).collect::<std::collections::BTreeSet<_>>().len();
+    let moved = |a: i64, b: i64| {
+        pushes
+            .iter()
+            .filter(|(t, _)| *t > a && *t < b)
+            .map(|(_, s)| *s)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    };
     let mut heads: Vec<(i64, &str, &str)> = Vec::new();
     let mut by_time: Vec<&&Run> = mine.iter().collect();
     by_time.sort_by_key(|r| r.created);
@@ -368,11 +396,14 @@ pub fn compute(repo: &str, since: i64, pulls: &[Value], runs: &[Value], truncate
         let reruns = mine.iter().filter(|r| r.rerun()).count();
         let last: Vec<&&Run> = mine.iter().filter(|r| r.sha == head_sha).collect();
         let running = last.iter().any(|r| !r.completed || end(r) > merged + 30);
-        let red = last.iter().any(|r| r.completed && end(r) <= merged + 30 && matches!(r.conclusion.as_deref(), Some("failure" | "timed_out")));
+        let red = last.iter().any(|r| {
+            r.completed && end(r) <= merged + 30 && matches!(r.conclusion.as_deref(), Some("failure" | "timed_out"))
+        });
         let login = pr["user"]["login"].as_str().unwrap_or("").to_string();
         let base_ref = pr["base"]["ref"].as_str().unwrap_or("");
         let first = mine.iter().map(|r| r.created).min().unwrap_or(merged);
-        let (moves, updates, upd_runs) = base_moves(&mine, pushes.get(base_ref).map(Vec::as_slice).unwrap_or(&[]), base_ref, first, merged);
+        let (moves, updates, upd_runs) =
+            base_moves(&mine, pushes.get(base_ref).map(Vec::as_slice).unwrap_or(&[]), base_ref, first, merged);
         update_runs += upd_runs;
         rows.push((
             PrRow {
@@ -426,7 +457,14 @@ pub fn compute(repo: &str, since: i64, pulls: &[Value], runs: &[Value], truncate
         .into_iter()
         .map(|((author, kind), rs)| {
             let mut w: Vec<u64> = rs.iter().map(|r| r.wait_s).collect();
-            AuthorRow { author, kind, prs: rs.len(), wait_median_s: pct(&mut w, 0.5), runs: rs.iter().map(|r| r.runs).sum(), prs_with_failure: rs.iter().filter(|r| r.failed_runs > 0).count() }
+            AuthorRow {
+                author,
+                kind,
+                prs: rs.len(),
+                wait_median_s: pct(&mut w, 0.5),
+                runs: rs.iter().map(|r| r.runs).sum(),
+                prs_with_failure: rs.iter().filter(|r| r.failed_runs > 0).count(),
+            }
         })
         .collect();
     rep.by_author.sort_by(|a, b| b.prs.cmp(&a.prs).then(b.wait_median_s.cmp(&a.wait_median_s)));
@@ -438,14 +476,26 @@ pub fn compute(repo: &str, since: i64, pulls: &[Value], runs: &[Value], truncate
     // (Dependabot, Copilot) have a file each; they're counted together.
     let mut wf: BTreeMap<String, Vec<&Run>> = BTreeMap::new();
     for r in runs.iter().filter(|r| r.created >= since && ran(r)) {
-        let key = if r.file.starts_with("dynamic/") { r.file.split('/').take(2).collect::<Vec<_>>().join("/") } else { r.file.clone() };
+        let key = if r.file.starts_with("dynamic/") {
+            r.file.split('/').take(2).collect::<Vec<_>>().join("/")
+        } else {
+            r.file.clone()
+        };
         wf.entry(key).or_default().push(r);
     }
     rep.workflows = wf
         .into_iter()
         .map(|(file, rs)| {
-            let name = if file.starts_with("dynamic/") { format!("{} (GitHub)", file.trim_start_matches("dynamic/")) } else { rs.iter().max_by_key(|r| r.created).map(|r| r.workflow.clone()).unwrap_or(file) };
-            let mut d: Vec<u64> = rs.iter().filter(|r| r.completed && matches!(r.conclusion.as_deref(), Some("success" | "failure"))).map(|r| (r.updated - r.started).max(0) as u64).collect();
+            let name = if file.starts_with("dynamic/") {
+                format!("{} (GitHub)", file.trim_start_matches("dynamic/"))
+            } else {
+                rs.iter().max_by_key(|r| r.created).map(|r| r.workflow.clone()).unwrap_or(file)
+            };
+            let mut d: Vec<u64> = rs
+                .iter()
+                .filter(|r| r.completed && matches!(r.conclusion.as_deref(), Some("success" | "failure")))
+                .map(|r| (r.updated - r.started).max(0) as u64)
+                .collect();
             WorkflowRow {
                 workflow: name,
                 runs: rs.len(),
@@ -465,7 +515,12 @@ fn slowest_ids(runs: &[Value], of: &[u64], since: i64, n: usize) -> Vec<(u64, St
     let mut v: Vec<(u64, String, String, u64)> = runs
         .iter()
         .filter_map(run_of)
-        .filter(|r| r.created >= since && r.completed && r.conclusion.as_deref() == Some("success") && of.binary_search(&r.id).is_ok())
+        .filter(|r| {
+            r.created >= since
+                && r.completed
+                && r.conclusion.as_deref() == Some("success")
+                && of.binary_search(&r.id).is_ok()
+        })
         .map(|r| (r.id, r.workflow.clone(), r.url.clone(), (r.updated - r.started).max(0) as u64))
         .collect();
     v.sort_by(|a, b| b.3.cmp(&a.3));
@@ -552,12 +607,25 @@ async fn runs_on(http: reqwest::Client, token: String, url: String, day: i64) ->
 /// finished last before that one started, and so on. Returns (names first to last, the longest).
 pub fn critical_path(jobs: &[Value]) -> Option<(Vec<String>, &Value)> {
     let t = |j: &Value, k: &str| j[k].as_str().and_then(epoch);
-    let done: Vec<&Value> = jobs.iter().filter(|j| j["conclusion"].as_str() != Some("skipped") && t(j, "completed_at").is_some() && t(j, "started_at").is_some()).collect();
+    let done: Vec<&Value> = jobs
+        .iter()
+        .filter(|j| {
+            j["conclusion"].as_str() != Some("skipped")
+                && t(j, "completed_at").is_some()
+                && t(j, "started_at").is_some()
+        })
+        .collect();
     let mut cur = *done.iter().max_by_key(|j| t(j, "completed_at"))?;
     let mut path = vec![cur];
     while path.len() < 8 {
         let start = t(cur, "started_at").unwrap_or(0);
-        match done.iter().filter(|j| t(j, "completed_at").unwrap_or(i64::MAX) <= start + 2 && !path.iter().any(|p| std::ptr::eq(*p, **j))).max_by_key(|j| t(j, "completed_at")) {
+        match done
+            .iter()
+            .filter(|j| {
+                t(j, "completed_at").unwrap_or(i64::MAX) <= start + 2 && !path.iter().any(|p| std::ptr::eq(*p, **j))
+            })
+            .max_by_key(|j| t(j, "completed_at"))
+        {
             Some(p) => {
                 cur = p;
                 path.push(p);
@@ -574,19 +642,49 @@ pub fn critical_path(jobs: &[Value]) -> Option<(Vec<String>, &Value)> {
 /// GitHub for the project at `path`: (owner/name, API base, client, token).
 pub(crate) async fn github(path: &Path) -> Result<(String, String, reqwest::Client, String), String> {
     let p = path.to_path_buf();
-    let repo = tokio::task::spawn_blocking(move || crate::forge::detect(&p)).await.ok().flatten().ok_or("the project's `origin` isn't on GitHub")?;
+    let repo = tokio::task::spawn_blocking(move || crate::forge::detect(&p))
+        .await
+        .ok()
+        .flatten()
+        .ok_or("the project's `origin` isn't on GitHub")?;
     let host = repo.host.clone();
-    let (token, _) = tokio::task::spawn_blocking(move || crate::forge::github_token(&host)).await.ok().flatten().ok_or("not signed in to GitHub")?;
-    let api = if repo.host == "github.com" { "https://api.github.com".to_string() } else { format!("https://{}/api/v3", repo.host) };
-    let http = reqwest::Client::builder().timeout(Duration::from_secs(60)).user_agent("gittem (https://gittem.com)").build().map_err(|e| e.to_string())?;
+    let (token, _) = tokio::task::spawn_blocking(move || crate::forge::github_token(&host))
+        .await
+        .ok()
+        .flatten()
+        .ok_or("not signed in to GitHub")?;
+    let api = if repo.host == "github.com" {
+        "https://api.github.com".to_string()
+    } else {
+        format!("https://{}/api/v3", repo.host)
+    };
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .user_agent("gittem (https://gittem.com)")
+        .build()
+        .map_err(|e| e.to_string())?;
     Ok((format!("{}/{}", repo.owner, repo.name), api, http, token))
 }
 
 /// Every run created from `from` until now, a day at a time; and whether some day had more than
 /// GitHub returns.
-pub(crate) async fn runs_from(http: &reqwest::Client, token: &str, api: &str, owner_name: &str, from: i64, now: i64) -> Result<(Vec<Value>, bool), String> {
-    let days_back: Vec<i64> = (0..=((now - from) / 86_400)).map(|d| from - from.rem_euclid(86_400) + d * 86_400).collect();
-    let day_runs: Vec<Result<(Vec<Value>, bool), String>> = futures_util::stream::iter(days_back.into_iter().map(|day| runs_on(http.clone(), token.to_string(), format!("{api}/repos/{owner_name}/actions/runs"), day))).buffer_unordered(6).collect().await;
+pub(crate) async fn runs_from(
+    http: &reqwest::Client,
+    token: &str,
+    api: &str,
+    owner_name: &str,
+    from: i64,
+    now: i64,
+) -> Result<(Vec<Value>, bool), String> {
+    let days_back: Vec<i64> =
+        (0..=((now - from) / 86_400)).map(|d| from - from.rem_euclid(86_400) + d * 86_400).collect();
+    let day_runs: Vec<Result<(Vec<Value>, bool), String>> =
+        futures_util::stream::iter(days_back.into_iter().map(|day| {
+            runs_on(http.clone(), token.to_string(), format!("{api}/repos/{owner_name}/actions/runs"), day)
+        }))
+        .buffer_unordered(6)
+        .collect()
+        .await;
     let mut runs: Vec<Value> = Vec::new();
     let mut truncated = false;
     for d in day_runs {
@@ -609,7 +707,10 @@ pub async fn report(path: &Path, days: u64) -> Result<Report, String> {
     // Merged PRs: closed ones by last update, newest first, until older than the period.
     let mut pulls: Vec<Value> = Vec::new();
     'pages: for page in 1..=(MAX_PULLS / 100) {
-        let v = get(format!("{api}/repos/{owner_name}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page={page}")).await?;
+        let v = get(format!(
+            "{api}/repos/{owner_name}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page={page}"
+        ))
+        .await?;
         let a = v.as_array().cloned().unwrap_or_default();
         let n = a.len();
         for pr in a {
@@ -634,9 +735,23 @@ pub async fn report(path: &Path, days: u64) -> Result<Report, String> {
         .iter()
         .filter_map(pr_of)
         .filter(|p| p.merged >= since && p.opened < from && !p.head_repo.is_empty())
-        .map(|p| (format!("{api}/repos/{owner_name}/actions/runs?branch={}", crate::mcp::urlencode(p.head_ref)), p.head_repo.to_string(), p.opened))
+        .map(|p| {
+            (
+                format!("{api}/repos/{owner_name}/actions/runs?branch={}", crate::mcp::urlencode(p.head_ref)),
+                p.head_repo.to_string(),
+                p.opened,
+            )
+        })
         .collect();
-    let by_branch: Vec<Vec<Value>> = futures_util::stream::iter(older.into_iter().take(100).map(|(url, head_repo, opened)| branch_runs(http.clone(), token.clone(), url, head_repo, opened))).buffer_unordered(6).collect().await;
+    let by_branch: Vec<Vec<Value>> = futures_util::stream::iter(
+        older
+            .into_iter()
+            .take(100)
+            .map(|(url, head_repo, opened)| branch_runs(http.clone(), token.clone(), url, head_repo, opened)),
+    )
+    .buffer_unordered(6)
+    .collect()
+    .await;
     runs.extend(by_branch.into_iter().flatten());
     runs.sort_by_key(|r| r["id"].as_u64());
     runs.dedup_by_key(|r| r["id"].as_u64());
@@ -645,16 +760,42 @@ pub async fn report(path: &Path, days: u64) -> Result<Report, String> {
     let mut unread = unknown.len().saturating_sub(MAX_JOB_READS);
     let jobs_url = |id: u64| format!("{api}/repos/{owner_name}/actions/runs/{id}/jobs?per_page=100");
     let reads: Vec<(u64, String)> = unknown.into_iter().take(MAX_JOB_READS).map(|id| (id, jobs_url(id))).collect();
-    let read: Vec<(u64, Result<Value, String>)> = futures_util::stream::iter(reads.into_iter().map(|(id, url)| tagged(id, gh_get(http.clone(), token.clone(), url))))
+    let read: Vec<(u64, Result<Value, String>)> = futures_util::stream::iter(
+        reads.into_iter().map(|(id, url)| tagged(id, gh_get(http.clone(), token.clone(), url))),
+    )
     .buffer_unordered(8)
     .collect()
     .await;
     let ends: HashMap<u64, Value> = read.into_iter().filter_map(|(id, v)| v.ok().map(|v| (id, v))).collect();
     // Re-runs: what the attempt before concluded.
-    let reruns: Vec<(u64, String)> = runs.iter().filter(|r| r["run_attempt"].as_u64().unwrap_or(1) > 1 && r["created_at"].as_str().and_then(epoch).unwrap_or(0) >= since).filter_map(|r| Some((r["id"].as_u64()?, format!("{api}/repos/{owner_name}/actions/runs/{}/attempts/{}", r["id"].as_u64()?, r["run_attempt"].as_u64()? - 1)))).collect();
+    let reruns: Vec<(u64, String)> = runs
+        .iter()
+        .filter(|r| {
+            r["run_attempt"].as_u64().unwrap_or(1) > 1 && r["created_at"].as_str().and_then(epoch).unwrap_or(0) >= since
+        })
+        .filter_map(|r| {
+            Some((
+                r["id"].as_u64()?,
+                format!(
+                    "{api}/repos/{owner_name}/actions/runs/{}/attempts/{}",
+                    r["id"].as_u64()?,
+                    r["run_attempt"].as_u64()? - 1
+                ),
+            ))
+        })
+        .collect();
     unread += reruns.len().saturating_sub(MAX_ATTEMPT_READS);
-    let read: Vec<(u64, Result<Value, String>)> = futures_util::stream::iter(reruns.into_iter().take(MAX_ATTEMPT_READS).map(|(id, url)| tagged(id, gh_get(http.clone(), token.clone(), url)))).buffer_unordered(8).collect().await;
-    let previous: HashMap<u64, String> = read.into_iter().filter_map(|(id, v)| Some((id, v.ok()?["conclusion"].as_str()?.to_string()))).collect();
+    let read: Vec<(u64, Result<Value, String>)> = futures_util::stream::iter(
+        reruns
+            .into_iter()
+            .take(MAX_ATTEMPT_READS)
+            .map(|(id, url)| tagged(id, gh_get(http.clone(), token.clone(), url))),
+    )
+    .buffer_unordered(8)
+    .collect()
+    .await;
+    let previous: HashMap<u64, String> =
+        read.into_iter().filter_map(|(id, v)| Some((id, v.ok()?["conclusion"].as_str()?.to_string()))).collect();
     for r in runs.iter_mut() {
         if let Some(p) = r["id"].as_u64().and_then(|id| previous.get(&id)) {
             r["previous_conclusion"] = Value::String(p.clone());
@@ -662,7 +803,12 @@ pub async fn report(path: &Path, days: u64) -> Result<Report, String> {
         let Some(v) = r["id"].as_u64().and_then(|id| ends.get(&id)) else { continue };
         let jobs = v["jobs"].as_array().cloned().unwrap_or_default();
         // No jobs: it failed before any started.
-        let end = jobs.iter().filter_map(|j| j["completed_at"].as_str()).max_by_key(|t| epoch(t)).map(String::from).or_else(|| r["run_started_at"].as_str().map(String::from));
+        let end = jobs
+            .iter()
+            .filter_map(|j| j["completed_at"].as_str())
+            .max_by_key(|t| epoch(t))
+            .map(String::from)
+            .or_else(|| r["run_started_at"].as_str().map(String::from));
         if let Some(end) = end {
             r["updated_at"] = Value::String(end);
             r["end_from_jobs"] = Value::Bool(true);
@@ -676,7 +822,9 @@ pub async fn report(path: &Path, days: u64) -> Result<Report, String> {
         let Ok(v) = get(jobs_url(id)).await else { continue };
         let jobs = v["jobs"].as_array().cloned().unwrap_or_default();
         let Some((path, last)) = critical_path(&jobs) else { continue };
-        let span = |a: &Value, b: &Value| -> u64 { a.as_str().and_then(epoch).zip(b.as_str().and_then(epoch)).map(|(x, y)| (y - x).max(0) as u64).unwrap_or(0) };
+        let span = |a: &Value, b: &Value| -> u64 {
+            a.as_str().and_then(epoch).zip(b.as_str().and_then(epoch)).map(|(x, y)| (y - x).max(0) as u64).unwrap_or(0)
+        };
         let job_s = span(&last["started_at"], &last["completed_at"]);
         // Setup: steps that check out, install, restore caches or set things up.
         let setup: u64 = last["steps"]
@@ -685,13 +833,33 @@ pub async fn report(path: &Path, days: u64) -> Result<Report, String> {
                 s.iter()
                     .filter(|x| {
                         let n = x["name"].as_str().unwrap_or("").to_lowercase();
-                        ["set up", "setup", "checkout", "install", "cache", "restore", "download", "post ", "complete job"].iter().any(|w| n.contains(w))
+                        [
+                            "set up",
+                            "setup",
+                            "checkout",
+                            "install",
+                            "cache",
+                            "restore",
+                            "download",
+                            "post ",
+                            "complete job",
+                        ]
+                        .iter()
+                        .any(|w| n.contains(w))
                     })
                     .map(|x| span(&x["started_at"], &x["completed_at"]))
                     .sum()
             })
             .unwrap_or(0);
-        rep.slowest.push(SlowRun { workflow, url, duration_s: duration, job: last["name"].as_str().unwrap_or("").to_string(), job_s, job_setup_s: setup, path });
+        rep.slowest.push(SlowRun {
+            workflow,
+            url,
+            duration_s: duration,
+            job: last["name"].as_str().unwrap_or("").to_string(),
+            job_s,
+            job_setup_s: setup,
+            path,
+        });
     }
     Ok(rep)
 }
@@ -725,7 +893,9 @@ pub struct CiFlaky {
 
 /// The same test as runners print it: vitest's `file.ts:123 > name` and project label dropped.
 pub fn test_key(t: &str) -> String {
-    static LINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^(?:.*?\s{2,})?(\S+?\.[cm]?[jt]sx?)(?::\d+)?( > .*)$").unwrap());
+    static LINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^(?:.*?\s{2,})?(\S+?\.[cm]?[jt]sx?)(?::\d+)?( > .*)$").unwrap()
+    });
     match LINE.captures(t) {
         Some(c) => format!("{}{}", &c[1], &c[2]),
         None => t.to_string(),
@@ -733,7 +903,13 @@ pub fn test_key(t: &str) -> String {
 }
 
 /// What one run's failed attempt failed on: (job, tests) per failed job.
-async fn failed_attempt(http: reqwest::Client, token: String, api: String, owner_name: String, run: Value) -> Option<(Value, Vec<(String, Vec<String>)>)> {
+async fn failed_attempt(
+    http: reqwest::Client,
+    token: String,
+    api: String,
+    owner_name: String,
+    run: Value,
+) -> Option<(Value, Vec<(String, Vec<String>)>)> {
     let id = run["id"].as_u64()?;
     let prev = run["run_attempt"].as_u64()?.checked_sub(1).filter(|&a| a > 0)?;
     let base = format!("{api}/repos/{owner_name}/actions/runs/{id}/attempts/{prev}");
@@ -742,7 +918,12 @@ async fn failed_attempt(http: reqwest::Client, token: String, api: String, owner
         return None;
     }
     let jobs = gh_get(http.clone(), token.clone(), format!("{base}/jobs?per_page=100")).await.ok()?;
-    let failed: Vec<Value> = jobs["jobs"].as_array().map(|a| a.iter().filter(|j| matches!(j["conclusion"].as_str(), Some("failure" | "timed_out"))).cloned().collect()).unwrap_or_default();
+    let failed: Vec<Value> = jobs["jobs"]
+        .as_array()
+        .map(|a| {
+            a.iter().filter(|j| matches!(j["conclusion"].as_str(), Some("failure" | "timed_out"))).cloned().collect()
+        })
+        .unwrap_or_default();
     let mut out = Vec::new();
     for j in failed.iter().take(3) {
         let name = j["name"].as_str().unwrap_or("").to_string();
@@ -752,7 +933,9 @@ async fn failed_attempt(http: reqwest::Client, token: String, api: String, owner
             if attempt > 0 {
                 tokio::time::sleep(Duration::from_millis(1500)).await;
             }
-            if let Ok(r) = http.get(format!("{api}/repos/{owner_name}/actions/jobs/{jid}/logs")).bearer_auth(&token).send().await {
+            if let Ok(r) =
+                http.get(format!("{api}/repos/{owner_name}/actions/jobs/{jid}/logs")).bearer_auth(&token).send().await
+            {
                 if r.status().is_success() {
                     if let Ok(b) = r.bytes().await {
                         tests = crate::cifail::summarize(&String::from_utf8_lossy(&b), 40).tests;
@@ -774,9 +957,21 @@ pub async fn flaky(path: &Path, days: u64) -> Result<CiFlaky, String> {
     let now = now_s();
     let since = now - days as i64 * 86_400;
     let (runs, _) = runs_from(&http, &token, &api, &owner_name, since, now).await?;
-    let mut reruns: Vec<Value> = runs.into_iter().filter(|r| r["run_attempt"].as_u64().unwrap_or(1) > 1 && r["conclusion"].as_str() == Some("success")).collect();
+    let mut reruns: Vec<Value> = runs
+        .into_iter()
+        .filter(|r| r["run_attempt"].as_u64().unwrap_or(1) > 1 && r["conclusion"].as_str() == Some("success"))
+        .collect();
     reruns.sort_by_key(|r| std::cmp::Reverse(r["id"].as_u64()));
-    let read: Vec<Option<(Value, Vec<(String, Vec<String>)>)>> = futures_util::stream::iter(reruns.iter().take(MAX_FLAKY_RUNS).cloned().map(|r| failed_attempt(http.clone(), token.clone(), api.clone(), owner_name.clone(), r))).buffer_unordered(6).collect().await;
+    let read: Vec<Option<(Value, Vec<(String, Vec<String>)>)>> = futures_util::stream::iter(
+        reruns
+            .iter()
+            .take(MAX_FLAKY_RUNS)
+            .cloned()
+            .map(|r| failed_attempt(http.clone(), token.clone(), api.clone(), owner_name.clone(), r)),
+    )
+    .buffer_unordered(6)
+    .collect()
+    .await;
     let mut out = CiFlaky { repo: owner_name, since: date(since), ..Default::default() };
     let mut tests: BTreeMap<String, CiFlakyTest> = BTreeMap::new();
     let mut jobs: BTreeMap<String, usize> = BTreeMap::new();
@@ -796,7 +991,13 @@ pub async fn flaky(path: &Path, days: u64) -> Result<CiFlaky, String> {
             }
             for t in ts {
                 let key = test_key(&t);
-                let e = tests.entry(key.clone()).or_insert_with(|| CiFlakyTest { test: key.clone(), times: 0, jobs: Vec::new(), last: String::new(), url: String::new() });
+                let e = tests.entry(key.clone()).or_insert_with(|| CiFlakyTest {
+                    test: key.clone(),
+                    times: 0,
+                    jobs: Vec::new(),
+                    last: String::new(),
+                    url: String::new(),
+                });
                 if seen.insert(key) {
                     e.times += 1;
                 }
@@ -819,14 +1020,17 @@ pub async fn flaky(path: &Path, days: u64) -> Result<CiFlaky, String> {
 
 type FlakyCache = HashMap<(std::path::PathBuf, u64), (std::time::Instant, CiFlaky)>;
 static FLAKY: std::sync::LazyLock<std::sync::Mutex<FlakyCache>> = std::sync::LazyLock::new(Default::default);
-static FLAKY_BUSY: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>>> = std::sync::LazyLock::new(Default::default);
+static FLAKY_BUSY: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>>> =
+    std::sync::LazyLock::new(Default::default);
 /// The period a CI failure's tests are checked against.
 pub const FLAKY_DAYS: u64 = 30;
 
 /// `flaky`, kept for an hour.
 pub async fn flaky_cached(path: &Path, days: u64) -> Result<CiFlaky, String> {
     let key = (path.to_path_buf(), days);
-    if let Some((_, f)) = FLAKY.lock().ok().and_then(|c| c.get(&key).filter(|(at, _)| at.elapsed() < Duration::from_secs(3600)).cloned()) {
+    if let Some((_, f)) =
+        FLAKY.lock().ok().and_then(|c| c.get(&key).filter(|(at, _)| at.elapsed() < Duration::from_secs(3600)).cloned())
+    {
         return Ok(f);
     }
     let f = flaky(path, days).await?;
@@ -840,7 +1044,11 @@ pub async fn flaky_cached(path: &Path, days: u64) -> Result<CiFlaky, String> {
 /// Otherwise starts reading them in the background (once at a time) and returns None. A project
 /// GitHub can't be read for is remembered as having none, for an hour.
 pub fn cached(path: &Path) -> Option<CiFlaky> {
-    let known = FLAKY.lock().ok().and_then(|c| c.get(&(path.to_path_buf(), FLAKY_DAYS)).filter(|(at, _)| at.elapsed() < Duration::from_secs(6 * 3600)).map(|(_, f)| f.clone()));
+    let known = FLAKY.lock().ok().and_then(|c| {
+        c.get(&(path.to_path_buf(), FLAKY_DAYS))
+            .filter(|(at, _)| at.elapsed() < Duration::from_secs(6 * 3600))
+            .map(|(_, f)| f.clone())
+    });
     if known.is_none() {
         let p = path.to_path_buf();
         if FLAKY_BUSY.lock().map(|mut b| b.insert(p.clone())).unwrap_or(false) {
@@ -848,7 +1056,10 @@ pub fn cached(path: &Path) -> Option<CiFlaky> {
                 if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
                     if rt.block_on(flaky_cached(&p, FLAKY_DAYS)).is_err() {
                         if let Ok(mut c) = FLAKY.lock() {
-                            c.insert((p.clone(), FLAKY_DAYS), (std::time::Instant::now() - Duration::from_secs(5 * 3600), CiFlaky::default()));
+                            c.insert(
+                                (p.clone(), FLAKY_DAYS),
+                                (std::time::Instant::now() - Duration::from_secs(5 * 3600), CiFlaky::default()),
+                            );
                         }
                     }
                 }
@@ -865,7 +1076,11 @@ pub fn cached(path: &Path) -> Option<CiFlaky> {
 /// subdirectory, so its ids can be a suffix of the local ones, or the other way round.
 pub fn same_test(local: &str, ci: &str) -> bool {
     let (a, b) = (test_key(local), test_key(ci));
-    a == b || a.ends_with(&format!("/{b}")) || a.ends_with(&format!("::{b}")) || b.ends_with(&format!("/{a}")) || b.ends_with(&format!("::{a}"))
+    a == b
+        || a.ends_with(&format!("/{b}"))
+        || a.ends_with(&format!("::{b}"))
+        || b.ends_with(&format!("/{a}"))
+        || b.ends_with(&format!("::{a}"))
 }
 
 /// A note for a CI failure whose failing tests are known to be flaky in CI. When the project's
@@ -884,12 +1099,17 @@ pub fn flaky_note(path: &Path, tests: &[String]) -> String {
 /// A job that only checks that the others passed (`alls-green`, "all required checks").
 pub(crate) fn is_gate(job: &str) -> bool {
     let j = job.to_lowercase();
-    j.contains("required") || j.contains("alls-green") || (j.contains("all") && ["check", "pass", "green", "status"].iter().any(|w| j.contains(w)))
+    j.contains("required")
+        || j.contains("alls-green")
+        || (j.contains("all") && ["check", "pass", "green", "status"].iter().any(|w| j.contains(w)))
 }
 
 impl CiFlaky {
     pub fn render(&self) -> String {
-        let mut o = format!("{}: {} runs since {} failed and then passed on a re-run of the same commit", self.repo, self.runs, self.since);
+        let mut o = format!(
+            "{}: {} runs since {} failed and then passed on a re-run of the same commit",
+            self.repo, self.runs, self.since
+        );
         if self.runs == 0 {
             return o;
         }
@@ -897,7 +1117,14 @@ impl CiFlaky {
         if !self.tests.is_empty() {
             o.push_str("\nFlaky tests:\n");
             for t in self.tests.iter().take(20) {
-                o.push_str(&format!("  {}× {} (in {}; last {}: {})\n", t.times, t.test, t.jobs.join(", "), t.last, t.url));
+                o.push_str(&format!(
+                    "  {}× {} (in {}; last {}: {})\n",
+                    t.times,
+                    t.test,
+                    t.jobs.join(", "),
+                    t.last,
+                    t.url
+                ));
             }
             if self.tests.len() > 20 {
                 o.push_str(&format!("  … and {} more, each once (--json lists them all)\n", self.tests.len() - 20));
@@ -914,7 +1141,10 @@ impl CiFlaky {
 
     /// The tests of `tests` known to be flaky here, with how often.
     pub fn known(&self, tests: &[String]) -> Vec<(String, usize)> {
-        tests.iter().filter_map(|t| self.tests.iter().find(|f| same_test(t, &f.test)).map(|f| (t.clone(), f.times))).collect()
+        tests
+            .iter()
+            .filter_map(|t| self.tests.iter().find(|f| same_test(t, &f.test)).map(|f| (t.clone(), f.times)))
+            .collect()
     }
 }
 
@@ -954,21 +1184,58 @@ impl Report {
         }
         o.push_str("\nBy author:\n");
         for a in &self.by_author {
-            o.push_str(&format!("  {:<24} {:<11} {:>3} PRs, median wait {:>7}, {:>3} runs, {} with a failed run\n", a.author, a.kind, a.prs, dur(a.wait_median_s), a.runs, a.prs_with_failure));
+            o.push_str(&format!(
+                "  {:<24} {:<11} {:>3} PRs, median wait {:>7}, {:>3} runs, {} with a failed run\n",
+                a.author,
+                a.kind,
+                a.prs,
+                dur(a.wait_median_s),
+                a.runs,
+                a.prs_with_failure
+            ));
         }
         o.push_str("\nLongest waits:\n");
         for p in self.pulls.iter().take(5) {
-            o.push_str(&format!("  #{} {} — {} on CI over {} open, {} runs, {} failed, {} re-run{}\n", p.number, p.title.chars().take(60).collect::<String>(), dur(p.wait_s), dur(p.open_s), p.runs, p.failed_runs, p.reruns, if p.merged_while_running { "; merged while running" } else { "" }));
+            o.push_str(&format!(
+                "  #{} {} — {} on CI over {} open, {} runs, {} failed, {} re-run{}\n",
+                p.number,
+                p.title.chars().take(60).collect::<String>(),
+                dur(p.wait_s),
+                dur(p.open_s),
+                p.runs,
+                p.failed_runs,
+                p.reruns,
+                if p.merged_while_running { "; merged while running" } else { "" }
+            ));
         }
         o.push_str("\nWorkflows:\n");
         for w in &self.workflows {
-            o.push_str(&format!("  {:<32} {:>4} runs, {:>3} failed, median {:>7}, {} passed on re-run\n", w.workflow.chars().take(32).collect::<String>(), w.runs, w.failed, dur(w.duration_median_s), w.passed_on_rerun));
+            o.push_str(&format!(
+                "  {:<32} {:>4} runs, {:>3} failed, median {:>7}, {} passed on re-run\n",
+                w.workflow.chars().take(32).collect::<String>(),
+                w.runs,
+                w.failed,
+                dur(w.duration_median_s),
+                w.passed_on_rerun
+            ));
         }
         if !self.slowest.is_empty() {
             o.push_str("\nWhat the slowest PR runs waited on:\n");
             for s in &self.slowest {
-                let via = if s.path.len() > 1 { format!(" (critical path: {})", s.path.join(" → ")) } else { String::new() };
-                o.push_str(&format!("  {} {}: job `{}`, {}, {} of it setup{via}\n    {}\n", s.workflow, dur(s.duration_s), s.job, dur(s.job_s), dur(s.job_setup_s), s.url));
+                let via = if s.path.len() > 1 {
+                    format!(" (critical path: {})", s.path.join(" → "))
+                } else {
+                    String::new()
+                };
+                o.push_str(&format!(
+                    "  {} {}: job `{}`, {}, {} of it setup{via}\n    {}\n",
+                    s.workflow,
+                    dur(s.duration_s),
+                    s.job,
+                    dur(s.job_s),
+                    dur(s.job_setup_s),
+                    s.url
+                ));
             }
         }
         o.trim_end().to_string()
@@ -1016,7 +1283,10 @@ mod tests {
         assert_eq!((r.prs_with_failure, r.passed_on_rerun), (1, 0));
         let mut with_prev = runs.clone();
         with_prev[1]["previous_conclusion"] = json!("failure");
-        assert_eq!(compute("o/x", epoch("2026-12-01T00:00:00Z").unwrap(), &pulls, &with_prev, false).passed_on_rerun, 1);
+        assert_eq!(
+            compute("o/x", epoch("2026-12-01T00:00:00Z").unwrap(), &pulls, &with_prev, false).passed_on_rerun,
+            1
+        );
         with_prev[1]["previous_conclusion"] = json!("action_required");
         let approved = compute("o/x", epoch("2026-12-01T00:00:00Z").unwrap(), &pulls, &with_prev, false);
         assert_eq!((approved.passed_on_rerun, approved.pulls.iter().find(|p| p.number == 1).unwrap().reruns), (0, 0));
@@ -1046,7 +1316,10 @@ mod tests {
         assert!(!merges_base("Merge branch 'maintenance' into x", "main"));
         let pr = |n: u64, branch: &str, created: &str, merged: &str, sha: &str| json!({ "number": n, "title": "t", "user": { "login": "ana", "type": "User" }, "base": { "ref": "main" }, "head": { "ref": branch, "sha": sha, "repo": { "full_name": "o/x" } }, "created_at": created, "merged_at": merged, "html_url": "" });
         let run = |id: u64, event: &str, branch: &str, sha: &str, msg: &str, at: &str| json!({ "id": id, "name": "CI", "path": ".github/workflows/ci.yml", "event": event, "head_sha": sha, "head_branch": branch, "head_commit": { "message": msg }, "head_repository": { "full_name": "o/x" }, "pull_requests": [], "created_at": at, "run_started_at": at, "updated_at": at, "run_attempt": 1, "conclusion": "success", "status": "completed", "html_url": "" });
-        let pulls = vec![pr(1, "fix", "2026-12-01T09:00:00Z", "2026-12-01T15:00:00Z", "d"), pr(2, "docs", "2026-12-01T09:00:00Z", "2026-12-01T15:00:00Z", "q")];
+        let pulls = vec![
+            pr(1, "fix", "2026-12-01T09:00:00Z", "2026-12-01T15:00:00Z", "d"),
+            pr(2, "docs", "2026-12-01T09:00:00Z", "2026-12-01T15:00:00Z", "q"),
+        ];
         let runs = vec![
             run(1, "pull_request", "fix", "a", "Fix the login", "2026-12-01T09:00:00Z"),
             run(2, "push", "main", "m1", "Merge pull request #7", "2026-12-01T10:00:00Z"),
@@ -1072,12 +1345,33 @@ mod tests {
 
     #[test]
     fn test_keys_drop_vitest_lines_and_projects() {
-        assert_eq!(test_key("build  playground/a/__tests__/a.spec.ts > build tests > works"), "playground/a/__tests__/a.spec.ts > build tests > works");
-        assert_eq!(test_key("packages/vite/src/node/__tests__/build.spec.ts:2431 > watch mode > x"), "packages/vite/src/node/__tests__/build.spec.ts > watch mode > x");
+        assert_eq!(
+            test_key("build  playground/a/__tests__/a.spec.ts > build tests > works"),
+            "playground/a/__tests__/a.spec.ts > build tests > works"
+        );
+        assert_eq!(
+            test_key("packages/vite/src/node/__tests__/build.spec.ts:2431 > watch mode > x"),
+            "packages/vite/src/node/__tests__/build.spec.ts > watch mode > x"
+        );
         assert_eq!(test_key("tests/test_a.py::test_x[1]"), "tests/test_a.py::test_x[1]");
-        assert_eq!(test_key("e2e-browser (chromium)  packages/vue/__tests__/e2e/T.spec.ts > e2e: T > x"), "packages/vue/__tests__/e2e/T.spec.ts > e2e: T > x");
-        let f = CiFlaky { tests: vec![CiFlakyTest { test: "a.spec.ts > x".into(), times: 3, jobs: vec![], last: String::new(), url: String::new() }], ..Default::default() };
-        assert_eq!(f.known(&["a.spec.ts:12 > x".to_string(), "b".to_string()]), vec![("a.spec.ts:12 > x".to_string(), 3)]);
+        assert_eq!(
+            test_key("e2e-browser (chromium)  packages/vue/__tests__/e2e/T.spec.ts > e2e: T > x"),
+            "packages/vue/__tests__/e2e/T.spec.ts > e2e: T > x"
+        );
+        let f = CiFlaky {
+            tests: vec![CiFlakyTest {
+                test: "a.spec.ts > x".into(),
+                times: 3,
+                jobs: vec![],
+                last: String::new(),
+                url: String::new(),
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            f.known(&["a.spec.ts:12 > x".to_string(), "b".to_string()]),
+            vec![("a.spec.ts:12 > x".to_string(), 3)]
+        );
         assert!(same_test("sklearn/callback/tests/test_c.py::test_a", "callback/tests/test_c.py::test_a"));
         assert!(same_test("nu-command::commands::insert::x", "commands::insert::x"));
         assert!(!same_test("tests/test_c.py::test_a", "tests/test_c.py::test_ab"));
@@ -1086,7 +1380,13 @@ mod tests {
     #[test]
     fn the_critical_path_skips_the_gate_job() {
         let job = |name: &str, s: &str, e: &str| json!({ "name": name, "started_at": s, "completed_at": e });
-        let mut jobs = vec![job("lint", "2026-12-01T10:00:00Z", "2026-12-01T10:02:00Z"), job("build", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z"), job("test (3)", "2026-12-01T10:05:10Z", "2026-12-01T10:40:00Z"), job("test (1)", "2026-12-01T10:05:10Z", "2026-12-01T10:20:00Z"), job("check", "2026-12-01T10:40:01Z", "2026-12-01T10:40:05Z")];
+        let mut jobs = vec![
+            job("lint", "2026-12-01T10:00:00Z", "2026-12-01T10:02:00Z"),
+            job("build", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z"),
+            job("test (3)", "2026-12-01T10:05:10Z", "2026-12-01T10:40:00Z"),
+            job("test (1)", "2026-12-01T10:05:10Z", "2026-12-01T10:20:00Z"),
+            job("check", "2026-12-01T10:40:01Z", "2026-12-01T10:40:05Z"),
+        ];
         jobs.push(json!({ "name": "notify", "conclusion": "skipped", "started_at": "2026-12-01T10:40:05Z", "completed_at": "2026-12-01T10:40:05Z" }));
         let (path, longest) = critical_path(&jobs).unwrap();
         assert_eq!(path, vec!["build", "test (3)", "check"]);

@@ -155,17 +155,18 @@ fn parse_hunks(diff: &str, into: &mut Diff) {
     let mut new_file = false;
     let mut body = String::new();
     let mut cur: Option<(u32, u32)> = None;
-    let flush = |into: &mut Diff, file: &Option<String>, new_file: bool, cur: &mut Option<(u32, u32)>, body: &mut String| {
-        if let Some(f) = file {
-            if new_file {
-                into.added.insert(f.clone(), hash(body));
-            } else if let Some((a, b)) = cur.take() {
-                into.files.entry(f.clone()).or_default().push((a, b, hash(body)));
+    let flush =
+        |into: &mut Diff, file: &Option<String>, new_file: bool, cur: &mut Option<(u32, u32)>, body: &mut String| {
+            if let Some(f) = file {
+                if new_file {
+                    into.added.insert(f.clone(), hash(body));
+                } else if let Some((a, b)) = cur.take() {
+                    into.files.entry(f.clone()).or_default().push((a, b, hash(body)));
+                }
             }
-        }
-        *cur = None;
-        body.clear();
-    };
+            *cur = None;
+            body.clear();
+        };
     for l in diff.lines() {
         if let Some(rest) = l.strip_prefix("diff --git ") {
             flush(into, &file, new_file, &mut cur, &mut body);
@@ -261,7 +262,20 @@ fn overlap_ranges(a: &[Range], b: &[Range]) -> Vec<[u32; 4]> {
 fn hotspot_kind(path: &str) -> (&'static str, String) {
     let file = path.rsplit('/').next().unwrap_or(path);
     let low = file.to_lowercase();
-    if matches!(file, "package-lock.json" | "pnpm-lock.yaml" | "yarn.lock" | "bun.lock" | "uv.lock" | "poetry.lock" | "Cargo.lock" | "Gemfile.lock" | "composer.lock" | "go.sum" | "packages.lock.json") {
+    if matches!(
+        file,
+        "package-lock.json"
+            | "pnpm-lock.yaml"
+            | "yarn.lock"
+            | "bun.lock"
+            | "uv.lock"
+            | "poetry.lock"
+            | "Cargo.lock"
+            | "Gemfile.lock"
+            | "composer.lock"
+            | "go.sum"
+            | "packages.lock.json"
+    ) {
         return ("lockfile", "Don't hand-merge lockfiles: let one branch at a time change dependencies, and after a merge regenerate the lockfile instead of resolving it. A `.gitattributes` line `<lockfile> merge=binary` stops git from producing broken half-merges.".into());
     }
     if low.starts_with("changelog") || low.starts_with("history") || low.starts_with("release-notes") {
@@ -270,10 +284,35 @@ fn hotspot_kind(path: &str) -> (&'static str, String) {
     if path.split('/').any(|d| matches!(d, "migrations" | "versions" | "Migrations" | "alembic")) {
         return ("migration", "Parallel migrations conflict on ordering even when files differ (two `0042_*`, two Alembic heads). Generate the migration after rebasing, right before merge, and add a CI check for a single head.".into());
     }
-    if low.contains(".generated.") || low.contains(".g.") || path.contains("/generated/") || path.contains("__generated__") || low.ends_with(".snap") || low == "schema.graphql" || low.ends_with("schema.json") || low.contains("openapi") || low.contains("swagger") {
+    if low.contains(".generated.")
+        || low.contains(".g.")
+        || path.contains("/generated/")
+        || path.contains("__generated__")
+        || low.ends_with(".snap")
+        || low == "schema.graphql"
+        || low.ends_with("schema.json")
+        || low.contains("openapi")
+        || low.contains("swagger")
+    {
         return ("generated", "Generated output: don't merge it, regenerate it. Ignore it in git and build it in CI, or mark it `linguist-generated` and regenerate after each merge.".into());
     }
-    if matches!(file.split('.').next().unwrap_or(""), "index" | "__init__" | "routes" | "registry" | "urls" | "exports" | "mod" | "lib" | "nav" | "App" | "app" | "constants" | "settings" | "config") {
+    if matches!(
+        file.split('.').next().unwrap_or(""),
+        "index"
+            | "__init__"
+            | "routes"
+            | "registry"
+            | "urls"
+            | "exports"
+            | "mod"
+            | "lib"
+            | "nav"
+            | "App"
+            | "app"
+            | "constants"
+            | "settings"
+            | "config"
+    ) {
         return ("registry", "A shared list everyone adds to (exports, routes, settings). Keep entries sorted so additions land in different places, or register entries next to their code (one file per item, discovered by convention).".into());
     }
     ("file", "Several pieces of work change this file at once. Split it by responsibility, or sequence the work: land the smallest change first and rebase the others.".into())
@@ -284,7 +323,15 @@ pub fn signature(wts: &[Worktree], pulls: &[ChangeRequest]) -> String {
     let mut s = String::new();
     for w in wts {
         let pr = w.pr.as_ref().map(|p| p.state.as_str()).unwrap_or("");
-        s.push_str(&format!("{}|{}|{}|{}|{}|{};", w.path, w.head, w.changed, w.last_activity.unwrap_or(0), w.behind, pr));
+        s.push_str(&format!(
+            "{}|{}|{}|{}|{}|{};",
+            w.path,
+            w.head,
+            w.changed,
+            w.last_activity.unwrap_or(0),
+            w.behind,
+            pr
+        ));
     }
     for p in pulls {
         s.push_str(&format!("{}|{};", p.number, p.updated_at));
@@ -298,7 +345,13 @@ static CACHE: Mutex<Option<HashMap<String, DiffCache>>> = Mutex::new(None);
 /// What each work's target changed since its merge base, in its files.
 static BASE_CACHE: Mutex<Option<HashMap<String, HashMap<String, Diff>>>> = Mutex::new(None);
 
-pub fn compute(project: &str, root: &Path, base: Option<&str>, wts: &[Worktree], pulls: &[ChangeRequest]) -> ConflictReport {
+pub fn compute(
+    project: &str,
+    root: &Path,
+    base: Option<&str>,
+    wts: &[Worktree],
+    pulls: &[ChangeRequest],
+) -> ConflictReport {
     let start = std::time::Instant::now();
     let Some(base) = base else { return ConflictReport::default() };
     let mut cache_all = CACHE.lock().unwrap().take().unwrap_or_default();
@@ -358,9 +411,16 @@ pub fn compute(project: &str, root: &Path, base: Option<&str>, wts: &[Worktree],
     for p in pulls.iter().filter(|p| p.state == "open" || p.state == "draft") {
         let Some(branch) = Some(p.branch.as_str()).filter(|b| !checked_out.contains(b)) else { continue };
         let r = format!("refs/remotes/origin/{branch}");
-        let Some(sha) = git(root, &["rev-parse", "--verify", "--quiet", &r]).map(|s| s.trim().to_string()) else { continue };
+        let Some(sha) = git(root, &["rev-parse", "--verify", "--quiet", &r]).map(|s| s.trim().to_string()) else {
+            continue;
+        };
         let pr_target = format!("origin/{}", p.base);
-        let pr_target = if targets.contains(&pr_target) || git(root, &["rev-parse", "--verify", "--quiet", &pr_target]).is_some() { pr_target } else { base.to_string() };
+        let pr_target =
+            if targets.contains(&pr_target) || git(root, &["rev-parse", "--verify", "--quiet", &pr_target]).is_some() {
+                pr_target
+            } else {
+                base.to_string()
+            };
         items.push(Item {
             work: Work {
                 id: format!("pr:{}", p.number),
@@ -391,55 +451,60 @@ pub fn compute(project: &str, root: &Path, base: Option<&str>, wts: &[Worktree],
     std::thread::scope(|sc| {
         let (next, out, items, cache_ro, targets) = (&next, &out, &items, &*cache, &targets);
         for _ in 0..3 {
-            sc.spawn(move || loop {
-                let i = {
-                    let mut n = next.lock().unwrap();
-                    let i = *n;
-                    *n += 1;
-                    i
-                };
-                let Some(it) = items.get(i) else { break };
-                if let Some((sig, d)) = cache_ro.get(&it.work.id) {
-                    if *sig == it.sig {
-                        out.lock().unwrap()[i] = Some(d.clone());
-                        continue;
-                    }
-                }
-                let head = it.from_head.as_deref().unwrap_or("HEAD");
-                // The target, and the merge base with it.
-                let chosen: Option<(String, String)> = match &it.pr_target {
-                    Some(t) => git(&it.dir, &["merge-base", head, t]).map(|m| (t.clone(), m.trim().to_string())),
-                    None => targets
-                        .iter()
-                        .filter_map(|t| {
-                            let mb = git(&it.dir, &["merge-base", head, t])?.trim().to_string();
-                            // Fewest commits of our own on top: the branch we started from.
-                            let n: u64 = git(&it.dir, &["rev-list", "--count", &format!("{mb}..{head}")])?.trim().parse().ok()?;
-                            Some((n, t.clone(), mb))
-                        })
-                        .min_by_key(|(n, t, _)| (*n, t != base))
-                        .map(|(_, t, mb)| (t, mb)),
-                };
-                let mut d = match chosen {
-                    Some((t, mb)) => {
-                        let mut d = diff_range(&it.dir, &mb, it.from_head.as_deref(), &[]);
-                        d.merge_base = Some(mb);
-                        d.target = Some(t);
-                        d
-                    }
-                    None => Diff::default(),
-                };
-                if it.from_head.is_none() {
-                    // Untracked new files count as added.
-                    if let Some(u) = git(&it.dir, &["ls-files", "--others", "--exclude-standard"]) {
-                        for f in u.lines().take(MAX_FILES_FOR_HUNKS) {
-                            d.files.entry(f.to_string()).or_default();
-                            // Unknown content: hash the path with the worktree, so two never match.
-                            d.added.insert(f.to_string(), hash(&format!("{}:{f}", it.work.id)));
+            sc.spawn(move || {
+                loop {
+                    let i = {
+                        let mut n = next.lock().unwrap();
+                        let i = *n;
+                        *n += 1;
+                        i
+                    };
+                    let Some(it) = items.get(i) else { break };
+                    if let Some((sig, d)) = cache_ro.get(&it.work.id) {
+                        if *sig == it.sig {
+                            out.lock().unwrap()[i] = Some(d.clone());
+                            continue;
                         }
                     }
+                    let head = it.from_head.as_deref().unwrap_or("HEAD");
+                    // The target, and the merge base with it.
+                    let chosen: Option<(String, String)> = match &it.pr_target {
+                        Some(t) => git(&it.dir, &["merge-base", head, t]).map(|m| (t.clone(), m.trim().to_string())),
+                        None => targets
+                            .iter()
+                            .filter_map(|t| {
+                                let mb = git(&it.dir, &["merge-base", head, t])?.trim().to_string();
+                                // Fewest commits of our own on top: the branch we started from.
+                                let n: u64 = git(&it.dir, &["rev-list", "--count", &format!("{mb}..{head}")])?
+                                    .trim()
+                                    .parse()
+                                    .ok()?;
+                                Some((n, t.clone(), mb))
+                            })
+                            .min_by_key(|(n, t, _)| (*n, t != base))
+                            .map(|(_, t, mb)| (t, mb)),
+                    };
+                    let mut d = match chosen {
+                        Some((t, mb)) => {
+                            let mut d = diff_range(&it.dir, &mb, it.from_head.as_deref(), &[]);
+                            d.merge_base = Some(mb);
+                            d.target = Some(t);
+                            d
+                        }
+                        None => Diff::default(),
+                    };
+                    if it.from_head.is_none() {
+                        // Untracked new files count as added.
+                        if let Some(u) = git(&it.dir, &["ls-files", "--others", "--exclude-standard"]) {
+                            for f in u.lines().take(MAX_FILES_FOR_HUNKS) {
+                                d.files.entry(f.to_string()).or_default();
+                                // Unknown content: hash the path with the worktree, so two never match.
+                                d.added.insert(f.to_string(), hash(&format!("{}:{f}", it.work.id)));
+                            }
+                        }
+                    }
+                    out.lock().unwrap()[i] = Some(d);
                 }
-                out.lock().unwrap()[i] = Some(d);
             });
         }
     });
@@ -452,7 +517,10 @@ pub fn compute(project: &str, root: &Path, base: Option<&str>, wts: &[Worktree],
     // Against the base: what the default branch changed since each work's merge base, in its files.
     // Only the files the work changes, so an old merge base doesn't mean diffing half the repo.
     // Cached by (merge base, target commit, work state); 3 git processes at a time.
-    let target_sha: HashMap<String, String> = targets.iter().filter_map(|t| Some((t.clone(), git(root, &["rev-parse", "--verify", "--quiet", t])?.trim().to_string()))).collect();
+    let target_sha: HashMap<String, String> = targets
+        .iter()
+        .filter_map(|t| Some((t.clone(), git(root, &["rev-parse", "--verify", "--quiet", t])?.trim().to_string())))
+        .collect();
     let keys: Vec<Option<String>> = items
         .iter()
         .zip(&diffs)
@@ -472,32 +540,34 @@ pub fn compute(project: &str, root: &Path, base: Option<&str>, wts: &[Worktree],
     std::thread::scope(|sc| {
         let (next, out, keys, diffs, cache) = (&next, &out, &keys, &diffs, &base_cache);
         for _ in 0..3 {
-            sc.spawn(move || loop {
-                let i = {
-                    let mut n = next.lock().unwrap();
-                    *n += 1;
-                    *n - 1
-                };
-                if i >= keys.len() {
-                    break;
+            sc.spawn(move || {
+                loop {
+                    let i = {
+                        let mut n = next.lock().unwrap();
+                        *n += 1;
+                        *n - 1
+                    };
+                    if i >= keys.len() {
+                        break;
+                    }
+                    let Some(key) = &keys[i] else { continue };
+                    if let Some(d) = cache.get(key) {
+                        out.lock().unwrap()[i] = Some(d.clone());
+                        continue;
+                    }
+                    let d = &diffs[i];
+                    let (Some(mb), t) = (d.merge_base.as_ref(), d.target.as_deref().unwrap_or(base)) else { continue };
+                    let mut paths: Vec<String> = d.files.keys().cloned().collect();
+                    paths.sort();
+                    let mut acc = Diff::default();
+                    for chunk in paths.chunks(300) {
+                        let part = diff_range(root, mb, Some(t), chunk);
+                        acc.files.extend(part.files);
+                        acc.added.extend(part.added);
+                        acc.moves.extend(part.moves);
+                    }
+                    out.lock().unwrap()[i] = Some(acc);
                 }
-                let Some(key) = &keys[i] else { continue };
-                if let Some(d) = cache.get(key) {
-                    out.lock().unwrap()[i] = Some(d.clone());
-                    continue;
-                }
-                let d = &diffs[i];
-                let (Some(mb), t) = (d.merge_base.as_ref(), d.target.as_deref().unwrap_or(base)) else { continue };
-                let mut paths: Vec<String> = d.files.keys().cloned().collect();
-                paths.sort();
-                let mut acc = Diff::default();
-                for chunk in paths.chunks(300) {
-                    let part = diff_range(root, mb, Some(t), chunk);
-                    acc.files.extend(part.files);
-                    acc.added.extend(part.added);
-                    acc.moves.extend(part.moves);
-                }
-                out.lock().unwrap()[i] = Some(acc);
             });
         }
     });
@@ -593,7 +663,8 @@ pub fn compute(project: &str, root: &Path, base: Option<&str>, wts: &[Worktree],
                     }
                 };
                 let mut fo = fo;
-                if fo.kind != "file" && (work[i].base_conflicts.contains(path) || work[j].base_conflicts.contains(path)) {
+                if fo.kind != "file" && (work[i].base_conflicts.contains(path) || work[j].base_conflicts.contains(path))
+                {
                     fo.kind = "rebase";
                 }
                 pairs.entry((i.min(j), i.max(j))).or_default().push(fo);
@@ -609,10 +680,17 @@ pub fn compute(project: &str, root: &Path, base: Option<&str>, wts: &[Worktree],
             Overlap { a: items[i].work.id.clone(), b: items[j].work.id.clone(), risk, files }
         })
         .collect();
-    overlaps.sort_by_key(|o| (o.risk != "high", std::cmp::Reverse(o.files.iter().filter(|f| matches!(f.kind, "lines" | "added")).count()), std::cmp::Reverse(o.files.len())));
+    overlaps.sort_by_key(|o| {
+        (
+            o.risk != "high",
+            std::cmp::Reverse(o.files.iter().filter(|f| matches!(f.kind, "lines" | "added")).count()),
+            std::cmp::Reverse(o.files.len()),
+        )
+    });
     overlaps.truncate(200);
 
-    let mass: HashSet<&str> = items.iter().zip(&diffs).filter(|(_, d)| d.mass).map(|(it, _)| it.work.id.as_str()).collect();
+    let mass: HashSet<&str> =
+        items.iter().zip(&diffs).filter(|(_, d)| d.mass).map(|(it, _)| it.work.id.as_str()).collect();
     let mut hotspots: Vec<Hotspot> = in_flight
         .iter()
         .filter_map(|(p, ids)| {

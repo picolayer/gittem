@@ -26,7 +26,11 @@ pub struct FileCov {
 
 impl FileCov {
     fn from_hits(hits: &BTreeMap<u32, u64>) -> FileCov {
-        let mut f = FileCov { lines: hits.len() as u32, covered: hits.values().filter(|h| **h > 0).count() as u32, ..Default::default() };
+        let mut f = FileCov {
+            lines: hits.len() as u32,
+            covered: hits.values().filter(|h| **h > 0).count() as u32,
+            ..Default::default()
+        };
         f.exec = ranges(hits.keys().copied());
         f.missed = ranges(hits.iter().filter(|(_, h)| **h == 0).map(|(l, _)| *l));
         f
@@ -81,11 +85,7 @@ pub struct Run {
 
 impl Run {
     pub fn pct(&self) -> f64 {
-        if self.lines == 0 {
-            0.0
-        } else {
-            100.0 * self.covered as f64 / self.lines as f64
-        }
+        if self.lines == 0 { 0.0 } else { 100.0 * self.covered as f64 / self.lines as f64 }
     }
 }
 
@@ -116,7 +116,9 @@ pub fn parse_lcov(text: &str, root: &Path, cwd: &Path) -> BTreeMap<String, FileC
             cur = Some((rel(root, cwd, p), BTreeMap::new()));
         } else if let Some(d) = line.strip_prefix("DA:") {
             let mut it = d.split(',');
-            if let (Some(Ok(l)), Some(Ok(h)), Some((_, hits))) = (it.next().map(|x| x.parse::<u32>()), it.next().map(|x| x.trim().parse::<f64>()), cur.as_mut()) {
+            if let (Some(Ok(l)), Some(Ok(h)), Some((_, hits))) =
+                (it.next().map(|x| x.parse::<u32>()), it.next().map(|x| x.trim().parse::<f64>()), cur.as_mut())
+            {
                 let e = hits.entry(l).or_insert(0);
                 *e = (*e).max(h as u64);
             }
@@ -175,11 +177,16 @@ fn rel(root: &Path, cwd: &Path, p: &str) -> String {
     let abs = if pb.is_absolute() { pb.to_path_buf() } else { cwd.join(pb) };
     let canon_root = root.canonicalize().unwrap_or(root.to_path_buf());
     // A file that no longer exists: canonicalize its folder.
-    let abs = abs.canonicalize().unwrap_or_else(|_| match (abs.parent().and_then(|p| p.canonicalize().ok()), abs.file_name()) {
-        (Some(d), Some(n)) => d.join(n),
-        _ => abs.clone(),
+    let abs = abs.canonicalize().unwrap_or_else(|_| {
+        match (abs.parent().and_then(|p| p.canonicalize().ok()), abs.file_name()) {
+            (Some(d), Some(n)) => d.join(n),
+            _ => abs.clone(),
+        }
     });
-    abs.strip_prefix(&canon_root).or_else(|_| abs.strip_prefix(root)).map(|x| x.to_string_lossy().to_string()).unwrap_or_default()
+    abs.strip_prefix(&canon_root)
+        .or_else(|_| abs.strip_prefix(root))
+        .map(|x| x.to_string_lossy().to_string())
+        .unwrap_or_default()
 }
 
 // ---- running ----
@@ -190,7 +197,15 @@ fn data_dir(root: &Path) -> PathBuf {
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").stderr(Stdio::null()).output().ok()?;
+    let o = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "core.fsmonitor=false"])
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
@@ -210,10 +225,17 @@ pub fn run(root: &Path, tc: &Toolchain, tests: Option<&[String]>) -> Run {
     // A default tool the project hasn't installed is a suggestion (gm tools, gm up --yes), not a failure.
     for t in tc.tools.iter().filter(|t| t.job == "coverage" && !(t.source == "default" && t.path.is_none())) {
         for unit in &t.units {
-            let (r, files) = run_one(root, t, unit, tests, &tmp.join(format!("{}-{}", t.tool, blake3::hash(unit.as_bytes()).to_hex().get(..8).unwrap_or(""))));
+            let (r, files) = run_one(
+                root,
+                t,
+                unit,
+                tests,
+                &tmp.join(format!("{}-{}", t.tool, blake3::hash(unit.as_bytes()).to_hex().get(..8).unwrap_or(""))),
+            );
             out.runs.push(r);
             for (p, f) in files {
-                let hits: BTreeMap<u32, u64> = f.exec.iter().flat_map(|(a, b)| *a..=*b).map(|l| (l, u64::from(!f.is_missed(l)))).collect();
+                let hits: BTreeMap<u32, u64> =
+                    f.exec.iter().flat_map(|(a, b)| *a..=*b).map(|l| (l, u64::from(!f.is_missed(l)))).collect();
                 merge(&mut out.files, p, hits);
             }
         }
@@ -225,7 +247,13 @@ pub fn run(root: &Path, tc: &Toolchain, tests: Option<&[String]>) -> Run {
     out
 }
 
-fn run_one(root: &Path, t: &Resolved, unit: &str, tests: Option<&[String]>, outdir: &Path) -> (ToolRun, BTreeMap<String, FileCov>) {
+fn run_one(
+    root: &Path,
+    t: &Resolved,
+    unit: &str,
+    tests: Option<&[String]>,
+    outdir: &Path,
+) -> (ToolRun, BTreeMap<String, FileCov>) {
     let def = crate::toolchain::def(t.tool).expect("known tool");
     let mut tr = ToolRun { tool: t.tool.into(), unit: unit.into(), status: "ran".into(), ..Default::default() };
     let Some(bin) = crate::toolchain::locate(root, unit, def.bin) else {
@@ -238,7 +266,10 @@ fn run_one(root: &Path, t: &Resolved, unit: &str, tests: Option<&[String]>, outd
     let unit_dir = root.join(unit);
     // Only the affected tests: a tool that can't be given files runs only when one of them is its.
     if let Some(ts) = tests {
-        let mine = ts.iter().any(|f| (unit.is_empty() || f.starts_with(&format!("{unit}/"))) && crate::diagnostics::file_lang(f) == Some(def.lang));
+        let mine = ts.iter().any(|f| {
+            (unit.is_empty() || f.starts_with(&format!("{unit}/")))
+                && crate::diagnostics::file_lang(f) == Some(def.lang)
+        });
         if !mine {
             tr.status = "skipped".into();
             return (tr, BTreeMap::new());
@@ -247,15 +278,22 @@ fn run_one(root: &Path, t: &Resolved, unit: &str, tests: Option<&[String]>, outd
     let mut args: Vec<String> = Vec::new();
     for a in def.args {
         match *a {
-            "{files}" => if let Some(ts) = tests {
-                let mine: Vec<String> = ts.iter().filter(|f| unit.is_empty() || f.starts_with(&format!("{unit}/"))).map(|f| if unit.is_empty() { f.clone() } else { f[unit.len() + 1..].to_string() }).collect();
-                if mine.is_empty() {
-                    tr.status = "skipped".into();
-                    return (tr, BTreeMap::new());
+            "{files}" => {
+                if let Some(ts) = tests {
+                    let mine: Vec<String> = ts
+                        .iter()
+                        .filter(|f| unit.is_empty() || f.starts_with(&format!("{unit}/")))
+                        .map(|f| if unit.is_empty() { f.clone() } else { f[unit.len() + 1..].to_string() })
+                        .collect();
+                    if mine.is_empty() {
+                        tr.status = "skipped".into();
+                        return (tr, BTreeMap::new());
+                    }
+                    args.extend(mine);
                 }
-                args.extend(mine);
-            },
-            a => args.push(a.replace("{out}", &out_file.to_string_lossy()).replace("{outdir}", &outdir.to_string_lossy())),
+            }
+            a => args
+                .push(a.replace("{out}", &out_file.to_string_lossy()).replace("{outdir}", &outdir.to_string_lossy())),
         }
     }
     let start = Instant::now();
@@ -265,7 +303,16 @@ fn run_one(root: &Path, t: &Resolved, unit: &str, tests: Option<&[String]>, outd
         None => (bin, args),
     };
     // coverage.py's data file goes with the report, not into the repository.
-    let res = Command::new(&bin).args(&args).env("PATH", crate::toolchain::path_env()).current_dir(&unit_dir).envs(def.env.iter().copied()).env("COVERAGE_FILE", outdir.join(".coverage")).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).output();
+    let res = Command::new(&bin)
+        .args(&args)
+        .env("PATH", crate::toolchain::path_env())
+        .current_dir(&unit_dir)
+        .envs(def.env.iter().copied())
+        .env("COVERAGE_FILE", outdir.join(".coverage"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output();
     tr.ms = start.elapsed().as_millis() as u64;
     let o = match res {
         Ok(o) => o,
@@ -289,7 +336,8 @@ fn run_one(root: &Path, t: &Resolved, unit: &str, tests: Option<&[String]>, outd
             continue;
         };
         for (p, f) in parsed {
-            let hits: BTreeMap<u32, u64> = f.exec.iter().flat_map(|(a, b)| *a..=*b).map(|l| (l, u64::from(!f.is_missed(l)))).collect();
+            let hits: BTreeMap<u32, u64> =
+                f.exec.iter().flat_map(|(a, b)| *a..=*b).map(|l| (l, u64::from(!f.is_missed(l)))).collect();
             merge(&mut files, p, hits);
         }
     }
@@ -300,7 +348,8 @@ fn run_one(root: &Path, t: &Resolved, unit: &str, tests: Option<&[String]>, outd
         tr.status = "failed".into();
         let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
         let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-        tr.detail = Some(format!("no coverage report; last output:\n{}", lines[lines.len().saturating_sub(8)..].join("\n")));
+        tr.detail =
+            Some(format!("no coverage report; last output:\n{}", lines[lines.len().saturating_sub(8)..].join("\n")));
     }
     (tr, files)
 }
@@ -327,8 +376,22 @@ fn walkdir(dir: &Path) -> Vec<PathBuf> {
 pub fn store(root: &Path, r: &Run) -> anyhow::Result<()> {
     let dir = data_dir(root);
     std::fs::create_dir_all(dir.join("runs"))?;
-    std::fs::write(dir.join("runs").join(format!("{}-{}.json", r.at, r.commit.get(..12).unwrap_or(&r.commit))), serde_json::to_vec(r)?)?;
-    let p = Point { commit: r.commit.clone(), branch: r.branch.clone(), dirty: r.dirty, scope: r.scope.clone(), at: r.at, lines: r.lines, covered: r.covered, pct: (r.pct() * 100.0).round() / 100.0, files: r.files.len(), tools: r.runs.iter().filter(|x| x.status == "ran").map(|x| x.tool.clone()).collect() };
+    std::fs::write(
+        dir.join("runs").join(format!("{}-{}.json", r.at, r.commit.get(..12).unwrap_or(&r.commit))),
+        serde_json::to_vec(r)?,
+    )?;
+    let p = Point {
+        commit: r.commit.clone(),
+        branch: r.branch.clone(),
+        dirty: r.dirty,
+        scope: r.scope.clone(),
+        at: r.at,
+        lines: r.lines,
+        covered: r.covered,
+        pct: (r.pct() * 100.0).round() / 100.0,
+        files: r.files.len(),
+        tools: r.runs.iter().filter(|x| x.status == "ran").map(|x| x.tool.clone()).collect(),
+    };
     use std::io::Write;
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("history.jsonl"))?;
     writeln!(f, "{}", serde_json::to_string(&p)?)?;
@@ -336,19 +399,32 @@ pub fn store(root: &Path, r: &Run) -> anyhow::Result<()> {
 }
 
 pub fn history(root: &Path) -> Vec<Point> {
-    std::fs::read_to_string(data_dir(root).join("history.jsonl")).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+    std::fs::read_to_string(data_dir(root).join("history.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
 }
 
 /// The most recent full run at `commit` (clean tree), if one was kept.
 pub fn full_run_at(root: &Path, commit: &str) -> Option<Run> {
-    let mut v: Vec<PathBuf> = std::fs::read_dir(data_dir(root).join("runs")).ok()?.flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().contains(&commit[..12.min(commit.len())])).collect();
+    let mut v: Vec<PathBuf> = std::fs::read_dir(data_dir(root).join("runs"))
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.to_string_lossy().contains(&commit[..12.min(commit.len())]))
+        .collect();
     v.sort();
-    v.into_iter().rev().filter_map(|p| serde_json::from_slice::<Run>(&std::fs::read(p).ok()?).ok()).find(|r| r.scope == "full" && !r.dirty && r.commit == commit)
+    v.into_iter()
+        .rev()
+        .filter_map(|p| serde_json::from_slice::<Run>(&std::fs::read(p).ok()?).ok())
+        .find(|r| r.scope == "full" && !r.dirty && r.commit == commit)
 }
 
 /// The newest kept run: the newest full one when there is one, else the newest of any scope.
 pub fn latest_run(root: &Path) -> Option<Run> {
-    let mut v: Vec<PathBuf> = std::fs::read_dir(data_dir(root).join("runs")).ok()?.flatten().map(|e| e.path()).collect();
+    let mut v: Vec<PathBuf> =
+        std::fs::read_dir(data_dir(root).join("runs")).ok()?.flatten().map(|e| e.path()).collect();
     v.sort();
     let runs = v.iter().rev().take(50).filter_map(|p| serde_json::from_slice::<Run>(&std::fs::read(p).ok()?).ok());
     let mut first = None;
@@ -364,7 +440,11 @@ pub fn latest_run(root: &Path) -> Option<Run> {
 /// The tests to run for patch coverage: those the change affects (as `gm test --affected`
 /// selects them) plus the tests that use a changed file at all. New code that no test calls
 /// affects no test, but it must show up as "not run", not as "no test loads this file".
-pub fn tests_for_patch(root: &Path, idx: &crate::index::CodeIndex, report: &crate::impact::ImpactReport) -> Vec<String> {
+pub fn tests_for_patch(
+    root: &Path,
+    idx: &crate::index::CodeIndex,
+    report: &crate::impact::ImpactReport,
+) -> Vec<String> {
     let mut tests = report.runnable_tests(root);
     for f in report.changed.iter().filter(|f| !f.test && f.status != "deleted") {
         for d in idx.dependents(&f.path) {
@@ -445,8 +525,13 @@ pub fn patch(root: &Path, base: &str, r: &Run) -> Patch {
         if !missed.is_empty() {
             p.uncovered.push((path.clone(), ranges(missed.into_iter())));
         }
-        let pct = |f: &FileCov| if f.lines == 0 { 0.0 } else { (1000.0 * f.covered as f64 / f.lines as f64).round() / 10.0 };
-        p.files.push(FileDelta { path: path.clone(), before: before.as_ref().and_then(|b| b.files.get(path)).map(pct), now: pct(f) });
+        let pct =
+            |f: &FileCov| if f.lines == 0 { 0.0 } else { (1000.0 * f.covered as f64 / f.lines as f64).round() / 10.0 };
+        p.files.push(FileDelta {
+            path: path.clone(),
+            before: before.as_ref().and_then(|b| b.files.get(path)).map(pct),
+            now: pct(f),
+        });
     }
     p
 }

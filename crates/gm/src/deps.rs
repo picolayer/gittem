@@ -122,8 +122,27 @@ pub struct Summary {
     pub deprecated: usize,
 }
 
-const LOCKFILES: &[&str] = &["uv.lock", "Cargo.lock", "pnpm-lock.yaml", "package-lock.json", "packages.lock.json", "go.sum", "requirements.txt", "requirements.lock"];
-const UNSUPPORTED: &[&str] = &["yarn.lock", "poetry.lock", "Pipfile.lock", "Gemfile.lock", "composer.lock", "Podfile.lock", "pubspec.lock", "bun.lockb", "gradle.lockfile"];
+const LOCKFILES: &[&str] = &[
+    "uv.lock",
+    "Cargo.lock",
+    "pnpm-lock.yaml",
+    "package-lock.json",
+    "packages.lock.json",
+    "go.sum",
+    "requirements.txt",
+    "requirements.lock",
+];
+const UNSUPPORTED: &[&str] = &[
+    "yarn.lock",
+    "poetry.lock",
+    "Pipfile.lock",
+    "Gemfile.lock",
+    "composer.lock",
+    "Podfile.lock",
+    "pubspec.lock",
+    "bun.lockb",
+    "gradle.lockfile",
+];
 
 // ---- collect ----
 
@@ -190,11 +209,19 @@ fn read_uv(text: &str) -> anyhow::Result<Vec<Raw>> {
     let mut prod: BTreeSet<String> = BTreeSet::new();
     let mut dev: BTreeSet<String> = BTreeSet::new();
     let names = |v: Option<&toml::Value>| -> Vec<String> {
-        v.and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|d| d.get("name").and_then(|n| n.as_str()).map(pep503)).collect()).unwrap_or_default()
+        v.and_then(|a| a.as_array())
+            .map(|a| a.iter().filter_map(|d| d.get("name").and_then(|n| n.as_str()).map(pep503)).collect())
+            .unwrap_or_default()
     };
     for p in &pkgs {
         let src = p.get("source");
-        let is_local = src.is_some_and(|s| s.get("editable").is_some() || s.get("virtual").is_some() || s.get("workspace").is_some() || s.get("directory").is_some() || s.get("path").is_some());
+        let is_local = src.is_some_and(|s| {
+            s.get("editable").is_some()
+                || s.get("virtual").is_some()
+                || s.get("workspace").is_some()
+                || s.get("directory").is_some()
+                || s.get("path").is_some()
+        });
         if is_local {
             local.insert(pep503(p.get("name").and_then(|n| n.as_str()).unwrap_or("")));
             prod.extend(names(p.get("dependencies")));
@@ -234,7 +261,17 @@ fn read_uv(text: &str) -> anyhow::Result<Vec<Raw>> {
                 deps.extend(names(Some(g)));
             }
         }
-        out.push(Raw { eco: "pypi", direct: prod.contains(&n) || dev.contains(&n), dev: dev.contains(&n) && !prod.contains(&n), name, version: version.into(), public, hash, license: None, deps });
+        out.push(Raw {
+            eco: "pypi",
+            direct: prod.contains(&n) || dev.contains(&n),
+            dev: dev.contains(&n) && !prod.contains(&n),
+            name,
+            version: version.into(),
+            public,
+            hash,
+            license: None,
+            deps,
+        });
     }
     // Dev-only: reachable from dev roots but not from production roots.
     mark_dev(&mut out, &prod, &dev, pep503);
@@ -265,7 +302,12 @@ fn read_cargo(text: &str) -> anyhow::Result<Vec<Raw>> {
     let t: toml::Table = text.parse()?;
     let pkgs = t.get("package").and_then(|p| p.as_array()).cloned().unwrap_or_default();
     let dep_names = |p: &toml::Value| -> Vec<String> {
-        p.get("dependencies").and_then(|d| d.as_array()).map(|a| a.iter().filter_map(|d| d.as_str()).map(|d| d.split(' ').next().unwrap_or(d).to_string()).collect()).unwrap_or_default()
+        p.get("dependencies")
+            .and_then(|d| d.as_array())
+            .map(|a| {
+                a.iter().filter_map(|d| d.as_str()).map(|d| d.split(' ').next().unwrap_or(d).to_string()).collect()
+            })
+            .unwrap_or_default()
     };
     let mut direct: BTreeSet<String> = BTreeSet::new();
     for p in pkgs.iter().filter(|p| p.get("source").is_none()) {
@@ -276,9 +318,20 @@ fn read_cargo(text: &str) -> anyhow::Result<Vec<Raw>> {
         let name = p.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string();
         let version = p.get("version").and_then(|v| v.as_str()).unwrap_or("").to_string();
         let source = p.get("source").and_then(|s| s.as_str()).unwrap_or("");
-        let public = source.contains("github.com/rust-lang/crates.io-index") || source.starts_with("sparse+https://index.crates.io");
+        let public = source.contains("github.com/rust-lang/crates.io-index")
+            || source.starts_with("sparse+https://index.crates.io");
         let hash = p.get("checksum").and_then(|c| c.as_str()).map(|c| ("SHA-256".to_string(), c.to_string()));
-        out.push(Raw { eco: "cargo", direct: direct.contains(&name), dev: false, name, version, public, hash, license: None, deps: dep_names(p) });
+        out.push(Raw {
+            eco: "cargo",
+            direct: direct.contains(&name),
+            dev: false,
+            name,
+            version,
+            public,
+            hash,
+            license: None,
+            deps: dep_names(p),
+        });
     }
     Ok(out)
 }
@@ -311,13 +364,18 @@ fn read_pnpm(text: &str) -> anyhow::Result<Vec<Raw>> {
                         continue;
                     }
                     let ver = ver.split('(').next().unwrap_or(ver).to_string();
-                    if is_dev { dev.insert(name.clone()) } else { prod.insert(name.clone()) };
+                    if is_dev {
+                        dev.insert(name.clone())
+                    } else {
+                        prod.insert(name.clone())
+                    };
                     root_keys.push((name, ver, is_dev));
                 }
             }
         }
     }
-    let graph = v.get("snapshots").or_else(|| v.get("packages")).and_then(|p| p.as_mapping()).cloned().unwrap_or_default();
+    let graph =
+        v.get("snapshots").or_else(|| v.get("packages")).and_then(|p| p.as_mapping()).cloned().unwrap_or_default();
     let mut deps_of: HashMap<String, Vec<String>> = HashMap::new();
     for (k, body) in &graph {
         let Some((n, ver)) = k.as_str().and_then(pnpm_key) else { continue };
@@ -361,7 +419,8 @@ fn read_pnpm(text: &str) -> anyhow::Result<Vec<Raw>> {
 fn read_npm(text: &str) -> anyhow::Result<Vec<Raw>> {
     let v: Value = serde_json::from_str(text)?;
     let root = &v["packages"][""];
-    let names = |o: &Value| -> BTreeSet<String> { o.as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default() };
+    let names =
+        |o: &Value| -> BTreeSet<String> { o.as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default() };
     let mut prod = names(&root["dependencies"]);
     prod.extend(names(&root["optionalDependencies"]));
     let devs = names(&root["devDependencies"]);
@@ -448,7 +507,17 @@ fn read_go(sum: &str, gomod: Option<&str>) -> Vec<Raw> {
         if v.ends_with("/go.mod") || !seen.insert((m.to_string(), v.to_string())) {
             continue;
         }
-        out.push(Raw { eco: "golang", direct: direct.contains(m), dev: false, name: m.into(), version: v.into(), public: true, hash: None, license: None, deps: vec![] });
+        out.push(Raw {
+            eco: "golang",
+            direct: direct.contains(m),
+            dev: false,
+            name: m.into(),
+            version: v.into(),
+            public: true,
+            hash: None,
+            license: None,
+            deps: vec![],
+        });
     }
     out
 }
@@ -465,7 +534,17 @@ fn read_requirements(text: &str) -> Vec<Raw> {
             let n = n.split('[').next().unwrap_or(n).trim();
             let v = v.split(|c: char| c.is_whitespace() || c == ',').next().unwrap_or("").trim();
             if !n.is_empty() && !v.is_empty() {
-                out.push(Raw { eco: "pypi", name: n.into(), version: v.into(), public: true, direct: true, dev: false, hash: None, license: None, deps: vec![] });
+                out.push(Raw {
+                    eco: "pypi",
+                    name: n.into(),
+                    version: v.into(),
+                    public: true,
+                    direct: true,
+                    dev: false,
+                    hash: None,
+                    license: None,
+                    deps: vec![],
+                });
             }
         }
     }
@@ -500,7 +579,11 @@ fn python_metadata_license(meta: &str, dist_info: &Path) -> Option<String> {
     if let Some(l) = field("License-Expression:").and_then(|l| licenses::normalize(&l)) {
         return Some(l);
     }
-    let classifiers: Vec<String> = header.lines().filter_map(|l| l.strip_prefix("Classifier: License :: ")).filter_map(|c| licenses::normalize(&format!("License :: {c}"))).collect();
+    let classifiers: Vec<String> = header
+        .lines()
+        .filter_map(|l| l.strip_prefix("Classifier: License :: "))
+        .filter_map(|c| licenses::normalize(&format!("License :: {c}")))
+        .collect();
     if let Some(l) = field("License:").filter(|l| l.len() < 100).and_then(|l| licenses::normalize(&l)) {
         return Some(l);
     }
@@ -525,7 +608,11 @@ fn npm_license(dir: &Path, name: &str, version: &str) -> Option<String> {
     let flat = name.replace('/', "+");
     let candidates = [
         dir.join("node_modules").join(name).join("package.json"),
-        dir.join("node_modules/.pnpm").join(format!("{flat}@{version}")).join("node_modules").join(name).join("package.json"),
+        dir.join("node_modules/.pnpm")
+            .join(format!("{flat}@{version}"))
+            .join("node_modules")
+            .join(name)
+            .join("package.json"),
     ];
     for c in candidates {
         let Ok(t) = std::fs::read_to_string(&c) else { continue };
@@ -533,9 +620,15 @@ fn npm_license(dir: &Path, name: &str, version: &str) -> Option<String> {
         if v["version"].as_str().is_some_and(|x| x != version) {
             continue;
         }
-        let l = v["license"].as_str().map(String::from).or_else(|| v["license"]["type"].as_str().map(String::from)).or_else(|| {
-            v["licenses"].as_array().map(|a| a.iter().filter_map(|x| x["type"].as_str()).collect::<Vec<_>>().join(" OR "))
-        });
+        let l = v["license"]
+            .as_str()
+            .map(String::from)
+            .or_else(|| v["license"]["type"].as_str().map(String::from))
+            .or_else(|| {
+                v["licenses"]
+                    .as_array()
+                    .map(|a| a.iter().filter_map(|x| x["type"].as_str()).collect::<Vec<_>>().join(" OR "))
+            });
         if let Some(l) = l.and_then(|l| licenses::normalize(&l)) {
             return Some(l);
         }
@@ -551,7 +644,9 @@ fn cargo_license(registry_src: &[PathBuf], name: &str, version: &str) -> Option<
     for d in registry_src {
         let p = d.join(format!("{name}-{version}")).join("Cargo.toml");
         if let Ok(Ok(t)) = std::fs::read_to_string(&p).map(|s| s.parse::<toml::Table>()) {
-            if let Some(l) = t.get("package").and_then(|p| p.get("license")).and_then(|l| l.as_str()).and_then(licenses::normalize) {
+            if let Some(l) =
+                t.get("package").and_then(|p| p.get("license")).and_then(|l| l.as_str()).and_then(licenses::normalize)
+            {
                 return Some(l);
             }
         }
@@ -562,7 +657,10 @@ fn cargo_license(registry_src: &[PathBuf], name: &str, version: &str) -> Option<
 fn go_license(name: &str, version: &str) -> Option<String> {
     let gopath = std::env::var_os("GOPATH").map(PathBuf::from).unwrap_or_else(|| home().join("go"));
     // Module cache escapes upper-case letters as !lower.
-    let esc: String = name.chars().map(|c| if c.is_ascii_uppercase() { format!("!{}", c.to_ascii_lowercase()) } else { c.to_string() }).collect();
+    let esc: String = name
+        .chars()
+        .map(|c| if c.is_ascii_uppercase() { format!("!{}", c.to_ascii_lowercase()) } else { c.to_string() })
+        .collect();
     let dir = gopath.join("pkg/mod").join(format!("{esc}@{version}"));
     for f in ["LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "LICENCE"] {
         if let Some(l) = std::fs::read_to_string(dir.join(f)).ok().and_then(|t| licenses::detect_text(&t)) {
@@ -584,7 +682,20 @@ fn nuget_license(name: &str, version: &str) -> Option<String> {
 // ---- inventory ----
 
 fn skip_dir(name: &str) -> bool {
-    matches!(name, "node_modules" | ".git" | "target" | ".venv" | "venv" | "dist" | "build" | "__pycache__" | ".next" | "bin" | "obj")
+    matches!(
+        name,
+        "node_modules"
+            | ".git"
+            | "target"
+            | ".venv"
+            | "venv"
+            | "dist"
+            | "build"
+            | "__pycache__"
+            | ".next"
+            | "bin"
+            | "obj"
+    )
 }
 
 /// Read every lockfile under `root` into one inventory (offline). `prev` carries registry facts
@@ -595,9 +706,11 @@ pub fn inventory(root: &Path, prev: Option<&Inventory>) -> anyhow::Result<Invent
     let mut lockfiles = Vec::new();
     let mut unsupported = Vec::new();
     let mut by_purl: BTreeMap<String, Component> = BTreeMap::new();
-    let cargo_src: Vec<PathBuf> = std::fs::read_dir(std::env::var_os("CARGO_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".cargo")).join("registry/src"))
-        .map(|r| r.flatten().map(|e| e.path()).collect())
-        .unwrap_or_default();
+    let cargo_src: Vec<PathBuf> = std::fs::read_dir(
+        std::env::var_os("CARGO_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".cargo")).join("registry/src"),
+    )
+    .map(|r| r.flatten().map(|e| e.path()).collect())
+    .unwrap_or_default();
 
     let walker = ignore::WalkBuilder::new(root)
         .hidden(false)
@@ -642,21 +755,25 @@ pub fn inventory(root: &Path, prev: Option<&Inventory>) -> anyhow::Result<Invent
             python_licenses(root, &mut py);
         }
         lockfiles.push(Lockfile { path: rel.clone(), ecosystem: eco, packages: raws.len() });
-        let names_here: HashMap<String, String> = raws.iter().map(|r| (norm_name(r.eco, &r.name), purl(r.eco, &r.name, &r.version))).collect();
+        let names_here: HashMap<String, String> =
+            raws.iter().map(|r| (norm_name(r.eco, &r.name), purl(r.eco, &r.name, &r.version))).collect();
         for r in raws {
             let id = purl(r.eco, &r.name, &r.version);
             let mut lic = r.license.as_deref().and_then(licenses::normalize).map(|l| (l, "lockfile"));
             if lic.is_none() {
                 lic = match r.eco {
                     "pypi" => py.get(&format!("{}@{}", pep503(&r.name), r.version)).cloned().map(|l| (l, "installed")),
-                    "npm" => npm_license(dir, &r.name, &r.version).or_else(|| npm_license(root, &r.name, &r.version)).map(|l| (l, "installed")),
+                    "npm" => npm_license(dir, &r.name, &r.version)
+                        .or_else(|| npm_license(root, &r.name, &r.version))
+                        .map(|l| (l, "installed")),
                     "cargo" => cargo_license(&cargo_src, &r.name, &r.version).map(|l| (l, "cargo-registry")),
                     "golang" => go_license(&r.name, &r.version).map(|l| (l, "go-modcache")),
                     "nuget" => nuget_license(&r.name, &r.version).map(|l| (l, "nuget-cache")),
                     _ => None,
                 };
             }
-            let deps: Vec<String> = r.deps.iter().filter_map(|d| names_here.get(&norm_name(r.eco, d)).cloned()).collect();
+            let deps: Vec<String> =
+                r.deps.iter().filter_map(|d| names_here.get(&norm_name(r.eco, d)).cloned()).collect();
             let c = by_purl.entry(id.clone()).or_insert_with(|| Component {
                 purl: id.clone(),
                 ecosystem: r.eco,
@@ -701,7 +818,8 @@ pub fn inventory(root: &Path, prev: Option<&Inventory>) -> anyhow::Result<Invent
         }
     }
     // Reverse edges: who requires what.
-    let edges: Vec<(String, String)> = by_purl.values().flat_map(|c| c.deps.iter().map(move |d| (d.clone(), c.name.clone()))).collect();
+    let edges: Vec<(String, String)> =
+        by_purl.values().flat_map(|c| c.deps.iter().map(move |d| (d.clone(), c.name.clone()))).collect();
     for (child, parent) in edges {
         if let Some(c) = by_purl.get_mut(&child) {
             if !c.required_by.contains(&parent) {
@@ -738,7 +856,13 @@ pub fn inventory(root: &Path, prev: Option<&Inventory>) -> anyhow::Result<Invent
 }
 
 fn norm_name(eco: &str, n: &str) -> String {
-    if eco == "pypi" { pep503(n) } else if eco == "nuget" { n.to_ascii_lowercase() } else { n.to_string() }
+    if eco == "pypi" {
+        pep503(n)
+    } else if eco == "nuget" {
+        n.to_ascii_lowercase()
+    } else {
+        n.to_string()
+    }
 }
 
 /// What a registry lookup learned about one component: kept across re-scans and restarts.
@@ -829,7 +953,13 @@ impl Inventory {
         let deps: Vec<licenses::Dep> = self
             .components
             .iter()
-            .map(|c| licenses::Dep { purl: &c.purl, name: &c.name, version: &c.version, license: c.license.as_deref(), dev: c.dev })
+            .map(|c| licenses::Dep {
+                purl: &c.purl,
+                name: &c.name,
+                version: &c.version,
+                license: c.license.as_deref(),
+                dev: c.dev,
+            })
             .collect();
         self.findings = licenses::check(&self.project, policy, &deps);
         let mut s = Summary { total: self.components.len(), ..Default::default() };
@@ -842,7 +972,8 @@ impl Inventory {
                 s.vulnerable += 1;
                 s.vulns += c.vulns.len();
                 for v in &c.vulns {
-                    *s.vulns_by_severity.entry(v.severity.clone().unwrap_or_else(|| "unknown".into())).or_default() += 1;
+                    *s.vulns_by_severity.entry(v.severity.clone().unwrap_or_else(|| "unknown".into())).or_default() +=
+                        1;
                 }
             }
             s.outdated += c.latest.as_ref().is_some_and(|l| *l != c.version) as usize;
@@ -883,7 +1014,10 @@ fn severity_word(s: &str) -> String {
 /// purlbatch), latest version (deps.dev per package), advisory details (OSV).
 pub async fn enrich(inv: &mut Inventory, root: &Path) -> anyhow::Result<()> {
     let start = std::time::Instant::now();
-    let http = reqwest::Client::builder().timeout(Duration::from_secs(30)).user_agent("gittem (https://gittem.com)").build()?;
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .user_agent("gittem (https://gittem.com)")
+        .build()?;
     let mut errors = Vec::new();
     let public: Vec<usize> = (0..inv.components.len()).filter(|&i| inv.components[i].public).collect();
 
@@ -919,15 +1053,28 @@ pub async fn enrich(inv: &mut Inventory, root: &Path) -> anyhow::Result<()> {
                 let c = &mut inv.components[i];
                 c.published_at = v["publishedAt"].as_str().map(String::from);
                 if v["isDeprecated"] == true {
-                    c.deprecated = Some(v["deprecatedReason"].as_str().filter(|s| !s.is_empty()).unwrap_or("deprecated").to_string());
+                    c.deprecated = Some(
+                        v["deprecatedReason"].as_str().filter(|s| !s.is_empty()).unwrap_or("deprecated").to_string(),
+                    );
                 }
                 if v["isDefault"] == true {
                     c.latest = Some(c.version.clone());
                     c.latest_published_at = c.published_at.clone();
                 }
-                c.repo = v["links"].as_array().and_then(|l| l.iter().find(|x| x["label"] == "SOURCE_REPO")).and_then(|x| x["url"].as_str()).map(String::from);
+                c.repo = v["links"]
+                    .as_array()
+                    .and_then(|l| l.iter().find(|x| x["label"] == "SOURCE_REPO"))
+                    .and_then(|x| x["url"].as_str())
+                    .map(String::from);
                 if c.license.is_none() {
-                    let ls: Vec<String> = v["licenses"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).filter(|x| *x != "non-standard").map(String::from).collect();
+                    let ls: Vec<String> = v["licenses"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|x| x.as_str())
+                        .filter(|x| *x != "non-standard")
+                        .map(String::from)
+                        .collect();
                     if let Some(l) = (!ls.is_empty()).then(|| ls.join(" AND ")).and_then(|l| licenses::normalize(&l)) {
                         c.license_class = licenses::classify(&l);
                         c.license = Some(l);
@@ -945,12 +1092,18 @@ pub async fn enrich(inv: &mut Inventory, root: &Path) -> anyhow::Result<()> {
     // 2. Advisories that affect the exact version (OSV; deps.dev's list is broader, e.g. fuzzing
     //    crashes matched on the upstream repo rather than the released package).
     for chunk in public.chunks(1000) {
-        let queries: Vec<Value> = chunk.iter().map(|&i| json!({ "package": { "purl": inv.components[i].purl } })).collect();
+        let queries: Vec<Value> =
+            chunk.iter().map(|&i| json!({ "package": { "purl": inv.components[i].purl } })).collect();
         match http.post("https://api.osv.dev/v1/querybatch").json(&json!({ "queries": queries })).send().await {
             Ok(r) if r.status().is_success() => {
                 let body: Value = r.json().await.unwrap_or(Value::Null);
                 for (k, res) in body["results"].as_array().into_iter().flatten().enumerate() {
-                    let ids: Vec<String> = res["vulns"].as_array().into_iter().flatten().filter_map(|v| v["id"].as_str().map(String::from)).collect();
+                    let ids: Vec<String> = res["vulns"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|v| v["id"].as_str().map(String::from))
+                        .collect();
                     if let (Some(&i), false) = (chunk.get(k), ids.is_empty()) {
                         advisories.insert(i, ids);
                     }
@@ -999,7 +1152,10 @@ pub async fn enrich(inv: &mut Inventory, root: &Path) -> anyhow::Result<()> {
         .map(|id| {
             let http = http.clone();
             async move {
-                let v = async { http.get(format!("https://api.osv.dev/v1/vulns/{id}")).send().await.ok()?.json::<Value>().await.ok() }.await;
+                let v = async {
+                    http.get(format!("https://api.osv.dev/v1/vulns/{id}")).send().await.ok()?.json::<Value>().await.ok()
+                }
+                .await;
                 (id, v)
             }
         })
@@ -1015,17 +1171,27 @@ pub async fn enrich(inv: &mut Inventory, root: &Path) -> anyhow::Result<()> {
         ids.sort_by_key(|id| (!id.starts_with("GHSA-"), id.clone()));
         for id in ids {
             let d = details.get(&id);
-            let aliases: Vec<String> = d.and_then(|d| d["aliases"].as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            let aliases: Vec<String> = d
+                .and_then(|d| d["aliases"].as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                .unwrap_or_default();
             // The same issue is often filed as GHSA and PYSEC: keep one.
             if vulns.iter().any(|v| v.aliases.contains(&id) || aliases.contains(&v.id)) {
                 continue;
             }
             let severity = d.and_then(|d| d["database_specific"]["severity"].as_str()).map(severity_word);
             let fixed = d.and_then(|d| fixed_for(d, c.ecosystem, &c.name, &c.version));
-            let severity = severity.or_else(|| d.and_then(|d| d["database_specific"]["informational"].as_str()).map(String::from));
+            let severity =
+                severity.or_else(|| d.and_then(|d| d["database_specific"]["informational"].as_str()).map(String::from));
             vulns.push(Vuln {
-                url: if id.starts_with("GHSA-") { format!("https://github.com/advisories/{id}") } else { format!("https://osv.dev/vulnerability/{id}") },
-                summary: d.and_then(|d| d["summary"].as_str().or_else(|| d["details"].as_str()).map(|s| s.chars().take(240).collect())),
+                url: if id.starts_with("GHSA-") {
+                    format!("https://github.com/advisories/{id}")
+                } else {
+                    format!("https://osv.dev/vulnerability/{id}")
+                },
+                summary: d.and_then(|d| {
+                    d["summary"].as_str().or_else(|| d["details"].as_str()).map(|s| s.chars().take(240).collect())
+                }),
                 published: d.and_then(|d| d["published"].as_str().map(String::from)),
                 id,
                 aliases,
@@ -1033,13 +1199,24 @@ pub async fn enrich(inv: &mut Inventory, root: &Path) -> anyhow::Result<()> {
                 fixed,
             });
         }
-        vulns.sort_by_key(|v| match v.severity.as_deref() { Some("critical") => 0, Some("high") => 1, Some("moderate") => 2, Some("low") => 3, _ => 4 });
+        vulns.sort_by_key(|v| match v.severity.as_deref() {
+            Some("critical") => 0,
+            Some("high") => 1,
+            Some("moderate") => 2,
+            Some("low") => 3,
+            _ => 4,
+        });
         c.vulns = vulns;
     }
 
     inv.enrichment = Enrichment {
         status: if errors.is_empty() { "done".into() } else { "partial".into() },
-        at: Some(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)),
+        at: Some(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0),
+        ),
         looked_up: public.len(),
         duration_ms: start.elapsed().as_millis() as u64,
         errors,
@@ -1052,16 +1229,27 @@ pub async fn enrich(inv: &mut Inventory, root: &Path) -> anyhow::Result<()> {
 use futures_util::StreamExt;
 
 pub fn urlenc(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
 }
 
 /// Compare versions by their numeric parts (1.10.0 > 1.9.2; pre-release text sorts after numbers).
 fn cmp_version(a: &str, b: &str) -> std::cmp::Ordering {
     let parts = |s: &str| -> Vec<(u64, String)> {
-        s.trim_start_matches('v').split(['.', '-', '+', '_']).map(|p| {
-            let n: String = p.chars().take_while(|c| c.is_ascii_digit()).collect();
-            (n.parse().unwrap_or(0), p[n.len()..].to_string())
-        }).collect()
+        s.trim_start_matches('v')
+            .split(['.', '-', '+', '_'])
+            .map(|p| {
+                let n: String = p.chars().take_while(|c| c.is_ascii_digit()).collect();
+                (n.parse().unwrap_or(0), p[n.len()..].to_string())
+            })
+            .collect()
     };
     let (x, y) = (parts(a), parts(b));
     for i in 0..x.len().max(y.len()) {
@@ -1091,7 +1279,8 @@ fn fixed_for(adv: &Value, eco: &str, name: &str, version: &str) -> Option<String
                 if let Some(i) = e["introduced"].as_str() {
                     introduced = Some(i);
                 } else if let Some(f) = e["fixed"].as_str() {
-                    let lo_ok = introduced.is_none_or(|i| i == "0" || cmp_version(version, i) != std::cmp::Ordering::Less);
+                    let lo_ok =
+                        introduced.is_none_or(|i| i == "0" || cmp_version(version, i) != std::cmp::Ordering::Less);
                     if lo_ok && cmp_version(version, f) == std::cmp::Ordering::Less {
                         if best.as_deref().is_none_or(|b| cmp_version(f, b) == std::cmp::Ordering::Less) {
                             best = Some(f.to_string());
@@ -1212,14 +1401,18 @@ pub fn spdx(inv: &Inventory, project: &str) -> Value {
         v
     }))
     .collect();
-    let mut rels = vec![json!({ "spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-Root" })];
+    let mut rels = vec![
+        json!({ "spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-Root" }),
+    ];
     for (i, c) in inv.components.iter().enumerate() {
         if c.direct {
             rels.push(json!({ "spdxElementId": "SPDXRef-Root", "relationshipType": if c.dev { "DEV_DEPENDENCY_OF" } else { "DEPENDS_ON" }, "relatedSpdxElement": id(i) }));
         }
         for d in &c.deps {
             if let Some(&j) = index.get(d.as_str()) {
-                rels.push(json!({ "spdxElementId": id(i), "relationshipType": "DEPENDS_ON", "relatedSpdxElement": id(j) }));
+                rels.push(
+                    json!({ "spdxElementId": id(i), "relationshipType": "DEPENDS_ON", "relatedSpdxElement": id(j) }),
+                );
             }
         }
     }
@@ -1316,7 +1509,8 @@ source = { registry = "https://pypi.org/simple" }
     fn inventory_checks_licenses_and_writes_sboms() {
         let t = std::env::temp_dir().join(format!("gm-deps-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(t.join("node_modules/gpl-thing")).unwrap();
-        std::fs::write(t.join("LICENSE"), "MIT License\n\nPermission is hereby granted, free of charge, to any person").unwrap();
+        std::fs::write(t.join("LICENSE"), "MIT License\n\nPermission is hereby granted, free of charge, to any person")
+            .unwrap();
         std::fs::write(
             t.join("package-lock.json"),
             r#"{"lockfileVersion":3,"packages":{"":{"dependencies":{"gpl-thing":"^1","ok":"^1"}},
@@ -1324,7 +1518,11 @@ source = { registry = "https://pypi.org/simple" }
               "node_modules/ok":{"version":"2.0.0","resolved":"https://registry.npmjs.org/ok/-/ok-2.0.0.tgz","license":"MIT"}}}"#,
         )
         .unwrap();
-        std::fs::write(t.join("node_modules/gpl-thing/package.json"), r#"{"name":"gpl-thing","version":"1.0.0","license":"GPL-3.0"}"#).unwrap();
+        std::fs::write(
+            t.join("node_modules/gpl-thing/package.json"),
+            r#"{"name":"gpl-thing","version":"1.0.0","license":"GPL-3.0"}"#,
+        )
+        .unwrap();
         let inv = inventory(&t, None).unwrap();
         assert_eq!(inv.project.spdx.as_deref(), Some("MIT"));
         assert_eq!(inv.components.len(), 2);

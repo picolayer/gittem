@@ -10,12 +10,12 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::state::SharedHub;
 
@@ -109,7 +109,13 @@ impl Servers {
     }
 
     fn record_pids(&self) {
-        let pids: Vec<String> = self.slots.lock().unwrap().values().filter_map(|s| s.server.lock().ok()?.as_ref().map(|x| x.child.id().to_string())).collect();
+        let pids: Vec<String> = self
+            .slots
+            .lock()
+            .unwrap()
+            .values()
+            .filter_map(|s| s.server.lock().ok()?.as_ref().map(|x| x.child.id().to_string()))
+            .collect();
         let _ = std::fs::write(super::diag::pid_file_named("language-servers"), pids.join("\n"));
     }
 
@@ -159,7 +165,16 @@ fn locate_bin(root: &Path, unit: &Path, kind: Kind) -> Option<(PathBuf, Vec<Stri
     match kind {
         Kind::TsServer => {
             let js = unit.join("node_modules/typescript/lib/tsserver.js");
-            js.exists().then(|| (PathBuf::from("node"), vec!["--max-old-space-size=8192".into(), js.to_string_lossy().into(), "--disableAutomaticTypingAcquisition".into()]))
+            js.exists().then(|| {
+                (
+                    PathBuf::from("node"),
+                    vec![
+                        "--max-old-space-size=8192".into(),
+                        js.to_string_lossy().into(),
+                        "--disableAutomaticTypingAcquisition".into(),
+                    ],
+                )
+            })
         }
         Kind::Ty => {
             let rel = unit.strip_prefix(root).ok()?.to_string_lossy().to_string();
@@ -167,13 +182,21 @@ fn locate_bin(root: &Path, unit: &Path, kind: Kind) -> Option<(PathBuf, Vec<Stri
         }
         Kind::RustAnalyzer => {
             let rel = unit.strip_prefix(root).ok()?.to_string_lossy().to_string();
-            crate::toolchain::locate(root, &rel, "rust-analyzer").or_else(|| dirs_home().map(|h| h.join(".cargo/bin/rust-analyzer")).filter(|p| p.exists())).map(|b| (b, vec![]))
+            crate::toolchain::locate(root, &rel, "rust-analyzer")
+                .or_else(|| dirs_home().map(|h| h.join(".cargo/bin/rust-analyzer")).filter(|p| p.exists()))
+                .map(|b| (b, vec![]))
         }
         Kind::Gopls => {
             let rel = unit.strip_prefix(root).ok()?.to_string_lossy().to_string();
             // `go install golang.org/x/tools/gopls@latest` puts it in GOBIN, else GOPATH/bin.
-            let go_bins = [std::env::var_os("GOBIN").map(PathBuf::from), std::env::var_os("GOPATH").map(|p| PathBuf::from(p).join("bin")), dirs_home().map(|h| h.join("go/bin"))];
-            crate::toolchain::locate(root, &rel, "gopls").or_else(|| go_bins.into_iter().flatten().map(|d| d.join("gopls")).find(|p| p.is_file())).map(|b| (b, vec![]))
+            let go_bins = [
+                std::env::var_os("GOBIN").map(PathBuf::from),
+                std::env::var_os("GOPATH").map(|p| PathBuf::from(p).join("bin")),
+                dirs_home().map(|h| h.join("go/bin")),
+            ];
+            crate::toolchain::locate(root, &rel, "gopls")
+                .or_else(|| go_bins.into_iter().flatten().map(|d| d.join("gopls")).find(|p| p.is_file()))
+                .map(|b| (b, vec![]))
         }
     }
 }
@@ -258,8 +281,17 @@ fn reader(stdout: impl Read + Send + 'static) -> Receiver<Option<Value>> {
 
 impl Server {
     fn start(root: &Path, unit: &Path, kind: Kind) -> Result<Server, String> {
-        let (bin, args) = locate_bin(root, unit, kind).ok_or_else(|| format!("{} isn't installed for {}", kind.name(), unit.display()))?;
-        let mut child = Command::new(&bin).env("PATH", crate::toolchain::path_env()).args(&args).current_dir(unit).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("{}: {e}", bin.display()))?;
+        let (bin, args) = locate_bin(root, unit, kind)
+            .ok_or_else(|| format!("{} isn't installed for {}", kind.name(), unit.display()))?;
+        let mut child = Command::new(&bin)
+            .env("PATH", crate::toolchain::path_env())
+            .args(&args)
+            .current_dir(unit)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("{}: {e}", bin.display()))?;
         let stdin = child.stdin.take().unwrap();
         let rx = reader(child.stdout.take().unwrap());
         let mut s = Server { child, stdin, rx, seq: 0, kind, opened: Default::default() };
@@ -281,7 +313,10 @@ impl Server {
         let _ = match self.kind {
             // tsserver takes one request per line; it answers with Content-Length frames.
             Kind::TsServer => self.stdin.write_all(&b).and_then(|_| self.stdin.write_all(b"\n")),
-            _ => self.stdin.write_all(format!("Content-Length: {}\r\n\r\n", b.len()).as_bytes()).and_then(|_| self.stdin.write_all(&b)),
+            _ => self
+                .stdin
+                .write_all(format!("Content-Length: {}\r\n\r\n", b.len()).as_bytes())
+                .and_then(|_| self.stdin.write_all(&b)),
         };
         let _ = self.stdin.flush();
     }
@@ -304,7 +339,11 @@ impl Server {
             };
             // A request from the server (configuration, progress, registrations): answer it.
             if let (Some(sid), Some(method)) = (m.get("id"), m.get("method").and_then(|x| x.as_str())) {
-                let result = if method == "workspace/configuration" { json!(m["params"]["items"].as_array().map(|a| vec![Value::Null; a.len()]).unwrap_or_default()) } else { Value::Null };
+                let result = if method == "workspace/configuration" {
+                    json!(m["params"]["items"].as_array().map(|a| vec![Value::Null; a.len()]).unwrap_or_default())
+                } else {
+                    Value::Null
+                };
                 self.write(&json!({ "jsonrpc": "2.0", "id": sid, "result": result }));
                 continue;
             }
@@ -339,7 +378,13 @@ impl Server {
     }
 
     /// References to the symbol at `line`/`col` (1-based; col in UTF-16 units) of `file`.
-    fn references(&mut self, file: &Path, line: usize, col: usize, timeout: Duration) -> Result<Vec<(PathBuf, usize, usize, String)>, String> {
+    fn references(
+        &mut self,
+        file: &Path,
+        line: usize,
+        col: usize,
+        timeout: Duration,
+    ) -> Result<Vec<(PathBuf, usize, usize, String)>, String> {
         match self.kind {
             Kind::TsServer => {
                 let f = file.to_string_lossy().to_string();
@@ -352,7 +397,14 @@ impl Server {
                     .into_iter()
                     .flatten()
                     .filter(|r| r["isDefinition"] != true)
-                    .map(|r| (PathBuf::from(r["file"].as_str().unwrap_or("")), r["start"]["line"].as_u64().unwrap_or(0) as usize, r["start"]["offset"].as_u64().unwrap_or(0) as usize, r["lineText"].as_str().unwrap_or("").trim().to_string()))
+                    .map(|r| {
+                        (
+                            PathBuf::from(r["file"].as_str().unwrap_or("")),
+                            r["start"]["line"].as_u64().unwrap_or(0) as usize,
+                            r["start"]["offset"].as_u64().unwrap_or(0) as usize,
+                            r["lineText"].as_str().unwrap_or("").trim().to_string(),
+                        )
+                    })
                     .collect())
             }
             _ => {
@@ -363,7 +415,10 @@ impl Server {
                     _ => "rust",
                 };
                 if self.opened.insert(file.to_path_buf()) {
-                    self.lsp_notify("textDocument/didOpen", json!({ "textDocument": { "uri": uri(file), "languageId": lang, "version": 1, "text": text } }));
+                    self.lsp_notify(
+                        "textDocument/didOpen",
+                        json!({ "textDocument": { "uri": uri(file), "languageId": lang, "version": 1, "text": text } }),
+                    );
                 } else {
                     // The file may have changed on disk since: send its current text.
                     self.seq += 1;
@@ -380,7 +435,11 @@ impl Server {
                         let p = from_uri(r["uri"].as_str().unwrap_or(""));
                         let l = r["range"]["start"]["line"].as_u64().unwrap_or(0) as usize + 1;
                         let c = r["range"]["start"]["character"].as_u64().unwrap_or(0) as usize + 1;
-                        let lines = cache.entry(p.clone()).or_insert_with(|| std::fs::read_to_string(&p).map(|s| s.lines().map(String::from).collect()).unwrap_or_default());
+                        let lines = cache.entry(p.clone()).or_insert_with(|| {
+                            std::fs::read_to_string(&p)
+                                .map(|s| s.lines().map(String::from).collect())
+                                .unwrap_or_default()
+                        });
                         let t = lines.get(l - 1).map(|s| s.trim().to_string()).unwrap_or_default();
                         (p, l, c, t)
                     })
@@ -397,7 +456,8 @@ pub fn files_changed(hub: &SharedHub, paths: &[PathBuf]) {
     if !hub.lsp.running() {
         return;
     }
-    let slots: Vec<(PathBuf, Arc<Slot>)> = hub.lsp.slots.lock().unwrap().iter().map(|((_, unit), s)| (unit.clone(), s.clone())).collect();
+    let slots: Vec<(PathBuf, Arc<Slot>)> =
+        hub.lsp.slots.lock().unwrap().iter().map(|((_, unit), s)| (unit.clone(), s.clone())).collect();
     for (unit, slot) in slots {
         let mine: Vec<PathBuf> = paths.iter().filter(|p| p.starts_with(&unit)).cloned().collect();
         if mine.is_empty() {
@@ -440,11 +500,17 @@ impl Server {
             _ => "rust",
         };
         if self.opened.insert(file.to_path_buf()) {
-            self.lsp_notify("textDocument/didOpen", json!({ "textDocument": { "uri": uri(file), "languageId": lang, "version": 1, "text": text } }));
+            self.lsp_notify(
+                "textDocument/didOpen",
+                json!({ "textDocument": { "uri": uri(file), "languageId": lang, "version": 1, "text": text } }),
+            );
         } else {
             self.seq += 1;
             let v = self.seq;
-            self.lsp_notify("textDocument/didChange", json!({ "textDocument": { "uri": uri(file), "version": v }, "contentChanges": [{ "text": text }] }));
+            self.lsp_notify(
+                "textDocument/didChange",
+                json!({ "textDocument": { "uri": uri(file), "version": v }, "contentChanges": [{ "text": text }] }),
+            );
         }
         Ok(())
     }
@@ -452,7 +518,14 @@ impl Server {
     /// Ok(Ok(edits per file)), or Ok(Err(why the server won't rename it)); Err when the server
     /// failed.
     #[allow(clippy::type_complexity)]
-    fn rename(&mut self, file: &Path, line: usize, col: usize, new_name: &str, timeout: Duration) -> Result<Result<Vec<(PathBuf, Vec<TextEdit>)>, String>, String> {
+    fn rename(
+        &mut self,
+        file: &Path,
+        line: usize,
+        col: usize,
+        new_name: &str,
+        timeout: Duration,
+    ) -> Result<Result<Vec<(PathBuf, Vec<TextEdit>)>, String>, String> {
         if self.kind == Kind::TsServer {
             let f = file.to_string_lossy().to_string();
             if self.opened.insert(file.to_path_buf()) {
@@ -460,9 +533,16 @@ impl Server {
             } else {
                 self.write(&json!({ "seq": 0, "type": "request", "command": "reload", "arguments": { "file": f, "tmpfile": f } }));
             }
-            let body = self.ts_request("rename", json!({ "file": f, "line": line, "offset": col, "findInComments": false, "findInStrings": false }), timeout)?;
+            let body = self.ts_request(
+                "rename",
+                json!({ "file": f, "line": line, "offset": col, "findInComments": false, "findInStrings": false }),
+                timeout,
+            )?;
             if body["info"]["canRename"] == false {
-                return Ok(Err(body["info"]["localizedErrorMessage"].as_str().unwrap_or("tsserver can't rename this").to_string()));
+                return Ok(Err(body["info"]["localizedErrorMessage"]
+                    .as_str()
+                    .unwrap_or("tsserver can't rename this")
+                    .to_string()));
             }
             let mut out = Vec::new();
             for g in body["locs"].as_array().into_iter().flatten() {
@@ -475,7 +555,11 @@ impl Server {
                         col: l["start"]["offset"].as_u64().unwrap_or(0) as usize,
                         end_line: l["end"]["line"].as_u64().unwrap_or(0) as usize,
                         end_col: l["end"]["offset"].as_u64().unwrap_or(0) as usize,
-                        text: format!("{}{new_name}{}", l["prefixText"].as_str().unwrap_or(""), l["suffixText"].as_str().unwrap_or("")),
+                        text: format!(
+                            "{}{new_name}{}",
+                            l["prefixText"].as_str().unwrap_or(""),
+                            l["suffixText"].as_str().unwrap_or("")
+                        ),
                     })
                     .collect();
                 out.push((PathBuf::from(g["file"].as_str().unwrap_or("")), edits));
@@ -506,7 +590,10 @@ impl Server {
                 if d.get("kind").is_some() {
                     return Ok(Err("the rename would also create, rename or delete files: do that one by hand".into()));
                 }
-                out.push((from_uri(d["textDocument"]["uri"].as_str().unwrap_or("")), d["edits"].as_array().into_iter().flatten().map(conv).collect()));
+                out.push((
+                    from_uri(d["textDocument"]["uri"].as_str().unwrap_or("")),
+                    d["edits"].as_array().into_iter().flatten().map(conv).collect(),
+                ));
             }
         } else if let Some(ch) = res["changes"].as_object() {
             for (u, es) in ch {
@@ -537,10 +624,20 @@ fn column_of(file: &Path, line: usize, name: &str) -> Option<usize> {
 /// A started server for `file`'s language and project, waiting up to `wait` for one that is
 /// starting, and `f` run on it. Err: (status, the server's kind, detail), status `unsupported`,
 /// `loading` or `error`. A server that fails is dropped, to be started again on the next question.
-fn with_server<T>(hub: &SharedHub, root: &Path, file: &str, wait: Duration, f: impl FnOnce(&mut Server, &Path, Duration) -> Result<T, String>) -> Result<(Kind, T), (&'static str, Option<Kind>, String)> {
-    let Some(kind) = Kind::for_path(file) else { return Err(("unsupported", None, "no language server for this language".into())) };
+fn with_server<T>(
+    hub: &SharedHub,
+    root: &Path,
+    file: &str,
+    wait: Duration,
+    f: impl FnOnce(&mut Server, &Path, Duration) -> Result<T, String>,
+) -> Result<(Kind, T), (&'static str, Option<Kind>, String)> {
+    let Some(kind) = Kind::for_path(file) else {
+        return Err(("unsupported", None, "no language server for this language".into()));
+    };
     let full = root.join(file);
-    let Some(unit) = unit_of(root, &full, kind) else { return Err(("unsupported", Some(kind), format!("no {} project for {file}", kind.name()))) };
+    let Some(unit) = unit_of(root, &full, kind) else {
+        return Err(("unsupported", Some(kind), format!("no {} project for {file}", kind.name())));
+    };
     let slot = {
         let mut slots = hub.lsp.slots.lock().unwrap();
         slots.retain(|_, s| {
@@ -564,14 +661,24 @@ fn with_server<T>(hub: &SharedHub, root: &Path, file: &str, wait: Duration, f: i
                     }
                 }
             }
-            let slot = Arc::new(Slot { server: Mutex::new(None), ready: Mutex::new(false), last_used: Mutex::new(Instant::now()), failed: Mutex::new(None) });
+            let slot = Arc::new(Slot {
+                server: Mutex::new(None),
+                ready: Mutex::new(false),
+                last_used: Mutex::new(Instant::now()),
+                failed: Mutex::new(None),
+            });
             slots.insert(key.clone(), slot.clone());
             let (s2, root2, unit2, hub2) = (slot.clone(), root.to_path_buf(), unit.clone(), hub.clone());
             std::thread::spawn(move || {
                 let t = Instant::now();
                 match Server::start(&root2, &unit2, kind) {
                     Ok(srv) => {
-                        tracing::info!("language server: {} started for {} in {} ms", kind.name(), unit2.display(), t.elapsed().as_millis());
+                        tracing::info!(
+                            "language server: {} started for {} in {} ms",
+                            kind.name(),
+                            unit2.display(),
+                            t.elapsed().as_millis()
+                        );
                         *s2.server.lock().unwrap() = Some(srv);
                         *s2.ready.lock().unwrap() = true;
                         hub2.lsp.record_pids();
@@ -600,7 +707,9 @@ fn with_server<T>(hub: &SharedHub, root: &Path, file: &str, wait: Duration, f: i
     let Some(srv) = guard.as_mut() else { return Err(("error", Some(kind), "server stopped".into())) };
     match f(srv, &full, left) {
         Ok(v) => Ok((kind, v)),
-        Err(e) if e == "timeout" => Err(("loading", Some(kind), format!("{} is still loading the project", kind.name()))),
+        Err(e) if e == "timeout" => {
+            Err(("loading", Some(kind), format!("{} is still loading the project", kind.name())))
+        }
         Err(e) => {
             let _ = srv.child.kill();
             *guard = None;
@@ -623,12 +732,25 @@ fn project_path(canon_root: &Path, p: PathBuf) -> Option<String> {
 /// language server for its language. Waits up to `wait` for a server that is starting.
 pub fn references(hub: &SharedHub, root: &Path, file: &str, line: usize, name: &str, wait: Duration) -> Answer {
     let t0 = Instant::now();
-    let done = |status: &str, server: Option<Kind>, refs: Vec<Loc>, detail: Option<String>| Answer { status: status.into(), server: server.map(|k| k.name().to_string()), refs, ms: t0.elapsed().as_millis() as u64, detail };
-    let Some(col) = column_of(&root.join(file), line, name) else { return done("error", Kind::for_path(file), vec![], Some(format!("`{name}` isn't on line {line} of {file}"))) };
+    let done = |status: &str, server: Option<Kind>, refs: Vec<Loc>, detail: Option<String>| Answer {
+        status: status.into(),
+        server: server.map(|k| k.name().to_string()),
+        refs,
+        ms: t0.elapsed().as_millis() as u64,
+        detail,
+    };
+    let Some(col) = column_of(&root.join(file), line, name) else {
+        return done("error", Kind::for_path(file), vec![], Some(format!("`{name}` isn't on line {line} of {file}")));
+    };
     match with_server(hub, root, file, wait, |srv, full, left| srv.references(full, line, col, left)) {
         Ok((kind, v)) => {
             let canon_root = root.canonicalize().unwrap_or(root.to_path_buf());
-            let refs = v.into_iter().filter_map(|(p, l, c, t)| project_path(&canon_root, p).map(|path| Loc { path, line: l, col: c, text: t })).collect();
+            let refs = v
+                .into_iter()
+                .filter_map(|(p, l, c, t)| {
+                    project_path(&canon_root, p).map(|path| Loc { path, line: l, col: c, text: t })
+                })
+                .collect();
             done("ok", Some(kind), refs, None)
         }
         Err((status, kind, detail)) => done(status, kind, vec![], Some(detail)),
@@ -660,10 +782,28 @@ pub struct RenameAnswer {
 
 /// The edits that rename `name`, defined at `line` of `file`, to `new_name`, everywhere the
 /// language server finds it. Nothing is written.
-pub fn rename(hub: &SharedHub, root: &Path, file: &str, line: usize, name: &str, new_name: &str, wait: Duration) -> RenameAnswer {
+pub fn rename(
+    hub: &SharedHub,
+    root: &Path,
+    file: &str,
+    line: usize,
+    name: &str,
+    new_name: &str,
+    wait: Duration,
+) -> RenameAnswer {
     let t0 = Instant::now();
-    let done = |status: &str, server: Option<Kind>, edits: Vec<(String, Vec<TextEdit>)>, detail: Option<String>| RenameAnswer { status: status.into(), server: server.map(|k| k.name().to_string()), edits, ms: t0.elapsed().as_millis() as u64, detail };
-    let Some(col) = column_of(&root.join(file), line, name) else { return done("error", Kind::for_path(file), vec![], Some(format!("`{name}` isn't on line {line} of {file}"))) };
+    let done = |status: &str, server: Option<Kind>, edits: Vec<(String, Vec<TextEdit>)>, detail: Option<String>| {
+        RenameAnswer {
+            status: status.into(),
+            server: server.map(|k| k.name().to_string()),
+            edits,
+            ms: t0.elapsed().as_millis() as u64,
+            detail,
+        }
+    };
+    let Some(col) = column_of(&root.join(file), line, name) else {
+        return done("error", Kind::for_path(file), vec![], Some(format!("`{name}` isn't on line {line} of {file}")));
+    };
     let new = new_name.to_string();
     match with_server(hub, root, file, wait, move |srv, full, left| srv.rename(full, line, col, &new, left)) {
         Ok((kind, Ok(v))) => {
@@ -671,7 +811,12 @@ pub fn rename(hub: &SharedHub, root: &Path, file: &str, line: usize, name: &str,
             let mut edits: Vec<(String, Vec<TextEdit>)> = Vec::new();
             for (p, es) in v {
                 let Some(rel) = project_path(&canon_root, p.clone()) else {
-                    return done("error", Some(kind), vec![], Some(format!("the rename would change `{}`, outside the project", p.display())));
+                    return done(
+                        "error",
+                        Some(kind),
+                        vec![],
+                        Some(format!("the rename would change `{}`, outside the project", p.display())),
+                    );
                 };
                 edits.push((rel, es));
             }

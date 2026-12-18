@@ -140,10 +140,22 @@ const NEW: &[(&str, &str)] = &[
     ),
     ("verified", "The signed result `gm verify --record` kept for a commit, and whether its signature checks out."),
     ("sbom", "A software bill of materials for the repository's dependencies."),
-    ("cache", "The shared build cache. action: stats (what it holds and saved), run (run a command unless its outputs for exactly these inputs are already cached)."),
-    ("project_tools", "The project's tools per language: type checker, linter, formatter, tests and coverage, from .gittem/project.yaml or what the repository uses."),
-    ("init", "Start a new project in a folder: git, .gittem/ settings and checks, AGENTS.md, and add it to the hub. A folder with code is onboarded instead."),
-    ("onboard", "Bring an existing repository into gittem: report what it has (languages, tests, CI, agent rules, services), write .gittem/project.yaml and add it to the hub. Existing files are never changed."),
+    (
+        "cache",
+        "The shared build cache. action: stats (what it holds and saved), run (run a command unless its outputs for exactly these inputs are already cached).",
+    ),
+    (
+        "project_tools",
+        "The project's tools per language: type checker, linter, formatter, tests and coverage, from .gittem/project.yaml or what the repository uses.",
+    ),
+    (
+        "init",
+        "Start a new project in a folder: git, .gittem/ settings and checks, AGENTS.md, and add it to the hub. A folder with code is onboarded instead.",
+    ),
+    (
+        "onboard",
+        "Bring an existing repository into gittem: report what it has (languages, tests, CI, agent rules, services), write .gittem/project.yaml and add it to the hub. Existing files are never changed.",
+    ),
 ];
 
 /// What an existing tool does when no action is given, where it had no actions before.
@@ -157,19 +169,23 @@ fn flags_schema() -> Value {
 pub fn extend(mut tools: Value) -> Value {
     let Some(list) = tools.as_array_mut() else { return tools };
     for (name, desc) in NEW {
-        let actions: Vec<&str> = BY_CLI.iter().filter(|(t, a, _)| t == name && !a.is_empty()).map(|(_, a, _)| *a).collect();
+        let actions: Vec<&str> =
+            BY_CLI.iter().filter(|(t, a, _)| t == name && !a.is_empty()).map(|(_, a, _)| *a).collect();
         let mut props = json!({ "flags": flags_schema() });
         if !actions.is_empty() {
             props["action"] = json!({ "type": "string", "enum": actions });
         }
-        list.push(json!({ "name": name, "description": desc, "inputSchema": { "type": "object", "properties": props } }));
+        list.push(
+            json!({ "name": name, "description": desc, "inputSchema": { "type": "object", "properties": props } }),
+        );
     }
     for t in list.iter_mut() {
         let name = t["name"].as_str().unwrap_or("").to_string();
         if NEW.iter().any(|(n, _)| *n == name) {
             continue;
         }
-        let added: Vec<(&str, &[&str])> = BY_CLI.iter().filter(|(tool, a, _)| *tool == name && !a.is_empty()).map(|(_, a, w)| (*a, *w)).collect();
+        let added: Vec<(&str, &[&str])> =
+            BY_CLI.iter().filter(|(tool, a, _)| *tool == name && !a.is_empty()).map(|(_, a, w)| (*a, *w)).collect();
         if added.is_empty() {
             continue;
         }
@@ -194,7 +210,11 @@ pub fn by_cli(tool: &str, args: &Value) -> Option<Vec<String>> {
     let action = args.get("action").and_then(Value::as_str).unwrap_or("");
     let words = BY_CLI.iter().find(|(t, a, _)| *t == tool && *a == action).or_else(|| {
         // A tool made of commands, called without an action: its first.
-        NEW.iter().any(|(n, _)| *n == tool).then(|| BY_CLI.iter().find(|(t, _, _)| *t == tool)).flatten().filter(|_| action.is_empty())
+        NEW.iter()
+            .any(|(n, _)| *n == tool)
+            .then(|| BY_CLI.iter().find(|(t, _, _)| *t == tool))
+            .flatten()
+            .filter(|_| action.is_empty())
     })?;
     let mut argv: Vec<String> = words.2.iter().map(|w| w.to_string()).collect();
     if let Some(f) = args.get("flags").and_then(Value::as_array) {
@@ -209,7 +229,11 @@ pub async fn run(hub: &str, token: &str, argv: Vec<String>) -> anyhow::Result<Va
     let exe = std::env::current_exe()?;
     let go = |json: bool| {
         let mut c = tokio::process::Command::new(&exe);
-        c.args(&argv).env("GITTEM_HUB", hub).env("GITTEM_TOKEN", token).stdin(std::process::Stdio::null()).kill_on_drop(true);
+        c.args(&argv)
+            .env("GITTEM_HUB", hub)
+            .env("GITTEM_TOKEN", token)
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true);
         if json {
             c.arg("--json");
         }
@@ -221,11 +245,13 @@ pub async fn run(hub: &str, token: &str, argv: Vec<String>) -> anyhow::Result<Va
     }
     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    let tail: String = stderr.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
+    let tail: String =
+        stderr.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
     if !out.status.success() && stdout.is_empty() {
         anyhow::bail!("`gm {}` failed: {tail}", argv.join(" "));
     }
-    let body = serde_json::from_str(&stdout).unwrap_or_else(|_| Value::String(if tail.is_empty() { stdout.clone() } else { format!("{stdout}\n{tail}") }));
+    let body = serde_json::from_str(&stdout)
+        .unwrap_or_else(|_| Value::String(if tail.is_empty() { stdout.clone() } else { format!("{stdout}\n{tail}") }));
     Ok(if out.status.success() { body } else { json!({ "exit": out.status.code(), "output": body }) })
 }
 
@@ -235,7 +261,8 @@ pub fn listing(tools: &[String]) -> String {
     let mut out = String::new();
     let width = tools.iter().map(String::len).max().unwrap_or(0);
     for t in tools {
-        let same: Vec<String> = CLI.iter().filter(|(_, a)| matches!(a, Agent::Tool(x) if x == t)).map(|(c, _)| format!("gm {c}")).collect();
+        let same: Vec<String> =
+            CLI.iter().filter(|(_, a)| matches!(a, Agent::Tool(x) if x == t)).map(|(c, _)| format!("gm {c}")).collect();
         let same = if same.is_empty() { format!("  gm tool {t}") } else { format!("  {}", same.join(", ")) };
         out.push_str(&format!("{t:width$}{same}\n"));
     }
@@ -258,8 +285,13 @@ pub fn parse_args(args: &[String]) -> anyhow::Result<Value> {
     }
     let mut m = serde_json::Map::new();
     for a in args {
-        let (k, v) = a.split_once('=').ok_or_else(|| anyhow::anyhow!("`{a}`: give arguments as key=value, or one JSON object"))?;
-        let v = serde_json::from_str::<Value>(v).ok().filter(|j| !j.is_string()).unwrap_or_else(|| Value::String(v.to_string()));
+        let (k, v) = a
+            .split_once('=')
+            .ok_or_else(|| anyhow::anyhow!("`{a}`: give arguments as key=value, or one JSON object"))?;
+        let v = serde_json::from_str::<Value>(v)
+            .ok()
+            .filter(|j| !j.is_string())
+            .unwrap_or_else(|| Value::String(v.to_string()));
         m.insert(k.trim_start_matches('-').to_string(), v);
     }
     Ok(Value::Object(m))
@@ -271,7 +303,8 @@ mod tests {
 
     fn commands(c: &clap::Command, prefix: &str, out: &mut Vec<String>) {
         // Hidden commands are gm's own plumbing (run by `gm worktree rm`, by hooks), not offered.
-        let subs: Vec<&clap::Command> = c.get_subcommands().filter(|s| s.get_name() != "help" && !s.is_hide_set()).collect();
+        let subs: Vec<&clap::Command> =
+            c.get_subcommands().filter(|s| s.get_name() != "help" && !s.is_hide_set()).collect();
         if subs.is_empty() && !prefix.is_empty() {
             out.push(prefix.to_string());
         }
@@ -291,7 +324,9 @@ mod tests {
         let tools: Vec<String> = crate::mcp::tool_names();
         for c in &cli {
             let entry = CLI.iter().find(|(n, _)| n == c);
-            let Some((_, agent)) = entry else { panic!("`gm {c}` isn't in mcp_cli::CLI: name the MCP tool that does the same, or say why there is none") };
+            let Some((_, agent)) = entry else {
+                panic!("`gm {c}` isn't in mcp_cli::CLI: name the MCP tool that does the same, or say why there is none")
+            };
             if let Agent::Tool(t) = agent {
                 assert!(tools.iter().any(|x| x == t), "`gm {c}` names MCP tool `{t}`, which doesn't exist");
             }
@@ -300,7 +335,11 @@ mod tests {
             assert!(cli.iter().any(|x| x == c), "mcp_cli::CLI names `gm {c}`, which doesn't exist");
         }
         for (tool, action, words) in BY_CLI {
-            assert!(cli.iter().any(|x| *x == words.join(" ")), "{tool} {action} runs `gm {}`, which doesn't exist", words.join(" "));
+            assert!(
+                cli.iter().any(|x| *x == words.join(" ")),
+                "{tool} {action} runs `gm {}`, which doesn't exist",
+                words.join(" ")
+            );
         }
         // Each MCP tool a command names really offers what the command does.
         for (tool, action, _) in BY_CLI.iter().filter(|(_, a, _)| !a.is_empty()) {
@@ -310,10 +349,19 @@ mod tests {
 
     #[test]
     fn reads_tool_arguments() {
-        let v = parse_args(&["symbol=Batcher.flush".into(), "depth=2".into(), "all=true".into(), "flags=[\"--days\",\"14\"]".into()]).unwrap();
+        let v = parse_args(&[
+            "symbol=Batcher.flush".into(),
+            "depth=2".into(),
+            "all=true".into(),
+            "flags=[\"--days\",\"14\"]".into(),
+        ])
+        .unwrap();
         assert_eq!(v, json!({ "symbol": "Batcher.flush", "depth": 2, "all": true, "flags": ["--days", "14"] }));
         assert_eq!(parse_args(&[r#"{"a": 1}"#.into()]).unwrap(), json!({ "a": 1 }));
-        assert_eq!(by_cli("ci", &json!({ "action": "flaky", "flags": ["--days", "14"] })), Some(vec!["ci".into(), "flaky".into(), "--days".into(), "14".into()]));
+        assert_eq!(
+            by_cli("ci", &json!({ "action": "flaky", "flags": ["--days", "14"] })),
+            Some(vec!["ci".into(), "flaky".into(), "--days".into(), "14".into()])
+        );
         assert_eq!(by_cli("ci", &json!({})), Some(vec!["ci".into(), "report".into()]));
         assert_eq!(by_cli("notes", &json!({ "action": "list" })), None, "the server's own action");
         assert_eq!(by_cli("secrets", &json!({})), None);

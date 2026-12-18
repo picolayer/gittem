@@ -144,7 +144,15 @@ pub enum PolicyFrom {
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").stderr(Stdio::null()).output().ok()?;
+    let o = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "core.fsmonitor=false"])
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).to_string())
 }
 
@@ -204,7 +212,14 @@ pub fn detect_agent() -> Option<String> {
             return Some(a);
         }
     }
-    for (var, name) in [("CLAUDECODE", "claude-code"), ("CODEX_SANDBOX", "codex"), ("CURSOR_AGENT", "cursor"), ("GEMINI_CLI", "gemini"), ("OPENCODE", "opencode"), ("AIDER_MODEL", "aider")] {
+    for (var, name) in [
+        ("CLAUDECODE", "claude-code"),
+        ("CODEX_SANDBOX", "codex"),
+        ("CURSOR_AGENT", "cursor"),
+        ("GEMINI_CLI", "gemini"),
+        ("OPENCODE", "opencode"),
+        ("AIDER_MODEL", "aider"),
+    ] {
         if std::env::var_os(var).is_some() {
             return Some(name.into());
         }
@@ -222,7 +237,9 @@ pub fn detect_agent() -> Option<String> {
             return Some(if a.is_empty() { "agent".into() } else { a.to_string() });
         }
         let n = p.name().to_string_lossy().to_lowercase();
-        if let Some(a) = ["claude", "codex", "cursor-agent", "aider", "gemini", "opencode", "goose", "amp"].iter().find(|a| n == **a) {
+        if let Some(a) =
+            ["claude", "codex", "cursor-agent", "aider", "gemini", "opencode", "goose", "amp"].iter().find(|a| n == **a)
+        {
             return Some(a.to_string());
         }
         pid = p.parent();
@@ -251,7 +268,8 @@ pub fn clear_stale_agent_marks() {
         let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<i32>().ok()) else { continue };
         #[cfg(unix)]
         // SAFETY: signal 0 only checks that the process exists.
-        let gone = unsafe { libc::kill(pid, 0) } != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+        let gone =
+            unsafe { libc::kill(pid, 0) } != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
         #[cfg(not(unix))]
         let gone = pid < 0;
         if gone {
@@ -285,7 +303,8 @@ fn repo_id_cached(root: &Path) -> String {
 
 pub fn dir(root: &Path) -> PathBuf {
     // A gittem node running a job in a snapshot (no git remote) names the repo.
-    let repo = std::env::var("GITTEM_SECRETS_REPO").ok().filter(|r| !r.is_empty()).unwrap_or_else(|| repo_id_cached(root));
+    let repo =
+        std::env::var("GITTEM_SECRETS_REPO").ok().filter(|r| !r.is_empty()).unwrap_or_else(|| repo_id_cached(root));
     crate::sysdetect::gittem_dir().join("secrets").join(&blake3::hash(repo.as_bytes()).to_hex()[..20])
 }
 
@@ -325,12 +344,18 @@ fn hex(b: &[u8]) -> String {
 
 fn unhex(s: &str) -> Option<Vec<u8>> {
     let s = s.trim();
-    s.len().is_multiple_of(2).then(|| (0..s.len()).step_by(2).filter_map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect())
+    s.len()
+        .is_multiple_of(2)
+        .then(|| (0..s.len()).step_by(2).filter_map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect())
 }
 
 /// Which keystore holds the store key: "keychain" (macOS) or "file".
 pub fn keystore() -> &'static str {
-    if cfg!(target_os = "macos") && std::env::var("GITTEM_SECRETS_KEYSTORE").map_or(true, |v| v != "file") { "keychain" } else { "file" }
+    if cfg!(target_os = "macos") && std::env::var("GITTEM_SECRETS_KEYSTORE").map_or(true, |v| v != "file") {
+        "keychain"
+    } else {
+        "file"
+    }
 }
 
 fn store_key() -> Result<[u8; 32]> {
@@ -340,7 +365,11 @@ fn store_key() -> Result<[u8; 32]> {
         let store: std::sync::Arc<keyring_core::CredentialStore> = apple_native_keyring_store::keychain::Store::new()?;
         let entry = keyring_core::Entry::new_in_store(&store, "gittem-secrets", "store-key")?;
         match entry.get_password() {
-            Ok(h) => return unhex(&h).and_then(|v| v.try_into().ok()).ok_or_else(|| anyhow!("the keychain's gittem key is malformed")),
+            Ok(h) => {
+                return unhex(&h)
+                    .and_then(|v| v.try_into().ok())
+                    .ok_or_else(|| anyhow!("the keychain's gittem key is malformed"));
+            }
             Err(keyring_core::Error::NoEntry) => {
                 let mut k = [0u8; 32];
                 getrandom::fill(&mut k).map_err(|e| anyhow!("{e}"))?;
@@ -384,14 +413,17 @@ pub fn read_items(root: &Path, stage: &str) -> Result<BTreeMap<String, Item>> {
     if blob.len() < 24 {
         bail!("{} is damaged; run gm secrets sync", path.display());
     }
-    let plain = open(&store_key()?, stage, &blob).ok_or_else(|| anyhow!("can't decrypt the {stage} secrets (key changed?); run gm secrets sync"))?;
+    let plain = open(&store_key()?, stage, &blob)
+        .ok_or_else(|| anyhow!("can't decrypt the {stage} secrets (key changed?); run gm secrets sync"))?;
     Ok(serde_json::from_slice(&plain)?)
 }
 
 fn seal(key: &[u8; 32], aad: &str, plain: &[u8]) -> Result<Vec<u8>> {
     let mut nonce = [0u8; 24];
     getrandom::fill(&mut nonce).map_err(|e| anyhow!("{e}"))?;
-    let ct = XChaCha20Poly1305::new(key.into()).encrypt(&XNonce::from(nonce), Payload { msg: plain, aad: aad.as_bytes() }).map_err(|_| anyhow!("encrypting failed"))?;
+    let ct = XChaCha20Poly1305::new(key.into())
+        .encrypt(&XNonce::from(nonce), Payload { msg: plain, aad: aad.as_bytes() })
+        .map_err(|_| anyhow!("encrypting failed"))?;
     let mut blob = nonce.to_vec();
     blob.extend(ct);
     Ok(blob)
@@ -409,7 +441,8 @@ fn write_items(root: &Path, stage: &str, items: &BTreeMap<String, Item>, mut met
     let _ = std::fs::set_permissions(&d, std::os::unix::fs::PermissionsExt::from_mode(0o700));
     let blob = seal(&store_key()?, stage, &serde_json::to_vec(items)?)?;
     write_private(&d.join(format!("{stage}.enc")), &blob)?;
-    meta.names = items.iter().map(|(k, i)| (k.clone(), NameMeta { from: i.from.clone(), kind: i.kind.clone() })).collect();
+    meta.names =
+        items.iter().map(|(k, i)| (k.clone(), NameMeta { from: i.from.clone(), kind: i.kind.clone() })).collect();
     write_private(&d.join(format!("{stage}.json")), &serde_json::to_vec_pretty(&meta)?)?;
     Ok(())
 }
@@ -428,7 +461,15 @@ pub struct Event {
 }
 
 fn audit(root: &Path, who: &Option<String>, action: &str, stage: &str, detail: &str, names: usize, allowed: bool) {
-    let e = Event { at: now_ms(), who: who.clone().map_or("you".into(), |a| format!("agent:{a}")), action: action.into(), stage: stage.into(), detail: detail.chars().take(300).collect(), names, allowed };
+    let e = Event {
+        at: now_ms(),
+        who: who.clone().map_or("you".into(), |a| format!("agent:{a}")),
+        action: action.into(),
+        stage: stage.into(),
+        detail: detail.chars().take(300).collect(),
+        names,
+        allowed,
+    };
     let d = dir(root);
     let _ = std::fs::create_dir_all(&d);
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(d.join("audit.jsonl")) {
@@ -449,7 +490,11 @@ pub fn read_audit(root: &Path, last: usize) -> Vec<Event> {
 #[derive(Clone, Debug, PartialEq)]
 enum Place {
     /// Synced under this name, of this kind; and also as `alias` when set.
-    Keep { name: String, kind: &'static str, alias: Option<String> },
+    Keep {
+        name: String,
+        kind: &'static str,
+        alias: Option<String>,
+    },
     Skip(&'static str),
 }
 
@@ -531,15 +576,19 @@ fn aws_hint(p: &Policy, e: &str) -> String {
         None => "aws sso login (or aws configure)".into(),
     };
     let low = e.to_lowercase();
-    let why = if low.contains("no credentials") || low.contains("could not find profile") || low.contains("profile file") {
-        "not signed in to AWS".to_string()
-    } else if low.contains("expired") || (low.contains("sso") && low.contains("token")) {
-        "your AWS sign-in has expired".to_string()
-    } else if low.contains("accessdenied") || low.contains("not authorized") {
-        return format!("AWS refused access ({}); ask whoever manages AWS for read access to Secrets Manager", e.chars().take(160).collect::<String>());
-    } else {
-        format!("couldn't reach AWS Secrets Manager: {}", e.chars().take(160).collect::<String>())
-    };
+    let why =
+        if low.contains("no credentials") || low.contains("could not find profile") || low.contains("profile file") {
+            "not signed in to AWS".to_string()
+        } else if low.contains("expired") || (low.contains("sso") && low.contains("token")) {
+            "your AWS sign-in has expired".to_string()
+        } else if low.contains("accessdenied") || low.contains("not authorized") {
+            return format!(
+                "AWS refused access ({}); ask whoever manages AWS for read access to Secrets Manager",
+                e.chars().take(160).collect::<String>()
+            );
+        } else {
+            format!("couldn't reach AWS Secrets Manager: {}", e.chars().take(160).collect::<String>())
+        };
     format!("{why}. Sign in with: {login}")
 }
 
@@ -549,7 +598,13 @@ pub async fn sync(root: &Path, p: &Policy, stages: &[String], who: Option<String
 }
 
 /// `dry`: list and place names only; read no value and write nothing.
-pub async fn sync_opts(root: &Path, p: &Policy, stages: &[String], who: Option<String>, dry: bool) -> Result<Vec<SyncReport>> {
+pub async fn sync_opts(
+    root: &Path,
+    p: &Policy,
+    stages: &[String],
+    who: Option<String>,
+    dry: bool,
+) -> Result<Vec<SyncReport>> {
     if p.source.kind != "aws-secrets-manager" {
         bail!("source {:?} isn't supported yet (aws-secrets-manager is)", p.source.kind);
     }
@@ -559,7 +614,11 @@ pub async fn sync_opts(root: &Path, p: &Policy, stages: &[String], who: Option<S
     let user = if p.personal.is_empty() {
         None
     } else {
-        let id = aws_sdk_sts::Client::new(&conf).get_caller_identity().send().await.map_err(|e| anyhow!(aws_hint(p, &aws_err(&e))))?;
+        let id = aws_sdk_sts::Client::new(&conf)
+            .get_caller_identity()
+            .send()
+            .await
+            .map_err(|e| anyhow!(aws_hint(p, &aws_err(&e))))?;
         // IAM Identity Center: UserId is "<id>:<email>"; anything else isn't a person.
         id.user_id().and_then(|u| u.split_once(':')).map(|(_, t)| t).filter(|t| t.contains('@')).map(sanitize_user)
     };
@@ -575,7 +634,8 @@ pub async fn sync_opts(root: &Path, p: &Policy, stages: &[String], who: Option<S
         }
     }
     // What each stage takes, then one read per distinct secret.
-    let mut plans: Vec<(String, Vec<(String, String, &'static str, Option<String>)>, BTreeMap<&'static str, usize>)> = Vec::new();
+    let mut plans: Vec<(String, Vec<(String, String, &'static str, Option<String>)>, BTreeMap<&'static str, usize>)> =
+        Vec::new();
     let mut wanted: BTreeSet<String> = BTreeSet::new();
     for stage in stages {
         let mut keep = Vec::new();
@@ -602,11 +662,19 @@ pub async fn sync_opts(root: &Path, p: &Policy, stages: &[String], who: Option<S
         return Ok(plans
             .into_iter()
             .map(|(stage, keep, skipped)| {
-                let mut names: Vec<String> = keep.iter().flat_map(|(_, n, _, a)| std::iter::once(n.clone()).chain(a.clone())).collect();
+                let mut names: Vec<String> =
+                    keep.iter().flat_map(|(_, n, _, a)| std::iter::once(n.clone()).chain(a.clone())).collect();
                 names.extend(p.values.get(&stage).into_iter().flatten().map(|(k, _)| k.clone()));
                 names.sort();
                 names.dedup();
-                SyncReport { stage, synced: names.len(), failed: Vec::new(), skipped, ms: started.elapsed().as_millis(), names }
+                SyncReport {
+                    stage,
+                    synced: names.len(),
+                    failed: Vec::new(),
+                    skipped,
+                    ms: started.elapsed().as_millis(),
+                    names,
+                }
             })
             .collect());
     }
@@ -643,10 +711,24 @@ pub async fn sync_opts(root: &Path, p: &Policy, stages: &[String], who: Option<S
             items.insert(k.clone(), Item { value: v.clone(), from: "policy".into(), kind: "value".into() });
         }
         let n = items.len();
-        let meta = Meta { stage: stage.clone(), synced_at: Some(now_ms()), source: p.source.kind.clone(), names: BTreeMap::new(), skipped: Vec::new(), failed: failed.clone() };
+        let meta = Meta {
+            stage: stage.clone(),
+            synced_at: Some(now_ms()),
+            source: p.source.kind.clone(),
+            names: BTreeMap::new(),
+            skipped: Vec::new(),
+            failed: failed.clone(),
+        };
         write_items(root, &stage, &items, meta)?;
         audit(root, &who, "sync", &stage, &format!("{} from {}", n, p.source.kind), n, true);
-        out.push(SyncReport { stage, synced: n, failed, skipped, ms: started.elapsed().as_millis(), names: items.keys().cloned().collect() });
+        out.push(SyncReport {
+            stage,
+            synced: n,
+            failed,
+            skipped,
+            ms: started.elapsed().as_millis(),
+            names: items.keys().cloned().collect(),
+        });
     }
     Ok(out)
 }
@@ -672,7 +754,12 @@ pub fn env_for(root: &Path, p: &Policy, stage: &str, cwd: &Path) -> Result<(BTre
 }
 
 /// The root set, or the set of the app whose folder `rel` is in.
-fn scope(mut items: BTreeMap<String, Item>, p: &Policy, stage: &str, rel: &str) -> (BTreeMap<String, Item>, Option<String>) {
+fn scope(
+    mut items: BTreeMap<String, Item>,
+    p: &Policy,
+    stage: &str,
+    rel: &str,
+) -> (BTreeMap<String, Item>, Option<String>) {
     let mut app_out = None;
     for app in &p.apps {
         let mut moved = BTreeMap::new();
@@ -705,7 +792,11 @@ fn scope(mut items: BTreeMap<String, Item>, p: &Policy, stage: &str, rel: &str) 
 }
 
 fn glob_match(pat: &str, s: &str) -> bool {
-    globset::GlobBuilder::new(pat).literal_separator(false).build().map(|g| g.compile_matcher().is_match(s)).unwrap_or(false)
+    globset::GlobBuilder::new(pat)
+        .literal_separator(false)
+        .build()
+        .map(|g| g.compile_matcher().is_match(s))
+        .unwrap_or(false)
 }
 
 /// Run a command with the stage's secrets in its environment. Agents: only stages and commands
@@ -727,10 +818,15 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
             bail!("{why}")
         };
         if !p.agent_stages().contains(&stage) {
-            return deny(format!("agents may not use {stage} secrets here ({POLICY_FILE}, agents.stages: {})", p.agent_stages().join(", ")));
+            return deny(format!(
+                "agents may not use {stage} secrets here ({POLICY_FILE}, agents.stages: {})",
+                p.agent_stages().join(", ")
+            ));
         }
         if !p.agents.commands.is_empty() && !p.agents.commands.iter().any(|g| glob_match(g, &line)) {
-            return deny(format!("this command isn't one agents may run with secrets (agents.commands in {POLICY_FILE}): ask a person to add it, through review"));
+            return deny(format!(
+                "this command isn't one agents may run with secrets (agents.commands in {POLICY_FILE}): ask a person to add it, through review"
+            ));
         }
     }
     let cwd = std::env::current_dir()?;
@@ -748,9 +844,21 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
         withheld = before - items.len();
     }
     let redact = redact || agent.is_some();
-    audit(root, &agent, "run", &stage, &format!("{line}{}", app.as_ref().map(|a| format!(" (in {a})")).unwrap_or_default()), items.len(), true);
+    audit(
+        root,
+        &agent,
+        "run",
+        &stage,
+        &format!("{line}{}", app.as_ref().map(|a| format!(" (in {a})")).unwrap_or_default()),
+        items.len(),
+        true,
+    );
     if agent.is_some() {
-        let src = match &from { PolicyFrom::Reviewed(r) => format!("reviewed policy on {r}"), PolicyFrom::Trusted => "trusted local policy".into(), PolicyFrom::Working => "local policy".into() };
+        let src = match &from {
+            PolicyFrom::Reviewed(r) => format!("reviewed policy on {r}"),
+            PolicyFrom::Trusted => "trusted local policy".into(),
+            PolicyFrom::Working => "local policy".into(),
+        };
         eprintln!(
             "gm: {} {stage} secrets{} ({src}){}; values in output are replaced with [secret:NAME]",
             items.len(),
@@ -809,7 +917,16 @@ impl Redactor {
                 use base64::Engine;
                 let b = base64::engine::general_purpose::STANDARD.encode(v);
                 add(b.trim_end_matches('='));
-                let u: String = v.bytes().map(|c| if c.is_ascii_alphanumeric() || b"-_.~".contains(&c) { (c as char).to_string() } else { format!("%{c:02X}") }).collect();
+                let u: String = v
+                    .bytes()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() || b"-_.~".contains(&c) {
+                            (c as char).to_string()
+                        } else {
+                            format!("%{c:02X}")
+                        }
+                    })
+                    .collect();
                 if u != v {
                     add(&u);
                 }
@@ -821,7 +938,14 @@ impl Redactor {
         // Longest first, so a value containing another is replaced whole.
         pats.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
         pats.dedup_by(|a, b| a.0 == b.0);
-        let ac = (!pats.is_empty()).then(|| aho_corasick::AhoCorasick::builder().match_kind(aho_corasick::MatchKind::LeftmostLongest).build(pats.iter().map(|p| &p.0)).ok()).flatten();
+        let ac = (!pats.is_empty())
+            .then(|| {
+                aho_corasick::AhoCorasick::builder()
+                    .match_kind(aho_corasick::MatchKind::LeftmostLongest)
+                    .build(pats.iter().map(|p| &p.0))
+                    .ok()
+            })
+            .flatten();
         Redactor { ac, names: pats.into_iter().map(|p| p.1).collect() }
     }
 
@@ -923,14 +1047,22 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
     match cmd {
         Cmd::Sync { stage, all, dry_run } => {
             let (p, from) = load_policy(root, detect_agent().is_some())?;
-            let stages = if all { p.stages.clone() } else if stage.is_empty() { vec![p.default_stage()] } else { stage };
+            let stages = if all {
+                p.stages.clone()
+            } else if stage.is_empty() {
+                vec![p.default_stage()]
+            } else {
+                stage
+            };
             for s in &stages {
                 if !p.stages.is_empty() && !p.stages.contains(s) {
                     bail!("{s} isn't a stage in {POLICY_FILE} ({})", p.stages.join(", "));
                 }
             }
             if from == PolicyFrom::Working {
-                eprintln!("note: {POLICY_FILE} has changes not on the default branch; agents keep using the reviewed one");
+                eprintln!(
+                    "note: {POLICY_FILE} has changes not on the default branch; agents keep using the reviewed one"
+                );
             }
             if dry_run {
                 for r in sync_opts(root, &p, &stages, detect_agent(), true).await? {
@@ -944,9 +1076,19 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
             }
             for r in sync(root, &p, &stages, detect_agent()).await? {
                 let skipped: Vec<String> = r.skipped.iter().map(|(k, n)| format!("{n} {k}")).collect();
-                println!("✓ {}: {} secrets synced in {:.1}s (skipped: {})", r.stage, r.synced, r.ms as f64 / 1000.0, if skipped.is_empty() { "none".into() } else { skipped.join(", ") });
+                println!(
+                    "✓ {}: {} secrets synced in {:.1}s (skipped: {})",
+                    r.stage,
+                    r.synced,
+                    r.ms as f64 / 1000.0,
+                    if skipped.is_empty() { "none".into() } else { skipped.join(", ") }
+                );
                 if !r.failed.is_empty() {
-                    println!("· {} couldn't be read (no access?): {}", r.failed.len(), r.failed.iter().take(8).cloned().collect::<Vec<_>>().join(", "));
+                    println!(
+                        "· {} couldn't be read (no access?): {}",
+                        r.failed.len(),
+                        r.failed.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
+                    );
                 }
             }
             println!("Run commands with them: gm run -- <command>   (stored encrypted, key in the {})", keystore());
@@ -954,20 +1096,39 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
         }
         Cmd::List { stage, json } => {
             let (p, from) = load_policy(root, false)?;
-            let stages = stage.map(|s| vec![s]).unwrap_or_else(|| if p.stages.is_empty() { vec![p.default_stage()] } else { p.stages.clone() });
+            let stages = stage
+                .map(|s| vec![s])
+                .unwrap_or_else(|| if p.stages.is_empty() { vec![p.default_stage()] } else { p.stages.clone() });
             if json {
                 let v: Vec<_> = stages.iter().filter_map(|s| read_meta(root, s)).collect();
-                println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "policy": from, "keystore": keystore(), "stages": v }))?);
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({ "policy": from, "keystore": keystore(), "stages": v })
+                    )?
+                );
                 return Ok(0);
             }
-            println!("policy: {}", match &from { PolicyFrom::Reviewed(r) => format!("reviewed ({r})"), PolicyFrom::Trusted => "trusted working copy".into(), PolicyFrom::Working => "working copy, not reviewed (agents can't use it)".into() });
+            println!(
+                "policy: {}",
+                match &from {
+                    PolicyFrom::Reviewed(r) => format!("reviewed ({r})"),
+                    PolicyFrom::Trusted => "trusted working copy".into(),
+                    PolicyFrom::Working => "working copy, not reviewed (agents can't use it)".into(),
+                }
+            );
             for s in stages {
                 match read_meta(root, &s) {
                     Some(m) => {
                         let mut by: BTreeMap<&str, usize> = BTreeMap::new();
                         m.names.values().for_each(|n| *by.entry(n.kind.as_str()).or_insert(0) += 1);
                         let kinds: Vec<String> = by.iter().map(|(k, n)| format!("{n} {k}")).collect();
-                        println!("\n{s}: {} names, synced {} ({})", m.names.len(), m.synced_at.map(crate::sysdetect::fmt_ms_date).unwrap_or_else(|| "never".into()), kinds.join(", "));
+                        println!(
+                            "\n{s}: {} names, synced {} ({})",
+                            m.names.len(),
+                            m.synced_at.map(crate::sysdetect::fmt_ms_date).unwrap_or_else(|| "never".into()),
+                            kinds.join(", ")
+                        );
                         let names: Vec<&String> = m.names.keys().collect();
                         for chunk in names.chunks(4) {
                             println!("  {}", chunk.iter().map(|n| format!("{n:<34}")).collect::<String>().trim_end());
@@ -997,7 +1158,11 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
             let v = v.trim_end_matches(['\n', '\r']).to_string();
             let mut items = read_items(root, &stage)?;
             items.insert(name.clone(), Item { value: v, from: "local".into(), kind: "local".into() });
-            let meta = read_meta(root, &stage).unwrap_or(Meta { stage: stage.clone(), source: "local".into(), ..Default::default() });
+            let meta = read_meta(root, &stage).unwrap_or(Meta {
+                stage: stage.clone(),
+                source: "local".into(),
+                ..Default::default()
+            });
             write_items(root, &stage, &items, meta)?;
             audit(root, &None, "set", &stage, &name, 1, true);
             println!("✓ {name} stored for {stage} on this machine");
@@ -1029,7 +1194,16 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
         }
         Cmd::Log { last } => {
             for e in read_audit(root, last) {
-                println!("{}  {:<18} {:<6} {:<12} {:>4} names  {}{}", crate::sysdetect::fmt_ms_date(e.at), e.who, e.action, e.stage, e.names, if e.allowed { "" } else { "DENIED " }, e.detail);
+                println!(
+                    "{}  {:<18} {:<6} {:<12} {:>4} names  {}{}",
+                    crate::sysdetect::fmt_ms_date(e.at),
+                    e.who,
+                    e.action,
+                    e.stage,
+                    e.names,
+                    if e.allowed { "" } else { "DENIED " },
+                    e.detail
+                );
             }
             Ok(0)
         }
@@ -1039,9 +1213,15 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
             let stage = stage.unwrap_or_else(|| p.default_stage());
             let target = if out.is_absolute() { out.clone() } else { std::env::current_dir()?.join(&out) };
             let (items, app) = env_for(root, &p, &stage, target.parent().unwrap_or(root))?;
-            let mut s = format!("# written by gm secrets export ({stage}{}); prefer `gm run`, and delete this file when done\n", app.map(|a| format!(", {a}")).unwrap_or_default());
+            let mut s = format!(
+                "# written by gm secrets export ({stage}{}); prefer `gm run`, and delete this file when done\n",
+                app.map(|a| format!(", {a}")).unwrap_or_default()
+            );
             for (k, i) in &items {
-                s.push_str(&format!("{k}=\"{}\"\n", i.value.replace('\\', "\\\\").replace('"', "\\\"").replace('$', "$$").replace('\n', "\\n")));
+                s.push_str(&format!(
+                    "{k}=\"{}\"\n",
+                    i.value.replace('\\', "\\\\").replace('"', "\\\"").replace('$', "$$").replace('\n', "\\n")
+                ));
             }
             write_private(&target, s.as_bytes())?;
             audit(root, &None, "export", &stage, &target.to_string_lossy(), items.len(), true);
@@ -1076,7 +1256,16 @@ mod tests {
         let (origin, work) = (base.join("origin.git"), base.join("work"));
         std::fs::create_dir_all(&work).unwrap();
         let sh = |dir: &Path, args: &[&str]| {
-            let ok = Command::new(crate::sysdetect::git()).arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"]).args(args).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap().success();
+            let ok = Command::new(crate::sysdetect::git())
+                .arg("-C")
+                .arg(dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"])
+                .args(args)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success();
             assert!(ok, "git {args:?}");
         };
         sh(&base, &["init", "-q", "--bare", origin.to_str().unwrap()]);
@@ -1128,14 +1317,23 @@ agents:
         assert_eq!(keep("SENTRY_ORG"), "SENTRY_ORG|shared|");
         assert_eq!(keep("PRODUCTION_API_KEY"), "skip:other stage");
         assert_eq!(keep("lambda/config"), "skip:name");
-        assert_eq!(keep("DEVELOPMENT_DB_ADMIN_PASSWORD_ana_example_com"), "DB_ADMIN_PASSWORD_ANA_EXAMPLE_COM|personal|DB_ADMIN_EMPLOYEE_PASSWORD");
+        assert_eq!(
+            keep("DEVELOPMENT_DB_ADMIN_PASSWORD_ana_example_com"),
+            "DB_ADMIN_PASSWORD_ANA_EXAMPLE_COM|personal|DB_ADMIN_EMPLOYEE_PASSWORD"
+        );
         assert_eq!(keep("DEVELOPMENT_DB_ADMIN_PASSWORD_bob_example_com"), "skip:someone else's");
-        assert_eq!(keep("DEVELOPMENT_DB_METRICS_USERNAME_ana-example_com"), "DB_METRICS_USERNAME_ANA-EXAMPLE_COM|personal|DB_METRICS_EMPLOYEE_USERNAME");
+        assert_eq!(
+            keep("DEVELOPMENT_DB_METRICS_USERNAME_ana-example_com"),
+            "DB_METRICS_USERNAME_ANA-EXAMPLE_COM|personal|DB_METRICS_EMPLOYEE_USERNAME"
+        );
         let ci_only: BTreeMap<String, String> = [("PullScope".to_string(), "ci-only".to_string())].into();
         assert_eq!(place(&p, "development", "DEVELOPMENT_MIGRATE_PW", &ci_only, me, false), Place::Skip("ci-only"));
         assert!(matches!(place(&p, "development", "DEVELOPMENT_MIGRATE_PW", &ci_only, me, true), Place::Keep { .. }));
         // No caller identity: nobody's personal secrets.
-        assert_eq!(place(&p, "development", "DEVELOPMENT_DB_ADMIN_PASSWORD_ana_example_com", &none, None, false), Place::Skip("someone else's"));
+        assert_eq!(
+            place(&p, "development", "DEVELOPMENT_DB_ADMIN_PASSWORD_ana_example_com", &none, None, false),
+            Place::Skip("someone else's")
+        );
     }
 
     #[test]
@@ -1147,7 +1345,10 @@ agents:
         items.insert("PORT".into(), it("5432"));
         items.insert("KEY".into(), it("-----BEGIN KEY-----\nAAAABBBBCCCCDDDD\n-----END KEY-----"));
         let r = Redactor::new(&items);
-        assert_eq!(r.redact("a tok_1234567890 b tok_1234567890_extra c 5432"), "a [secret:TOKEN] b [secret:TOKEN_LONG] c 5432");
+        assert_eq!(
+            r.redact("a tok_1234567890 b tok_1234567890_extra c 5432"),
+            "a [secret:TOKEN] b [secret:TOKEN_LONG] c 5432"
+        );
         assert_eq!(r.redact("line AAAABBBBCCCCDDDD\n"), "line [secret:KEY]\n");
         assert_eq!(r.redact("Basic dG9rXzEyMzQ1Njc4OTA="), "Basic [secret:TOKEN]=");
     }

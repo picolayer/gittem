@@ -159,7 +159,15 @@ pub fn load(commit: &str) -> Option<Record> {
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").stderr(Stdio::null()).output().ok()?;
+    let o = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "core.fsmonitor=false"])
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
@@ -172,7 +180,13 @@ pub fn resolve(root: &Path, rev: &str) -> Option<(String, String)> {
 
 /// Files changed or added and not ignored: what a commit doesn't hold.
 pub fn uncommitted(root: &Path) -> Vec<String> {
-    let o = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(["-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--untracked-files=all"]).env("GIT_OPTIONAL_LOCKS", "0").stderr(Stdio::null()).output();
+    let o = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--untracked-files=all"])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stderr(Stdio::null())
+        .output();
     let Ok(o) = o else { return vec!["(git status failed)".into()] };
     let text = String::from_utf8_lossy(&o.stdout).into_owned();
     let mut out = Vec::new();
@@ -194,20 +208,37 @@ fn tools(steps: &[StepResult], root: &Path) -> BTreeMap<String, String> {
     const KNOWN: &[(&str, &[&str], &[&str])] = &[
         ("go", &["go", "golangci-lint", "make"], &["go", "version"]),
         ("rust", &["cargo", "rustc", "cargo-nextest"], &["rustc", "--version"]),
-        ("python", &["python", "python3", "pytest", "tox", "nox", "pip", "uv", "ruff", "mypy"], &["python3", "--version"]),
+        (
+            "python",
+            &["python", "python3", "pytest", "tox", "nox", "pip", "uv", "ruff", "mypy"],
+            &["python3", "--version"],
+        ),
         ("node", &["node", "npm", "npx", "pnpm", "yarn", "bun"], &["node", "--version"]),
         ("pnpm", &["pnpm"], &["pnpm", "--version"]),
         ("tox", &["tox"], &["tox", "--version"]),
         ("golangci-lint", &["golangci-lint"], &["golangci-lint", "--version"]),
     ];
-    let words: std::collections::BTreeSet<&str> = steps.iter().flat_map(|s| s.command.split(|c: char| c.is_whitespace() || c == ';' || c == '&' || c == '|')).map(|w| w.rsplit('/').next().unwrap_or(w)).collect();
+    let words: std::collections::BTreeSet<&str> = steps
+        .iter()
+        .flat_map(|s| s.command.split(|c: char| c.is_whitespace() || c == ';' || c == '&' || c == '|'))
+        .map(|w| w.rsplit('/').next().unwrap_or(w))
+        .collect();
     let mut out = BTreeMap::new();
     for (name, uses, cmd) in KNOWN {
         if !uses.iter().any(|u| words.contains(u)) {
             continue;
         }
-        let v = Command::new(cmd[0]).args(&cmd[1..]).current_dir(root).stdin(Stdio::null()).stderr(Stdio::null()).output().ok().filter(|o| o.status.success());
-        if let Some(line) = v.and_then(|o| String::from_utf8_lossy(&o.stdout).lines().next().map(|l| l.trim().to_string())) {
+        let v = Command::new(cmd[0])
+            .args(&cmd[1..])
+            .current_dir(root)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .filter(|o| o.status.success());
+        if let Some(line) =
+            v.and_then(|o| String::from_utf8_lossy(&o.stdout).lines().next().map(|l| l.trim().to_string()))
+        {
             out.insert(name.to_string(), line.chars().take(120).collect());
         }
     }
@@ -215,7 +246,12 @@ fn tools(steps: &[StepResult], root: &Path) -> BTreeMap<String, String> {
 }
 
 fn host() -> String {
-    Command::new("hostname").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|h| !h.is_empty()).unwrap_or_else(|| "unknown".into())
+    Command::new("hostname")
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|h| !h.is_empty())
+        .unwrap_or_else(|| "unknown".into())
 }
 
 /// A record from `gm verify --json`'s output, before it's signed.
@@ -231,7 +267,11 @@ pub fn from_outcome(out: &Value, root: &Path, commit: &str, tree: &str, started:
             let i = r["step"].as_u64().unwrap_or(0) as usize;
             let st = steps.get(i).cloned().unwrap_or(Value::Null);
             // Relative to ~/.gittem/verified/ when kept there: a published record names no home folder.
-            let log = logs.map(|d| d.join(format!("{i}.log"))).filter(|p| p.is_file()).map(|p| p.strip_prefix(dir()).map(|r| r.to_string_lossy().into_owned()).unwrap_or_else(|_| p.to_string_lossy().into_owned()));
+            let log = logs.map(|d| d.join(format!("{i}.log"))).filter(|p| p.is_file()).map(|p| {
+                p.strip_prefix(dir())
+                    .map(|r| r.to_string_lossy().into_owned())
+                    .unwrap_or_else(|_| p.to_string_lossy().into_owned())
+            });
             StepResult {
                 workflow: s(&st["workflow"]),
                 job: s(&st["job"]),
@@ -245,8 +285,18 @@ pub fn from_outcome(out: &Value, root: &Path, commit: &str, tree: &str, started:
                 secs: (r["secs"].as_f64().unwrap_or(0.0) * 10.0).round() / 10.0,
                 timed_out: r["timed_out"].as_bool().unwrap_or(false),
                 may_fail: st["may_fail"].as_bool().unwrap_or(false),
-                failing_tests: r["failing_tests"].as_array().into_iter().flatten().filter_map(|t| t.as_str().map(str::to_string)).collect(),
-                quarantined: r["quarantined"].as_array().into_iter().flatten().filter_map(|t| t.as_str().map(str::to_string)).collect(),
+                failing_tests: r["failing_tests"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|t| t.as_str().map(str::to_string))
+                    .collect(),
+                quarantined: r["quarantined"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|t| t.as_str().map(str::to_string))
+                    .collect(),
                 log,
             }
         })
@@ -256,7 +306,13 @@ pub fn from_outcome(out: &Value, root: &Path, commit: &str, tree: &str, started:
         if let Some(why) = st["skip"].as_str().filter(|w| !w.starts_with("passed in the verified")) {
             // "runs the action x/y@sha" → "runs an action"; keep reasons countable.
             let why = why.split(" (").next().unwrap_or(why);
-            let why = if why.starts_with("runs the action") { "runs an action" } else if why.starts_with("the same as in") { "the same command as another job" } else { why };
+            let why = if why.starts_with("runs the action") {
+                "runs an action"
+            } else if why.starts_with("the same as in") {
+                "the same command as another job"
+            } else {
+                why
+            };
             *not_run.entry(why.to_string()).or_insert(0) += 1;
         }
     }
@@ -275,7 +331,13 @@ pub fn from_outcome(out: &Value, root: &Path, commit: &str, tree: &str, started:
             })
         })
         .collect();
-    let pairs = |v: &Value| -> Vec<(String, String)> { v.as_array().into_iter().flatten().filter_map(|p| Some((p.get(0)?.as_str()?.to_string(), p.get(1)?.as_str()?.to_string()))).collect() };
+    let pairs = |v: &Value| -> Vec<(String, String)> {
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| Some((p.get(0)?.as_str()?.to_string(), p.get(1)?.as_str()?.to_string())))
+            .collect()
+    };
     Record {
         v: 1,
         repo: crate::forge::detect(root).map(|r| format!("{}/{}", r.owner, r.name)),
@@ -284,13 +346,23 @@ pub fn from_outcome(out: &Value, root: &Path, commit: &str, tree: &str, started:
         base: plan["base_sha"].as_str().map(str::to_string),
         changed: plan["changed"].as_array().map(|a| a.len()).unwrap_or(0),
         selection: s(&plan["selection"]),
-        workflows: plan["workflows"].as_array().into_iter().flatten().filter_map(|w| w.as_str().map(str::to_string)).collect(),
+        workflows: plan["workflows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|w| w.as_str().map(str::to_string))
+            .collect(),
         ok: out["ok"].as_bool().unwrap_or(false),
         started: started.into(),
         secs: (out["secs"].as_f64().unwrap_or(0.0) * 10.0).round() / 10.0,
         tools: tools(&ran, root),
         since: plan["since"].as_str().map(str::to_string),
-        carried: plan["carried"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(str::to_string)).collect(),
+        carried: plan["carried"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c.as_str().map(str::to_string))
+            .collect(),
         job: None,
         all: false,
         left_out,
@@ -328,7 +400,12 @@ pub fn nearest(root: &Path) -> Option<Record> {
 
 /// What a later verification builds on: the test steps that passed in `r`, ran or carried.
 pub fn since_of(r: &Record) -> crate::verify::Since {
-    let mut passed: std::collections::BTreeSet<String> = r.steps.iter().filter(|s| s.ok && s.kind == "test").map(|s| crate::verify::step_key(&s.workflow, &s.job, &s.name)).collect();
+    let mut passed: std::collections::BTreeSet<String> = r
+        .steps
+        .iter()
+        .filter(|s| s.ok && s.kind == "test")
+        .map(|s| crate::verify::step_key(&s.workflow, &s.job, &s.name))
+        .collect();
     passed.extend(r.carried.iter().cloned());
     crate::verify::Since { commit: r.commit.clone(), passed }
 }
@@ -369,7 +446,14 @@ pub const KEYS_FILE: &str = ".gittem/verified-keys";
 fn git_in(root: &Path, args: &[&str], stdin: Option<&[u8]>) -> Result<String, String> {
     use std::io::Write;
     let mut c = Command::new(crate::sysdetect::git());
-    c.arg("-C").arg(root).args(["-c", "core.fsmonitor=false"]).args(args).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0").stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.arg("-C")
+        .arg(root)
+        .args(["-c", "core.fsmonitor=false"])
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if stdin.is_some() {
         c.stdin(Stdio::piped());
     }
@@ -391,7 +475,11 @@ pub fn store_ref(root: &Path, r: &Record) -> Result<String, String> {
     let blob = git_in(root, &["hash-object", "-w", "--stdin"], Some(&json))?;
     let tree = git_in(root, &["mktree"], Some(format!("100644 blob {blob}\trecord.json\n").as_bytes()))?;
     let msg = format!("gittem verified {}", r.commit);
-    let c = git_in(root, &["-c", "user.name=gittem", "-c", "user.email=verified@gittem.invalid", "commit-tree", &tree, "-m", &msg], None)?;
+    let c = git_in(
+        root,
+        &["-c", "user.name=gittem", "-c", "user.email=verified@gittem.invalid", "commit-tree", &tree, "-m", &msg],
+        None,
+    )?;
     let name = format!("{REF_PREFIX}{}", r.commit);
     git_in(root, &["update-ref", &name, &c], None)?;
     Ok(name)
@@ -400,7 +488,8 @@ pub fn store_ref(root: &Path, r: &Record) -> Result<String, String> {
 /// Push `refs/gittem/verified/<commit>` to `remote`, replacing an older result.
 pub fn push_ref(root: &Path, remote: &str, commit: &str) -> Result<String, String> {
     let name = format!("{REF_PREFIX}{commit}");
-    git_in(root, &["push", "--quiet", remote, &format!("+{name}:{name}")], None).map(|_| format!("pushed {name} to {remote}"))
+    git_in(root, &["push", "--quiet", remote, &format!("+{name}:{name}")], None)
+        .map(|_| format!("pushed {name} to {remote}"))
 }
 
 pub fn read_ref(root: &Path, name: &str) -> Option<Record> {
@@ -414,7 +503,11 @@ pub fn covers(r: &Record, workflow: &str, job_id: &str, matrix: &BTreeMap<String
     let ran: Vec<&StepResult> = r.steps.iter().filter(|s| same(&s.workflow, &s.job_id, &s.matrix)).collect();
     let left: Vec<&LeftOut> = r.left_out.iter().filter(|s| same(&s.workflow, &s.job_id, &s.matrix)).collect();
     if ran.is_empty() && left.is_empty() {
-        let why = r.jobs_left_out.iter().find(|(n, _)| n == job_id || n.starts_with(&format!("{job_id} ("))).map(|(_, w)| w.clone());
+        let why = r
+            .jobs_left_out
+            .iter()
+            .find(|(n, _)| n == job_id || n.starts_with(&format!("{job_id} (")))
+            .map(|(_, w)| w.clone());
         return Err(match why {
             Some(w) => format!("the verification left this job out: {w}"),
             None if matrix.is_empty() => "the verification didn't run this job".into(),
@@ -431,7 +524,10 @@ pub fn covers(r: &Record, workflow: &str, job_id: &str, matrix: &BTreeMap<String
             continue;
         }
         // The same command ran in another job: fine when it passed everywhere it ran.
-        let same_ran = l.why.starts_with("the same as in") && l.command.as_ref().is_some_and(|c| r.steps.iter().any(|s| &s.command == c) && r.steps.iter().filter(|s| &s.command == c).all(|s| s.ok));
+        let same_ran = l.why.starts_with("the same as in")
+            && l.command.as_ref().is_some_and(|c| {
+                r.steps.iter().any(|s| &s.command == c) && r.steps.iter().filter(|s| &s.command == c).all(|s| s.ok)
+            });
         if !(matches!(l.kind.as_str(), "setup" | "env" | "ci") || same_ran) {
             return Err(format!("`{}` didn't run in the verification: {}", l.name, l.why));
         }
@@ -440,7 +536,12 @@ pub fn covers(r: &Record, workflow: &str, job_id: &str, matrix: &BTreeMap<String
     if worked == 0 {
         return Err("only setup steps of this job ran in the verification".into());
     }
-    Ok(format!("{} step{} passed{}", ran.len(), if ran.len() == 1 { "" } else { "s" }, if carried > 0 { format!(", {carried} carried over from an earlier verified commit") } else { String::new() }))
+    Ok(format!(
+        "{} step{} passed{}",
+        ran.len(),
+        if ran.len() == 1 { "" } else { "s" },
+        if carried > 0 { format!(", {carried} carried over from an earlier verified commit") } else { String::new() }
+    ))
 }
 
 /// What `gm ci verified` was asked.
@@ -475,15 +576,21 @@ pub struct CiPolicy {
 /// parse skips nothing.
 pub fn policy_allows(text: Option<&str>, branch: &str) -> Result<(), String> {
     let Some(text) = text.filter(|t| !t.trim().is_empty()) else { return Ok(()) };
-    let p: CiPolicy = serde_yaml_ng::from_str(text).map_err(|e| format!("{POLICY_FILE} on the base branch doesn't parse, so everything runs: {e}"))?;
-    let matches = |globs: &[String]| globs.iter().any(|g| globset::Glob::new(g).map(|g| g.compile_matcher().is_match(branch)).unwrap_or(g == branch));
+    let p: CiPolicy = serde_yaml_ng::from_str(text)
+        .map_err(|e| format!("{POLICY_FILE} on the base branch doesn't parse, so everything runs: {e}"))?;
+    let matches = |globs: &[String]| {
+        globs.iter().any(|g| globset::Glob::new(g).map(|g| g.compile_matcher().is_match(branch)).unwrap_or(g == branch))
+    };
     if matches(&p.full_suite) {
         return Err(format!("the policy in {POLICY_FILE} runs the full suite for pull requests into {branch}"));
     }
     if let Some(allowed) = &p.verified_skips
         && !matches(allowed)
     {
-        return Err(format!("the policy in {POLICY_FILE} lets only pull requests into {} skip verified jobs, not into {branch}", allowed.join(", ")));
+        return Err(format!(
+            "the policy in {POLICY_FILE} lets only pull requests into {} skip verified jobs, not into {branch}",
+            allowed.join(", ")
+        ));
     }
     Ok(())
 }
@@ -492,23 +599,40 @@ pub fn ci_check(root: &Path, o: &CiCheck) -> (bool, String) {
     if std::env::var("GITTEM_VERIFIED").is_ok_and(|v| v == "off" || v == "0") {
         return (false, "turned off (GITTEM_VERIFIED=off)".into());
     }
-    let event: Value = std::env::var("GITHUB_EVENT_PATH").ok().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    let event: Value = std::env::var("GITHUB_EVENT_PATH")
+        .ok()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or(Value::Null);
     let pr = &event["pull_request"];
     if pr.is_null() && o.commit.is_none() {
         return (false, "only pull request runs are checked".into());
     }
-    let Some(head) = o.commit.clone().or_else(|| pr["head"]["sha"].as_str().map(str::to_string)) else { return (false, "no head commit".into()) };
+    let Some(head) = o.commit.clone().or_else(|| pr["head"]["sha"].as_str().map(str::to_string)) else {
+        return (false, "no head commit".into());
+    };
     let Ok(tree) = git_in(root, &["rev-parse", "HEAD^{tree}"], None) else { return (false, "no checkout here".into()) };
     // CI checks out the merge of the head into the base: its first parent is the base.
-    let parents: Vec<String> = git_in(root, &["cat-file", "-p", "HEAD"], None).unwrap_or_default().lines().filter_map(|l| l.strip_prefix("parent ").map(str::to_string)).collect();
-    let base = o.base.clone().or_else(|| (parents.len() == 2 && parents[1] == head).then(|| parents[0].clone())).or_else(|| pr["base"]["sha"].as_str().map(str::to_string));
+    let parents: Vec<String> = git_in(root, &["cat-file", "-p", "HEAD"], None)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.strip_prefix("parent ").map(str::to_string))
+        .collect();
+    let base = o
+        .base
+        .clone()
+        .or_else(|| (parents.len() == 2 && parents[1] == head).then(|| parents[0].clone()))
+        .or_else(|| pr["base"]["sha"].as_str().map(str::to_string));
     let Some(base) = base else { return (false, "no base commit to read the trusted keys from".into()) };
     if git_in(root, &["cat-file", "-e", &format!("{base}^{{commit}}")], None).is_err() {
         let _ = git_in(root, &["fetch", "--quiet", "--no-tags", "--depth=1", &o.remote, &base], None);
     }
     // The policy and the keys come from the base branch, never from the change being checked: a
     // change can't loosen the rules for itself.
-    let into = pr["base"]["ref"].as_str().map(str::to_string).or_else(|| std::env::var("GITHUB_BASE_REF").ok().filter(|b| !b.is_empty()));
+    let into = pr["base"]["ref"]
+        .as_str()
+        .map(str::to_string)
+        .or_else(|| std::env::var("GITHUB_BASE_REF").ok().filter(|b| !b.is_empty()));
     if let Some(into) = &into {
         let policy = git_in(root, &["show", &format!("{base}:{POLICY_FILE}")], None).ok();
         if let Err(why) = policy_allows(policy.as_deref(), into) {
@@ -532,24 +656,53 @@ pub fn ci_check(root: &Path, o: &CiCheck) -> (bool, String) {
         if found.is_some() {
             break;
         }
-        if git_in(root, &["fetch", "--quiet", "--no-tags", "--depth=1", &remote, &format!("+{name}:{name}")], None).is_ok() {
+        if git_in(root, &["fetch", "--quiet", "--no-tags", "--depth=1", &remote, &format!("+{name}:{name}")], None)
+            .is_ok()
+        {
             found = read_ref(root, &name);
         }
     }
     let short = &head[..12.min(head.len())];
     let Some(r) = found else { return (false, format!("no verified result for {short}")) };
     if r.commit != head || !valid(&r) {
-        return (false, format!("the verified result for {short} doesn't check out: it was changed after it was signed"));
+        return (
+            false,
+            format!("the verified result for {short} doesn't check out: it was changed after it was signed"),
+        );
     }
     if !keys.contains(&r.machine.hub.to_lowercase()) {
-        return (false, format!("signed by a hub the base branch doesn't trust ({}…, {}@{})", &r.machine.hub[..8.min(r.machine.hub.len())], r.machine.user, r.machine.host));
+        return (
+            false,
+            format!(
+                "signed by a hub the base branch doesn't trust ({}…, {}@{})",
+                &r.machine.hub[..8.min(r.machine.hub.len())],
+                r.machine.user,
+                r.machine.host
+            ),
+        );
     }
     if r.tree != tree {
-        return (false, format!("CI runs a different tree than the one verified: the base moved since {short} was verified. Rebase or merge, verify again and push"));
+        return (
+            false,
+            format!(
+                "CI runs a different tree than the one verified: the base moved since {short} was verified. Rebase or merge, verify again and push"
+            ),
+        );
     }
-    let workflow = o.workflow.clone().or_else(|| std::env::var("GITHUB_WORKFLOW_REF").ok().and_then(|w| w.split('@').next().and_then(|p| p.rsplit('/').next()).map(str::to_string))).unwrap_or_default();
+    let workflow = o
+        .workflow
+        .clone()
+        .or_else(|| {
+            std::env::var("GITHUB_WORKFLOW_REF")
+                .ok()
+                .and_then(|w| w.split('@').next().and_then(|p| p.rsplit('/').next()).map(str::to_string))
+        })
+        .unwrap_or_default();
     match covers(&r, &workflow, &o.job, &o.matrix) {
-        Ok(what) => (true, format!("verified on {}@{} at {}: {what} ({})", r.machine.user, r.machine.host, r.started, r.selection)),
+        Ok(what) => (
+            true,
+            format!("verified on {}@{} at {}: {what} ({})", r.machine.user, r.machine.host, r.started, r.selection),
+        ),
         Err(why) => (false, why),
     }
 }
@@ -588,7 +741,11 @@ pub fn render(r: &Record, valid: bool, signer: &str) -> String {
     o.push_str(&format!(
         "Signed by hub {} ({signer}): {}.\n",
         &r.machine.hub[..8.min(r.machine.hub.len())],
-        if valid { "the signature checks out" } else { "THE SIGNATURE DOES NOT MATCH: the record was changed after it was signed" }
+        if valid {
+            "the signature checks out"
+        } else {
+            "THE SIGNATURE DOES NOT MATCH: the record was changed after it was signed"
+        }
     ));
     let mut job = String::new();
     for s in &r.steps {
@@ -597,25 +754,51 @@ pub fn render(r: &Record, valid: bool, signer: &str) -> String {
             o.push_str(&format!("\n{j}\n"));
             job = j;
         }
-        let mark = if s.ok { "ok  " } else if s.may_fail { "fail (allowed)" } else { "FAIL" };
+        let mark = if s.ok {
+            "ok  "
+        } else if s.may_fail {
+            "fail (allowed)"
+        } else {
+            "FAIL"
+        };
         let cmd: String = s.command.lines().next().unwrap_or("").chars().take(100).collect();
         o.push_str(&format!("  {mark} {:<6} {:>8}  {cmd}\n", s.kind, dur(s.secs)));
         if !s.failing_tests.is_empty() {
-            o.push_str(&format!("       failing: {}\n", s.failing_tests.iter().take(8).cloned().collect::<Vec<_>>().join(", ")));
+            o.push_str(&format!(
+                "       failing: {}\n",
+                s.failing_tests.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
+            ));
         }
     }
     if let Some(s) = &r.since {
         if r.carried.is_empty() {
-            o.push_str(&format!("\nBuilt on the verified {}: test steps that passed there ran what changed since.\n", &s[..12.min(s.len())]));
+            o.push_str(&format!(
+                "\nBuilt on the verified {}: test steps that passed there ran what changed since.\n",
+                &s[..12.min(s.len())]
+            ));
         } else {
-            o.push_str(&format!("\nCarried over from the verified {} (nothing they test changed since): {}.\n", &s[..12.min(s.len())], r.carried.join("; ")));
+            o.push_str(&format!(
+                "\nCarried over from the verified {} (nothing they test changed since): {}.\n",
+                &s[..12.min(s.len())],
+                r.carried.join("; ")
+            ));
         }
     }
     if !r.not_run.is_empty() {
-        o.push_str(&format!("\nNot run here: {}.\n", r.not_run.iter().map(|(k, n)| format!("{k} ({n})")).collect::<Vec<_>>().join("; ")));
+        o.push_str(&format!(
+            "\nNot run here: {}.\n",
+            r.not_run.iter().map(|(k, n)| format!("{k} ({n})")).collect::<Vec<_>>().join("; ")
+        ));
     }
     if !r.jobs_left_out.is_empty() {
-        o.push_str(&format!("Jobs left out: {}.\n", r.jobs_left_out.iter().map(|(j, w)| format!("{j} ({})", w.split(" (").next().unwrap_or(w))).collect::<Vec<_>>().join("; ")));
+        o.push_str(&format!(
+            "Jobs left out: {}.\n",
+            r.jobs_left_out
+                .iter()
+                .map(|(j, w)| format!("{j} ({})", w.split(" (").next().unwrap_or(w)))
+                .collect::<Vec<_>>()
+                .join("; ")
+        ));
     }
     if !r.wrote.is_empty() {
         o.push_str(&format!("Steps changed files: {}.\n", r.wrote.join(", ")));
@@ -629,11 +812,7 @@ pub fn render(r: &Record, valid: bool, signer: &str) -> String {
 /// The commit status's description: GitHub keeps 140 characters.
 pub fn status_description(r: &Record) -> String {
     let d = format!("{} · signed {}", headline(r), &r.machine.hub[..8.min(r.machine.hub.len())]);
-    if d.chars().count() <= 140 {
-        d
-    } else {
-        d.chars().take(139).collect::<String>() + "…"
-    }
+    if d.chars().count() <= 140 { d } else { d.chars().take(139).collect::<String>() + "…" }
 }
 
 /// Posts the result to GitHub as the commit status `gittem/verified`.
@@ -642,20 +821,34 @@ pub async fn publish(r: &Record, root: &Path, http: &reqwest::Client) -> anyhow:
     if repo.host != "github.com" {
         anyhow::bail!("only GitHub is supported, not {}", repo.host);
     }
-    let (token, _) = crate::forge::github_token(&repo.host).ok_or_else(|| anyhow::anyhow!("no GitHub token: set GITHUB_TOKEN or run `gh auth login`"))?;
+    let (token, _) = crate::forge::github_token(&repo.host)
+        .ok_or_else(|| anyhow::anyhow!("no GitHub token: set GITHUB_TOKEN or run `gh auth login`"))?;
     let body = serde_json::json!({
         "state": if r.ok { "success" } else { "failure" },
         "context": "gittem/verified",
         "description": status_description(r),
     });
     let url = format!("https://api.github.com/repos/{}/{}/statuses/{}", repo.owner, repo.name, r.commit);
-    let resp = http.post(&url).bearer_auth(token).header("Accept", "application/vnd.github+json").header("User-Agent", "gittem").json(&body).send().await?;
+    let resp = http
+        .post(&url)
+        .bearer_auth(token)
+        .header("Accept", "application/vnd.github+json")
+        .header("User-Agent", "gittem")
+        .json(&body)
+        .send()
+        .await?;
     if !resp.status().is_success() {
         let code = resp.status();
         let text = resp.text().await.unwrap_or_default();
         anyhow::bail!("GitHub answered {code}: {}", text.chars().take(200).collect::<String>());
     }
-    Ok(format!("posted gittem/verified ({}) on {}/{}@{}", body["state"].as_str().unwrap_or(""), repo.owner, repo.name, &r.commit[..12]))
+    Ok(format!(
+        "posted gittem/verified ({}) on {}/{}@{}",
+        body["state"].as_str().unwrap_or(""),
+        repo.owner,
+        repo.name,
+        &r.commit[..12]
+    ))
 }
 
 #[cfg(test)]
@@ -698,7 +891,9 @@ mod tests {
 
     #[test]
     fn ci_skips_only_jobs_the_record_covers() {
-        let m = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>();
+        let m = |pairs: &[(&str, &str)]| {
+            pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>()
+        };
         let out = serde_json::json!({
             "plan": {
                 "base_sha": null, "changed": ["a.py"], "selection": "1 of 2 test files", "workflows": ["ci.yml"],
@@ -718,7 +913,14 @@ mod tests {
             ],
             "ok": false, "secs": 1.2, "wrote": []
         });
-        let r = from_outcome(&out, Path::new("/nonexistent"), &"a".repeat(40), &"b".repeat(40), "2026-12-18T10:00:00Z", None);
+        let r = from_outcome(
+            &out,
+            Path::new("/nonexistent"),
+            &"a".repeat(40),
+            &"b".repeat(40),
+            "2026-12-18T10:00:00Z",
+            None,
+        );
         // The CI copy of the matrix that ran, with setup left out: covered.
         assert!(covers(&r, "ci.yml", "test", &m(&[("py", "3.12")])).is_ok());
         // Another copy of the matrix, another workflow: not.
@@ -733,7 +935,10 @@ mod tests {
         // Carried over from an earlier verified commit: covered.
         assert!(covers(&r, "ci.yml", "unit", &m(&[])).unwrap().contains("carried over"));
         // Matrix values from CI's toJSON(matrix), numbers included.
-        assert_eq!(strmap(&serde_json::json!({"py": 3.12, "os": {"name": "u"}})), m(&[("py", "3.12"), ("os.name", "u")]));
+        assert_eq!(
+            strmap(&serde_json::json!({"py": 3.12, "os": {"name": "u"}})),
+            m(&[("py", "3.12"), ("os.name", "u")])
+        );
         assert!(strmap(&serde_json::Value::Null).is_empty());
     }
 

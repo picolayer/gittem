@@ -115,7 +115,15 @@ impl Entry {
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let o = Command::new(crate::sysdetect::git()).arg("-C").arg(root).args(args).env("GIT_OPTIONAL_LOCKS", "0").stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let o = Command::new(crate::sysdetect::git())
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
@@ -126,12 +134,17 @@ fn norm(sig: &str) -> String {
 /// Whether a declaration is part of the file's public surface, by each language's rules.
 pub(crate) fn is_public(s: &Symbol, all: &[Symbol]) -> bool {
     // Declared inside a function: local to it.
-    if all.iter().any(|f| matches!(f.kind.as_str(), "function" | "method" | "constructor") && f.line < s.line && s.end_line <= f.end_line) {
+    if all.iter().any(|f| {
+        matches!(f.kind.as_str(), "function" | "method" | "constructor") && f.line < s.line && s.end_line <= f.end_line
+    }) {
         return false;
     }
     let sig = s.sig.as_deref().unwrap_or("");
     let words: Vec<&str> = sig.split(|c: char| c.is_whitespace() || c == '(' || c == '<').collect();
-    let container = s.container.as_deref().and_then(|c| all.iter().find(|x| x.name == c && x.line < s.line && s.end_line <= x.end_line));
+    let container = s
+        .container
+        .as_deref()
+        .and_then(|c| all.iter().find(|x| x.name == c && x.line < s.line && s.end_line <= x.end_line));
     match s.lang.as_str() {
         // `pub(crate)` and the like are not public.
         "rust" => sig.split_whitespace().any(|w| w == "pub"),
@@ -141,10 +154,21 @@ pub(crate) fn is_public(s: &Symbol, all: &[Symbol]) -> bool {
         }
         "typescript" | "tsx" | "javascript" => match container {
             None => sig.starts_with("export"),
-            Some(c) => c.sig.as_deref().is_some_and(|cs| cs.starts_with("export")) && !s.name.starts_with('#') && !words.iter().any(|w| *w == "private" || *w == "protected"),
+            Some(c) => {
+                c.sig.as_deref().is_some_and(|cs| cs.starts_with("export"))
+                    && !s.name.starts_with('#')
+                    && !words.iter().any(|w| *w == "private" || *w == "protected")
+            }
         },
-        "go" => s.name.starts_with(|c: char| c.is_uppercase()) && s.container.as_deref().is_none_or(|c| c.starts_with(|c: char| c.is_uppercase())),
-        "csharp" => words.iter().any(|w| *w == "public" || *w == "protected") && container.is_none_or(|c| c.sig.as_deref().is_some_and(|cs| cs.split_whitespace().any(|w| w == "public"))),
+        "go" => {
+            s.name.starts_with(|c: char| c.is_uppercase())
+                && s.container.as_deref().is_none_or(|c| c.starts_with(|c: char| c.is_uppercase()))
+        }
+        "csharp" => {
+            words.iter().any(|w| *w == "public" || *w == "protected")
+                && container
+                    .is_none_or(|c| c.sig.as_deref().is_some_and(|cs| cs.split_whitespace().any(|w| w == "public")))
+        }
         _ => false,
     }
 }
@@ -162,12 +186,24 @@ fn surface(path: &str, text: &str) -> BTreeMap<(String, String), BTreeSet<String
 
 fn is_migration(path: &str) -> bool {
     let p = format!("/{path}");
-    ["/migrations/", "/alembic/versions/", "/db/migrate/", "/migrate/"].iter().any(|m| p.contains(m)) && !crate::impact::is_test_path(path)
+    ["/migrations/", "/alembic/versions/", "/db/migrate/", "/migrate/"].iter().any(|m| p.contains(m))
+        && !crate::impact::is_test_path(path)
 }
 
 fn is_manifest(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
-    matches!(name, "package.json" | "Cargo.toml" | "pyproject.toml" | "go.mod" | "Gemfile" | "composer.json" | "pom.xml" | "build.gradle" | "build.gradle.kts") || name.ends_with(".csproj")
+    matches!(
+        name,
+        "package.json"
+            | "Cargo.toml"
+            | "pyproject.toml"
+            | "go.mod"
+            | "Gemfile"
+            | "composer.json"
+            | "pom.xml"
+            | "build.gradle"
+            | "build.gradle.kts"
+    ) || name.ends_with(".csproj")
 }
 
 fn skipped(path: &str) -> bool {
@@ -203,20 +239,30 @@ impl Libraries {
             libraries: Vec<String>,
             applications: Vec<String>,
         }
-        let cfg: Config = std::fs::read_to_string(root.join(CONFIG)).ok().and_then(|t| serde_yaml_ng::from_str(&t).ok()).unwrap_or_default();
+        let cfg: Config = std::fs::read_to_string(root.join(CONFIG))
+            .ok()
+            .and_then(|t| serde_yaml_ng::from_str(&t).ok())
+            .unwrap_or_default();
         let set = |pats: &[String]| {
             let mut b = globset::GlobSetBuilder::new();
             for p in pats {
                 if let Ok(g) = globset::Glob::new(p.trim_end_matches('/')) {
                     b.add(g);
                 }
-                if let Ok(g) = globset::Glob::new(&format!("{}/**", p.trim_end_matches(['/', '*']).trim_end_matches('/'))) {
+                if let Ok(g) =
+                    globset::Glob::new(&format!("{}/**", p.trim_end_matches(['/', '*']).trim_end_matches('/')))
+                {
                     b.add(g);
                 }
             }
             b.build().unwrap_or_else(|_| globset::GlobSet::empty())
         };
-        Libraries { root: root.into(), libraries: set(&cfg.libraries), applications: set(&cfg.applications), dirs: HashMap::new() }
+        Libraries {
+            root: root.into(),
+            libraries: set(&cfg.libraries),
+            applications: set(&cfg.applications),
+            dirs: HashMap::new(),
+        }
     }
 
     /// Whether `path`'s public declarations are API; `text` is its source.
@@ -235,7 +281,8 @@ impl Libraries {
             "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => "js",
             _ => return false,
         };
-        if eco == "go" && (path.split('/').any(|c| c == "internal") || text.lines().any(|l| l.trim() == "package main")) {
+        if eco == "go" && (path.split('/').any(|c| c == "internal") || text.lines().any(|l| l.trim() == "package main"))
+        {
             return false;
         }
         let mut dir = parent(path);
@@ -270,18 +317,41 @@ impl Libraries {
         let read = |name: &str| std::fs::read_to_string(d.join(name)).ok();
         match eco {
             // A workspace's own Cargo.toml, with no [package], describes no crate.
-            "rust" => read("Cargo.toml").filter(|t| t.contains("[package]")).map(|t| d.join("src/lib.rs").exists() || t.contains("[lib]")),
-            "js" => read("package.json").map(|t| serde_json::from_str::<serde_json::Value>(&t).map(|v| v["private"] != serde_json::Value::Bool(true)).unwrap_or(true)),
+            "rust" => read("Cargo.toml")
+                .filter(|t| t.contains("[package]"))
+                .map(|t| d.join("src/lib.rs").exists() || t.contains("[lib]")),
+            "js" => read("package.json").map(|t| {
+                serde_json::from_str::<serde_json::Value>(&t)
+                    .map(|v| v["private"] != serde_json::Value::Bool(true))
+                    .unwrap_or(true)
+            }),
             "go" => read("go.mod").map(|_| true),
-            "python" => match read("pyproject.toml").filter(|t| t.contains("[project]") || t.contains("[tool.poetry]")) {
+            "python" => match read("pyproject.toml").filter(|t| t.contains("[project]") || t.contains("[tool.poetry]"))
+            {
                 // Not built as a package, marked private, or installed as a command.
-                Some(t) => Some(!["package = false", "package-mode = false", "Private :: Do Not Upload", "[project.scripts]", "[tool.poetry.scripts]"].iter().any(|m| t.contains(m))),
+                Some(t) => Some(
+                    ![
+                        "package = false",
+                        "package-mode = false",
+                        "Private :: Do Not Upload",
+                        "[project.scripts]",
+                        "[tool.poetry.scripts]",
+                    ]
+                    .iter()
+                    .any(|m| t.contains(m)),
+                ),
                 None => (d.join("setup.py").exists() || d.join("setup.cfg").exists()).then_some(true),
             },
-            "csharp" => std::fs::read_dir(&d).ok()?.flatten().find(|e| e.file_name().to_string_lossy().ends_with(".csproj")).map(|e| {
-                let t = std::fs::read_to_string(e.path()).unwrap_or_default();
-                !["<OutputType>Exe", "<OutputType>WinExe", "Microsoft.NET.Sdk.Web", "<IsTestProject>true"].iter().any(|m| t.contains(m))
-            }),
+            "csharp" => std::fs::read_dir(&d)
+                .ok()?
+                .flatten()
+                .find(|e| e.file_name().to_string_lossy().ends_with(".csproj"))
+                .map(|e| {
+                    let t = std::fs::read_to_string(e.path()).unwrap_or_default();
+                    !["<OutputType>Exe", "<OutputType>WinExe", "Microsoft.NET.Sdk.Web", "<IsTestProject>true"]
+                        .iter()
+                        .any(|m| t.contains(m))
+                }),
             _ => None,
         }
     }
@@ -296,9 +366,13 @@ pub fn diff(root: &Path, base: Option<&str>, rev: Option<&str>) -> Result<Semant
             if r.starts_with('-') {
                 bail!("bad rev `{r}`");
             }
-            let sha = git(root, &["rev-parse", "--verify", &format!("{r}^{{commit}}")]).map(|s| s.trim().to_string()).with_context(|| format!("no commit `{r}`"))?;
+            let sha = git(root, &["rev-parse", "--verify", &format!("{r}^{{commit}}")])
+                .map(|s| s.trim().to_string())
+                .with_context(|| format!("no commit `{r}`"))?;
             d.head = sha[..sha.len().min(12)].to_string();
-            let parent = git(root, &["rev-parse", "--verify", &format!("{sha}^")]).map(|s| s.trim().to_string()).with_context(|| format!("`{r}` has no parent"))?;
+            let parent = git(root, &["rev-parse", "--verify", &format!("{sha}^")])
+                .map(|s| s.trim().to_string())
+                .with_context(|| format!("`{r}` has no parent"))?;
             d.base = Some(format!("{r}^"));
             d.base_sha = Some(parent.clone());
             (parent, Some(sha))
@@ -348,12 +422,34 @@ pub fn diff(root: &Path, base: Option<&str>, rev: Option<&str>) -> Result<Semant
     for (st, path) in &changed {
         if is_migration(path) {
             if *st == 'A' {
-                items.push(Item { kind: "migration", change: "added", path: path.clone(), name: path.clone(), before: None, after: None, bump: Bump::Minor });
+                items.push(Item {
+                    kind: "migration",
+                    change: "added",
+                    path: path.clone(),
+                    name: path.clone(),
+                    before: None,
+                    after: None,
+                    bump: Bump::Minor,
+                });
             }
             continue;
         }
         if is_manifest(path) {
-            items.push(Item { kind: "dependency", change: if *st == 'A' { "added" } else if *st == 'D' { "removed" } else { "changed" }, path: path.clone(), name: path.clone(), before: None, after: None, bump: Bump::Patch });
+            items.push(Item {
+                kind: "dependency",
+                change: if *st == 'A' {
+                    "added"
+                } else if *st == 'D' {
+                    "removed"
+                } else {
+                    "changed"
+                },
+                path: path.clone(),
+                name: path.clone(),
+                before: None,
+                after: None,
+                bump: Bump::Patch,
+            });
             continue;
         }
         if crate::impact::is_test_path(path) || Lang::from_path(Path::new(path)).is_none() {
@@ -369,7 +465,10 @@ pub fn diff(root: &Path, base: Option<&str>, rev: Option<&str>) -> Result<Semant
             }
         }
         let (a, b) = if libs.api(path, after.as_deref().or(before.as_deref()).unwrap_or("")) {
-            (before.as_deref().map(|t| surface(path, t)).unwrap_or_default(), after.as_deref().map(|t| surface(path, t)).unwrap_or_default())
+            (
+                before.as_deref().map(|t| surface(path, t)).unwrap_or_default(),
+                after.as_deref().map(|t| surface(path, t)).unwrap_or_default(),
+            )
         } else {
             Default::default()
         };
@@ -378,7 +477,15 @@ pub fn diff(root: &Path, base: Option<&str>, rev: Option<&str>) -> Result<Semant
                 None => {
                     removed_api.insert(k.clone(), (path.clone(), sigs.iter().next().cloned().unwrap_or_default()));
                 }
-                Some(nb) if nb != sigs => items.push(Item { kind: "api", change: "changed", path: path.clone(), name: k.1.clone(), before: Some(sigs.iter().cloned().collect::<Vec<_>>().join("; ")), after: Some(nb.iter().cloned().collect::<Vec<_>>().join("; ")), bump: Bump::Major }),
+                Some(nb) if nb != sigs => items.push(Item {
+                    kind: "api",
+                    change: "changed",
+                    path: path.clone(),
+                    name: k.1.clone(),
+                    before: Some(sigs.iter().cloned().collect::<Vec<_>>().join("; ")),
+                    after: Some(nb.iter().cloned().collect::<Vec<_>>().join("; ")),
+                    bump: Bump::Major,
+                }),
                 Some(_) => {}
             }
         }
@@ -391,24 +498,66 @@ pub fn diff(root: &Path, base: Option<&str>, rev: Option<&str>) -> Result<Semant
     // A declaration removed from one file and added to another moved: its import path changed.
     for (k, (from_path, sig)) in removed_api {
         match added_api.remove(&k) {
-            Some((to_path, new_sig)) => items.push(Item { kind: "api", change: "moved", path: to_path.clone(), name: k.1, before: Some(format!("{from_path}: {sig}")), after: Some(format!("{to_path}: {new_sig}")), bump: Bump::Major }),
-            None => items.push(Item { kind: "api", change: "removed", path: from_path, name: k.1, before: Some(sig), after: None, bump: Bump::Major }),
+            Some((to_path, new_sig)) => items.push(Item {
+                kind: "api",
+                change: "moved",
+                path: to_path.clone(),
+                name: k.1,
+                before: Some(format!("{from_path}: {sig}")),
+                after: Some(format!("{to_path}: {new_sig}")),
+                bump: Bump::Major,
+            }),
+            None => items.push(Item {
+                kind: "api",
+                change: "removed",
+                path: from_path,
+                name: k.1,
+                before: Some(sig),
+                after: None,
+                bump: Bump::Major,
+            }),
         }
     }
     for (k, (path, sig)) in added_api {
-        items.push(Item { kind: "api", change: "added", path, name: k.1, before: None, after: Some(sig), bump: Bump::Minor });
+        items.push(Item {
+            kind: "api",
+            change: "added",
+            path,
+            name: k.1,
+            before: None,
+            after: Some(sig),
+            bump: Bump::Minor,
+        });
     }
     for (key, path) in &routes_before {
         if !routes_after.contains_key(key) {
-            items.push(Item { kind: "route", change: "removed", path: path.clone(), name: key.clone(), before: None, after: None, bump: Bump::Major });
+            items.push(Item {
+                kind: "route",
+                change: "removed",
+                path: path.clone(),
+                name: key.clone(),
+                before: None,
+                after: None,
+                bump: Bump::Major,
+            });
         }
     }
     for (key, path) in &routes_after {
         if !routes_before.contains_key(key) {
-            items.push(Item { kind: "route", change: "added", path: path.clone(), name: key.clone(), before: None, after: None, bump: Bump::Minor });
+            items.push(Item {
+                kind: "route",
+                change: "added",
+                path: path.clone(),
+                name: key.clone(),
+                before: None,
+                after: None,
+                bump: Bump::Minor,
+            });
         }
     }
-    items.sort_by(|a, b| b.bump.cmp(&a.bump).then(a.kind.cmp(b.kind)).then(a.path.cmp(&b.path)).then(a.name.cmp(&b.name)));
+    items.sort_by(|a, b| {
+        b.bump.cmp(&a.bump).then(a.kind.cmp(b.kind)).then(a.path.cmp(&b.path)).then(a.name.cmp(&b.name))
+    });
     d.bump = items.iter().map(|i| i.bump).max().unwrap_or(if d.files_changed > 0 { Bump::Patch } else { Bump::None });
     if items.len() > MAX_ITEMS {
         d.more = items.len() - MAX_ITEMS;
@@ -454,7 +603,10 @@ pub fn entries(root: &Path) -> (Vec<Entry>, Vec<String>) {
     let mut files: Vec<PathBuf> = rd
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "md") && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
+        .filter(|p| {
+            p.extension().is_some_and(|x| x == "md")
+                && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'))
+        })
         .collect();
     files.sort_by_key(|p| (std::fs::metadata(p).and_then(|m| m.modified()).ok(), p.clone()));
     for p in files {
@@ -490,10 +642,17 @@ pub fn add(root: &Path, e: &Entry) -> Result<PathBuf> {
     }
     let dir = root.join(DIR);
     std::fs::create_dir_all(&dir)?;
-    let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"]).map(|b| b.trim().to_string()).filter(|b| b != "HEAD").unwrap_or_else(|| "change".into());
+    let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .map(|b| b.trim().to_string())
+        .filter(|b| b != "HEAD")
+        .unwrap_or_else(|| "change".into());
     let stem = if e.id.is_empty() { slug(&branch) } else { slug(&e.id) };
     let stem = if stem.is_empty() { "change".to_string() } else { stem };
-    let path = std::iter::once(stem.clone()).chain((2..).map(|n| format!("{stem}-{n}"))).map(|s| dir.join(format!("{s}.md"))).find(|p| !p.exists()).unwrap();
+    let path = std::iter::once(stem.clone())
+        .chain((2..).map(|n| format!("{stem}-{n}")))
+        .map(|s| dir.join(format!("{s}.md")))
+        .find(|p| !p.exists())
+        .unwrap();
     std::fs::write(&path, render_entry(e))?;
     Ok(path)
 }
@@ -512,14 +671,24 @@ pub fn draft(d: &SemanticDiff) -> Option<Entry> {
     } else {
         "changed"
     };
-    let names: Vec<String> = api.iter().take(6).map(|i| format!("`{}`", i.name.trim_start_matches("http:").trim_start_matches("graphql:"))).collect();
+    let names: Vec<String> = api
+        .iter()
+        .take(6)
+        .map(|i| format!("`{}`", i.name.trim_start_matches("http:").trim_start_matches("graphql:")))
+        .collect();
     let more = if api.len() > 6 { format!(" and {} more", api.len() - 6) } else { String::new() };
     let verb = match kind {
         "added" => "Added",
         "removed" => "Removed",
         _ => "Changed",
     };
-    Some(Entry { id: String::new(), kind: kind.into(), breaking: breaking.then_some(true), scope: None, text: format!("{verb} {}{more}.", names.join(", ")) })
+    Some(Entry {
+        id: String::new(),
+        kind: kind.into(),
+        breaking: breaking.then_some(true),
+        scope: None,
+        text: format!("{verb} {}{more}.", names.join(", ")),
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -553,8 +722,16 @@ pub fn check(root: &Path, d: &SemanticDiff) -> Check {
         problems.push("the change adds to or changes the public surface but has no changelog entry".into());
     }
     // A change that can break callers needs someone to say whether it does.
-    if d.bump == Bump::Major && !entries.is_empty() && !entries.iter().any(|e| e.breaking.is_some() || e.kind == "removed") {
-        let first = d.items.iter().find(|i| i.bump == Bump::Major).map(|i| format!("{} {} `{}`", i.change, i.kind, i.name)).unwrap_or_default();
+    if d.bump == Bump::Major
+        && !entries.is_empty()
+        && !entries.iter().any(|e| e.breaking.is_some() || e.kind == "removed")
+    {
+        let first = d
+            .items
+            .iter()
+            .find(|i| i.bump == Bump::Major)
+            .map(|i| format!("{} {} `{}`", i.change, i.kind, i.name))
+            .unwrap_or_default();
         problems.push(format!("the change can break callers ({first}): mark its entry `breaking: true`, or `breaking: false` if callers keep working"));
     }
     Check { ok: problems.is_empty(), problems, entries, draft: if surface { draft(d) } else { None } }
@@ -581,7 +758,10 @@ pub fn next_version((ma, mi, pa): (u64, u64, u64), bump: Bump) -> (u64, u64, u64
 }
 
 pub(crate) fn today() -> String {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as libc::time_t).unwrap_or(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as libc::time_t)
+        .unwrap_or(0);
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     unsafe { libc::localtime_r(&now, &mut tm) };
     format!("{:04}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday)
@@ -695,7 +875,9 @@ pub fn render_diff(d: &SemanticDiff) -> String {
         d.files_changed
     );
     if d.items.is_empty() {
-        s.push_str("No change to the public surface: no new, removed or changed public declarations, routes or migrations.\n");
+        s.push_str(
+            "No change to the public surface: no new, removed or changed public declarations, routes or migrations.\n",
+        );
     }
     for i in &d.items {
         let what = match (&i.before, &i.after) {
@@ -781,7 +963,9 @@ pub enum Cmd {
 
 /// Run `gm changelog`; returns the exit code.
 pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
-    let root = git(repo, &["rev-parse", "--show-toplevel"]).map(|s| PathBuf::from(s.trim())).with_context(|| format!("{} is not in a git checkout", repo.display()))?;
+    let root = git(repo, &["rev-parse", "--show-toplevel"])
+        .map(|s| PathBuf::from(s.trim()))
+        .with_context(|| format!("{} is not in a git checkout", repo.display()))?;
     match cmd.unwrap_or(Cmd::Diff { base: None, rev: None, json: false }) {
         Cmd::Diff { base, rev, json } => {
             let d = diff(&root, base.as_deref(), rev.as_deref())?;
@@ -798,23 +982,44 @@ pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "diff": d, "check": c }))?);
             } else if c.ok {
-                println!("changelog: ok ({} entr{} for a {} change)", c.entries.len(), if c.entries.len() == 1 { "y" } else { "ies" }, d.bump.name());
+                println!(
+                    "changelog: ok ({} entr{} for a {} change)",
+                    c.entries.len(),
+                    if c.entries.len() == 1 { "y" } else { "ies" },
+                    d.bump.name()
+                );
             } else {
                 print!("{}", render_diff(&d));
                 for p in &c.problems {
                     println!("changelog: {p}");
                 }
                 if let Some(e) = &c.draft {
-                    println!("\nStart from this draft (edit the text to say what it means for users):\n  gm changelog add -t {}{} \"{}\"", e.kind, if e.breaking == Some(true) { " --breaking" } else { "" }, e.text.replace('"', "\\\""));
+                    println!(
+                        "\nStart from this draft (edit the text to say what it means for users):\n  gm changelog add -t {}{} \"{}\"",
+                        e.kind,
+                        if e.breaking == Some(true) { " --breaking" } else { "" },
+                        e.text.replace('"', "\\\"")
+                    );
                 }
             }
             Ok(if c.ok { 0 } else { 1 })
         }
         Cmd::Add { kind, breaking, not_breaking, scope, id, base, text } => {
-            let breaking = if breaking { Some(true) } else if not_breaking { Some(false) } else { None };
+            let breaking = if breaking {
+                Some(true)
+            } else if not_breaking {
+                Some(false)
+            } else {
+                None
+            };
             let text = text.join(" ");
-            let drafted = if text.trim().is_empty() || kind.is_none() { draft(&diff(&root, base.as_deref(), None)?) } else { None };
-            let mut e = Entry { id: id.unwrap_or_default(), kind: kind.clone().unwrap_or_default(), breaking, scope, text };
+            let drafted = if text.trim().is_empty() || kind.is_none() {
+                draft(&diff(&root, base.as_deref(), None)?)
+            } else {
+                None
+            };
+            let mut e =
+                Entry { id: id.unwrap_or_default(), kind: kind.clone().unwrap_or_default(), breaking, scope, text };
             if let Some(dr) = drafted {
                 if e.kind.is_empty() {
                     e.kind = dr.kind;
@@ -844,17 +1049,43 @@ pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
             let commits = crate::release::commits(&root, &crate::release::settings(&root)?);
             let notes = commits.as_ref().map(|c| crate::release::disagreements(c, bump)).unwrap_or_default();
             if json {
-                println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "entries": es.iter().map(|e| serde_json::json!({ "id": e.id, "type": e.kind, "breaking": e.breaking, "scope": e.scope, "text": e.text })).collect::<Vec<_>>(), "invalid": bad, "bump": bump, "current": cur.map(|(a, b, c)| format!("{a}.{b}.{c}")), "next": format!("{}.{}.{}", next.0, next.1, next.2), "commits": commits, "notes": notes }))?);
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({ "entries": es.iter().map(|e| serde_json::json!({ "id": e.id, "type": e.kind, "breaking": e.breaking, "scope": e.scope, "text": e.text })).collect::<Vec<_>>(), "invalid": bad, "bump": bump, "current": cur.map(|(a, b, c)| format!("{a}.{b}.{c}")), "next": format!("{}.{}.{}", next.0, next.1, next.2), "commits": commits, "notes": notes })
+                    )?
+                );
             } else {
                 for e in &es {
-                    println!("{:<10} {}{}{}", e.kind, if e.breaking == Some(true) { "[breaking] " } else { "" }, e.scope.as_deref().map(|s| format!("{s}: ")).unwrap_or_default(), e.text.lines().next().unwrap_or(""));
+                    println!(
+                        "{:<10} {}{}{}",
+                        e.kind,
+                        if e.breaking == Some(true) { "[breaking] " } else { "" },
+                        e.scope.as_deref().map(|s| format!("{s}: ")).unwrap_or_default(),
+                        e.text.lines().next().unwrap_or("")
+                    );
                 }
                 for b in &bad {
                     println!("invalid: {b}");
                 }
-                println!("{} entr{}; next version {}.{}.{} ({})", es.len(), if es.len() == 1 { "y" } else { "ies" }, next.0, next.1, next.2, bump.name());
+                println!(
+                    "{} entr{}; next version {}.{}.{} ({})",
+                    es.len(),
+                    if es.len() == 1 { "y" } else { "ies" },
+                    next.0,
+                    next.1,
+                    next.2,
+                    bump.name()
+                );
                 if let Some(c) = &commits {
-                    println!("{} commit{} since {}: {} ({} not in the Conventional Commits form)", c.count, if c.count == 1 { "" } else { "s" }, c.since, c.bump.name(), c.unreadable);
+                    println!(
+                        "{} commit{} since {}: {} ({} not in the Conventional Commits form)",
+                        c.count,
+                        if c.count == 1 { "" } else { "s" },
+                        c.since,
+                        c.bump.name(),
+                        c.unreadable
+                    );
                 }
                 for n in &notes {
                     println!("note: {n}");
@@ -869,9 +1100,21 @@ pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
                 return Ok(0);
             }
             print!("{}", r.section);
-            println!("\n{} {} ({} entries, {} bump)", if r.written { "wrote" } else { "would write" }, r.version, r.entries, r.bump.name());
+            println!(
+                "\n{} {} ({} entries, {} bump)",
+                if r.written { "wrote" } else { "would write" },
+                r.version,
+                r.entries,
+                r.bump.name()
+            );
             for f in &r.files {
-                println!("{} the version in {}: {} -> {}", if r.written { "set" } else { "would set" }, f.path, f.was, r.version);
+                println!(
+                    "{} the version in {}: {} -> {}",
+                    if r.written { "set" } else { "would set" },
+                    f.path,
+                    f.was,
+                    r.version
+                );
             }
             for n in &r.notes {
                 println!("note: {n}");
@@ -879,7 +1122,14 @@ pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
             if r.written {
                 let mut add = vec![FILE.to_string(), DIR.to_string()];
                 add.extend(r.files.iter().map(|f| f.path.clone()));
-                println!("\nNext: git add {} && git commit -m \"chore(release): {}\" && git tag -a {} -m \"{}\" && git push origin HEAD {}", add.join(" "), r.tag, r.tag, r.tag, r.tag);
+                println!(
+                    "\nNext: git add {} && git commit -m \"chore(release): {}\" && git tag -a {} -m \"{}\" && git push origin HEAD {}",
+                    add.join(" "),
+                    r.tag,
+                    r.tag,
+                    r.tag,
+                    r.tag
+                );
             }
             Ok(0)
         }
@@ -891,7 +1141,22 @@ mod tests {
     use super::*;
 
     fn g(dir: &Path, args: &[&str]) {
-        let o = Command::new(crate::sysdetect::git()).arg("-C").arg(dir).args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"]).args(args).output().unwrap();
+        let o = Command::new(crate::sysdetect::git())
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "init.defaultBranch=main",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
         assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     }
 
@@ -903,8 +1168,20 @@ mod tests {
             v
         };
         assert_eq!(names("a.rs", "pub fn a() {}\nfn b() {}\npub(crate) fn c() {}\npub struct D;\n"), vec!["D", "a"]);
-        assert_eq!(names("a.py", "def a():\n    def inner():\n        pass\n\ndef _b():\n    pass\n\nclass C:\n    def __init__(self):\n        pass\n    def _p(self):\n        pass\n    def m(self):\n        pass\n"), vec!["C", "C.__init__", "C.m", "a"]);
-        assert_eq!(names("a.ts", "export function a() {}\nfunction b() {}\nexport class C {\n  m() {}\n  private p() {}\n}\nclass D {\n  n() {}\n}\n"), vec!["C", "C.m", "a"]);
+        assert_eq!(
+            names(
+                "a.py",
+                "def a():\n    def inner():\n        pass\n\ndef _b():\n    pass\n\nclass C:\n    def __init__(self):\n        pass\n    def _p(self):\n        pass\n    def m(self):\n        pass\n"
+            ),
+            vec!["C", "C.__init__", "C.m", "a"]
+        );
+        assert_eq!(
+            names(
+                "a.ts",
+                "export function a() {}\nfunction b() {}\nexport class C {\n  m() {}\n  private p() {}\n}\nclass D {\n  n() {}\n}\n"
+            ),
+            vec!["C", "C.m", "a"]
+        );
         assert_eq!(names("a.go", "package a\nfunc A() {}\nfunc b() {}\n"), vec!["A"]);
     }
 
@@ -915,7 +1192,11 @@ mod tests {
         std::fs::create_dir_all(t.join("src")).unwrap();
         g(&t, &["init", "-q"]);
         std::fs::write(t.join("src/lib.rs"), "pub fn keep(a: u32) {}\npub fn gone() {}\nfn private() {}\n").unwrap();
-        std::fs::write(t.join("src/api.py"), "router = APIRouter()\n\n@router.get(\"/items\")\ndef items():\n    pass\n").unwrap();
+        std::fs::write(
+            t.join("src/api.py"),
+            "router = APIRouter()\n\n@router.get(\"/items\")\ndef items():\n    pass\n",
+        )
+        .unwrap();
         std::fs::write(t.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
         std::fs::write(t.join("pyproject.toml"), "[project]\nname = \"x\"\n").unwrap();
         std::fs::write(t.join("src/main.rs"), "pub fn run() {}\n").unwrap();
@@ -926,7 +1207,11 @@ mod tests {
         g(&t, &["commit", "-qm", "base"]);
         g(&t, &["checkout", "-qb", "feat/new-thing"]);
         // A body-only change, a changed signature, a removal, an addition, a new route, a migration.
-        std::fs::write(t.join("src/lib.rs"), "pub fn keep(a: u32, b: bool) {}\nfn private() { let _ = 1; }\npub fn fresh() {}\n").unwrap();
+        std::fs::write(
+            t.join("src/lib.rs"),
+            "pub fn keep(a: u32, b: bool) {}\nfn private() { let _ = 1; }\npub fn fresh() {}\n",
+        )
+        .unwrap();
         std::fs::write(t.join("src/api.py"), "router = APIRouter()\n\n@router.get(\"/items\")\ndef items():\n    pass\n\n@router.post(\"/items\")\ndef create():\n    pass\n").unwrap();
         std::fs::create_dir_all(t.join("db/migrations")).unwrap();
         std::fs::write(t.join("db/migrations/0002_add.sql"), "alter table x add y int;\n").unwrap();
@@ -949,10 +1234,24 @@ mod tests {
         let c = check(&t, &d);
         assert!(!c.ok && c.draft.is_some(), "{c:?}");
         // An entry that doesn't say it breaks anything: still not enough.
-        add(&t, &Entry { id: String::new(), kind: "added".into(), breaking: None, scope: None, text: "New things.".into() }).unwrap();
+        add(
+            &t,
+            &Entry { id: String::new(), kind: "added".into(), breaking: None, scope: None, text: "New things.".into() },
+        )
+        .unwrap();
         let c = check(&t, &d);
         assert!(!c.ok && c.problems[0].contains("can break callers"), "{c:?}");
-        add(&t, &Entry { id: String::new(), kind: "changed".into(), breaking: Some(true), scope: Some("core".into()), text: "`keep` takes a flag; `gone` is gone.".into() }).unwrap();
+        add(
+            &t,
+            &Entry {
+                id: String::new(),
+                kind: "changed".into(),
+                breaking: Some(true),
+                scope: Some("core".into()),
+                text: "`keep` takes a flag; `gone` is gone.".into(),
+            },
+        )
+        .unwrap();
         let c = check(&t, &d);
         assert!(c.ok, "{c:?}");
         assert!(t.join(DIR).join("feat-new-thing-2.md").is_file());
@@ -962,9 +1261,14 @@ mod tests {
         assert_eq!(r.version, "0.1.0");
         let log = std::fs::read_to_string(t.join(FILE)).unwrap();
         assert!(log.contains("## [Unreleased]\n\n## [0.1.0] - "), "{log}");
-        assert!(log.contains("### Added\n\n- New things.\n") && log.contains("### Changed\n\n- **Breaking:** **core:** `keep` takes a flag"), "{log}");
+        assert!(
+            log.contains("### Added\n\n- New things.\n")
+                && log.contains("### Changed\n\n- **Breaking:** **core:** `keep` takes a flag"),
+            "{log}"
+        );
         assert!(entries(&t).0.is_empty());
-        add(&t, &Entry { id: "fix".into(), kind: "fixed".into(), breaking: None, scope: None, text: "A fix.".into() }).unwrap();
+        add(&t, &Entry { id: "fix".into(), kind: "fixed".into(), breaking: None, scope: None, text: "A fix.".into() })
+            .unwrap();
         let r = release(&t, None, false).unwrap();
         assert_eq!(r.version, "0.1.1");
         let log = std::fs::read_to_string(t.join(FILE)).unwrap();
@@ -978,7 +1282,10 @@ mod tests {
         assert_eq!(next_version((0, 4, 1), Bump::Major), (0, 5, 0));
         assert_eq!(next_version((1, 2, 3), Bump::Minor), (1, 3, 0));
         assert_eq!(next_version((1, 2, 3), Bump::Patch), (1, 2, 4));
-        assert_eq!(current_version("# Changelog\n\n## [Unreleased]\n\n## [1.4.0] - 2026-01-01\n## [1.3.0]\n"), Some((1, 4, 0)));
+        assert_eq!(
+            current_version("# Changelog\n\n## [Unreleased]\n\n## [1.4.0] - 2026-01-01\n## [1.3.0]\n"),
+            Some((1, 4, 0))
+        );
         assert!(parse_entry("x", "---\ntype: nope\n---\nhi\n").is_err());
         let e = parse_entry("x", "---\ntype: fixed\nscope: web\n---\nA fix.\n").unwrap();
         assert_eq!((e.kind.as_str(), e.scope.as_deref(), e.text.as_str()), ("fixed", Some("web"), "A fix."));

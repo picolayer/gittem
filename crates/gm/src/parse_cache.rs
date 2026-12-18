@@ -187,7 +187,8 @@ fn put_str(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(s.as_bytes());
 }
 
-const LANGS: [Lang; 7] = [Lang::Rust, Lang::Python, Lang::TypeScript, Lang::Tsx, Lang::JavaScript, Lang::Go, Lang::CSharp];
+const LANGS: [Lang; 7] =
+    [Lang::Rust, Lang::Python, Lang::TypeScript, Lang::Tsx, Lang::JavaScript, Lang::Go, Lang::CSharp];
 
 pub fn encode(pack: &Pack) -> Vec<u8> {
     let mut out = Vec::with_capacity(pack.len() * 2048);
@@ -304,14 +305,18 @@ pub fn decode(b: &[u8]) -> anyhow::Result<Pack> {
     Ok(pack)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn remotes_normalize_to_one_id() {
-        for u in ["git@github.com:Org/Repo.git", "https://github.com/org/repo", "https://user@github.com/org/repo.git/", "ssh://git@github.com/org/repo.git"] {
+        for u in [
+            "git@github.com:Org/Repo.git",
+            "https://github.com/org/repo",
+            "https://user@github.com/org/repo.git/",
+            "ssh://git@github.com/org/repo.git",
+        ] {
             assert_eq!(normalize_remote(u), "github.com/org/repo", "{u}");
         }
     }
@@ -323,7 +328,15 @@ mod tests {
             key(Lang::Rust, b"fn a() {}"),
             Arc::new(Entry {
                 lang: Lang::Rust,
-                syms: vec![SymRec { name: "a".into(), kind: "function".into(), line: 1, end_line: 3, container: Some("X".into()), sig: "fn a()".into(), doc: String::new() }],
+                syms: vec![SymRec {
+                    name: "a".into(),
+                    kind: "function".into(),
+                    line: 1,
+                    end_line: 3,
+                    container: Some("X".into()),
+                    sig: "fn a()".into(),
+                    doc: String::new(),
+                }],
                 names: vec!["a".into(), "bb".into()],
                 occ: vec![(0, 5, 2), (1, 2, 9), (0, 400, 1)],
             }),

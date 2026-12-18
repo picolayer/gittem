@@ -54,7 +54,9 @@ pub enum NodeMsg {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HubMsg {
-    Welcome { node_id: String },
+    Welcome {
+        node_id: String,
+    },
     RunJob {
         job_id: String,
         command: String,
@@ -73,5 +75,7 @@ pub enum HubMsg {
         #[serde(default)]
         repo: Option<String>,
     },
-    CancelJob { job_id: String },
+    CancelJob {
+        job_id: String,
+    },
 }
