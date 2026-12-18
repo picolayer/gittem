@@ -12,3 +12,7 @@ strip = true
 [workspace.lints.clippy]
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
+# Pedantic lints the code already meets, kept so it stays that way.
+cloned_instead_of_copied = "warn"
+manual_let_else = "warn"
+unnested_or_patterns = "warn"
