@@ -19,6 +19,16 @@ import type {
 } from "./types"
 
 export type AuthState = "checking" | "ok" | "needs-token"
+/** Counters the GUI watches to know when to reload something. */
+type Version =
+  | "checksVersion"
+  | "depsVersion"
+  | "coverageVersion"
+  | "conflictsVersion"
+  | "worktreeLifecycleVersion"
+  | "localServicesVersion"
+  | "watchVersion"
+  | "teamVersion"
 export type Connection = "connecting" | "live" | "down"
 
 const MAX_LOG_LINES = 5000
@@ -146,109 +156,64 @@ export const useHub = create<State & Actions>()((set, get) => {
         set({ connection: "connecting" })
       }
     }
-    const parse = <T>(e: MessageEvent): T | null => {
-      try {
-        return JSON.parse(e.data as string) as T
-      } catch {
-        return null
-      }
-    }
-    source.addEventListener("node", (e) => {
-      const n = parse<Node>(e as MessageEvent)
-      if (n) set({ nodes: { ...get().nodes, [n.id]: n } })
-      touch()
-    })
-    source.addEventListener("job", (e) => {
-      const j = parse<Job>(e as MessageEvent)
-      if (j) get().upsertJob(j)
-      touch()
-    })
-    source.addEventListener("job_log", (e) => {
-      const p = parse<{ job_id: string; line: JobLogLine }>(e as MessageEvent)
-      if (p) appendLog(p.job_id, p.line)
-      touch()
-    })
-    source.addEventListener("code", (e) => {
-      const s = parse<CodeSummary>(e as MessageEvent)
-      // Older hubs send no project: the summary is for their only repo.
-      if (s && (!s.project || s.project === currentProjectId(get())))
-        get().setCode(s)
-      touch()
-    })
-    source.addEventListener("checks", (e) => {
-      const c = parse<{ project: string }>(e as MessageEvent)
-      if (c && c.project === currentProjectId(get()))
-        set({ checksVersion: get().checksVersion + 1 })
-      touch()
-    })
-    source.addEventListener("worktree_lifecycle", () => {
-      set({ worktreeLifecycleVersion: get().worktreeLifecycleVersion + 1 })
-      touch()
-    })
-    source.addEventListener("local_service", () => {
-      set({ localServicesVersion: get().localServicesVersion + 1 })
-      touch()
-    })
-    source.addEventListener("deps", (e) => {
-      const c = parse<{ project: string }>(e as MessageEvent)
-      if (c && c.project === currentProjectId(get()))
-        set({ depsVersion: get().depsVersion + 1 })
-      touch()
-    })
-    source.addEventListener("coverage", (e) => {
-      const c = parse<{ project: string }>(e as MessageEvent)
-      if (c && c.project === currentProjectId(get()))
-        set({ coverageVersion: get().coverageVersion + 1 })
-      touch()
-    })
-    source.addEventListener("conflicts", (e) => {
-      const c = parse<{ project: string }>(e as MessageEvent)
-      if (c && c.project === currentProjectId(get()))
-        set({ conflictsVersion: get().conflictsVersion + 1 })
-      touch()
-    })
-    for (const kind of ["watch_event", "watch", "watch_removed"]) {
-      source.addEventListener(kind, () => {
-        set({ watchVersion: get().watchVersion + 1 })
+    /** Handle an event the hub sends as JSON; ones that don't parse are dropped. */
+    const on = <T>(kind: string, handle: (data: T) => void) =>
+      source.addEventListener(kind, (e) => {
+        let data: T
+        try {
+          data = JSON.parse(String(e.data)) as T
+        } catch {
+          return
+        }
+        handle(data)
         touch()
       })
+    const increment = (version: Version) => {
+      const next: Partial<State> = {}
+      next[version] = get()[version] + 1
+      set(next)
     }
-    source.addEventListener("team", () => {
-      set({ teamVersion: get().teamVersion + 1 })
-      touch()
+    /** Count an event that changes something of one project, when it's the current one. */
+    const countForProject = (kind: string, version: Version) =>
+      on<{ project: string }>(kind, (c) => {
+        if (c.project === currentProjectId(get())) increment(version)
+      })
+
+    on<Node>("node", (n) => set({ nodes: { ...get().nodes, [n.id]: n } }))
+    on<Job>("job", (j) => get().upsertJob(j))
+    on<{ job_id: string; line: JobLogLine }>("job_log", (p) =>
+      appendLog(p.job_id, p.line)
+    )
+    on<CodeSummary>("code", (s) => {
+      // Older hubs send no project: the summary is for their only repo.
+      if (!s.project || s.project === currentProjectId(get())) get().setCode(s)
     })
-    source.addEventListener("worktree", (e) => {
-      const w = parse<{ project: string; worktree: Worktree }>(
-        e as MessageEvent
-      )
-      if (w && w.project === currentProjectId(get()))
+    countForProject("checks", "checksVersion")
+    countForProject("deps", "depsVersion")
+    countForProject("coverage", "coverageVersion")
+    countForProject("conflicts", "conflictsVersion")
+    on("worktree_lifecycle", () => increment("worktreeLifecycleVersion"))
+    on("local_service", () => increment("localServicesVersion"))
+    for (const kind of ["watch_event", "watch", "watch_removed"])
+      on(kind, () => increment("watchVersion"))
+    on("team", () => increment("teamVersion"))
+    on<{ project: string; worktree: Worktree }>("worktree", (w) => {
+      if (w.project === currentProjectId(get()))
         setWorktrees({ ...get().worktrees, [w.worktree.path]: w.worktree })
-      touch()
     })
-    source.addEventListener("worktree_removed", (e) => {
-      const w = parse<{ project: string; path: string }>(e as MessageEvent)
-      if (w && w.project === currentProjectId(get())) {
-        const next = { ...get().worktrees }
-        delete next[w.path]
-        setWorktrees(next)
-      }
-      touch()
+    on<{ project: string; path: string }>("worktree_removed", (w) => {
+      if (w.project !== currentProjectId(get())) return
+      const next = { ...get().worktrees }
+      delete next[w.path]
+      setWorktrees(next)
     })
-    source.addEventListener("project", (e) => {
-      const p = parse<Project>(e as MessageEvent)
-      if (p) get().upsertProject(p)
-      touch()
-    })
-    source.addEventListener("project_removed", (e) => {
-      const p = parse<{ id: string; default: string | null }>(e as MessageEvent)
-      if (p) {
-        const before = currentProjectId(get())
-        const projects = { ...get().projects }
-        delete projects[p.id]
-        set({ projects, defaultProject: p.default })
-        if (currentProjectId(get()) !== before) syncProject()
-      }
-      touch()
+    on<Project>("project", (p) => get().upsertProject(p))
+    on<{ id: string; default: string | null }>("project_removed", (p) => {
+      const before = currentProjectId(get())
+      const projects = { ...get().projects }
+      delete projects[p.id]
+      set({ projects, defaultProject: p.default })
+      if (currentProjectId(get()) !== before) syncProject()
     })
   }
 

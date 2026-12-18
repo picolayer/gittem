@@ -32,6 +32,11 @@ interface Point {
   note?: string
 }
 
+// The trend chart's size and padding, in SVG units.
+const W = 560
+const H = 140
+const P = { l: 8, r: 8, t: 10, b: 20 }
+
 /** One series over time: a 2px line on a recessive grid, crosshair and tooltip on hover. */
 function Trend({
   title,
@@ -43,9 +48,6 @@ function Trend({
   format: (v: number) => string
 }) {
   const [hover, setHover] = useState<number | null>(null)
-  const W = 560
-  const H = 140
-  const P = { l: 8, r: 8, t: 10, b: 20 }
   const geo = useMemo(() => {
     if (points.length < 2) return null
     const t0 = points[0].at
@@ -60,7 +62,6 @@ function Trend({
     for (let i = 1; i < xy.length; i++) d += `H${xy[i][0]}V${xy[i][1]}`
     const area = `${d}V${H - P.b}H${xy[0][0]}Z`
     return { xy, d, area, max }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [points])
   if (!geo)
     return (

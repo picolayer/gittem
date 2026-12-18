@@ -114,20 +114,20 @@ function AddNodeDialog() {
           <div className="flex flex-col gap-1.5">
             <Label>Kind</Label>
             <div className="flex gap-1">
-              {(["laptop", "desktop", "server", "cloud"] as NodeKind[]).map(
-                (k) => (
-                  <Button
-                    key={k}
-                    size="icon"
-                    variant={kind === k ? "default" : "outline"}
-                    onClick={() => setKind(k)}
-                    aria-label={k}
-                    title={k}
-                  >
-                    <NodeKindIcon kind={k} />
-                  </Button>
-                )
-              )}
+              {(
+                ["laptop", "desktop", "server", "cloud"] satisfies NodeKind[]
+              ).map((k) => (
+                <Button
+                  key={k}
+                  size="icon"
+                  variant={kind === k ? "default" : "outline"}
+                  onClick={() => setKind(k)}
+                  aria-label={k}
+                  title={k}
+                >
+                  <NodeKindIcon kind={k} />
+                </Button>
+              ))}
             </div>
           </div>
         </div>

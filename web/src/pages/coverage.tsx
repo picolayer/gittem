@@ -33,6 +33,7 @@ import {
 import { duration, num, timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { fileHref } from "./code/shared"
+import { errorText, showError } from "@/lib/errors"
 
 const pct = (covered: number, lines: number) =>
   lines ? (100 * covered) / lines : 0
@@ -52,6 +53,8 @@ export function CoveragePage() {
     try {
       await api.runCoverage(projectId)
       res.reload()
+    } catch (e) {
+      showError("Couldn't start the coverage run", e)
     } finally {
       setStarting(false)
     }
@@ -388,7 +391,7 @@ function ChangeRow({
       while (s.running) s = await api.coveragePatch(path, 50)
       setState(s)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }

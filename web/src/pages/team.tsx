@@ -46,9 +46,10 @@ import { Textarea } from "@/components/ui/textarea"
 import { timeAgo } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
+import { oneOf } from "@/lib/params"
+import { errorText, showError } from "@/lib/errors"
 
 const TABS = ["people", "board", "messages", "cache"] as const
-type Tab = (typeof TABS)[number]
 
 const mb = (b: number) =>
   b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${(b / 1e6).toFixed(1)} MB`
@@ -64,9 +65,7 @@ function useTeam() {
 
 export function TeamPage() {
   const [params, setParams] = useSearchParams()
-  const tab = (TABS as readonly string[]).includes(params.get("tab") ?? "")
-    ? (params.get("tab") as Tab)
-    : "people"
+  const tab = oneOf(params.get("tab"), TABS, "people")
   const { team, board, msgs } = useTeam()
   const [inviting, setInviting] = useState(false)
   const t = team.data
@@ -177,7 +176,7 @@ function Setup({ t, first }: { t: TeamOverview; first: boolean }) {
     try {
       setInvite((await api.teamInvite()).invite)
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e))
+      toast.error(errorText(e))
     }
   }
   const join = async () => {
@@ -187,7 +186,7 @@ function Setup({ t, first }: { t: TeamOverview; first: boolean }) {
       toast.success(`Joined ${r.joined}'s team`)
       setCode("")
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e))
+      toast.error(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -318,7 +317,12 @@ function People({ t }: { t: TeamOverview }) {
                   size="sm"
                   checked={p.peer.trust_builds}
                   onCheckedChange={async (v) => {
-                    await api.teamTrust(p.peer!.id, v)
+                    if (!p.peer) return
+                    try {
+                      await api.teamTrust(p.peer.id, v)
+                    } catch (e) {
+                      showError("Couldn't change the setting", e)
+                    }
                   }}
                 />
                 Use build outputs {p.peer.user} caches
@@ -333,7 +337,12 @@ function People({ t }: { t: TeamOverview }) {
           checked={share}
           onCheckedChange={async (v) => {
             setShare(v)
-            await api.teamSettings({ ...t.settings, share_paths: v })
+            try {
+              await api.teamSettings({ ...t.settings, share_paths: v })
+            } catch (e) {
+              setShare(!v)
+              showError("Couldn't change the setting", e)
+            }
           }}
         />
         Share the paths my in-flight work changes (teammates' agents get
@@ -442,25 +451,29 @@ function Board({
   const [title, setTitle] = useState("")
   const [paths, setPaths] = useState("")
   const add = async () => {
-    await api.teamPost({
-      kind: "task",
-      title: title.trim(),
-      text: title.trim(),
-      paths: paths
-        .split(",")
-        .map((x) => x.trim())
-        .filter(Boolean),
-    })
-    setTitle("")
-    setPaths("")
-    reload()
+    try {
+      await api.teamPost({
+        kind: "task",
+        title: title.trim(),
+        text: title.trim(),
+        paths: paths
+          .split(",")
+          .map((x) => x.trim())
+          .filter(Boolean),
+      })
+      setTitle("")
+      setPaths("")
+      reload()
+    } catch (e) {
+      showError("Couldn't add the task", e)
+    }
   }
   const act = async (body: Parameters<typeof api.teamPost>[0]) => {
     try {
       await api.teamPost(body)
       reload()
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e))
+      toast.error(errorText(e))
     }
   }
   return (
@@ -662,7 +675,7 @@ function Messages({
       setText("")
       reload()
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e))
+      toast.error(errorText(e))
     }
   }
   return (

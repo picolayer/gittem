@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { errorText } from "@/lib/errors"
 
 const KIND: Record<
   WatchEventKind,
@@ -149,7 +150,7 @@ function NewWatch({ onAdded }: { onAdded: () => void }) {
       setWake("")
       onAdded()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err))
+      toast.error(errorText(err))
     } finally {
       setBusy(false)
     }
@@ -206,7 +207,7 @@ export function WatchesPage() {
       await api.removeWatch(id)
       res.reload()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err))
+      toast.error(errorText(err))
     }
   }
 

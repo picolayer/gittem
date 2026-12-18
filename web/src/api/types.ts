@@ -275,7 +275,8 @@ export interface ModuleGraph {
 
 export interface CreateJobRequest {
   command: string
-  node: "auto" | string
+  /** A node's id, or "auto" to let the hub pick one. */
+  node: string
   sync?: boolean
   project?: string
   /** Run only the tests the change affects; `command` may use `{tests}` for the selected paths. */

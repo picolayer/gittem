@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/table"
 import { num, timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { errorText } from "@/lib/errors"
 
 const KIND_LABEL: Record<string, string> = {
   stage: "Stage",
@@ -160,7 +161,7 @@ function SecretsBody({
       await api.syncSecrets(cur.stage)
       onChange()
     } catch (e) {
-      setSyncError(e instanceof Error ? e.message : String(e))
+      setSyncError(errorText(e))
     } finally {
       setSyncing(false)
     }

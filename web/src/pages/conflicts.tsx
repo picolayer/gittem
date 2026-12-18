@@ -29,9 +29,11 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { num, timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { oneOf } from "@/lib/params"
 import { fileHref } from "@/pages/code/shared"
 
-type Tab = "likely" | "rebase" | "hotspots" | "work"
+const TABS = ["likely", "rebase", "hotspots", "work"] as const
+type Tab = (typeof TABS)[number]
 
 const KIND_LABEL: Record<FileOverlap["kind"], string> = {
   lines: "same lines",
@@ -312,7 +314,7 @@ function Empty({ children }: { children: React.ReactNode }) {
 
 export function ConflictsPage() {
   const [params, setParams] = useSearchParams()
-  const tab = (params.get("tab") as Tab) ?? "likely"
+  const tab = oneOf(params.get("tab"), TABS, "likely")
   const focus = params.get("work")
   const projectId = useHub(currentProjectId)
   const version = useHub((s) => s.conflictsVersion)

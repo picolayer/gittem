@@ -52,7 +52,7 @@ export function CommandPalette({
   const go = (to: string) => {
     onOpenChange(false)
     setQuery("")
-    navigate(to)
+    void navigate(to)
   }
 
   return (
