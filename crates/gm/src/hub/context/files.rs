@@ -63,21 +63,14 @@ pub(super) struct Users {
     pub(super) method: bool,
     pub(super) linked: Vec<String>,
     pub(super) by_name: Vec<String>,
-    pub(super) uses: usize,
 }
 
 pub(super) fn users_of(idx: &CodeIndex, rel: &str, t: &Touched) -> Option<Users> {
     let i = idx.symbol_at(rel, &t.name, t.container.as_deref()).or_else(|| idx.symbol_at(rel, &t.name, None))?;
     let s = idx.sym(i);
     let method = s.container.is_some() && matches!(s.kind.as_str(), "method" | "function" | "property");
-    let (refs, total, unlinked) = idx.references(i, 500, method);
-    let mut u = Users {
-        name: s.qualified(),
-        method,
-        linked: vec![],
-        by_name: vec![],
-        uses: total - if method { 0 } else { unlinked },
-    };
+    let (refs, _, _) = idx.references(i, 500, method);
+    let mut u = Users { name: s.qualified(), method, linked: vec![], by_name: vec![] };
     for r in &refs {
         if r.path == rel {
             continue;
@@ -157,7 +150,6 @@ pub(super) fn edit(
                 if u.method { ", checked by a language server where one runs" } else { "" }
             ),
         });
-        let _ = u.uses;
     }
     if !any {
         let deps = idx.dependents(rel);

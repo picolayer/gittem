@@ -271,10 +271,8 @@ fn gzipped(name: &str, data: &[u8]) -> bytes::Bytes {
 /// The rules report and whole-tree check run for a project, from the index snapshot's cache
 /// (computed by the warm-up after each reindex) when there is one.
 pub fn context_quality_inputs(
-    hub: &state::Hub,
     p: &projects::Project,
 ) -> anyhow::Result<(serde_json::Value, Option<std::sync::Arc<serde_json::Value>>)> {
-    let _ = hub;
     match p.index() {
         Some(idx) => {
             let rules = idx
