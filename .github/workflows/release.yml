@@ -22,7 +22,6 @@ concurrency:
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
   CARGO_TERM_COLOR: always
-  RUST_TOOLCHAIN: "1.99.1"
 
 jobs:
   prepare:
@@ -101,10 +100,10 @@ jobs:
         with:
           name: web-dist
           path: web/dist
-      - name: Rust ${{ env.RUST_TOOLCHAIN }}
+      - name: Rust (rust-toolchain.toml)
         run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target "$TARGET"
-          rustup default "$RUST_TOOLCHAIN"
+          rustup toolchain install
+          rustup target add "$TARGET"
       - name: Build
         run: cargo build --release --locked --target "$TARGET" --bin gm --bin gittem
       - name: Check the version it reports
