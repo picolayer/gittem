@@ -200,7 +200,7 @@ Diffs the working tree against the base (`base`, default the base branch as in [
 
 Each selected test has a **reason chain** in `reasons` (`api/schema.py:order_status → tests/ops.py:STATUS_QUERY → tests/test_status.py`), each command a `why`, and a full-suite decision names what reached it. `shortlist` names the 5 most relevant tests (changed tests, then the most directly reached, tests named after the change first) with commands that run just them, pytest by node id where only some of a file's tests use the change. `estimate` counts the test files and test cases selected against the suite's.
 
-With `rev`, a commit that isn't what's checked out (or with uncommitted changes) is traced through an index of the commit's own tree, read from git; `graph` says which tree the graph came from. Changed files in languages the index doesn't parse are listed in `uncovered`.
+With `rev`, a commit that isn't what's checked out (or with uncommitted changes) is traced through an index of the commit's own tree, read from git; `graph` says which tree the graph came from. Changed files in languages the index doesn't parse are listed in `uncovered`, except vendored and built files (build folders, `.xcframework` bundles, Carthage and CocoaPods checkouts, `.gitattributes` `linguist-vendored` or `linguist-generated`, `test.vendored`), which are in `vendored`.
 
 `sources_only=true` ignores changes to test files (used to evaluate selection on history: [`bench/impact_real.py`](../../bench/impact_real.py)).
 
@@ -222,6 +222,7 @@ type ImpactReport = {
   estimate: { files: number; tests: number; suite_files: number; suite_tests: number; percent: number }
   full_suite: string | null // why the whole suite should run, if it should
   uncovered: string[] // changed code in languages the index doesn't parse (Swift, Java, ...): not traced to tests
+  vendored: string[] // changed files that aren't the project's own code
   contract_links: { from: string; to: string; via: string }[]
   duration_ms: number
 }

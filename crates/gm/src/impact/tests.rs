@@ -468,9 +468,9 @@ fn rev_reads_the_commits_own_tree() {
 }
 
 /// A JS package whose test script is one vitest command runs just the selected files; any other
-/// script runs whole, and says why.
+/// script runs whole, and says why. Vendored files need no suite of their own.
 #[test]
-fn js_tests_are_narrowed() {
+fn js_tests_are_narrowed_and_vendored_files_left_out() {
     let r = Repo::new("js");
     r.write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
     r.write("web/package.json", "{\"name\":\"web\",\"scripts\":{\"test\":\"vitest\"}}\n");
@@ -486,8 +486,10 @@ fn js_tests_are_narrowed() {
         "import { totalPrice } from '../../web/src/price';\nexport const shown = () => totalPrice(2);\n",
     );
     r.write("app/src/use.test.ts", "import { shown } from './use';\ntest('shown', () => expect(shown()).toBe(2));\n");
+    r.write("ios/Kit.xcframework/ios-arm64/Kit.framework/Headers/Kit.h", "int kit(void);\n");
     r.commit("base");
     r.write("web/src/price.ts", "export function totalPrice(a: number) {\n  return a * 1;\n}\n");
+    r.write("ios/Kit.xcframework/ios-arm64/Kit.framework/Headers/Kit.h", "int kit(int);\n");
     let rep = r.analyze(None, false);
     assert!(
         rep.commands.contains(&"pnpm --filter web test src/price.test.ts --run --passWithNoTests".to_string()),
@@ -500,6 +502,8 @@ fn js_tests_are_narrowed() {
         "{}",
         app.why
     );
+    assert!(rep.uncovered.is_empty(), "{:?}", rep.uncovered);
+    assert_eq!(rep.vendored, vec!["ios/Kit.xcframework/ios-arm64/Kit.framework/Headers/Kit.h"]);
 
     // The project's own command for a package.
     r.write(".gittem/project.yaml", "test:\n  commands:\n    app: pnpm --filter app exec vitest run {tests}\n");
