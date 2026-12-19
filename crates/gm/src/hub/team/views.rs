@@ -53,7 +53,9 @@ pub fn messages(hub: &Hub, repo: Option<&str>, reader: Option<&str>, since: Opti
         .collect();
     let read_key = reader.unwrap_or("me").to_string();
     let read_upto = t.read.lock().unwrap().get(&read_key).copied().unwrap_or(0);
-    let unread = msgs.iter().filter(|(i, e)| *i as u64 + 1 > read_upto && e.author != t.me.id).count();
+    let acked = t.acked.lock().unwrap().get(&read_key).cloned().unwrap_or_default();
+    let is_unread = |i: usize, e: &TeamEvent| i as u64 + 1 > read_upto && e.author != t.me.id && !acked.contains(&e.id);
+    let unread = msgs.iter().filter(|(i, e)| is_unread(*i, e)).count();
     let after: Vec<&(usize, &TeamEvent)> =
         msgs.iter().filter(|(i, _)| since.is_none_or(|s| *i as u64 + 1 > s)).collect();
     let shown: Vec<Value> = after[after.len().saturating_sub(limit)..]
@@ -61,11 +63,43 @@ pub fn messages(hub: &Hub, repo: Option<&str>, reader: Option<&str>, since: Opti
         .map(|(i, e)| {
             let mut v = event_view(t, e);
             v["n"] = json!(*i as u64 + 1);
-            v["unread"] = json!(*i as u64 + 1 > read_upto && e.author != t.me.id);
+            v["unread"] = json!(is_unread(*i, e));
             v
         })
         .collect();
     json!({ "messages": shown, "unread": unread, "next": all.len(), "reader": read_key })
+}
+
+/// Acknowledge messages for a reader: every one up to `upto` (a `next` from `messages`), and
+/// these ids. Each acknowledgement is recorded with who made it (`by`: the agent and branch).
+/// Returns those of `ids` that are messages.
+pub fn ack(hub: &Hub, reader: &str, upto: Option<u64>, ids: &[String], by: &Value) -> Vec<String> {
+    let t = &hub.team;
+    let known: Vec<String> = {
+        let all = t.all_events();
+        ids.iter().filter(|id| all.iter().any(|e| e.kind == "msg" && &e.id == *id)).cloned().collect()
+    };
+    if let Some(u) = upto {
+        mark_read(hub, reader, u);
+    }
+    if !known.is_empty() {
+        t.acked.lock().unwrap().entry(reader.to_string()).or_default().extend(known.iter().cloned());
+    }
+    if upto.is_some() || !known.is_empty() {
+        use std::io::Write;
+        let line = json!({ "at": now_ms(), "reader": reader, "upto": upto, "ids": known, "by": by });
+        let path = t.dir.join("acks.jsonl");
+        let wrote = std::fs::create_dir_all(&t.dir).and_then(|()| {
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+            writeln!(f, "{line}")
+        });
+        if let Err(e) = wrote {
+            tracing::warn!("couldn't record an acknowledgement in {}: {e}", path.display());
+        }
+        t.bump();
+        hub.emit("team", &json!({ "read": reader }));
+    }
+    known
 }
 
 pub fn mark_read(hub: &Hub, reader: &str, upto: u64) {

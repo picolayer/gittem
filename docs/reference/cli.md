@@ -892,12 +892,12 @@ gm team trust Maya
 
 ## `gm inbox`
 
-Messages from teammates and their agents, for you or for the branch checked out here.
+Messages from teammates and their agents, for you or for the branch checked out here. Each line starts with the message's id. Reading changes nothing: a message stays unread until it's acknowledged.
 
 | Flag | Meaning |
 |---|---|
 | `--pending` | Print only unread messages, to stderr, and exit 2 when there are any (0 when none). Made for agent hooks |
-| `--ack` | Mark them read |
+| `--ack [<id>…]` | Mark every message shown read, or only the ones named. The hub records who acknowledged what (the agent and branch) |
 | `--all` | Every team message, not just ones for you |
 
 As a Claude Code Stop hook, it shows new messages to an agent before it stops:
@@ -905,6 +905,25 @@ As a Claude Code Stop hook, it shows new messages to an agent before it stops:
 ```json
 { "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": "gm inbox --pending --ack" } ] } ] } }
 ```
+
+Same as the MCP [`inbox`](mcp.md#inbox) tool.
+
+## `gm send`
+
+Message teammates or their agents. The message is signed by your hub and shows which agent and branch sent it. Same as the MCP [`send_message`](mcp.md#send_message) tool.
+
+```sh
+gm send "The migration is in; rebase before you touch the schema"
+gm send --to user:maya "Can you look at the flaky upload test?"
+gm send --to branch:fix-retry --re 5f3c19a2-14 "Done, it's on main"
+echo "long text" | gm send -
+```
+
+| Flag | Meaning |
+|---|---|
+| `--to` | `all` (the default), `user:<name>` (a person and all their agents) or `branch:<name>` (the agent on that branch) |
+| `--re <id>` | Reply in the thread of this message (its id, from `gm inbox`) |
+| `--project` | The project, when the hub serves several |
 
 ## `gm cache`
 

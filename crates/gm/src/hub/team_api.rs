@@ -265,12 +265,24 @@ async fn messages(State(hub): State<SharedHub>, Query(q): Query<MsgQ>) -> Json<V
 #[derive(Deserialize)]
 struct ReadBody {
     reader: Option<String>,
-    upto: u64,
+    /// Every message up to here (a `next` from /team/messages).
+    #[serde(default)]
+    upto: Option<u64>,
+    /// These messages, by id.
+    #[serde(default)]
+    ids: Vec<String>,
+    /// Who acknowledges them: the agent and branch, recorded with the acknowledgement.
+    #[serde(default)]
+    by: Value,
 }
 
-async fn read(State(hub): State<SharedHub>, Json(b): Json<ReadBody>) -> Json<Value> {
-    team::mark_read(&hub, b.reader.as_deref().unwrap_or("me"), b.upto);
-    Json(json!({ "ok": true }))
+async fn read(State(hub): State<SharedHub>, Json(b): Json<ReadBody>) -> Response {
+    if b.upto.is_none() && b.ids.is_empty() {
+        return err(StatusCode::BAD_REQUEST, "pass upto or ids");
+    }
+    let acked = team::ack(&hub, b.reader.as_deref().unwrap_or("me"), b.upto, &b.ids, &b.by);
+    let unknown: Vec<&String> = b.ids.iter().filter(|i| !acked.contains(i)).collect();
+    Json(json!({ "ok": unknown.is_empty(), "acked": acked, "unknown": unknown })).into_response()
 }
 
 async fn board(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Json<Value> {

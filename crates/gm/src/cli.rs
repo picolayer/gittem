@@ -612,17 +612,38 @@ pub(super) enum Cmd {
         token: Option<String>,
     },
     /// Messages from teammates and their agents for you (or for the branch checked out here).
-    /// With --pending it prints only unread ones to stderr and exits 2 when there are any, for
-    /// agent hooks (a Claude Code Stop hook then shows them to the agent).
+    /// Reading changes nothing; --ack marks messages read. With --pending it prints only unread
+    /// ones to stderr and exits 2 when there are any, for agent hooks (a Claude Code Stop hook
+    /// then shows them to the agent).
     Inbox {
         #[arg(long)]
         pending: bool,
-        /// Mark them read.
-        #[arg(long)]
-        ack: bool,
+        /// Mark them read: every message shown, or only the ids given (`--ack 5f3c-12`).
+        #[arg(long, value_name = "ID", num_args = 0..)]
+        ack: Option<Vec<String>>,
         /// Every team message, not just ones for you.
         #[arg(long)]
         all: bool,
+        #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420")]
+        hub: String,
+        #[arg(long, env = "GITTEM_TOKEN")]
+        token: Option<String>,
+    },
+    /// Message teammates or their agents, as the MCP `send_message` tool does. The message is
+    /// signed by your hub and shows which agent and branch sent it.
+    Send {
+        /// What to say (`-` reads it from stdin).
+        #[arg(required = true)]
+        text: Vec<String>,
+        /// `all` (the default), `user:<name>` (a person and all their agents) or `branch:<name>`
+        /// (the agent working on that branch).
+        #[arg(long)]
+        to: Option<String>,
+        /// Reply in the thread of this message (its id, from `gm inbox`).
+        #[arg(long)]
+        re: Option<String>,
+        #[arg(long)]
+        project: Option<String>,
         #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420")]
         hub: String,
         #[arg(long, env = "GITTEM_TOKEN")]

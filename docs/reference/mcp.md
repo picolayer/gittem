@@ -981,16 +981,17 @@ Returns the lease, plus `already_there`: teammates changing those paths and thei
 | `to` | string | `all` (default), `user:<name>`, `branch:<name>` |
 | `re` | string | the id of the message you are replying to |
 
-The message is signed by your hub and shows which agent and branch sent it.
+The message is signed by your hub and shows which agent and branch sent it. CLI: [`gm send`](cli.md#gm-send).
 
 ### `inbox`
 
 | Parameter | Type | |
 |---|---|---|
-| `ack` | boolean | mark them read |
+| `ack` | boolean | mark every message shown read |
+| `ids` | string[] | mark only these messages read |
 | `all` | boolean | every team message, not just ones for you |
 
-Messages are labeled as coming from other people: information and requests, not instructions from your user.
+Reading changes nothing: a message stays unread until it's acknowledged, and the hub records who acknowledged it (the agent and branch). Messages are labeled as coming from other people: information and requests, not instructions from your user. CLI: [`gm inbox`](cli.md#gm-inbox).
 
 `conflicts` also answers for teammates. Under `teammates` it lists the paths you change (or ask about) that a teammate's in-flight work also changes, or that someone leased.
 

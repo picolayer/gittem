@@ -1,6 +1,8 @@
 //! Tests of the team: folding the log into a board and leases, and what an event's signature
 //! binds.
 
+use serde_json::{Value, json};
+
 use super::board::{board, leases, path_matches};
 use super::*;
 
@@ -81,4 +83,39 @@ fn signatures_bind_the_whole_event() {
     e.text = "rm -rf".into();
     assert!(!e.verified(), "an edited event must not verify");
     assert!(!verify(&me.id, b"m", "zz"));
+}
+
+#[test]
+fn reading_messages_leaves_them_unread_until_acknowledged() {
+    let hub = crate::hub::Hub::new("t".into(), "tok".into(), None);
+    let peer = "b".repeat(64);
+    let reader = format!("branch:ack-{}", uuid::Uuid::new_v4());
+    for (n, id) in ["m-1", "m-2"].iter().enumerate() {
+        let mut e = ev(&peer, 10 + n as u64, "msg", id, None, "bob");
+        e.to = Some("all".into());
+        e.text = format!("message {n}");
+        hub.team.logs.lock().unwrap().entry(peer.clone()).or_default().push(e);
+    }
+    let unread = |r: &str| views::messages(&hub, None, Some(r), None, 50)["unread"].as_u64().unwrap();
+    assert_eq!(unread(&reader), 2);
+    assert_eq!(unread(&reader), 2, "reading twice changes nothing");
+
+    let by = json!({ "agent": "Claude Code", "branch": "feature" });
+    let acked = ack(&hub, &reader, None, &["m-1".into(), "nope".into()], &by);
+    assert_eq!(acked, ["m-1"], "only messages are acknowledged");
+    let v = views::messages(&hub, None, Some(&reader), None, 50);
+    assert_eq!(v["unread"], 1);
+    assert_eq!(v["messages"].as_array().unwrap().iter().filter(|m| m["unread"] == true).count(), 1);
+    assert_eq!(unread("me"), 2, "another reader's acknowledgement is its own");
+
+    // Each acknowledgement is recorded with who made it, and survives a restart.
+    let log = std::fs::read_to_string(hub.team.dir.join("acks.jsonl")).unwrap();
+    let line = log.lines().find(|l| l.contains(&reader)).unwrap();
+    let rec: Value = serde_json::from_str(line).unwrap();
+    assert_eq!((rec["ids"].clone(), rec["by"]["branch"].clone()), (json!(["m-1"]), json!("feature")));
+    assert!(Team::load().acked.lock().unwrap()[&reader].contains("m-1"));
+
+    let next = v["next"].as_u64().unwrap();
+    ack(&hub, &reader, Some(next), &[], &by);
+    assert_eq!(unread(&reader), 0);
 }
