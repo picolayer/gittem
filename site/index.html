@@ -106,6 +106,13 @@
     .term .p { color: #7a7a7a; user-select: none; }
     .term .c { color: #7a7a7a; }
     .note { color: var(--muted); font: 12px var(--mono); letter-spacing: 0.04em; text-transform: uppercase; margin: 16px 0 0; }
+    .step { margin: 0 0 16px; font-size: 17px; color: var(--ink-2); }
+    .step + .term { margin-bottom: 0; }
+    .prompt { position: relative; margin: 0 0 48px; background: var(--surface); border: 1px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); }
+    .prompt p { margin: 0; padding: 24px 136px 24px 24px; font: 15px/1.7 var(--mono); color: var(--ink); white-space: pre-wrap; }
+    .prompt button { position: absolute; top: 16px; right: 16px; padding: 8px 16px; font: 600 14px var(--sans); color: var(--surface); background: var(--ink); border: 1px solid var(--ink); cursor: pointer; }
+    .prompt button:hover { background: var(--ink-2); }
+    .prompt button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
     footer { margin-top: 96px; padding: 32px 0 48px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; color: var(--muted); font: 12px var(--mono); letter-spacing: 0.04em; text-transform: uppercase; }
     footer svg { height: 16px; width: auto; display: block; color: var(--ink); }
@@ -120,6 +127,7 @@
       .group { grid-template-columns: 1fr; gap: 24px; padding: 24px; }
       .stats { grid-template-columns: 1fr 1fr; }
       .links .hide-sm { display: none; }
+      .prompt p { padding: 64px 20px 20px; }
     }
   </style>
 </head>
@@ -310,12 +318,18 @@
     <section id="start">
       <div class="label">Get started</div>
       <h2>Try it</h2>
-<pre class="term"><span class="c"># build the hub and the dashboard</span>
-<span class="p">$ </span>(cd web &amp;&amp; pnpm install &amp;&amp; pnpm build) &amp;&amp; cargo build --release
-<span class="c"># start a hub, open the dashboard, print your MCP token</span>
-<span class="p">$ </span>scripts/demo.sh
-<span class="c"># connect your agent</span>
-<span class="p">$ </span>claude mcp add gittem -- target/release/gm mcp --hub http://127.0.0.1:7420 --token &lt;token&gt;</pre>
+      <p class="step">Paste this into Claude Code, Codex, Cursor or any coding agent, in your repository:</p>
+      <div class="prompt">
+        <p id="setup-prompt">Set up gittem in this repository. Read https://gittem.com/setup.md and follow its steps: install the gm command, start the hub, add this repository, and connect yourself over MCP and hooks. Ask me before installing anything, and when you're done, tell me what you set up and how to undo it.</p>
+        <button type="button" id="copy-prompt" aria-label="Copy the setup prompt">Copy</button>
+      </div>
+      <p class="step">Or by hand:</p>
+<pre class="term"><span class="c"># install gm (Linux and macOS)</span>
+<span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/picolayer/gittem/main/scripts/install.sh | sh
+<span class="c"># in your repository: start a hub, add the repository, connect agents through .mcp.json</span>
+<span class="p">$ </span>gm up
+<span class="c"># context hooks for Claude Code (or codex, gemini)</span>
+<span class="p">$ </span>gm context install claude</pre>
       <p class="note">Early proof of concept. Works with any agent that speaks MCP.</p>
     </section>
 
@@ -324,5 +338,20 @@
       <span><a href="https://github.com/picolayer/gittem">github.com/picolayer/gittem</a> · <a href="https://gittem.com">gittem.com</a></span>
     </footer>
   </div>
+  <script>
+    const button = document.getElementById("copy-prompt");
+    const prompt = document.getElementById("setup-prompt");
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(prompt.textContent.trim());
+        button.textContent = "Copied";
+      } catch {
+        // No clipboard access (an http page, or denied): select the text to copy by hand.
+        window.getSelection().selectAllChildren(prompt);
+        button.textContent = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "Press ⌘C" : "Press Ctrl+C";
+      }
+      setTimeout(() => { button.textContent = "Copy"; }, 2000);
+    });
+  </script>
 </body>
 </html>

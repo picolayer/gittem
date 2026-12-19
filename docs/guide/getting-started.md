@@ -11,6 +11,16 @@ gittem is one binary, `gm`. It runs as:
 | MCP server | `gm mcp` | Gives a coding agent the hub's tools over stdio. |
 | CLI | `gm check`, `gm test`, `gm wait`, ... | One-off commands for hooks, CI and agents. See the [CLI reference](../reference/cli.md). |
 
+## Or let your agent do it
+
+Paste this into your coding agent, started in your repository:
+
+```text
+Set up gittem in this repository. Read https://gittem.com/setup.md and follow its steps: install the gm command, start the hub, add this repository, and connect yourself over MCP and hooks. Ask me before installing anything, and when you're done, tell me what you set up and how to undo it.
+```
+
+The steps it follows are in [site/setup.md](../../site/setup.md).
+
 ## One step: `gm up`
 
 In any repository, `gm up` starts a hub (or uses the running one), adds the project, picks and installs its type checker, linter, formatter, test runner and coverage tool, and connects your agents through `.mcp.json`. `gm up --yes` also adds the tools the project doesn't have yet, from gittem's fast defaults (ty, ruff, pytest for Python; tsc, oxlint, vitest for TypeScript; ...). See [`gm up`](../reference/cli.md#gm-up).
