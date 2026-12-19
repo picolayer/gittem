@@ -1,7 +1,25 @@
 //! Files the hub and the CLI keep for themselves.
 
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// A temporary file next to `path` that no other save uses, in this process or another: two
+/// saves of one file at once (two nodes connecting together) would otherwise share one, and one
+/// save would be lost or leave the end of the other in the file.
+fn temp_for(path: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    path.with_extension(format!("tmp{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)))
+}
+
+/// Write through `tmp` and rename it over `path`, removing `tmp` if anything fails.
+fn replace(tmp: &Path, path: &Path, write: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<()> {
+    let done = write().and_then(|()| std::fs::rename(tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(tmp);
+    }
+    done
+}
 
 /// Write `bytes` to `path` through a temporary file next to it, so a reader never sees half a
 /// file. Creates the folder.
@@ -9,9 +27,8 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    std::fs::File::create(&tmp)?.write_all(bytes)?;
-    std::fs::rename(&tmp, path)
+    let tmp = temp_for(path);
+    replace(&tmp, path, || std::fs::File::create(&tmp)?.write_all(bytes))
 }
 
 /// [`write_atomic`] for files only their owner may read (keys, tokens, peers): the temporary file
@@ -20,13 +37,12 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let tmp = temp_for(path);
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    o.open(&tmp)?.write_all(bytes)?;
-    std::fs::rename(&tmp, path)
+    replace(&tmp, path, || o.open(&tmp)?.write_all(bytes))
 }
 
 /// [`write_private`], logging a failure instead of returning it.
@@ -55,6 +71,27 @@ mod tests {
         super::write_atomic(&f, b"[1]").unwrap();
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "[1]");
         assert_eq!(std::fs::read_dir(f.parent().unwrap()).unwrap().count(), 1, "no temporary file is left");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn saves_at_once_each_leave_a_whole_file() {
+        // The hub saves its state from more than one task: two nodes connecting together save it twice.
+        let dir = std::env::temp_dir().join(format!("gm-files-{}", uuid::Uuid::new_v4()));
+        let f = dir.join("state.json");
+        let texts: Vec<String> = (0..8).map(|i| "x".repeat(100 + i * 50)).collect();
+        std::thread::scope(|s| {
+            for t in &texts {
+                let f = &f;
+                s.spawn(move || {
+                    for _ in 0..50 {
+                        super::write_atomic(f, t.as_bytes()).unwrap();
+                    }
+                });
+            }
+        });
+        assert!(texts.contains(&std::fs::read_to_string(&f).unwrap()), "the file is one save, whole");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temporary file is left");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
