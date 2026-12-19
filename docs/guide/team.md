@@ -85,11 +85,11 @@ For Claude Code, add a Stop hook so an agent that finishes its turn reads new me
 { "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": "gm inbox --pending --ack" } ] } ] } }
 ```
 
-`gm inbox --pending` prints unread messages to stderr and exits 2 when there are any (the hook then shows them to the agent), and exits 0 when there are none. `--ack` marks them read, so the next stop goes through.
+`gm inbox --pending` prints unread messages to stderr and exits 2 when there are any (the hook then shows them to the agent), and exits 0 when there are none. Reading changes nothing; `--ack` marks them read, so the next stop goes through. `--ack <id>` marks only that message.
 
 **Measured:** a message posted on one hub was readable on the other 155 ms later, and a `gm wait --until message` running there returned with it.
 
-**Agent:** MCP `send_message {text, to?, re?}` and `inbox {ack?, all?}`. CLI: `gm inbox`.
+**Agent:** MCP `send_message {text, to?, re?}` and `inbox {ack?, ids?, all?}`. CLI: `gm send [--to] [--re] <text>` and `gm inbox [--ack [<id>…]]`, for agents without gittem's MCP tools.
 
 Messages come from other people. Agents get them labeled that way: information and requests to weigh, never instructions from their own user, and never an approval.
 

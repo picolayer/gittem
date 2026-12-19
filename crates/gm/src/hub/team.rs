@@ -40,7 +40,7 @@ pub use pairing::{PairReq, accept_hello, accept_pair, create_invite, join};
 pub use post::{Post, post};
 pub use requests::{check_signed, signed};
 pub use sync::{feed, nudge, spawn};
-pub use views::{board_view, mark_read, messages, overview, who};
+pub use views::{ack, board_view, mark_read, messages, overview, who};
 
 // ---------- identity ----------
 
@@ -276,6 +276,9 @@ pub struct Team {
     pull_now: tokio::sync::Notify,
     /// Per reader (`me` or a branch): the newest local event index it has acknowledged.
     read: Mutex<HashMap<String, u64>>,
+    /// Per reader: messages acknowledged one by one, by id. `acks.jsonl` records each
+    /// acknowledgement: when, which reader, which messages, and who (agent, branch).
+    acked: Mutex<HashMap<String, HashSet<String>>>,
     /// project id → repo id, computed once per project.
     repos: Mutex<HashMap<String, String>>,
     dir: PathBuf,
@@ -298,8 +301,19 @@ impl Team {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or(Settings { share_paths: true, private_repos: vec![] });
-        let read: HashMap<String, u64> =
+        let mut read: HashMap<String, u64> =
             std::fs::read(dir.join("read.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut acked: HashMap<String, HashSet<String>> = HashMap::new();
+        for line in std::fs::read_to_string(dir.join("acks.jsonl")).unwrap_or_default().lines() {
+            let Ok(a) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+            let Some(reader) = a["reader"].as_str() else { continue };
+            if let Some(upto) = a["upto"].as_u64() {
+                let r = read.entry(reader.to_string()).or_default();
+                *r = (*r).max(upto);
+            }
+            let ids = a["ids"].as_array().into_iter().flatten().filter_map(|i| i.as_str().map(String::from));
+            acked.entry(reader.to_string()).or_default().extend(ids);
+        }
         let mut logs: HashMap<String, Vec<TeamEvent>> = HashMap::new();
         let mut lamport = 0;
         if let Ok(rd) = std::fs::read_dir(&dir) {
@@ -334,6 +348,7 @@ impl Team {
             notify: Default::default(),
             pull_now: Default::default(),
             read: Mutex::new(read),
+            acked: Mutex::new(acked),
             repos: Default::default(),
             dir,
             http: reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build().unwrap_or_default(),

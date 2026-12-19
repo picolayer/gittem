@@ -434,6 +434,10 @@ async fn main() -> anyhow::Result<()> {
             let code = team_cli::inbox(&h, pending, ack, all).await?;
             std::process::exit(code);
         }
+        Cmd::Send { text, to, re, project, hub, token } => {
+            let h = team_cli::Hub::new(hub, token)?;
+            team_cli::send(&h, &text, to, re, project).await
+        }
         Cmd::Cache { cmd, hub, token } => {
             let h = team_cli::Hub::new(hub, token)?;
             match cmd {
