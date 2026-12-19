@@ -19,6 +19,8 @@ use serde::Serialize;
 use crate::index::CodeIndex;
 use crate::paths::normalize;
 
+mod declared;
+
 /// Dependency hops from a unit's own code when looking for the APIs it calls: its files, the
 /// libraries they use, and what those use.
 const REACH_DEPTH: usize = 3;
@@ -46,6 +48,9 @@ pub struct Unit {
     pub files: usize,
     /// GraphQL fields and HTTP routes it provides.
     pub provides: usize,
+    /// Other names it is declared under: a CDK construct id, a function name in a template.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -114,6 +119,13 @@ struct Found {
 
 pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
     let start = std::time::Instant::now();
+    let Found { units, compose_links } = find_units(root, idx);
+    // 2. Ownership: a lambda owns its handler; other units own the files below their folder
+    //    (deepest wins). The repo root owns nothing: it would swallow everything.
+    ownership_and_links(idx, units, compose_links, start)
+}
+
+fn find_units(root: &Path, idx: &CodeIndex) -> Found {
     let repo = root
         .canonicalize()
         .ok()
@@ -136,6 +148,7 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
             || name == "package.json"
             || name == "vercel.json"
             || name.ends_with(".csproj")
+            || declared::is_declaration(&name)
             || ((name.starts_with("docker-compose") || name.starts_with("compose"))
                 && (name.ends_with(".yml") || name.ends_with(".yaml")));
         if interesting {
@@ -187,6 +200,7 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
                 group: None,
                 files: 0,
                 provides: 0,
+                aliases: Vec::new(),
             },
         );
         by_root.insert(dir, id);
@@ -262,6 +276,7 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
                 group: None,
                 files: 0,
                 provides: 0,
+                aliases: Vec::new(),
             },
         );
         by_root.insert(dir, id);
@@ -317,6 +332,7 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
                 group: None,
                 files: 0,
                 provides: 0,
+                aliases: Vec::new(),
             },
         );
         by_root.insert(dir, id);
@@ -391,6 +407,7 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
                         group: Some(m.clone()),
                         files: 0,
                         provides: 0,
+                        aliases: Vec::new(),
                     },
                 )
             } else {
@@ -543,14 +560,60 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
                 group: Some(dir.to_string()),
                 files: 1,
                 provides: 0,
+                aliases: Vec::new(),
             },
         );
     }
 
-    let Found { mut units, compose_links } = found;
+    // Functions declared in infrastructure code: a name for a handler found above, or a lambda
+    // whose handler the patterns above don't match.
+    let settings = declared::settings(root);
+    for d in declared::find(root, idx, &manifests, &settings) {
+        if let Some(u) = found.units.iter_mut().find(|u| u.kind == "lambda" && u.root == d.handler) {
+            for n in d.names {
+                if n != u.name && !u.aliases.contains(&n) {
+                    u.aliases.push(n);
+                }
+            }
+            continue;
+        }
+        let file = d.handler.rsplit('/').next().unwrap_or(&d.handler);
+        let runtime = match file.rsplit('.').next() {
+            Some("py") => Some("python"),
+            Some("ts" | "js" | "mjs" | "cjs") => Some("node"),
+            Some("go") => Some("go"),
+            Some("cs") => Some("dotnet"),
+            _ => None,
+        };
+        let mut names = d.names.into_iter();
+        let name = names.next().unwrap_or_default();
+        add(
+            &mut found,
+            Unit {
+                id: slug(&format!("lambda-{name}")),
+                name,
+                kind: "lambda".into(),
+                runtime: runtime.map(String::from),
+                root: d.handler.clone(),
+                entry: d.handler.clone(),
+                deploy: vec!["lambda".into()],
+                trigger: None,
+                group: Some(d.from),
+                files: 1,
+                provides: 0,
+                aliases: names.collect(),
+            },
+        );
+    }
+    found
+}
 
-    // 2. Ownership: a lambda owns its handler; other units own the files below their folder
-    //    (deepest wins). The repo root owns nothing: it would swallow everything.
+fn ownership_and_links(
+    idx: &CodeIndex,
+    mut units: Vec<Unit>,
+    compose_links: Vec<(String, String, String, String)>,
+    start: std::time::Instant,
+) -> Topology {
     let n = idx.files.len();
     let mut owner: Vec<Option<usize>> = vec![None; n];
     let lambda_at: HashMap<String, usize> = units
