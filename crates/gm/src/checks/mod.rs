@@ -214,6 +214,10 @@ pub struct BaseInfo {
     pub base: Option<String>,
     /// The commit changes are compared to: the merge-base of `base` and HEAD.
     pub base_sha: Option<String>,
+    /// Why this base: asked for, configured, the default branch of the remote, the branch this
+    /// one was started from…
+    #[serde(rename = "base_reason", skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     /// Why there is no base, or what was done instead (e.g. checked the whole tree).
     #[serde(rename = "base_note")]
     pub note: Option<String>,

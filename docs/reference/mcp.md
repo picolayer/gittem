@@ -513,7 +513,7 @@ The impact of the current change: the working tree against the base branch, or o
 
 | Parameter | Type | |
 |---|---|---|
-| `base` | string | base revision (default main/master) |
+| `base` | string | base revision (default: the base branch (see `gm` [The base branch](cli.md#the-base-branch))) |
 | `rev` | string | analyze this commit instead of the working tree |
 | `depth` | integer | dependency hops to follow (default 2, max 6) |
 | `project` | string | optional |
@@ -560,7 +560,7 @@ The repository's architecture docs, checked against the code ([guide](../guide/a
 |---|---|---|
 | `action` | string | `for` (default) or `check` |
 | `path` | string | `for`: a file or folder, relative to the repository root |
-| `base` | string | `check`: compare with the merge-base of this ref (default: the default branch) |
+| `base` | string | `check`: compare with the merge-base of this ref (default: the base branch (see `gm` [The base branch](cli.md#the-base-branch))) |
 | `fix` | boolean | `check`: rewrite references to renamed files |
 | `all` | boolean | `check`: every broken reference, and the services, apps and Lambdas no doc names |
 
@@ -648,7 +648,7 @@ Verify the change against the enforced rules in `.gittem/checks.yaml`. By defaul
 
 | Parameter | Type | |
 |---|---|---|
-| `base` | string | base revision (default: the file's `base:`, else main/master) |
+| `base` | string | base revision (default: the file's `base:`, else the base branch (see `gm` [The base branch](cli.md#the-base-branch))) |
 | `all` | boolean | check the whole tree instead of only the change |
 | `message` | string | a commit message to check against the `commit_message` checks instead (call it before `git commit`) |
 | `project` | string | optional |
@@ -685,7 +685,7 @@ On a worktree with no uncommitted changes, the hub runs it and keeps a signed re
 | `plan` | boolean | only list what would run |
 | `all` | boolean | run test steps whole instead of narrowing them |
 | `job` | string | only jobs whose name contains this |
-| `base` | string | base revision; default: the merge base with main or master |
+| `base` | string | base revision (default: the merge-base with the base branch (see `gm` [The base branch](cli.md#the-base-branch))) |
 | `publish` | boolean | also post the GitHub commit status `gittem/verified` and push the signed record with the commit, so CI can skip the jobs it covers ([`gm ci verified`](cli.md#gm-ci-verified)) |
 
 ### `changelog`
@@ -698,7 +698,7 @@ What the change does to the public surface, worked out from the code, and the ch
 | Parameter | Type | |
 |---|---|---|
 | `action` | string | `diff` (default), `check`, `add` or `pending` |
-| `base` | string | compare with the merge-base of this ref (default: the default branch) |
+| `base` | string | compare with the merge-base of this ref (default: the base branch (see `gm` [The base branch](cli.md#the-base-branch))) |
 | `type` | string | `add`: `added`, `changed`, `deprecated`, `removed`, `fixed` or `security` |
 | `text` | string | `add`: one line for users about what changed for them |
 | `breaking` | boolean | `add`: `true` when callers break; `false` when a signature changed but callers keep working |
@@ -1052,7 +1052,7 @@ Run a shell command as a job on a node and wait for it to finish (up to 10 minut
 | `command` | string | the command; required unless `affected` |
 | `node` | string | a node id, or `auto` (default): always-on machines first, then cloud, laptops last |
 | `affected` | boolean | run only the tests the current change affects. `command` is then optional: a template where `{tests}` becomes the selected test paths, e.g. `uv run pytest -q {tests}` |
-| `base` | string | with `affected`: base revision (default main/master) |
+| `base` | string | with `affected`: base revision (default: the base branch (see `gm` [The base branch](cli.md#the-base-branch))) |
 | `project` | string | optional |
 | `stage` | string | run the command with this stage's secrets (`gm run --stage`), under agent rules: only `agents.stages`, withheld names left out, output redacted |
 

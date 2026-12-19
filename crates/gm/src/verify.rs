@@ -67,6 +67,9 @@ pub struct Step {
 pub struct Plan {
     pub base: Option<String>,
     pub base_sha: Option<String>,
+    /// Why that base (when gm picked it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_reason: Option<String>,
     pub changed: Vec<String>,
     /// Workflows a pull request with this change starts.
     pub workflows: Vec<String>,

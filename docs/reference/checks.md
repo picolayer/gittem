@@ -53,7 +53,7 @@ To allow one line on purpose, put `gittem-allow: <check id>` in a comment on tha
 ## Tree vs change
 
 - **Whole tree** (`gm check --all`, `mode=tree`) checks every file.
-- **Change** (`gm check`, `mode=change`, the default for the CLI and MCP) checks only the files changed against the base. That covers files committed since the merge-base of `--base` (or `base:`) and HEAD, plus staged, unstaged and untracked (not ignored) files. `require_file` checks only directories that contain a changed file. In a repo with no commits yet, every file counts as changed. Outside git, the change mode falls back to the whole tree and says so in `base_note`.
+- **Change** (`gm check`, `mode=change`, the default for the CLI and MCP) checks only the files changed against the base. That covers files committed since the merge-base of `--base` (or `base:`, else [the base branch](cli.md#the-base-branch)) and HEAD, plus staged, unstaged and untracked (not ignored) files. `require_file` checks only directories that contain a changed file. In a repo with no commits yet, every file counts as changed. Outside git, the change mode falls back to the whole tree and says so in `base_note`.
 
 `immutable` always compares to the base, in both modes. `forbid_pattern` in change mode reports every matching line of a changed file, not only the lines that changed. `commit_message` checks the commits from the merge-base to HEAD, so only in change mode; the whole tree has no commits of its own, and the check is skipped there.
 

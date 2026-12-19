@@ -190,7 +190,7 @@ A `conftest.py`, changed or reached by the change, stands for:
 - **the tests that use its fixtures** that reach the change, and fixtures built on those, otherwise;
 - **nothing** when only its imports do.
 
-Diffs the working tree against the base (`base`, default main/master, merge-base with HEAD; untracked files count as added) or one commit (`rev`, against its parent), then:
+Diffs the working tree against the base (`base`, default the base branch as in [`gm`](cli.md#the-base-branch), merge-base with HEAD; untracked files count as added) or one commit (`rev`, against its parent), then:
 
 1. **Changed symbols**: symbols whose lines overlap a hunk, closed over same-file callers (a function calling a changed helper counts as changed).
 2. **Impacted files, depth 1**: files using a changed symbol's name. Names with more than 3 definitions only count in files that already depend on the changed file. Test files that mention a changed module (dotted import path, `dir/file` path, a distinctive file name, or a changed config file's path) are impacted too, and so are test files that mention a distinctive string from the changed lines, such as an option or a key (`"max_warnings"`), when at most 12 test files do (`mentions=false` turns both off).

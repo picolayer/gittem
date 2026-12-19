@@ -118,15 +118,9 @@ pub fn list(repo: &Path) -> Vec<Listed> {
     out
 }
 
-/// The default branch: origin/HEAD, else main/master/develop when they exist.
+/// The default branch as a ref (e.g. `origin/develop`): see [`crate::branches::default_ref`].
 pub fn default_branch(repo: &Path) -> Option<String> {
-    if let Some(r) = git::read(repo, &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]) {
-        return Some(r.trim().trim_start_matches("refs/remotes/").to_string());
-    }
-    ["main", "master", "develop"]
-        .iter()
-        .find(|b| git::read(repo, &["rev-parse", "--verify", "--quiet", b]).is_some())
-        .map(|b| b.to_string())
+    crate::branches::default_ref(repo).map(|b| b.name)
 }
 
 /// The commit a ref points at.

@@ -81,15 +81,15 @@ fn session_where(hub: &Hub, p: &Project, root: &Path, items: &mut Vec<Item>) {
         Some(b) => format!("Project `{}`, branch `{b}`, in `{}`.", p.id, root.display()),
         None => format!("Project `{}`, in `{}` (detached HEAD).", p.id, root.display()),
     };
+    let against = match (&base.base, &base.reason) {
+        (Some(b), Some(why)) => format!("`{b}` ({why})"),
+        (Some(b), None) => format!("`{b}`"),
+        _ => "the base".into(),
+    };
     let change = if changed.is_empty() {
-        " No changes yet against the base.".to_string()
+        format!(" No changes yet against {against}.")
     } else {
-        format!(
-            " {} changed against `{}`: {}.",
-            count(changed.len(), "file"),
-            base.base.as_deref().unwrap_or("the base"),
-            list(&changed, 8)
-        )
+        format!(" {} changed against {against}: {}.", count(changed.len(), "file"), list(&changed, 8))
     };
     items.push(Item {
         key: "where".into(),

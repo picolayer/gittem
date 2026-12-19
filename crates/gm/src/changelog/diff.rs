@@ -269,6 +269,7 @@ pub fn diff(root: &Path, base: Option<&str>, rev: Option<&str>) -> Result<Semant
             let b = crate::checks::resolve_base(root, base, None);
             d.base = b.base.clone();
             d.base_sha = b.base_sha.clone();
+            d.base_reason = b.reason.clone();
             d.head = "working tree".into();
             let Some(sha) = b.base_sha else {
                 bail!(b.note.unwrap_or_else(|| "no base revision".into()));
@@ -460,7 +461,11 @@ pub fn render_diff(d: &SemanticDiff) -> String {
         "{} against {}{}: {} files changed\n",
         d.head,
         d.base.as_deref().unwrap_or("?"),
-        d.base_sha.as_deref().map(|x| format!(" ({})", &x[..x.len().min(9)])).unwrap_or_default(),
+        match (d.base_sha.as_deref(), d.base_reason.as_deref()) {
+            (Some(x), Some(why)) => format!(" ({}, {why})", &x[..x.len().min(9)]),
+            (Some(x), None) => format!(" ({})", &x[..x.len().min(9)]),
+            (None, _) => String::new(),
+        },
         d.files_changed
     );
     if d.items.is_empty() {

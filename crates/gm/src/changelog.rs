@@ -77,6 +77,9 @@ pub struct SemanticDiff {
     /// What the change is compared to (a ref), and the commit.
     pub base: Option<String>,
     pub base_sha: Option<String>,
+    /// Why that base (when gm picked it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_reason: Option<String>,
     /// The commit compared, or `working tree`.
     pub head: String,
     pub files_changed: usize,

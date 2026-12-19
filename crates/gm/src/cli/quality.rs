@@ -242,7 +242,12 @@ pub(crate) fn affected_tests(
             report.uncovered[0]
         )
     };
-    eprintln!("gm test: {what} (index {index_ms} ms, analysis {} ms)", report.duration_ms);
+    let against = match (&sel.base, &sel.base_reason) {
+        (Some(b), Some(why)) => format!(" against `{b}` ({why})"),
+        (Some(b), None) => format!(" against `{b}`"),
+        _ => String::new(),
+    };
+    eprintln!("gm test: {what}{against} (index {index_ms} ms, analysis {} ms)", report.duration_ms);
     let Some(command) = command else { return Ok(0) };
     if plan {
         println!("{command}");

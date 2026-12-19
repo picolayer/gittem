@@ -748,20 +748,16 @@ pub fn baseline(root: &Path, commit: &str, pairs: &[(&Resolved, String)]) -> any
     Ok(b)
 }
 
-/// The commit a checkout's change is measured against: the merge-base with the default branch.
+/// The commit a checkout's change is measured against: its merge-base with `base`, else with
+/// the branch [`crate::branches::base`] picks.
 pub fn merge_base(root: &Path, base: Option<&str>) -> anyhow::Result<String> {
-    let candidates: Vec<String> = match base {
-        Some(b) => vec![b.to_string()],
-        None => {
-            ["origin/HEAD", "origin/main", "origin/master", "main", "master"].iter().map(|s| s.to_string()).collect()
-        }
+    let base = match base {
+        Some(b) => b.to_string(),
+        None => crate::branches::base(root)
+            .map(|b| b.name)
+            .ok_or_else(|| anyhow::anyhow!("no base branch found: pass --base"))?,
     };
-    for c in candidates {
-        if let Ok(mb) = git::try_read(root, &["merge-base", "HEAD", &c]) {
-            return Ok(mb.trim().to_string());
-        }
-    }
-    anyhow::bail!("no base branch found: pass --base")
+    git::try_read(root, &["merge-base", "HEAD", &base]).map(|mb| mb.trim().to_string())
 }
 
 /// Files changed in the checkout vs `base` (committed, staged, unstaged, untracked).
