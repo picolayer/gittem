@@ -44,7 +44,7 @@ mod testing;
 mod words;
 
 use change::{edited, problems, stop};
-use files::{edit, read};
+use files::{agent_rules, edit, read};
 pub use inbox::Messages;
 use inbox::{messages_on, reply_path};
 pub use notes::{notes_add, notes_list};
@@ -56,7 +56,7 @@ pub use why::why;
 pub use words::{Hints, human_text};
 
 /// `context:` in .gittem/project.yaml: how the context engine talks to agents in this repository.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// How eagerly prompts and searches get hints about the code they name: off, exact or
@@ -64,6 +64,15 @@ pub struct Settings {
     pub hints: Hints,
     /// Whose messages reach agents: team (teammates' hubs elsewhere), all, or off.
     pub messages: Messages,
+    /// Before a file is read or edited, the repository's own agent rules for it: rule files
+    /// scoped to its path, and the instruction files of the folders holding it.
+    pub agent_rules: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { hints: Hints::default(), messages: Messages::default(), agent_rules: true }
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -406,7 +415,13 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
         items.extend(problems(hub, &root, &session_edits, Duration::ZERO));
     }
     match req.moment.as_str() {
-        "session_start" => session_start(hub, &p, &root, &mut items),
+        "session_start" => {
+            session_start(hub, &p, &root, &mut items);
+            if settings(&root).agent_rules {
+                // Read the rule files now, so the first file read only matches paths.
+                crate::rules::warm_scoped(&root, &|| idx.file_paths().into_iter().map(|(p, _)| p).collect());
+            }
+        }
         "prompt" => {
             let notes = hub.context.notes(&idx, &root);
             prompt(&idx, &notes, prompt_text.as_deref().unwrap_or(""), settings(&root).hints, &mut items);
@@ -416,11 +431,13 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
         "read" => {
             if let Some(rel) = &rel {
                 read(Here { hub, p: &p, idx: &idx, root: &root }, rel, &mut items);
+                agent_rules(&idx, &root, rel, &mut items);
                 messages_on(hub, &p, &root, rel, &mut items);
             }
         }
         "edit" => {
             if let Some(rel) = &rel {
+                agent_rules(&idx, &root, rel, &mut items);
                 messages_on(hub, &p, &root, rel, &mut items);
                 let here = Here { hub, p: &p, idx: &idx, root: &root };
                 a.deny = edit(here, rel, &req.symbols, history.as_deref(), &mut items);

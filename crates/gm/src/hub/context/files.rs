@@ -86,6 +86,37 @@ pub(super) fn users_of(idx: &CodeIndex, rel: &str, t: &Touched) -> Option<Users>
     Some(u)
 }
 
+/// The repository's own agent rules for a file about to be read or edited: rule files scoped to
+/// its path, and the instruction files of the folders holding it. Each once per session.
+pub(super) fn agent_rules(idx: &CodeIndex, root: &Path, rel: &str, items: &mut Vec<Item>) {
+    if !super::settings(root).agent_rules {
+        return;
+    }
+    let files = || idx.file_paths().into_iter().map(|(p, _)| p).collect::<Vec<_>>();
+    // The most specific first; broader ones come with a later file.
+    for r in crate::rules::applying_to(root, rel, &files).into_iter().take(3) {
+        let first = r
+            .rules
+            .iter()
+            .take(2)
+            .map(|x| format!("\"{}\"", x.chars().take(160).collect::<String>()))
+            .collect::<Vec<_>>()
+            .join("; ");
+        let about = r.about.chars().take(120).collect::<String>();
+        items.push(Item {
+            key: format!("agent-rules:{}", r.file),
+            kind: "rules",
+            text: format!(
+                "`{}` has this repository's rules for `{rel}`{}{}. Read it before changing the file",
+                r.file,
+                if about.is_empty() { String::new() } else { format!(" ({about})") },
+                if first.is_empty() { String::new() } else { format!(", among them: {first}") },
+            ),
+            reason: format!("{}; agents that don't load it on their own miss it", r.why),
+        });
+    }
+}
+
 /// Who imports a file, saying what is counted: the files that import it directly, and those that
 /// import it through a package file. Where imports don't resolve, the files that use the names it
 /// defines, said to be matched by name.
@@ -288,7 +319,40 @@ fn history_items(
 
 #[cfg(test)]
 mod tests {
-    use super::importers_text;
+    use super::{agent_rules, importers_text};
+
+    #[test]
+    fn tells_an_agent_the_repositorys_rules_for_a_file() {
+        let d = std::env::temp_dir().join(format!("gm-agentrules-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(d.join(".claude/rules")).unwrap();
+        std::fs::write(
+            d.join(".claude/rules/payments.md"),
+            "---\npaths:\n  - \"services/payments/**\"\n---\n# Payments\n\n- Keep amounts in integer cents.\n",
+        )
+        .unwrap();
+        let idx = crate::index::CodeIndex::build(&d).unwrap();
+        let told = |rel: &str| {
+            let mut items = Vec::new();
+            agent_rules(&idx, &d, rel, &mut items);
+            items
+        };
+        let items = told("services/payments/read.py");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].key, "agent-rules:.claude/rules/payments.md");
+        assert_eq!(
+            items[0].text,
+            "`.claude/rules/payments.md` has this repository's rules for `services/payments/read.py` (Payments), among them: \"Keep amounts in integer cents.\". Read it before changing the file"
+        );
+        assert_eq!(
+            items[0].reason,
+            "its paths (services/payments/**) match; agents that don't load it on their own miss it"
+        );
+        assert!(told("services/other/read.py").is_empty());
+        std::fs::create_dir_all(d.join(".gittem")).unwrap();
+        std::fs::write(d.join(".gittem/project.yaml"), "context:\n  agent_rules: false\n").unwrap();
+        assert!(told("services/payments/read.py").is_empty(), "turned off");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn says_what_an_importer_count_counts() {

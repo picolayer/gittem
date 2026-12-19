@@ -19,12 +19,14 @@ use crate::paths;
 mod analysis;
 mod mcp_config;
 mod parse;
+mod scoped;
 
 use analysis::analyze;
 pub(crate) use analysis::effective;
 pub use mcp_config::scan_mcp;
 use parse::{INSTRUCTION_NAMES, imports, join_rel, parse};
 pub use parse::{conflicts, normalize, same_rule, similarity};
+pub use scoped::{applying_to, warm as warm_scoped};
 
 /// Agents gittem knows about: (id, display name, what it reads).
 pub const AGENTS: &[(&str, &str, &str)] = &[

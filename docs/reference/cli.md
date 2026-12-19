@@ -1095,6 +1095,8 @@ context:               # what the context engine tells agents (gm context)
                        # names written as code on purpose, defined once) or off
   messages: team       # teammates' messages agents are told about: team (hubs on other
                        # machines), all (also a hub on this machine or a demo, labelled) or off
+  agent_rules: true    # before a file is read or edited, this repository's rule files for it
+                       # (.claude/rules with paths:, nested CLAUDE.md and AGENTS.md, ...)
 ```
 
 ### The base branch
