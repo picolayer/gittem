@@ -46,48 +46,48 @@ python3 bench/features/run.py --summarize results/A.json results/B.json   # one 
 
 ## Latest results
 
-Run on 2026-12-19, gm 0.1.1 at commit 9683864. The tables are `results/latest.md` from three runs: the local checks, `ready` and `failures`, then `effects` with sample outputs.
+Run on 2026-12-19. `breaks` and `effects` are from after the fixes below (gm at commit `f23a66b`); `latency`, `ready` and `failures` are from the first run, at `9683864`. The tables are `results/latest.md`, made with `--summarize` from every run that day, the later run winning.
 
 ### Breaks (AS13)
 
 | repo | indexed files (languages sampled) | removals detected (sampled symbols) | flagged (use in a tracked file) | after | use in a new untracked file | elsewhere: worktree / base | after-edit names it | keep-edit silent | common name left out |
 |---|---|---|---|---|---|---|---|---|---|
-| scikit-learn | 908 (python 100%) | 1022/2028 (50%) | yes | 4.0 s | **no** | yes / yes | yes | yes | yes |
-| prometheus | 776 (go 82%, typescript 13%, tsx 5%) | 1181/1391 (85%) | yes | 6.0 s | **no** | yes / yes | yes | yes | yes |
-| django | 2986 (python 99%, javascript 1%) | 1983/2294 (86%) | yes | 6.0 s | **no** | yes / yes | yes | yes | yes |
-| caddy | 430 (go 100%) | 1596/1908 (84%) | yes | 6.0 s | **no** | yes / yes | yes | yes | yes |
-| tokio | 721 (rust 100%) | 1313/1534 (86%) | yes | 4.0 s | **no** | yes / yes | yes | yes | yes |
-| ruff | 3961 (rust 99%, python 1%, tsx 0%) | 1196/1470 (81%) | yes | 10.1 s | **no** | yes / yes | yes | yes | yes |
-| vue-core | 519 (typescript 85%, tsx 8%, javascript 7%) | 935/1232 (76%) | yes | 6.0 s | **no** | yes / yes | yes | yes | yes |
-| docusaurus | 984 (typescript 74%, tsx 22%, javascript 4%) | 570/717 (79%) | yes | 6.0 s | **no** | yes / yes | yes | yes | yes |
-| jellyfin | 2138 (csharp 100%) | 0/1114 (0%) | skipped: no detected definition that is defined once and used in another file | | | | | | |
+| caddy | 429 (go 100%) | 1552/1841 (84%) | yes | 6.0 s | yes | yes / yes | yes | yes | yes |
+| scikit-learn | 908 (python 100%) | 1052/2028 (52%) | yes | 6.1 s | yes | yes / yes | yes | yes | yes |
+| prometheus | 776 (go 82%, typescript 13%, tsx 5%) | 1181/1391 (85%) | yes | 6.0 s | yes | yes / yes | yes | yes | yes |
+| django | 2986 (python 99%, javascript 1%) | 2210/2294 (96%) | yes | 10.0 s | yes | yes / yes | yes | yes | yes |
+| tokio | 721 (rust 100%) | 1353/1534 (88%) | yes | 6.0 s | yes | yes / yes | yes | yes | yes |
+| ruff | 3961 (rust 99%, python 1%, tsx 0%) | 1226/1470 (83%) | yes | 6.0 s | yes | yes / yes | yes | yes | yes |
+| vue-core | 519 (typescript 85%, tsx 8%, javascript 7%) | 935/1232 (76%) | yes | 6.0 s | yes | yes / yes | yes | yes | yes |
+| docusaurus | 984 (typescript 74%, tsx 22%, javascript 4%) | 570/717 (79%) | yes | 6.0 s | yes | yes / yes | yes | yes | yes |
+| jellyfin | 2138 (csharp 100%) | 685/1114 (61%) | yes | 10.0 s | yes | yes / yes | yes | yes | yes |
 | gson | 0 (none) | 0 (not indexed) | skipped: no indexed symbols: the language isn't in gittem's code index | | | | | | |
-| preact | 259 (javascript 70%, typescript 27%, tsx 3%) | 612/827 (74%) | yes | 6.0 s | **no** | yes / yes | yes | yes | yes |
+| preact | 259 (javascript 70%, typescript 27%, tsx 3%) | 614/827 (74%) | yes | 6.0 s | yes | yes / yes | yes | yes | yes |
 | okhttp | 0 (none) | 0 (not indexed) | skipped: no indexed symbols: the language isn't in gittem's code index | | | | | | |
 | jekyll | 3 (javascript 100%) | 8/10 (80%) | skipped: no detected definition that is defined once and used in another file | | | | | | |
 | laravel | 3 (javascript 100%) | 2/4 (50%) | skipped: no detected definition that is defined once and used in another file | | | | | | |
-| redis | 53 (python 97%, javascript 3%) | 167/219 (76%) | yes | 6.0 s | **no** | yes / yes | yes | yes | yes |
+| redis | 53 (python 97%, javascript 3%) | 189/219 (86%) | yes | 6.0 s | yes | yes / yes | yes | yes | yes |
 
 ### Effects (AS20)
 
 | repo | commands | flagged | kinds | looks lasting, not flagged | looks local, flagged |
 |---|---|---|---|---|---|
 | scikit-learn | 131 | 0 |  | 0 | 0 |
-| prometheus | 150 | 7 | branch 1, container 2, install 4 | 3 | 0 |
-| django | 210 | 1 | install 1 | 2 | 0 |
-| tokio | 115 | 1 | install 1 | 1 | 0 |
+| prometheus | 150 | 8 | branch 1, container 2, install 5 | 2 | 0 |
+| django | 210 | 2 | install 3 | 1 | 0 |
+| tokio | 115 | 2 | install 2 | 0 | 0 |
 | caddy | 178 | 2 | branch 1, install 1 | 1 | 0 |
-| ruff | 360 | 16 | branch 2, github 1, install 14, pull_request 2, release 1 | 2 | 0 |
+| ruff | 360 | 20 | branch 2, github 1, install 13, pull_request 2, release 2 | 1 | 0 |
 | vue-core | 70 | 0 |  | 0 | 0 |
 | docusaurus | 111 | 1 | install 1 | 0 | 0 |
 | jellyfin | 66 | 1 | branch 1 | 0 | 0 |
 | gson | 26 | 1 | branch 1 | 0 | 0 |
 | preact | 65 | 0 |  | 0 | 0 |
-| okhttp | 39 | 0 |  | 1 | 0 |
+| okhttp | 39 | 1 | install 1 | 0 | 0 |
 | jekyll | 20 | 1 | branch 1 | 0 | 0 |
-| laravel | 83 | 1 | background 1 | 2 | 0 |
-| redis | 400 | 1 | background 1 | 22 | 0 |
-| vscode | 400 | 1 | background 1 | 3 | 0 |
+| laravel | 83 | 3 | background 1, install 4 | 0 | 0 |
+| redis | 400 | 24 | background 1, install 51, release 1 | 1 | 0 |
+| vscode | 400 | 3 | background 1, install 45 | 1 | 0 |
 | kubernetes | 42 | 0 |  | 0 | 0 |
 
 ### Latency
@@ -140,49 +140,41 @@ Run on 2026-12-19, gm 0.1.1 at commit 9683864. The tables are `results/latest.md
 | vue-core | ci success, size data success | `introduced` (CI passed on the base commit `c4718f1` (`ci` and the rest); not run on) | - |
 | jellyfin | OpenAPI Publish success, Format success, Merge Conflict Labeler success, CodeQL success | `introduced` (CI passed on the base commit `6d6fd2e` (`OpenAPI Publish` and the rest) | - |
 
-
 ## What these results say
 
 **Works across languages:**
-- On every repository whose code gittem indexes, a definition removed in one worktree and used in an edited tracked file of another was flagged within 4–10 s. Those were Python, Go, Rust, TypeScript, JavaScript and Python scripts in a C repository.
+- On every repository whose code gittem indexes, a definition removed in one worktree and used in another was flagged within 4–10 s: Python, Go, Rust, TypeScript, JavaScript and C#, and Python scripts in a C repository. That holds for a use in an edited tracked file and for one in a new file not yet added to git.
 - A name defined three or more times was never flagged.
 - Both "elsewhere" sources were found, and the after-edit hook named them.
 - An edit that kept every definition said nothing.
 - The after-edit answer stayed under 100 ms everywhere: 6–8 ms median and 50 ms worst for a file's first edit (84 ms on laravel's tiny index). That includes vscode (15,844 files, 259,045 symbols) and kubernetes (13,775 files).
+- `effects` flagged 69 of 2,466 commands and none that only change the checkout. Of the 7 that look lasting and aren't flagged, 3 are right not to be (`git push --delete` undoes a push, `npm publish --dry-run`, an `echo`). The other 4 install through something gittem doesn't read through: `xargs`, a retry script, a `case` arm, and a `go install` of a whole remote module tree.
 - `failures` matched GitHub on all five repositories: prometheus's red `main` gave `base` for the test its CI failed.
 - `ready` agreed with GitHub where GitHub's answer doesn't depend on the viewer: conflicts, drafts, required reviews, and the one `CLEAN` pull request.
 
-**Gaps found:**
+**Fixed after the first run** (each with tests; see `.gittem/changes/`):
 
-1. **A use in a new, uncommitted file is never seen** (0 of 10 repositories). The conflict report records untracked files by path with "unknown content" and never reads their lines, so the names they use aren't collected. An agent's new module is untracked until it commits. Code: `crates/gm/src/hub/conflicts.rs`, the `ls-files --others` loop.
-2. **C# definitions are never detected** (0 of 1,114 sampled on jellyfin). The regexes don't allow the modifiers C# puts first (`public`, `private`, `internal`, `static`, `sealed`, `abstract`, `partial`, `override`, `async`), and methods have no keyword. So C# is indexed but `breaks` can't fire.
-3. **Other definitions missed, by language:**
-   - Python module-level variables and constants (`DEFAULT_TIMEOUT = 30`): 0 of 1,365.
-   - Go `const`/`var`/`type` declared inside a `const ( … )` block: 17–30%.
-   - TypeScript `type` aliases that aren't at the top level, and class methods (0%).
-   - Rust `const fn`, `unsafe fn`, `extern "C" fn`, and `pub const fn`, where the name is read as `fn`.
-   - `macro_rules!`.
-   - Python methods, functions and classes; Go functions and methods; and Rust structs and enums are all at 100%.
-4. **Java, Kotlin, Ruby, PHP and C aren't indexed**, so `breaks` and the after-edit check don't apply to them. Their repositories' few JavaScript or Python files are all that's checked.
-5. **effects:**
-   - A trailing shell comment is read as arguments: `uv tool install ruff@latest  # Install Ruff globally.` records five installs (`#`, `Install`, `Ruff`, `globally.`, `ruff@latest`).
-   - `gh pr merge --squash X` is recorded as "merged pull request --squash".
-   - Not recognized:
-     - system package installs (`apt-get install`, `apt install`, `dnf install`: 30 of the 37 "looks lasting" commands left unflagged);
-     - `npm publish`;
-     - `gh release upload`;
-     - `go install` of a local or unversioned package (`go install ./cmd/promtool/.`).
+| found | before | after |
+|---|---|---|
+| A use in a new, uncommitted file was never seen: the conflict report knew untracked files only by path | 0 of 10 repositories | 11 of 11 |
+| C# definitions were never detected: the patterns didn't allow modifiers first, and methods have no keyword | 0% on jellyfin | 61% |
+| Rust `const fn`, `unsafe fn` and `extern "C" fn` (`pub const fn new` read as the name `fn`); TypeScript `abstract class`; capitalised constants | django 86%, tokio 86%, ruff 81%, redis 76% | 96%, 88%, 83%, 86% |
+| `effects`: a trailing `# comment` read as arguments (`uv tool install ruff@latest  # Install Ruff globally.` was five installs) | | one install |
+| `effects`: `gh pr merge --squash X` recorded as "merged pull request --squash" | | the pull request |
+| `effects`: system package installs, `npm publish`, `gh release upload`, `go install ./cmd/x` not recognized | 37 lasting commands unflagged | 7 |
+| `ready`: check names unquoted ("CI failed on `731740b`: all required checks passed" for a required check of that name) | | in backticks |
+| `failures`: `introduced` from CI alone assumed CI ran the test | | says so, and points to `--baseline` |
 
-     The other unflagged ones are right not to be: `git push --delete` is an undo, `npm publish --dry-run` publishes nothing, and one is an `echo`.
-   - Without the output, `git push` and `gh pr create` aren't recorded (by design: the number and the branch come from the output).
-6. **ready:**
-   - Check names aren't quoted, which can read as nonsense: "isn't ready: CI failed on `731740b`: all required checks passed" (ruff #32101). That's right, since ruff has a required check named "all required checks passed" and it failed. Putting each name in backticks would make that plain.
-   - On repositories with no required checks (vue-core), any failing check makes a pull request "not ready", where GitHub says `UNSTABLE` (mergeable). That is the documented default; a `ready:` block in `.gittem/project.yaml` changes it.
-7. **failures:** `introduced` from CI alone doesn't check that CI ran the test. A test id no CI job ever ran was labelled "CI passed on the base commit". A test that only a local setup runs (another database, another OS) would get the same label.
-8. **latency:**
+**Still open** (in the [roadmap](../../docs/spec/09-roadmap.md)):
+
+1. **Java, Kotlin, Ruby, PHP and C aren't indexed**, so `breaks` and the after-edit check don't apply to them. Their repositories' few JavaScript or Python files are all that's checked.
+2. **Definitions still missed:** Python module-level variables in lower case (most of scikit-learn's 48%), Go names inside `const ( … )` blocks, TypeScript class methods and type aliases below the top level, Rust `macro_rules!`.
+3. **ready:** on repositories with no required checks (vue-core), any failing check makes a pull request "not ready", where GitHub says `UNSTABLE` (mergeable). That is the documented default; a `ready:` block in `.gittem/project.yaml` changes it.
+4. **latency:**
    - The session start takes 0.3–1.1 s on every repository, whatever its size.
    - The stop after edited, untested files takes about 1 s the first time a session asks (1.6–1.7 s on vscode and kubernetes), and about 190 ms after that.
    - Stops with nothing to say take under 10 ms.
+5. Without the output, `git push` and `gh pr create` aren't recorded (by design: the number and the branch come from the output).
 
 ## Caveats
 
