@@ -181,6 +181,8 @@ pub struct Hub {
     pub procs: super::procs::Procs,
     /// What agents are told at each moment of their sessions, and the ledger of it.
     pub context: super::context::Engine,
+    /// What agents did outside their repositories, with how to undo it.
+    pub effects: crate::effects::Store,
 }
 
 pub type SharedHub = Arc<Hub>;
@@ -213,6 +215,7 @@ impl Hub {
             cov: Default::default(),
             procs: Default::default(),
             context: Default::default(),
+            effects: crate::effects::Store::open(projects_file.as_ref().map(|p| p.with_file_name("hub-effects.json"))),
             projects_file,
         })
     }

@@ -26,6 +26,7 @@ mod design;
 mod design_issues;
 mod diagnostics;
 mod docs;
+mod effects;
 mod failures;
 mod files;
 mod forge;
@@ -451,6 +452,30 @@ async fn main() -> anyhow::Result<()> {
         Cmd::Context { cmd, hub, token } => {
             let code = context_cli::run(cmd, hub, token).await?;
             std::process::exit(code);
+        }
+        Cmd::Effects { all, session, project, done, limit, json, hub, token } => {
+            let h = team_cli::Hub::new(hub, token)?;
+            let v = match done {
+                Some(id) => h.post(&format!("/effects/{}/done", text::urlencode(&id)), serde_json::json!({})).await?,
+                None => {
+                    let mut q = format!("/effects?all={all}&limit={}", limit.unwrap_or(50));
+                    for (k, v) in [("session", session), ("project", project)] {
+                        if let Some(v) = v {
+                            q.push_str(&format!("&{k}={}", text::urlencode(&v)));
+                        }
+                    }
+                    h.get(&q).await?
+                }
+            };
+            if let Some(e) = v["error"].as_str() {
+                anyhow::bail!("{e}");
+            }
+            if json {
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                println!("{}", v["text"].as_str().unwrap_or(""));
+            }
+            Ok(())
         }
         Cmd::Inbox { pending, ack, all, hub, token } => {
             let h = team_cli::Hub::new(hub, token)?;

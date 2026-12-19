@@ -62,6 +62,8 @@ struct Ask {
     pattern: Option<String>,
     command: Option<String>,
     output: Option<String>,
+    /// What a shell command did outside the repository.
+    effects: Vec<crate::effects::Effect>,
 }
 
 fn file_ask(moment: &'static str, limit: u64, file: Option<String>, needles: Vec<String>) -> Option<Ask> {
@@ -86,12 +88,26 @@ fn shell_before(cmd: &str, cwd: &Path, reads: bool) -> Option<Ask> {
     None
 }
 
+/// A shell command after it ran: a test run's output, and what it did outside the repository
+/// (a container started, a pull request opened) or undid.
 fn shell_after(cmd: &str, response: &Value) -> Option<Ask> {
-    is_test_command(cmd).then(|| Ask {
-        moment: "tested",
-        limit: 4,
+    let output = run_output(response);
+    let effects = crate::effects::recognize(cmd, &output);
+    if is_test_command(cmd) {
+        return Some(Ask {
+            moment: "tested",
+            limit: 4,
+            command: Some(cmd.into()),
+            output: Some(output),
+            effects,
+            ..Default::default()
+        });
+    }
+    (!effects.is_empty() || crate::effects::may_undo(cmd)).then(|| Ask {
+        moment: "did",
+        limit: 2,
         command: Some(cmd.into()),
-        output: Some(run_output(response)),
+        effects,
         ..Default::default()
     })
 }
@@ -317,6 +333,7 @@ async fn answer(
             "output": a.output,
             "reset": reset,
             "mcp": mcp,
+            "effects": a.effects,
         });
         let Some(r) = ask(hub, token, &body, Duration::from_secs(a.limit)).await else { continue };
         any = true;

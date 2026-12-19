@@ -37,6 +37,7 @@ mod why;
 mod change;
 mod files;
 mod inbox;
+mod left;
 mod prompt;
 mod search;
 mod session;
@@ -51,6 +52,13 @@ pub use notes::{notes_add, notes_list};
 use prompt::prompt;
 use search::search;
 use session::{behind, session_start};
+
+pub use left::line as effect_line;
+
+/// The hub's watches and jobs that agents started since `since` and that still run.
+pub fn live_effects(hub: &Hub, project: Option<&str>, since: u64) -> Vec<crate::effects::Entry> {
+    left::live(hub, project, since, &|_| true)
+}
 use testing::{base_red, ci_flaky_here, flaky_before, flaky_here, tested, untested};
 pub use why::why;
 pub use words::{Hints, human_text};
@@ -130,6 +138,9 @@ pub struct Request {
     /// The agent's context was compacted or cleared: forget what this session was given.
     #[serde(default)]
     pub reset: bool,
+    /// What the command did outside the repository, read by the hook, for `did` and `tested`.
+    #[serde(default)]
+    pub effects: Vec<crate::effects::Effect>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
@@ -214,6 +225,8 @@ struct Session {
     tests_at: u64,
     /// Hints about named code given since the session's last prompt.
     turn_hints: usize,
+    /// When the hub first heard of it, ms.
+    started_at: u64,
 }
 
 const LEDGER_KEEP: usize = 2000;
@@ -308,6 +321,11 @@ impl Engine {
         self.docs.clone()
     }
 
+    /// When the hub first heard of a session, ms.
+    pub fn started(&self, session: &str) -> Option<u64> {
+        self.sessions.lock().unwrap().get(session).map(|s| s.started_at).filter(|t| *t > 0)
+    }
+
     /// The newest agent session the hooks saw working in `dir` (or a folder in it): (session, agent).
     pub fn session_in(&self, dir: &Path) -> Option<(String, String)> {
         let l = self.ledger.lock().unwrap();
@@ -383,7 +401,14 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
         a.ms = t.elapsed().as_millis() as u64;
         return a;
     }
-    let Some((p, root)) = locate(hub, req) else {
+    let located = locate(hub, req);
+    left::record(hub, req, located.as_ref().map(|(p, _)| p.id.as_str()));
+    // A command that made or undid something outside the repository: recorded, nothing to say.
+    if req.moment == "did" {
+        a.ms = t.elapsed().as_millis() as u64;
+        return a;
+    }
+    let Some((p, root)) = located else {
         a.ms = t.elapsed().as_millis() as u64;
         return a;
     };
@@ -465,6 +490,9 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
             untested(&idx, &root, &session_edits, tests_at, &mut items);
         }
         _ => {}
+    }
+    if req.moment == "stop" {
+        left::stop(hub, req, &p.id, &root, &mut items);
     }
 
     // Teammates' messages end with how to answer them, with the tools this agent has.
@@ -549,12 +577,21 @@ fn render(a: &Answer) -> String {
     if a.items.is_empty() {
         return String::new();
     }
+    let (left, rest): (Vec<&Item>, Vec<&Item>) = a.items.iter().partition(|i| i.kind == "left");
     let mut out = String::from(match a.moment.as_str() {
+        "stop" if rest.is_empty() => "",
         "stop" => "gittem: before you stop, this change still has:\n",
         _ => "gittem context (each item says why it's here):\n",
     });
-    for i in &a.items {
+    for i in &rest {
         out.push_str(&format!("- {} [{}]\n", i.text.trim_end(), i.reason));
+    }
+    if !left.is_empty() {
+        out.push_str(if rest.is_empty() { "gittem: before you stop, " } else { "And " });
+        out.push_str("this session leaves these outside the repository. Undo what was only for the session; tell the user what stays and how to remove it (`gm effects` lists them all):\n");
+        for i in &left {
+            out.push_str(&format!("- {} [{}]\n", i.text.trim_end(), i.reason));
+        }
     }
     if !a.cut.is_empty() {
         out.push_str(&format!("(Left out for space: {}. The `context` tool returns them.)\n", a.cut.join(", ")));

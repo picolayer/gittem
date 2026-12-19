@@ -1,0 +1,150 @@
+//! The hub's ledger of side effects: each with who made it (session, agent, checkout), when, and
+//! whether it was undone since. Kept in `hub-effects.json` beside the hub's projects file.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+
+use super::Effect;
+
+/// The newest entries kept.
+const KEEP: usize = 2000;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Entry {
+    pub id: String,
+    /// When it was done, ms.
+    pub at: u64,
+    #[serde(default)]
+    pub session: Option<String>,
+    #[serde(default)]
+    pub agent: Option<String>,
+    #[serde(default)]
+    pub project: Option<String>,
+    /// The folder the command ran in.
+    #[serde(default)]
+    pub cwd: Option<String>,
+    #[serde(flatten)]
+    pub effect: Effect,
+    /// When it was undone or marked handled, ms.
+    #[serde(default)]
+    pub closed_at: Option<u64>,
+    /// What closed it: the command that undid it, or `marked done`.
+    #[serde(default)]
+    pub closed_by: Option<String>,
+}
+
+impl Entry {
+    pub fn open(&self) -> bool {
+        self.closed_at.is_none()
+    }
+}
+
+/// Who did something: the session, its agent and checkout.
+#[derive(Debug, Default, Clone)]
+pub struct Who {
+    pub session: Option<String>,
+    pub agent: Option<String>,
+    pub project: Option<String>,
+    pub cwd: Option<String>,
+}
+
+#[derive(Default)]
+pub struct Store {
+    file: Option<PathBuf>,
+    entries: Mutex<Vec<Entry>>,
+}
+
+impl Store {
+    pub fn open(file: Option<PathBuf>) -> Store {
+        let entries = file
+            .as_ref()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
+        Store { file, entries: Mutex::new(entries) }
+    }
+
+    fn save(&self, entries: &[Entry]) {
+        if let (Some(f), Ok(json)) = (&self.file, serde_json::to_vec(entries)) {
+            let _ = crate::files::write_atomic(f, &json);
+        }
+    }
+
+    /// Record what `who` did. The same effect, still open, from the same session is kept once.
+    pub fn record(&self, who: &Who, effects: Vec<Effect>) -> Vec<Entry> {
+        if effects.is_empty() {
+            return vec![];
+        }
+        let mut g = self.entries.lock().unwrap();
+        let mut added = Vec::new();
+        for effect in effects {
+            if g.iter().any(|e| e.open() && e.session == who.session && e.effect == effect) {
+                continue;
+            }
+            let e = Entry {
+                id: format!("fx-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
+                at: crate::sysdetect::now_ms(),
+                session: who.session.clone(),
+                agent: who.agent.clone(),
+                project: who.project.clone(),
+                cwd: who.cwd.clone(),
+                effect,
+                closed_at: None,
+                closed_by: None,
+            };
+            g.push(e.clone());
+            added.push(e);
+        }
+        let over = g.len().saturating_sub(KEEP);
+        g.drain(..over);
+        if !added.is_empty() {
+            self.save(&g);
+        }
+        added
+    }
+
+    /// Close what `command` undoes, among what the same session (or, without one, the same
+    /// folder) left open. Returns how many.
+    pub fn undone_by(&self, who: &Who, command: &str) -> usize {
+        let mut g = self.entries.lock().unwrap();
+        let now = crate::sysdetect::now_ms();
+        let mut n = 0;
+        for e in g.iter_mut().filter(|e| e.open()) {
+            let mine = match &who.session {
+                Some(s) => e.session.as_ref() == Some(s),
+                None => e.cwd.is_some() && e.cwd == who.cwd,
+            };
+            if mine && e.effect.undo.as_deref().is_some_and(|u| super::undoes(command, u)) {
+                e.closed_at = Some(now);
+                e.closed_by = Some(command.chars().take(200).collect());
+                n += 1;
+            }
+        }
+        if n > 0 {
+            self.save(&g);
+        }
+        n
+    }
+
+    /// Mark one as handled.
+    pub fn close(&self, id: &str, by: &str) -> Option<Entry> {
+        let mut g = self.entries.lock().unwrap();
+        let e = g.iter_mut().find(|e| e.id == id)?;
+        if e.open() {
+            e.closed_at = Some(crate::sysdetect::now_ms());
+            e.closed_by = Some(by.into());
+        }
+        let out = e.clone();
+        self.save(&g);
+        Some(out)
+    }
+
+    /// The entries `keep` accepts, newest first.
+    pub fn list(&self, keep: impl Fn(&Entry) -> bool) -> Vec<Entry> {
+        let mut out: Vec<Entry> = self.entries.lock().unwrap().iter().filter(|e| keep(e)).cloned().collect();
+        out.reverse();
+        out
+    }
+}

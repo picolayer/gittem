@@ -75,6 +75,7 @@ Tools in bold are listed by default.
 | [`ci_failure`](#ci_failure) | In flight | Why CI failed: the failing tests and the log lines around them, not the whole log. |
 | [`watch`](#watch) | In flight | After opening a PR: be told when CI, reviews or conflicts change. |
 | [`wait_for`](#wait_for) | In flight | Block until such an event, then continue. |
+| [`effects`](#effects) | In flight | What you did outside the repository, and the command that undoes each. |
 | [`worktrees`](#worktrees) | In flight | You need a worktree of your own: make one ready to work in, remove it when done. |
 | [`team`](#team) | Team | Before starting: what teammates and their agents are on, open tasks, leases. |
 | [`board`](#board) | Team | Pick up work: list, add, claim, update tasks shared by the team. |
@@ -221,7 +222,7 @@ What gittem puts in front of an agent at a moment of its work, each item with th
 | `tests` | The tests in what `command` runs that are [known to be flaky](cli.md#flaky-tests); and it records that the session started a test command (the Claude Code hook sends it for `pytest`, `cargo test`, `pnpm test`, `go test`, `gm test` and the like) |
 | `tested` | Hooks and the API only, as it carries the run's output. Records which tests failed and passed in the run's `output`, and [labels each failure](cli.md#gm-failures): this change's, failing on the base too (with the run), flaky (here, in CI or quarantined), or this machine's setup. When nothing is known about any of them, it says once a session how to find out. A test that passed right after failing on the same code is reported as flaky |
 | `search` | For a search pattern (`pattern`) naming a function, class or method the index defines at most three times: where it's defined, the files that use it (the ones an import backs, then those matched by name, each counted apart), the notes on it. Regex escapes and words like `def`, `class` and `fn` are read past, so `def flush\(` and `Batcher\.flush` work |
-| `stop` | New type and lint errors in the change, code the session edited after its last test command (with the tests that use it), failing enforced rules, a missing or wrong changelog entry, doc references the change broke, notes on changed code that need a look, unread messages |
+| `stop` | New type and lint errors in the change, code the session edited after its last test command (with the tests that use it), failing enforced rules, a missing or wrong changelog entry, doc references the change broke, notes on changed code that need a look, unread messages; and what the session [left outside the repository](#effects) (a container, a background server, a watch, a job still running, with what else it made there), each with its undo, once |
 
 Once a session has edited files, every moment also carries the new type and lint errors in the change (compared with its base) as soon as the project's checkers have run after those edits. The hub checks a worktree 0.4 s after its edits go quiet. The check usually finishes between one moment and the next, so the errors arrive with the agent's next read, edit or prompt, not with the edit itself. Errors in files the session edited come first, then errors in other files, such as callers of a function whose signature changed. Before stopping, the hook waits up to 6 s for a check that's due. Errors are reported only once a check has started after the last edit to their file.
 
@@ -949,6 +950,19 @@ Block until something happens to your work, then return the event. Same targets 
 
 For waits longer than about 10 minutes, run `gm wait --pr N --until …` as a background shell command instead (see the [CLI reference](cli.md#gm-wait)).
 
+### `effects`
+
+What agents did outside the repository, each with the command that undoes it: containers, databases, background processes, worktrees, installs, cluster and cloud changes, pull requests, pushes and deploys, read from the shell commands the agent's hooks report; and the hub watches and jobs agents started that are still there. When an agent stops, gittem lists what its session left, once.
+
+| Parameter | Type | |
+|---|---|---|
+| `session` | string | only this agent session's |
+| `all` | boolean | undone and handled ones too |
+| `done` | string | an id: mark it handled; a watch (`w-…`) is removed and a job (`job-…`) cancelled |
+| `project` | string | optional |
+
+Returns `effects` (each with `id`, `kind`, `what`, `undo`, `url`, `session`, `cwd`, `at`, `open`, `closed_by`) and `text`. CLI: [`gm effects`](cli.md#gm-effects).
+
 ### `worktrees`
 
 Make and remove git worktrees through gittem instead of `git worktree`. A new one is ready to work in in about a second: packages installed, local files copied, local services on their own ports. See [the guide](../guide/worktrees.md). The repository is the one `gm mcp` runs in.
@@ -1091,7 +1105,8 @@ Run a shell command as a job on a node and wait for it to finish (up to 10 minut
 
 | Parameter | Type | |
 |---|---|---|
-| `command` | string | the command; required unless `affected` |
+| `command` | string | the command; required unless `affected` or `cancel` |
+| `cancel` | string | a job id: stop that job instead of running one |
 | `node` | string | a node id, or `auto` (default): always-on machines first, then cloud, laptops last |
 | `affected` | boolean | run only the tests the current change affects. `command` is then optional: a template where `{tests}` becomes the selected test paths, e.g. `uv run pytest -q {tests}` |
 | `base` | string | with `affected`: base revision (default: the base branch (see `gm` [The base branch](cli.md#the-base-branch))) |

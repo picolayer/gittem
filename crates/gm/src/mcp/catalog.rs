@@ -52,6 +52,7 @@ const GISTS: &[(&str, &str)] = &[
     ("inbox", "messages for you"),
     ("board", "the team's task board"),
     ("lease_paths", "tell teammates you're about to change paths"),
+    ("effects", "what you did outside the repository, and how to undo it"),
     ("list_nodes", "machines that can run jobs"),
     ("run_job", "run a command on a machine, or only the affected tests"),
 ];
@@ -508,9 +509,19 @@ fn own_tools() -> Value {
             "inputSchema": { "type": "object", "properties": { "paths": { "type": "array", "items": { "type": "string" } }, "minutes": { "type": "integer" }, "note": { "type": "string" }, "release": { "type": "string" }, "project": project } }
         },
         {
+            "name": "effects",
+            "description": "What agents did outside the repository: containers, databases, background processes, hub watches and jobs, pull requests, pushes, installs, deploys and cloud changes, read from the commands your hooks report, each with the command that undoes it. A stop lists what your session leaves. done: an id marks one handled (a watch is removed, a job cancelled).",
+            "inputSchema": { "type": "object", "properties": {
+                "session": { "type": "string", "description": "Only this agent session's." },
+                "all": { "type": "boolean", "description": "Undone and handled ones too." },
+                "done": { "type": "string" },
+                "project": project
+            } }
+        },
+        {
             "name": "run_job",
             "description": "Run a shell command as a job on a gittem node and wait for it to finish (max 10 min). node = 'auto' uses the placement policy (always-on machines first, then cloud, laptops last). The job runs in the node's checkout of the project, or in a snapshot synced from the hub. affected = true runs only the tests the current change affects (vs the base); command is then optional, a template where {tests} is replaced by the selected test paths (e.g. 'uv run pytest -q {tests}'). If nothing is affected, no job runs and the result says so. stage runs the command with that stage's secrets (as `gm run --stage`): only stages the project's policy lets agents use, values in the output replaced with [secret:NAME]. Never put secret values in the command.",
-            "inputSchema": { "type": "object", "properties": { "command": { "type": "string" }, "node": { "type": "string" }, "project": project, "stage": { "type": "string", "description": "Secrets stage, e.g. development (see the secrets tool)." }, "affected": { "type": "boolean" }, "base": { "type": "string", "description": "With affected: base revision (default main/master)." } } }
+            "inputSchema": { "type": "object", "properties": { "command": { "type": "string" }, "cancel": { "type": "string", "description": "A job id: stop that job instead." }, "node": { "type": "string" }, "project": project, "stage": { "type": "string", "description": "Secrets stage, e.g. development (see the secrets tool)." }, "affected": { "type": "boolean" }, "base": { "type": "string", "description": "With affected: base revision (default main/master)." } } }
         }
     ])
 }

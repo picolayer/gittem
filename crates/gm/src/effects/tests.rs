@@ -1,0 +1,107 @@
+//! Reading side effects from shell commands, matching their undo, and keeping the ledger.
+
+use super::*;
+
+fn one(cmd: &str, output: &str) -> Effect {
+    let mut e = recognize(cmd, output);
+    assert_eq!(e.len(), 1, "{cmd}: {e:?}");
+    e.remove(0)
+}
+
+fn undo(cmd: &str, output: &str) -> String {
+    one(cmd, output).undo.unwrap_or_default()
+}
+
+#[test]
+fn reads_what_a_command_leaves_outside_the_repository() {
+    let pr = one("gh pr create --fill", "Creating pull request\nhttps://github.com/acme/app/pull/42\n");
+    assert_eq!((pr.kind.as_str(), pr.what.as_str()), ("pull_request", "opened pull request #42"));
+    assert_eq!(pr.undo.as_deref(), Some("gh pr close https://github.com/acme/app/pull/42"));
+    assert_eq!(pr.url.as_deref(), Some("https://github.com/acme/app/pull/42"));
+    // Without the URL in the output, nothing is known to undo.
+    assert!(recognize("gh pr create --fill", "aborted").is_empty());
+
+    let pushed = recognize(
+        "git push -u origin feat/x && git push origin v1.2.0",
+        " * [new branch]      feat/x -> feat/x\n * [new tag]         v1.2.0 -> v1.2.0\n",
+    );
+    let undos: Vec<_> = pushed.iter().filter_map(|e| e.undo.as_deref()).collect();
+    assert_eq!(undos, ["git push origin --delete feat/x", "git push origin --delete v1.2.0"]);
+
+    assert_eq!(undo("docker run -d --name pg -p 5432:5432 postgres:17", ""), "docker rm -f pg");
+    let id = "a".repeat(64);
+    assert_eq!(undo("docker run --rm -d redis", &id), format!("docker rm -f {}", &id[..12]));
+    assert!(recognize("docker run --rm alpine echo hi", "").is_empty(), "not detached: it ended with the command");
+    let compose = one("cd infra && docker compose -f dev.yml up -d", "");
+    assert_eq!((compose.undo.as_deref(), compose.here), (Some("docker compose -f dev.yml down"), true));
+    assert!(recognize("docker compose up", "").is_empty());
+
+    assert_eq!(undo("createdb -h localhost -U me scratch_db", ""), "dropdb -h localhost -U me scratch_db");
+    assert_eq!(undo("psql -c 'CREATE DATABASE t1'", ""), "dropdb t1");
+    let kept = one("APP_TEST_KEEP_DB=1 uv run pytest tests/db", "");
+    assert_eq!((kept.kind.as_str(), kept.undo), ("kept_data", None));
+
+    assert_eq!(undo("npm install -g @acme/cli", ""), "npm uninstall -g @acme/cli");
+    assert_eq!(undo("cargo install ripgrep --locked", ""), "cargo uninstall ripgrep");
+    assert!(recognize("npm install left-pad", "").is_empty(), "a project dependency is in the repository");
+
+    assert_eq!(undo("kubectl apply -f k8s/dev.yaml -n dev", ""), "kubectl delete -f k8s/dev.yaml -n dev");
+    assert_eq!(undo("kubectl create secret generic api-key --from-literal=a=b", ""), "kubectl delete secret api-key");
+    assert_eq!(undo("helm upgrade --install web ./chart -n dev", ""), "helm uninstall web -n dev");
+    assert_eq!(undo("kind create cluster --name scratch", ""), "kind delete cluster --name scratch");
+
+    assert_eq!(undo("aws s3 mb s3://scratch-bucket --profile dev", ""), "aws s3 rb s3://scratch-bucket --profile dev");
+    assert_eq!(undo("aws s3 cp out.json s3://b/out.json", ""), "aws s3 rm s3://b/out.json");
+    assert!(recognize("aws s3 cp s3://b/out.json .", "").is_empty(), "a download changes nothing there");
+    assert!(recognize("aws s3 ls s3://b", "").is_empty());
+    assert_eq!(one("aws lambda update-function-code --function-name f --zip-file fileb://f.zip", "").kind, "cloud");
+    assert!(recognize("aws sts get-caller-identity", "").is_empty());
+
+    assert_eq!(
+        undo("vercel deploy", "Preview: https://app-abc123.vercel.app"),
+        "vercel remove https://app-abc123.vercel.app --yes"
+    );
+    assert!(recognize("vercel --version", "").is_empty());
+
+    let bg = one("nohup npm run dev > dev.log 2>&1 &", "");
+    assert_eq!(bg.kind, "background");
+    assert!(bg.undo.unwrap().starts_with("pkill -f "));
+    assert_eq!(one("python -m http.server 8000 &", "").kind, "background");
+    assert!(recognize("gm wait --pr 4 --until ready &", "").is_empty(), "it ends on its own");
+    assert!(recognize("make build && make test", "").is_empty());
+    assert_eq!(undo("tmux new -d -s api 'make run'", ""), "tmux kill-session -t api");
+    assert_eq!(undo("git worktree add ../wt-fix -b fix", ""), "git worktree remove ../wt-fix");
+}
+
+#[test]
+fn sees_when_a_command_undoes_one() {
+    assert!(undoes("gh pr close 42 --comment 'not needed'", "gh pr close https://github.com/acme/app/pull/42"));
+    assert!(!undoes("gh pr merge 42", "gh pr close https://github.com/acme/app/pull/42"));
+    assert!(undoes("docker stop pg; docker rm pg", "docker rm -f pg"));
+    assert!(!undoes("docker rm other", "docker rm -f pg"));
+    assert!(undoes("cd infra && docker compose -f dev.yml down -v", "docker compose -f dev.yml down"));
+    assert!(undoes("sudo dropdb -h localhost -U me scratch_db", "dropdb -h localhost -U me scratch_db"));
+    assert!(!undoes("dropdb -U me scratch_db", "dropdb -h db.internal -U me scratch_db"), "maybe another server");
+    assert!(may_undo("docker compose down"));
+    assert!(may_undo("pkill -f vite"));
+    assert!(!may_undo("cargo test -p gm"));
+    assert!(leftover("container") && !leftover("pull_request"));
+}
+
+#[test]
+fn keeps_one_open_entry_per_effect_and_closes_what_is_undone() {
+    let dir = std::env::temp_dir().join(format!("gm-effects-{}", uuid::Uuid::new_v4().simple()));
+    let file = dir.join("hub-effects.json");
+    let store = Store::open(Some(file.clone()));
+    let who = Who { session: Some("s1".into()), cwd: Some("/w".into()), ..Default::default() };
+    let pg = recognize("docker run -d --name pg postgres", "");
+    assert_eq!(store.record(&who, pg.clone()).len(), 1);
+    assert!(store.record(&who, pg).is_empty(), "the same container twice is one entry");
+    store.record(&who, recognize("createdb scratch", ""));
+    let other = Who { session: Some("s2".into()), ..Default::default() };
+    assert_eq!(store.undone_by(&other, "docker rm -f pg"), 0, "another session's undo isn't this one's");
+    assert_eq!(store.undone_by(&who, "docker rm -f pg"), 1);
+    let open: Vec<_> = Store::open(Some(file)).list(Entry::open).into_iter().map(|e| e.effect.undo.unwrap()).collect();
+    assert_eq!(open, ["dropdb scratch"], "closed and kept on disk");
+    let _ = std::fs::remove_dir_all(dir);
+}

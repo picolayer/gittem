@@ -25,6 +25,7 @@ mod ci;
 mod code;
 mod context;
 mod deps;
+mod effects;
 mod local_services;
 mod nodes;
 mod projects;
@@ -43,6 +44,7 @@ use code::{
 };
 use context::{context_answer, context_ledger, edit_post, notes_get, notes_post, why_get};
 use deps::{deps_inventory, deps_package, deps_sbom};
+use effects::{effect_done, effects};
 use local_services::{local_service_action, local_service_logs, local_services};
 use nodes::{cancel_job, create_job, job, jobs, node_connect, nodes};
 use projects::{add_project, projects, reindex_project, remove_project};
@@ -120,6 +122,8 @@ pub fn router() -> Router<SharedHub> {
         .route("/watches/{id}", delete(remove_watch))
         .route("/watch/events", get(watch_events))
         .route("/ready", get(ready))
+        .route("/effects", get(effects))
+        .route("/effects/{id}/done", post(effect_done))
         .route("/code/reindex", post(code_reindex))
         .route("/code/changes", get(code_changes))
         .route("/deps", get(deps_inventory))

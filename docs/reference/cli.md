@@ -439,6 +439,40 @@ Ready means CI passed on the last commit, the approval GitHub requires, claude[b
 ```
 
 While it waits, the hub looks again whenever the pull request changes (a push, checks, a review, a comment), at the next review's deadline, and every 90 seconds at least. The MCP tool `wait_for` takes `events: ["ready"]` and answers the same; a `watch` with `ready` and `not_ready` events can wake an agent.
+## `gm effects`
+
+What agents did outside their repositories, each with the command that undoes it: what's still there by default, newest first.
+
+```
+gm effects [--all] [--session ID] [--project P] [--limit N] [--json]
+gm effects --done ID
+```
+
+| Flag | Meaning |
+|---|---|
+| `--all` | Undone and handled ones too, with what closed each |
+| `--session <ID>` | Only one agent session's |
+| `--done <ID>` | Mark one handled (`fx-…`); a hub watch (`w-…`) is removed and a job (`job-…`) cancelled |
+| `--json` | The entries as JSON |
+
+What's recorded:
+
+- **From the agent's shell commands**, read by its [hooks](#gm-context) after each command: containers and compose stacks started detached, databases created and test data kept (`…KEEP…=1`), processes left in the background (`&`, `nohup`, `tmux`, `screen`), worktrees added, global installs (`npm -g`, `cargo install`, `brew`, `pipx`, `uv tool`, `go install`), cluster changes (`kubectl apply`/`create`, `helm install`, `kind`, `k3d`, `minikube`), pull requests, issues and releases opened, branches and tags pushed, deploys (Vercel) and cloud changes (AWS, gcloud, az, fly, terraform and others). The undo comes from the command and its output: the pull request's URL, the container's id, the pushed ref.
+- **The hub's own**: watches and jobs an agent started that are still there. `gm wait` removes its own watch.
+
+A later command that runs the undo closes the entry (`docker rm -f pg` closes `docker run -d --name pg …`), and so does a worktree that's gone. When an agent stops, gittem lists what its session left that's usually only for a session (a container, a background server, a watch, a job), with everything else it made outside the repository, once, so the agent can undo what it doesn't need and tell you what stays.
+
+```
+$ gm effects
+Still there:
+- [w-2bf7a4db] hub watch `w-2bf7a4db` on `feat/retry` (ci_failed, merged): undo with `gm tool watch remove=w-2bf7a4db`
+- [job-17bb7fda] job `job-17bb7fda` still running on build-box: `sleep 300`: undo with `gm tool run_job cancel=job-17bb7fda`
+- [fx-466bdab9] left running in the background: `npm run dev`: undo with `pkill -f 'npm run dev'`
+- [fx-b302c4d3] opened pull request #42 (https://github.com/acme/app/pull/42): undo with `gh pr close https://github.com/acme/app/pull/42`
+```
+
+The ledger is kept in `hub-effects.json` in the hub's folder (the newest 2000). Same as the MCP [`effects`](mcp.md#effects) tool.
+
 ## `gm check`
 
 Verify the enforced rules in `.gittem/checks.yaml`. By default only files changed against the base are checked (committed since the merge-base, plus staged, unstaged and untracked files). File format: [checks.md](checks.md).

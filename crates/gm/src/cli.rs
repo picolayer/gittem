@@ -645,6 +645,30 @@ pub(super) enum Cmd {
         #[arg(long, env = "GITTEM_TOKEN", global = true)]
         token: Option<String>,
     },
+    /// What agents did outside their repositories (containers, databases, background processes,
+    /// hub watches and jobs, pull requests, pushes, installs, deploys, cloud changes), each with
+    /// the command that undoes it. What's still there by default.
+    Effects {
+        /// Undone and handled ones too.
+        #[arg(long)]
+        all: bool,
+        /// Only one agent session's.
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long)]
+        project: Option<String>,
+        /// Mark one handled (`fx-…`), or remove a watch (`w-…`) or cancel a job (`job-…`).
+        #[arg(long, value_name = "ID")]
+        done: Option<String>,
+        #[arg(long)]
+        limit: Option<usize>,
+        #[arg(long)]
+        json: bool,
+        #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420")]
+        hub: String,
+        #[arg(long, env = "GITTEM_TOKEN")]
+        token: Option<String>,
+    },
     /// Messages from teammates and their agents for you (or for the branch checked out here).
     /// Reading changes nothing; --ack marks messages read. With --pending it prints only unread
     /// ones to stderr and exits 2 when there are any, for agent hooks (a Claude Code Stop hook

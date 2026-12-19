@@ -657,6 +657,20 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 json!({ "leases": b["leases"] })
             }
         }
+        "effects" if !s("done").is_empty() => {
+            c.post(&format!("/effects/{}/done", urlencode(&s("done"))), json!({})).await?
+        }
+        "effects" => {
+            let all = args["all"].as_bool() == Some(true);
+            let mut q = format!("/effects?all={all}{}", proj(args, false));
+            if !s("session").is_empty() {
+                q.push_str(&format!("&session={}", urlencode(&s("session"))));
+            }
+            c.get(&q).await?
+        }
+        "run_job" if !s("cancel").is_empty() => {
+            c.post(&format!("/jobs/{}/cancel", urlencode(&s("cancel"))), json!({})).await?
+        }
         "run_job" => {
             let node = if s("node").is_empty() { "auto".to_string() } else { s("node") };
             let mut body = json!({ "command": s("command"), "node": node });

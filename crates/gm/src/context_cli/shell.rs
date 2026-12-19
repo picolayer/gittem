@@ -220,62 +220,7 @@ fn commands(line: &str) -> Vec<Vec<String>> {
 /// The commands of a command line, each with whether it reads the one before it through a pipe:
 /// `make | grep error` filters make's output and searches nothing.
 fn piped_commands(line: &str) -> Vec<(bool, Vec<String>)> {
-    let (mut out, mut cmd, mut word) = (Vec::new(), Vec::new(), None::<String>);
-    let (mut piped, mut prev) = (false, '\0');
-    let mut it = line.chars().peekable();
-    while let Some(c) = it.next() {
-        match c {
-            '\'' => {
-                let w = word.get_or_insert_with(String::new);
-                for d in it.by_ref() {
-                    if d == '\'' {
-                        break;
-                    }
-                    w.push(d);
-                }
-            }
-            '"' => {
-                let w = word.get_or_insert_with(String::new);
-                while let Some(d) = it.next() {
-                    match d {
-                        '"' => break,
-                        '\\' => {
-                            if let Some(e) = it.next() {
-                                if !matches!(e, '"' | '\\' | '$' | '`') {
-                                    w.push('\\');
-                                }
-                                w.push(e);
-                            }
-                        }
-                        _ => w.push(d),
-                    }
-                }
-            }
-            '\\' => {
-                if let Some(e) = it.next() {
-                    word.get_or_insert_with(String::new).push(e);
-                }
-            }
-            '|' | ';' | '&' | '\n' => {
-                cmd.extend(word.take());
-                if !cmd.is_empty() {
-                    out.push((piped, std::mem::take(&mut cmd)));
-                }
-                // A lone `|` (or `|&`) pipes; `||` runs the next command on its own.
-                if !(c == '&' && prev == '|') {
-                    piped = c == '|' && prev != '|' && it.peek() != Some(&'|');
-                }
-            }
-            c if c.is_whitespace() => cmd.extend(word.take()),
-            c => word.get_or_insert_with(String::new).push(c),
-        }
-        prev = c;
-    }
-    cmd.extend(word.take());
-    if !cmd.is_empty() {
-        out.push((piped, cmd));
-    }
-    out
+    crate::text::shell_commands(line).into_iter().map(|c| (c.piped, c.words)).collect()
 }
 
 #[cfg(test)]

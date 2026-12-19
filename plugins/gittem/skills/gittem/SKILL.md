@@ -30,4 +30,6 @@ gittem's MCP server lists `explore`, `read_symbol`, `find_references`, `check_ch
 
 Don't poll CI. Run `gm wait --pr <number> --until ready` in the background. It returns when the pull request is ready to merge as the repository defines it (CI, the reviews the team waits for, every review thread answered), or earlier with what needs you: failed CI, changes requested, a conflict, review threads to answer. Don't call it ready before that. When CI fails, `ci_failure` gives the failing tests with their assertions, read from the logs.
 
+Before you stop, undo what you started only for this task: containers, background servers, watches, jobs. gittem lists what your session left outside the repository with the command that undoes each (`gm effects`); tell the user what stays.
+
 When a test fails that gittem says is flaky, run it again before changing code for it. When it says a test fails on the base too, or fails for this machine's setup, it isn't your change's: don't change code for it. When nothing has said, `gittem` → `failures` (or `gm failures --baseline`) runs the test on the base and tells you.

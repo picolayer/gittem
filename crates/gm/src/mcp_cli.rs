@@ -89,6 +89,7 @@ pub const CLI: &[(&str, Agent)] = {
         ("team join", Only(TRUST)),
         ("team trust", Only(TRUST)),
         ("inbox", Tool("inbox")),
+        ("effects", Tool("effects")),
         ("send", Tool("send_message")),
         ("cache run", Tool("cache")),
         ("cache stats", Tool("cache")),
