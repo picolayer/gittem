@@ -31,6 +31,9 @@ use crate::text::hash;
 /// Above this many changed files a piece of work is a mass change (a rename, a reformat): it's
 /// listed with its files but not diffed line by line.
 const MAX_FILES_FOR_HUNKS: usize = 1500;
+/// Untracked files whose lines are read for the names they use, and the size of each.
+const MAX_UNTRACKED_READ: usize = 200;
+const MAX_UNTRACKED_BYTES: u64 = 256 * 1024;
 /// Hunks this close (in lines) conflict: git merges changes with an unchanged line between them,
 /// and conflicts on overlapping or touching ones.
 const NEAR: u32 = 1;
@@ -206,6 +209,20 @@ fn parse_hunks(diff: &str, into: &mut Diff) {
     }
     flush(into, &file, new_file, &mut cur, &mut body);
     into.names.settle();
+}
+
+/// A new file's lines, read as a diff that adds them all. Binary and large files are skipped.
+fn read_new_file(path: &Path, rel: &str, names: &mut breaks::Uses) {
+    if std::fs::metadata(path).map_or(true, |m| !m.is_file() || m.len() > MAX_UNTRACKED_BYTES) {
+        return;
+    }
+    let Ok(text) = std::fs::read_to_string(path) else { return };
+    if text.contains('\0') {
+        return;
+    }
+    for (n, l) in text.lines().enumerate() {
+        names.read(rel, &format!("+{l}"), n as u32 + 1);
+    }
 }
 
 fn diff_range(dir: &Path, from: &str, to: Option<&str>, paths: &[String]) -> Diff {
@@ -511,11 +528,17 @@ pub fn compute(
                     if it.from_head.is_none() {
                         // Untracked new files count as added.
                         if let Some(u) = git::read(&it.dir, &["ls-files", "--others", "--exclude-standard"]) {
-                            for f in u.lines().take(MAX_FILES_FOR_HUNKS) {
+                            for (k, f) in u.lines().take(MAX_FILES_FOR_HUNKS).enumerate() {
                                 d.files.entry(f.to_string()).or_default();
                                 // Unknown content: hash the path with the worktree, so two never match.
                                 d.added.insert(f.to_string(), hash(&format!("{}:{f}", it.work.id)));
+                                // The names it uses: an agent's new module stays untracked until it
+                                // commits, and is where it starts using what other work removes.
+                                if k < MAX_UNTRACKED_READ {
+                                    read_new_file(&it.dir.join(f), f, &mut d.names);
+                                }
                             }
+                            d.names.settle();
                         }
                     }
                     out.lock().unwrap()[i] = Some(d);
@@ -769,6 +792,27 @@ mod tests {
         assert_eq!(shift(10, &m), 12);
         assert_eq!(shift(21, &m), 22);
         assert_eq!(shift(30, &m), 31);
+    }
+
+    #[test]
+    fn a_new_files_uses_are_read() {
+        let d = std::env::temp_dir().join(format!("gm-newfile-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(
+            d.join("report.py"),
+            "from app.config import load_settings\n\ndef build_report():\n    return load_settings()\n",
+        )
+        .unwrap();
+        std::fs::write(d.join("blob.bin"), b"load_settings\0\x01").unwrap();
+        let mut names = breaks::Uses::default();
+        read_new_file(&d.join("report.py"), "report.py", &mut names);
+        read_new_file(&d.join("blob.bin"), "blob.bin", &mut names);
+        names.settle();
+        let (file, line) = names.uses("load_settings").expect("the new file uses it");
+        assert_eq!((&**file, *line), ("report.py", 1));
+        // What it defines isn't a use of something removed elsewhere.
+        assert!(names.uses("build_report").is_none());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
