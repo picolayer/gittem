@@ -271,6 +271,7 @@ How files are ranked, with no model involved:
 - **What the question names exactly:** a file path (also one from another machine's traceback or a link to a code host), a dotted module, `Class.method`, an identifier written as code (a `camelCase` API field also finds its `snake_case` resolver). A file that defines it ranks higher.
 - **The best symbol:** a function that matches several of the words counts for more than the same words spread over a long file.
 - **The dependency graph:** files that use or are used by the best matches move up a little; a file most of the code uses gains as little from each as it gives.
+- **One app:** when the first file stands out, files of other apps and packages that neither use its app nor are used by it move down. Apps are the folders of package manifests, or `explore.apps` in [project settings](cli.md#project-settings-gittemprojectyaml).
 - **Tests come after code**, unless `tests` is true or the question is about how the tests run (their fixtures, conftest files, test database or session): then conftest files and test helpers rank like code.
 
 The answer starts with `Low confidence: …` when nothing stands out: the first files score about the same and none is a name the question gives. It says what to try instead.

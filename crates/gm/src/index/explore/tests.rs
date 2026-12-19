@@ -174,6 +174,40 @@ fn says_when_nothing_stands_out() {
 }
 
 #[test]
+fn a_clear_best_match_keeps_the_list_in_its_app() {
+    let mut files: Vec<(String, String)> = vec![
+        ("web/package.json".into(), r#"{"name":"web","scripts":{"dev":"vite"}}"#.into()),
+        (
+            "web/src/UsersTable.tsx".into(),
+            "export function UsersTable({ rows }) {\n  // The search text is the name; the email is only shown.\n  const searchText = (r) => r.name;\n  return rows.filter((r) => searchText(r));\n}\n".into(),
+        ),
+        ("web/src/table/search.ts".into(), "export function matchSearch(searchText: string, value: string) {\n  return value.includes(searchText);\n}\n".into()),
+        ("web/src/Filters.tsx".into(), "export const Filters = () => {\n  // filter the table rows\n  return null;\n};\n".into()),
+        ("mobile/Field.csproj".into(), "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n".into()),
+    ];
+    for name in ["Contacts", "Users", "Members", "Assignees"] {
+        files.push((
+            format!("mobile/ViewModels/{name}ViewModel.cs"),
+            format!("public class {name}ViewModel\n{{\n    // Search users by name or email.\n    public string SearchText {{ get; set; }}\n    public string Email {{ get; set; }}\n}}\n"),
+        ));
+    }
+    let files: Vec<(&str, String)> = files.iter().map(|(p, s)| (p.as_str(), s.clone())).collect();
+    let t = repo(&files);
+    let q = "The UsersTable search doesn't find a user by email: its search text is the name, not the email. Filter the table by either.";
+    let r = ask(&t, q);
+    assert_eq!(r.files[0].path, "web/src/UsersTable.tsx", "{:#?}", r.files);
+    let last_web = r.files.iter().rposition(|f| f.path.starts_with("web/")).unwrap();
+    let first_mobile = r.files.iter().position(|f| f.path.starts_with("mobile/")).unwrap_or(usize::MAX);
+    assert!(last_web < first_mobile, "{:#?}", r.files);
+    // Told that they are one app, it keeps them together.
+    std::fs::create_dir_all(t.join(".gittem")).unwrap();
+    std::fs::write(t.join(".gittem/project.yaml"), "explore:\n  apps: [client]\n").unwrap();
+    let r = ask(&t, q);
+    assert!(r.files.iter().take(4).any(|f| f.path.starts_with("mobile/")), "{:#?}", r.files);
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+#[test]
 fn ranks_test_infrastructure_like_code_for_questions_about_test_runs() {
     let t = repo(&[
         (
