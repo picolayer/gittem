@@ -32,7 +32,24 @@ pub struct Settings {
     pub rebase_after_commits: u64,
     /// …or this many days after the first commit the branch is missing.
     pub rebase_after_days: u64,
+    /// The files that instruct agents (git pathspecs): when the base changed one since the
+    /// branch parted from it, the session is told which, and how to read the current version.
+    pub instructions: Option<Vec<String>>,
 }
+
+/// Agent instructions as the common tools read them.
+const INSTRUCTIONS: [&str; 10] = [
+    ":(glob)**/CLAUDE.md",
+    ":(glob)**/AGENTS.md",
+    ":(glob)**/GEMINI.md",
+    ".claude/rules",
+    ".claude/skills",
+    ".claude/agents",
+    ".claude/commands",
+    ".cursor/rules",
+    ".github/copilot-instructions.md",
+    ".github/instructions",
+];
 
 impl Default for Settings {
     fn default() -> Self {
@@ -43,6 +60,7 @@ impl Default for Settings {
             every: 300,
             rebase_after_commits: 30,
             rebase_after_days: 3,
+            instructions: None,
         }
     }
 }
@@ -350,6 +368,8 @@ pub struct Behind {
     pub days: u64,
     /// Files changed both on the branch (committed or not) and on the base since they parted.
     pub both_changed: Vec<String>,
+    /// Agent instructions the base changed since they parted, and how: added, changed, removed.
+    pub instructions: Vec<(String, &'static str)>,
     pub rebase: bool,
     pub why: Option<String>,
     pub command: Option<String>,
@@ -407,6 +427,7 @@ pub fn behind(root: &Path, s: &Settings, base: Option<&str>) -> Option<Behind> {
         ours.extend(files(git::read_trimmed(root, &["ls-files", "-z", "--others", "--exclude-standard"])));
         both_changed = ours.intersection(&theirs).cloned().collect();
     }
+    let instructions = if behind > 0 { instructions_changed(root, s, &mb, &base_sha) } else { vec![] };
     let on_base = branch.as_deref() == Some(short.as_str());
     let mut reasons = Vec::new();
     if behind >= s.rebase_after_commits {
@@ -417,6 +438,9 @@ pub fn behind(root: &Path, s: &Settings, base: Option<&str>) -> Option<Behind> {
     }
     if !both_changed.is_empty() {
         reasons.push(format!("{} of your changed files also changed on {base}", both_changed.len()));
+    }
+    if !instructions.is_empty() {
+        reasons.push(format!("{} changed on {base}", plural(instructions.len(), "agent instruction file")));
     }
     let rebase = behind > 0 && !reasons.is_empty();
     let dirty =
@@ -433,6 +457,7 @@ pub fn behind(root: &Path, s: &Settings, base: Option<&str>) -> Option<Behind> {
         ahead,
         days,
         both_changed,
+        instructions,
         rebase,
         why: (!reasons.is_empty()).then(|| reasons.join("; ")),
         command,
@@ -444,6 +469,37 @@ fn plural(n: usize, w: &str) -> String {
 }
 
 /// One line for an agent: how far behind, why it matters, what to run.
+/// The agent instructions changed between two commits, and how.
+fn instructions_changed(root: &Path, s: &Settings, from: &str, to: &str) -> Vec<(String, &'static str)> {
+    let specs: Vec<&str> = match &s.instructions {
+        Some(v) => v.iter().map(String::as_str).collect(),
+        None => INSTRUCTIONS.to_vec(),
+    };
+    if specs.is_empty() {
+        return vec![];
+    }
+    let mut args = vec!["diff", "--name-status", "--no-renames", "-z", from, to, "--"];
+    args.extend(specs);
+    let out = git::read_trimmed(root, &args).unwrap_or_default();
+    let parts: Vec<&str> = out.split('\0').filter(|p| !p.is_empty()).collect();
+    let mut v = parts
+        .chunks(2)
+        .filter_map(|c| {
+            let how = match c.first()?.chars().next()? {
+                'A' => "added",
+                'D' => "removed",
+                _ => "changed",
+            };
+            Some((c.get(1)?.to_string(), how))
+        })
+        .collect::<Vec<_>>();
+    // Whole-repository instructions first, then what was removed or added.
+    let top = |f: &str| !["CLAUDE.md", "AGENTS.md", "GEMINI.md"].iter().any(|n| f.rsplit('/').next() == Some(*n));
+    let order = |how: &str| ["removed", "added", "changed"].iter().position(|h| *h == how);
+    v.sort_by(|a, b| (top(&a.0), order(a.1), &a.0).cmp(&(top(&b.0), order(b.1), &b.0)));
+    v
+}
+
 pub fn advice(b: &Behind) -> String {
     let who = b.branch.as_deref().map(|x| format!("Branch `{x}`")).unwrap_or_else(|| "This checkout".into());
     let mut s = format!("{who} is {} behind `{}`", plural(b.behind as usize, "commit"), b.base);
@@ -456,6 +512,18 @@ pub fn advice(b: &Behind) -> String {
         let more =
             if b.both_changed.len() > 6 { format!(" and {} more", b.both_changed.len() - 6) } else { String::new() };
         s.push_str(&format!(" Changed on both sides, so a rebase may conflict: {}{more}.", list.join(", ")));
+    }
+    if !b.instructions.is_empty() {
+        let list: Vec<String> = b.instructions.iter().take(8).map(|(f, how)| format!("`{f}` ({how})")).collect();
+        let more =
+            if b.instructions.len() > 8 { format!(" and {} more", b.instructions.len() - 8) } else { String::new() };
+        s.push_str(&format!(
+            " The agent instructions on `{}` differ from the ones this session loaded: {}{more}. Until you rebase, \
+             follow the current ones: `git show {}:<path>`.",
+            b.base,
+            list.join(", "),
+            b.base
+        ));
     }
     if let Some(c) = &b.command {
         s.push_str(&format!(" Rebase now, while it's small: `{c}`, then run the affected tests again."));
@@ -568,6 +636,19 @@ mod tests {
         assert!(b.rebase);
         assert_eq!(b.command.as_deref(), Some("git rebase origin/main"));
         assert!(advice(&b).contains("`a.txt`"), "{}", advice(&b));
+
+        assert!(b.instructions.is_empty(), "{b:?}");
+
+        // Upstream adds an agent rule: named, with how to read it; the setting can turn it off.
+        run(&up, &["checkout", "-q", "main"]);
+        std::fs::create_dir_all(up.join(".claude/rules")).unwrap();
+        commit(&up, ".claude/rules/db.md", "never drop tables\n");
+        refresh(&me, &s, true);
+        let b = behind(&me, &s, None).unwrap();
+        assert_eq!(b.instructions, vec![(".claude/rules/db.md".to_string(), "added")], "{b:?}");
+        assert!(b.rebase && advice(&b).contains("`git show origin/main:<path>`"), "{}", advice(&b));
+        let none = Settings { instructions: Some(vec![]), ..Settings::default() };
+        assert!(behind(&me, &none, None).unwrap().instructions.is_empty());
 
         // After the rebase there is nothing to say.
         run(&me, &["rebase", "-q", "-X", "theirs", "origin/main"]);

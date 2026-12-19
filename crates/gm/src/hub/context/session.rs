@@ -65,6 +65,7 @@ pub(super) fn behind(root: &Path, items: &mut Vec<Item>) {
         u8::from(b.days >= s.rebase_after_days),
         b.both_changed.join(",")
     );
+    let worse = format!("{worse}|{}", b.instructions.iter().map(|(f, _)| f.as_str()).collect::<Vec<_>>().join(","));
     items.push(Item {
         key: format!("behind:{}:{:x}", b.base, hash(&worse)),
         kind: "behind",
