@@ -748,16 +748,21 @@ Each run is also kept in the project's coverage history ([`gm coverage`](cli.md#
 
 Comments that need attention: TODO/FIXME/HACK markers, placeholders left instead of code, commented-out code, lint and type-check suppressions by rule, comments naming functions that no longer exist, and the most used public code without a doc comment.
 
+Suppressions are judged against the project's own checker for each file: one it doesn't read does nothing, and is listed first with `inert` saying why. Under ty, `# type: ignore[arg-type]` (mypy's codes) is inert and `# ty: ignore[<rule>]` is what works; under mypy or pyright, `# ty: ignore` is inert; under biome, `eslint-disable` is. `suppressions_judged_by` names the checkers.
+
 | Parameter | Type | |
 |---|---|---|
 | `kind` | string | `markers`, `placeholders`, `commented_out`, `suppressions`, `stale` or `undocumented` (default: placeholders and markers) |
-| `path` | string | only items under this folder or file |
+| `path` | string | only this folder or file: totals and items count only what is under it |
 | `tests` | boolean | include test files |
 | `project` | string | optional |
 
 ```json
 {"totals":{"comment_lines_per_100_code":3.3,"public_documented":"167/715","markers":{"TODO":1},"placeholders":0,
-           "commented_out_blocks":0,"stale_refs":0,"suppressions":[{"kind":"noqa","count":10,"top_rules":[["BLE001",4],…]},…]},
+           "commented_out_blocks":0,"stale_refs":0,"suppressions":[{"kind":"noqa","count":10,"top_rules":[["BLE001",4],…]},
+           {"kind":"type: ignore","count":3,"inert":2,"top_rules":[["union-attr",2]]},…]},
+ "suppressions_judged_by":["python lint: ruff","python typecheck: ty"],
+ "hint":"2 suppression comments (2 outside tests) do nothing under the project's own checkers (`inert` says why): …",
  "placeholders":[],
  "markers":[{"at":"crates/gm/src/comments.rs:32","kind":"TODO","text":"…"}]}
 ```

@@ -204,17 +204,37 @@ pub(super) fn comments_view(r: &Value, kind: &str, path: &str, tests: bool) -> V
             "markers": r["marker_counts"],
             "placeholders": t["placeholders"],
             "commented_out_blocks": if tests { r["commented_out_total"].clone() } else { t["commented_out"].clone() },
-            "suppressions": r["suppression_counts"].as_array().map(|a| a.iter().map(|k| json!({"kind": k["kind"], "count": k["count"], "top_rules": k["rules"]})).collect::<Vec<_>>()),
+            "suppressions": r["suppression_counts"].as_array().map(|a| a.iter().map(|k| {
+                let mut o = json!({"kind": k["kind"], "count": k["count"], "top_rules": k["rules"]});
+                if k["inert"].as_u64().unwrap_or(0) > 0 {
+                    o["inert"] = k["inert"].clone();
+                }
+                o
+            }).collect::<Vec<_>>()),
             "stale_refs": t["stale_refs"],
         },
     });
+    if !path.is_empty() {
+        out["totals"]["path"] = json!(path);
+        out["totals"]["files"] = if tests { r["files"].clone() } else { t["files"].clone() };
+    }
+    if r["checkers"].as_array().is_some_and(|c| !c.is_empty()) {
+        out["suppressions_judged_by"] = r["checkers"].clone();
+    }
+    let inert = r["suppressions_inert"].as_u64().unwrap_or(0);
+    if inert > 0 {
+        let outside = t["suppressions_inert"].as_u64().unwrap_or(0);
+        out["hint"] = json!(format!(
+            "{inert} suppression comments ({outside} outside tests) do nothing under the project's own checkers (`inert` says why): fix or remove them. kind: suppressions lists them first."
+        ));
+    }
     let kinds: Vec<&str> = if kind.is_empty() { vec!["placeholders", "markers"] } else { vec![kind] };
     for k in kinds {
         let v = match k {
             "markers" => list("markers", &["kind", "text", "owner", "issue"]),
             "placeholders" => list("placeholders", &["text"]),
             "commented_out" => list("commented_out", &["lines", "preview"]),
-            "suppressions" => list("suppressions", &["kind", "rules"]),
+            "suppressions" => list("suppressions", &["kind", "rules", "inert"]),
             "stale" => list("stale_refs", &["text"]),
             "undocumented" => list("undocumented", &["name", "kind", "used_by"]),
             _ => continue,

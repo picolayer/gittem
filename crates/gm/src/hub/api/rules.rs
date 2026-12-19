@@ -60,11 +60,43 @@ pub(super) async fn rules(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) 
     scan_project(&hub, q, "rules", crate::rules::scan_with).await
 }
 
-pub(super) async fn comments(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Response {
-    scan_project(&hub, q, "comments", |_, idx| {
-        idx.map(crate::comments::analyze).ok_or_else(|| anyhow::anyhow!("the project isn't indexed yet"))
+#[derive(Deserialize)]
+pub(super) struct CommentsQ {
+    project: Option<String>,
+    /// A folder or file: totals and lists count only what is under it.
+    #[serde(default)]
+    path: String,
+}
+
+pub(super) async fn comments(State(hub): State<SharedHub>, Query(q): Query<CommentsQ>) -> Response {
+    let path = q.path.trim_matches('/').trim_start_matches("./").to_string();
+    if path.is_empty() || path == "." {
+        return scan_project(&hub, ProjQ { project: q.project }, "comments", |_, idx| {
+            idx.map(crate::comments::analyze).ok_or_else(|| anyhow::anyhow!("the project isn't indexed yet"))
+        })
+        .await;
+    }
+    // A folder's report is made on request: only its files are read.
+    let p = match hub.project(q.project.as_deref()) {
+        Ok(p) => p,
+        Err(e) => return project_err(e),
+    };
+    let id = p.id.clone();
+    let r = tokio::task::spawn_blocking(move || {
+        p.index()
+            .map(|idx| crate::comments::analyze_under(&idx, &path))
+            .ok_or_else(|| anyhow::anyhow!("the project isn't indexed yet"))
     })
-    .await
+    .await;
+    match r {
+        Ok(Ok(report)) => {
+            let mut v = serde_json::to_value(report).unwrap_or_default();
+            v["project"] = json!(id);
+            Json(v).into_response()
+        }
+        Ok(Err(e)) => err(StatusCode::BAD_REQUEST, e.to_string()),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
 }
 
 pub(super) async fn deadcode(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Response {
