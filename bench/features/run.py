@@ -83,19 +83,23 @@ def git(cwd, *args, check=True):
 
 def _rust_regex(name):
     src = (ROOT / "crates/gm/src/hub/conflicts/breaks.rs").read_text()
-    m = re.search(r"static " + name + r":.*?Regex::new\(\s*r\"(.*?)\"", src, re.S)
+    # A raw string, `r"…"` or `r#"…"#`, in the static's own initializer.
+    m = re.search(r"static " + name + r":[^;]*?Regex::new\(\s*r(#*)\"(.*?)\"\1\s*,?\s*\)", src, re.S)
     if not m:
         raise SystemExit(f"can't find the {name} regex in breaks.rs")
-    return re.compile(m.group(1))
+    return re.compile(m.group(2))
 
 
-DEF = _rust_regex("DEF")
-TOP = _rust_regex("TOP")
+# In the order `defines` in breaks.rs tries them.
+PATTERNS = [_rust_regex(n) for n in ("DEF", "METHOD", "TOP", "CONST")]
 
 
 def defines(code):
-    m = DEF.search(code) or TOP.search(code)
-    return m.group(1) if m else None
+    for p in PATTERNS:
+        m = p.search(code)
+        if m:
+            return m.group(1)
+    return None
 
 
 # ---------------------------------------------------------------------------------------------
