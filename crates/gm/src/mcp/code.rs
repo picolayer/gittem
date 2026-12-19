@@ -424,7 +424,8 @@ pub(super) async fn outline(c: &Client, args: &Value) -> anyhow::Result<Value> {
             )
         }
     };
-    let mut out = format!("{path} ({lang}, {lines} lines){origin}\n");
+    // One row per symbol (and per impl / receiver group), then a page of them within the budget.
+    let mut rows: Vec<String> = Vec::new();
     let mut group: Option<String> = None;
     for s in &syms {
         let mut depth = syms
@@ -435,10 +436,7 @@ pub(super) async fn outline(c: &Client, args: &Value) -> anyhow::Result<Value> {
         if depth == 0 && s.container.is_some() && matches!(lang, "rust" | "go") {
             let c = s.container.clone().unwrap_or_default();
             if group.as_deref() != Some(c.as_str()) {
-                out.push_str(&format!(
-                    "{}\n",
-                    if lang == "rust" { format!("impl {c}") } else { format!("methods of {c}") }
-                ));
+                rows.push(if lang == "rust" { format!("impl {c}") } else { format!("methods of {c}") });
                 group = Some(c);
             }
             depth = 1;
@@ -446,10 +444,41 @@ pub(super) async fn outline(c: &Client, args: &Value) -> anyhow::Result<Value> {
             group = None;
         }
         let head = s.sig.clone().unwrap_or_else(|| format!("{} {}", s.kind, s.name));
-        out.push_str(&format!("{}{}-{}\t{head}", "  ".repeat(depth), s.line, s.end_line));
+        let mut row = format!("{}{}-{}\t{head}", "  ".repeat(depth), s.line, s.end_line);
         if let Some(d) = &s.doc {
-            out.push_str(&format!("  // {d}"));
+            row.push_str(&format!("  // {d}"));
         }
+        rows.push(row);
+    }
+    let (offset, limit) = super::budget::paging(args, usize::MAX);
+    let all = super::budget::detail(args);
+    let asked = args.get("limit").is_some();
+    let mut shown: Vec<&String> = Vec::new();
+    let mut size = 0;
+    for r in rows.iter().skip(offset).take(if all { usize::MAX } else { limit }) {
+        if !all && !asked && !shown.is_empty() && size + r.len() > super::budget::BUDGET {
+            break;
+        }
+        size += r.len() + 1;
+        shown.push(r);
+    }
+    let mut out = format!("{path} ({lang}, {lines} lines){origin}\n");
+    let next = offset + shown.len();
+    if offset > 0 || next < rows.len() {
+        out.push_str(&format!(
+            "rows {}–{} of {}{}\n",
+            offset + 1,
+            next,
+            rows.len(),
+            if next < rows.len() {
+                format!(" (pass offset={next} for the next ones, or detail: true for all)")
+            } else {
+                String::new()
+            }
+        ));
+    }
+    for r in shown {
+        out.push_str(r);
         out.push('\n');
     }
     Ok(Value::String(out.trim_end().to_string()))

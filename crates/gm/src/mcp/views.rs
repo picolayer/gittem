@@ -549,7 +549,8 @@ pub(super) fn symbol_view(d: &Value, max_files: usize) -> Value {
 }
 
 /// Compact the rules report for an agent: unified rules by scope, then findings.
-pub(super) fn agent_rules_view(report: &Value, agent: &str) -> Value {
+pub(super) fn agent_rules_view(report: &Value, agent: &str, args: &Value) -> Value {
+    use super::budget;
     let empty = vec![];
     let rules: Vec<Value> = report["unified"]
         .as_array()
@@ -593,14 +594,54 @@ pub(super) fn agent_rules_view(report: &Value, agent: &str) -> Value {
     } else {
         "This project has no .gittem/checks.yaml, so no rule is machine-checked."
     };
-    json!({
+    let mut missing: std::collections::BTreeMap<String, usize> = Default::default();
+    for r in &rules {
+        for a in r["missing_for"].as_array().into_iter().flatten().filter_map(|a| a.as_str()) {
+            *missing.entry(a.to_string()).or_default() += 1;
+        }
+    }
+    let summary = json!({
+        "files": files.len(),
+        "rules": rules.len(),
+        "rules_by_scope": budget::counts(&rules, "scope"),
+        "rules_missing_for": missing,
+        "inconsistencies": findings.len(),
+        "inconsistencies_by_kind": budget::counts(&findings, "kind"),
+        "enforced_checks": enforced.len(),
+    });
+    if budget::detail(args) {
+        return json!({
+            "project": report["project"], "summary": summary, "files": files, "rules": rules,
+            "inconsistencies": findings, "enforced_checks": enforced, "enforced_note": note,
+        });
+    }
+    // A page of the rules; a few of the files and inconsistencies (each with its first rules).
+    let (rules, page) = budget::page(rules, args, 200, budget::BUDGET / 2, "rules");
+    let files_shown: Vec<Value> = files.iter().take(10).cloned().collect();
+    let findings_shown: Vec<Value> = findings
+        .iter()
+        .take(5)
+        .map(|f| json!({ "kind": f["kind"], "title": f["title"], "rules": budget::first(&f["rules"], 1) }))
+        .collect();
+    let mut out = json!({
         "project": report["project"],
-        "files": files,
+        "summary": summary,
         "rules": rules,
-        "inconsistencies": findings,
-        "enforced_checks": enforced,
+        "rules_page": page,
+        "files": files_shown,
+        "inconsistencies": findings_shown,
+        "enforced_checks": budget::first(&json!(enforced), 20),
         "enforced_note": note,
-    })
+    });
+    if files.len() > 10 || findings.len() > 5 || enforced.len() > 20 {
+        out["left_out"] = json!(format!(
+            "{} more instruction files, {} more inconsistencies and {} more checks; detail: true lists everything",
+            files.len().saturating_sub(10),
+            findings.len().saturating_sub(5),
+            enforced.len().saturating_sub(20)
+        ));
+    }
+    out
 }
 
 /// What an agent may use, by name.

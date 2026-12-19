@@ -13,6 +13,7 @@
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
+mod budget;
 mod catalog;
 mod change;
 mod checkout;
