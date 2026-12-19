@@ -109,12 +109,17 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
         _ => None,
     };
     let lifecycle = |m: &'static str, limit: u64| Some(Ask { moment: m, limit, ..Default::default() });
+    // A turn no person typed (a background task's notification) asks nothing.
+    let prompt = || {
+        let typed = v["prompt"].as_str().is_none_or(|p| crate::hub::context::human_text(p).is_some());
+        if typed { lifecycle("prompt", 8) } else { None }
+    };
     match d {
         Dialect::Claude => {
             let file = input["file_path"].as_str().or(input["notebook_path"].as_str()).map(String::from);
             match (event, tool) {
                 ("SessionStart", _) => lifecycle("session_start", 8),
-                ("UserPromptSubmit", _) => lifecycle("prompt", 8),
+                ("UserPromptSubmit", _) => prompt(),
                 ("PreToolUse", "Grep")
                     if !elsewhere(&cwd, &input["path"].as_str().map(|p| vec![p.to_string()]).unwrap_or_default()) =>
                 {
@@ -144,7 +149,7 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
             let patch = command().filter(|c| tool == "apply_patch" || c.contains("*** Begin Patch"));
             match (event, tool) {
                 ("SessionStart", _) => lifecycle("session_start", 8),
-                ("UserPromptSubmit", _) => lifecycle("prompt", 8),
+                ("UserPromptSubmit", _) => prompt(),
                 ("PreToolUse" | "PostToolUse", _) if patch.is_some() => {
                     let before = event == "PreToolUse";
                     let files = patch_files(&patch?, &cwd, before);
@@ -158,7 +163,7 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
         }
         Dialect::Gemini => match (event, tool) {
             ("SessionStart", _) => lifecycle("session_start", 8),
-            ("BeforeAgent", _) => lifecycle("prompt", 8),
+            ("BeforeAgent", _) => prompt(),
             ("BeforeTool", "read_file") => file_ask("read", 3, path("file_path"), vec![]),
             ("BeforeTool", "grep_search" | "search_file_content")
                 if !elsewhere(
@@ -450,7 +455,14 @@ mod tests {
         let v = json!({ "hook_event_name": "AfterTool", "tool_name": "run_shell_command", "cwd": cwd, "tool_input": { "command": "go test ./..." }, "tool_response": { "llmContent": "FAIL x", "returnDisplay": "FAIL x" } });
         assert_eq!(ask_for(Dialect::Gemini, &v).unwrap().output.as_deref(), Some("FAIL x"));
         for (e, m) in [("SessionStart", "session_start"), ("BeforeAgent", "prompt"), ("AfterAgent", "stop")] {
-            assert_eq!(ask_for(Dialect::Gemini, &json!({ "hook_event_name": e, "cwd": cwd })).unwrap().moment, m);
+            let v = json!({ "hook_event_name": e, "cwd": cwd, "prompt": "Why does `Batcher.flush` fail?" });
+            assert_eq!(ask_for(Dialect::Gemini, &v).unwrap().moment, m);
+        }
+        // A background task's notification is a user turn nobody typed: nothing to ask.
+        let note = "<task-notification>\n<task-id>b1</task-id>\n<summary>done: `Batcher.flush`</summary>\n</task-notification>";
+        for d in [Dialect::Claude, Dialect::Codex] {
+            let v = json!({ "hook_event_name": "UserPromptSubmit", "cwd": cwd, "prompt": note });
+            assert!(ask_for(d, &v).is_none());
         }
         // What Gemini is told before a call waits for that call to finish.
         let v = json!({ "session_id": format!("t-{}", uuid::Uuid::new_v4()), "tool_name": "read_file", "tool_input": { "file_path": "src/a.py" } });
@@ -471,5 +483,124 @@ mod tests {
         let t = touched(f.to_str().unwrap(), &["def helper():\n    pass"]);
         assert_eq!(t[0]["name"], "helper");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The hook calls of a session on a large monorepo, rebuilt in a small repository with
+    /// the same kinds of names. Background-task notifications, English words in a grep, a
+    /// commit-title regex and a long pasted transcript get nothing; only the grep for a rare
+    /// private helper gets a hint, once.
+    #[test]
+    fn a_session_is_told_only_about_code_it_plainly_looks_for() {
+        use crate::hub::context::{Request, answer};
+        let t = std::env::temp_dir().join(format!("gm-ctx-replay-{}", uuid::Uuid::new_v4()));
+        let w = |p: &str, c: &str| {
+            let f = t.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, c).unwrap();
+        };
+        w(
+            "mobile/App/Styles/DocStyleDefaults.cs",
+            "namespace App.Styles;\npublic static class DocStyleDefaults\n{\n    public static string GitHub => \"github\";\n}\n",
+        );
+        w("experiments/scan.py", "class _Match:\n    code: str = \"\"\n\n\ndef code():\n    return _Match()\n");
+        w("site/lib/scores.ts", "export function impact(value: unknown) {\n  return value;\n}\n");
+        w("site/components/page.tsx", "import { impact } from \"../lib/scores\";\nexport const x = impact(1);\n");
+        w("web/src/issues/form.ts", "export type Fix = { title: string };\nexport type Bug = { title: string };\n");
+        w("conftest.py", "def _outer_class_name(item):\n    return item\n");
+        w(
+            "scripts/split_tests.py",
+            "def _outer_class_name(item):\n    return item.cls\n\n\ndef split(items):\n    return [_outer_class_name(i) for i in items]\n",
+        );
+        w(
+            "src/app/api/context.py",
+            "class RequestContext:\n    async def ensure_can_read(self, kind, ident):\n        return None\n",
+        );
+        w(
+            "src/app/api/schema.py",
+            "class Query:\n    async def order_status(self, info):\n        return await info.context.ensure_can_read(1, 2)\n",
+        );
+        w("src/app/tools/plot.py", "def plot(name, anchor):\n    return name, anchor\n");
+        w("src/app/alerts/fixtures.py", "class AlertFixtures:\n    mobile = \"m\"\n");
+        let git = |a: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&t)
+                .args(["-c", "user.name=t", "-c", "user.email=t@localhost"])
+                .args(a)
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {a:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "init"]);
+        let hub = crate::hub::Hub::new("t".into(), "tok".into(), None);
+        let p = hub.add_project(t.to_str().unwrap(), None, true).unwrap();
+        hub.reindex_project(&p).unwrap();
+        let cwd = t.canonicalize().unwrap().to_string_lossy().into_owned();
+        let told = |v: Value| -> Vec<String> {
+            let Some(a) = ask_for(Dialect::Claude, &v) else { return vec![] };
+            let r = answer(
+                &hub,
+                &Request {
+                    moment: a.moment.into(),
+                    session: Some("s1".into()),
+                    cwd: Some(cwd.clone()),
+                    prompt: v["prompt"].as_str().map(String::from),
+                    pattern: a.pattern,
+                    ..Default::default()
+                },
+            );
+            r.items.into_iter().map(|i| i.text).collect()
+        };
+        let bash = |c: &str| json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": cwd, "tool_input": { "command": c } });
+        let prompt = |p: &str| json!({ "hook_event_name": "UserPromptSubmit", "cwd": cwd, "prompt": p });
+        let transcript = format!(
+            "Please look at the release notes. Here is the call transcript: {} and then we moved everything to GitHub, which DocStyleDefaults renders.",
+            "we talked about the plan for the week and what to ship next ".repeat(20)
+        );
+        let note = |body: &str| {
+            format!(
+                "<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent finished</summary>\n<result>{body}</result>\n</task-notification>"
+            )
+        };
+        let quiet = [
+            prompt(&transcript),
+            bash("git show origin/main:CLAUDE.md | grep -E 'indexer|code intelligence|impact|blast radius'"),
+            bash("grep -nE 'indexer|code intelligence|impact|blast radius' CLAUDE.md"),
+            bash(r"git log --oneline -50 | grep -E '\] (Fix|Bug|Hotfix|Improvement):'"),
+            bash(r"git log --oneline -50 > /tmp/x && grep -E '\] (Fix|Bug|Hotfix|Improvement):' log.txt"),
+            prompt(&note(
+                "See `src/app/tools/plot.py`: `name` and `anchor`, `ensure_can_read` in Query.order_status, impact() three times",
+            )),
+            prompt(&note("styles.ts, diag, tools, design, App, base: files that match")),
+            bash("grep -c '^[0-9.]* *mobile/' counts.txt"),
+            bash("rg -n tests src"),
+            bash("rg -n 'action|order|invoice|auth' src"),
+        ];
+        for v in quiet {
+            assert_eq!(told(v.clone()), Vec::<String>::new(), "{v}");
+        }
+        let hint = told(bash("git grep -n '_outer_class_name'"));
+        assert_eq!(hint.len(), 1, "{hint:?}");
+        assert!(hint[0].starts_with("`_outer_class_name` function at scripts/split_tests.py:1"), "{hint:?}");
+        assert!(told(bash("rg -n _outer_class_name scripts")).is_empty(), "a hint is given once");
+        // A person who names code on purpose still hears where it is.
+        let named = told(prompt("Why does `Query.order_status` fail when the user can't read the order?"));
+        assert!(
+            named.iter().any(|x| x.starts_with("`Query.order_status` method at src/app/api/schema.py:2")),
+            "{named:?}"
+        );
+        // At most three hints from one prompt to the next; the next prompt makes room again.
+        let mut total = named.len();
+        for q in ["ensure_can_read", "AlertFixtures", "DocStyleDefaults"] {
+            total += told(bash(&format!("rg -n {q} src mobile"))).len();
+        }
+        assert_eq!(total, 3);
+        let next = told(prompt("And where is `AlertFixtures` defined?"));
+        assert!(next.iter().any(|x| x.starts_with("`AlertFixtures` class")), "{next:?}");
+        let _ = std::fs::remove_dir_all(&t);
     }
 }

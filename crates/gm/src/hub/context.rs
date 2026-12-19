@@ -41,6 +41,7 @@ mod prompt;
 mod search;
 mod session;
 mod testing;
+mod words;
 
 use change::{edited, problems, stop};
 use files::{edit, read};
@@ -51,6 +52,28 @@ use search::search;
 use session::{behind, session_start};
 use testing::{ci_flaky_here, flaky_before, flaky_here, tested, untested};
 pub use why::why;
+pub use words::{Hints, human_text};
+
+/// `context:` in .gittem/project.yaml: how the context engine talks to agents in this repository.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// How eagerly prompts and searches get hints about the code they name: off, exact or
+    /// default.
+    pub hints: Hints,
+}
+
+#[derive(Deserialize, Default)]
+struct ProjectFile {
+    #[serde(default)]
+    context: Option<Settings>,
+}
+
+/// The `context:` settings of a checkout (defaults when it has none).
+pub fn settings(root: &Path) -> Settings {
+    let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
+    serde_yaml_ng::from_str::<ProjectFile>(&y).ok().and_then(|f| f.context).unwrap_or_default()
+}
 
 #[derive(Deserialize, Default, Clone)]
 pub struct Request {
@@ -173,10 +196,20 @@ struct Session {
     edited: HashMap<PathBuf, u64>,
     /// When it last started a test command, ms.
     tests_at: u64,
+    /// Hints about named code given since the session's last prompt.
+    turn_hints: usize,
 }
 
 const LEDGER_KEEP: usize = 2000;
 const SESSIONS_KEEP: usize = 500;
+/// Hints about the code a prompt or a search names, at most, from one prompt to the next.
+const TURN_HINTS: usize = 3;
+
+/// A hint about named code (a file, a symbol, files that match): given once in a session, even if
+/// its text changes, and counted against the turn's hints.
+fn is_hint(i: &Item) -> bool {
+    matches!(i.kind, "file" | "symbol" | "explore")
+}
 
 fn budget_for(moment: &str) -> usize {
     match moment {
@@ -328,6 +361,12 @@ pub(super) fn notes_place(hub: &Hub, q: &NotesRequest) -> Result<(Arc<Project>, 
 pub fn answer(hub: &Hub, req: &Request) -> Answer {
     let t = Instant::now();
     let mut a = Answer { moment: req.moment.clone(), ..Default::default() };
+    // A turn no person typed (a background task's notification) gets nothing.
+    let prompt_text = req.prompt.as_deref().and_then(human_text);
+    if req.moment == "prompt" && req.prompt.is_some() && prompt_text.is_none() {
+        a.ms = t.elapsed().as_millis() as u64;
+        return a;
+    }
     let Some((p, root)) = locate(hub, req) else {
         a.ms = t.elapsed().as_millis() as u64;
         return a;
@@ -363,7 +402,7 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
         "session_start" => session_start(hub, &p, &root, &mut items),
         "prompt" => {
             let notes = hub.context.notes(&idx, &root);
-            prompt(&idx, &notes, req.prompt.as_deref().unwrap_or(""), &mut items);
+            prompt(&idx, &notes, prompt_text.as_deref().unwrap_or(""), settings(&root).hints, &mut items);
             // The base moved during the session, far enough to rebase.
             behind(&root, &mut items);
         }
@@ -391,7 +430,7 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
                 edited(hub, &idx, &root, rel, &req.symbols, &mut items);
             }
         }
-        "search" => search(hub, &idx, &root, req.pattern.as_deref().unwrap_or(""), &mut items),
+        "search" => search(hub, &idx, &root, req.pattern.as_deref().unwrap_or(""), settings(&root).hints, &mut items),
         // A session that edited nothing here has nothing to finish: the change's other problems
         // are someone else's (or an earlier session's), and holding it at stop helps no one.
         "stop" if !session_edits.is_empty() => {
@@ -417,10 +456,27 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
             }
             let ss = sessions.entry(s.clone()).or_default();
             ss.seen_at = crate::sysdetect::now_ms();
+            if req.moment == "prompt" {
+                ss.turn_hints = 0;
+            }
             if !req.repeat {
                 let before = items.len();
-                items.retain(|i| ss.given.get(&i.key) != Some(&hash(&i.text)));
+                items.retain(|i| match ss.given.get(&i.key) {
+                    Some(_) if is_hint(i) => false,
+                    Some(h) => *h != hash(&i.text),
+                    None => true,
+                });
                 a.repeated = before - items.len();
+                // A few hints a turn: past that, they cost more attention than they save.
+                let mut room = TURN_HINTS.saturating_sub(ss.turn_hints);
+                items.retain(|i| {
+                    if !is_hint(i) {
+                        return true;
+                    }
+                    let keep = room > 0;
+                    room = room.saturating_sub(1);
+                    keep
+                });
             }
         }
     }
@@ -440,6 +496,9 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
         let ss = sessions.entry(s.clone()).or_default();
         for i in &a.items {
             ss.given.insert(i.key.clone(), hash(&i.text));
+        }
+        if !req.repeat {
+            ss.turn_hints += a.items.iter().filter(|i| is_hint(i)).count();
         }
     }
     a.text = render(&a);

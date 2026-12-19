@@ -1070,6 +1070,9 @@ branches:              # the base of a change, gm base, and the hub keeping bran
 release:               # gm changelog release
   files: [crates/app/Cargo.toml, web/package.json]   # set the new version in these
   tag: v{version}      # the release tag (the default)
+context:               # what the context engine tells agents (gm context)
+  hints: default       # hints about the code a prompt or a search names: default, exact (only
+                       # names written as code on purpose, defined once) or off
 ```
 
 ### The base branch
