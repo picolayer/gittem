@@ -1,10 +1,13 @@
 //! A workflow's jobs and their steps, as steps of the plan: names, environments, working
 //! directories, local composite actions and called workflows, and why a step doesn't run here.
 
-use serde_yaml_ng::Value as Y;
+use std::collections::{BTreeMap, HashSet};
+
+use serde_yaml_ng::{Mapping, Value as Y};
 
 use super::classify::{action, classify, compound, localize};
-use super::expr::{Ctx, condition, runner_os, scalar, subst};
+use super::expr::{Ctx, Decision, condition, decide, runner_os, scalar, subst, uses_status};
+use super::filters;
 use super::matrix::combos;
 use super::narrow::narrow;
 use super::triggers::strings;
@@ -50,6 +53,8 @@ struct JobCx<'a> {
     shell: Option<String>,
     /// Paths another job's upload lands on, when this job downloads one.
     artifacts: Vec<String>,
+    /// What's worked out for the job's expressions: its needs, its steps' outcomes and outputs.
+    known: Vars,
 }
 
 /// Why a step whose `${{ e }}` can't be known here doesn't run.
@@ -79,7 +84,7 @@ pub(super) fn uses_of(st: &Y) -> String {
 }
 
 fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut Plan) {
-    let ctx = Ctx { matrix: &j.matrix, env: &j.env, inputs: &j.inputs, root: cx.root };
+    let ctx = Ctx { matrix: &j.matrix, env: &j.env, inputs: &j.inputs, root: cx.root, known: &j.known };
     let raw_name = st.get("name").and_then(scalar).map(|n| subst(&n, &ctx).unwrap_or(n));
     let uses = st.get("uses").and_then(scalar);
     let run = st.get("run").and_then(scalar);
@@ -106,7 +111,7 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
     };
     let (env, missing) = mapping_vars(st.get("env"), &ctx);
     s.env.extend(env);
-    let step_ctx = Ctx { matrix: &j.matrix, env: &s.env, inputs: &j.inputs, root: cx.root };
+    let step_ctx = Ctx { matrix: &j.matrix, env: &s.env, inputs: &j.inputs, root: cx.root, known: &j.known };
     if let Some(why) = st.get("if").and_then(|c| condition(c, &step_ctx)) {
         s.skip = Some(why);
     }
@@ -144,6 +149,7 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
                     dir: j.dir.clone(),
                     shell: j.shell.clone(),
                     artifacts: j.artifacts.clone(),
+                    known: j.known.clone(),
                 };
                 let skip_all = s.skip.clone();
                 for st2 in doc.get("runs").and_then(|r| r.get("steps")).and_then(Y::as_sequence).into_iter().flatten() {
@@ -265,22 +271,173 @@ pub(super) struct Workflow<'a> {
     pub(super) prefix: &'a str,
     /// 0 for the file's own; called workflows don't call others.
     pub(super) depth: usize,
+    /// What's worked out for every job: the pull request's branches.
+    pub(super) known: &'a Vars,
+}
+
+/// What CI does with a job for a pull request, as far as can be told here.
+#[derive(Debug, Clone)]
+enum Fate {
+    Runs,
+    /// CI skips it: its condition is false, or a job it needs doesn't run.
+    Skipped(String),
+    /// CI runs it, but it needs CI's secrets.
+    LeftOut(String),
+    /// Its condition depends on what only CI works out.
+    Undecided(Vec<String>),
+}
+
+/// A job as the jobs that need it see it.
+struct JobState {
+    fate: Fate,
+    /// What its steps' expressions can know: its needs, and its steps' outcomes and outputs.
+    known: Vars,
+    /// Its outputs that are known here.
+    outputs: Vars,
+}
+
+/// The jobs in an order where each comes after the jobs it needs (file order otherwise).
+fn by_needs(jobs: &Mapping) -> Vec<(String, &Y)> {
+    let all: Vec<(String, &Y)> = jobs.iter().filter_map(|(k, v)| Some((scalar(k)?, v))).collect();
+    let ids: HashSet<&str> = all.iter().map(|(i, _)| i.as_str()).collect();
+    let mut out: Vec<(String, &Y)> = Vec::new();
+    let mut placed: HashSet<String> = HashSet::new();
+    while out.len() < all.len() {
+        let before = out.len();
+        for (id, j) in &all {
+            if placed.contains(id) {
+                continue;
+            }
+            let needs = strings(j.get("needs")).unwrap_or_default();
+            if needs.iter().all(|n| placed.contains(n) || !ids.contains(n.as_str())) {
+                placed.insert(id.clone());
+                out.push((id.clone(), *j));
+            }
+        }
+        if out.len() == before {
+            // A cycle: the rest in file order.
+            for (id, j) in &all {
+                if placed.insert(id.clone()) {
+                    out.push((id.clone(), *j));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The steps' outcomes and the outputs of the path filters among them, added to `known`.
+fn steps_known(cx: &Cx, job: &Y, env: &Vars, inputs: &Vars, known: &mut Vars) {
+    let empty = Vars::new();
+    for st in job.get("steps").and_then(Y::as_sequence).into_iter().flatten() {
+        let Some(id) = st.get("id").and_then(scalar).map(|i| i.to_lowercase()) else { continue };
+        let ctx = Ctx { matrix: &empty, env, inputs, root: cx.root, known };
+        let runs = match st.get("if").map(|c| decide(c, &ctx)) {
+            None | Some(Decision::Runs) => Some(true),
+            Some(Decision::Skipped(_)) => Some(false),
+            Some(_) => None,
+        };
+        if runs == Some(false) {
+            known.insert(format!("steps.{id}.outcome"), "skipped".into());
+            known.insert(format!("steps.{id}.conclusion"), "skipped".into());
+            known.insert(format!("steps.{id}.outputs.*"), String::new());
+            continue;
+        }
+        let uses = st.get("uses").and_then(scalar).unwrap_or_default();
+        let outs = filters::outputs(&uses, st.get("with").and_then(Y::as_mapping), &ctx, cx.root, cx.changes);
+        if let (Some(outs), Some(true)) = (outs, runs) {
+            for (k, v) in outs {
+                known.insert(format!("steps.{id}.outputs.{k}"), v);
+            }
+            known.insert(format!("steps.{id}.outputs.*"), String::new());
+        }
+    }
+}
+
+/// What CI does with each job of a workflow, and what the jobs after it can know of it.
+fn job_states(cx: &Cx, wf: &Workflow, jobs: &Mapping) -> BTreeMap<String, JobState> {
+    let empty = Vars::new();
+    let mut states: BTreeMap<String, JobState> = BTreeMap::new();
+    for (id, job) in by_needs(jobs) {
+        let needs = strings(job.get("needs")).unwrap_or_default();
+        let mut known = wf.known.clone();
+        for n in &needs {
+            let key = n.to_lowercase();
+            match states.get(n).map(|s| &s.fate) {
+                Some(Fate::Skipped(_)) => {
+                    known.insert(format!("needs.{key}.result"), "skipped".into());
+                    known.insert(format!("needs.{key}.outputs.*"), String::new());
+                }
+                Some(Fate::Undecided(_)) | None => {}
+                Some(_) => {
+                    known.insert(format!("needs.{key}.result"), "success".into());
+                    for (k, v) in &states[n].outputs {
+                        known.insert(format!("needs.{key}.outputs.{k}"), v.clone());
+                    }
+                }
+            }
+        }
+        let ctx = Ctx { matrix: &empty, env: wf.env, inputs: wf.inputs, root: cx.root, known: &known };
+        let skipped_need = needs.iter().find(|n| matches!(states.get(*n).map(|s| &s.fate), Some(Fate::Skipped(_))));
+        let fate = match (skipped_need, job.get("if")) {
+            // A job whose need is skipped is skipped too, unless its condition asks for any outcome.
+            (Some(n), c) if !uses_status(c) => {
+                Fate::Skipped(format!("runs only when the jobs it needs run ({n} doesn't)"))
+            }
+            (_, None) => Fate::Runs,
+            (_, Some(c)) => match decide(c, &ctx) {
+                Decision::Runs => Fate::Runs,
+                Decision::Skipped(why) => Fate::Skipped(why),
+                Decision::LeftOut(why) => Fate::LeftOut(why),
+                Decision::Undecided(what) => Fate::Undecided(what),
+            },
+        };
+        let mut outputs = Vars::new();
+        if !matches!(fate, Fate::Skipped(_)) {
+            let mut env = wf.env.clone();
+            env.extend(mapping_vars(job.get("env"), &ctx).0);
+            steps_known(cx, job, &env, wf.inputs, &mut known);
+            let octx = Ctx { matrix: &empty, env: &env, inputs: wf.inputs, root: cx.root, known: &known };
+            for (k, v) in job.get("outputs").and_then(Y::as_mapping).into_iter().flatten() {
+                if let (Some(k), Some(v)) = (scalar(k), scalar(v))
+                    && let Ok(v) = subst(&v, &octx)
+                {
+                    outputs.insert(k.to_lowercase(), v);
+                }
+            }
+        }
+        states.insert(id, JobState { fate, known, outputs });
+    }
+    states
 }
 
 pub(super) fn add_jobs(cx: &Cx, wf: &Workflow, plan: &mut Plan) {
-    let Workflow { doc, inputs, env: wenv, defaults: ref wdef, prefix, depth } = *wf;
+    let Workflow { doc, inputs, env: wenv, defaults: ref wdef, prefix, depth, known: _ } = *wf;
     let Some(jobs) = doc.get("jobs").and_then(Y::as_mapping) else { return };
     let empty = Vars::new();
+    let states = job_states(cx, wf, jobs);
     for (id, job) in jobs {
         let id = scalar(id).unwrap_or_default();
-        let ctx = Ctx { matrix: &empty, env: wenv, inputs, root: cx.root };
+        let Some(state) = states.get(&id) else { continue };
+        let ctx = Ctx { matrix: &empty, env: wenv, inputs, root: cx.root, known: &state.known };
         let label = format!(
             "{prefix}{}",
             job.get("name").and_then(scalar).filter(|n| !n.contains("${{")).unwrap_or_else(|| id.clone())
         );
-        if let Some(why) = job.get("if").and_then(|c| condition(c, &ctx)) {
-            plan.jobs_left_out.push((label, why));
-            continue;
+        match &state.fate {
+            Fate::Skipped(why) | Fate::LeftOut(why) => {
+                plan.jobs_left_out.push((label, why.clone()));
+                continue;
+            }
+            Fate::Undecided(what) => {
+                let what = if what.is_empty() { "what CI works out".to_string() } else { what.join(", ") };
+                if cx.settings.skip_undecided() {
+                    plan.jobs_left_out.push((label, format!("CI decides whether it runs, from {what}")));
+                    continue;
+                }
+                plan.undecided.push((label.clone(), what));
+            }
+            Fate::Runs => {}
         }
         if let Some(uses) = job.get("uses").and_then(scalar) {
             let local = uses
@@ -304,8 +461,10 @@ pub(super) fn add_jobs(cx: &Cx, wf: &Workflow, plan: &mut Plan) {
                 }
             }
             inp.extend(mapping_vars(job.get("with"), &ctx).0);
-            let (env, _) =
-                mapping_vars(sub.get("env"), &Ctx { matrix: &empty, env: &empty, inputs: &inp, root: cx.root });
+            let (env, _) = mapping_vars(
+                sub.get("env"),
+                &Ctx { matrix: &empty, env: &empty, inputs: &inp, root: cx.root, known: wf.known },
+            );
             let called = Workflow {
                 doc: &sub,
                 inputs: &inp,
@@ -313,6 +472,7 @@ pub(super) fn add_jobs(cx: &Cx, wf: &Workflow, plan: &mut Plan) {
                 defaults: run_defaults(sub.get("defaults")),
                 prefix: &format!("{label} / "),
                 depth: depth + 1,
+                known: wf.known,
             };
             add_jobs(cx, &called, plan);
             continue;
@@ -334,7 +494,7 @@ pub(super) fn add_jobs(cx: &Cx, wf: &Workflow, plan: &mut Plan) {
         };
         let (jdir, jshell) = run_defaults(job.get("defaults"));
         for matrix in combos {
-            let mctx = Ctx { matrix: &matrix, env: wenv, inputs, root: cx.root };
+            let mctx = Ctx { matrix: &matrix, env: wenv, inputs, root: cx.root, known: &state.known };
             let name = match job.get("name").and_then(scalar) {
                 Some(n) => format!("{prefix}{}", subst(&n, &mctx).unwrap_or(n)),
                 None if matrix.is_empty() => format!("{prefix}{id}"),
@@ -407,6 +567,7 @@ pub(super) fn add_jobs(cx: &Cx, wf: &Workflow, plan: &mut Plan) {
                 dir: jdir.clone().or_else(|| wdef.0.clone()),
                 shell: jshell.clone().or_else(|| wdef.1.clone()),
                 artifacts,
+                known: state.known.clone(),
             };
             plan.jobs += 1;
             for st in job.get("steps").and_then(Y::as_sequence).into_iter().flatten() {

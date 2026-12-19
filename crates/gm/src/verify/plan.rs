@@ -10,6 +10,7 @@ use regex::Regex;
 use serde_yaml_ng::Value as Y;
 
 use super::expr::Ctx;
+use super::filters;
 use super::jobs::{Workflow, add_jobs, artifact_paths, mapping_vars, run_defaults, uses_of};
 use super::matrix::os_here;
 use super::triggers::started;
@@ -115,6 +116,17 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
         .map(|b| b.rsplit('/').next().unwrap_or(&b).to_string())
         .filter(|b| !b.is_empty() && b.chars().any(|c| !c.is_ascii_hexdigit()))
         .unwrap_or_else(|| "main".into());
+    // On the base branch itself, the change goes up from a branch of its own: a push to the
+    // base doesn't happen, and neither do the workflows that only run on one.
+    let branch = if branch == base_name { "change".to_string() } else { branch };
+    let changes: Vec<filters::Change> = report.changed.iter().map(|c| (c.path.clone(), c.status.clone())).collect();
+    let settings = super::settings(root);
+    let refs = Vars::from([
+        ("github.head_ref".to_string(), branch.clone()),
+        ("github.base_ref".to_string(), base_name.clone()),
+        ("github.event.pull_request.head.ref".to_string(), branch.clone()),
+        ("github.event.pull_request.base.ref".to_string(), base_name.clone()),
+    ]);
     for path in wf {
         let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
         let doc: Y = match std::fs::read_to_string(&path)
@@ -134,7 +146,8 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
         }
         plan.workflows.push(file.clone());
         let empty = Vars::new();
-        let (wenv, _) = mapping_vars(doc.get("env"), &Ctx { matrix: &empty, env: &empty, inputs: &empty, root });
+        let (wenv, _) =
+            mapping_vars(doc.get("env"), &Ctx { matrix: &empty, env: &empty, inputs: &empty, root, known: &refs });
         let uploaded: Vec<String> = doc
             .get("jobs")
             .and_then(Y::as_mapping)
@@ -148,7 +161,17 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
             .flat_map(|st| artifact_paths(&st))
             .collect();
         let (jobs0, left0) = (plan.jobs, plan.jobs_left_out.len());
-        let cx = Cx { root, file: file.clone(), sel: &sel, inc: inc.as_ref(), opts, changed: &changed, uploaded };
+        let cx = Cx {
+            root,
+            file: file.clone(),
+            sel: &sel,
+            inc: inc.as_ref(),
+            opts,
+            changed: &changed,
+            uploaded,
+            changes: &changes,
+            settings: &settings,
+        };
         let wf = Workflow {
             doc: &doc,
             inputs: &empty,
@@ -156,6 +179,7 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
             defaults: run_defaults(doc.get("defaults")),
             prefix: "",
             depth: 0,
+            known: &refs,
         };
         add_jobs(&cx, &wf, &mut plan);
         // Every job's `if:` is false for a pull request: GitHub shows the run as skipped.

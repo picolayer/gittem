@@ -12,16 +12,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 mod classify;
 mod expr;
+mod filters;
 mod jobs;
 mod matrix;
 mod narrow;
 mod plan;
 mod render;
 mod run;
+#[cfg(test)]
+mod tests;
 mod triggers;
 
 pub use plan::plan;
@@ -77,6 +80,10 @@ pub struct Plan {
     pub not_started: Vec<(String, String)>,
     /// Jobs left out, and why.
     pub jobs_left_out: Vec<(String, String)>,
+    /// Jobs that run here though CI may skip them: their condition depends on what only CI
+    /// works out (these context paths).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub undecided: Vec<(String, String)>,
     pub jobs: usize,
     pub steps: Vec<Step>,
     /// The tests the change reaches, e.g. "4 of 210 test files".
@@ -142,6 +149,36 @@ struct Cx<'a> {
     changed: &'a [String],
     /// Paths the workflow's jobs upload for other jobs (`upload-artifact`, `…/save`).
     uploaded: Vec<String>,
+    /// The changed files and how (added, modified, deleted), for path filters.
+    changes: &'a [filters::Change],
+    settings: &'a Settings,
+}
+
+/// `verify:` in .gittem/project.yaml.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Jobs whose condition depends on what only CI works out (a script's outputs, repository
+    /// variables): `run` them here (the default) or `skip` them.
+    pub undecided_jobs: Option<String>,
+}
+
+impl Settings {
+    fn skip_undecided(&self) -> bool {
+        self.undecided_jobs.as_deref().is_some_and(|v| v.trim().eq_ignore_ascii_case("skip"))
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct ProjectFile {
+    #[serde(default)]
+    verify: Option<Settings>,
+}
+
+/// The `verify:` settings of the repository at `root`.
+pub fn settings(root: &Path) -> Settings {
+    let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
+    serde_yaml_ng::from_str::<ProjectFile>(&y).ok().and_then(|f| f.verify).unwrap_or_default()
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -25,8 +25,12 @@ pub fn render_header(p: &Plan) -> String {
         Some(why) => format!("{base}, {why}"),
         None => base,
     };
+    let undecided = match p.undecided.len() {
+        0 => String::new(),
+        n => format!(" ({n} of them only if what CI works out says so; they run here)"),
+    };
     format!(
-        "gm verify: {} changed file{} against {base}. CI would start {} job{} in {}. Tests the change reaches: {}.\n",
+        "gm verify: {} changed file{} against {base}. CI would start {} job{} in {}{undecided}. Tests the change reaches: {}.\n",
         p.changed.len(),
         if p.changed.len() == 1 { "" } else { "s" },
         p.jobs,
@@ -44,6 +48,12 @@ pub fn render_plan(p: &Plan) -> String {
         let j = format!("{} · {}", s.workflow, s.job);
         if j != job {
             o.push_str(&format!("\n{j}\n"));
+            // A matrix copy is named `job (values)`; a called workflow's jobs `caller / job`.
+            if let Some((_, what)) =
+                p.undecided.iter().find(|(u, _)| s.job == *u || s.job.starts_with(&format!("{u} ")))
+            {
+                o.push_str(&format!("  CI may skip it: it runs only if {what} says so\n"));
+            }
             job = j;
         }
         o.push_str(&format!(
