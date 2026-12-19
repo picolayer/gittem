@@ -481,6 +481,9 @@ async fn main() -> anyhow::Result<()> {
                 println!("{}", serde_json::to_string_pretty(&r)?);
                 return Ok(());
             }
+            if r.confidence.level == "low" {
+                println!("low confidence: {}\n", r.confidence.why);
+            }
             for f in &r.files {
                 println!("{:<7.3} {}", f.score, f.path);
                 for s in f.symbols.iter().take(3) {

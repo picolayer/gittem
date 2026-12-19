@@ -273,6 +273,8 @@ How files are ranked, with no model involved:
 - **The dependency graph:** files that use or are used by the best matches move up a little; a file most of the code uses gains as little from each as it gives.
 - **Tests come after code**, unless `tests` is true.
 
+The answer starts with `Low confidence: …` when nothing stands out: the first files score about the same and none is a name the question gives. It says what to try instead.
+
 | Parameter | Type | |
 |---|---|---|
 | `query` | string | required: the question or the issue text, as long as needed |

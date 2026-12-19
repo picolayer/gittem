@@ -149,6 +149,31 @@ fn a_file_everything_uses_is_not_lifted_by_the_matches_next_to_it() {
 }
 
 #[test]
+fn says_when_nothing_stands_out() {
+    let mut files: Vec<(String, String)> = (0..6)
+        .map(|i| {
+            (
+                format!("steps/s{i}.py"),
+                format!("def step_{i}(record):\n    \"\"\"Process the record.\"\"\"\n    return record\n"),
+            )
+        })
+        .collect();
+    files.push((
+        "mail/send.py".into(),
+        "def send_invoice_emails(batch):\n    \"\"\"Mail each invoice in the batch.\"\"\"\n    return batch\n".into(),
+    ));
+    let files: Vec<(&str, String)> = files.iter().map(|(p, s)| (p.as_str(), s.clone())).collect();
+    let t = repo(&files);
+    let r = ask(&t, "Processing a record is slow");
+    assert_eq!(r.confidence.level, "low", "{:#?}", r);
+    assert!(r.confidence.why.starts_with("nothing stands out"), "{}", r.confidence.why);
+    let r = ask(&t, "`send_invoice_emails` mails an invoice twice");
+    assert_eq!(r.files[0].path, "mail/send.py");
+    assert_eq!(r.confidence.level, "high", "{:#?}", r.confidence);
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+#[test]
 fn a_camel_case_field_finds_its_snake_case_resolver() {
     assert_eq!(snake_case("cartTotal").as_deref(), Some("cart_total"));
     assert_eq!(snake_case("userHTTPRoutes").as_deref(), Some("user_http_routes"));

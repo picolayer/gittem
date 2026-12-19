@@ -199,6 +199,12 @@ pub(super) async fn explore(c: &Client, args: &Value) -> anyhow::Result<Value> {
         ));
     }
     let mut out = String::new();
+    if r["confidence"]["level"] == "low" {
+        out.push_str(&format!(
+            "Low confidence: {}.\n\n",
+            r["confidence"]["why"].as_str().unwrap_or("nothing stands out")
+        ));
+    }
     for (i, f) in files.iter().enumerate() {
         let path = f["path"].as_str().unwrap_or("");
         let why: Vec<&str> =
