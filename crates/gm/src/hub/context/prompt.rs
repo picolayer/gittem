@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use super::notes::note_item;
+use super::words::{Hints, code_shaped, common};
 use super::{Item, NotesView, list};
 use crate::index::CodeIndex;
 use crate::notes::Anchor;
@@ -30,19 +31,32 @@ pub(super) fn named_paths(text: &str) -> Vec<String> {
     out
 }
 
-/// Identifiers a text names as code: in backticks, `CamelCase`, `snake_case`, `Class.method`.
-fn named_idents(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut push = |w: &str| {
+/// A name a text gives as code, and whether it was written as code on purpose: in backticks,
+/// as a call (`name()`), or qualified (`Class.method`).
+#[derive(Debug, PartialEq)]
+struct Named {
+    word: String,
+    explicit: bool,
+}
+
+/// Identifiers a text names as code: in backticks, `call()`, `Class.method`, and words written
+/// like code (`CamelCase`, `snake_case`).
+fn named_idents(text: &str) -> Vec<Named> {
+    let mut out: Vec<Named> = Vec::new();
+    let mut push = |w: &str, explicit: bool| {
         let w = w.trim_matches(|c: char| !(c.is_alphanumeric() || c == '_')).trim_end_matches("()");
-        if w.len() >= 3 && !out.iter().any(|x| x == w) {
-            out.push(w.to_string());
+        if w.len() < 3 {
+            return;
+        }
+        match out.iter_mut().find(|x| x.word == w) {
+            Some(x) => x.explicit |= explicit,
+            None => out.push(Named { word: w.to_string(), explicit }),
         }
     };
     let mut in_tick = false;
     for part in text.split('`') {
         if in_tick && part.len() <= 80 && !part.contains(' ') {
-            push(part);
+            push(part, true);
         }
         in_tick = !in_tick;
     }
@@ -51,7 +65,7 @@ fn named_idents(text: &str) -> Vec<String> {
         let start = text[..i].rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')).map_or(0, |j| j + 1);
         let w = text[start..i].trim_matches('.');
         if w.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_') {
-            push(w);
+            push(w, true);
         }
     }
     for w in text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')) {
@@ -59,23 +73,24 @@ fn named_idents(text: &str) -> Vec<String> {
         if w.contains('/') || w.len() < 4 {
             continue;
         }
-        let camel = w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-            && w.chars().skip(1).any(|c| c.is_ascii_uppercase())
-            && w.chars().any(|c| c.is_ascii_lowercase());
-        let snake = w.contains('_') && w.chars().any(|c| c.is_ascii_alphabetic());
         let dotted = w.contains('.')
-            && w.split('.').all(|x| !x.is_empty() && x.chars().all(|c| c.is_alphanumeric() || c == '_'))
+            && w.split('.').all(|x| {
+                x.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+                    && x.chars().all(|c| c.is_alphanumeric() || c == '_')
+            })
             && !w.split('.').next_back().is_some_and(|e| e.len() <= 4 && e.chars().all(|c| c.is_ascii_lowercase()));
-        if camel || snake || dotted {
-            push(w);
+        if dotted {
+            push(w, true);
+        } else if !w.contains('.') && code_shaped(w) {
+            push(w, false);
         }
     }
     out
 }
 
-pub(super) fn prompt(idx: &CodeIndex, notes: &NotesView, text: &str, items: &mut Vec<Item>) {
+pub(super) fn prompt(idx: &CodeIndex, notes: &NotesView, text: &str, hints: Hints, items: &mut Vec<Item>) {
     let words = text.split_whitespace().count();
-    if text.trim().is_empty() {
+    if text.trim().is_empty() || hints == Hints::Off {
         return;
     }
     let mut listed: HashSet<String> = HashSet::new();
@@ -104,17 +119,24 @@ pub(super) fn prompt(idx: &CodeIndex, notes: &NotesView, text: &str, items: &mut
         });
         files += 1;
     }
-    // Symbols it names.
+    // Symbols it names, written as code. In a long pasted text (a log, a transcript), or when
+    // hints are exact, only names written as code on purpose count.
     let mut syms_n = 0;
     let mut named: Vec<(String, String)> = Vec::new(); // (file, qualified name)
-    for w in named_idents(text) {
-        if syms_n == 5 {
+    for Named { word: w, explicit } in named_idents(text) {
+        if syms_n == 3 {
             break;
+        }
+        if !explicit && (words > 150 || hints == Hints::Exact) {
+            continue;
         }
         let (container, name) = match w.rsplit_once('.') {
             Some((c, n)) => (Some(c.rsplit('.').next().unwrap_or(c).to_string()), n.to_string()),
             None => (None, w.clone()),
         };
+        if common(&name) || common(&w) {
+            continue;
+        }
         let defs: Vec<crate::index::Symbol> = idx
             .search(&name, 40)
             .into_iter()
@@ -125,29 +147,11 @@ pub(super) fn prompt(idx: &CodeIndex, notes: &NotesView, text: &str, items: &mut
                 defs.iter().filter(|s| !crate::impact::is_test_path(&s.path)).collect();
             if code.is_empty() { defs.iter().collect() } else { code }
         };
-        if defs.is_empty() {
-            continue;
-        }
-        if defs.len() > 3 {
-            // A plain word (`name`, `path`, `version`), or any name in a long pasted text, with
-            // many definitions says nothing about where to look: leave it out.
-            if w.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) || words > 200 {
-                continue;
-            }
-            items.push(Item {
-                key: format!("name:{w}"),
-                kind: "symbol",
-                text: format!(
-                    "`{w}` has {} definitions, e.g. {}: name the file to pick one",
-                    defs.len(),
-                    defs.iter().take(3).map(|s| format!("{}:{}", s.path, s.line)).collect::<Vec<_>>().join(", ")
-                ),
-                reason: format!("the prompt names `{w}`"),
-            });
-            syms_n += 1;
-            continue;
-        }
+        // A name defined in many places, or used everywhere, says nothing about where to look.
         let used = idx.files_using(&name).len();
+        if defs.is_empty() || defs.len() > hints.max_definitions() || used > hints.max_files() {
+            continue;
+        }
         let text = defs
             .iter()
             .map(|s| {
@@ -170,7 +174,7 @@ pub(super) fn prompt(idx: &CodeIndex, notes: &NotesView, text: &str, items: &mut
             named.push((s.path.clone(), s.qualified()));
         }
         items.push(Item {
-            key: format!("name:{w}"),
+            key: symbol_key(&defs, &w),
             kind: "symbol",
             text: format!("{text}; the name appears in {used} files"),
             reason: format!("the prompt names `{w}`"),
@@ -202,12 +206,21 @@ pub(super) fn prompt(idx: &CodeIndex, notes: &NotesView, text: &str, items: &mut
     // Files its words match, when it reads like a task and the best match is exact: a path, a
     // module or a definition the prompt names. A prompt that only shares words with the code gets
     // nothing (tuned on round 2's B3 dev issues and 30 vague prompts: none of those got files).
-    if words >= 6 {
+    // A definition only counts as exact when its name would be a hint itself: rare and not a
+    // common word. A long pasted text (a log, a transcript) gets no files.
+    if (6..=150).contains(&words) && hints == Hints::Default {
         let r = idx.explore(text, &crate::index::ExploreOptions { limit: 6, budget: 0, tests: false });
+        let specific = |w: &&str| match w.strip_prefix("defines ") {
+            Some(d) => {
+                let name = d.rsplit('.').next().unwrap_or(d);
+                !common(name) && idx.defined_named(name).len() <= hints.max_definitions()
+            }
+            None => !w.starts_with("words:"),
+        };
         let exact: Vec<&str> = r
             .files
             .first()
-            .map(|f| f.why.iter().map(String::as_str).filter(|w| !w.starts_with("words:")).take(2).collect())
+            .map(|f| f.why.iter().map(String::as_str).filter(specific).take(2).collect())
             .unwrap_or_default();
         let lines: Vec<String> = if exact.is_empty() {
             Vec::new()
@@ -244,6 +257,15 @@ pub(super) fn prompt(idx: &CodeIndex, notes: &NotesView, text: &str, items: &mut
     }
 }
 
+/// The key of a hint about a symbol, the same from a prompt and from a search, so a session is
+/// told about it once.
+pub(super) fn symbol_key(defs: &[&crate::index::Symbol], w: &str) -> String {
+    match defs {
+        [one] => format!("sym:{}#{}", one.path, one.qualified()),
+        _ => format!("name:{w}"),
+    }
+}
+
 /// A path as written in a prompt, as a file of the index: itself, its end (a traceback from
 /// another machine: `/srv/app/models/query.py`), or the one file ending with it (`query.py`).
 fn resolve_path(idx: &CodeIndex, f: &str) -> Option<String> {
@@ -264,40 +286,54 @@ fn resolve_path(idx: &CodeIndex, f: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    fn words(t: &str) -> Vec<String> {
+        named_idents(t).into_iter().map(|n| n.word).collect()
+    }
+
     #[test]
     fn reads_names_from_a_prompt() {
         let t = "Fix `Batcher.flush` in src/app/ingest/handler.py: it calls retry_policy twice (see File \"/srv/app/models/query.py\", line 12) and QuerySet.bulk_create breaks.";
         let p = named_paths(t);
         assert!(p.contains(&"src/app/ingest/handler.py".to_string()), "{p:?}");
         assert!(p.contains(&"/srv/app/models/query.py".to_string()), "{p:?}");
-        let n = named_idents(t);
+        let n = words(t);
         for w in ["Batcher.flush", "retry_policy", "QuerySet.bulk_create"] {
             assert!(n.contains(&w.to_string()), "{w} in {n:?}");
         }
-        assert!(!n.iter().any(|w| w.ends_with(".py")), "{n:?}");
-        // A call names code whatever it looks like; plain words don't.
-        let n = named_idents("helper() and obj.save() break; please clean up the code");
-        assert_eq!(n, vec!["helper".to_string(), "obj.save".to_string()]);
+        assert!(!n.iter().any(|w| w.ends_with(".py") || w == "Fix"), "{n:?}");
+        // A call names code whatever it looks like; plain words don't, and neither do versions.
+        assert_eq!(words("helper() and obj.save() break in 1.2.3; please clean up the code"), ["helper", "obj.save"]);
+        // Written as code on purpose, or only shaped like it.
+        let n = named_idents("see `flush` and buildPalette");
+        assert_eq!(
+            n,
+            [Named { word: "flush".into(), explicit: true }, Named { word: "buildPalette".into(), explicit: false }]
+        );
     }
 
-    /// A plain word in backticks with many definitions (`name`) isn't worth a line; a distinct
-    /// name with many is, and a plain one with a single definition is.
+    /// A common word in backticks (`name`), or a name defined in many places, isn't worth a
+    /// line; a rare one is.
     #[test]
-    fn a_prompt_skips_common_words_with_many_definitions() {
+    fn a_prompt_skips_common_words_and_names_defined_in_many_places() {
         let t = std::env::temp_dir().join(format!("gm-ctxprompt-{}", uuid::Uuid::new_v4()));
         for i in 0..5 {
             let d = t.join(format!("pkg{i}"));
             std::fs::create_dir_all(&d).unwrap();
             std::fs::write(d.join("m.py"), "def name():\n    return 1\n\n\ndef load_rows():\n    return 2\n").unwrap();
         }
-        std::fs::write(t.join("only.py"), "def sha():\n    return 3\n").unwrap();
+        std::fs::write(t.join("only.py"), "def sha():\n    return 3\n\n\ndef impact():\n    return 4\n").unwrap();
         let idx = CodeIndex::build(&t).unwrap();
-        let mut items = Vec::new();
-        prompt(&idx, &NotesView::default(), "Check the `name` field, the `sha` and `load_rows`", &mut items);
-        let texts: Vec<&str> = items.iter().map(|i| i.text.as_str()).collect();
-        assert!(!texts.iter().any(|x| x.starts_with("`name`")), "{texts:?}");
-        assert!(texts.iter().any(|x| x.starts_with("`load_rows` has 5 definitions")), "{texts:?}");
-        assert!(texts.iter().any(|x| x.starts_with("`sha` function at only.py")), "{texts:?}");
+        let ask = |p: &str, hints: Hints| {
+            let mut items = Vec::new();
+            prompt(&idx, &NotesView::default(), p, hints, &mut items);
+            items.into_iter().map(|i| i.text).collect::<Vec<_>>()
+        };
+        let texts = ask("Check the `name` field, the `sha`, `impact` and `load_rows`", Hints::Default);
+        let symbols: Vec<&String> = texts.iter().filter(|x| x.starts_with('`')).collect();
+        assert_eq!(symbols.len(), 1, "{texts:?}");
+        assert!(symbols[0].starts_with("`sha` function at only.py"), "{texts:?}");
+        assert!(ask("Check the `sha`", Hints::Off).is_empty());
+        assert_eq!(ask("Check the `sha`", Hints::Exact).len(), 1);
         let _ = std::fs::remove_dir_all(&t);
     }
 }
