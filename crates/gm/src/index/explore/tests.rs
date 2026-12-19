@@ -234,6 +234,40 @@ fn ranks_test_infrastructure_like_code_for_questions_about_test_runs() {
 }
 
 #[test]
+fn finds_the_code_of_a_deployable_and_of_a_route_the_question_names() {
+    let t = repo(&[
+        (
+            "lambdas/send_invoices.py",
+            "from lambdas.invoice_mail import mail_all\n\ndef handler(event, context):\n    return mail_all(event)\n".into(),
+        ),
+        (
+            "lambdas/invoice_mail.py",
+            "def mail_all(event):\n    \"\"\"Mail each one; a failed message is logged and dropped.\"\"\"\n    return [m for m in event]\n".into(),
+        ),
+        ("lambdas/reports.py", "def handler(event, context):\n    \"\"\"Build the reports.\"\"\"\n    return event\n".into()),
+        ("billing/invoices.py", "def invoices_for(customer):\n    \"\"\"Invoices to send, and failed invoices to retry.\"\"\"\n    return []\n".into()),
+        ("billing/retry.py", "def retry_failed(messages):\n    \"\"\"Retry each failed message instead of dropping it.\"\"\"\n    return messages\n".into()),
+        (
+            "api/Controllers/LedgerController.cs",
+            "[Route(\"[controller]\")]\npublic class LedgerController : Controller\n{\n    [HttpGet(\"invoices/summary\")]\n    public IActionResult Summary()\n    {\n        return Ok();\n    }\n}\n".into(),
+        ),
+        (
+            "api/Services/SummaryService.cs",
+            "public class SummaryService\n{\n    // The ledger's invoices summary; a 500 when the ledger is down.\n    public string InvoicesSummary() { return \"\"; }\n}\n".into(),
+        ),
+    ]);
+    let r = ask(&t, "The send invoices Lambda drops a failed message instead of retrying it");
+    let handler = rank(&r, "lambdas/send_invoices.py").unwrap();
+    assert!(handler <= 3, "{:#?}", r.files);
+    assert!(r.files[handler - 1].why.iter().any(|w| w == "deploys as lambda send_invoices"), "{:#?}", r.files);
+    assert!(rank(&r, "lambdas/invoice_mail.py").is_some_and(|k| k <= 3), "{:#?}", r.files);
+    let r = ask(&t, "Ledger GET /Ledger/invoices/summary answers 500 instead of 503 when the ledger is down");
+    assert_eq!(r.files[0].path, "api/Controllers/LedgerController.cs", "{:#?}", r.files);
+    assert!(r.files[0].why.iter().any(|w| w == "serves GET /ledger/invoices/summary"), "{:?}", r.files[0].why);
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+#[test]
 fn a_camel_case_field_finds_its_snake_case_resolver() {
     assert_eq!(snake_case("cartTotal").as_deref(), Some("cart_total"));
     assert_eq!(snake_case("userHTTPRoutes").as_deref(), Some("user_http_routes"));

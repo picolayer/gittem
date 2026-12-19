@@ -125,6 +125,12 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Topology {
     ownership_and_links(idx, units, compose_links, start)
 }
 
+/// The deployable units alone, without what they own or how they connect: what `explore` needs
+/// to find the code of a service, job or lambda named in a question.
+pub fn units(root: &Path, idx: &CodeIndex) -> Vec<Unit> {
+    find_units(root, idx).units
+}
+
 fn find_units(root: &Path, idx: &CodeIndex) -> Found {
     let repo = root
         .canonicalize()

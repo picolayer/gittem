@@ -7,7 +7,7 @@
 //! - the score of its best-matching symbol, so one function that matches several words counts
 //!   for more than the same words spread over a long file;
 //! - boosts for what the question names exactly: a file path, a dotted module, `Class.method`,
-//!   an identifier the file defines;
+//!   an identifier the file defines, an HTTP route it serves, a deployable whose code it is;
 //! - a short random walk over the dependency graph from the best files, which lifts the code
 //!   they use and are used by. A file much of the code uses gains as little from each step as
 //!   it gives.
@@ -28,6 +28,7 @@ use serde::Serialize;
 use super::{CodeIndex, Parsed, Symbol, is_test_path};
 
 mod apps;
+mod named;
 mod question;
 mod words;
 
@@ -109,6 +110,8 @@ pub(crate) struct TextIndex {
     /// Apps and packages, made the first time a question has a clear best match, with the
     /// `explore.apps` setting they were made for.
     apps: std::sync::Mutex<Option<(Vec<String>, std::sync::Arc<Apps>)>>,
+    /// Deployable units, found the first time a question names one by its kind.
+    units: OnceLock<Vec<crate::topology::Unit>>,
 }
 
 /// The terms of a file, or of its lines `lines` (1-based, inclusive) and the symbols that start
@@ -204,7 +207,7 @@ impl TextIndex {
             adj[to].push((from as u32, w));
         }
         let degree = adj.iter().map(|a| a.iter().map(|x| x.1).sum::<f32>()).collect();
-        TextIndex { df, avg, n, adj, degree, apps: Default::default() }
+        TextIndex { df, avg, n, adj, degree, apps: Default::default(), units: OnceLock::new() }
     }
 
     fn apps(&self, idx: &CodeIndex, configured: &[String]) -> std::sync::Arc<Apps> {
@@ -495,6 +498,24 @@ impl CodeIndex {
             }
         }
 
+        // Deployables the question names by kind, and HTTP routes it gives.
+        let mut named = named::routes(self, &q);
+        let mut notes = Vec::new();
+        if !q.mentions.is_empty() {
+            let units = ti.units.get_or_init(|| crate::topology::units(&self.root, self));
+            let norm: Vec<f32> = text.iter().map(|t| t / max_text).collect();
+            let d = named::deployables(self, units, &q, &norm);
+            named.extend(d.hits);
+            notes = d.notes;
+        }
+        for h in named {
+            boost[h.file] += h.weight;
+            let e = why.entry(h.file).or_default();
+            if !e.contains(&h.why) {
+                e.insert(0, h.why);
+            }
+        }
+
         // 3. The best symbol in each candidate file.
         let mut score: Vec<f32> = (0..nf).map(|f| text[f] / max_text + boost[f]).collect();
         let mut cand: Vec<usize> = (0..nf).filter(|&f| score[f] > 0.0).collect();
@@ -647,7 +668,10 @@ impl CodeIndex {
             });
         }
         let code = if opt.budget > 0 { self.code_for(&files, opt.budget) } else { String::new() };
-        let confidence = confidence(&files, exact_first);
+        let mut confidence = confidence(&files, exact_first);
+        if confidence.level != "high" && !notes.is_empty() {
+            confidence.why = format!("{}. {}", confidence.why, notes.join("; "));
+        }
         Explored {
             terms: top_terms.iter().take(12).map(|x| x.1.to_string()).collect(),
             files,
@@ -759,7 +783,7 @@ const OUTSIDE_PART: f32 = 0.7;
 
 /// A reason that says the question names the file or what it defines.
 fn is_exact(reason: &str) -> bool {
-    ["named: ", "module ", "defines "].iter().any(|p| reason.starts_with(p))
+    ["named: ", "module ", "defines ", "deploys as ", "serves "].iter().any(|p| reason.starts_with(p))
 }
 
 /// Whether the first file is clearly the answer: it leads the second by a wide margin, or by a

@@ -268,13 +268,13 @@ Finds the code for a question, a task or an issue in one call: the files to read
 
 How files are ranked, with no model involved:
 - **Text:** each file is scored on its path, the names it defines, its declarations and doc lines, and its whole text. Words are split into `camelCase` and `snake_case` parts, and `ModelChoiceField` also matches as a whole. A file of more than 1,500 lines counts for its best stretch of 200, so a large schema or models file doesn't match every question by its size.
-- **What the question names exactly:** a file path (also one from another machine's traceback or a link to a code host), a dotted module, `Class.method`, an identifier written as code (a `camelCase` API field also finds its `snake_case` resolver). A file that defines it ranks higher.
+- **What the question names exactly:** a file path (also one from another machine's traceback or a link to a code host), a dotted module, `Class.method`, an identifier written as code (a `camelCase` API field also finds its `snake_case` resolver). A file that defines it ranks higher. So does the file serving an HTTP route the question gives (`GET /api/orders/{id}`), and the code of a deployable it names by kind ("the invoices Lambda", "the billing worker"), as [`gm index --services`](cli.md#gm-index) finds them.
 - **The best symbol:** a function that matches several of the words counts for more than the same words spread over a long file.
 - **The dependency graph:** files that use or are used by the best matches move up a little; a file most of the code uses gains as little from each as it gives.
 - **One app:** when the first file stands out, files of other apps and packages that neither use its app nor are used by it move down. Apps are the folders of package manifests, or `explore.apps` in [project settings](cli.md#project-settings-gittemprojectyaml).
 - **Tests come after code**, unless `tests` is true or the question is about how the tests run (their fixtures, conftest files, test database or session): then conftest files and test helpers rank like code.
 
-The answer starts with `Low confidence: …` when nothing stands out: the first files score about the same and none is a name the question gives. It says what to try instead.
+The answer starts with `Low confidence: …` when nothing stands out: the first files score about the same and none is a name the question gives. It says what to try instead, and names the deployables a vague mention could be.
 
 | Parameter | Type | |
 |---|---|---|
