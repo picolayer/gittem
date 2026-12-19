@@ -22,6 +22,16 @@ gm check                          # the rules in .gittem/checks.yaml, for your c
 
 What agents and the CLI can see, a person can see in the GUI. `pnpm lint` runs `web/scripts/gui-coverage.ts`, which fails when a hub route under `/api` has no caller in `web/src` and isn't in its `AGENT_ONLY` list. That list is for routes only agents need (an agent's edit primitive, a long-poll the GUI gets from its event stream), each with the reason.
 
+### Other repositories
+
+A feature that works on gittem's own repository may not work on others. [`bench/features/`](bench/features/README.md) runs the newer features on 17 pinned open-source repositories in 11 languages, without running their code. Add a check there with a new feature, and run it before calling the feature done:
+
+```sh
+cargo build --release -p gm
+python3 bench/features/run.py --feature breaks          # one check, every repository
+python3 bench/features/run.py --repo django             # every check, one repository
+```
+
 ## Commits
 
 Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):

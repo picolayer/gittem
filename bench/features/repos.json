@@ -1,0 +1,20 @@
+{
+  "_about": "Pinned public repositories for bench/features. `checks` lists what runs on each: breaks and effects need a mid-size checkout (three working copies are made), latency runs on any. `forge` marks the ones whose current default branch is read from GitHub for ready and failures. Pins marked r3 are the context benchmark's (bench/context/data/r3/repos.json); the rest were the default branch's tip on 2026-12-19.",
+  "django": {"url": "https://github.com/django/django", "branch": "main", "commit": "75c356457b9c742933124e6dc2eb7422135c5c30", "lang": "python", "checks": ["breaks", "effects", "latency"], "forge": true},
+  "scikit-learn": {"url": "https://github.com/scikit-learn/scikit-learn", "branch": "main", "commit": "e886ce4e1444c61b865e7839c9cff5464ee20ace", "lang": "python", "pin": "r3", "checks": ["breaks", "effects", "latency"]},
+  "prometheus": {"url": "https://github.com/prometheus/prometheus", "branch": "main", "commit": "16bba78f1549cfd7909b61ebd7c55c822c86630b", "lang": "go", "pin": "r3", "checks": ["breaks", "effects", "latency"], "forge": true},
+  "caddy": {"url": "https://github.com/caddyserver/caddy", "branch": "master", "commit": "e3716ae16d2b12a0a797f2d40e5e0d1b2411dc9f", "lang": "go", "checks": ["breaks", "effects", "latency"]},
+  "tokio": {"url": "https://github.com/tokio-rs/tokio", "branch": "master", "commit": "b8ac94ed70df22f885bad7ea3c0ff51c536bad4a", "lang": "rust", "pin": "r3", "checks": ["breaks", "effects", "latency"]},
+  "ruff": {"url": "https://github.com/astral-sh/ruff", "branch": "main", "commit": "13a6b5600b47489ca6af0b5a13d916bda8e50662", "lang": "rust", "pin": "r3", "checks": ["breaks", "effects", "latency"], "forge": true},
+  "vue-core": {"url": "https://github.com/vuejs/core", "branch": "main", "commit": "d0b513eb463f580e29378e43d112ff6859aa366e", "lang": "typescript", "pin": "r3", "checks": ["breaks", "effects", "latency"], "forge": true},
+  "docusaurus": {"url": "https://github.com/facebook/docusaurus", "branch": "main", "commit": "5e9e1d051b2217b95498ecbc10f7e33f64e7a4d3", "lang": "typescript", "pin": "r3", "checks": ["breaks", "effects", "latency"]},
+  "preact": {"url": "https://github.com/preactjs/preact", "branch": "main", "commit": "13b0afb7a28adb3149d7125fb2b9c16edbcf8e94", "lang": "javascript", "pin": "r3", "checks": ["breaks", "effects", "latency"]},
+  "jellyfin": {"url": "https://github.com/jellyfin/jellyfin", "branch": "master", "commit": "6d6fd2e6cb1f90ee3c24b49db4846550d08a342d", "lang": "csharp", "checks": ["breaks", "effects", "latency"], "forge": true},
+  "gson": {"url": "https://github.com/google/gson", "branch": "main", "commit": "e44a74aa314719656369f5f6773fe0d358f8a8cd", "lang": "java", "checks": ["breaks", "effects", "latency"]},
+  "okhttp": {"url": "https://github.com/square/okhttp", "branch": "main", "commit": "eaf0ced0d2ee4b50ac3312bff1df82cfb3f6ed51", "lang": "kotlin", "checks": ["breaks", "effects", "latency"]},
+  "jekyll": {"url": "https://github.com/jekyll/jekyll", "branch": "master", "commit": "97c3bdc822df9d5bea4c269b29a28de5a5e29d70", "lang": "ruby", "checks": ["breaks", "effects", "latency"]},
+  "laravel": {"url": "https://github.com/laravel/framework", "branch": "13.x", "commit": "49be9fa4207424902560070094aad8e81493caef", "lang": "php", "checks": ["breaks", "effects", "latency"]},
+  "redis": {"url": "https://github.com/redis/redis", "branch": "unstable", "commit": "41eb2cb372fb7b90b72004f4fe455a0195823f59", "lang": "c", "checks": ["breaks", "effects", "latency"]},
+  "vscode": {"url": "https://github.com/microsoft/vscode", "branch": "main", "commit": "e5a173e92971e1dcba5338057f77b8f3824e8886", "lang": "typescript", "pin": "r3", "checks": ["effects", "latency"]},
+  "kubernetes": {"url": "https://github.com/kubernetes/kubernetes", "branch": "master", "commit": "241d4f5fce8a3432b66fea88ee385d4ebd540687", "lang": "go", "pin": "r3", "checks": ["effects", "latency"]}
+}

@@ -1,0 +1,923 @@
+#!/usr/bin/env python3
+"""bench/features: gittem's features on pinned public repositories in many languages.
+
+Each repository is cloned shallowly at its pin (repos.json) and gets its own throwaway hub, with
+its own GITTEM_HOME, on a port from 7440 up. Nothing here runs a repository's own code: no test
+suites, no installs, no builds, no language servers (GITTEM_DIAGNOSTICS=off, and references come
+from the conflict report, not find_references). The only network use is `git fetch` of the pins
+and, for --feature ready/failures, a few read-only GitHub API calls through the hub.
+
+Checks (see README.md for what each one asserts):
+  breaks    work that removes a definition other work starts using (AS13)
+  effects   real commands from each repository through the `did` hook (AS20)
+  latency   index time and context answer times
+  ready     whether open pull requests are ready to merge (AS16; GitHub, read-only)
+  failures  whether failing tests are the change's (AS12; GitHub Actions, read-only)
+
+Run:
+  python3 bench/features/run.py                       # every check on every repository
+  python3 bench/features/run.py --repo django --feature breaks
+  python3 bench/features/run.py --gm target/release/gm --work /some/scratch/dir
+"""
+import argparse
+import atexit
+import datetime
+import json
+import os
+import random
+import re
+import secrets
+import shutil
+import signal
+import statistics
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+RESULTS = HERE / "results"
+FEATURES = ["breaks", "effects", "latency", "ready", "failures"]
+BASE_PORT = 7440
+LAST_PORT = 7449
+
+# The languages gittem's code index reads (crates/gm/src/index.rs, Lang::from_path).
+INDEXED = {".rs", ".py", ".ts", ".mts", ".cts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".cs"}
+EXT_LANG = {
+    ".py": "python", ".rs": "rust", ".go": "go", ".ts": "typescript", ".tsx": "typescript",
+    ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript",
+    ".cs": "csharp", ".java": "java", ".kt": "kotlin", ".rb": "ruby", ".php": "php",
+    ".c": "c", ".h": "c", ".cc": "cpp", ".cpp": "cpp", ".swift": "swift",
+}
+TOP_KINDS = {"function", "class", "struct", "enum", "interface", "trait", "type", "const", "constant", "record"}
+
+_hubs = []
+_lock = threading.Lock()
+
+
+def log(*a):
+    with _lock:
+        print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def sh(args, cwd=None, env=None, check=True, timeout=1800, input=None):
+    r = subprocess.run(args, cwd=cwd, env=env, input=input, capture_output=True, text=True, timeout=timeout)
+    if check and r.returncode != 0:
+        raise RuntimeError(f"{' '.join(map(str, args))} (in {cwd}): {r.stderr.strip()[-500:]}")
+    return r.stdout
+
+
+def git(cwd, *args, check=True):
+    return sh(["git", "-c", "core.fsmonitor=false", *args], cwd=cwd, check=check)
+
+
+# ---------------------------------------------------------------------------------------------
+# The definitions a diff line removes, read the way the conflict report reads them: the regexes
+# are taken from crates/gm/src/hub/conflicts/breaks.rs at run time, so this never drifts.
+
+
+def _rust_regex(name):
+    src = (ROOT / "crates/gm/src/hub/conflicts/breaks.rs").read_text()
+    m = re.search(r"static " + name + r":.*?Regex::new\(\s*r\"(.*?)\"", src, re.S)
+    if not m:
+        raise SystemExit(f"can't find the {name} regex in breaks.rs")
+    return re.compile(m.group(1))
+
+
+DEF = _rust_regex("DEF")
+TOP = _rust_regex("TOP")
+
+
+def defines(code):
+    m = DEF.search(code) or TOP.search(code)
+    return m.group(1) if m else None
+
+
+# ---------------------------------------------------------------------------------------------
+# Repositories
+
+
+def load_repos():
+    d = json.loads((HERE / "repos.json").read_text())
+    return {k: v for k, v in d.items() if not k.startswith("_")}
+
+
+def pristine(work, name, r):
+    """A shallow clone at the pin, with origin/<branch> at it. Its origin points at itself, so a
+    hub on it (or on a clone of it) never reaches GitHub."""
+    d = work / "src" / name
+    if (d / ".git").exists() and git(d, "rev-parse", "HEAD", check=False).strip() == r["commit"]:
+        return d
+    d.mkdir(parents=True, exist_ok=True)
+    if not (d / ".git").exists():
+        git(d, "init", "-q")
+        git(d, "remote", "add", "origin", r["url"])
+    git(d, "remote", "set-url", "origin", r["url"])
+    log(name, "fetching", r["commit"][:8])
+    git(d, "fetch", "-q", "--depth", "1", "origin", r["commit"])
+    git(d, "checkout", "-q", "-B", r["branch"], "FETCH_HEAD")
+    git(d, "update-ref", f"refs/remotes/origin/{r['branch']}", "FETCH_HEAD")
+    git(d, "symbolic-ref", "refs/remotes/origin/HEAD", f"refs/remotes/origin/{r['branch']}")
+    git(d, "config", "bench.url", r["url"])
+    git(d, "remote", "set-url", "origin", str(d))
+    return d
+
+
+# ---------------------------------------------------------------------------------------------
+# A throwaway hub
+
+
+class Hub:
+    def __init__(self, gm, port, repo, home, name, fetch=False):
+        self.gm, self.port, self.repo, self.home, self.name = gm, port, Path(repo), Path(home), name
+        self.home.mkdir(parents=True, exist_ok=True)
+        self.token = secrets.token_hex(24)
+        self.url = f"http://127.0.0.1:{port}"
+        self.env = dict(os.environ, GITTEM_HOME=str(self.home), GITTEM_DIAGNOSTICS="off",
+                        GITTEM_HUB=self.url, GITTEM_TOKEN=self.token)
+        if not fetch:
+            self.env["GITTEM_FETCH"] = "off"
+        self.log_path = self.home.parent / f"hub-{port}.log"
+        self.proc = None
+        self.project = None
+
+    def start(self, timeout=900):
+        t0 = time.time()
+        out = open(self.log_path, "w")
+        self.proc = subprocess.Popen(
+            [self.gm, "hub", "--listen", f"127.0.0.1:{self.port}", "--repo", str(self.repo),
+             "--name", self.name, "--token", self.token],
+            cwd=self.repo, env=self.env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            start_new_session=True)
+        with _lock:
+            _hubs.append(self)
+        while time.time() - t0 < timeout:
+            if self.proc.poll() is not None:
+                raise RuntimeError(f"hub for {self.name} exited: {self.log_path.read_text()[-800:]}")
+            try:
+                ps = (self.get("/api/projects") or {}).get("projects") or []
+                p = ps[0] if ps else None
+                if p and p.get("status") == "ready":
+                    self.project = p["id"]
+                    self.ready_s = time.time() - t0
+                    return self
+            except (urllib.error.URLError, ConnectionError, OSError, ValueError):
+                pass
+            time.sleep(0.5)
+        raise RuntimeError(f"hub for {self.name} didn't index within {timeout}s")
+
+    def stop(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(8)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(5)
+        with _lock:
+            if self in _hubs:
+                _hubs.remove(self)
+
+    def call(self, method, path, params=None, body=None, timeout=120):
+        url = self.url + path + ("?" + urllib.parse.urlencode(params) if params else "")
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(url, data=data, method=method)
+        req.add_header("Authorization", f"Bearer {self.token}")
+        if data:
+            req.add_header("content-type", "application/json")
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read()
+        return json.loads(raw) if raw else None
+
+    def get(self, route, **params):
+        return self.call("GET", route, {k: v for k, v in params.items() if v is not None} or None)
+
+    def post(self, route, body):
+        return self.call("POST", route, body=body)
+
+    def hook(self, payload, cwd):
+        """`gm context hook` as an agent's hook runs it; returns (additionalContext, seconds)."""
+        t0 = time.time()
+        r = subprocess.run([self.gm, "context", "hook"], input=json.dumps(payload), cwd=cwd, env=self.env,
+                           capture_output=True, text=True, timeout=120)
+        dt = time.time() - t0
+        out = r.stdout.strip()
+        if not out:
+            return "", dt
+        try:
+            v = json.loads(out)
+        except ValueError:
+            return out, dt
+        ctx = (v.get("hookSpecificOutput") or {}).get("additionalContext") or v.get("reason") or ""
+        return ctx, dt
+
+    def rss_mb(self):
+        try:
+            return int(sh(["ps", "-o", "rss=", "-p", str(self.proc.pid)]).strip()) // 1024
+        except (RuntimeError, ValueError):
+            return None
+
+    def index_line(self):
+        m = re.search(r"indexed .*?: (\d+) files, (\d+) symbols in (\d+) ms", self.log_path.read_text())
+        return {"files": int(m.group(1)), "symbols": int(m.group(2)), "ms": int(m.group(3))} if m else None
+
+
+def stop_all(*_):
+    for h in list(_hubs):
+        h.stop()
+
+
+atexit.register(stop_all)
+
+
+def _on_signal(sig, _frame):
+    stop_all()
+    os._exit(128 + sig)
+
+
+signal.signal(signal.SIGTERM, _on_signal)
+signal.signal(signal.SIGINT, _on_signal)
+
+
+# ---------------------------------------------------------------------------------------------
+# breaks (AS13)
+
+USE_TEMPLATES = {
+    "python": ("py", lambda ns: "".join(f"gm_bench_{i} = {n}\n" for i, n in enumerate(ns))),
+    "go": ("go", lambda ns: "package gmbench\n\n" + "".join(f"var _ = {n}\n" for n in ns)),
+    "rust": ("rs", lambda ns: "fn gm_bench_use() {\n" + "".join(f"    let _ = {n};\n" for n in ns) + "}\n"),
+    "typescript": ("ts", lambda ns: "".join(f"export const gmBench{i} = {n};\n" for i, n in enumerate(ns))),
+    "javascript": ("js", lambda ns: "".join(f"export const gmBench{i} = {n};\n" for i, n in enumerate(ns))),
+    "csharp": ("cs", lambda ns: "class GmBenchUse {\n" + "".join(f"    object x{i} = {n};\n" for i, n in enumerate(ns)) + "}\n"),
+}
+
+
+def sample_symbols(hub, rng, files_max=120):
+    files = [f for f in hub.get("/api/code/files", project=hub.project, tests="false") if f.get("symbols")]
+    rng.shuffle(files)
+    out = []
+    for f in files[:files_max]:
+        try:
+            v = hub.get("/api/code/file", path=f["path"], project=hub.project)
+        except urllib.error.HTTPError:
+            continue
+        lines = v["content"].split("\n")
+        for s in v["symbols"]:
+            body = lines[s["line"] - 1: max(s["end_line"], s["line"])]
+            s["detected"] = any(defines(l) == s["name"] for l in body)
+            s["on_line"] = defines(lines[s["line"] - 1]) == s["name"] if s["line"] <= len(lines) else False
+            s["text"] = lines[s["line"] - 1].strip()[:120] if s["line"] <= len(lines) else ""
+            out.append(s)
+    return files, out
+
+
+def exact_count(hub, name):
+    rows = hub.get("/api/code/symbols", q=name, limit=50, project=hub.project)
+    return sum(1 for r in rows if r["name"] == name)
+
+
+def used_elsewhere(hub, s):
+    try:
+        v = hub.get(f"/api/code/symbols/{urllib.parse.quote(s['id'], safe='')}", project=hub.project)
+    except urllib.error.HTTPError:
+        return False
+    return any(r["path"] != s["path"] for r in v.get("references", []))
+
+
+def is_test_path(p):
+    return bool(re.search(r"(^|/)(tests?|testing|__tests__|spec|fixtures?|testdata|benches|examples?)(/|$)|_test\.|\.test\.|\.spec\.|test_", p))
+
+
+def pick(hub, syms, rng, want, tries=60, skip=()):
+    """A symbol for the end-to-end check: `want` is 'once' (detected, defined once, used in another
+    file), 'common' (detected, defined three times or more) or 'missed' (defined once, used
+    elsewhere, but a removal isn't detected)."""
+    pool = [s for s in syms if not is_test_path(s["path"])]
+    rng.shuffle(pool)
+    seen = set(skip)
+    for s in pool:
+        if tries <= 0:
+            break
+        if s["name"] in seen:
+            continue
+        seen.add(s["name"])
+        if want == "once" and not (s["detected"] and len(s["name"]) >= 6 and s["kind"] in TOP_KINDS):
+            continue
+        if want == "common" and not (s["detected"] and len(s["name"]) >= 4):
+            continue
+        if want == "missed" and not (not s["detected"] and len(s["name"]) >= 6):
+            continue
+        tries -= 1
+        n = exact_count(hub, s["name"])
+        if want == "common":
+            if n >= 3:
+                return s
+            continue
+        if n == 1 and used_elsewhere(hub, s):
+            return s
+    return None
+
+
+def remove_ranges(root, ranges):
+    by_file = {}
+    for path, a, b in ranges:
+        by_file.setdefault(path, []).append((a, b))
+    for path, rs in by_file.items():
+        p = root / path
+        lines = p.read_text().split("\n")
+        for a, b in sorted(rs, reverse=True):
+            del lines[a - 1: max(a, b)]
+        p.write_text("\n".join(lines))
+
+
+def recognition(syms):
+    by = {}
+    for s in syms:
+        k = (s["lang"], s["kind"])
+        t = by.setdefault(k, [0, 0, []])
+        t[0] += 1
+        t[1] += s["detected"]
+        if not s["detected"] and len(t[2]) < 3:
+            t[2].append(s["text"])
+    return [{"lang": l, "kind": k, "symbols": n, "detected": d, "rate": round(d / n, 3), "missed_examples": ex}
+            for (l, k), (n, d, ex) in sorted(by.items(), key=lambda kv: -kv[1][0])]
+
+
+def check_breaks(gm, work, name, r, port, rng):
+    src = pristine(work, name, r)
+    run = work / "run" / STAMP / name
+    run.mkdir(parents=True, exist_ok=True)
+    main = run / "main"
+    if not main.exists():
+        sh(["git", "clone", "-q", "--shared", str(src), str(main)])
+    br = r["branch"]
+    for wt, b in (("wt-rm", "gm-rm"), ("wt-use", "gm-use")):
+        if not (run / wt).exists():
+            git(main, "worktree", "add", "-q", "-b", b, str(run / wt), f"origin/{br}")
+    res = {"repo": name}
+    hub = Hub(gm, port, main, run / "home", name).start()
+    try:
+        res["index"] = hub.index_line()
+        files, syms = sample_symbols(hub, rng)
+        tracked = git(main, "ls-files").split("\n")
+        exts = {}
+        for f in tracked:
+            e = os.path.splitext(f)[1]
+            if e in EXT_LANG:
+                exts[EXT_LANG[e]] = exts.get(EXT_LANG[e], 0) + 1
+        res["source_files"] = exts
+        res["indexed_files"] = len(hub.get("/api/code/files", project=hub.project, tests="true"))
+        res["recognition"] = recognition(syms)
+        res["sampled_symbols"] = len(syms)
+        if not syms:
+            res["e2e"] = {"skipped": "no indexed symbols: the language isn't in gittem's code index"}
+            return res
+        once = pick(hub, syms, rng, "once")
+        once2 = once and pick(hub, syms, rng, "once", skip={once["name"]})
+        common = pick(hub, syms, rng, "common", skip={once["name"]} if once else ())
+        missed = pick(hub, syms, rng, "missed")
+        res["picked"] = {k: (v and {kk: v[kk] for kk in ("name", "kind", "path", "line", "end_line", "text")})
+                         for k, v in (("once", once), ("once_untracked", once2), ("common", common), ("missed", missed))}
+        if not once:
+            res["e2e"] = {"skipped": "no detected definition that is defined once and used in another file"}
+            return res
+        rm, use = run / "wt-rm", run / "wt-use"
+        ranges = [(s["path"], s["line"], s["end_line"]) for s in (once, once2, common, missed) if s]
+        remove_ranges(rm, ranges)
+        lang = once["lang"] if once["lang"] in USE_TEMPLATES else r["lang"]
+        ext, tmpl = USE_TEMPLATES.get(lang, ("txt", lambda ns: "".join(f"{n}\n" for n in ns)))
+        # Uses as edits to a tracked file (as most changes are), and in a new file nobody added
+        # to git yet (as an agent's new module is until it commits).
+        touched = {s["path"] for s in (once, once2, common, missed) if s}
+        others = [s["path"] for s in syms if s["path"] not in touched and s["lang"] == once["lang"] and not is_test_path(s["path"])]
+        others = sorted(set(others))
+        host, keep_path = (others[0], others[1]) if len(others) > 1 else (once["path"], once["path"])
+        names = [s["name"] for s in (once, common, missed) if s]
+        with open(use / host, "a") as f:
+            f.write("\n" + tmpl(names).replace("package gmbench\n\n", ""))
+        if once2:
+            (use / Path(once2["path"]).parent / f"gm_bench_use.{ext}").write_text(tmpl([once2["name"]]))
+        # An edit that keeps every definition: a comment line at the end of another file.
+        keep = {"path": keep_path}
+        with open(use / keep["path"], "a") as f:
+            f.write("\n// gm bench: no definition changes here\n" if ext != "py" else "\n# gm bench: no definition changes here\n")
+        t0 = time.time()
+        found, rep = None, None
+        while time.time() - t0 < 240:
+            rep = hub.get("/api/conflicts", project=hub.project)
+            bs = rep.get("breaks") or []
+            if any(b["name"] == once["name"] for b in bs):
+                found = time.time() - t0
+                break
+            time.sleep(2)
+        bs = (rep or {}).get("breaks") or []
+        if once2 and found is not None and not any(b["name"] == once2["name"] for b in bs):
+            time.sleep(10)
+            bs = hub.get("/api/conflicts", project=hub.project).get("breaks") or []
+        e2e = {
+            "flagged": found is not None,
+            "seconds": found and round(found, 1),
+            "untracked_flagged": None if not once2 else any(b["name"] == once2["name"] for b in bs),
+            "breaks": bs[:10],
+            "common_not_flagged": None if not common else not any(b["name"] == common["name"] for b in bs),
+            "missed_flagged": None if not missed else any(b["name"] == missed["name"] for b in bs),
+        }
+        # The target branch gains a use after the checkouts branched.
+        base_rel = str(Path(once["path"]).parent / f"gm_bench_base_use.{ext}")
+        (main / base_rel).write_text(tmpl([once["name"]]))
+        git(main, "add", base_rel)
+        git(main, "-c", "user.name=gm bench", "-c", "user.email=bench@example.invalid", "commit", "-q", "-m", "bench: use it on the base")
+        git(main, "update-ref", f"refs/remotes/origin/{br}", "HEAD")
+        time.sleep(1)
+        ew = hub.get("/api/code/elsewhere", name=once["name"], path=str(rm), project=hub.project)
+        uses = ew.get("uses", [])
+        e2e["elsewhere"] = uses
+        e2e["elsewhere_worktree"] = any("gm-use" in u["where"] or "wt-use" in u["where"] for u in uses)
+        e2e["elsewhere_base"] = any("since you branched" in u["where"] for u in uses)
+        payload = {"session_id": f"gmb-{name}-rm", "cwd": str(rm), "hook_event_name": "PostToolUse", "tool_name": "Edit",
+                   "tool_input": {"file_path": str(rm / once["path"]), "old_string": "x", "new_string": "y"}}
+        ctx, dt = hub.hook(payload, rm)
+        line = next((l for l in ctx.split("\n") if "You removed" in l), "")
+        e2e["edited_says"] = line[:400]
+        e2e["edited_names_it"] = f"`{once['name']}`" in line
+        e2e["edited_worktree"] = "gm-use" in line or "wt-use" in line
+        e2e["edited_base"] = "since you branched" in line
+        e2e["edited_seconds"] = round(dt, 2)
+        payload = {"session_id": f"gmb-{name}-use", "cwd": str(use), "hook_event_name": "PostToolUse", "tool_name": "Edit",
+                   "tool_input": {"file_path": str(use / keep["path"]), "old_string": "x", "new_string": "y"}}
+        ctx2, _ = hub.hook(payload, use)
+        e2e["keep_edit_silent"] = "You removed" not in ctx2
+        res["e2e"] = e2e
+        res["pass"] = bool(e2e["flagged"] and e2e["elsewhere_worktree"] and e2e["elsewhere_base"] and e2e["edited_names_it"]
+                           and e2e["keep_edit_silent"] and e2e["common_not_flagged"] is not False)
+    finally:
+        hub.stop()
+    return res
+
+
+# ---------------------------------------------------------------------------------------------
+# effects (AS20)
+
+FENCE = re.compile(r"^```\s*(\w*)\s*$")
+
+
+def harvest(root, cap=400):
+    """Shell commands a developer or an agent would run in this repository."""
+    cmds = []
+
+    def add(c, src):
+        c = c.strip()
+        for p in ("$ ", "% ", "> "):
+            if c.startswith(p):
+                c = c[len(p):]
+        if not c or c.startswith("#") or len(c) > 400 or c in ("|", "\\"):
+            return
+        cmds.append((c, src))
+
+    for wf in sorted((root / ".github" / "workflows").glob("*.y*ml")):
+        lines = wf.read_text(errors="replace").split("\n")
+        i = 0
+        while i < len(lines):
+            m = re.match(r"^(\s*)(?:-\s+)?run:\s*(.*)$", lines[i])
+            if not m:
+                i += 1
+                continue
+            ind, rest = len(m.group(1)), m.group(2).strip()
+            if rest and rest[0] not in "|>":
+                add(rest.strip("'\""), wf.name)
+                i += 1
+                continue
+            i += 1
+            buf = ""
+            while i < len(lines) and (not lines[i].strip() or len(lines[i]) - len(lines[i].lstrip()) > ind):
+                l = lines[i].strip()
+                i += 1
+                if l.endswith("\\"):
+                    buf += l[:-1] + " "
+                    continue
+                add(buf + l, wf.name)
+                buf = ""
+    for mk in [root / "Makefile", *sorted(root.glob("*/Makefile"))][:6]:
+        if mk.exists():
+            for l in mk.read_text(errors="replace").split("\n"):
+                if l.startswith("\t"):
+                    add(l.strip().lstrip("@-+").strip(), str(mk.relative_to(root)))
+    docs = [p for p in root.glob("*.md")] + [p for p in root.glob("docs/*.md")][:20] + [p for p in root.glob(".github/*.md")]
+    for md in docs:
+        inside, lang, buf = False, "", ""
+        for l in md.read_text(errors="replace").split("\n"):
+            m = FENCE.match(l.strip())
+            if m and not inside:
+                inside, lang = True, m.group(1).lower()
+                continue
+            if l.strip().startswith("```") and inside:
+                inside = False
+                continue
+            if inside and (lang in ("sh", "bash", "shell", "console", "zsh", "shell-session") or (lang == "" and l.lstrip().startswith("$ "))):
+                s = l.strip()
+                if lang == "console" and not s.startswith("$"):
+                    continue
+                if s.endswith("\\"):
+                    buf += s[:-1] + " "
+                    continue
+                add(buf + s, str(md.relative_to(root)))
+                buf = ""
+    pj = root / "package.json"
+    if pj.exists():
+        try:
+            for k, v in (json.loads(pj.read_text()).get("scripts") or {}).items():
+                add(v, f"package.json:{k}")
+        except ValueError:
+            pass
+    seen, out = set(), []
+    for c, s in cmds:
+        if c not in seen:
+            seen.add(c)
+            out.append((c, s))
+    return out[:cap]
+
+
+# What a person would call lasting, by eye: used only to list possible misses and false alarms
+# for a human to judge, never to score.
+LASTING = re.compile(
+    r"\b(docker(-compose)?\s+(run|compose\s+up|up)\b.*(\s-d\b|--detach)|docker\s+compose\s+up\s+.*-d|podman\s+run\b.*-d\b|"
+    r"npm\s+(i|install)\s+(-g|--global)|pnpm\s+(add|install)\s+-g|yarn\s+global\s+add|cargo\s+install\b|go\s+install\b|"
+    r"brew\s+install|pipx\s+install|uv\s+tool\s+install|gem\s+install|apt(-get)?\s+install|dnf\s+install|"
+    r"kubectl\s+(apply|create)|helm\s+(install|upgrade)|kind\s+create|minikube\s+start|terraform\s+apply|"
+    r"gh\s+(pr|issue|release)\s+create|gh\s+release\s+upload|createdb\b|CREATE\s+DATABASE|systemctl\s+(start|enable)|"
+    r"launchctl\s+load|crontab\b|nohup\b|--daemonize\s+yes|aws\s+s3\s+(cp|sync|mb)|npm\s+publish|cargo\s+publish|twine\s+upload|"
+    r"docker\s+push|docker\s+login|git\s+push)", re.I)
+LOCAL = re.compile(r"^(npm\s+(ci|install|i)(\s|$)(?!.*-g)|pnpm\s+install|yarn(\s+install)?$|pip\s+install|python\s+-m\s+pip\s+install|"
+                   r"cargo\s+(build|test|check|clippy|fmt)|go\s+(build|test|vet)|make\b|pytest|tox\b)", re.I)
+
+
+# What these commands print when they succeed, for the effects only their output shows: a
+# pushed branch is new only if git says so, and a pull request's number is in its URL.
+SAMPLE_OUTPUT = [
+    (re.compile(r"\bgh\s+pr\s+create\b"), "https://github.com/example/repo/pull/123\n"),
+    (re.compile(r"\bgh\s+issue\s+create\b"), "https://github.com/example/repo/issues/45\n"),
+    (re.compile(r"\bgh\s+release\s+create\b"), "https://github.com/example/repo/releases/tag/v1.2.3\n"),
+    (re.compile(r"\bgit\s+push\b(?!.*--delete)"), "To github.com:example/repo.git\n * [new branch]      work -> work\n"),
+]
+
+
+def sample_output(cmd):
+    return "".join(o for rx, o in SAMPLE_OUTPUT if rx.search(cmd))
+
+
+def check_effects(gm, work, name, r, port):
+    src = pristine(work, name, r)
+    cmds = harvest(src)
+    home = work / "run" / STAMP / name / "fx-home"
+    res = {"repo": name, "commands": len(cmds)}
+    hub = Hub(gm, port, src, home, name + "-fx").start()
+    try:
+        for i, (c, s) in enumerate(cmds):
+            payload = {"session_id": f"gmfx-{i}", "cwd": str(src), "hook_event_name": "PostToolUse", "tool_name": "Bash",
+                       "tool_input": {"command": c}, "tool_response": {"stdout": sample_output(c), "stderr": "", "interrupted": False}}
+            hub.hook(payload, src)
+        got = hub.get("/api/effects", project=hub.project, all="true", limit=5000)
+        flagged = {}
+        for e in got.get("effects", []):
+            i = int(e["session"].split("-")[-1])
+            flagged.setdefault(i, []).append({"kind": e["kind"], "what": e["what"][:160], "undo": e.get("undo")})
+        rows = []
+        for i, (c, s) in enumerate(cmds):
+            fl = flagged.get(i, [])
+            rows.append({"command": c, "source": s, "effects": fl, "sample_output": bool(sample_output(c)),
+                         "looks_lasting": bool(LASTING.search(c)), "looks_local": bool(LOCAL.search(c))})
+        kinds = {}
+        for fl in flagged.values():
+            for e in fl:
+                kinds[e["kind"]] = kinds.get(e["kind"], 0) + 1
+        res.update({
+            "flagged_commands": sum(1 for x in rows if x["effects"]),
+            "kinds": kinds,
+            "flagged": [x for x in rows if x["effects"]],
+            "possible_misses": [x for x in rows if x["looks_lasting"] and not x["effects"]],
+            "possible_false_alarms": [x for x in rows if x["looks_local"] and x["effects"]],
+        })
+    finally:
+        hub.stop()
+    return res
+
+
+# ---------------------------------------------------------------------------------------------
+# latency
+
+
+def pct(xs, p):
+    xs = sorted(xs)
+    return xs[min(len(xs) - 1, int(round(p * (len(xs) - 1))))] if xs else None
+
+
+def check_latency(gm, work, name, r, port, rng):
+    src = pristine(work, name, r)
+    home = work / "run" / STAMP / name / "lat-home"
+    t0 = time.time()
+    hub = Hub(gm, port, src, home, name + "-lat").start(timeout=1800)
+    res = {"repo": name, "ready_s": round(time.time() - t0, 1)}
+    try:
+        res["index"] = hub.index_line()
+        res["rss_mb"] = hub.rss_mb()
+        files = [f["path"] for f in hub.get("/api/code/files", project=hub.project, tests="false") if f.get("symbols")]
+        rng.shuffle(files)
+        files = files[:8]
+        ask = lambda body: hub.post("/api/context", dict(body, cwd=str(src), agent="claude"))
+        sess = f"lat-{name}"
+        res["session_start_ms"] = ask({"moment": "session_start", "session": sess})["ms"]
+        first, again = [], []
+        for f in files:
+            first.append(ask({"moment": "edited", "session": sess, "path": f})["ms"])
+        for f in files:
+            again.append(ask({"moment": "edited", "session": sess, "path": f})["ms"])
+        res["edited_first_ms"] = {"p50": pct(first, .5), "max": max(first) if first else None, "all": first}
+        res["edited_again_ms"] = {"p50": pct(again, .5), "max": max(again) if again else None, "all": again}
+        res["stop_ms"] = ask({"moment": "stop", "session": sess})["ms"]
+        t1 = time.time()
+        rep = None
+        while time.time() - t1 < 300:
+            rep = hub.get("/api/conflicts", project=hub.project, summary="true")
+            if rep.get("computed_at"):
+                break
+            time.sleep(1)
+        res["conflicts_first_s"] = round(time.time() - t1, 1)
+        res["rss_mb_after"] = hub.rss_mb()
+        worst = max(first + again) if first else None
+        res["pass"] = None if worst is None else worst < 100
+    finally:
+        hub.stop()
+    return res
+
+
+# ---------------------------------------------------------------------------------------------
+# ready (AS16) and failures (AS12): the current default branch, read from GitHub
+
+
+def forge_checkout(work, name, r):
+    d = work / "forge" / name
+    if not (d / ".git").exists():
+        d.mkdir(parents=True, exist_ok=True)
+        git(d, "init", "-q")
+        git(d, "remote", "add", "origin", r["url"])
+        log(name, "fetching the tip of", r["branch"])
+        git(d, "fetch", "-q", "--depth", "1", "origin", r["branch"])
+        git(d, "update-ref", f"refs/remotes/origin/{r['branch']}", "FETCH_HEAD")
+        git(d, "symbolic-ref", "refs/remotes/origin/HEAD", f"refs/remotes/origin/{r['branch']}")
+        git(d, "checkout", "-q", "-b", "gm-change", "FETCH_HEAD")
+        git(d, "-c", "user.name=gm bench", "-c", "user.email=bench@example.invalid", "commit", "-q", "--allow-empty", "-m", "bench: a change")
+    return d
+
+
+def gh_json(args):
+    try:
+        return json.loads(sh(["gh", *args], timeout=60))
+    except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
+        return {"error": str(e)[:200]}
+
+
+def check_forge(gm, work, name, r, port, features):
+    d = forge_checkout(work, name, r)
+    home = work / "run" / STAMP / name / "forge-home"
+    res = {"repo": name, "tip": git(d, "rev-parse", "--short", "origin/" + r["branch"]).strip()}
+    hub = Hub(gm, port, d, home, name + "-forge", fetch=True).start()
+    try:
+        if "ready" in features:
+            t0, view = time.time(), {}
+            while time.time() - t0 < 120:
+                view = hub.get("/api/forge", project=hub.project) or {}
+                if view.get("open_pulls") or view.get("error"):
+                    break
+                time.sleep(2)
+            pulls = view.get("open_pulls") or []
+            res["forge_error"] = view.get("error")
+            res["open_pulls_seen"] = len(pulls)
+            chosen = []
+            drafts = [p for p in pulls if p.get("state") == "draft"]
+            ready_like = [p for p in pulls if p.get("state") != "draft"]
+            chosen += ready_like[:2] + drafts[:1]
+            rows = []
+            owner_repo = r["url"].split("github.com/")[1]
+            for p in chosen:
+                n = p["number"]
+                try:
+                    v = hub.get("/api/ready", project=hub.project, pr=n)
+                except urllib.error.HTTPError as e:
+                    rows.append({"pr": n, "error": e.read().decode()[:300]})
+                    continue
+                g = gh_json(["pr", "view", str(n), "-R", owner_repo, "--json", "isDraft,mergeStateStatus,reviewDecision,mergeable"])
+                rows.append({"pr": n, "title": v.get("title"), "detail": (v.get("detail") or "")[:600],
+                             "state": (v.get("verdict") or {}).get("state"), "github": g})
+            res["ready"] = rows
+        if "failures" in features:
+            env = dict(hub.env)
+            out = sh([gm, "failures", "tests/gm_bench/test_never_existed.py::test_nothing", "--repo", str(d), "--json"],
+                     cwd=d, env=env, check=False, timeout=300)
+            try:
+                v = json.loads(out)
+            except ValueError:
+                v = {"raw": out[-800:]}
+            res["failures_synthetic"] = v
+            # The base branch's CI as the command read it (kept under GITTEM_HOME for the hub).
+            real, ci = [], {}
+            for f in sorted((home / "cache" / "base-ci").glob("*.json"), key=lambda f: f.stat().st_mtime):
+                ci = json.loads(f.read_text())
+            res["base_ci"] = {k: [{kk: r.get(kk) for kk in ("workflow", "conclusion", "sha", "date", "url")} | {"tests": len(r.get("tests") or [])}
+                                  for r in ci.get(k) or []] for k in ("tip", "at_commit")} | {"error": ci.get("error")}
+            for run in (ci.get("at_commit") or []) + (ci.get("tip") or []):
+                if run.get("conclusion") == "failure":
+                    real += [t for t in run.get("tests") or [] if t not in real]
+            if real:
+                out = sh([gm, "failures", *real[:3], "--repo", str(d), "--json"], cwd=d, env=env, check=False, timeout=300)
+                try:
+                    res["failures_base_red"] = json.loads(out)
+                except ValueError:
+                    res["failures_base_red"] = {"raw": out[-800:]}
+    finally:
+        hub.stop()
+    return res
+
+
+# ---------------------------------------------------------------------------------------------
+
+
+def md_summary(results):
+    L = [f"Run {results['stamp']} with `{results['gm_version']}`.", ""]
+    b = [x for x in results["breaks"] if x]
+    if b:
+        L += ["### Breaks (AS13)", "", "| repo | indexed files (languages sampled) | removals detected (sampled symbols) | flagged (use in a tracked file) | after | use in a new untracked file | elsewhere: worktree / base | after-edit names it | keep-edit silent | common name left out |",
+              "|---|---|---|---|---|---|---|---|---|---|"]
+        for x in b:
+            e = x.get("e2e") or {}
+            n = x.get("sampled_symbols", 0)
+            det = sum(r["detected"] for r in x.get("recognition", []))
+            rate = f"{det}/{n} ({det / n:.0%})" if n else "0 (not indexed)"
+            mix = {}
+            for r in x.get("recognition", []):
+                mix[r["lang"]] = mix.get(r["lang"], 0) + r["symbols"]
+            langs = ", ".join(f"{l} {c / n:.0%}" for l, c in sorted(mix.items(), key=lambda kv: -kv[1])[:3]) if n else "none"
+            if "skipped" in e:
+                L.append(f"| {x['repo']} | {x.get('indexed_files')} ({langs}) | {rate} | skipped: {e['skipped']} | | | | | | |")
+                continue
+            yn = lambda v: "n/a" if v is None else ("yes" if v else "**no**")
+            L.append(f"| {x['repo']} | {x.get('indexed_files')} ({langs}) | {rate} | {yn(e.get('flagged'))} | {e.get('seconds')} s | {yn(e.get('untracked_flagged'))} | "
+                     f"{yn(e.get('elsewhere_worktree'))} / {yn(e.get('elsewhere_base'))} | {yn(e.get('edited_names_it'))} | "
+                     f"{yn(e.get('keep_edit_silent'))} | {yn(e.get('common_not_flagged'))} |")
+        L.append("")
+    f = [x for x in results["effects"] if x]
+    if f:
+        L += ["### Effects (AS20)", "", "| repo | commands | flagged | kinds | looks lasting, not flagged | looks local, flagged |", "|---|---|---|---|---|---|"]
+        for x in f:
+            L.append(f"| {x['repo']} | {x['commands']} | {x['flagged_commands']} | {', '.join(f'{k} {v}' for k, v in sorted(x['kinds'].items()))} | "
+                     f"{len(x['possible_misses'])} | {len(x['possible_false_alarms'])} |")
+        L.append("")
+    t = [x for x in results["latency"] if x]
+    if t:
+        L += ["### Latency", "", "| repo | files | symbols | index | hub ready | RSS | session start | edited, first (p50 / max) | edited, again (p50 / max) | stop | first conflict pass |",
+              "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for x in t:
+            i = x.get("index") or {}
+            L.append(f"| {x['repo']} | {i.get('files')} | {i.get('symbols')} | {i.get('ms')} ms | {x['ready_s']} s | {x.get('rss_mb_after')} MB | "
+                     f"{x['session_start_ms']} ms | {x['edited_first_ms']['p50']} / {x['edited_first_ms']['max']} ms | "
+                     f"{x['edited_again_ms']['p50']} / {x['edited_again_ms']['max']} ms | {x['stop_ms']} ms | {x['conflicts_first_s']} s |")
+        L.append("")
+    g = [x for x in results["forge"] if x]
+    if g:
+        L += ["### Ready (AS16) and failures (AS12)", "", "| repo | tip | PR | gittem says | GitHub merge state / review |", "|---|---|---|---|---|"]
+        for x in g:
+            for p in x.get("ready") or []:
+                gh = p.get("github") or {}
+                L.append(f"| {x['repo']} | {x['tip']} | #{p['pr']} | {(p.get('title') or p.get('error') or '')[:90]} | "
+                         f"{gh.get('mergeStateStatus')} / {gh.get('reviewDecision') or '-'}{' (draft)' if gh.get('isDraft') else ''} |")
+        L += ["", "| repo | base CI at the base commit | a test CI never failed | a test the base's CI failed |", "|---|---|---|---|"]
+        for x in g:
+            ci = (x.get("base_ci") or {}).get("at_commit") or []
+            state = ", ".join(f"{r['workflow']} {r['conclusion']}" for r in ci[:4]) or "none read"
+            lab = lambda v: "; ".join(f"`{f['label']}`" + (f" ({f['why'][:70]})" if f.get("why") else "") for f in (v or {}).get("failures", [])) or "-"
+            L.append(f"| {x['repo']} | {state} | {lab(x.get('failures_synthetic'))} | {lab(x.get('failures_base_red'))} |")
+        L.append("")
+    return "\n".join(L)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--repo", action="append", help="only this repository (repeatable)")
+    ap.add_argument("--feature", action="append", choices=FEATURES, help="only this check (repeatable)")
+    ap.add_argument("--gm", default=str(ROOT / "target/release/gm"))
+    ap.add_argument("--work", default=os.environ.get("GM_FEATURES_DIR", str(Path(os.environ.get("TMPDIR", "/tmp")) / "gm-features")))
+    ap.add_argument("--jobs", type=int, default=3, help="repositories at a time (one hub each)")
+    ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--summarize", nargs="+", metavar="RESULTS_JSON", help="only rebuild results/latest.md from saved results")
+    args = ap.parse_args()
+    if args.summarize:
+        # Later files win for the same check on the same repository.
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "latency", "forge")}
+        for f in args.summarize:
+            d = json.loads(Path(f).read_text())
+            for k in by:
+                for x in d.get(k, []):
+                    by[k][x["repo"]] = x
+            merged["errors"] += d.get("errors", [])
+            merged["stamp"], merged["gm_version"] = d["stamp"], d["gm_version"]
+        merged.update({k: list(v.values()) for k, v in by.items()})
+        md = md_summary(merged)
+        RESULTS.mkdir(exist_ok=True)
+        (RESULTS / "latest.md").write_text(md + "\n")
+        print(md)
+        return
+    global STAMP
+    STAMP = datetime.datetime.now().strftime("%Y-%m-%d-%H%M")
+    work = Path(args.work).resolve()
+    (work / "src").mkdir(parents=True, exist_ok=True)
+    repos = load_repos()
+    names = args.repo or list(repos)
+    feats = args.feature or FEATURES
+    gm = str(Path(args.gm).resolve())
+    version = sh([gm, "--version"]).strip()
+    results = {"stamp": STAMP, "gm_version": version, "breaks": [], "effects": [], "latency": [], "forge": [], "errors": []}
+
+    ports = list(range(BASE_PORT, LAST_PORT + 1))
+    free = list(ports)
+    cv = threading.Condition()
+
+    def with_port(fn):
+        with cv:
+            while not free:
+                cv.wait()
+            p = free.pop(0)
+        try:
+            return fn(p)
+        finally:
+            with cv:
+                free.append(p)
+                cv.notify()
+
+    def one(name):
+        r = repos[name]
+        rng = random.Random(f"{args.seed}-{name}")
+        try:
+            pristine(work, name, r)
+        except Exception as e:  # noqa: BLE001 - one repository's failure shouldn't stop the rest
+            results["errors"].append({"repo": name, "step": "clone", "error": str(e)[:500]})
+            return
+        steps = []
+        if "breaks" in feats and "breaks" in r["checks"]:
+            steps.append(("breaks", lambda p: check_breaks(gm, work, name, r, p, rng)))
+        if "effects" in feats and "effects" in r["checks"]:
+            steps.append(("effects", lambda p: check_effects(gm, work, name, r, p)))
+        if "latency" in feats and "latency" in r["checks"]:
+            steps.append(("latency", lambda p: check_latency(gm, work, name, r, p, rng)))
+        fz = [f for f in ("ready", "failures") if f in feats]
+        if fz and r.get("forge"):
+            steps.append(("forge", lambda p: check_forge(gm, work, name, r, p, fz)))
+        for key, fn in steps:
+            log(name, key, "…")
+            t0 = time.time()
+            try:
+                out = with_port(fn)
+                results[key].append(out)
+                log(name, key, "done in", round(time.time() - t0), "s", "pass" if out.get("pass") else "")
+            except Exception as e:  # noqa: BLE001
+                results["errors"].append({"repo": name, "step": key, "error": str(e)[:800]})
+                log(name, key, "FAILED:", str(e)[:300])
+
+    big = [n for n in names if "breaks" not in repos[n]["checks"]]
+    small = [n for n in names if n not in big]
+    threads = []
+    sem = threading.Semaphore(max(1, args.jobs))
+
+    def guarded(n):
+        with sem:
+            one(n)
+
+    for n in small:
+        t = threading.Thread(target=guarded, args=(n,), daemon=True)
+        t.start()
+        threads.append(t)
+    for t in threads:
+        t.join()
+    for n in big:
+        one(n)
+
+    RESULTS.mkdir(exist_ok=True)
+    out = RESULTS / f"{STAMP}.json"
+    out.write_text(json.dumps(results, indent=1, default=str))
+    md = md_summary(results)
+    (RESULTS / "latest.md").write_text(md + "\n")
+    print(md)
+    if results["errors"]:
+        print("\nErrors:")
+        for e in results["errors"]:
+            print(f"- {e['repo']} {e['step']}: {e['error'][:300]}")
+    print(f"\nwrote {out}")
+
+
+STAMP = ""
+
+if __name__ == "__main__":
+    main()
