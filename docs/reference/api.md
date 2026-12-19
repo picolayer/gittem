@@ -197,11 +197,15 @@ Diffs the working tree against the base (`base`, default the base branch as in [
 3. **Depth 2+** (`depth`, default 2, max 6): the change travels by symbol, not by file. In an impacted file, only the functions and classes that contain a use carry it on, by their own names; a use in module-level code carries every name the file defines.
 4. **Tests**: changed test files plus impacted ones; **packages**: the nearest `Cargo.toml` / `package.json` / `pyproject.toml` / `go.mod` of each changed or impacted file; **commands**: `pytest <tests>`, and the test command of each affected Cargo, Go or (when one of its tests is selected) npm package.
 
+With `rev`, a commit that isn't what's checked out (or with uncommitted changes) is traced through an index of the commit's own tree, read from git; `graph` says which tree the graph came from.
+
 `sources_only=true` ignores changes to test files (used to evaluate selection on history: [`bench/impact_real.py`](../../bench/impact_real.py)).
 
 ```ts
 type ImpactReport = {
   git: boolean; base?: string; base_sha?: string; base_note?: string; rev?: string; depth: number
+  graph: string // which tree the code graph came from
+  tree?: string // the commit, when the graph is a commit's own tree
   changed: { path: string; status: "added" | "modified" | "deleted"; ranges: [number, number][]; symbols: { id: string; name: string; kind: string; line: number }[]; test: boolean }[]
   impacted_total: number
   impacted: { path: string; depth: number; via: string; test: boolean }[]   // closest first, max 300

@@ -103,6 +103,11 @@ pub struct ImpactReport {
     pub uncovered: Vec<String>,
     /// Cross-language links the change crosses (API provider → consumer in another language).
     pub contract_links: Vec<ContractLink>,
+    /// Which tree the code graph came from: the checkout, or (for `rev`) the commit's own tree.
+    pub graph: String,
+    /// Set when the graph is a commit's tree rather than the checkout.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tree: Option<String>,
     pub duration_ms: u64,
 }
 
@@ -150,6 +155,9 @@ pub struct Request<'a> {
     /// Diff against `base` itself, not its merge-base with HEAD: everything that differs from that
     /// commit, as for a verified commit the branch was rebased away from.
     pub exact_base: bool,
+    /// With `rev`: trace the commit through an index of its own tree when the checkout isn't that
+    /// commit (exact, and slower), instead of through the checkout's index.
+    pub tree_index: bool,
 }
 
 /// Test files by path convention across ecosystems.
@@ -227,21 +235,62 @@ fn overlaps(ranges: &[(usize, usize)], a: usize, b: usize) -> bool {
     ranges.iter().any(|&(x, y)| x <= b && a <= y)
 }
 
+/// The commit `rev` names (`A..B`: B), and the diff `rev` stands for.
+fn rev_diff(root: &Path, rev: &str) -> anyhow::Result<(String, String, String)> {
+    anyhow::ensure!(!rev.starts_with('-'), "bad rev `{rev}`");
+    // `A..B`: what B changed since A; else one commit against its parent.
+    let (from, to) = match rev.split_once("..") {
+        Some((a, b)) if !a.is_empty() && !b.is_empty() && !b.starts_with('.') => (a.to_string(), b.to_string()),
+        _ => (format!("{rev}^"), rev.to_string()),
+    };
+    anyhow::ensure!(!to.starts_with('-'), "bad rev `{rev}`");
+    let diff = git::read(root, &["diff", "-U0", "--no-renames", "--no-color", "--relative", &from, &to])
+        .ok_or_else(|| anyhow::anyhow!("cannot diff `{to}` against `{from}`"))?;
+    Ok((from, to, diff))
+}
+
+/// For `rev`: the commit whose tree to index when the checkout isn't exactly that commit (None:
+/// the checkout's index will do).
+pub fn rev_tree(root: &Path, rev: &str) -> Option<String> {
+    let (_, to, _) = rev_diff(root, rev).ok()?;
+    let sha = git::read_trimmed(root, &["rev-parse", "--verify", "-q", &format!("{to}^{{commit}}")])?;
+    let head = git::read_trimmed(root, &["rev-parse", "HEAD"]).unwrap_or_default();
+    let clean =
+        git::read(root, &["status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| s.trim().is_empty());
+    (!(head == sha && clean) && !sha.is_empty()).then_some(sha)
+}
+
 pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<ImpactReport> {
     let start = std::time::Instant::now();
     let depth = req.depth.clamp(1, 6);
     let mut base = BaseInfo::default();
-    let diff = match req.rev {
+    let short = |s: &str| s.get(..10).unwrap_or(s).to_string();
+    let mut tree_idx: Option<CodeIndex> = None;
+    let (diff, graph) = match req.rev {
         Some(rev) => {
-            anyhow::ensure!(!rev.starts_with('-'), "bad rev `{rev}`");
-            // `A..B`: what B changed since A; else one commit against its parent.
-            let (from, to) = match rev.split_once("..") {
-                Some((a, b)) if !a.is_empty() && !b.is_empty() && !b.starts_with('.') => (a.to_string(), b.to_string()),
-                _ => (format!("{rev}^"), rev.to_string()),
+            let (_, to, diff) = rev_diff(root, rev)?;
+            let sha = git::read_trimmed(root, &["rev-parse", "--verify", "-q", &format!("{to}^{{commit}}")])
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| anyhow::anyhow!("no commit `{to}`"))?;
+            let head = git::read_trimmed(root, &["rev-parse", "HEAD"]).unwrap_or_default();
+            let clean = git::read(root, &["status", "--porcelain", "--untracked-files=no"])
+                .is_some_and(|s| s.trim().is_empty());
+            let graph = if idx.tree.as_deref() == Some(sha.as_str()) {
+                format!("{}'s own tree, read from git", short(&sha))
+            } else if head == sha && clean {
+                format!("the checkout, which is {} with no uncommitted changes", short(&sha))
+            } else if req.tree_index {
+                tree_idx = Some(CodeIndex::build_at(root, &sha)?);
+                format!("{}'s own tree, read from git (the checkout is another commit or has changes)", short(&sha))
+            } else {
+                format!(
+                    "the checkout at {}{}, not {}'s own tree: symbols may be off where they differ",
+                    short(&head),
+                    if clean { "" } else { " with uncommitted changes" },
+                    short(&sha)
+                )
             };
-            anyhow::ensure!(!to.starts_with('-'), "bad rev `{rev}`");
-            git::read(root, &["diff", "-U0", "--no-renames", "--no-color", "--relative", &from, &to])
-                .ok_or_else(|| anyhow::anyhow!("cannot diff `{to}` against `{from}`"))?
+            (diff, graph)
         }
         None => {
             base = resolve_base(root, req.base, req.configured_base);
@@ -255,9 +304,14 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
                 .base_sha
                 .clone()
                 .ok_or_else(|| anyhow::anyhow!(base.note.clone().unwrap_or_else(|| "no base revision".into())))?;
-            git::read(root, &["diff", "-U0", "--no-renames", "--no-color", "--relative", &sha]).unwrap_or_default()
+            let diff =
+                git::read(root, &["diff", "-U0", "--no-renames", "--no-color", "--relative", &sha]).unwrap_or_default();
+            let at = idx.commit.as_deref().map(short).unwrap_or_else(|| "HEAD".into());
+            (diff, format!("the checkout (at {at}, with its uncommitted changes)"))
         }
     };
+    // A commit that isn't checked out is traced through its own tree.
+    let idx: &CodeIndex = tree_idx.as_ref().unwrap_or(idx);
     let mut diffs = parse_diff(&diff);
     if req.rev.is_none() {
         // Untracked files are new code too.
@@ -641,6 +695,8 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         tests_total,
         packages,
         commands,
+        tree: idx.tree.clone(),
+        graph,
         duration_ms: start.elapsed().as_millis() as u64,
     })
 }

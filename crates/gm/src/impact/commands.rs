@@ -43,8 +43,8 @@ impl ImpactReport {
         }
     }
 
-    /// Paths to hand a test runner: selected test files that exist, with a changed non-root
-    /// conftest.py standing for its whole directory.
+    /// Paths to hand a test runner: selected test files that exist (in the commit's tree, for a
+    /// graph of one), with a changed non-root conftest.py standing for its whole directory.
     pub fn runnable_tests(&self, root: &Path) -> Vec<String> {
         let mut out: BTreeSet<String> = BTreeSet::new();
         for t in &self.tests {
@@ -53,7 +53,7 @@ impl ImpactReport {
                 if let Some((dir, _)) = t.rsplit_once('/') {
                     out.insert(format!("{dir}/"));
                 }
-            } else if name != "__init__.py" && root.join(t).is_file() {
+            } else if name != "__init__.py" && (self.tree.is_some() || root.join(t).is_file()) {
                 out.insert(t.clone());
             }
         }

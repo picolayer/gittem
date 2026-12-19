@@ -50,7 +50,16 @@ pub fn assess(wt: &Path, idx: &CodeIndex, base_name: &str, base: &str) -> Option
         return None;
     }
     fn req<'a>(base: Option<&'a str>, rev: Option<&'a str>) -> Request<'a> {
-        Request { base, configured_base: None, rev, depth: 2, sources_only: false, mentions: false, exact_base: false }
+        Request {
+            base,
+            configured_base: None,
+            rev,
+            depth: 2,
+            sources_only: false,
+            mentions: false,
+            exact_base: false,
+            tree_index: false,
+        }
     }
     let ours = impact::analyze(wt, idx, &req(Some(&mb), None)).ok()?;
     if ours.changed.is_empty() {
