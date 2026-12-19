@@ -185,9 +185,9 @@ pub struct WaitFor {
     until: String,
     #[arg(long)]
     project: Option<String>,
-    /// Give up after this many seconds (default: wait until it happens).
-    #[arg(long)]
-    timeout: Option<u64>,
+    /// Give up after this many seconds; 0 waits until it happens.
+    #[arg(long, default_value_t = 3600)]
+    timeout: u64,
 }
 
 /// `gm wait`: one watch, long-polled until it fires.
@@ -212,22 +212,69 @@ pub async fn wait(hub: &str, token: &str, what: WaitFor, as_json: bool) -> anyho
     }
     let args = json!({ "pr": pr, "branch": branch, "events": events, "project": project, "label": "gm wait" });
     let seq = c.get("/watches").await?["seq"].as_u64().unwrap_or(0);
-    let w = c.post("/watches", watch_body(&args, true)).await?;
+    let mut body = watch_body(&args, true);
+    // The watch lives as long as the wait: past it, or soon after this process is killed (each
+    // long-poll keeps it alive), the hub drops it.
+    body["seconds"] = json!(if timeout > 0 { timeout + 120 } else { 1800 });
+    let w = c.post("/watches", body).await?;
     let id = w["id"].as_str().unwrap_or("").to_string();
-    let target = w["pr"]
+    let target = target_of(&w);
+    let r = tokio::select! {
+        r = wait_events(&c, &id, &events, &target, seq, timeout, as_json) => r,
+        _ = stopped() => Ok(130),
+    };
+    if !matches!(r, Ok(0 | 2)) {
+        // Timed out, interrupted or failed: take the watch away.
+        let _ = c.http.delete(format!("{}/api/watches/{id}", c.hub)).bearer_auth(&c.token).send().await;
+    }
+    if matches!(r, Ok(124)) {
+        eprintln!("gm: timed out after {timeout} s");
+    }
+    r
+}
+
+/// Ctrl-C, or the process being told to stop (a background command cancelled).
+async fn stopped() {
+    #[cfg(unix)]
+    {
+        let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) else {
+            let _ = tokio::signal::ctrl_c().await;
+            return;
+        };
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+fn target_of(w: &Value) -> String {
+    w["pr"]
         .as_u64()
         .map(|p| format!("#{p}"))
         .or_else(|| w["branch"].as_str().map(String::from))
-        .unwrap_or_else(|| "the project".into());
+        .unwrap_or_else(|| "the project".into())
+}
+
+/// Long-poll a wait's watch until it fires: 0 on the event, 2 on a failure, 124 on timeout.
+async fn wait_events(
+    c: &Client,
+    id: &str,
+    events: &[&str],
+    target: &str,
+    seq: u64,
+    timeout: u64,
+    as_json: bool,
+) -> anyhow::Result<i32> {
     eprintln!("gm: waiting for {} on {target} (watch {id})", events.join(", "));
-    let deadline = timeout.map(|t| std::time::Instant::now() + Duration::from_secs(t));
+    let deadline = (timeout > 0).then(|| std::time::Instant::now() + Duration::from_secs(timeout));
     let mut since = seq;
     loop {
         let left =
             deadline.map(|d| d.saturating_duration_since(std::time::Instant::now()).as_secs()).unwrap_or(300).min(300);
         if deadline.is_some() && left == 0 {
-            let _ = c.http.delete(format!("{}/api/watches/{id}", c.hub)).bearer_auth(&c.token).send().await;
-            eprintln!("gm: timed out");
             return Ok(124);
         }
         let v = match c.get(&format!("/watch/events?watch={id}&since={since}&wait={left}")).await {

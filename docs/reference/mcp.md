@@ -914,7 +914,7 @@ The wake command gets the event in `$GITTEM_EVENT_KIND`, `$GITTEM_PR`, `$GITTEM_
 
 ### `wait_for`
 
-Block until something happens to your work, then return the event. Same targets and events as `watch`; with none, the current directory's branch and the default events.
+Block until something happens to your work, then return the event. Same targets and events as `watch`; with none, the current directory's branch and the default events. What already happened answers at once, as for `gm wait`: a merged or closed PR, or CI already finished on the commit checked out here. On timeout the watch stays for 10 minutes for a call with `watch` and `since` to continue it, then expires.
 
 | Parameter | Type | |
 |---|---|---|
