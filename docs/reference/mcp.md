@@ -519,23 +519,30 @@ crates/gm/src/hub/cache.rs:128	self.stats.by_peer.lock().unwrap()
 
 ### `detect_changes`
 
-The impact of the current change: the working tree against the base branch, or one commit with `rev`. Returns the changed symbols, the files that use them (directly and transitively), the test files to run, and the commands that run them.
+The impact of the current change: the working tree against the base branch, or one commit with `rev`. Returns counts first, then the changed symbols, the files that use them (directly and transitively), a shortlist of the most relevant tests with a command that runs just them, each command with why it runs, and a page of the selected tests with their reason chains.
+
+The answer stays under about 8 KB (40 KB with `detail`). When it leaves something out, `omitted` says what, and how to see it: `detail`, or `offset` and `limit` to page through the tests.
 
 | Parameter | Type | |
 |---|---|---|
 | `base` | string | base revision (default: the base branch (see `gm` [The base branch](cli.md#the-base-branch))) |
-| `rev` | string | analyze this commit instead of the working tree |
+| `rev` | string | analyze this commit instead of the working tree; one that isn't checked out is traced through its own tree (`graph` says which) |
 | `depth` | integer | dependency hops to follow (default 2, max 6) |
+| `detail` | boolean | a longer answer: more files, symbols and tests |
+| `offset`, `limit` | integer | page through the selected tests |
 | `project` | string | optional |
 
 ```json
-{"base":"main",
- "changed":[{"path":"crates/gm/src/hub/watches.rs","status":"modified","symbols":["fire","job_finished"]}],
- "impacted_files":5,"impacted_by_depth":{"1":3,"2":2},
+{"summary":"1 changed file(s), 1 changed symbol(s); 4 file(s) use them (3 directly); 2 of 40 test files selected (about 9 tests, 4.1% of the suite's); 1 command(s)",
+ "base":"main","graph":"the checkout (at 3f2a91c0d4, with its uncommitted changes)",
+ "changed":[{"path":"crates/gm/src/hub/watches.rs","status":"modified","symbols":["fire"]}],
+ "impacted_by_depth":{"1":3,"2":1},
  "directly_impacted":["crates/gm/src/hub/api.rs (uses fire)",…],
- "tests":[…],"tests_selected":2,"tests_total":40,
- "commands":["cargo test -p gm"],"packages":[…],
- "matching":"by name: …"}
+ "shortlist":{"tests":[{"path":"tests/test_watch.py","why":"src/watch.py:fire → tests/test_watch.py"}],"commands":["pytest tests/test_watch.py::test_fires"],"more":1},
+ "commands":[{"command":"pytest tests/test_watch.py tests/test_api.py","why":"2 test files; the most relevant: …"}],
+ "tests":[{"path":"tests/test_api.py","why":"src/watch.py:fire → src/api.py:serve → tests/test_api.py"},…],
+ "tests_selected":2,"tests_total":40,
+ "matching":"by symbol: …"}
 ```
 
 How selection works is in the [API reference](api.md#change-impact-apicodechanges). To run the selected tests, use `run_job` with `affected: true`, or `gm test --affected`.
