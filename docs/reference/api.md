@@ -143,6 +143,7 @@ interface Symbol {
 | GET / POST | `/api/watches?project=` | List watches and recent events, or add one. See [Watches](#watches-wake-an-agent-when-something-happens-apiwatches) |
 | DELETE | `/api/watches/:id` | `{ removed: id }`, or `404` |
 | GET | `/api/watch/events?watch=&since=&wait=` | Long-poll for a watch's events (`wait` up to 600 s) |
+| GET | `/api/ready?pr=&branch=&project=` | Whether a pull request is [ready to merge](cli.md#ready-to-merge): `title`, `detail` and `verdict` (`state`: `ready`, `waiting`, `blocked`, `merged` or `closed`; `done`, `waiting`, `blockers`, `threads`, `skipped`, `definition`). `verdict` is null when the branch has no pull request |
 | GET | `/api/forge?project=&refresh=` | GitHub mirror, see [GitHub](#github-apiforge) |
 | GET | `/api/ci/failure?run=&branch=&pr=&project=&cwd=` | Why a CI run failed, see [Why CI failed](#why-ci-failed-apicifailure) |
 | GET | `/api/ci/report?days=&project=&cwd=` | Where the time goes between push and merge, see [CI wait report](#ci-wait-report-apicireport) |
@@ -749,6 +750,7 @@ Event kinds:
 - `conflict`: a new high-risk overlap or rebase conflict for that work
 - `base_moved`: the default branch moved. A watch on a worktree with a change of its own gets that worktree's assessment instead: title and detail say whether the move reaches the change's tests, which test files to run again, and files changed on both sides. `involves` holds the worktree and branch. The move itself goes to the other watches; its `involves` lists the worktrees and branches that were assessed, as `assessed:<path>`.
 - `job_failed`, `job_succeeded`
+- `ready`, `not_ready`: the pull request is [ready to merge](cli.md#ready-to-merge) as the repository defines it, or something needs its author first (the detail lists what, and the review threads). Each goes only to the watch that asked, `ready` once per commit and `not_ready` once for each new set of blockers.
 
 Where events come from:
 

@@ -249,9 +249,10 @@ On timeout it returns `{"timed_out":true,"watch":"w-…","since":42}`. Call `wai
 
 ```sh
 gm wait --pr 123 --until merged,ci
+gm wait --pr 123 --until ready     # CI, the reviews the team waits for, every thread answered
 ```
 
-It exits `0` on the event, `2` on a failure (CI failed, changes requested, a conflict), `124` on `--timeout`. Agents that support background commands are resumed when it exits.
+It exits `0` on the event, `2` on a failure (CI failed, changes requested, a conflict, not ready, with what needs you and the review threads to answer), `124` on `--timeout`. Agents that support background commands are resumed when it exits.
 
 **Have the hub resume the agent** with a wake command, so nothing has to stay running:
 
@@ -279,7 +280,7 @@ Teams can paste this into `AGENTS.md` so every agent follows the workflow:
 - Read code by symbol: `repo_map` to orient, `file_outline` before opening a large file, `read_symbol` and `find_references` instead of grep and whole-file reads, `ast_search` for code by its shape.
 - Before you say you are done: `check_changes` (fix every `error`), then `gm test --affected`.
 - When a test fails and nothing has said whose it is: `gm failures` (MCP `failures`), with `--baseline` to run it on the base.
-- After opening a PR, run `gm wait --pr <n> --until merged,ci` in the background instead of polling.
+- After opening a PR, run `gm wait --pr <n> --until ready` in the background instead of polling. It says what needs you (failed CI, review threads) or that the PR is ready to merge as the repository defines it.
 ```
 
 ## For people running several agents

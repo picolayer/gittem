@@ -64,6 +64,10 @@ pub(super) async fn add_watch(
                 // A wait: what it waits for may have happened already.
                 tokio::spawn(crate::hub::watches::already(hub.clone(), w.clone(), head, head_branch));
             }
+            if crate::hub::watches::ready::wants(&w) {
+                // Judged now, then whenever its pull request changes.
+                tokio::spawn(crate::hub::watches::ready::check(hub.clone(), w.clone()));
+            }
             Json(w).into_response()
         }
         Err(e) => err(StatusCode::BAD_REQUEST, e),
@@ -105,5 +109,29 @@ pub(super) async fn watch_events(State(hub): State<SharedHub>, Query(q): Query<E
             return Json(json!({ "events": events, "next": next, "watching": alive })).into_response();
         }
         let _ = tokio::time::timeout_at(deadline, notified).await;
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct ReadyQ {
+    project: Option<String>,
+    pr: Option<u64>,
+    branch: Option<String>,
+}
+
+/// Whether a pull request is ready to merge as its repository defines it, and what's left.
+pub(super) async fn ready(State(hub): State<SharedHub>, Query(q): Query<ReadyQ>) -> Response {
+    let p = match hub.project(q.project.as_deref()) {
+        Ok(p) => p,
+        Err(e) => return project_err(e),
+    };
+    match crate::hub::watches::ready::verdict(&p.path, q.pr, q.branch.as_deref()).await {
+        Ok(Some(v)) => Json(json!({ "title": v.title(), "detail": v.detail(), "verdict": v })).into_response(),
+        Ok(None) => Json(json!({
+            "title": format!("no pull request for `{}` yet", q.branch.unwrap_or_default()),
+            "verdict": null,
+        }))
+        .into_response(),
+        Err(e) => err(StatusCode::BAD_GATEWAY, e),
     }
 }

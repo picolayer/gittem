@@ -179,8 +179,9 @@ pub struct WaitFor {
     /// Branch (default: the one checked out here, when no --pr).
     #[arg(long)]
     branch: Option<String>,
-    /// What to wait for: merged, closed, ci, ci_failed, ci_passed, review, approved,
-    /// changes_requested, conflict, base_moved, any. Comma-separated.
+    /// What to wait for: ready, merged, closed, ci, ci_failed, ci_passed, review, approved,
+    /// changes_requested, conflict, base_moved, any. Comma-separated. `ready`: ready to merge as
+    /// the repository defines it, or something that needs you first.
     #[arg(long, default_value = "merged,closed,ci,review,conflict")]
     until: String,
     #[arg(long)]
@@ -207,12 +208,20 @@ pub async fn wait(hub: &str, token: &str, what: WaitFor, as_json: bool) -> anyho
         match u {
             "ci" => events.extend(["ci_failed", "ci_passed"]),
             "review" => events.extend(["approved", "changes_requested"]),
+            "ready" => events.extend(READY_EVENTS),
             other => events.push(other),
         }
     }
+    let mut seen = std::collections::HashSet::new();
+    events.retain(|e| seen.insert(*e));
     let args = json!({ "pr": pr, "branch": branch, "events": events, "project": project, "label": "gm wait" });
-    let seq = c.get("/watches").await?["seq"].as_u64().unwrap_or(0);
     let mut body = watch_body(&args, true);
+    if events.contains(&"ready")
+        && let Some(code) = ready_now(&c, &body, as_json).await?
+    {
+        return Ok(code);
+    }
+    let seq = c.get("/watches").await?["seq"].as_u64().unwrap_or(0);
     // The watch lives as long as the wait: past it, or soon after this process is killed (each
     // long-poll keeps it alive), the hub drops it.
     body["seconds"] = json!(if timeout > 0 { timeout + 120 } else { 1800 });
@@ -231,6 +240,38 @@ pub async fn wait(hub: &str, token: &str, what: WaitFor, as_json: bool) -> anyho
         eprintln!("gm: timed out after {timeout} s");
     }
     r
+}
+
+/// What `ready` waits for: readiness, what blocks it, or the end of the pull request.
+pub const READY_EVENTS: [&str; 4] = ["ready", "not_ready", "merged", "closed"];
+
+/// For `--until ready`: the answer now when there is one (ready, blocked, merged or closed),
+/// as the exit code; else says what the wait is for and returns None.
+async fn ready_now(c: &Client, body: &Value, as_json: bool) -> anyhow::Result<Option<i32>> {
+    let mut q = Vec::new();
+    for k in ["pr", "branch", "project"] {
+        match &body[k] {
+            Value::Null => {}
+            Value::String(v) => q.push(format!("{k}={}", urlencode(v))),
+            v => q.push(format!("{k}={v}")),
+        }
+    }
+    let v = c
+        .get(&format!("/ready?{}", q.join("&")))
+        .await
+        .map_err(|e| anyhow::anyhow!("can't tell whether it's ready: {e}"))?;
+    let state = v["verdict"]["state"].as_str().unwrap_or("waiting");
+    if state == "waiting" {
+        eprintln!("gm: {}", v["title"].as_str().unwrap_or(""));
+        return Ok(None);
+    }
+    if as_json {
+        println!("{}", v["verdict"]);
+    } else {
+        println!("{}", v["title"].as_str().unwrap_or(""));
+        println!("{}", v["detail"].as_str().unwrap_or(""));
+    }
+    Ok(Some(if state == "blocked" { 2 } else { 0 }))
 }
 
 /// Ctrl-C, or the process being told to stop (a background command cancelled).
@@ -302,7 +343,10 @@ async fn wait_events(
                 }
             }
             return Ok(
-                if matches!(e["kind"].as_str(), Some("ci_failed" | "changes_requested" | "conflict" | "job_failed")) {
+                if matches!(
+                    e["kind"].as_str(),
+                    Some("ci_failed" | "changes_requested" | "conflict" | "job_failed" | "not_ready")
+                ) {
                     2
                 } else {
                     0

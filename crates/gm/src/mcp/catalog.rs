@@ -435,7 +435,7 @@ fn own_tools() -> Value {
         },
         {
             "name": "watch",
-            "description": "Ask gittem to tell you when something happens to your work: a pull request merged or closed, CI failing or passing, a review approving or requesting changes, a new likely conflict with other in-flight work, the target branch moving, a job finishing. With no target it watches the branch checked out in the current directory. wake: a shell command gittem runs as a job when it fires (the event is in $GITTEM_EVENT_KIND, $GITTEM_PR and $GITTEM_EVENT_B64, base64 JSON), e.g. to resume an agent session headlessly. Without wake, use wait_for or `gm wait` to block until it fires. list: true lists watches and recent events; remove: an id deletes one.",
+            "description": "Ask gittem to tell you when something happens to your work: a pull request merged or closed, CI failing or passing, a review approving or requesting changes, a new likely conflict with other in-flight work, the target branch moving, a job finishing, the pull request ready to merge as the repository defines it (ready) or not (not_ready). With no target it watches the branch checked out in the current directory. wake: a shell command gittem runs as a job when it fires (the event is in $GITTEM_EVENT_KIND, $GITTEM_PR and $GITTEM_EVENT_B64, base64 JSON), e.g. to resume an agent session headlessly. Without wake, use wait_for or `gm wait` to block until it fires. list: true lists watches and recent events; remove: an id deletes one.",
             "inputSchema": { "type": "object", "properties": {
                 "pr": { "type": "integer" },
                 "branch": { "type": "string" },
@@ -453,7 +453,7 @@ fn own_tools() -> Value {
         },
         {
             "name": "wait_for",
-            "description": "Block until something happens to your work, then return the event: e.g. wait for your PR's CI (events: [ci_failed, ci_passed]) or for it to merge (events: [merged, closed]). Same targets and events as watch; with none, the current directory's branch and the default events. What already happened (the PR merged, CI finished on the commit checked out here) returns at once. Waits up to timeout seconds (default 540, max 590); on timeout it returns timed_out with a watch id: call again with that id to keep waiting without missing events in between. For longer waits run `gm wait --pr N --until merged` as a background shell command instead.",
+            "description": "Block until something happens to your work, then return the event: e.g. wait for your PR's CI (events: [ci_failed, ci_passed]) for it to merge (events: [merged, closed]), or for it to be ready to merge as the repository defines it (events: [ready]: CI passed, the required reviews in, every review thread answered; not_ready returns first with what needs you, threads listed). Same targets and events as watch; with none, the current directory's branch and the default events. What already happened (the PR merged, CI finished on the commit checked out here) returns at once. Waits up to timeout seconds (default 540, max 590); on timeout it returns timed_out with a watch id: call again with that id to keep waiting without missing events in between. For longer waits run `gm wait --pr N --until merged` as a background shell command instead.",
             "inputSchema": { "type": "object", "properties": {
                 "pr": { "type": "integer" },
                 "branch": { "type": "string" },

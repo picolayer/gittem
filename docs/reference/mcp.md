@@ -905,7 +905,7 @@ Ask gittem to tell you when something happens to your work. With no target it wa
 | `pr` | integer | a pull request number |
 | `branch` | string | a branch |
 | `worktree` | string | an absolute worktree path |
-| `events` | string[] | `merged`, `closed`, `reopened`, `ci_failed`, `ci_passed`, `approved`, `changes_requested`, `conflict`, `base_moved`, `job_failed`, `job_succeeded`, `message` (a teammate wrote to you), `board` (a task was added, or yours was claimed or updated), `any`. Default: `merged, closed, ci_failed, ci_passed, approved, changes_requested, conflict, message` |
+| `events` | string[] | `merged`, `closed`, `reopened`, `ci_failed`, `ci_passed`, `approved`, `changes_requested`, `conflict`, `base_moved`, `job_failed`, `job_succeeded`, `message` (a teammate wrote to you), `board` (a task was added, or yours was claimed or updated), `ready` and `not_ready` (the pull request is [ready to merge](cli.md#ready-to-merge), or something needs you first), `any`. Default: `merged, closed, ci_failed, ci_passed, approved, changes_requested, conflict, message` |
 | `wake` | string | a shell command the hub runs as a job when the watch fires |
 | `resume` | boolean | park: when it fires, the hub resumes the Claude Code session last seen in this worktree, headless, instead of a `wake` command. Events default to `ci_failed`, `changes_requested`, `conflict` |
 | `hours` | integer | expire after this many hours (default 24, max 168) |
@@ -931,7 +931,7 @@ Block until something happens to your work, then return the event. Same targets 
 |---|---|---|
 | `pr` | integer | a pull request number |
 | `branch` | string | a branch |
-| `events` | string[] | as for `watch` |
+| `events` | string[] | as for `watch`; `ready` waits until the pull request is [ready to merge](cli.md#ready-to-merge), or returns `not_ready` first with what needs you |
 | `timeout` | integer | seconds (default 540, max 590) |
 | `watch` | string | continue an earlier `wait_for` (its watch id) |
 | `since` | integer | with `watch`: the `since` the earlier call returned |

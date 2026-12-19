@@ -467,7 +467,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 _ => {
                     // Start after the latest event: only what happens from now on.
                     let seq = c.get("/watches").await?["seq"].as_u64().unwrap_or(0);
-                    let mut body = watch_body(args, true);
+                    let mut body = watch_body(&with_ready(args), true);
                     // It outlives this call by ten minutes, for the agent to keep waiting with it;
                     // each wait keeps it alive. Left alone, it expires.
                     body["seconds"] = json!(timeout + 600);
@@ -707,4 +707,20 @@ fn changelog_items(mut v: Value, args: &Value) -> Value {
     v["items"] = json!(shown);
     v["items_page"] = page;
     v
+}
+
+/// `ready` among a wait's events brings what ends that wait too: something that needs the
+/// author first (`not_ready`), or the pull request merging or closing.
+fn with_ready(args: &Value) -> Value {
+    let mut a = args.clone();
+    if let Some(ev) = a["events"].as_array_mut()
+        && ev.iter().any(|e| e == "ready")
+    {
+        for k in super::cli::READY_EVENTS {
+            if !ev.iter().any(|e| e == k) {
+                ev.push(json!(k));
+            }
+        }
+    }
+    a
 }

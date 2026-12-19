@@ -26,6 +26,7 @@ use super::SharedHub;
 use crate::sysdetect::now_ms;
 
 mod already;
+pub mod ready;
 mod seen;
 pub use already::already;
 
@@ -44,6 +45,8 @@ pub const KINDS: &[&str] = &[
     "message",
     "board",
     "diagnostics",
+    "ready",
+    "not_ready",
 ];
 /// What a watch listens for when it doesn't say.
 pub const DEFAULT_KINDS: &[&str] =
@@ -154,6 +157,8 @@ pub struct Watches {
     poke: std::sync::atomic::AtomicBool,
     /// What `save_seen` last wrote.
     seen_saved: Mutex<String>,
+    /// When each `ready` watch is judged next.
+    pub ready: ready::Due,
 }
 
 impl Watches {
@@ -176,6 +181,7 @@ impl Watches {
             file,
             poke: Default::default(),
             seen_saved: Default::default(),
+            ready: Default::default(),
         }
     }
 
@@ -807,6 +813,7 @@ pub fn spawn(hub: SharedHub) {
             std::thread::sleep(Duration::from_secs(8));
             loop {
                 tick(&hub, &rt, &mut last_fetch);
+                ready::tick(&hub, &rt);
                 hub.watches.save_seen();
                 for _ in 0..40 {
                     if hub.watches.poke.swap(false, std::sync::atomic::Ordering::Relaxed) {

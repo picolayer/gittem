@@ -50,7 +50,7 @@ use repo::{repo_snapshot, repo_sync};
 use rules::{checks, comments, deadcode, mcp_configs, rules, run_checks};
 use secrets::{secrets_sync, secrets_view};
 use verify::{base_impact, verified_get, verify_record};
-use watches::{add_watch, list_watches, remove_watch, watch_events};
+use watches::{add_watch, list_watches, ready, remove_watch, watch_events};
 use work::{attention, conflicts_view, context_quality, worktrees_view};
 
 pub fn router() -> Router<SharedHub> {
@@ -119,6 +119,7 @@ pub fn router() -> Router<SharedHub> {
         .route("/watches", get(list_watches).post(add_watch))
         .route("/watches/{id}", delete(remove_watch))
         .route("/watch/events", get(watch_events))
+        .route("/ready", get(ready))
         .route("/code/reindex", post(code_reindex))
         .route("/code/changes", get(code_changes))
         .route("/deps", get(deps_inventory))

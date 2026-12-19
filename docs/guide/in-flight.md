@@ -140,9 +140,10 @@ The base only moves here when someone fetches it, so the hub does: every 5 minut
 
    ```sh
    gm wait --pr 123 --until merged,ci
+   gm wait --pr 123 --until ready     # ready to merge as the repository defines it, or what needs you
    ```
 
-   Exit codes: `0` on the event, `2` if it was a failure (CI failed, changes requested, a conflict, a job failed), `124` on `--timeout`. `--until` accepts the event names plus the shorthands `ci` (both CI events), `review` (both review events) and `any`. It survives hub restarts, because the watch is stored on the hub, and what happened while the hub was down fires once it is back.
+   Exit codes: `0` on the event, `2` if it was a failure (CI failed, changes requested, a conflict, a job failed, not ready), `124` on `--timeout`. `--until` accepts the event names plus the shorthands `ci` (both CI events), `review` (both review events), `ready` ([ready to merge](../reference/cli.md#ready-to-merge): CI, the required reviews, threads answered) and `any`. It survives hub restarts, because the watch is stored on the hub, and what happened while the hub was down fires once it is back.
 
 2. **MCP `wait_for` (a long-poll from the agent).** The call blocks until the event, for up to 590 seconds (default 540). On timeout it returns a watch id and a `since` value: call again with them to keep waiting without missing anything in between.
 

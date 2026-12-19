@@ -404,18 +404,41 @@ gm wait [OPTIONS]
 | `--token <TOKEN>` | Hub token (env `GITTEM_TOKEN`; default: `~/.gittem/hub.token`) |
 | `--pr <N>` | Pull request number |
 | `--branch <BRANCH>` | Branch (default: the one checked out here, when no `--pr`) |
-| `--until <EVENTS>` | Comma-separated: `merged`, `closed`, `ci`, `ci_failed`, `ci_passed`, `review`, `approved`, `changes_requested`, `conflict`, `base_moved`, `any`. `ci` means both CI events, `review` both review events. Default `merged,closed,ci,review,conflict`. |
+| `--until <EVENTS>` | Comma-separated: `ready`, `merged`, `closed`, `ci`, `ci_failed`, `ci_passed`, `review`, `approved`, `changes_requested`, `conflict`, `base_moved`, `any`. `ci` means both CI events, `review` both review events, `ready` [ready to merge](#ready-to-merge) or what needs you first. Default `merged,closed,ci,review,conflict`. |
 | `--project <ID>` | Project id (default: the hub's default project) |
 | `--timeout <SECONDS>` | Give up after this long and exit 124 (default 3600; 0 waits until it happens) |
 | `--json` | Print the event as JSON |
 
-Exit codes: `0` on the event, `2` when it was a failure (CI failed, changes requested, a conflict), `124` on `--timeout`.
+Exit codes: `0` on the event, `2` when it was a failure (CI failed, changes requested, a conflict, not ready), `124` on `--timeout`.
 
 ```sh
+gm wait --pr 123 --until ready                # ready to merge, or what needs you first
 gm wait --pr 123 --until merged,ci            # prints e.g. "CI failed on feat/retry", the detail and the run URL
 gm wait --until ci --timeout 1800 --json      # this branch's CI, at most 30 minutes
 ```
 
+
+### Ready to merge
+
+`--until ready` waits until the pull request is ready to merge as the repository defines it: CI passed on its last commit, the approval branch protection requires is given, the reviews the team waits for arrived, and every review thread is answered. It returns earlier, with exit code `2`, when something needs you first: CI failed, changes were requested, the branch conflicts with its base, it's a draft, or review threads wait for an answer, each listed with its file, line, author, first line and link. When it's already ready, or already blocked, it answers at once.
+
+The definition is the `ready:` section of [`.gittem/project.yaml`](#project-settings-gittemprojectyaml), read from the pull request's base branch on the remote, so a branch can't loosen it for itself. Without one: CI, the required approval, and threads answered.
+
+- **Checks:** when branch protection requires some checks, only those count, and the others' failures are listed as not waited for. A cancelled check blocks only when it's required and didn't run again. Every check is read, up to 500; past that, GitHub's summary of them decides.
+- **Reviewers** (bots or people): each says when it reviews at all (base branches, paths, drafts) and how long it takes at most (`within`, default 30 minutes from when the pull request was marked ready for review). A review that won't come, or didn't come in time, isn't waited for, and the answer says so. `claude[bot]` and `claude` are the same login: GitHub's two APIs write bots' logins differently.
+- **Threads:** `answered` counts a thread once it's resolved, outdated, or someone other than whoever opened it replied last; `resolved` only once it's resolved. Threads the author opened don't count.
+
+```
+$ gm wait --pr 18 --until ready
+#18 isn't ready: 1 review thread to answer or resolve
+  - `src/api/retry.py:40` (claude): Use the retry helper here. https://github.com/acme/app/pull/18#discussion_r1
+- CI passed on `8ee4b86` (4 required checks)
+- claude[bot] reviewed at 21:48 UTC
+- not waited for: checks branch protection doesn't require: CodeQL failed
+Ready means CI passed on the last commit, the approval GitHub requires, claude[bot]'s review and every review thread answered: `ready:` in `.gittem/project.yaml` on `origin/develop`.
+```
+
+While it waits, the hub looks again whenever the pull request changes (a push, checks, a review, a comment), at the next review's deadline, and every 90 seconds at least. The MCP tool `wait_for` takes `events: ["ready"]` and answers the same; a `watch` with `ready` and `not_ready` events can wake an agent.
 ## `gm check`
 
 Verify the enforced rules in `.gittem/checks.yaml`. By default only files changed against the base are checked (committed since the merge-base, plus staged, unstaged and untracked files). File format: [checks.md](checks.md).
@@ -1163,6 +1186,17 @@ context:               # what the context engine tells agents (gm context)
                        # (.claude/rules with paths:, nested CLAUDE.md and AGENTS.md, ...)
 verify:                # gm verify
   undecided_jobs: run  # jobs whose condition only CI can work out (a script's outputs): run (default) or skip
+ready:                 # gm wait --until ready: read from the base branch, not the working copy
+  checks: required     # the checks branch protection requires (all when it requires none), or all
+  approval: true       # the approval branch protection requires
+  threads: answered    # every review thread resolved, outdated or replied to; or resolved
+  reviewers:           # reviews that must arrive, when they come at all
+    - login: claude[bot]
+      base: [develop]          # it reviews pull requests into these (default: all)
+      paths: [services/**]     # touching these (default: any change)
+      drafts: false            # drafts too (default no)
+      within: 15m              # how long it takes at most (default 30m); later, it isn't waited for
+      every_push: false        # it reviews each new commit, not once per pull request
   side_effects:        # more commands with side effects (regular expressions), left out unless --allow-side-effects
     - '\binternal-sync\b'
   services: false      # true: run jobs with `services:` when each service's port is open here (off by default)
