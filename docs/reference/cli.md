@@ -696,7 +696,7 @@ Whether failing tests are your change's, before you debug them. Each failing tes
 | this machine (`environment`) | Its output says this machine lacks something the run needs: a service it connects to (`connection refused`), Docker, a free port, a program, Playwright's browsers, an environment variable, an installed package, or a GNU tool where this machine has BSD's |
 | flaky (`flaky`) | It failed and passed on the same code here ([flaky tests](#flaky-tests)) or in CI ([`gm ci flaky`](#gm-ci-flaky)), or it's in `.gittem/quarantine.yaml` |
 | fails on the base too (`base`) | It failed on an unchanged checkout of the base commit (or the base branch's tip) here, or the base branch's newest CI run failed it, with that run |
-| this change's (`introduced`) | It passed on an unchanged checkout of the base commit here; or, from CI only, every run on the base commit passed |
+| this change's (`introduced`) | It passed on an unchanged checkout of the base commit here; or, from CI only, every run on the base commit passed. CI doesn't list the tests it passed, so that one assumes CI runs the test, and says so; `--baseline` checks it |
 | not checked on the base yet (`unknown`) | Nothing says yet |
 
 The base is what the change is measured against: [the base branch](#the-base-branch) and the commit the change started from. The base branch's CI is read from GitHub Actions: the newest finished run of each workflow on it, and the runs on that commit, with the tests each failed run failed on (as [`gm ci`](#gm-ci) reads them). It is kept for 10 minutes.

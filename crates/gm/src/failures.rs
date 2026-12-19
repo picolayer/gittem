@@ -201,7 +201,7 @@ pub fn label(base: Option<&Base>, failing: &[String], ev: &Evidence) -> Vec<Labe
             l(
                 Label::Introduced,
                 format!(
-                    "CI passed on the base commit `{}` (`{}` and the rest); not run on the base here",
+                    "CI passed on the base commit `{}` (`{}` and the rest), if CI runs this test: CI doesn't list the tests it passed, and one only a local setup runs gets this label too. `gm failures --baseline` runs it on the base here to be sure",
                     r.sha, r.workflow
                 ),
                 Some(r.url.clone()),
