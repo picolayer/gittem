@@ -30,6 +30,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { errorText } from "@/lib/errors"
 import { num, timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { Ticks } from "@/components/app/ticks"
 
 /** Kinds that keep running or holding something until someone removes them. */
 const LEFTOVER = new Set([
@@ -138,7 +139,7 @@ function Row({ e, onDone }: { e: Effect; onDone: () => void }) {
           {LABEL[e.kind] ?? e.kind}
         </Badge>
         <span className="min-w-0 flex-1 truncate" title={e.what}>
-          {e.what}
+          <Ticks text={e.what} />
         </span>
         {e.url && (
           <a

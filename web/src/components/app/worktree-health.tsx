@@ -12,6 +12,7 @@ import { num, timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { fileHref } from "@/lib/links"
 import { ChangelogCheck } from "@/components/app/changelog-check"
+import { Ticks } from "@/components/app/ticks"
 
 const LABEL: Record<FailureLabel["label"], [string, string]> = {
   introduced: ["this change's", "text-destructive"],
@@ -169,7 +170,7 @@ function Failures({ path }: { path: string }) {
                       className="min-w-0 truncate text-muted-foreground"
                       title={f.why}
                     >
-                      {f.why}
+                      <Ticks text={f.why} />
                     </span>
                   )}
                   {f.url && (

@@ -3,6 +3,7 @@ import { CheckIcon, TriangleAlertIcon } from "lucide-react"
 import type { ChangelogEntry, ChangelogView } from "@/api/types"
 import { Mono } from "@/components/app/page"
 import { Badge } from "@/components/ui/badge"
+import { Ticks } from "@/components/app/ticks"
 
 /** One entry; `grouped` leaves its type out, for a list under the type's heading. */
 export function EntryLine({
@@ -24,7 +25,9 @@ export function EntryLine({
           {e.breaking ? " · breaking" : ""}
         </Badge>
       )}
-      <span className="min-w-0">{e.text}</span>
+      <span className="min-w-0">
+        <Ticks text={e.text} />
+      </span>
     </div>
   )
 }
@@ -61,7 +64,7 @@ export function ChangelogCheck({ view }: { view: ChangelogView }) {
       {c.problems.map((p) => (
         <p key={p} className="flex items-start gap-1.5 text-xs text-warning">
           <TriangleAlertIcon className="mt-px size-3.5 shrink-0" />
-          {p}
+          <Ticks text={p} />
         </p>
       ))}
       {c.draft && (

@@ -38,6 +38,7 @@ import { num, timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useNow } from "@/lib/use-now"
 import { oneOf } from "@/lib/params"
+import { Ticks } from "@/components/app/ticks"
 
 const TABS = ["pulls", "issues", "boards"] as const
 
@@ -449,7 +450,9 @@ function ReadyPanel({ pr }: { pr: number }) {
         </span>
         <ul className={cn("flex flex-col gap-0.5 text-xs", cls)}>
           {items.map((x) => (
-            <li key={x}>{x}</li>
+            <li key={x}>
+              <Ticks text={x} />
+            </li>
           ))}
         </ul>
       </div>
@@ -471,7 +474,9 @@ function ReadyPanel({ pr }: { pr: number }) {
                 ? "ready to merge"
                 : v.state}
         </span>
-        <span className="min-w-0 flex-1 truncate">{res.data?.title}</span>
+        <span className="min-w-0 flex-1 truncate">
+          <Ticks text={res.data?.title ?? ""} />
+        </span>
         <button
           type="button"
           onClick={() => setNonce((n) => n + 1)}
