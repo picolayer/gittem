@@ -26,6 +26,7 @@ mod design;
 mod design_issues;
 mod diagnostics;
 mod docs;
+mod failures;
 mod files;
 mod forge;
 mod git;
@@ -63,7 +64,7 @@ mod worktree;
 
 use clap::Parser;
 
-use cli::{CacheCmd, Cli, Cmd, TeamCmd, ci, packages, quality};
+use cli::{CacheCmd, Cli, Cmd, TeamCmd, ci, failures as failures_cli, packages, quality};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -366,6 +367,9 @@ async fn main() -> anyhow::Result<()> {
                 plan,
                 json,
             )?);
+        }
+        Cmd::Failures { tests, repo, baseline, timeout, offline, json } => {
+            std::process::exit(failures_cli::run(tests, repo, baseline, timeout, offline, json).await?)
         }
         Cmd::Deps { repo, offline, check, fail_on, json } => packages::deps(repo, offline, check, fail_on, json).await,
         Cmd::Sbom { repo, format, out, offline } => packages::sbom(repo, format, out, offline).await,

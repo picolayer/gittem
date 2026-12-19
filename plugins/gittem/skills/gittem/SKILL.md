@@ -30,4 +30,4 @@ gittem's MCP server lists `explore`, `read_symbol`, `find_references`, `check_ch
 
 Don't poll CI. Run `gm wait --pr <number> --until merged,ci` in the background; it returns when CI finishes, a review arrives or the branch conflicts. When CI fails, `ci_failure` gives the failing tests with their assertions, read from the logs.
 
-When a test fails that gittem says is flaky, run it again before changing code for it.
+When a test fails that gittem says is flaky, run it again before changing code for it. When it says a test fails on the base too, or fails for this machine's setup, it isn't your change's: don't change code for it. When nothing has said, `gittem` → `failures` (or `gm failures --baseline`) runs the test on the base and tells you.

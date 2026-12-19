@@ -128,7 +128,7 @@ pub struct SlowRun {
 // ---- flaky tests from CI history (L10) ----
 
 /// A test that failed in a run that then passed on a re-run of the same commit.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct CiFlakyTest {
     pub test: String,
     /// Runs it failed in and that passed on a re-run.
@@ -139,7 +139,7 @@ pub struct CiFlakyTest {
     pub url: String,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize, Default)]
 pub struct CiFlaky {
     pub repo: String,
     pub since: String,

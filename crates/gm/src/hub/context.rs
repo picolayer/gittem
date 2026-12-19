@@ -51,7 +51,7 @@ pub use notes::{notes_add, notes_list};
 use prompt::prompt;
 use search::search;
 use session::{behind, session_start};
-use testing::{ci_flaky_here, flaky_before, flaky_here, tested, untested};
+use testing::{base_red, ci_flaky_here, flaky_before, flaky_here, tested, untested};
 pub use why::why;
 pub use words::{Hints, human_text};
 
@@ -417,6 +417,7 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
     match req.moment.as_str() {
         "session_start" => {
             session_start(hub, &p, &root, &mut items);
+            base_red(&p.path, &root, &mut items);
             if settings(&root).agent_rules {
                 // Read the rule files now, so the first file read only matches paths.
                 crate::rules::warm_scoped(&root, &|| idx.file_paths().into_iter().map(|(p, _)| p).collect());
@@ -427,6 +428,8 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
             prompt(&idx, &notes, prompt_text.as_deref().unwrap_or(""), settings(&root).hints, &mut items);
             // The base moved during the session, far enough to rebase.
             behind(&root, &mut items);
+            // The base's CI turned out red after the session started.
+            base_red(&p.path, &root, &mut items);
         }
         "read" => {
             if let Some(rel) = &rel {

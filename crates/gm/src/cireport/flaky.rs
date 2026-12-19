@@ -156,14 +156,42 @@ pub async fn flaky_cached(path: &Path, days: u64) -> Result<CiFlaky, String> {
     }
     let f = flaky(path, days).await?;
     FLAKY.put(key, f.clone());
+    if days == FLAKY_DAYS
+        && let Ok(b) = serde_json::to_vec(&f)
+    {
+        let file = on_disk(path);
+        let _ = std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")));
+        crate::files::save(&file, b);
+    }
     Ok(f)
+}
+
+/// Where the last read is kept for other processes (the command line reads what the hub read).
+fn on_disk(path: &Path) -> std::path::PathBuf {
+    let repo = crate::parse_cache::repo_id(path);
+    crate::sysdetect::gittem_dir()
+        .join("cache/ci-flaky")
+        .join(format!("{}.json", &blake3::hash(repo.as_bytes()).to_hex()[..20]))
+}
+
+/// The copy on disk, when read in the last 6 hours: kept in memory with its age.
+fn from_disk(path: &Path) -> Option<CiFlaky> {
+    let file = on_disk(path);
+    let age = file.metadata().ok()?.modified().ok()?.elapsed().ok()?;
+    if age >= Duration::from_secs(6 * 3600) {
+        return None;
+    }
+    let f: CiFlaky = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
+    let at = std::time::Instant::now().checked_sub(age).unwrap_or_else(std::time::Instant::now);
+    FLAKY.put_at((path.to_path_buf(), FLAKY_DAYS), f.clone(), at);
+    Some(f)
 }
 
 /// The project's flaky tests in CI over the last `FLAKY_DAYS`, when read in the last 6 hours.
 /// Otherwise starts reading them in the background (once at a time) and returns None. A project
 /// GitHub can't be read for is remembered as having none, for an hour.
 pub fn cached(path: &Path) -> Option<CiFlaky> {
-    let known = FLAKY.get(&(path.to_path_buf(), FLAKY_DAYS));
+    let known = FLAKY.get(&(path.to_path_buf(), FLAKY_DAYS)).or_else(|| from_disk(path));
     if known.is_none() {
         let p = path.to_path_buf();
         if FLAKY_BUSY.lock().map(|mut b| b.insert(p.clone())).unwrap_or(false) {

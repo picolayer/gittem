@@ -49,6 +49,13 @@ pub struct Run {
     /// and it ran to the end. Tests in it that didn't fail passed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected: Option<Vec<String>>,
+    /// The folder it ran in, repository-relative ("" for the top): where to run it again.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cwd: String,
+    /// Failing tests whose output says this machine lacks something (a service, a program, a
+    /// port): what, with the line that says so.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub environment: BTreeMap<String, String>,
 }
 
 /// What a run's output says.
@@ -84,17 +91,9 @@ impl Flaky {
             .or_else(|| self.id.split_once(" > ").map(|(f, _)| f).filter(|f| js_file(f)))
     }
 
-    /// The test function's name: `test_x` in `a/test_b.py::TestC::test_x[1]`, `TestX` in
-    /// `pkg/path.TestX`, `name` in `crate::mod::name`.
+    /// The test function's name: see [`short_name`].
     pub fn name(&self) -> &str {
-        if let Some((_, name)) = self.id.rsplit_once(" > ") {
-            return name;
-        }
-        let id = self.id.split('[').next().unwrap_or(&self.id);
-        if self.file().is_some() || id.contains("::") {
-            return id.rsplit("::").next().unwrap_or(id);
-        }
-        id.rsplit('.').next().unwrap_or(id)
+        short_name(&self.id)
     }
 
     /// "`id`: on unchanged code it failed 2 times and passed once (last failure 3 min ago)".
@@ -114,7 +113,21 @@ impl Flaky {
     }
 }
 
-fn ago(at_ms: u64) -> String {
+/// A test's own name: `test_x` in `a/test_b.py::TestC::test_x[1]`, `TestX` in `pkg/path.TestX`,
+/// `name` in `crate::mod::name` and `a.test.ts > suite > name`.
+pub fn short_name(id: &str) -> &str {
+    if let Some((_, name)) = id.rsplit_once(" > ") {
+        return name;
+    }
+    let id = id.split('[').next().unwrap_or(id);
+    if id.contains("::") {
+        return id.rsplit("::").next().unwrap_or(id);
+    }
+    id.rsplit('.').next().unwrap_or(id)
+}
+
+/// "3 min ago", "2 h ago", "4 days ago".
+pub(crate) fn ago(at_ms: u64) -> String {
     let s = crate::sysdetect::now_ms().saturating_sub(at_ms) / 1000;
     match s {
         0..=89 => "just now".into(),
@@ -526,6 +539,11 @@ fn go_filtered(cmd: &str) -> bool {
 
 // ---- the code a run saw ----
 
+/// The id of a checkout of `head` with nothing changed: what [`tree_id`] gives for it.
+pub fn clean_tree_id(head: &str) -> String {
+    blake3::hash(head.as_bytes()).to_hex()[..16].to_string()
+}
+
 /// The commit plus every changed or untracked file's content, as one id. None outside git.
 pub fn tree_id(root: &Path) -> Option<(String, String)> {
     let git = |args: &[&str]| -> Option<Vec<u8>> {
@@ -603,8 +621,6 @@ pub fn runs(root: &Path) -> Vec<Run> {
 #[derive(Debug, Default)]
 pub struct Recorded {
     pub run: Option<Run>,
-    /// Tests that failed in this run and are flaky: they passed on this same code.
-    pub flaky_failed: Vec<Flaky>,
     /// Tests that passed in this run after failing in the run before it on this same code: the
     /// failure that may still be being fixed was chance.
     pub flaky_passed: Vec<Flaky>,
@@ -614,12 +630,49 @@ pub struct Recorded {
 /// output says nothing about any test.
 pub fn record(root: &Path, cwd: &Path, cmd: &str, output: &str, source: &str) -> Recorded {
     let p = parse(output);
-    let pytest_finished = p.runner == "pytest" && p.complete;
-    if p.failed.is_empty() && p.passed.is_empty() && p.ok_pkgs.is_empty() && !pytest_finished {
+    if !says_something(&p) {
         return Recorded::default();
     }
     let Some((tree, head)) = tree_id(root) else { return Recorded::default() };
-    let canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    keep(Ran { store: root, code: root, tree, head }, cwd, cmd, output, p, source)
+}
+
+/// Record a run on an unchanged checkout of `commit` at `code` (a snapshot outside the
+/// repository), in `store`'s runs: [`record`] for code that isn't a git checkout.
+pub fn record_clean(
+    store: &Path,
+    code: &Path,
+    commit: &str,
+    cwd: &Path,
+    cmd: &str,
+    output: &str,
+    source: &str,
+) -> Recorded {
+    let p = parse(output);
+    if !says_something(&p) {
+        return Recorded::default();
+    }
+    let at = Ran { store, code, tree: clean_tree_id(commit), head: commit.to_string() };
+    keep(at, cwd, cmd, output, p, source)
+}
+
+fn says_something(p: &Parsed) -> bool {
+    !(p.failed.is_empty() && p.passed.is_empty() && p.ok_pkgs.is_empty() && !(p.runner == "pytest" && p.complete))
+}
+
+/// Where a run's code was and whose runs it joins.
+struct Ran<'a> {
+    /// The repository whose runs it joins.
+    store: &'a Path,
+    /// The top of the code it ran on.
+    code: &'a Path,
+    tree: String,
+    head: String,
+}
+
+fn keep(at: Ran, cwd: &Path, cmd: &str, output: &str, p: Parsed, source: &str) -> Recorded {
+    let pytest_finished = p.runner == "pytest" && p.complete;
+    let canon = at.code.canonicalize().unwrap_or_else(|_| at.code.to_path_buf());
     let rel_of = |abs: &Path| -> String {
         let a = abs.canonicalize().unwrap_or_else(|_| abs.to_path_buf());
         a.strip_prefix(&canon).map(|x| x.to_string_lossy().to_string()).unwrap_or_default()
@@ -639,14 +692,17 @@ pub fn record(root: &Path, cwd: &Path, cmd: &str, output: &str, source: &str) ->
     if p.failed.is_empty() && p.passed.is_empty() && selected.is_none() && p.ok_pkgs.is_empty() {
         return Recorded::default();
     }
+    let failed: Vec<String> = p.failed.iter().map(fix).collect();
+    let environment =
+        crate::failures::environment(at.code, output, &p.failed).into_iter().map(|(id, why)| (fix(&id), why)).collect();
     let run = Run {
         at: crate::sysdetect::now_ms(),
-        tree,
-        head,
+        tree: at.tree,
+        head: at.head,
         cmd: cmd.chars().take(500).collect(),
         source: source.to_string(),
         runner: p.runner.to_string(),
-        failed: p.failed.iter().map(fix).collect(),
+        failed,
         passed: p.passed.iter().map(fix).collect(),
         ok_pkgs: if p.runner == "go" && !go_filtered(cmd) {
             p.ok_pkgs.clone()
@@ -656,11 +712,13 @@ pub fn record(root: &Path, cwd: &Path, cmd: &str, output: &str, source: &str) ->
             Vec::new()
         },
         selected,
+        cwd: cwd_rel,
+        environment,
     };
-    let d = dir(root);
+    let d = dir(at.store);
     let _ = std::fs::create_dir_all(&d);
     let file = d.join("runs.jsonl");
-    let mut all = runs(root);
+    let mut all = runs(at.store);
     all.push(run.clone());
     if all.len() > KEEP_RUNS {
         all.drain(..all.len() - KEEP_RUNS);
@@ -673,22 +731,17 @@ pub fn record(root: &Path, cwd: &Path, cmd: &str, output: &str, source: &str) ->
         }
     }
     let flaky = flaky_in(&all);
-    let failed: HashSet<&String> = run.failed.iter().collect();
     let before = all.iter().rev().skip(1).find(|r| r.tree == run.tree);
     let passed_now: Vec<Flaky> = flaky
         .iter()
         .filter(|f| passed_in(&run, &f.id) && before.is_some_and(|b| b.failed.contains(&f.id)))
         .cloned()
         .collect();
-    Recorded {
-        flaky_failed: flaky.iter().filter(|f| failed.contains(&f.id)).cloned().collect(),
-        flaky_passed: passed_now,
-        run: Some(run),
-    }
+    Recorded { flaky_passed: passed_now, run: Some(run) }
 }
 
 /// Whether `run` shows `id` passing: named, or implied by its selection or its package.
-fn passed_in(run: &Run, id: &str) -> bool {
+pub(crate) fn passed_in(run: &Run, id: &str) -> bool {
     if run.failed.iter().any(|f| f == id) {
         return false;
     }

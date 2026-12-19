@@ -9,6 +9,7 @@ use clap::{Parser, Subcommand};
 use crate::{changelog, context_cli, docs, mcp, notes, secrets, services_cli, worktree};
 
 pub(super) mod ci;
+pub(super) mod failures;
 pub(super) mod packages;
 pub(super) mod quality;
 
@@ -563,6 +564,29 @@ pub(super) enum Cmd {
         /// runs gittem saw (`gm test`, and agents' test commands through the context hooks).
         #[arg(long)]
         flaky: bool,
+    },
+    /// Whether failing tests are your change's: each labelled this change's, failing on the base
+    /// too (with the run), flaky, or this machine (a service, program or port it needs), from the
+    /// test runs gittem saw, the base branch's CI and the flaky and quarantine lists. Without
+    /// tests: the failures of the newest run on this code (`gm test`, or agents' test commands
+    /// through the context hooks).
+    Failures {
+        /// Test ids as the runner prints them (default: the newest run's failures on this code).
+        tests: Vec<String>,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        /// First run the failing tests nothing labels yet on the base commit, in a snapshot
+        /// outside this checkout (with its installed dependencies), and keep that run.
+        #[arg(long)]
+        baseline: bool,
+        /// With --baseline: stop the run after this many seconds.
+        #[arg(long, default_value_t = 600)]
+        timeout: u64,
+        /// Don't read the base branch's CI from GitHub.
+        #[arg(long)]
+        offline: bool,
+        #[arg(long)]
+        json: bool,
     },
     /// Dependencies: every package the lockfiles pin, with licenses, the license check against
     /// the project license and `.gittem/licenses.yaml`, and (online) release dates, latest

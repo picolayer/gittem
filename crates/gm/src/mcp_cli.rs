@@ -80,6 +80,7 @@ pub const CLI: &[(&str, Agent)] = {
         ("run", Tool("run_job")),
         ("coverage", Tool("coverage")),
         ("test", Tool("run_job")),
+        ("failures", Tool("failures")),
         ("deps", Tool("dependencies")),
         ("sbom", Tool("sbom")),
         ("design", Tool("design_system")),
@@ -111,6 +112,7 @@ pub const BY_CLI: &[(&str, &str, &[&str])] = &[
     ("ci", "quarantine", &["ci", "quarantine"]),
     ("ci", "escapes", &["ci", "escapes"]),
     ("verified", "", &["verified"]),
+    ("failures", "", &["failures"]),
     ("base", "", &["base"]),
     ("sbom", "", &["sbom"]),
     ("cache", "stats", &["cache", "stats"]),
@@ -140,6 +142,10 @@ const NEW: &[(&str, &str)] = &[
         "How far your branch is behind its base (the branch it started from; the hub keeps it fetched), the files changed on both sides, and whether to rebase now, with the command. flags: [\"--refresh\"] fetches first; a ref measures against it instead.",
     ),
     ("verified", "The signed result `gm verify --record` kept for a commit, and whether its signature checks out."),
+    (
+        "failures",
+        "Whether your failing tests are your change's, before you debug them: each is labelled this change's, fails on the base too (with the CI run), flaky, or this machine (a service, program or port it needs), from test runs here, the base branch's CI and the flaky lists. flags: test ids (default: the failures of your newest test run on this code); [\"--baseline\"] first runs the unlabelled ones on the base commit, outside your checkout.",
+    ),
     ("sbom", "A software bill of materials for the repository's dependencies."),
     (
         "cache",

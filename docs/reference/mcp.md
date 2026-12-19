@@ -106,6 +106,7 @@ These tools, and some actions of others, run the `gm` command of the same name i
 | `base` | [`gm base`](cli.md#gm-base) |
 | `ci` with `action` `report`, `times`, `verified`, `flaky`, `quarantined`, `quarantine`, `escapes` | [`gm ci …`](cli.md#gm-ci) |
 | `verified` | [`gm verified`](cli.md#gm-verified) |
+| `failures` | [`gm failures`](cli.md#gm-failures): whether your failing tests are your change's |
 | `project_tools` | [`gm tools`](cli.md#gm-tools) |
 | `sbom` | [`gm sbom`](cli.md#gm-sbom) |
 | `cache` with `action` `stats`, `run` | [`gm cache …`](cli.md#gm-cache) |
@@ -212,13 +213,13 @@ What gittem puts in front of an agent at a moment of its work, each item with th
 
 | `moment` | What comes back |
 |---|---|
-| `session_start` | The project, branch and files changed against the base; other agents' work on the same files; the branch's pull request and its CI; unread messages for the branch |
+| `session_start` | The project, branch and files changed against the base; other agents' work on the same files; the branch's pull request and its CI; unread messages for the branch; the tests the base branch's CI is failing, with the run (also at the first `prompt` after it's read) |
 | `prompt` | The files a text names, where the functions and classes it names are defined, and the notes on them; then, if the best match is exact (a path, module or definition the text names), other files that match it. Names are read from `snake_case`, `CamelCase`, `dotted.names`, `calls()` and backticks; a text with none gets nothing |
 | `read` | The notes on the file, inside it, on the folders holding it and on code it uses; the architecture docs that name the file, or a small folder that holds it; whether the file is generated; the repository's agent rule files for its path (`.claude/rules` with `paths:`, Cursor and Copilot path rules, nested `CLAUDE.md` and `AGENTS.md`) |
 | `edit` | The notes on what's being changed; who uses that code; a revert in the last year that changed the same function, with the change it undid and why; that a test in the file is flaky, here or in CI; the files that usually change with this one, and who commits to it most (from the last 4,000 commits); the enforced rules for the path; the docs. For a generated file, why the edit would be refused |
 | `edited` | Notes whose code just changed; the test files that use what changed |
 | `tests` | The tests in what `command` runs that are [known to be flaky](cli.md#flaky-tests); and it records that the session started a test command (the Claude Code hook sends it for `pytest`, `cargo test`, `pnpm test`, `go test`, `gm test` and the like) |
-| `tested` | Hooks and the API only, as it carries the run's output. Records which tests failed and passed in the run's `output`. A flaky test that failed is reported as flaky, and so is a test that passed right after failing on the same code. So is a failed test that is [flaky in CI](cli.md#gm-ci-flaky) |
+| `tested` | Hooks and the API only, as it carries the run's output. Records which tests failed and passed in the run's `output`, and [labels each failure](cli.md#gm-failures): this change's, failing on the base too (with the run), flaky (here, in CI or quarantined), or this machine's setup. When nothing is known about any of them, it says once a session how to find out. A test that passed right after failing on the same code is reported as flaky |
 | `search` | For a search pattern (`pattern`) naming a function, class or method the index defines at most three times: where it's defined, the files that use it (the ones an import backs, then those matched by name, each counted apart), the notes on it. Regex escapes and words like `def`, `class` and `fn` are read past, so `def flush\(` and `Batcher\.flush` work |
 | `stop` | New type and lint errors in the change, code the session edited after its last test command (with the tests that use it), failing enforced rules, a missing or wrong changelog entry, doc references the change broke, notes on changed code that need a look, unread messages |
 

@@ -124,6 +124,12 @@ const SIDE_EFFECTS: &str = "has side effects";
 /// The skip reason of a step this machine lacks the tools for (it starts so).
 const MISMATCH: &str = "environment mismatch";
 
+/// What a failed command's output says this machine lacks of CI's runner (GNU tools, a newer
+/// make), with the line that says so.
+pub(crate) fn machine_lacks(output: &str) -> Option<String> {
+    host::failed_for(output).map(|w| w.trim_start_matches(MISMATCH).trim_start_matches(": ").to_string())
+}
+
 /// How a test step carried over from a verified result is marked (its skip reason starts so).
 const CARRIED: &str = "passed in the verified";
 

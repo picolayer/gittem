@@ -21,6 +21,7 @@ gm <COMMAND>
 | [`gm tools`](#gm-tools) | The project's type checker, linter, formatter, tests and coverage per language |
 | [`gm diag`](#gm-diag) | Type-check and lint, showing only the problems the change introduced |
 | [`gm test`](#gm-test) | Run only the tests a change affects |
+| [`gm failures`](#gm-failures) | Whether failing tests are your change's: this change's, failing on the base too, flaky, or this machine's setup |
 | [`gm verify`](#gm-verify) | Run what CI would run for this change, here, before the push. `--record`: the hub runs it and keeps a signed result |
 | [`gm verified`](#gm-verified) | The signed result of `gm verify --record` for a commit, and whether it checks out |
 | [`gm base`](#gm-base) | How far this branch is behind its base, and whether to rebase now; the important branches the hub keeps current |
@@ -58,6 +59,7 @@ Every command exits `0` on success and `1` on an error, except:
 | `gm check` | `0` OK (warnings allowed, or no checks file); `1` an `error` check failed; `2` the checks file is invalid |
 | `gm wait` | `0` the event happened; `2` it was a failure (CI failed, changes requested, a conflict, a job failed); `124` `--timeout` passed; `1` the watch expired or was removed |
 | `gm test` | the tests' own exit code; `0` when nothing is affected |
+| `gm failures` | `0` whatever the labels say: it reports |
 | `gm diag` | `1` when the change introduced an error |
 | `gm docs check` | `1` when a reference is broken; with `--base`, only references the change breaks or broken ones in docs it edits |
 | `gm changelog check` | `1` when the change moves the public surface without an entry, or can break callers and no entry says whether it does |
@@ -617,15 +619,55 @@ A run shows a pass in one of two ways:
 ```
 $ gm test --affected --cmd "pytest -q"
 FAILED tests/test_a.py::test_flaky - AssertionError: unlucky run
-gm test: `tests/test_a.py::test_flaky` failed, but it's flaky: on unchanged code it failed 2 times and passed 1 time (last failure just now). Run it again before changing code for it.
+gm test: Failing tests, against `origin/main` (from the base commit `16177ce`; `main` is the default branch: its copy on the remote):
+gm test: - `tests/test_a.py::test_flaky`: flaky: on unchanged code it failed 2 times and passed 1 time (last failure just now)
 ```
 
 The context hooks tell an agent the same in three places:
 - before a test run, about the flaky tests in its selection;
-- after the run, when a flaky test failed, or passed right after failing on the same code;
+- after the run, when a flaky test failed (with the other [labels](#gm-failures)), or passed right after failing on the same code;
 - before an edit to a flaky test.
 
 To run the same selection on another machine, use the MCP tool `run_job` with `affected: true`, or `POST /api/jobs` with `affected`.
+
+## `gm failures`
+
+Whether failing tests are your change's, before you debug them. Each failing test gets one label, from the first evidence that holds:
+
+| Label | When |
+|---|---|
+| this machine (`environment`) | Its output says this machine lacks something the run needs: a service it connects to (`connection refused`), Docker, a free port, a program, Playwright's browsers, an environment variable, an installed package, or a GNU tool where this machine has BSD's |
+| flaky (`flaky`) | It failed and passed on the same code here ([flaky tests](#flaky-tests)) or in CI ([`gm ci flaky`](#gm-ci-flaky)), or it's in `.gittem/quarantine.yaml` |
+| fails on the base too (`base`) | It failed on an unchanged checkout of the base commit (or the base branch's tip) here, or the base branch's newest CI run failed it, with that run |
+| this change's (`introduced`) | It passed on an unchanged checkout of the base commit here; or, from CI only, every run on the base commit passed |
+| not checked on the base yet (`unknown`) | Nothing says yet |
+
+The base is what the change is measured against: [the base branch](#the-base-branch) and the commit the change started from. The base branch's CI is read from GitHub Actions: the newest finished run of each workflow on it, and the runs on that commit, with the tests each failed run failed on (as [`gm ci`](#gm-ci) reads them). It is kept for 10 minutes.
+
+`--baseline` runs the tests nothing labels yet, and those only CI labels as this change's, on the base commit. They run in a snapshot of that commit under `~/.gittem/base`, outside your checkout, with the checkout's installed dependencies (`node_modules`, `.venv`) linked in and its editable Python installs pointed at the snapshot. The command is the one that failed them, narrowed to them for pytest, `go test`, `cargo test`, vitest and jest, and run whole otherwise. The run joins the repository's test runs, so the labels it gives stay for later sessions. A run that would see this change's code anyway is refused: a `node_modules` link into a workspace package the change edits, or a command that names this checkout's folder.
+
+```
+gm failures [TEST...] [--baseline] [--timeout SECS] [--offline] [--json] [--repo PATH]
+```
+
+| Flag | Meaning |
+|---|---|
+| `TEST...` | Test ids as the runner prints them. Default: the failures of the newest run on exactly this code (`gm test`, `gm verify`, or an agent's test command through the [context hooks](../guide/agents.md#context-without-asking)) |
+| `--baseline` | First run the unlabelled failing tests on the base commit, and keep that run |
+| `--timeout <SECS>` | With `--baseline`: stop the run after this long (default 600) |
+| `--offline` | Don't read the base branch's CI |
+| `--json` | The labels as JSON: `base`, `failures` (`test`, `label`, `why`, `url`) and `notes` |
+
+```
+$ gm failures --baseline
+gm failures: running 2 tests on the base commit `16177ce` of `origin/main`, in a snapshot outside this checkout
+Failing tests, against `origin/main` (from the base commit `16177ce`; `main` is the default branch: its copy on the remote):
+- `tests/test_calc.py::test_add`: this change's: it passed on the base commit `16177ce` here just now
+- `tests/test_calc.py::test_broken`: fails on the base too: it failed on the base commit `16177ce` here just now
+- `tests/test_calc.py::test_db`: this machine: a service it connects to isn't reachable from this machine (a database, a cache or the network): `E ConnectionRefusedError: [Errno 61] Connection refused`
+```
+
+`gm test` prints the labels after a run with failures. The context hooks give them after an agent's own test command, and at session start they say when the base branch's CI is failing tests, with the run. `gm ci`, the MCP tool `ci_failure` and `ci_failed` events add a line for each failing test that the default branch's newest CI failed too. The MCP tool is [`failures`](mcp.md#tools-made-of-commands).
 
 ## `gm secrets`
 

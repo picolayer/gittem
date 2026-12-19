@@ -105,8 +105,13 @@ pub(super) async fn ci_failure(State(hub): State<SharedHub>, Query(q): Query<CiF
     };
     let f = crate::forge::run_failure(&p.path, run).await;
     let tests: Vec<String> = f.jobs.iter().flat_map(|j| j.summary.tests.iter().cloned()).collect();
-    let text =
-        f.render() + &crate::cireport::flaky_note(&p.path, &tests) + &crate::quarantine::note_for(&p.path, &tests);
+    let base = tokio::time::timeout(Duration::from_secs(20), crate::failures::ci_note(&p.path, f.run, &tests))
+        .await
+        .unwrap_or_default();
+    let text = f.render()
+        + &crate::cireport::flaky_note(&p.path, &tests)
+        + &crate::quarantine::note_for(&p.path, &tests)
+        + &base;
     Json(serde_json::json!({ "run": f.run, "jobs": f.jobs, "error": f.error, "text": text })).into_response()
 }
 

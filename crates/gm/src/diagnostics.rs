@@ -536,8 +536,8 @@ fn snapshot_matcher() -> globset::GlobSet {
     b.build().unwrap()
 }
 
-/// Unpack `commit`'s code and config files (or just `paths`) into `dir`.
-fn extract(root: &Path, commit: &str, dir: &Path, paths: &[String]) -> anyhow::Result<()> {
+/// Unpack `commit`'s files (or just `paths`) into `dir`: with `code_only`, its code and config.
+fn extract(root: &Path, commit: &str, dir: &Path, paths: &[String], code_only: bool) -> anyhow::Result<()> {
     let mut cmd = Command::new(crate::sysdetect::git());
     cmd.arg("-C")
         .arg(root)
@@ -552,7 +552,9 @@ fn extract(root: &Path, commit: &str, dir: &Path, paths: &[String]) -> anyhow::R
     for e in tar.entries()? {
         let mut e = e?;
         let keep = match e.header().entry_type() {
-            tar::EntryType::Regular | tar::EntryType::Symlink => e.path().map(|p| m.is_match(&p)).unwrap_or(false),
+            tar::EntryType::Regular | tar::EntryType::Symlink => {
+                !code_only || e.path().map(|p| m.is_match(&p)).unwrap_or(false)
+            }
             _ => false,
         };
         if keep {
@@ -569,9 +571,13 @@ fn extract(root: &Path, commit: &str, dir: &Path, paths: &[String]) -> anyhow::R
 /// new commit by its diff (so tools with incremental state recheck only what changed).
 /// Dependency folders (node_modules, .venv) are linked from the project's checkout.
 pub fn snapshot(root: &Path, commit: &str) -> anyhow::Result<std::path::PathBuf> {
-    let repo = crate::parse_cache::repo_id(root);
-    let dir =
-        crate::sysdetect::gittem_dir().join("base").join(&blake3::hash(repo.as_bytes()).to_hex()[..20]).join("tree");
+    snapshot_in(root, commit, "tree", true)
+}
+
+/// [`snapshot`] into `~/.gittem/base/<repo>/<name>`: with `code_only`, code and config only; else
+/// every file of the commit (tests read data files and fixtures).
+pub fn snapshot_in(root: &Path, commit: &str, name: &str, code_only: bool) -> anyhow::Result<std::path::PathBuf> {
+    let dir = base_dir(root).join(name);
     let marker = dir.join(".gittem-snapshot");
     let at = std::fs::read_to_string(&marker).ok().map(|s| s.trim().to_string());
     match at {
@@ -584,18 +590,18 @@ pub fn snapshot(root: &Path, commit: &str) -> anyhow::Result<std::path::PathBuf>
                 let (st, p) = l.split_once('\t').unwrap_or(("", l));
                 if st.starts_with('D') {
                     let _ = std::fs::remove_file(dir.join(p));
-                } else if matcher.is_match(p) {
+                } else if !code_only || matcher.is_match(p) {
                     changed.push(p.to_string());
                 }
             }
             for chunk in changed.chunks(500) {
-                extract(root, commit, &dir, chunk)?;
+                extract(root, commit, &dir, chunk, code_only)?;
             }
         }
         _ => {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir)?;
-            extract(root, commit, &dir, &[])?;
+            extract(root, commit, &dir, &[], code_only)?;
         }
     }
     // Dependencies: link every node_modules and .venv the checkout has (outside dependency folders).
@@ -626,6 +632,12 @@ pub fn snapshot(root: &Path, commit: &str) -> anyhow::Result<std::path::PathBuf>
     }
     std::fs::write(&marker, commit)?;
     Ok(dir)
+}
+
+/// Where this repository's base snapshots and their build output live: `~/.gittem/base/<repo>`.
+pub fn base_dir(root: &Path) -> std::path::PathBuf {
+    let repo = crate::parse_cache::repo_id(root);
+    crate::sysdetect::gittem_dir().join("base").join(&blake3::hash(repo.as_bytes()).to_hex()[..20])
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

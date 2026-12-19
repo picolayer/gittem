@@ -320,15 +320,25 @@ pub(crate) fn affected_tests(
     eprintln!("gm test: exit {code} after {:.1}s", t0.elapsed().as_secs_f64());
     let root = up::git_root(repo).unwrap_or(repo.to_path_buf());
     let r = testruns::record(&root, repo, &command, &String::from_utf8_lossy(&kept), "gm test");
-    for f in &r.flaky_failed {
-        eprintln!(
-            "gm test: `{}` failed, but it's flaky: {}. Run it again before changing code for it.",
-            f.id,
-            f.counts()
-        );
-    }
     for f in &r.flaky_passed {
         eprintln!("gm test: `{}` passed, but it's flaky: {}.", f.id, f.counts());
+    }
+    // Whether each failure is this change's: from runs here, the base's CI (20 s at
+    // most) and the flaky lists.
+    if let Some(run) = r.run.as_ref().filter(|x| !x.failed.is_empty()) {
+        let report = tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current().block_on(async {
+                let read =
+                    crate::failures::report(&root, &root, &run.failed, &run.environment, crate::failures::Ci::Read);
+                match tokio::time::timeout(std::time::Duration::from_secs(20), read).await {
+                    Ok(r) => r,
+                    Err(_) => crate::failures::report_now(&root, &root, &run.failed, &run.environment),
+                }
+            })
+        });
+        for l in report.render().lines() {
+            eprintln!("gm test: {l}");
+        }
     }
     Ok(code)
 }

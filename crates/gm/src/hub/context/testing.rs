@@ -123,14 +123,6 @@ pub(super) fn tested(project: &Path, root: &Path, req: &Request, items: &mut Vec
     let cwd = req.cwd.as_deref().map(PathBuf::from).unwrap_or_else(|| root.to_path_buf());
     let r = crate::testruns::record(root, &cwd, cmd, out, req.agent.as_deref().unwrap_or("agent"));
     let at = r.run.as_ref().map(|x| x.at).unwrap_or(0);
-    for f in r.flaky_failed.iter().take(3) {
-        items.push(Item {
-            key: format!("flaky-failed:{}:{at}", f.id),
-            kind: "lesson",
-            text: format!("`{}` failed, but it's flaky: {}.", f.id, f.counts()),
-            reason: "flaky: run it again before changing code for it".into(),
-        });
-    }
     for f in r.flaky_passed.iter().take(2) {
         items.push(Item {
             key: format!("flaky-passed:{}:{at}", f.id),
@@ -139,24 +131,56 @@ pub(super) fn tested(project: &Path, root: &Path, req: &Request, items: &mut Vec
             reason: "flaky: its failure on this code wasn't caused by the code".into(),
         });
     }
-    // Failed here, and flaky in CI.
-    let failed: Vec<String> = r
-        .run
-        .as_ref()
-        .map(|x| x.failed.iter().filter(|id| !r.flaky_failed.iter().any(|f| &f.id == *id)).cloned().collect())
-        .unwrap_or_default();
-    if failed.is_empty() {
+    // Whether each failure is this change's: said before the agent starts on it.
+    let Some(run) = r.run.as_ref().filter(|x| !x.failed.is_empty()) else { return };
+    let rep = crate::failures::report_now(root, project, &run.failed, &run.environment);
+    let against = rep.base.as_ref().map(|b| format!("against `{}`", b.name)).unwrap_or_default();
+    let unknown = rep.failures.iter().filter(|f| f.label == crate::failures::Label::Unknown).count();
+    if unknown == rep.failures.len() {
+        // Nothing known about any: say how to find out, once a session.
+        let n = rep.failures.len();
+        items.push(Item {
+            key: "failures-unknown".into(),
+            kind: "tests",
+            text: format!(
+                "{} failed. Whether {} this change's isn't known: no run on the base has {}, and CI on the base doesn't say.",
+                list(&run.failed, 3),
+                if n == 1 { "it is" } else { "they are" },
+                if n == 1 { "it" } else { "them" }
+            ),
+            reason: format!("`gm failures --baseline` runs {} on the base commit, outside this checkout", if n == 1 { "it" } else { "them" }),
+        });
         return;
     }
-    let Some(ci) = crate::cireport::cached(project) else { return };
-    for (id, n) in ci.known(&failed).into_iter().take(2) {
-        items.push(Item {
-            key: format!("ci-flaky-failed:{id}:{at}"),
-            kind: "lesson",
-            text: format!("`{id}` failed; in CI it's flaky: it failed and then passed on a re-run of the same commit {n} time{} since {}.", if n == 1 { "" } else { "s" }, ci.since),
-            reason: "flaky in CI: run it again before changing code for it".into(),
-        });
+    let text = rep.brief(6);
+    items.push(Item {
+        key: format!("failures:{:x}", hash(&text)),
+        kind: "lesson",
+        text: format!(
+            "Of the tests that failed, {against}:\n{}",
+            text.lines().map(|l| format!("  - {l}")).collect::<Vec<_>>().join("\n")
+        ),
+        reason: "flaky, base and machine failures aren't this change's: don't change code for them".into(),
+    });
+}
+
+/// The base branch's CI is failing tests: a failure of one of them here isn't the change's.
+pub(super) fn base_red(p_path: &Path, root: &Path, items: &mut Vec<Item>) {
+    let Some((b, ci)) = crate::failures::base_ci_now(root, p_path) else { return };
+    let red: Vec<&crate::failures::CiRun> = ci.red().into_iter().filter(|r| !r.tests.is_empty()).collect();
+    if red.is_empty() {
+        return;
     }
+    let runs: Vec<String> = red
+        .iter()
+        .map(|r| format!("`{}` at `{}` ({}) failed {} ({})", r.workflow, r.sha, r.date, list(&r.tests, 4), r.url))
+        .collect();
+    items.push(Item {
+        key: format!("base-red:{}", red.iter().map(|r| r.id.to_string()).collect::<Vec<_>>().join(",")),
+        kind: "tests",
+        text: format!("CI on `{}` is failing: {}.", ci.branch, runs.join("; ")),
+        reason: format!("these tests fail on `{}` too: when they fail for you, they aren't your change's", b.name),
+    });
 }
 
 /// Before an edit to a test file holding a test that's flaky in CI.

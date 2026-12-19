@@ -56,7 +56,7 @@ The same moments work in all three, with three differences:
 | Before an edit | The notes on what's being changed; who uses that code; a revert in the last year that changed the same function, with the change it undid and why; that a test in the file is flaky, here or in CI; the files that usually change with this one in git history, and who commits to it most; the enforced rules for the path, and the repository's own agent rules for it. An edit to a generated file is refused, with what to do instead |
 | After an edit | The notes whose code just changed, to check they still hold; the tests that use what changed. Then, with the agent's next step, the type and lint errors the edit introduced, there or in the files that use it, once the project's checkers have run |
 | Before a test run | The tests in what it runs that are [known to be flaky](../reference/cli.md#flaky-tests): they failed and passed on the same code |
-| After a test run | It records which tests failed and passed. When a test that failed is flaky, it says so, so the agent runs it again instead of changing code for it. It says the same when a test passes right after failing on unchanged code. A test that failed and is [flaky in CI](../reference/cli.md#gm-ci-flaky) gets the same note, with how often |
+| After a test run | It records which tests failed and passed, and says of each failure whether it's the change's: [failing on the base too](../reference/cli.md#gm-failures) (with the run), flaky (here, [in CI](../reference/cli.md#gm-ci-flaky) or quarantined), this machine's setup (a service, a program, a port), or the change's own. So the agent leaves alone what isn't its doing. It says the same when a test passes right after failing on unchanged code |
 | Before stopping | For a session that edited files, what's left: new type and lint errors, code edited since the last test run (with the tests that use it), failing rules in the files it edited, a changelog entry, doc references the change broke, notes on changed code that need a look. The agent is held back once with the list, and again only if the list changes. A session that only read isn't held |
 
 Every item says why it's there. Each is given once per session, within a budget per moment, and chosen by rules and the code graph, not by a model. The hooks answer in 10–20 ms around a file and under 0.1 s for a prompt. With no hub they print nothing and the agent carries on. `gm context ledger` shows what agents were told. Agents without hooks can ask for the same thing with the [`context`](../reference/mcp.md#context) tool.
@@ -278,6 +278,7 @@ Teams can paste this into `AGENTS.md` so every agent follows the workflow:
 - Read `agent_rules` at the start of a task; call `design_system` before writing UI and `dependencies` before adding a package.
 - Read code by symbol: `repo_map` to orient, `file_outline` before opening a large file, `read_symbol` and `find_references` instead of grep and whole-file reads, `ast_search` for code by its shape.
 - Before you say you are done: `check_changes` (fix every `error`), then `gm test --affected`.
+- When a test fails and nothing has said whose it is: `gm failures` (MCP `failures`), with `--baseline` to run it on the base.
 - After opening a PR, run `gm wait --pr <n> --until merged,ci` in the background instead of polling.
 ```
 
