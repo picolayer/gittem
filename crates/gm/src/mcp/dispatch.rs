@@ -181,7 +181,9 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
             // check (`gm verified`). Uncommitted changes are verified here, without a record.
             let plan = args["plan"].as_bool() == Some(true);
             let dirty = crate::verified::uncommitted(&root);
-            if !plan && dirty.is_empty() {
+            // The hub never runs steps with side effects: those run here, without a record.
+            let effects = args["allow_side_effects"].as_bool() == Some(true);
+            if !plan && !effects && dirty.is_empty() {
                 let body = json!({ "cwd": root, "all": args["all"].as_bool() == Some(true), "job": args["job"].as_str().filter(|v| !v.is_empty()), "base": args["base"].as_str().filter(|v| !v.is_empty()), "publish": args["publish"].as_bool() == Some(true) });
                 let r = c
                     .http
@@ -205,9 +207,9 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
             }
             let mut cmd = tokio::process::Command::new(std::env::current_exe()?);
             cmd.arg("verify").arg("--repo").arg(&root).stdin(std::process::Stdio::null());
-            for flag in ["plan", "all"] {
+            for flag in ["plan", "all", "allow_side_effects"] {
                 if args[flag].as_bool() == Some(true) {
-                    cmd.arg(format!("--{flag}"));
+                    cmd.arg(format!("--{}", flag.replace('_', "-")));
                 }
             }
             for opt in ["job", "base"] {

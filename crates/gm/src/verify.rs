@@ -7,7 +7,10 @@
 //! `gm test --affected` finds them. Setup (installs, caches, checkouts, toolchains) and steps that
 //! need CI itself (secrets, uploads, other jobs' outputs) are left out, each with its reason. A
 //! matrix runs on the values that suit this machine: one OS and one version of each toolchain,
-//! and every value of the other axes (features, shards, packages).
+//! and every value of the other axes (features, shards, packages). Steps with side effects outside
+//! the worktree (cloud CLIs, deploys, secret pulls, stopping processes) run only on request, and
+//! steps that need tools this machine lacks (GNU-only flags on macOS) are reported as an
+//! environment mismatch, not a failure.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -15,8 +18,10 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 mod classify;
+mod effects;
 mod expr;
 mod filters;
+mod host;
 mod jobs;
 mod matrix;
 mod narrow;
@@ -95,7 +100,29 @@ pub struct Plan {
     /// Test steps that passed in that commit's result and that nothing since reaches.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub carried: Vec<String>,
+    /// Steps with side effects outside the worktree, and what they do. They're left out unless
+    /// `--allow-side-effects`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub side_effects: Vec<SideEffect>,
+    /// `--allow-side-effects`: those steps run.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub side_effects_allowed: bool,
 }
+
+/// A step with side effects outside the worktree.
+#[derive(Debug, Clone, Serialize)]
+pub struct SideEffect {
+    pub workflow: String,
+    pub job: String,
+    pub step: String,
+    /// What it does and the command that does it, e.g. "calls a cloud CLI: `aws s3 sync …`".
+    pub what: String,
+}
+
+/// The skip reason of a step with side effects (it starts so).
+const SIDE_EFFECTS: &str = "has side effects";
+/// The skip reason of a step this machine lacks the tools for (it starts so).
+const MISMATCH: &str = "environment mismatch";
 
 /// How a test step carried over from a verified result is marked (its skip reason starts so).
 const CARRIED: &str = "passed in the verified";
@@ -125,6 +152,8 @@ pub struct Options {
     pub job: Option<String>,
     /// Build on this verified result.
     pub since: Option<Since>,
+    /// Run steps with side effects outside the worktree too.
+    pub allow_side_effects: bool,
 }
 
 /// The tests to narrow to.
@@ -152,6 +181,7 @@ struct Cx<'a> {
     /// The changed files and how (added, modified, deleted), for path filters.
     changes: &'a [filters::Change],
     settings: &'a Settings,
+    effects: &'a effects::Patterns,
 }
 
 /// `verify:` in .gittem/project.yaml.
@@ -161,6 +191,11 @@ pub struct Settings {
     /// Jobs whose condition depends on what only CI works out (a script's outputs, repository
     /// variables): `run` them here (the default) or `skip` them.
     pub undecided_jobs: Option<String>,
+    /// More patterns (regular expressions) for commands with side effects, on top of gittem's.
+    pub side_effects: Vec<String>,
+    /// Run jobs with `services:` when each service's port is open here. Off by default: such
+    /// jobs often write to the databases they find.
+    pub services: bool,
 }
 
 impl Settings {
@@ -195,6 +230,10 @@ pub struct Ran {
     /// A test step whose only failures were quarantined tests: it counts as passed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quarantined: Vec<String>,
+    /// It failed because this machine lacks a tool or a flag CI's runner has (GNU-only flags on
+    /// macOS): an environment mismatch, not a failure of the change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mismatch: Option<String>,
 }
 
 #[derive(Debug, Serialize)]

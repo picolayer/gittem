@@ -243,3 +243,207 @@ jobs:
     assert!(jobs(&p).is_empty(), "{p:#?}");
     assert!(Path::new(&repo.0).join(".github/filters.yml").is_file());
 }
+
+/// A pull request's checks next to jobs with side effects: a scheduled cleanup on the cloud, a
+/// settings pull, a stack diff through a script, a server stopped by name, a database service.
+const CHECKS: &str = r#"
+name: Checks
+on:
+  pull_request:
+  schedule:
+    - cron: "0 3 * * *"
+env:
+  DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.f.outputs.app }}
+    steps:
+      - uses: dorny/paths-filter@v3
+        id: f
+        with:
+          filters: |
+            app:
+              - 'app/**'
+  lint:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: ruff check app
+      - name: Lint in parallel
+        run: make -j"$(nproc)" --output-sync=target lint
+  smoke:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: python scripts/smoke.py
+      - name: Stop the dev server
+        run: pkill -f "uvicorn app.main" || true
+  integration:
+    needs: changes
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        ports: ["5432:5432"]
+    steps:
+      - run: python scripts/integration.py
+  config:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull the settings
+        run: make settings
+      - name: Check the settings
+        run: python scripts/check_settings.py
+  database:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reach the database
+        run: psql "postgres://app:$DB_PASSWORD@db/app" -c 'select 1'
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ruff check infra
+      - name: Diff the stacks
+        run: scripts/stack_diff.sh
+      - run: python scripts/report.py
+  cleanup:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - run: aws ecr batch-delete-image --repository-name app --image-ids imageTag=old
+      - run: npx cdk gc --unstable=gc --action=full
+"#;
+
+fn checks_repo(extra: &[(&str, &str)]) -> Repo {
+    let mut files = vec![
+        (".github/workflows/checks.yml", CHECKS),
+        ("Makefile", "lint:\n\truff check .\nsettings:\n\tuv run app secrets pull --stage dev > .env\n"),
+        ("scripts/stack_diff.sh", "#!/bin/sh\nset -e\n# Compare with what's deployed\nnpx cdk diff --all\n"),
+        ("app/main.py", "x = 1\n"),
+    ];
+    files.extend_from_slice(extra);
+    Repo::new(&files)
+}
+
+fn skip_of<'a>(p: &'a Plan, job: &str, step: &str) -> Option<&'a str> {
+    p.steps.iter().find(|s| s.job == job && s.name == step).and_then(|s| s.skip.as_deref())
+}
+
+#[test]
+fn steps_with_side_effects_are_listed_and_left_out() {
+    let repo = checks_repo(&[]);
+    let p = repo.change(&[("app/main.py", "x = 2\n")], Options::default());
+    let effects: Vec<(&str, &str, &str)> =
+        p.side_effects.iter().map(|e| (e.job.as_str(), e.step.as_str(), e.what.as_str())).collect();
+    assert_eq!(effects.len(), 3, "{effects:#?}");
+    assert!(
+        effects[0].0 == "smoke" && effects[0].2.starts_with("stops processes on this machine: `pkill"),
+        "{effects:?}"
+    );
+    assert!(
+        effects[1].0 == "config"
+            && effects[1].2.contains("pulls secrets")
+            && effects[1].2.contains("in make settings (Makefile)"),
+        "{effects:?}"
+    );
+    assert!(
+        effects[2].0 == "infra"
+            && effects[2].2.starts_with("calls a cloud CLI: `npx cdk diff --all` in scripts/stack_diff.sh"),
+        "{effects:?}"
+    );
+    for (job, step, _) in &effects {
+        assert_eq!(skip_of(&p, job, step), Some("has side effects (--allow-side-effects runs it)"));
+    }
+    // What follows a step with side effects works on what it did.
+    assert_eq!(
+        skip_of(&p, "config", "Check the settings"),
+        Some("comes after a step with side effects (Pull the settings)")
+    );
+    assert_eq!(
+        skip_of(&p, "infra", "python scripts/report.py"),
+        Some("comes after a step with side effects (Diff the stacks)")
+    );
+    assert!(
+        skip_of(&p, "database", "Reach the database")
+            .unwrap()
+            .starts_with("needs a secret (${{ secrets.DB_PASSWORD }})")
+    );
+    assert!(left_out(&p, "cleanup").unwrap().starts_with("its condition is false"));
+    let svc = left_out(&p, "integration").unwrap();
+    assert!(svc.starts_with("needs services (postgres); `services: true` under `verify:`"), "{svc}");
+    // Nothing that runs has side effects.
+    let pat = super::effects::Patterns::new(&[]);
+    for s in p.steps.iter().filter(|s| s.skip.is_none()) {
+        assert!(pat.find(s.command.as_deref().unwrap_or(""), &repo.0, &s.dir).is_none(), "{s:?}");
+    }
+    let mut ran = jobs(&p);
+    ran.sort();
+    assert_eq!(ran, ["infra", "lint", "smoke"], "{p:#?}");
+    // A GNU-only step is an environment mismatch where the tools are BSD's, and runs elsewhere.
+    let gnu = r#"make -j"$(nproc)" --output-sync=target lint"#;
+    match super::host::mismatch(gnu, &super::host::Here) {
+        Some(why) => assert_eq!(skip_of(&p, "lint", "Lint in parallel"), Some(why.as_str())),
+        None => assert_eq!(skip_of(&p, "lint", "Lint in parallel"), None),
+    }
+    let text = super::render_plan(&p);
+    assert!(
+        text.contains("Left out, with side effects outside this checkout (3; --allow-side-effects runs them):"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "checks.yml · infra › Diff the stacks: calls a cloud CLI: `npx cdk diff --all` in scripts/stack_diff.sh"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("has side effects ("), "listed once, in their own section: {text}");
+}
+
+#[test]
+fn side_effects_run_when_allowed_and_projects_add_patterns() {
+    let repo = checks_repo(&[(".gittem/project.yaml", "verify:\n  side_effects: ['scripts/smoke\\.py']\n")]);
+    let p = repo.change(&[("app/main.py", "x = 2\n")], Options { allow_side_effects: true, ..Default::default() });
+    assert!(p.side_effects_allowed);
+    assert_eq!(p.side_effects.len(), 4);
+    assert!(
+        p.side_effects[0].what.starts_with("matches `scripts/smoke\\.py` (side_effects in .gittem/project.yaml)"),
+        "{:?}",
+        p.side_effects
+    );
+    assert_eq!(skip_of(&p, "config", "Pull the settings"), None);
+    assert_eq!(skip_of(&p, "config", "Check the settings"), None);
+    assert!(
+        super::render_plan(&p)
+            .contains("Steps with side effects outside this checkout (4), run with --allow-side-effects:")
+    );
+}
+
+#[test]
+fn services_run_only_when_asked_and_up() {
+    let up = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = up.local_addr().unwrap().port();
+    let down = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let wf = |p: u16| {
+        format!(
+            "on: pull_request\njobs:\n  db:\n    runs-on: ubuntu-latest\n    services:\n      postgres:\n        image: postgres:16\n        ports:\n          - {p}:5432\n    steps:\n      - run: python scripts/db_check.py\n"
+        )
+    };
+    let on = "verify:\n  services: true\n";
+    let repo = Repo::new(&[(".github/workflows/db.yml", &wf(port)), (".gittem/project.yaml", on), ("a.py", "x = 1\n")]);
+    let p = repo.change(&[("a.py", "x = 2\n")], Options::default());
+    assert_eq!(jobs(&p), ["db"], "{p:#?}");
+    let repo = Repo::new(&[(".github/workflows/db.yml", &wf(down)), (".gittem/project.yaml", on), ("a.py", "x = 1\n")]);
+    let p = repo.change(&[("a.py", "x = 2\n")], Options::default());
+    assert_eq!(
+        left_out(&p, "db"),
+        Some(format!("needs services (postgres); nothing listens on 127.0.0.1:{down} for postgres here").as_str())
+    );
+    drop(up);
+}

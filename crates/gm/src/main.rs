@@ -146,6 +146,7 @@ async fn main() -> anyhow::Result<()> {
             setup,
             only,
             job,
+            allow_side_effects,
             fail_fast,
             timeout,
             record,
@@ -180,7 +181,7 @@ async fn main() -> anyhow::Result<()> {
                     Some(verified::since_of(&r))
                 }
             };
-            let opts = verify::Options { base, all, setup, only, job, since };
+            let opts = verify::Options { base, all, setup, only, job, since, allow_side_effects };
             let p = verify::plan(&root, &opts)?;
             if plan {
                 if json {

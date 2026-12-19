@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::text::secs;
 
-use super::{Outcome, Plan, Ran, Step};
+use super::{MISMATCH, Outcome, Plan, Ran, SIDE_EFFECTS, Step};
 
 fn first_line(c: &str) -> String {
     let mut ls = c.lines().filter(|l| !l.trim().is_empty());
@@ -70,11 +70,61 @@ pub fn render_plan(p: &Plan) -> String {
     o
 }
 
+/// Each step with side effects, and what it does.
+fn render_side_effects(p: &Plan) -> String {
+    if p.side_effects.is_empty() {
+        return String::new();
+    }
+    let mut o = if p.side_effects_allowed {
+        format!(
+            "\nSteps with side effects outside this checkout ({}), run with --allow-side-effects:\n",
+            p.side_effects.len()
+        )
+    } else {
+        format!(
+            "\nLeft out, with side effects outside this checkout ({}; --allow-side-effects runs them):\n",
+            p.side_effects.len()
+        )
+    };
+    for e in &p.side_effects {
+        o.push_str(&format!("  {} · {} › {}: {}\n", e.workflow, e.job, e.step, e.what));
+    }
+    o
+}
+
+/// Each step this machine lacks the tools for, and what it lacks.
+fn render_mismatches(p: &Plan) -> String {
+    let steps: Vec<&Step> =
+        p.steps.iter().filter(|s| s.skip.as_deref().is_some_and(|w| w.starts_with(MISMATCH))).collect();
+    if steps.is_empty() {
+        return String::new();
+    }
+    let mut o = format!(
+        "\nLeft out, environment mismatch ({}): CI's runner has what these need, and this machine doesn't:\n",
+        steps.len()
+    );
+    for s in steps {
+        let why = s.skip.as_deref().unwrap_or("");
+        o.push_str(&format!(
+            "  {} · {} › {}: {}\n",
+            s.workflow,
+            s.job,
+            s.name,
+            why.trim_start_matches(MISMATCH).trim_start_matches(": ")
+        ));
+    }
+    o
+}
+
 pub fn render_left_out(p: &Plan) -> String {
-    let mut o = String::new();
+    let mut o = render_side_effects(p);
+    o.push_str(&render_mismatches(p));
     let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for s in p.steps.iter() {
         if let Some(why) = &s.skip {
+            if why.starts_with(SIDE_EFFECTS) || why.starts_with(MISMATCH) {
+                continue;
+            }
             let reason = why.split(" (").next().unwrap_or(why).split('@').next().unwrap_or(why).to_string();
             by.entry(reason).or_default().push(s.name.clone());
         }
@@ -108,6 +158,8 @@ pub fn render_left_out(p: &Plan) -> String {
 pub fn render_ran(s: &Step, r: &Ran) -> String {
     let mark = if r.ok && r.quarantined.is_empty() {
         "✓"
+    } else if r.mismatch.is_some() {
+        "~"
     } else if r.ok || s.may_fail {
         "!"
     } else {
@@ -141,14 +193,31 @@ pub fn render_end(out: &Outcome) -> String {
             out.wrote.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
         ));
     }
-    let failed = out.ran.iter().filter(|r| !r.ok && !out.plan.steps[r.step].may_fail).count();
+    let failed = out.ran.iter().filter(|r| !r.ok && r.mismatch.is_none() && !out.plan.steps[r.step].may_fail).count();
+    let mismatched = out.ran.iter().filter(|r| r.mismatch.is_some()).count();
     let n = out.ran.len();
+    let also = match mismatched {
+        0 => String::new(),
+        m => format!(
+            " {m} step{} couldn't run here for want of a tool CI's runner has (environment mismatch, not a failure).",
+            if m == 1 { "" } else { "s" }
+        ),
+    };
     o.push_str(&if n == 0 {
         "\ngm verify: nothing to run here for this change.\n".to_string()
     } else if failed == 0 {
-        format!("\ngm verify: {n} step{} passed in {}.\n", if n == 1 { "" } else { "s" }, secs(out.secs))
+        let passed = n - mismatched;
+        format!(
+            "\ngm verify: {passed} step{} passed in {}.{also}\n",
+            if passed == 1 { "" } else { "s" },
+            secs(out.secs)
+        )
     } else {
-        format!("\ngm verify: {failed} of {n} step{} failed, in {}.\n", if n == 1 { "" } else { "s" }, secs(out.secs))
+        format!(
+            "\ngm verify: {failed} of {n} step{} failed, in {}.{also}\n",
+            if n == 1 { "" } else { "s" },
+            secs(out.secs)
+        )
     });
     o
 }

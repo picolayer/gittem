@@ -11,7 +11,7 @@ use super::filters;
 use super::matrix::combos;
 use super::narrow::narrow;
 use super::triggers::strings;
-use super::{CARRIED, Cx, Plan, Step, Vars, step_key};
+use super::{CARRIED, Cx, Plan, SIDE_EFFECTS, SideEffect, Step, Vars, host, step_key};
 
 pub(super) fn mapping_vars(v: Option<&Y>, c: &Ctx) -> (Vars, Option<String>) {
     let mut out = Vars::new();
@@ -55,6 +55,34 @@ struct JobCx<'a> {
     artifacts: Vec<String>,
     /// What's worked out for the job's expressions: its needs, its steps' outcomes and outputs.
     known: Vars,
+    /// Variables of the workflow's or the job's `env:` that CI fills from secrets, with the
+    /// expression: a step that reads one needs the secret.
+    secret_env: Vec<(String, String)>,
+}
+
+/// The `env:` variables set from secrets other than the token every run has.
+fn secret_env(v: Option<&Y>) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (k, v) in v.and_then(Y::as_mapping).into_iter().flatten() {
+        if let (Some(k), Some(v)) = (scalar(k), scalar(v))
+            && v.contains("secrets.")
+            && !v.contains("GITHUB_TOKEN")
+        {
+            let e = v.trim().trim_start_matches("${{").trim_end_matches("}}").trim().to_string();
+            out.push((k, e));
+        }
+    }
+    out
+}
+
+/// Whether a script reads the variable `$name` or `${name}`.
+fn reads_var(script: &str, name: &str) -> bool {
+    script.match_indices(name).any(|(i, _)| {
+        let before = &script[..i];
+        let after = script[i + name.len()..].chars().next();
+        let ends = !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+        (before.ends_with('$') && ends) || (before.ends_with("${") && matches!(after, Some('}' | ':' | '-' | '?')))
+    })
 }
 
 /// Why a step whose `${{ e }}` can't be known here doesn't run.
@@ -150,6 +178,7 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
                     shell: j.shell.clone(),
                     artifacts: j.artifacts.clone(),
                     known: j.known.clone(),
+                    secret_env: j.secret_env.clone(),
                 };
                 let skip_all = s.skip.clone();
                 for st2 in doc.get("runs").and_then(|r| r.get("steps")).and_then(Y::as_sequence).into_iter().flatten() {
@@ -246,10 +275,38 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
     if let Some(p) = j.artifacts.iter().find(|p| s.command.as_deref().is_some_and(|c| c.contains(p.as_str()))) {
         s.skip.get_or_insert(format!("uses another job's upload ({p})"));
     }
-    let names = format!("{} {}", j.job, label).to_lowercase();
-    if matches!(s.kind, "run" | "build") && (names.contains("publish") || names.contains("deploy")) {
-        s.kind = "ci";
-        s.skip.get_or_insert_with(|| "publishes or deploys".into());
+    if st.get("run").is_some()
+        && let Some((_, e)) = j
+            .secret_env
+            .iter()
+            .find(|(k, _)| !s.env.contains_key(k) && s.command.as_deref().is_some_and(|c| reads_var(c, k)))
+    {
+        s.skip.get_or_insert(unknowable(e));
+    }
+    if s.skip.is_none()
+        && let Some(cmd) = s.command.clone()
+    {
+        let names = format!("{} {}", j.job, label).to_lowercase();
+        let effect = cx.effects.find(&cmd, cx.root, &s.dir).map(|e| e.describe()).or_else(|| {
+            (matches!(s.kind, "run" | "build") && (names.contains("publish") || names.contains("deploy")))
+                .then(|| "publishes or deploys, by its name".to_string())
+        });
+        if let Some(what) = effect {
+            plan.side_effects.push(SideEffect {
+                workflow: s.workflow.clone(),
+                job: s.job.clone(),
+                step: s.name.clone(),
+                what,
+            });
+            if !cx.opts.allow_side_effects {
+                s.skip = Some(format!("{SIDE_EFFECTS} (--allow-side-effects runs it)"));
+            }
+        }
+        if s.skip.is_none()
+            && let Some(why) = host::mismatch(&cmd, &host::Here)
+        {
+            s.skip = Some(why);
+        }
     }
     if matches!(s.shell.as_str(), "pwsh" | "powershell" | "cmd") && runner_os() != "Windows" {
         s.skip.get_or_insert_with(|| format!("a {} step", s.shell));
@@ -411,6 +468,39 @@ fn job_states(cx: &Cx, wf: &Workflow, jobs: &Mapping) -> BTreeMap<String, JobSta
     states
 }
 
+/// Whether a job's `services:` can be used here: only when the project asks for it
+/// (`verify: services: true`), and each service's port is open on this machine.
+fn services_here(svc: &Mapping, allowed: bool) -> Result<(), String> {
+    let names: Vec<String> = svc.keys().filter_map(scalar).collect();
+    let needs = format!("needs services ({})", names.join(", "));
+    if !allowed {
+        return Err(format!(
+            "{needs}; `services: true` under `verify:` in .gittem/project.yaml runs it when they're up here"
+        ));
+    }
+    for (name, s) in svc {
+        let name = scalar(name).unwrap_or_default();
+        let ports: Vec<String> =
+            s.get("ports").and_then(Y::as_sequence).into_iter().flatten().filter_map(scalar).collect();
+        if ports.is_empty() {
+            return Err(format!("{needs}; {name} maps no port to check here"));
+        }
+        for p in ports {
+            // `host:container`, `ip:host:container` or `container` (CI picks the host port).
+            let parts: Vec<&str> = p.split('/').next().unwrap_or(&p).split(':').collect();
+            let host = parts[parts.len().saturating_sub(2).min(parts.len() - 1)];
+            let Ok(port) = host.trim().parse::<u16>() else {
+                return Err(format!("{needs}; {name}'s port `{p}` can't be read here"));
+            };
+            let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+            if std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(300)).is_err() {
+                return Err(format!("{needs}; nothing listens on 127.0.0.1:{port} for {name} here"));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn add_jobs(cx: &Cx, wf: &Workflow, plan: &mut Plan) {
     let Workflow { doc, inputs, env: wenv, defaults: ref wdef, prefix, depth, known: _ } = *wf;
     let Some(jobs) = doc.get("jobs").and_then(Y::as_mapping) else { return };
@@ -477,11 +567,14 @@ pub(super) fn add_jobs(cx: &Cx, wf: &Workflow, plan: &mut Plan) {
             add_jobs(cx, &called, plan);
             continue;
         }
-        if let Some(svc) = job.get("services").and_then(Y::as_mapping) {
-            let names: Vec<String> = svc.keys().filter_map(scalar).collect();
-            plan.jobs_left_out.push((label, format!("needs services ({})", names.join(", "))));
+        if let Some(svc) = job.get("services").and_then(Y::as_mapping)
+            && let Err(why) = services_here(svc, cx.settings.services)
+        {
+            plan.jobs_left_out.push((label, why));
             continue;
         }
+        let mut secret_vars = secret_env(doc.get("env"));
+        secret_vars.extend(secret_env(job.get("env")));
         let combos = match job.get("strategy").and_then(|s| s.get("matrix")) {
             Some(m) => match combos(m) {
                 Ok(c) => c,
@@ -568,10 +661,22 @@ pub(super) fn add_jobs(cx: &Cx, wf: &Workflow, plan: &mut Plan) {
                 shell: jshell.clone().or_else(|| wdef.1.clone()),
                 artifacts,
                 known: state.known.clone(),
+                secret_env: secret_vars.clone(),
             };
             plan.jobs += 1;
+            let first = plan.steps.len();
             for st in job.get("steps").and_then(Y::as_sequence).into_iter().flatten() {
                 add_step(cx, &j, st, "", 0, plan);
+            }
+            // The steps after one with side effects work on what it did (a pulled .env, a
+            // deployment): without it, they'd fail here for no fault of the change.
+            if let Some(i) =
+                plan.steps[first..].iter().position(|s| s.skip.as_deref().is_some_and(|w| w.starts_with(SIDE_EFFECTS)))
+            {
+                let name = plan.steps[first + i].name.clone();
+                for s in plan.steps[first + i + 1..].iter_mut().filter(|s| s.skip.is_none()) {
+                    s.skip = Some(format!("comes after a step with side effects ({name})"));
+                }
             }
         }
     }

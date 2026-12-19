@@ -261,6 +261,7 @@ pub fn run(
             failing_tests: Vec::new(),
             summary: None,
             quarantined: Vec::new(),
+            mismatch: None,
         };
         let cmd = s.command.clone().unwrap_or_default();
         if s.kind == "test" {
@@ -285,7 +286,11 @@ pub fn run(
             } else {
                 sum.text
             });
-            if s.kind == "test" && !timed_out && quarantine.covers(&r.failing_tests) {
+            if let Some(why) = (!timed_out).then(|| super::host::failed_for(&text)).flatten() {
+                // This machine lacks what CI's runner has: not the change's fault.
+                r.summary = Some(format!("{why}\n{}", r.summary.take().unwrap_or_default()));
+                r.mismatch = Some(why);
+            } else if s.kind == "test" && !timed_out && quarantine.covers(&r.failing_tests) {
                 r.ok = true;
                 r.quarantined = r.failing_tests.clone();
                 r.summary = Some(format!(

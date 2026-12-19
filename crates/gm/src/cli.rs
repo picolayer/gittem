@@ -325,6 +325,10 @@ pub(super) enum Cmd {
         /// Only jobs whose name contains this.
         #[arg(long)]
         job: Option<String>,
+        /// Also run steps with side effects outside this checkout: cloud CLIs, deploys and
+        /// publishes, secret pulls, stopping processes, pushes. Never with --record.
+        #[arg(long, conflicts_with = "record")]
+        allow_side_effects: bool,
         /// Stop at the first failed step.
         #[arg(long)]
         fail_fast: bool,
