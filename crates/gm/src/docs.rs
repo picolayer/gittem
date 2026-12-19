@@ -745,4 +745,36 @@ mod tests {
         assert_eq!(in_folder, vec!["architecture/ingest.md", "architecture/proposals/next.md"]);
         let _ = std::fs::remove_dir_all(&t);
     }
+
+    /// A product name with a dot isn't a path, and a library's API that a doc explains isn't
+    /// missing code; a path and a function that really are gone are still reported.
+    #[test]
+    fn product_names_and_library_apis_are_not_broken() {
+        let t = std::env::temp_dir().join(format!("gm-docs-lib-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(t.join("src/app")).unwrap();
+        std::fs::create_dir_all(t.join("architecture")).unwrap();
+        g(&t, &["init", "-q"]);
+        std::fs::write(t.join("src/app/handler.py"), "import tracing_sdk\n\ndef handle():\n    pass\n").unwrap();
+        std::fs::create_dir_all(t.join("src/Billing.Api")).unwrap();
+        std::fs::write(t.join("src/Billing.Api/Program.cs"), "class Program {}\n").unwrap();
+        let sdk = t.join(".venv/lib/python3.12/site-packages/tracing_sdk");
+        std::fs::create_dir_all(&sdk).unwrap();
+        std::fs::write(sdk.join("api.py"), "def resume_trace(headers):\n    pass\n").unwrap();
+        std::fs::write(t.join(".gitignore"), ".venv/\n").unwrap();
+        std::fs::write(
+            t.join("architecture/tracing.md"),
+            "# Tracing\n\nThe dashboard deploys on Vercel/Next.js (a Node/pnpm/Next.js build).\nThe tracing_sdk wraps `handle()`: it calls `resume_trace()` per request.\nOld: `src/app/legacy.py` and `drain_queue()`.\nThe firmware's `Source/radio/link.c` is another repository's; `Billing.API/Program.cs` is ours.\n",
+        )
+        .unwrap();
+        let idx = crate::index::CodeIndex::build(&t).unwrap();
+        let r = check(&t, Some(&idx), &Options { change: false, base: None, fix: false, units: false }).unwrap();
+        let texts: Vec<&str> = r.broken.iter().map(|b| b.text.as_str()).collect();
+        assert!(!texts.iter().any(|x| x.contains("Next.js")), "{texts:?}");
+        assert!(!texts.iter().any(|x| x.contains("resume_trace")), "{texts:?}");
+        assert!(texts.iter().any(|x| x.contains("`src/app/legacy.py` doesn't exist")), "{texts:?}");
+        assert!(texts.iter().any(|x| x.contains("`drain_queue` isn't in the code")), "{texts:?}");
+        assert!(texts.iter().any(|x| x.contains("`Billing.API/Program.cs` doesn't exist")), "{texts:?}");
+        assert_eq!(r.broken.len(), 3, "{texts:?}");
+        let _ = std::fs::remove_dir_all(&t);
+    }
 }

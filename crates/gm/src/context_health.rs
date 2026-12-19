@@ -22,6 +22,7 @@ use crate::index::CodeIndex;
 use crate::rules::{AgentCoverage, Finding, Pointer, RuleFile, RuleRef};
 
 mod ages;
+mod installed;
 mod mentions;
 mod repo;
 
@@ -114,11 +115,13 @@ pub struct Checker<'r> {
     root: &'r Path,
     repo: Repo,
     idx: Option<&'r CodeIndex>,
+    /// Third-party packages installed here, read when a name isn't in the code.
+    installed: OnceLock<installed::Installed>,
 }
 
 impl<'r> Checker<'r> {
     pub fn new(root: &'r Path, idx: Option<&'r CodeIndex>) -> Self {
-        Checker { root, repo: scan_repo(root), idx }
+        Checker { root, repo: scan_repo(root), idx, installed: OnceLock::new() }
     }
 
     /// What each text says that isn't true. A text's path is its own place in the repository,
@@ -141,6 +144,21 @@ impl<'r> Checker<'r> {
             tracing::debug!("docs: {} names looked up in the code in {} ms", all.len(), t.elapsed().as_millis());
             for s in &mut out {
                 s.names.retain(|r| r.text.split('`').nth(1).is_none_or(|n| !found.contains_key(n)));
+            }
+            // A name the text's own subject defines: an installed package the text names (the
+            // SDK a doc explains) has it in its sources.
+            for (s, (_, text)) in out.iter_mut().zip(texts) {
+                if s.names.is_empty() {
+                    continue;
+                }
+                let names: Vec<String> =
+                    s.names.iter().filter_map(|r| r.text.split('`').nth(1).map(String::from)).collect();
+                let installed = self.installed.get_or_init(|| installed::Installed::scan(self.root));
+                let mut theirs: HashSet<String> = HashSet::new();
+                for dir in installed.named_in(text) {
+                    theirs.extend(installed::defined_in(dir, &names));
+                }
+                s.names.retain(|r| r.text.split('`').nth(1).is_none_or(|n| !theirs.contains(n)));
             }
         }
         out

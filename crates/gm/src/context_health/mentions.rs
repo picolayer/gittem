@@ -126,30 +126,40 @@ pub(super) fn path_exists(root: &Path, repo: &Repo, file_dir: &str, scope: &str,
         }
     }
     // Written relative to some package ("src/app.ts" in a monorepo): any path ending with it.
-    repo.suffixes
-        .get_or_init(|| {
-            let mut set = HashSet::new();
-            for x in &repo.paths {
-                let mut s = x.as_str();
-                while let Some((_, rest)) = s.split_once('/') {
-                    set.insert(rest.to_string());
-                    s = rest;
-                }
+    suffixes(repo).contains(p)
+}
+
+/// Every path's ends after a `/`: `b/c.py` and `c.py` for `a/b/c.py`.
+fn suffixes(repo: &Repo) -> &HashSet<String> {
+    repo.suffixes.get_or_init(|| {
+        let mut set = HashSet::new();
+        for x in &repo.paths {
+            let mut s = x.as_str();
+            while let Some((_, rest)) = s.split_once('/') {
+                set.insert(rest.to_string());
+                s = rest;
             }
-            set
-        })
-        .contains(p)
+        }
+        set
+    })
 }
 
 /// Without an extension, `owner/repo` or `client/server` read like paths: only check those whose
-/// first folder exists, so `src/old-thing` is flagged but `picolayer/gittem` isn't.
+/// first folder exists, so `src/old-thing` is flagged but `picolayer/gittem` isn't. With one, a
+/// product name (`Vercel/Next.js`, `Node/pnpm/Next.js`) still isn't a path: its first folder must
+/// be one the repository has somewhere (in any case: `App.API` for `App.Api` is a stale path), or
+/// be written like code (`src`, `.github`, `_build`).
 pub(super) fn checkable(root: &Path, repo: &Repo, file_dir: &str, p: &str) -> bool {
-    if has_code_ext(p) {
-        return true;
-    }
     let first = p.split('/').next().unwrap_or("");
     let under = if file_dir.is_empty() { first.to_string() } else { format!("{file_dir}/{first}") };
-    repo.paths.contains(first) || repo.paths.contains(&under) || root.join(first).is_dir()
+    if repo.paths.contains(first) || repo.paths.contains(&under) || root.join(first).is_dir() {
+        return true;
+    }
+    has_code_ext(p)
+        && (!p.contains('/')
+            || first.starts_with(['.', '_'])
+            || first.chars().next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            || suffixes(repo).iter().any(|s| s.eq_ignore_ascii_case(first)))
 }
 
 const NPM_BUILTIN: &[&str] = &[

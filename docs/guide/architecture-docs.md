@@ -38,9 +38,9 @@ The code moving on doesn't make them wrong, so they aren't checked against it. g
 
 | Finding | What it is |
 |---|---|
-| Broken path | A file or folder the doc names that doesn't exist. It's found in a link (`[x](../src/app/x.py)`), in backticks, or as a bare path. A path written relative to a package (`services/x.py` for `src/app/services/x.py`) counts as found. |
+| Broken path | A file or folder the doc names that doesn't exist. It's found in a link (`[x](../src/app/x.py)`), in backticks, or as a bare path. A path written relative to a package (`services/x.py` for `src/app/services/x.py`) counts as found. Only text that reads as a path of this repository is checked: its first folder is one the repository has (in any case), or is written like code (`src`, `.github`); `Vercel/Next.js` or another repository's `Source/x.c` isn't. |
 | Broken command | A `make` target, package script, `just` recipe or Python tool that isn't defined |
-| Broken name | A function or type in backticks that no code defines or mentions |
+| Broken name | A function or type in backticks that no code defines or mentions. A library's API the doc explains isn't one: when the doc names a package installed in `.venv` or `node_modules` whose sources have the name, it's that package's. |
 | Breaks | Against a base branch: a reference to a file or folder the change deletes or renames |
 | Undocumented | A service, app, Lambda or job of the [services map](codebase.md#services) that no doc names by folder or by name |
 
