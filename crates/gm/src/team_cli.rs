@@ -185,7 +185,10 @@ pub async fn send(
             args[k] = json!(v);
         }
     }
-    let r = crate::mcp::run_tool(h.url.clone(), h.token.clone(), "send_message", args).await?;
+    let (r, note) = crate::mcp::run_tool(h.url.clone(), h.token.clone(), "send_message", args).await?;
+    if let Some(n) = note {
+        eprintln!("{n}");
+    }
     println!("Sent {} to {}.", r["sent"].as_str().unwrap_or("?"), r["to"].as_str().unwrap_or("all"));
     Ok(())
 }
