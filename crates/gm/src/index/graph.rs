@@ -276,4 +276,41 @@ impl CodeIndex {
             .collect();
         Graph { nodes, edges }
     }
+
+    /// Who imports `path`, where its language's imports resolve: the files that import it
+    /// directly, then, for each package `__init__.py` or `index` file among those, the files that
+    /// import it through that one. `None` where imports don't resolve.
+    pub fn importers(&self, path: &str) -> Option<Importers<'_>> {
+        let f = self.file_index(path)?;
+        let imports = self.imports();
+        imports.get(f)?.as_ref()?;
+        let of = |t: usize| -> Vec<usize> {
+            (0..imports.len()).filter(|&g| g != t && imports[g].as_ref().is_some_and(|set| set.contains(&t))).collect()
+        };
+        let direct = of(f);
+        let mut through = Vec::new();
+        for &b in &direct {
+            let name = self.files[b].path.rsplit('/').next().unwrap_or("");
+            if name != "__init__.py" && !name.starts_with("index.") {
+                continue;
+            }
+            let via: Vec<&str> = of(b)
+                .into_iter()
+                .filter(|g| *g != f && !direct.contains(g))
+                .map(|g| self.files[g].path.as_str())
+                .collect();
+            if !via.is_empty() {
+                through.push((self.files[b].path.as_str(), via));
+            }
+        }
+        Some(Importers { direct: direct.into_iter().map(|g| self.files[g].path.as_str()).collect(), through })
+    }
+}
+
+/// Who imports a file: see [`CodeIndex::importers`].
+#[derive(Debug, Default)]
+pub struct Importers<'a> {
+    pub direct: Vec<&'a str>,
+    /// A package file that imports it, and the files that import that package file instead.
+    pub through: Vec<(&'a str, Vec<&'a str>)>,
 }

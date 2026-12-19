@@ -86,6 +86,48 @@ pub(super) fn users_of(idx: &CodeIndex, rel: &str, t: &Touched) -> Option<Users>
     Some(u)
 }
 
+/// Who imports a file, saying what is counted: the files that import it directly, and those that
+/// import it through a package file. Where imports don't resolve, the files that use the names it
+/// defines, said to be matched by name.
+fn importers_text(idx: &CodeIndex, rel: &str) -> Option<String> {
+    match idx.importers(rel) {
+        Some(imp) => {
+            let direct: Vec<String> = imp.direct.iter().map(|d| d.to_string()).collect();
+            let mut via: Vec<&str> = imp.through.iter().flat_map(|(_, v)| v.iter().copied()).collect();
+            via.sort_unstable();
+            via.dedup();
+            if direct.is_empty() {
+                return None;
+            }
+            let packages: Vec<String> = imp.through.iter().map(|(b, _)| b.to_string()).collect();
+            Some(format!(
+                "`{rel}` is imported directly by {}: {}{}",
+                count(direct.len(), "file"),
+                list(&direct, 5),
+                if via.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "; {} it through {}",
+                        count_verb(via.len(), "more file", "imports", "import"),
+                        list(&packages, 2)
+                    )
+                }
+            ))
+        }
+        None => {
+            let deps: Vec<String> = idx.dependents(rel).into_iter().map(String::from).collect();
+            (!deps.is_empty()).then(|| {
+                format!(
+                    "{} names that `{rel}` defines (matched by name; this language's imports aren't resolved): {}",
+                    count_verb(deps.len(), "file", "uses", "use"),
+                    list(&deps, 5)
+                )
+            })
+        }
+    }
+}
+
 pub(super) fn edit(
     here: Here,
     rel: &str,
@@ -151,17 +193,13 @@ pub(super) fn edit(
             ),
         });
     }
-    if !any {
-        let deps = idx.dependents(rel);
-        if !deps.is_empty() {
-            let deps: Vec<String> = deps.into_iter().map(String::from).collect();
-            items.push(Item {
-                key: format!("dependents:{rel}"),
-                kind: "users",
-                text: format!("`{rel}` is imported by {}: {}", count(deps.len(), "file"), list(&deps, 5)),
-                reason: "you're editing this file".into(),
-            });
-        }
+    if !any && let Some(text) = importers_text(idx, rel) {
+        items.push(Item {
+            key: format!("dependents:{rel}"),
+            kind: "users",
+            text,
+            reason: "you're editing this file".into(),
+        });
     }
     let rules: Vec<String> = crate::checks::load(root)
         .checks
@@ -245,5 +283,41 @@ fn history_items(
             ),
             reason: "who to ask about it, or to ask for a review of a risky change".into(),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::importers_text;
+
+    #[test]
+    fn says_what_an_importer_count_counts() {
+        let d = std::env::temp_dir().join(format!("gm-importers-{}", uuid::Uuid::new_v4()));
+        let w = |p: &str, s: &str| {
+            let p = d.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, s).unwrap();
+        };
+        w("pkg/auth/service.py", "def login_user(name):\n    return name\n");
+        w("pkg/auth/__init__.py", "from pkg.auth.service import login_user\n");
+        w("app/direct.py", "from pkg.auth.service import login_user\n\nlogin_user('a')\n");
+        w("app/via_package.py", "from pkg.auth import login_user\n\nlogin_user('b')\n");
+        w("app/by_name.py", "def go(x):\n    return x.login_user('c')\n");
+        w("README.md", "Call `login_user` to sign in.\n");
+        w("lib/tool.go", "package lib\n\nfunc HelperThing() int {\n\treturn 1\n}\n");
+        w("cmd/use.go", "package main\n\nimport \"example.com/x/lib\"\n\nfunc main() {\n\tlib.HelperThing()\n}\n");
+        let idx = crate::index::CodeIndex::build(&d).unwrap();
+        let text = importers_text(&idx, "pkg/auth/service.py").unwrap();
+        assert_eq!(
+            text,
+            "`pkg/auth/service.py` is imported directly by 2 files: `app/direct.py`, `pkg/auth/__init__.py`; 1 more file imports it through `pkg/auth/__init__.py`"
+        );
+        // Where imports don't resolve, the count says it is by name.
+        let go = importers_text(&idx, "lib/tool.go").unwrap_or_default();
+        assert_eq!(
+            go,
+            "1 file uses names that `lib/tool.go` defines (matched by name; this language's imports aren't resolved): `cmd/use.go`"
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
