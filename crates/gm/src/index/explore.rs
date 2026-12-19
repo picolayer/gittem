@@ -355,9 +355,29 @@ impl CodeIndex {
         }
         // A long file's best part: its position, and its first and last line.
         let mut best_part: HashMap<usize, (usize, usize, usize)> = HashMap::new();
-        for f in best_text {
+        let long: Vec<usize> = best_text
+            .into_iter()
+            .filter(|&f| self.parsed[f].terms.get().is_some_and(|ft| ft.lines > LONG_LINES))
+            .collect();
+        // Their parts are made once per index, on several threads: a file of tens of thousands
+        // of lines has hundreds.
+        let next = AtomicUsize::new(0);
+        let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(long.len());
+        std::thread::scope(|sc| {
+            for _ in 0..workers {
+                sc.spawn(|| {
+                    while let Some(&f) = long.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let p = &self.parsed[f];
+                        if let Some(ft) = p.terms.get() {
+                            ft.parts.get_or_init(|| part_terms(p));
+                        }
+                    }
+                });
+            }
+        });
+        for f in long {
             let p = &self.parsed[f];
-            let Some(ft) = p.terms.get().filter(|ft| ft.lines > LONG_LINES) else { continue };
+            let Some(ft) = p.terms.get() else { continue };
             let parts = ft.parts.get_or_init(|| part_terms(p));
             let (i, s) = parts
                 .iter()
