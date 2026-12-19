@@ -23,7 +23,7 @@ fn is_import(line: &str) -> bool {
 }
 
 /// What a line of a file belongs to, for deciding what a use there affects.
-enum Owner {
+pub(super) enum Owner {
     /// The symbol (index into the list given) whose lines hold it; a decorator belongs to the
     /// definition under it.
     Sym(usize),
@@ -33,7 +33,7 @@ enum Owner {
     Module,
 }
 
-fn owner_of(syms: &[&crate::index::Symbol], text: &[&str], l: usize) -> Owner {
+pub(super) fn owner_of(syms: &[&crate::index::Symbol], text: &[&str], l: usize) -> Owner {
     if let Some(i) = syms
         .iter()
         .enumerate()
@@ -62,8 +62,9 @@ fn owner_of(syms: &[&crate::index::Symbol], text: &[&str], l: usize) -> Owner {
 }
 
 /// The names of `path`'s symbols that use any of `names` (the innermost symbol around each use),
-/// closed over the symbols in the file that use those. A use in module-level code, or `*`,
-/// carries every name the file defines.
+/// closed over the symbols in the file that use those. `=name` is one of the file's own symbols
+/// that the change reached (a contract consumer's code): it is carried itself. A use in
+/// module-level code, or `*`, carries every name the file defines.
 pub(super) fn carried_names(idx: &CodeIndex, path: &str, names: &BTreeSet<String>) -> BTreeSet<String> {
     let syms = idx.symbols_in(path);
     let all = || syms.iter().map(|s| s.name.clone()).collect::<BTreeSet<String>>();
@@ -72,8 +73,10 @@ pub(super) fn carried_names(idx: &CodeIndex, path: &str, names: &BTreeSet<String
     }
     let content = idx.file_content(path).unwrap_or_default();
     let text: Vec<&str> = content.lines().collect();
-    let mut hit: BTreeSet<usize> = BTreeSet::new();
-    let mut seed: Vec<&str> = names.iter().map(String::as_str).collect();
+    let own: BTreeSet<&str> = names.iter().filter_map(|n| n.strip_prefix('=')).collect();
+    let mut hit: BTreeSet<usize> =
+        syms.iter().enumerate().filter(|(_, s)| own.contains(s.name.as_str())).map(|(i, _)| i).collect();
+    let mut seed: Vec<&str> = names.iter().map(|n| n.trim_start_matches('=')).collect();
     for round in 0..8 {
         let before = hit.len();
         for n in &seed {
@@ -155,6 +158,7 @@ fn conftest_reach(idx: &CodeIndex, path: &str, lines: &[usize], what: &str) -> R
 
 /// A conftest.py that uses changed code (`names`), without changing itself.
 pub(super) fn conftest_uses(idx: &CodeIndex, path: &str, names: &BTreeSet<&str>) -> Reach {
+    let names: BTreeSet<&str> = names.iter().map(|n| n.trim_start_matches('=')).collect();
     let lines: Vec<usize> = names.iter().flat_map(|n| idx.occurrence_lines(path, n)).collect();
     let what = match names.len() {
         1 => format!("`{}`", names.iter().next().unwrap()),

@@ -229,14 +229,21 @@ pub(crate) fn affected_tests(
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({
                 "selection": sel, "index_ms": index_ms, "paths": run, "command": command, "changed": report.changed.iter().map(|c| &c.path).collect::<Vec<_>>(),
-                "contract_links": report.contract_links, "commands": report.commands, "graph": report.graph,
+                "contract_links": report.contract_links, "commands": report.commands, "plan": report.plan,
+                "reasons": report.reasons, "shortlist": report.shortlist, "estimate": report.estimate,
+                "infrastructure": report.infrastructure, "uncovered": report.uncovered,
+                "graph": report.graph,
             }))?
         );
         return Ok(0);
     }
+    let e = &report.estimate;
     let what = match (&sel.full_suite, command.is_some()) {
         (Some(why), _) => format!("full suite: {why}"),
-        (None, true) => format!("{} of {} test files", sel.tests, sel.tests_total),
+        (None, true) => format!(
+            "{} of {} test files, about {} tests ({}% of the suite's)",
+            sel.tests, sel.tests_total, e.tests, e.percent
+        ),
         (None, false) => format!("no tests affected by {} changed file(s)", sel.changed_files),
     };
     let what = if report.uncovered.is_empty() {
@@ -256,6 +263,24 @@ pub(crate) fn affected_tests(
     eprintln!("gm test: {what}{against} (index {index_ms} ms, analysis {} ms)", report.duration_ms);
     if rev.is_some() {
         eprintln!("gm test: the code graph is {}", report.graph);
+    }
+    for p in report.plan.iter().filter(|_| sel.full_suite.is_none()) {
+        let c = if p.command.len() > 100 {
+            format!("{}…", &p.command[..p.command.floor_char_boundary(99)])
+        } else {
+            p.command.clone()
+        };
+        eprintln!("gm test: runs `{c}`: {}", p.why);
+    }
+    let sl = &report.shortlist;
+    if sel.full_suite.is_none() && sl.more > 0 && !sl.commands.is_empty() {
+        eprintln!("gm test: the {} most relevant, to run now (leave the other {} to CI):", sl.tests.len(), sl.more);
+        for t in &sl.tests {
+            eprintln!("  {}: {}", t.path, t.why);
+        }
+        for c in &sl.commands {
+            eprintln!("  $ {c}");
+        }
     }
     let Some(command) = command else { return Ok(0) };
     if plan {
