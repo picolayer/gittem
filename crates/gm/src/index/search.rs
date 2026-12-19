@@ -94,6 +94,33 @@ impl CodeIndex {
         }
     }
 
+    /// The packages that re-export a Python name defined in file `def`: each `__init__.py` from
+    /// the definition's folder up that names it, whether it imports it (also under
+    /// `if TYPE_CHECKING:`), lists it in `__all__` or maps it lazily for a PEP 562 `__getattr__`
+    /// (`{"Name": ".module"}`). A file importing one of these packages reaches the definition.
+    pub(crate) fn python_reexporters(&self, def: usize, name: &str) -> std::collections::HashSet<usize> {
+        let mut out = std::collections::HashSet::new();
+        let Ok(word) = regex::Regex::new(&format!(r"\b{}\b", regex::escape(name))) else { return out };
+        let mut dir = self.files[def].path.rsplit_once('/').map(|(d, _)| d.to_string());
+        loop {
+            let init = match &dir {
+                Some(d) => format!("{d}/__init__.py"),
+                None => "__init__.py".to_string(),
+            };
+            if let Some(&i) = self.by_path.get(&init)
+                && i != def
+                && word.is_match(&self.files[i].content)
+            {
+                out.insert(i);
+            }
+            match dir {
+                Some(d) => dir = d.rsplit_once('/').map(|(p, _)| p.to_string()),
+                None => break,
+            }
+        }
+        out
+    }
+
     /// Uses of a symbol's name, each with the symbol it sits in, files that import the
     /// definition's file first. Other definitions of the same name are left out.
     /// Returns (references, how many there are in all, how many of those are unlinked).
@@ -145,6 +172,12 @@ impl CodeIndex {
                     regex::Regex::new(&format!(r"\bsuper\s*::\s*(?:{name}\b|\{{[^{{}}]*\b{name}\b[^{{}}]*\}})")).ok();
                 (path, up)
             });
+        let reexporters = match def_file {
+            Some(d) if self.files[d].lang == Lang::Python && sym.container.is_none() => {
+                self.python_reexporters(d, &sym.name)
+            }
+            _ => Default::default(),
+        };
         for &(fi, _) in occs {
             // A Rust file never uses a TypeScript constant: the same name in another language
             // family is a coincidence.
@@ -154,7 +187,12 @@ impl CodeIndex {
             let p = &self.parsed[fi as usize];
             let Some(n) = p.names.iter().position(|x| *x == sym.name) else { continue };
             let mut linked = match (imports.get(fi as usize), def_file) {
-                (Some(Some(set)), Some(d)) => Some(fi as usize == d || set.contains(&d)),
+                (Some(Some(set)), Some(d)) => Some(
+                    fi as usize == d
+                        || set.contains(&d)
+                        || reexporters.contains(&(fi as usize))
+                        || set.iter().any(|x| reexporters.contains(x)),
+                ),
                 _ => None,
             };
             if private_rust && Some(fi as usize) != def_file && !self.files[fi as usize].path.starts_with(&module_dir) {
