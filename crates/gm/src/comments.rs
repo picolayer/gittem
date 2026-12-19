@@ -61,12 +61,17 @@ pub struct Suppression {
     pub rules: Vec<String>,
     pub text: String,
     pub test: bool,
+    /// Why it switches nothing off: the project's own checker for this file doesn't read it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inert: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct KindCount {
     pub kind: String,
     pub count: usize,
+    /// How many of them the project's checker doesn't read.
+    pub inert: usize,
     /// Most-suppressed rules of this kind.
     pub rules: Vec<(String, usize)>,
 }
@@ -97,6 +102,8 @@ pub struct DirStats {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CommentsReport {
+    /// The folder or file the report covers ("" for the whole project).
+    pub path: String,
     pub files: usize,
     pub code_lines: usize,
     pub comment_lines: usize,
@@ -110,6 +117,10 @@ pub struct CommentsReport {
     pub suppressions: Vec<Suppression>,
     pub suppression_counts: Vec<KindCount>,
     pub suppressions_total: usize,
+    /// Suppressions the project's own checkers don't read.
+    pub suppressions_inert: usize,
+    /// The checkers suppressions were judged against, e.g. "python typecheck: ty".
+    pub checkers: Vec<String>,
     pub stale_refs: Vec<Item>,
     pub stale_refs_total: usize,
     pub public: usize,
@@ -130,6 +141,7 @@ pub struct Totals {
     pub placeholders: usize,
     pub commented_out: usize,
     pub suppressions: usize,
+    pub suppressions_inert: usize,
     pub stale_refs: usize,
     pub public: usize,
     pub documented: usize,
@@ -485,7 +497,7 @@ fn suppression(raw_line: &str, comment: Option<&str>) -> Option<(String, Vec<Str
     if let Some(m) = re(&NOQA, r"(?i)\bnoqa\b(?::\s*([\w, ]+))?").captures(c) {
         return Some(("noqa".into(), m.get(1).map(|x| split(x.as_str())).unwrap_or_default()));
     }
-    if let Some(m) = re(&PYLINT, r"\b(pylint|pyright|mypy):\s*(?:disable=|ignore\[?)([\w,\- ]*)").captures(c) {
+    if let Some(m) = re(&PYLINT, r"\b(pylint|pyright|mypy|ty):\s*(?:disable=|ignore\[?)([\w,\- ]*)").captures(c) {
         return Some((format!("{}: ignore", &m[1]), split(&m[2])));
     }
     if c.starts_with("nosec") || c.starts_with("#nosec") {
@@ -636,6 +648,7 @@ fn analyze_file(idx: &CodeIndex, fi: usize) -> FileResult {
                 rules,
                 text: raw.trim().chars().take(160).collect(),
                 test,
+                inert: None,
             });
         }
     }
@@ -712,18 +725,142 @@ fn analyze_file(idx: &CodeIndex, fi: usize) -> FileResult {
     r
 }
 
+/// The project's own checkers, which decide whether a suppression comment does anything: under
+/// ty a mypy-coded `# type: ignore[arg-type]` is an ordinary comment.
+pub struct Checkers {
+    /// (language, job, tool, repo-relative folders it runs in).
+    tools: Vec<(String, String, &'static str, Vec<String>)>,
+    /// Folders whose ty settings turn off reading `type: ignore` (respect-type-ignore-comments).
+    ty_skips_type_ignore: Vec<String>,
+}
+
+impl Checkers {
+    /// The checkers `gm tools` resolves for the project at `root`.
+    pub fn of(root: &std::path::Path, languages: &BTreeMap<String, usize>) -> Checkers {
+        let tc = crate::toolchain::resolve(root, languages);
+        let tools: Vec<(String, String, &'static str, Vec<String>)> = tc
+            .tools
+            .into_iter()
+            .filter(|t| matches!(t.job.as_str(), "typecheck" | "lint" | "format"))
+            .map(|t| (t.lang, t.job, t.tool, t.units))
+            .collect();
+        let ty_skips_type_ignore = tools
+            .iter()
+            .filter(|t| t.2 == "ty")
+            .flat_map(|t| t.3.iter())
+            .filter(|u| {
+                ["pyproject.toml", "ty.toml"].iter().any(|f| {
+                    std::fs::read_to_string(root.join(u.as_str()).join(f)).is_ok_and(|t| {
+                        t.lines().any(|l| {
+                            let l: String =
+                                l.split('#').next().unwrap_or("").chars().filter(|c| !c.is_whitespace()).collect();
+                            l == "respect-type-ignore-comments=false"
+                        })
+                    })
+                })
+            })
+            .cloned()
+            .collect();
+        Checkers { tools, ty_skips_type_ignore }
+    }
+
+    /// The tool doing `job` for a file in `lang`: the one whose folder holds it most closely.
+    fn tool(&self, lang: &str, job: &str, path: &str) -> Option<&'static str> {
+        self.tools
+            .iter()
+            .filter(|(l, j, ..)| l == lang && j == job)
+            .filter_map(|(_, _, tool, units)| {
+                units.iter().filter(|u| under(path, u)).map(|u| u.len()).max().map(|depth| (depth, *tool))
+            })
+            .max_by_key(|(depth, _)| *depth)
+            .map(|(_, t)| t)
+    }
+
+    /// "python typecheck: ty", for the report.
+    fn names(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.tools.iter().map(|(l, j, t, _)| format!("{l} {j}: {t}")).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    /// Why a suppression does nothing for its file's checker, when it doesn't.
+    fn inert(&self, kind: &str, rules: &[String], path: &str) -> Option<String> {
+        let lang = Lang::from_path(std::path::Path::new(path)).map(|l| crate::toolchain::lang_of_index(l.name()))?;
+        match (lang, kind) {
+            ("python", "type: ignore" | "ty: ignore" | "pyright: ignore") => {
+                let checker = self.tool("python", "typecheck", path)?;
+                match (checker, kind) {
+                    ("ty", "type: ignore") if !rules.is_empty() => Some(
+                        "ty, the project's type checker here, doesn't read a `type: ignore` with codes (they are mypy's rule names): write `# ty: ignore[<rule>]`".into(),
+                    ),
+                    ("ty", "type: ignore") if self.ty_skips_type_ignore.iter().any(|u| under(path, u)) => Some(
+                        "ty is set not to read `type: ignore` here (respect-type-ignore-comments = false): write `# ty: ignore[<rule>]`".into(),
+                    ),
+                    ("mypy" | "pyright", "ty: ignore") | ("ty" | "mypy", "pyright: ignore") => Some(format!(
+                        "{checker}, the project's type checker here, doesn't read `{kind}`: write {}",
+                        match checker {
+                            "ty" => "`# ty: ignore[<rule>]`",
+                            "pyright" => "`# pyright: ignore[<rule>]`",
+                            _ => "`# type: ignore[<code>]`",
+                        }
+                    )),
+                    _ => None,
+                }
+            }
+            ("typescript", "eslint-disable") => match self.tool("typescript", "lint", path)? {
+                "biome" => Some(
+                    "biome, the project's linter here, doesn't read `eslint-disable`: write `// biome-ignore lint/<group>/<rule>: <why>`".into(),
+                ),
+                _ => None,
+            },
+            ("typescript", "biome-ignore") => {
+                let lint = self.tool("typescript", "lint", path);
+                let format = self.tool("typescript", "format", path);
+                (lint.is_some_and(|l| l != "biome") && format.is_none_or(|f| f != "biome-format")).then(|| {
+                    format!(
+                        "{}, the project's linter here, doesn't read `biome-ignore`: write `// eslint-disable-next-line <rule>`",
+                        lint.unwrap_or("")
+                    )
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Whether a repo-relative path is in a folder ("" holds everything).
+fn under(path: &str, dir: &str) -> bool {
+    let dir = dir.trim_matches('/');
+    dir.is_empty() || path == dir || path.strip_prefix(dir).is_some_and(|r| r.starts_with('/'))
+}
+
 pub fn analyze(idx: &CodeIndex) -> CommentsReport {
+    analyze_under(idx, "")
+}
+
+/// The report for the files under `path` (a folder or a file; "" for the whole project): totals
+/// and lists count only those.
+pub fn analyze_under(idx: &CodeIndex, path: &str) -> CommentsReport {
     let start = Instant::now();
-    let n = idx.files.len();
+    let path = path.trim_matches('/').trim_start_matches("./");
+    let picked: Vec<usize> = (0..idx.files.len()).filter(|&i| under(&idx.files[i].path, path)).collect();
+    let n = picked.len();
     let threads = std::thread::available_parallelism().map(|x| x.get()).unwrap_or(4).min(8);
     let chunk = n.div_ceil(threads).max(1);
     let results: Vec<FileResult> = std::thread::scope(|s| {
-        let hs: Vec<_> = (0..n)
-            .step_by(chunk)
-            .map(|a| s.spawn(move || (a..(a + chunk).min(n)).map(|i| analyze_file(idx, i)).collect::<Vec<_>>()))
+        let hs: Vec<_> = picked
+            .chunks(chunk)
+            .map(|part| s.spawn(move || part.iter().map(|&i| analyze_file(idx, i)).collect::<Vec<_>>()))
             .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     });
+    let checkers = if results.iter().any(|r| !r.suppressions.is_empty()) {
+        let langs: BTreeMap<String, usize> = idx.summary().languages.into_iter().collect();
+        Some(Checkers::of(&idx.root, &langs))
+    } else {
+        None
+    };
 
     let mut dirs: BTreeMap<String, DirStats> = BTreeMap::new();
     let mut wt = Totals::default();
@@ -734,7 +871,13 @@ pub fn analyze(idx: &CodeIndex) -> CommentsReport {
     let mut sups = Vec::new();
     let mut stale = Vec::new();
     let mut undocumented = Vec::new();
-    for r in results {
+    for mut r in results {
+        if let Some(c) = &checkers {
+            for sup in &mut r.suppressions {
+                sup.inert = c.inert(&sup.kind, &sup.rules, &sup.path);
+            }
+        }
+        let inert = r.suppressions.iter().filter(|x| x.inert.is_some()).count();
         code += r.lexed_code;
         comm += r.lexed_comment;
         doc += r.lexed_doc;
@@ -758,6 +901,7 @@ pub fn analyze(idx: &CodeIndex) -> CommentsReport {
             wt.placeholders += r.placeholders.len();
             wt.commented_out += r.blocks.len();
             wt.suppressions += r.suppressions.len();
+            wt.suppressions_inert += inert;
             wt.stale_refs += r.stale.len();
             wt.public += r.public;
             wt.documented += r.documented;
@@ -788,29 +932,31 @@ pub fn analyze(idx: &CodeIndex) -> CommentsReport {
     blocks.sort_by_key(|a| (a.test, std::cmp::Reverse(a.lines)));
     blocks.truncate(MAX_ITEMS);
 
-    let mut by_kind: BTreeMap<String, (usize, HashMap<String, usize>)> = BTreeMap::new();
+    let mut by_kind: BTreeMap<String, (usize, usize, HashMap<String, usize>)> = BTreeMap::new();
     for s in &sups {
         let e = by_kind.entry(s.kind.clone()).or_default();
         e.0 += 1;
+        e.1 += usize::from(s.inert.is_some());
         for r in &s.rules {
-            *e.1.entry(r.clone()).or_default() += 1;
+            *e.2.entry(r.clone()).or_default() += 1;
         }
     }
     let mut suppression_counts: Vec<KindCount> = by_kind
         .into_iter()
-        .map(|(kind, (count, rules))| {
+        .map(|(kind, (count, inert, rules))| {
             let mut rules: Vec<(String, usize)> = rules.into_iter().collect();
             rules.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
             rules.truncate(12);
-            KindCount { kind, count, rules }
+            KindCount { kind, count, inert, rules }
         })
         .collect();
     suppression_counts.sort_by_key(|a| std::cmp::Reverse(a.count));
     let suppressions_total = sups.len();
-    // Blanket suppressions (no rule named) first: they hide everything.
-    sups.sort_by(|a, b| {
-        (a.test, !a.rules.is_empty(), &a.path, a.line).cmp(&(b.test, !b.rules.is_empty(), &b.path, b.line))
-    });
+    let suppressions_inert = sups.iter().filter(|s| s.inert.is_some()).count();
+    // Comments that suppress nothing first (they only mislead), then blanket suppressions (no
+    // rule named), which hide everything.
+    let key = |s: &Suppression| (s.test, s.inert.is_none(), !s.rules.is_empty());
+    sups.sort_by(|a, b| (key(a), &a.path, a.line).cmp(&(key(b), &b.path, b.line)));
     sups.truncate(MAX_ITEMS);
 
     // A name no identifier carries may still be text elsewhere (a string, a config key): stale
@@ -872,6 +1018,7 @@ pub fn analyze(idx: &CodeIndex) -> CommentsReport {
     dirs.truncate(80);
 
     CommentsReport {
+        path: path.to_string(),
         files: n,
         code_lines: code,
         comment_lines: comm,
@@ -885,6 +1032,8 @@ pub fn analyze(idx: &CodeIndex) -> CommentsReport {
         suppressions: sups,
         suppression_counts,
         suppressions_total,
+        suppressions_inert,
+        checkers: checkers.map(|c| c.names()).unwrap_or_default(),
         stale_refs: stale,
         stale_refs_total,
         public,
@@ -962,5 +1111,68 @@ mod tests {
             ("#[allow]".into(), vec!["dead_code".to_string()])
         );
         assert_eq!(suppression("y()  # noqa: E501", Some("noqa: E501")).unwrap().1, vec!["E501"]);
+        assert_eq!(
+            suppression("f(x)  # ty: ignore[invalid-argument-type]", Some("ty: ignore[invalid-argument-type]"))
+                .unwrap(),
+            ("ty: ignore".into(), vec!["invalid-argument-type".to_string()])
+        );
+    }
+
+    fn repo(files: &[(&str, &str)]) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("gm-comments-{}", uuid::Uuid::new_v4().simple()));
+        for (p, body) in files {
+            let f = d.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, body).unwrap();
+        }
+        d
+    }
+
+    /// Totals count only the folder asked about, and a suppression the project's checker doesn't
+    /// read is reported as doing nothing: under ty, mypy's coded `type: ignore[...]`.
+    #[test]
+    fn scoped_to_a_folder_and_judged_by_the_project_checker() {
+        let d = repo(&[
+            ("pyproject.toml", "[project]\nname = \"x\"\n\n[tool.ty.rules]\n"),
+            (
+                "pkg/a.py",
+                "def f(x: int) -> int:\n    return x\n\nf('a')  # type: ignore[arg-type]\nf('b')  # type: ignore\nf('c')  # ty: ignore[invalid-argument-type]\n# TODO: one\n",
+            ),
+            ("other/b.py", "import os  # noqa: F401\n# TODO: two\n# FIXME: three\n"),
+        ]);
+        let idx = CodeIndex::build(&d).unwrap();
+        let all = analyze(&idx);
+        assert_eq!(all.suppressions_total, 4);
+        assert_eq!(all.marker_counts.values().sum::<usize>(), 3);
+        let pkg = analyze_under(&idx, "pkg/");
+        assert_eq!(pkg.path, "pkg");
+        assert_eq!(pkg.files, 1);
+        assert_eq!(pkg.suppressions_total, 3);
+        assert_eq!(pkg.marker_counts.values().sum::<usize>(), 1);
+        assert_eq!(pkg.suppressions_inert, 1);
+        assert!(pkg.checkers.iter().any(|c| c == "python typecheck: ty"), "{:?}", pkg.checkers);
+        let inert: Vec<&Suppression> = pkg.suppressions.iter().filter(|s| s.inert.is_some()).collect();
+        assert_eq!(inert.len(), 1);
+        assert_eq!(inert[0].line, 4);
+        assert!(inert[0].inert.as_deref().unwrap().contains("ty: ignore"));
+        assert_eq!(pkg.suppressions[0].line, 4, "what does nothing comes first");
+        // A file is a scope too.
+        assert_eq!(analyze_under(&idx, "other/b.py").suppressions_total, 1);
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    /// Under mypy the same comments read the other way round: `ty: ignore` does nothing.
+    #[test]
+    fn mypy_projects_ignore_ty_comments() {
+        let d = repo(&[
+            ("pyproject.toml", "[project]\nname = \"x\"\n\n[tool.mypy]\nstrict = true\n"),
+            ("a.py", "x: int = 'a'  # type: ignore[assignment]\ny: int = 'b'  # ty: ignore[invalid-assignment]\n"),
+        ]);
+        let idx = CodeIndex::build(&d).unwrap();
+        let r = analyze(&idx);
+        assert_eq!(r.suppressions_inert, 1);
+        assert_eq!(r.suppressions[0].kind, "ty: ignore");
+        assert!(r.suppressions[0].inert.as_deref().unwrap().starts_with("mypy"));
+        std::fs::remove_dir_all(&d).ok();
     }
 }

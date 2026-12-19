@@ -683,7 +683,7 @@ fn unit_text(root: &Path, unit_dir: &str, lang: &str) -> String {
     s
 }
 
-fn lang_of_index(name: &str) -> &'static str {
+pub(crate) fn lang_of_index(name: &str) -> &'static str {
     match name {
         "python" => "python",
         "typescript" | "tsx" | "javascript" => "typescript",

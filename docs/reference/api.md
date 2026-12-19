@@ -153,7 +153,7 @@ interface Symbol {
 | GET | `/api/verified?cwd=&rev=` | The kept result for a commit, whether its signature checks out, and who signed it |
 | GET | `/api/base-impact?cwd=` | What a rebase onto the default branch would bring to the worktree at `cwd`, see [the base moved](../guide/in-flight.md#the-base-moved-does-it-matter) |
 | GET | `/api/services?project=` | System map, see [Services](#services-apiservices) |
-| GET | `/api/comments?project=` | Comment analysis, see [Comments](#comments-apicomments) |
+| GET | `/api/comments?project=&path=` | Comment analysis, see [Comments](#comments-apicomments) |
 | GET | `/api/deadcode?project=` | Unused code, see [Dead code](#dead-code-apideadcode) |
 | GET | `/api/context-quality?project=` | Context quality score, see [Context quality](#context-quality-apicontext-quality) |
 | GET | `/api/nodes/connect` | WebSocket that nodes (`gm node`) connect to. Not for clients. |
@@ -308,7 +308,14 @@ names), TODO/FIXME/HACK/XXX/BUG markers (with owner and issue ref), placeholders
 code ("… rest of the code unchanged", "implement later"), commented-out code blocks, lint and
 type-check suppressions by kind and rule (eslint-disable, noqa, type: ignore, ts-ignore,
 `#[allow]`, `#pragma warning disable`, nolint…), comments that name functions no longer in the
-code, and per-folder totals. `without_tests` repeats the totals without test files. MCP tool:
+code, and per-folder totals. `without_tests` repeats the totals without test files. With
+`path=` (a folder or file) the analysis covers only the files under it, totals included.
+
+Each suppression is judged against the project's own checker for its file (the tools `gm tools`
+resolves, listed in `checkers`): one that checker doesn't read gets `inert` with the reason, and
+`suppressions_inert` counts them. Under ty, a mypy-coded `# type: ignore[arg-type]` is inert (ty
+reads only a bare `# type: ignore`, and none at all with `respect-type-ignore-comments = false`);
+under mypy or pyright, `# ty: ignore[...]` is; under biome, `eslint-disable` is. MCP tool:
 `comments {kind?, path?, tests?}`.
 
 ## Worktrees (`/api/worktrees`)

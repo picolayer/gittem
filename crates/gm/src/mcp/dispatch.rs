@@ -376,11 +376,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
             forge_view(&c.get(&q).await?, &s("kind"), &s("q"))
         }
         "comments" => {
-            let q = if s("project").is_empty() {
-                "/comments".to_string()
-            } else {
-                format!("/comments?project={}", urlencode(&s("project")))
-            };
+            let q = format!("/comments?path={}{}", urlencode(&s("path")), proj(args, false));
             comments_view(&c.get(&q).await?, &s("kind"), &s("path"), args["tests"].as_bool() == Some(true))
         }
         "conflicts" => {
