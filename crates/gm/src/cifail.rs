@@ -280,10 +280,14 @@ fn error_blocks(step: &[String], blocks: &mut Vec<Vec<String>>) {
     let err = ERR.get_or_init(|| {
         Regex::new(r"(?i)\berror\b[\[:(]|\berror TS\d+|^\s*error\b|\bERR!|\bfatal:|^panic:|Traceback \(most recent call last\)|\bFAILED\b|\bfailed to\b|Exception:|\bundefined reference\b|cannot find|not found\b|exited with code [1-9]|No such file").unwrap()
     });
+    // Linters and compilers that annotate the run (golangci-lint, eslint, ruff, …) print each error
+    // as `##[error]path:line:col: message`: those lines are the errors themselves.
+    static AT: OnceLock<Regex> = OnceLock::new();
+    let at = AT.get_or_init(|| Regex::new(r"^##\[error\][^\s:]+:\d+(:\d+)?:? ").unwrap());
     let hits: Vec<usize> = step
         .iter()
         .enumerate()
-        .filter(|(_, l)| !l.starts_with("##[") && !l.starts_with("[command]") && err.is_match(l))
+        .filter(|(_, l)| at.is_match(l) || !l.starts_with("##[") && !l.starts_with("[command]") && err.is_match(l))
         .map(|(i, _)| i)
         .collect();
     // The last 12 hits: what stopped the job is usually near its end.
@@ -318,8 +322,13 @@ fn error_blocks(step: &[String], blocks: &mut Vec<Vec<String>>) {
         blocks.push(
             step[a..b]
                 .iter()
-                .filter(|l| !l.starts_with("##[") && !l.starts_with("[command]") && l.as_str() != "Post job cleanup.")
-                .cloned()
+                .filter_map(|l| {
+                    if at.is_match(l) {
+                        return Some(l.trim_start_matches("##[error]").to_string());
+                    }
+                    (!l.starts_with("##[") && !l.starts_with("[command]") && l.as_str() != "Post job cleanup.")
+                        .then(|| l.clone())
+                })
                 .collect(),
         );
     }
@@ -410,5 +419,16 @@ mod tests {
         let many: String = (0..500).map(|i| format!("src/f{i}.ts(1,1): error TS1: bad\n")).collect();
         let s = summarize(&format!("##[group]Run tsc\n{many}##[error]Process completed with exit code 2.\n"), 40);
         assert!(s.text.lines().count() <= 42, "{}", s.text.lines().count());
+    }
+
+    #[test]
+    fn annotated_lint_errors_keep_their_location() {
+        // golangci-lint on GitHub Actions: each issue is an `##[error]path:line:col:` annotation,
+        // then the code and a caret.
+        let log = "##[group]Run golangci-lint\nRunning [golangci-lint run] in [/w] ...\n##[error]pkg/server.go:672:27: embedlit: embedded field type can be removed (modernize)\n\t\tw = &wrapper{Inner: Inner{W: w}}\n\t\t        ^\n##[error]pkg/addr.go:82:14: stringscut: strings.LastIndex can be simplified (modernize)\n\t\tindex := strings.LastIndex(a, \":\")\n\t\t         ^\n2 issues:\n* modernize: 2\n##[error]issues found\n##[group]Run actions/cache/save\n";
+        let s = summarize(log, 150);
+        assert!(s.text.contains("pkg/server.go:672:27: embedlit"), "{}", s.text);
+        assert!(s.text.contains("pkg/addr.go:82:14: stringscut"), "{}", s.text);
+        assert!(!s.text.contains("##[error]"), "{}", s.text);
     }
 }
