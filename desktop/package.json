@@ -1,7 +1,7 @@
 {
   "name": "gittem-desktop",
   "productName": "gittem",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "gittem: Agentic Codebase. Desktop app for your hub and this machine's node.",
   "homepage": "https://gittem.com",
   "repository": "https://github.com/picolayer/gittem",
