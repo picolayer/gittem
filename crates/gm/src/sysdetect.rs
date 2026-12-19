@@ -98,10 +98,14 @@ pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// gittem's data dir: `$GITTEM_HOME`, or `~/.gittem`.
+/// gittem's data dir: `$GITTEM_HOME`, or `~/.gittem`. Tests get a directory of their own, so
+/// they never read or change the team, identity or read state of the person running them.
 pub fn gittem_dir() -> std::path::PathBuf {
     if let Some(d) = std::env::var_os("GITTEM_HOME").filter(|d| !d.is_empty()) {
         return d.into();
+    }
+    if cfg!(test) {
+        return std::env::temp_dir().join(format!("gm-test-home-{}", std::process::id()));
     }
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| ".".into());
     home.join(".gittem")
