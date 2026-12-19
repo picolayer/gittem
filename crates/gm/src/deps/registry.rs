@@ -46,6 +46,8 @@ pub async fn enrich(inv: &mut Inventory, root: &Path) -> anyhow::Result<()> {
 
     // 1. Version facts, 1000 per batch.
     let mut advisories: HashMap<usize, Vec<String>> = HashMap::new();
+    // Packages whose license deps.dev calls "non-standard": their own manifest says which.
+    let mut unnamed: Vec<usize> = Vec::new();
     let by_purl: HashMap<String, usize> = public.iter().map(|&i| (inv.components[i].purl.clone(), i)).collect();
     for chunk in public.chunks(1000) {
         let reqs: Vec<Value> = chunk.iter().map(|&i| json!({ "purl": inv.components[i].purl })).collect();
@@ -102,6 +104,8 @@ pub async fn enrich(inv: &mut Inventory, root: &Path) -> anyhow::Result<()> {
                         c.license_class = licenses::classify(&l);
                         c.license = Some(l);
                         c.license_source = Some("registry".into());
+                    } else if v["licenses"].as_array().is_some_and(|a| a.iter().any(|x| x == "non-standard")) {
+                        unnamed.push(i);
                     }
                 }
             }
@@ -109,6 +113,26 @@ pub async fn enrich(inv: &mut Inventory, root: &Path) -> anyhow::Result<()> {
             if token.is_none() {
                 break;
             }
+        }
+    }
+
+    // 1b. A license deps.dev can't name (FSL-1.1-MIT, say) is still in the package's own manifest.
+    let manifests: Vec<(usize, Option<String>)> = futures_util::stream::iter(unnamed.into_iter().take(200))
+        .map(|i| {
+            let http = http.clone();
+            let (eco, name, version) =
+                (inv.components[i].ecosystem, inv.components[i].name.clone(), inv.components[i].version.clone());
+            async move { (i, manifest_license(&http, eco, &name, &version).await) }
+        })
+        .buffered(16)
+        .collect()
+        .await;
+    for (i, l) in manifests {
+        if let Some(l) = l {
+            let c = &mut inv.components[i];
+            c.license_class = licenses::classify(&l);
+            c.license = Some(l);
+            c.license_source = Some("registry".into());
         }
     }
 
@@ -247,6 +271,36 @@ pub async fn enrich(inv: &mut Inventory, root: &Path) -> anyhow::Result<()> {
     let policy = licenses::load_policy(root).unwrap_or_default();
     inv.recheck(&policy);
     Ok(())
+}
+
+/// The license a package's registry manifest declares for one version (npm's `license`, PyPI's
+/// `license_expression`, `license` or classifiers).
+async fn manifest_license(http: &reqwest::Client, eco: &str, name: &str, version: &str) -> Option<String> {
+    let url = match eco {
+        "npm" => format!("https://registry.npmjs.org/{}/{}", name.replace('/', "%2F"), urlenc(version)),
+        "pypi" => format!("https://pypi.org/pypi/{}/{}/json", urlenc(name), urlenc(version)),
+        _ => return None,
+    };
+    let v: Value = http.get(url).send().await.ok()?.json().await.ok()?;
+    match eco {
+        "npm" => super::installed::package_json_license(&v),
+        _ => {
+            let info = &v["info"];
+            let field =
+                |k: &str| info[k].as_str().filter(|s| !s.is_empty() && s.len() < 100).and_then(licenses::normalize);
+            field("license_expression").or_else(|| field("license")).or_else(|| {
+                let c: Vec<String> = info["classifiers"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|c| c.as_str())
+                    .filter(|c| c.starts_with("License :: "))
+                    .filter_map(licenses::normalize)
+                    .collect();
+                (!c.is_empty()).then(|| c.join(" OR "))
+            })
+        }
+    }
 }
 
 pub fn urlenc(s: &str) -> String {

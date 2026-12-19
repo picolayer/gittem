@@ -66,7 +66,7 @@ Lockfiles read: `uv.lock`, pinned `requirements*.txt`, `Cargo.lock`, `pnpm-lock.
 
 ### Licenses
 
-Each package gets an SPDX license from the lockfile, the installed metadata, the local Cargo, Go or NuGet caches, or else the registry. Licenses are classed as public domain, permissive, weak copyleft (LGPL, MPL, EPL), strong copyleft (GPL), network copyleft (AGPL), restricted (SSPL, BUSL, Elastic, PolyForm, CC-BY-NC) or unknown.
+Each package gets an SPDX license from the lockfile, the installed metadata (or the LICENSE file the package ships), the local Cargo, Go or NuGet caches, or else the registry, down to the package's own npm or PyPI manifest when the registry index can't name it. Licenses are classed as public domain, permissive, weak copyleft (LGPL, MPL, EPL), strong copyleft (GPL), network copyleft (AGPL), restricted (SSPL, BUSL, FSL, Elastic, PolyForm, CC-BY-NC) or unknown.
 
 Each package is checked against the project's own license (from LICENSE, `Cargo.toml`, `pyproject.toml` or `package.json`) and an optional `.gittem/licenses.yaml`:
 

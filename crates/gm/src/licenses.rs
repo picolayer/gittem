@@ -123,6 +123,9 @@ const ALIASES: &[(&str, &str)] = &[
     ("server side public license", "SSPL-1.0"),
     ("busl-1.1", "BUSL-1.1"),
     ("bsl-1.1", "BUSL-1.1"),
+    ("fsl-1.1-mit", "FSL-1.1-MIT"),
+    ("fsl-1.1-alv2", "FSL-1.1-ALv2"),
+    ("fsl-1.1-apache-2.0", "FSL-1.1-ALv2"),
     ("business source license 1.1", "BUSL-1.1"),
     ("elastic-2.0", "Elastic-2.0"),
     ("elastic license 2.0", "Elastic-2.0"),
@@ -348,7 +351,16 @@ fn class_of_id(id: &str) -> Class {
         Class::WeakCopyleft
     } else if any(&["GPL", "EUPL", "OSL", "CECILL"]) {
         Class::StrongCopyleft
-    } else if any(&["SSPL", "BUSL", "ELASTIC", "POLYFORM", "CC-BY-NC", "LICENSEREF-PROPRIETARY", "COMMONS-CLAUSE"]) {
+    } else if any(&[
+        "SSPL",
+        "BUSL",
+        "FSL-",
+        "ELASTIC",
+        "POLYFORM",
+        "CC-BY-NC",
+        "LICENSEREF-PROPRIETARY",
+        "COMMONS-CLAUSE",
+    ]) {
         Class::Restricted
     } else if any(&[
         "MIT",
@@ -405,6 +417,9 @@ pub fn detect_text(text: &str) -> Option<String> {
             "SSPL-1.0"
         } else if has("business source license") {
             "BUSL-1.1"
+        } else if has("functional source license") {
+            // Source-available for two years, then the "future license" named here.
+            if has("apache license") || has("apache 2.0 future license") { "FSL-1.1-ALv2" } else { "FSL-1.1-MIT" }
         } else if has("elastic license 2.0") {
             "Elastic-2.0"
         } else if has("polyform noncommercial") {
