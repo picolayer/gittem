@@ -192,10 +192,20 @@ pub(super) async fn attention(State(hub): State<SharedHub>, Query(q): Query<Proj
             "low": r.overlaps.iter().filter(|o| o.risk != "high").count(),
             "rebase": r.work.iter().filter(|w| !w.base_conflicts.is_empty()).count(),
             "hotspots": r.hotspots.len(),
+            "breaks": r.breaks.len(),
             "work": r.work.len(),
             "computed_at": r.computed_at,
         })
     });
+    // What agents left outside the repository: the ledger's open entries and their watches and jobs.
+    let effects = {
+        let mut open = hub.effects.list(|e| e.open() && e.project.as_deref() == Some(id.as_str()));
+        open.extend(crate::hub::context::live_effects(&hub, Some(&id), 0));
+        json!({
+            "open": open.len(),
+            "leftovers": open.iter().filter(|e| crate::effects::leftover(&e.effect.kind)).count(),
+        })
+    };
     let worktrees = {
         let all = hub.worktrees.lock().unwrap();
         let v = all.get(&id).map(|v| v.as_slice()).unwrap_or(&[]);
@@ -252,6 +262,7 @@ pub(super) async fn attention(State(hub): State<SharedHub>, Query(q): Query<Proj
         "conflicts": conflicts,
         "worktrees": worktrees,
         "watches": watches,
+        "effects": effects,
         "pulls": pulls,
         "context": context,
         "deps": deps,

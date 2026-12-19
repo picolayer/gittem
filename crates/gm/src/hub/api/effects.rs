@@ -87,7 +87,10 @@ pub(super) async fn effect_done(State(hub): State<SharedHub>, Path(id): Path<Str
         };
     }
     match hub.effects.close(&id, "marked done") {
-        Some(e) => Json(json!({ "closed": id, "text": format!("marked done: {}", e.effect.what) })).into_response(),
+        Some(e) => {
+            hub.emit("effects", &json!({ "project": e.project }));
+            Json(json!({ "closed": id, "text": format!("marked done: {}", e.effect.what) })).into_response()
+        }
         None => err(StatusCode::NOT_FOUND, format!("no effect `{id}`")),
     }
 }

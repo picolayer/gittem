@@ -118,7 +118,7 @@ interface Symbol {
 | GET | `/api/why?cwd=&anchor=&project=` | `{ anchor, lines: { path, start, end } \| null, history_of, uncommitted, notes: { id, kind, anchor, relation: "on it" \| "inside it" \| "around it", proposed, text, file }[], commits: { commit, date, author, subject, body, pr, url }[], docs: { doc, lines, names }[] }`: why code is like it is (the MCP [`why`](mcp.md#why) tool). `anchor` as for notes. Commits are the last 12 that changed its lines (or the file's or folder's), with the pull request number a subject names and its URL when the origin is on GitHub. `400 { error }` for an anchor that doesn't resolve. |
 | POST | `/api/edit` `{ cwd?, project?, action, anchor?, code?, new_name?, preview? }` | `{ path, action, lines, warnings, text }` for `replace`, `insert_before`, `insert_after` and `delete`; `{ action: "rename", preview, server, files, changes, text }` for a rename, which writes nothing; `{ action: "apply", files, text }`. Edits code by its anchor (the MCP [`edit`](mcp.md#edit) tool). `400 { error }` when it's refused: the anchor is a file or folder, the edit would leave the file unparsable, the file is generated, the code is still used (with its uses), there's no language server for a rename, or a file changed since the preview |
 | POST | `/api/notes` `{ cwd, anchor, text, kind?, watch?, project? }` | `{ note, file }`: writes a note in that checkout's `.gittem/notes/`. `anchor` as in `gm notes add`, `path:LINE` included. A request with `x-gittem-agent` writes it as `proposed`, with the agent as author. `400 { error }` for an anchor that doesn't resolve. |
-| GET | `/api/context/ledger?session=&limit=` | `{ entries: { ts, session, agent, project, moment, path, items: { key, kind, chars, reason }[], cut, repeated, chars, deny, block, ms }[] }`: the last `limit` (default 100, at most 2,000), oldest first. |
+| GET | `/api/context/ledger?session=&limit=` | `{ entries: { ts, session, agent, cwd, project, moment, path, items: { key, kind, chars, reason }[], cut, repeated, chars, deny, block, ms }[] }`: the last `limit` (default 100, at most 2,000), oldest first. |
 | POST | `/api/code/explore` `{ q, project?, limit?, budget?, tests? }` | `{ terms, files: { path, score, why[], symbols: { id, name, kind, line, end_line, container, sig }[] }[], code, not_found, confidence: { level: "high" \| "medium" \| "low", why }, ms, index: IndexReport & { files } }`: the files for a question or an issue, best first ([`explore`](mcp.md#explore)). `budget` > 0 adds the best symbols' code from the hub's copy. `confidence` is `low` when nothing stands out, and its `why` says what to try. |
 | GET | `/api/code/references/:id?limit=&all=` | `{ symbol, total, unlinked, references: { path, line, col, snippet, in_symbol, in_id, linked }[] }`. Uses of the name, linked ones (files importing the definition's file) first; `all=true` includes unlinked same-name matches |
 | GET | `/api/code/map?dir=&budget=&tests=` | `{ map }`: the most-depended-on files under `dir` with their main symbols' signatures, as text within `budget` bytes |
@@ -151,6 +151,9 @@ interface Symbol {
 | GET | `/api/ci/times?run=&days=&project=&cwd=` | Where CI runs' time goes, by job, and uneven shards, see [CI run times](#ci-run-times-apicitimes) |
 | GET | `/api/ci/escapes?days=&project=&cwd=` | Failures on the default branch that the merged PRs' checks missed, and why, see [Escapes](#escapes-apiciescapes) |
 | GET | `/api/ci/flaky?days=&project=&cwd=` | Tests that failed in CI and passed on a re-run of the same commit, see [Flaky in CI](#flaky-in-ci-apiciflaky) |
+| GET | `/api/ci/quarantined?project=&cwd=` | `{ tests: { test, owner, issue?, since?, why? }[], from }`: the [quarantined tests](cli.md#gm-ci-quarantine) as the default branch has them (a branch can't quarantine its own failures); `from` is the revision read, or why none could be |
+| GET | `/api/changelog?path=&project=` | `{ pending: { entries, invalid, bump }, check: { ok, problems, entries, draft, bump, changes } \| null, check_error? }`: the [changelog](../guide/changelog.md) entries waiting for the next release (`gm changelog pending`), and whether the change in the checkout holding `path` has the entry it needs (`gm changelog check`). Each entry is `{ id, type, breaking, scope, text }`; `changes` counts its changes to the public surface |
+| GET | `/api/docs/check?project=` | The architecture docs checked against the project's code index (`gm docs check`, whole project, never fixing): `{ docs, records, broken: { doc, line, kind, text }[], undocumented: { name, kind, root, files }[], units, problems, note }` |
 | POST | `/api/verify` | Run `gm verify` on a worktree's committed tree, as the hub, and keep the signed result, see [Verified results](#verified-results-apiverify-apiverified) |
 | GET | `/api/verified?cwd=&rev=` | The kept result for a commit, whether its signature checks out, and who signed it |
 | GET | `/api/base-impact?cwd=` | What a rebase onto the default branch would bring to the worktree at `cwd`, see [the base moved](../guide/in-flight.md#the-base-moved-does-it-matter) |
@@ -182,6 +185,7 @@ Each SSE event has a name and a JSON payload:
 | `conflicts` | the conflict report summary for a project, after each pass |
 | `watch` / `watch_removed` | a watch was added (the watch) or removed (`{ id }`) |
 | `watch_event` | an event fired for one or more watches |
+| `effects` | `{ project }`: an agent's command left something behind, or an entry was closed |
 
 ## Change impact (`/api/code/changes`)
 
@@ -694,8 +698,11 @@ Shown on **Home** (`/`) and as the sidebar's counts. One call returns a count pe
   deps: { vulnerable, license_errors, license_warnings, deprecated, outdated } | null  // last inventory, however old
   dead_code: { symbols, files, lines } | null
   comments: { todo, commented_out, suppressions, stale_refs } | null
+  effects: { open, leftovers }  // open side-effect entries; leftovers: still running or holding something
 }
 ```
+
+`conflicts.breaks` counts work that removes what other work starts using.
 
 `GET /api/conflicts?summary=true` gives `{ project, computed_at, work: [{ id, kind, pr, branch, high, low, rebase, breaks }] }`, only for work with some risk. Worktree and Pull request rows use it for their conflict badges.
 
@@ -894,6 +901,7 @@ The body limit on cache routes is 2 GiB.
 | Route | |
 |---|---|
 | `GET /api/tools?project=` | The resolved toolchain ([`gm tools`](cli.md#gm-tools)): per language and job, the tool, where it came from (`configured`, `detected`, `default`), the folders it runs in, its executable, and the install command when it's missing. |
+| `GET /api/failures?path=&project=` | The checkout's last failing test run and each failure's label (`gm failures`): `{ run: { at, cmd, source, failed, passed } \| null, report: { failures: { test, label, why, url }[], … } \| null }`. `run` is null when no failing run is recorded on this code. |
 | `GET /api/diagnostics?path=&project=&wait=` | Problems the checkout's change introduced ([`gm diag`](cli.md#gm-diag)). `path` is any folder in the checkout. `wait` (seconds) waits for a check in progress. With no arguments: the last report of every watched worktree. |
 | `GET /api/code/precise-references?path=&file=&line=&name=&wait=` | Exact references from the language's own server, for the symbol `name` on `line` of `file`. `status` is `ok`, `loading` (the server is still loading the project; retry), or `unsupported`. `wait` defaults to 20 s. |
 | `GET /api/coverage?path=&project=` | The coverage history and the latest run: `{tracking, running, tools, points:[{commit, branch, dirty, scope, at, lines, covered, pct, files, tools}], latest:{commit, scope, at, ms, lines, covered, runs, files:[{path, lines, covered}]}}`. `tracking` is true when `coverage: track` is set. `running` is true while a full run is going. `latest` is the newest full run (else the newest run), with files sorted by untested lines. |

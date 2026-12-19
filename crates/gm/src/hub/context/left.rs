@@ -22,9 +22,12 @@ pub(super) fn record(hub: &Hub, req: &Request, project: Option<&str>) {
         return;
     }
     let who = Who { session, agent: req.agent.clone(), project: project.map(String::from), cwd: req.cwd.clone() };
-    hub.effects.record(&who, req.effects.clone());
+    let mut changed = !hub.effects.record(&who, req.effects.clone()).is_empty();
     if let Some(c) = req.command.as_deref().filter(|_| matches!(req.moment.as_str(), "did" | "tested")) {
-        hub.effects.undone_by(&who, c);
+        changed |= hub.effects.undone_by(&who, c) > 0;
+    }
+    if changed {
+        hub.emit("effects", &serde_json::json!({ "project": project }));
     }
 }
 

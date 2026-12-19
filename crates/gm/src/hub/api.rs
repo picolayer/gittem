@@ -20,11 +20,13 @@ use serde_json::json;
 use super::projects::ProjectError;
 use super::state::SharedHub;
 
+mod changelog;
 mod checkout;
 mod ci;
 mod code;
 mod context;
 mod deps;
+mod docs;
 mod effects;
 mod local_services;
 mod nodes;
@@ -37,7 +39,7 @@ mod watches;
 mod work;
 
 use checkout::{coverage_history, coverage_patch, coverage_run, diagnostics, precise_references, tools};
-use ci::{ci_escapes, ci_failure, ci_flaky, ci_report, ci_times, forge_view};
+use ci::{ci_escapes, ci_failure, ci_flaky, ci_quarantined, ci_report, ci_times, forge_view};
 use code::{
     code_ast, code_changes, code_explore, code_file, code_files, code_graph, code_map, code_references, code_reindex,
     code_summary, code_symbol, code_symbols, services_topology,
@@ -94,6 +96,9 @@ pub fn router() -> Router<SharedHub> {
         .route("/secrets", get(secrets_view))
         .route("/secrets/sync", post(secrets_sync))
         .route("/tools", get(tools))
+        .route("/failures", get(checkout::failures))
+        .route("/changelog", get(changelog::changelog))
+        .route("/docs/check", get(docs::docs_check))
         .route("/code/graph", get(code_graph))
         .route("/services", get(services_topology))
         .route("/local-services", get(local_services))
@@ -103,6 +108,7 @@ pub fn router() -> Router<SharedHub> {
         .route("/ci/failure", get(ci_failure))
         .route("/ci/report", get(ci_report))
         .route("/ci/flaky", get(ci_flaky))
+        .route("/ci/quarantined", get(ci_quarantined))
         .route("/ci/times", get(ci_times))
         .route("/ci/escapes", get(ci_escapes))
         .route("/verify", post(verify_record))

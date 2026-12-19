@@ -225,3 +225,17 @@ pub(super) async fn ci_escapes(State(hub): State<SharedHub>, Query(q): Query<CiT
     let text = e.render();
     Json(serde_json::json!({ "escapes": e, "text": text })).into_response()
 }
+
+/// The quarantined tests, as the default branch has them (a branch can't quarantine its own
+/// failures), and where they were read from.
+pub(super) async fn ci_quarantined(State(hub): State<SharedHub>, Query(q): Query<CiReportQ>) -> Response {
+    let p = match project_or_cwd(&hub, q.project.as_deref(), q.cwd.as_deref()) {
+        Ok(p) => p,
+        Err(e) => return project_err(e),
+    };
+    let root = p.path.clone();
+    match tokio::task::spawn_blocking(move || crate::quarantine::trusted(&root)).await {
+        Ok((qt, from)) => Json(serde_json::json!({ "tests": qt.tests, "from": from })).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}

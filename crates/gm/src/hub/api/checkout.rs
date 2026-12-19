@@ -121,3 +121,27 @@ pub(super) async fn tools(State(hub): State<SharedHub>, Query(q): Query<DiagQuer
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
+
+/// The failing tests of the newest recorded run on a checkout's current code, and whether each is
+/// the change's (AS12): with the base branch's CI as already read, without waiting on GitHub.
+pub(super) async fn failures(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
+    let Some((project, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
+        return err(StatusCode::NOT_FOUND, "unknown project");
+    };
+    let folder = hub.project(Some(&project)).map(|p| p.path.clone()).unwrap_or_else(|_| root.clone());
+    let answer = tokio::task::spawn_blocking(move || {
+        let Some(run) = crate::failures::last_failing_run(&root) else {
+            return serde_json::json!({ "run": null, "report": null });
+        };
+        let report = crate::failures::report_now(&root, &folder, &run.failed, &run.environment);
+        serde_json::json!({
+            "run": { "at": run.at, "cmd": run.cmd, "source": run.source, "failed": run.failed.len(), "passed": run.passed.len() },
+            "report": report,
+        })
+    })
+    .await;
+    match answer {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
