@@ -89,14 +89,18 @@ fn blocks_on_what_needs_the_author() {
     f.checks[2].outcome = Outcome::Running;
     let v = judge(&d, &f, "", NOW);
     assert_eq!(v.state, State::Blocked);
-    assert_eq!(v.blockers, vec!["CI failed on `abcdef1`: lint".to_string()]);
+    assert_eq!(v.blockers, vec!["CI failed on `abcdef1`: `lint`".to_string()]);
 
     let mut f = pr();
     f.checks[2].outcome = Outcome::Running;
     f.review_decision = "REVIEW_REQUIRED".into();
     let v = judge(&d, &f, "", NOW);
     assert_eq!(v.state, State::Waiting);
-    assert!(v.title().contains("CI (e2e running, of 3 checks), the approving review GitHub requires"), "{}", v.title());
+    assert!(
+        v.title().contains("CI (`e2e` running, of 3 checks), the approving review GitHub requires"),
+        "{}",
+        v.title()
+    );
 
     // With checks branch protection requires, only those count; a cancelled one that isn't
     // required, or that ran again, doesn't block.
@@ -108,11 +112,11 @@ fn blocks_on_what_needs_the_author() {
     let v = judge(&d, &f, "", NOW);
     assert_eq!(v.state, State::Ready, "{v:?}");
     assert!(v.done[0].contains("(1 required checks)"), "{v:?}");
-    assert!(v.skipped.iter().any(|s| s.contains("lint failed")), "{v:?}");
+    assert!(v.skipped.iter().any(|s| s.contains("`lint` failed")), "{v:?}");
     let all = parse("ready:\n  checks: all\n").unwrap().unwrap();
     let v = judge(&all, &f, "", NOW);
-    assert_eq!(v.blockers, vec!["CI failed on `abcdef1`: lint".to_string()]);
-    assert!(v.skipped.contains(&"cancelled checks: wake ×2".to_string()), "{v:?}");
+    assert_eq!(v.blockers, vec!["CI failed on `abcdef1`: `lint`".to_string()]);
+    assert!(v.skipped.contains(&"cancelled checks: `wake` ×2".to_string()), "{v:?}");
     f.checks[1].outcome = Outcome::Cancelled;
     assert!(judge(&d, &f, "", NOW).blockers[0].starts_with("required checks were cancelled"));
 

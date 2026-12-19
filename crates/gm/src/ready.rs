@@ -355,7 +355,8 @@ fn list(v: &[String]) -> String {
     }
 }
 
-/// Names in order, each once, with how often it came: `wake ×3, lint`.
+/// Names in order, each once and quoted (a check can be named like a sentence: "all required
+/// checks passed"), with how often it came: `` `wake` ×3, `lint` ``.
 fn names<'a>(it: impl Iterator<Item = &'a str>) -> String {
     let mut seen: Vec<(&str, usize)> = Vec::new();
     for n in it {
@@ -364,7 +365,10 @@ fn names<'a>(it: impl Iterator<Item = &'a str>) -> String {
             None => seen.push((n, 1)),
         }
     }
-    seen.iter().map(|(n, c)| if *c > 1 { format!("{n} ×{c}") } else { n.to_string() }).collect::<Vec<_>>().join(", ")
+    seen.iter()
+        .map(|(n, c)| if *c > 1 { format!("`{n}` ×{c}") } else { format!("`{n}`") })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn clock(secs: i64) -> String {
