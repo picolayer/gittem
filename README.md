@@ -37,6 +37,16 @@ The list follows the GUI's sidebar.
 
 **For agents:** a plugin for Claude Code, Codex and Gemini CLI (`/plugin marketplace add picolayer/gittem`) with an [MCP server](docs/reference/mcp.md), context hooks and a workflow skill, and a [CLI](docs/reference/cli.md) (`gm check`, `gm test --affected`, `gm wait`, ...) that offers the same things: every MCP tool runs as `gm tool NAME`. See the [agent workflow](docs/guide/agents.md).
 
+## Set up with your agent
+
+Paste this into Claude Code, Codex, Cursor or any coding agent, started in your repository:
+
+```text
+Set up gittem in this repository. Read https://gittem.com/setup.md and follow its steps: install the gm command, start the hub, add this repository, and connect yourself over MCP and hooks. Ask me before installing anything, and when you're done, tell me what you set up and how to undo it.
+```
+
+The agent follows [site/setup.md](site/setup.md): it installs `gm`, runs `gm up`, adds the context hooks, checks the result, and tells you what it changed and how to undo each part. It asks before installing anything.
+
 ## Install
 
 On Linux or macOS, install the latest release's `gm` and `gittem` commands (they are the same program) into `~/.local/bin`:
@@ -48,6 +58,15 @@ curl -fsSL https://raw.githubusercontent.com/picolayer/gittem/main/scripts/insta
 The archives and their SHA-256 sums are also on the [releases page](https://github.com/picolayer/gittem/releases). Elsewhere, or to run the latest code, build from source (below), or `cargo install --path crates/gm` from a clone.
 
 ## Quick start
+
+In your repository:
+
+```sh
+gm up                          # start a hub, add the repository, connect agents through .mcp.json
+gm context install claude      # context hooks for Claude Code (or codex, gemini)
+```
+
+To try it from a clone of gittem instead, with the GUI and a demo node:
 
 ```sh
 (cd web && pnpm install && pnpm build) && cargo build --release
