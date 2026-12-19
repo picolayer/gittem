@@ -268,12 +268,15 @@ fn own_tools() -> Value {
         },
         {
             "name": "detect_changes",
-            "description": "Impact of the current change (working tree vs the base branch, or one commit with `rev`): the symbols it touches, files that use them (directly and transitively), the test files to run, and the commands that run them. Use it to test only what your change affects, and to see the blast radius before you finish.",
+            "description": "Impact of the current change (working tree vs the base branch, or one commit with `rev`): the symbols it touches, files that use them (directly and transitively), the test files to run with why each runs, a shortlist of the most relevant to run now, and the commands. Counts first; long lists are cut to fit (it says what it left out). Use it to test only what your change affects, and to see the blast radius before you finish.",
             "inputSchema": { "type": "object", "properties": {
                 "project": project,
                 "base": { "type": "string", "description": "Base revision (default main/master)." },
                 "rev": { "type": "string", "description": "Analyze this commit instead of the working tree." },
-                "depth": { "type": "integer", "description": "How many dependency hops to follow (default 2, max 6)." }
+                "depth": { "type": "integer", "description": "How many dependency hops to follow (default 2, max 6)." },
+                "detail": { "type": "boolean", "description": "A longer answer (up to 40 KB instead of 8 KB): more files, symbols and tests." },
+                "offset": { "type": "integer", "description": "Page through the selected tests: skip this many." },
+                "limit": { "type": "integer", "description": "Selected tests to show (default 20, fewer when the answer is long)." }
             } }
         },
         {

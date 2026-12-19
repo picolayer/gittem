@@ -3,55 +3,165 @@
 
 use serde_json::{Value, json};
 
-/// Impact report for an agent: changed symbols per file, impacted counts, tests and commands.
-pub(super) fn changes_view(r: &Value) -> Value {
-    let changed: Vec<Value> = r["changed"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .take(100)
-                .map(|c| {
-                    let syms: Vec<&str> = c["symbols"]
-                        .as_array()
-                        .map(|s| s.iter().filter_map(|x| x["name"].as_str()).take(20).collect())
-                        .unwrap_or_default();
-                    json!({ "path": c["path"], "status": c["status"], "symbols": syms })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+/// How the impact view is cut: the default fits an agent's context; `detail` shows more; `offset`
+/// pages through the selected tests.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct ChangesPage {
+    pub detail: bool,
+    pub offset: usize,
+    pub limit: Option<usize>,
+}
+
+/// The default view's size, in bytes of JSON: about 2,000 tokens.
+const BUDGET: usize = 8_000;
+const DETAIL_BUDGET: usize = 40_000;
+
+fn cut(s: &str, n: usize) -> String {
+    if s.len() <= n {
+        return s.to_string();
+    }
+    format!("{}… ({} more characters)", &s[..s.floor_char_boundary(n)], s.len() - n)
+}
+
+/// Impact report for an agent: counts first, then the changed symbols, the most relevant tests
+/// with a command for them, each command with why it runs, and one page of the selected tests
+/// with their reason chains, within a size budget that says what it left out.
+pub(super) fn changes_view(r: &Value, page: ChangesPage) -> Value {
+    let arr = |k: &str| r[k].as_array().cloned().unwrap_or_default();
+    let changed = arr("changed");
+    let impacted = arr("impacted");
+    let tests: Vec<String> = arr("tests").iter().filter_map(|t| t.as_str().map(String::from)).collect();
     let mut by_depth: std::collections::BTreeMap<u64, usize> = Default::default();
-    for i in r["impacted"].as_array().into_iter().flatten() {
+    for i in &impacted {
         *by_depth.entry(i["depth"].as_u64().unwrap_or(0)).or_default() += 1;
     }
-    let direct: Vec<Value> = r["impacted"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter(|i| i["depth"] == 1 && i["test"] == false)
-                .take(30)
-                .map(|i| {
-                    json!(format!("{} (uses {})", i["path"].as_str().unwrap_or(""), i["via"].as_str().unwrap_or("")))
+    let symbols: usize = changed.iter().map(|c| c["symbols"].as_array().map_or(0, |s| s.len())).sum();
+    let e = &r["estimate"];
+    let summary = format!(
+        "{} changed file(s), {symbols} changed symbol(s); {} file(s) use them ({} directly); {} of {} test files selected{}{}; {} command(s)",
+        changed.len(),
+        r["impacted_total"].as_u64().unwrap_or(0),
+        by_depth.get(&1).copied().unwrap_or(0),
+        tests.len(),
+        r["tests_total"].as_u64().unwrap_or(0),
+        match (e["tests"].as_u64(), e["percent"].as_f64()) {
+            (Some(n), Some(p)) if n > 0 => format!(" (about {n} tests, {p}% of the suite's)"),
+            _ => String::new(),
+        },
+        r["full_suite"].as_str().map(|w| format!("; run the full suite: {w}")).unwrap_or_default(),
+        r["commands"].as_array().map_or(0, |c| c.len()),
+    );
+    // Sizes to try, largest first, until the view fits the budget.
+    let steps: &[(usize, usize, usize, usize, usize)] = if page.detail {
+        &[(100, 20, 50, 100, 2000), (60, 12, 30, 60, 800), (30, 8, 20, 30, 400)]
+    } else {
+        &[(20, 8, 10, 20, 300), (10, 5, 8, 10, 200), (5, 3, 5, 5, 160), (3, 2, 3, 3, 120)]
+    };
+    let budget = if page.detail { DETAIL_BUDGET } else { BUDGET };
+    let reasons = &r["reasons"];
+    let mut v = json!({});
+    for &(files, syms, direct, ntests, cmd_chars) in steps {
+        let limit = page.limit.unwrap_or(ntests);
+        let changed_v: Vec<Value> = changed
+            .iter()
+            .take(files)
+            .map(|c| {
+                let all: Vec<&str> =
+                    c["symbols"].as_array().map(|s| s.iter().filter_map(|x| x["name"].as_str()).collect()).unwrap_or_default();
+                let mut o = json!({ "path": c["path"], "status": c["status"], "symbols": all.iter().take(syms).collect::<Vec<_>>() });
+                if all.len() > syms {
+                    o["more_symbols"] = json!(all.len() - syms);
+                }
+                o
+            })
+            .collect();
+        let direct_v: Vec<Value> = impacted
+            .iter()
+            .filter(|i| i["depth"] == 1 && i["test"] == false)
+            .take(direct)
+            .map(|i| json!(format!("{} (uses {})", i["path"].as_str().unwrap_or(""), i["via"].as_str().unwrap_or(""))))
+            .collect();
+        let tests_v: Vec<Value> = tests
+            .iter()
+            .skip(page.offset)
+            .take(limit)
+            .map(|t| json!({ "path": t, "why": cut(reasons[t.as_str()].as_str().unwrap_or(""), cmd_chars) }))
+            .collect();
+        let plan_v: Vec<Value> = r["plan"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(10)
+            .map(|p| {
+                json!({
+                    "command": cut(p["command"].as_str().unwrap_or(""), cmd_chars),
+                    "why": cut(p["why"].as_str().unwrap_or(""), cmd_chars),
                 })
-                .collect()
-        })
-        .unwrap_or_default();
-    let tests: Vec<Value> = r["tests"].as_array().cloned().unwrap_or_default();
-    let mut v = json!({
-        "base": r["base"], "rev": r["rev"],
-        "changed": changed,
-        "impacted_files": r["impacted_total"],
-        "impacted_by_depth": by_depth,
-        "directly_impacted": direct,
-        "tests": tests.iter().take(100).collect::<Vec<_>>(),
-        "tests_selected": tests.len(),
-        "tests_total": r["tests_total"],
-        "commands": r["commands"],
-        "packages": r["packages"],
-        "matching": "by name: a file is impacted when it uses a changed symbol's name; names with many definitions count only in files that depend on the changed file",
-    });
-    if r["base_note"].is_string() {
-        v["note"] = r["base_note"].clone();
+            })
+            .collect();
+        let sl = &r["shortlist"];
+        let shortlist = json!({
+            "tests": sl["tests"].as_array().into_iter().flatten().map(|t| json!({
+                "path": t["path"], "ids": t["ids"], "why": cut(t["why"].as_str().unwrap_or(""), cmd_chars),
+            })).collect::<Vec<_>>(),
+            "commands": sl["commands"].as_array().into_iter().flatten().map(|c| json!(cut(c.as_str().unwrap_or(""), cmd_chars * 2))).collect::<Vec<_>>(),
+            "more": sl["more"],
+        });
+        let shown = page.offset + tests_v.len();
+        let mut omitted: Vec<String> = Vec::new();
+        if changed.len() > files {
+            omitted.push(format!("{} more changed files", changed.len() - files));
+        }
+        let direct_total = by_depth.get(&1).copied().unwrap_or(0);
+        if direct_total > direct_v.len() {
+            omitted.push(format!("{} more directly impacted files", direct_total - direct_v.len()));
+        }
+        if tests.len() > shown {
+            omitted.push(format!("selected tests {}–{} (pass offset: {shown})", shown + 1, tests.len()));
+        }
+        v = json!({
+            "summary": summary,
+            "base": r["base"], "rev": r["rev"], "graph": r["graph"],
+            "changed": changed_v,
+            "impacted_by_depth": by_depth,
+            "directly_impacted": direct_v,
+            "shortlist": shortlist,
+            "commands": plan_v,
+            "tests": tests_v,
+            "tests_selected": tests.len(),
+            "tests_total": r["tests_total"],
+            "matching": "by symbol: each changed line belongs to the innermost function, method or class around it, and a file is impacted when it uses one of those names (module-level code: every name the file defines)",
+        });
+        for k in ["full_suite", "uncovered", "vendored", "contract_links", "infrastructure"] {
+            match &r[k] {
+                Value::Array(a) if !a.is_empty() => {
+                    v[k] = json!(a.iter().take(direct).collect::<Vec<_>>());
+                    if a.len() > direct {
+                        omitted.push(format!("{} more {k}", a.len() - direct));
+                    }
+                }
+                Value::String(_) => v[k] = r[k].clone(),
+                _ => {}
+            }
+        }
+        if r["base_note"].is_string() {
+            v["note"] = r["base_note"].clone();
+        }
+        if !omitted.is_empty() {
+            v["omitted"] = json!(format!(
+                "Left out to stay within {} KB: {}. {}",
+                budget / 1000,
+                omitted.join("; "),
+                if page.detail {
+                    "Page with offset and limit."
+                } else {
+                    "Pass detail: true for more, or offset and limit to page the tests."
+                }
+            ));
+        }
+        if serde_json::to_string(&v).map_or(0, |s| s.len()) <= budget {
+            break;
+        }
     }
     v
 }
@@ -237,4 +347,46 @@ pub(super) fn diagnostics_view(s: &Value, all: bool) -> Value {
 
 fn short(s: &str, n: usize) -> String {
     if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n).collect::<String>()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn impact_view_fits_its_budget_and_says_what_it_left_out() {
+        let tests: Vec<String> = (0..3000).map(|i| format!("tests/area_{}/test_case_{i}.py", i % 40)).collect();
+        let reasons: serde_json::Map<String, Value> = tests
+            .iter()
+            .map(|t| (t.clone(), json!(format!("src/schema.py:resolve_status → tests/ops.py:STATUS_QUERY → {t}"))))
+            .collect();
+        let r = json!({
+            "changed": (0..400).map(|i| json!({ "path": format!("src/m{i}.py"), "status": "modified",
+                "symbols": (0..30).map(|k| json!({ "name": format!("fn_{k}") })).collect::<Vec<_>>() })).collect::<Vec<_>>(),
+            "impacted": (0..2000).map(|i| json!({ "path": format!("src/u{i}.py"), "depth": 1, "via": "fn_1", "test": false })).collect::<Vec<_>>(),
+            "impacted_total": 2000,
+            "tests": tests, "tests_total": 3300, "reasons": reasons,
+            "commands": [format!("pytest {}", "tests/x.py ".repeat(3000))],
+            "plan": [{ "command": format!("pytest {}", "tests/x.py ".repeat(3000)), "why": "3000 test files" }],
+            "shortlist": { "tests": [{ "path": "tests/test_status.py", "why": "src/schema.py:resolve_status → tests/test_status.py" }],
+                           "commands": ["pytest tests/test_status.py"], "more": 2999 },
+            "estimate": { "tests": 9000, "percent": 40.0 },
+            "uncovered": (0..100).map(|i| format!("ios/F{i}.swift")).collect::<Vec<_>>(),
+        });
+        let v = changes_view(&r, ChangesPage::default());
+        let size = serde_json::to_string(&v).unwrap().len();
+        assert!(size <= BUDGET, "{size} bytes");
+        assert!(v["summary"].as_str().unwrap().starts_with("400 changed file(s), 12000 changed symbol(s)"));
+        assert_eq!(v["shortlist"]["commands"][0], "pytest tests/test_status.py");
+        let omitted = v["omitted"].as_str().unwrap();
+        assert!(omitted.contains("more changed files") && omitted.contains("pass offset"), "{omitted}");
+
+        // The next page.
+        let n = v["tests"].as_array().unwrap().len();
+        let p = changes_view(&r, ChangesPage { offset: n, limit: Some(5), ..Default::default() });
+        assert_eq!(p["tests"][0]["path"], format!("tests/area_{}/test_case_{n}.py", n % 40));
+        let d = changes_view(&r, ChangesPage { detail: true, ..Default::default() });
+        let size = serde_json::to_string(&d).unwrap().len();
+        assert!(size <= DETAIL_BUDGET && size > BUDGET, "{size} bytes");
+    }
 }

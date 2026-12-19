@@ -123,7 +123,13 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 }
             }
             q.push_str(&proj(args, false));
-            changes_view(&c.get(&q).await?)
+            let num = |k: &str| args.get(k).and_then(|v| v.as_u64()).map(|n| n as usize);
+            let page = super::change::ChangesPage {
+                detail: args.get("detail").and_then(|v| v.as_bool()).unwrap_or(false),
+                offset: num("offset").unwrap_or(0),
+                limit: num("limit"),
+            };
+            changes_view(&c.get(&q).await?, page)
         }
         "code_summary" => c.get(&format!("/code/summary{}", proj(args, true))).await?,
         "agent_rules" => {
