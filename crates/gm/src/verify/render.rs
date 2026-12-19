@@ -21,6 +21,12 @@ pub fn render_header(p: &Plan) -> String {
         (_, Some(s)) => s[..s.len().min(9)].to_string(),
         _ => "the base".into(),
     };
+    if p.changed.is_empty() {
+        let why = p.base_reason.as_deref().map(|w| format!("{w}. ")).unwrap_or_default();
+        return format!(
+            "gm verify: no changes against {base}, so nothing for CI to check.\n  {why}`--base REF` compares with another commit.\n"
+        );
+    }
     let base = match &p.base_reason {
         Some(why) => format!("{base}, {why}"),
         None => base,

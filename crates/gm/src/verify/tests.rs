@@ -172,6 +172,10 @@ fn plans_only_the_jobs_a_pull_request_runs() {
     let p = plan(&repo.0, &Options { base: Some("main".into()), ..Default::default() }).unwrap();
     assert!(p.not_started.iter().any(|(w, why)| w == "nightly.yml" && why.contains("pushes to main")), "{p:#?}");
     repo.git(&["checkout", "-q", "--", "."]);
+    // With no change there is nothing for CI to check, so nothing is planned.
+    let p = plan(&repo.0, &Options { base: Some("main".into()), ..Default::default() }).unwrap();
+    assert!(p.steps.is_empty() && p.jobs == 0 && p.workflows.is_empty(), "{p:#?}");
+    assert!(super::render_plan(&p).starts_with("gm verify: no changes against main"), "{}", super::render_plan(&p));
 
     let p = repo.change(&[("api/app.py", "def f():\n    return 2\n")], Options::default());
     assert_eq!(jobs(&p), ["api-lint", "any-api", "gate", "docs"], "{p:#?}");
