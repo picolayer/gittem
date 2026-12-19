@@ -46,6 +46,18 @@ fn quote(w: &str) -> String {
     }
 }
 
+/// `s` matched literally by an extended regular expression, as `pkill -f` and `pgrep -f` read it.
+fn ere_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if "\\.[]()*+?{}|^$".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn line(words: &[&str]) -> String {
     words.iter().map(|w| quote(w)).collect::<Vec<_>>().join(" ")
 }
@@ -103,10 +115,12 @@ pub fn recognize(command: &str, output: &str) -> Vec<Effect> {
         one(prog, args, output, &mut out);
         // A long-running program sent to the background, unless it is one of the above.
         if background && out.len() == before && !matches!(prog, "gm" | "gittem" | "sleep" | "wait") {
+            // `pkill -f` matches the command line as `ps` shows it (unquoted), as a regex.
+            let argv: String = rest.join(" ").chars().take(80).collect();
             out.push(effect(
                 "background",
                 format!("left running in the background: `{}`", line(rest).chars().take(120).collect::<String>()),
-                Some(format!("pkill -f {}", quote(&line(rest).chars().take(80).collect::<String>()))),
+                Some(format!("pkill -f {}", quote(&ere_escape(&argv)))),
             ));
         }
     }

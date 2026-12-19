@@ -43,11 +43,13 @@ pub struct ShellCommand {
 }
 
 /// A command line's simple commands, split at unquoted `|`, `;`, `&` and newlines, with quotes and
-/// backslashes as a POSIX shell reads them, and `#` comments left out. `$(…)` and redirections
-/// aren't interpreted.
+/// backslashes as a POSIX shell reads them, and `#` comments and here-document bodies left out.
+/// `$(…)` and other redirections aren't interpreted.
 pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
     let (mut out, mut cmd, mut word) = (Vec::<ShellCommand>::new(), Vec::new(), None::<String>);
     let (mut piped, mut prev) = (false, '\0');
+    // Here-documents opened on this line, read after its newline: (delimiter, tabs stripped).
+    let mut heredocs: Vec<(String, bool)> = Vec::new();
     let mut it = line.chars().peekable();
     while let Some(c) = it.next() {
         match c {
@@ -82,6 +84,27 @@ pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
                     word.get_or_insert_with(String::new).push(e);
                 }
             }
+            // `<<EOF`, `<<'EOF'`, `<<-EOF`: the body that follows the line is text, not commands.
+            // `<<<` is a here-string, read as a word.
+            '<' if it.peek() == Some(&'<') => {
+                it.next();
+                if it.peek() == Some(&'<') {
+                    it.next();
+                    continue;
+                }
+                let tabs = it.next_if_eq(&'-').is_some();
+                while it.next_if(|d| *d == ' ' || *d == '\t').is_some() {}
+                let mut delim = String::new();
+                while let Some(d) = it.next_if(|d| !d.is_whitespace() && !"|;&<>()".contains(*d)) {
+                    if !matches!(d, '\'' | '"' | '\\') {
+                        delim.push(d);
+                    }
+                }
+                if !delim.is_empty() {
+                    heredocs.push((delim, tabs));
+                }
+                cmd.extend(word.take());
+            }
             // A `#` that starts a word starts a comment, to the end of the line: `npm ci  # deps`.
             '#' if word.is_none() => {
                 while it.peek().is_some_and(|d| *d != '\n') {
@@ -102,6 +125,18 @@ pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
                 // A lone `|` (or `|&`) pipes; `||` runs the next command on its own.
                 if !(c == '&' && prev == '|') {
                     piped = c == '|' && prev != '|' && it.peek() != Some(&'|');
+                }
+                if c == '\n' {
+                    for (delim, tabs) in std::mem::take(&mut heredocs) {
+                        loop {
+                            let body: String = std::iter::from_fn(|| it.next_if(|d| *d != '\n')).collect();
+                            let ended = it.next().is_none();
+                            let l = body.trim_end_matches('\r');
+                            if (if tabs { l.trim_start_matches('\t') } else { l }) == delim || ended {
+                                break;
+                            }
+                        }
+                    }
                 }
             }
             c if c.is_whitespace() => cmd.extend(word.take()),
@@ -136,5 +171,17 @@ mod tests {
         assert_eq!(words("# just a comment\nnpm ci"), ["npm ci"]);
         // Not a comment: inside a word, or quoted.
         assert_eq!(words("curl https://x.dev/a#frag 'b # c'"), ["curl https://x.dev/a#frag b # c"]);
+    }
+
+    #[test]
+    fn here_documents_are_text() {
+        let cmds = shell_commands("python3 - <<'EOF'\nlet v = f(&mut d) & g();\nEOF\nnpm ci &");
+        let words: Vec<_> = cmds.iter().map(|c| (c.words.join(" "), c.background)).collect();
+        assert_eq!(words, [("python3 -".to_string(), false), ("npm ci".to_string(), true)]);
+        // `<<-` strips the body's leading tabs, a body left open runs to the end, and `<<<` is a
+        // here-string.
+        assert_eq!(shell_commands("cat <<-END | wc -l\n\tx & y\n\tEND\nls").len(), 3);
+        assert_eq!(shell_commands("cat <<EOF\na & b").len(), 1);
+        assert_eq!(shell_commands("grep x <<< \"a & b\"")[0].words, ["grep", "x", "a & b"]);
     }
 }

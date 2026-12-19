@@ -100,6 +100,23 @@ pub(super) fn live(
     out
 }
 
+/// Whether the process a `pkill -f PATTERN` undo stops has exited: `pgrep` finds nothing. An
+/// undo of another shape, or a pattern `pgrep` can't read, says nothing.
+fn exited(undo: &str) -> bool {
+    let words = crate::text::shell_commands(undo).into_iter().next().map(|c| c.words).unwrap_or_default();
+    let [pkill, f, pattern] = words.as_slice() else { return false };
+    if pkill != "pkill" || f != "-f" {
+        return false;
+    }
+    // 1: nothing matched. 2 and up: a pattern it can't read, or no pgrep.
+    std::process::Command::new("pgrep")
+        .args(["-f", pattern])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.code() == Some(1))
+}
+
 /// One line: what, where to see it, how to undo it.
 pub fn line(e: &Entry) -> String {
     let url =
@@ -113,8 +130,16 @@ pub fn line(e: &Entry) -> String {
     }
 }
 
-/// A worktree the session added and then removed some other way is gone: close it.
+/// A worktree the session added and then removed some other way is gone, and so is a
+/// background process that has exited: close it.
 fn gone(hub: &Hub, e: &Entry) -> bool {
+    if e.effect.kind == "background" {
+        if exited(e.effect.undo.as_deref().unwrap_or("")) {
+            hub.effects.close(&e.id, "exited");
+            return true;
+        }
+        return false;
+    }
     if e.effect.kind != "worktree" {
         return false;
     }
@@ -173,5 +198,28 @@ pub(super) fn stop(hub: &Hub, req: &Request, project: &str, root: &Path, items: 
             reason: if crate::effects::leftover(&e.effect.kind) { "still there" } else { "made by this session" }
                 .into(),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_background_process_that_is_gone_has_exited() {
+        // Made here, so no other command line holds them.
+        let n = uuid::Uuid::new_v4().as_u128() % 1_000_000;
+        assert!(exited(&format!("pkill -f 'no-such-process-{n}'")));
+        // A child is running (pgrep leaves out its own ancestors, so not this test's process).
+        let secs = format!("3{n}.25");
+        let mut child = std::process::Command::new("sleep").arg(&secs).spawn().unwrap();
+        let undo = format!("pkill -f 'sleep {}'", secs.replace('.', "\\."));
+        assert!(!exited(&undo));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(exited(&undo));
+        // Not a pkill, or a pattern pgrep can't read: nothing is known.
+        assert!(!exited("docker rm -f db"));
+        assert!(!exited("pkill -f 'to_value('"));
     }
 }

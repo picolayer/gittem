@@ -65,7 +65,11 @@ fn reads_what_a_command_leaves_outside_the_repository() {
 
     let bg = one("nohup npm run dev > dev.log 2>&1 &", "");
     assert_eq!(bg.kind, "background");
-    assert!(bg.undo.unwrap().starts_with("pkill -f "));
+    assert_eq!(bg.undo.as_deref(), Some("pkill -f 'npm run dev'"));
+    // The pattern is the command line as `ps` shows it, as a regex `pkill` can read.
+    assert_eq!(undo("python3 -c 'serve(8000)' &", ""), "pkill -f 'python3 -c serve\\(8000\\)'");
+    // A here-document's body is text: its `&` doesn't send anything to the background.
+    assert!(recognize("python3 - <<'EOF'\nlet v = to_value(&idx) & 1;\nEOF\n", "").is_empty());
     assert_eq!(one("python -m http.server 8000 &", "").kind, "background");
     assert!(recognize("gm wait --pr 4 --until ready &", "").is_empty(), "it ends on its own");
     assert!(recognize("make build && make test", "").is_empty());
