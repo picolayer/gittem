@@ -23,6 +23,109 @@ pub(super) struct Question {
     /// Whether it asks how the tests run (their fixtures, conftest files, database, session)
     /// rather than about the code they test.
     pub(super) about_test_runs: bool,
+    /// HTTP routes it names: (`GET`, `/orders/{}/lines`), normalized like contract keys.
+    pub(super) routes: Vec<(Option<String>, String)>,
+    /// Deployables it names by kind: "the invoices Lambda", "the billing worker".
+    pub(super) mentions: Vec<Mention>,
+}
+
+/// A deployable named by its kind and the words beside it.
+#[derive(Debug)]
+pub(super) struct Mention {
+    /// lambda, service or job.
+    pub(super) kind: &'static str,
+    /// The stemmed words beside the kind word.
+    pub(super) words: Vec<String>,
+    /// The words as the question has them: "invoices Lambda".
+    pub(super) said: String,
+}
+
+/// The kind of deployable a word names.
+fn kind_word(w: &str) -> Option<&'static str> {
+    Some(match w {
+        "lambda" | "lambdas" => "lambda",
+        "service" | "services" | "microservice" | "microservices" | "server" => "service",
+        "job" | "jobs" | "worker" | "workers" | "cron" | "cronjob" | "consumer" | "consumers" | "daemon" => "job",
+        _ => return None,
+    })
+}
+
+/// "the invoices Lambda", "the Lambda `send_invoices`", "billing-worker service": the kind word
+/// with up to three words before it, or a name written as code right after it.
+fn mentions(text: &str) -> Vec<Mention> {
+    // Words with whether a sentence or clause ends after them.
+    let mut toks: Vec<(String, bool)> = Vec::new();
+    for raw in text.split_whitespace() {
+        let ends = raw.ends_with(['.', ',', ';', ':', '!', '?', ')']);
+        let w = raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '_' && c != '-');
+        if !w.is_empty() {
+            toks.push((w.to_string(), ends));
+        }
+    }
+    let mut out: Vec<Mention> = Vec::new();
+    for (i, (w, _)) in toks.iter().enumerate() {
+        let Some(kind) = kind_word(&w.to_ascii_lowercase()) else { continue };
+        let mut words = Vec::new();
+        let (mut first, mut last) = (i, i);
+        let mut add = |w: &str| {
+            each_word(w, |x| {
+                for p in parts(x) {
+                    let l = p.to_ascii_lowercase();
+                    if !is_stop(&l) && kind_word(&l).is_none() {
+                        words.push(stem(&l));
+                    }
+                }
+            })
+        };
+        for j in (i.saturating_sub(3)..i).rev() {
+            let (b, ends) = &toks[j];
+            let l = b.to_ascii_lowercase();
+            if *ends || is_stop(&l) || kind_word(&l).is_some() {
+                break;
+            }
+            add(b);
+            first = j;
+        }
+        if let Some((a, _)) = toks.get(i + 1).filter(|_| !toks[i].1)
+            && (a.contains('_') || a.contains('-') || looks_like_code(a))
+        {
+            add(a);
+            last = i + 1;
+        }
+        if !words.is_empty() {
+            let said = toks[first..=last].iter().map(|t| t.0.as_str()).collect::<Vec<_>>().join(" ");
+            let m = Mention { kind, words, said };
+            if !out.iter().any(|o: &Mention| o.kind == m.kind && o.words == m.words) {
+                out.push(m);
+            }
+        }
+    }
+    out
+}
+
+/// HTTP routes: `GET /api/users/{id}`, or a bare `/api/…` path.
+fn routes(text: &str) -> Vec<(Option<String>, String)> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(
+            r"(?:\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+|(?:^|[\s(`'\x22]))(/[A-Za-z0-9_\-{}:.<>/]*[A-Za-z0-9_}>])",
+        )
+        .expect("route regex")
+    });
+    let mut out: Vec<(Option<String>, String)> = Vec::new();
+    for c in re.captures_iter(text) {
+        let verb = c.get(1).map(|m| m.as_str().to_string());
+        let path = &c[2];
+        let ext = path.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+        if CODE_EXT.contains(&ext) || (verb.is_none() && !path.starts_with("/api/")) || path.split('/').count() < 2 {
+            continue;
+        }
+        let r = (verb, crate::contracts::norm_path(path));
+        if !out.contains(&r) {
+            out.push(r);
+        }
+    }
+    out
 }
 
 /// A question about how tests run names their machinery (`conftest`, a fixture, teardown) or
@@ -312,7 +415,15 @@ pub(super) fn read_question(text: &str) -> Question {
             }
         }
     }
-    Question { terms, paths, dotted, idents, about_test_runs: about_test_runs(text) }
+    Question {
+        terms,
+        paths,
+        dotted,
+        idents,
+        about_test_runs: about_test_runs(text),
+        routes: routes(text),
+        mentions: mentions(text),
+    }
 }
 
 #[cfg(test)]
@@ -339,6 +450,22 @@ mod tests {
             s.contains("Images next to") && s.contains("not a heading in code") && s.contains("removed { from"),
             "{s}"
         );
+    }
+
+    #[test]
+    fn reads_deployables_and_routes_it_names() {
+        let q = read_question(
+            "When the invoice emails Lambda fails, the job `nightly_export` retries. The gateway GET /Billing/{id}/lines answers 500; /api/health too.",
+        );
+        let m =
+            |kind: &str| q.mentions.iter().filter(|m| m.kind == kind).map(|m| m.words.join(" ")).collect::<Vec<_>>();
+        assert_eq!(m("lambda"), vec![format!("{} {}", stem("emails"), stem("invoice"))]);
+        assert_eq!(m("job"), vec!["nightly export".to_string()]);
+        assert_eq!(
+            q.routes,
+            vec![(Some("GET".to_string()), "/billing/{}/lines".to_string()), (None, "/api/health".to_string())]
+        );
+        assert!(read_question("see src/app/views.py and /usr/lib/x").routes.is_empty());
     }
 
     #[test]

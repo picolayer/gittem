@@ -1125,7 +1125,7 @@ verify:                # gm verify
 explore:               # gm explore and the explore tool
   apps: [apps/*, services/billing]     # folders that are apps of their own (default: package manifests' folders)
   test_infrastructure: [tests/support/**]   # test files that are machinery, not tests (conftest files and helpers are found on their own)
-topology:              # gm index --services
+topology:              # gm index --services, and deployables named in questions
   deployables:
     - declared: infra/functions/*_config.py   # each such file declares one; `*` is its name
       entry: lambdas/{name}.py                # where its code is

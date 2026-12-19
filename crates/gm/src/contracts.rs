@@ -85,7 +85,7 @@ fn top_dir(path: &str) -> &str {
 }
 
 /// Normalized HTTP path: lowercase, no trailing slash, parameters as `{}`.
-fn norm_path(p: &str) -> String {
+pub(crate) fn norm_path(p: &str) -> String {
     let p = p.trim().trim_end_matches('/');
     let segs: Vec<String> = p
         .split('/')
