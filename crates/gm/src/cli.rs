@@ -258,6 +258,10 @@ pub(super) enum Cmd {
         /// by commas. Every tool answers by name either way.
         #[arg(long, env = "GITTEM_MCP_TOOLS")]
         tools: Option<String>,
+        /// The repository the agent works in (default: the directory the server runs in, or the
+        /// client's MCP roots). Tools answer for the hub project that holds it.
+        #[arg(long)]
+        repo: Option<std::path::PathBuf>,
     },
     /// Wait until something happens to a pull request or branch, then exit: merged, closed, CI
     /// failed or passed, reviewed, a new likely conflict. Run it as a background command and an
