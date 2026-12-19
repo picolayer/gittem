@@ -387,7 +387,7 @@ fn root_fields(doc: &str, open: usize) -> (Vec<String>, usize) {
 
 /// Byte ranges of prose in source: comments, and Python docstrings (a triple-quoted string that
 /// is a statement of its own).
-fn prose_ranges(text: &str, py: bool) -> Vec<(usize, usize)> {
+pub(crate) fn prose_ranges(text: &str, py: bool) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut at = 0;
     for line in text.split_inclusive('\n') {

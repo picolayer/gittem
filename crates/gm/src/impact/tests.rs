@@ -28,9 +28,15 @@ fn diff_parsing() {
              diff --git a/new.py b/new.py\nnew file mode 100644\n--- /dev/null\n+++ b/new.py\n@@ -0,0 +1,3 @@\n+1\n\
              diff --git a/gone.go b/gone.go\ndeleted file mode 100644\n--- a/gone.go\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-x\n";
     let f = parse_diff(d);
-    assert_eq!(f["src/a.rs"], ("modified".into(), vec![(4, 5), (12, 12)]));
-    assert_eq!(f["new.py"].0, "added");
-    assert_eq!(f["gone.go"].0, "deleted");
+    assert_eq!(f["src/a.rs"].status, "modified");
+    assert_eq!(f["src/a.rs"].ranges, vec![(4, 5), (12, 12)]);
+    assert_eq!(f["src/a.rs"].old, vec![(10, 10)]);
+    assert!(f["src/a.rs"].deleted_at.is_empty());
+    assert_eq!(f["new.py"].status, "added");
+    assert_eq!(f["gone.go"].status, "deleted");
+    let f = parse_diff("diff --git a/b.py b/b.py\n--- a/b.py\n+++ b/b.py\n@@ -7,3 +6,0 @@\n-x\n-y\n-z\n");
+    assert_eq!(f["b.py"].deleted_at, vec![6]);
+    assert_eq!(f["b.py"].old, vec![(7, 9)]);
 }
 
 #[test]
@@ -304,6 +310,139 @@ impl Drop for Repo {
     }
 }
 
+/// A big schema module with many resolvers, a test helper holding the queries, and a test per
+/// query: a change inside one resolver selects that resolver's test, not every test of the module.
+#[test]
+fn a_change_inside_one_resolver_selects_its_tests_only() {
+    let r = Repo::new("symbols");
+    let resolver = |name: &str, body: &str| {
+        format!(
+            "    @strawberry.field\n    def {name}(self, item_id: int) -> int:\n        \"\"\"The {name}.\"\"\"\n        {body}\n\n"
+        )
+    };
+    let schema = |a: &str| {
+        format!(
+            "import strawberry\n\nfrom api.access import check_access\n\n\n@strawberry.type\nclass Query:\n{}{}{}{}\n\nschema = strawberry.Schema(query=Query)\n",
+            resolver("order_status", a),
+            resolver("order_history", "return check_access(2)"),
+            resolver("billing_total", "return 3"),
+            resolver("order_refund", "return 4"),
+        )
+    };
+    r.write("api/access.py", "def check_access(x):\n    return x\n");
+    r.write("api/schema.py", &schema("return check_access(1)"));
+    r.write(
+        "tests/graphql/operations.py",
+        "from pathlib import Path\n\n\ndef load_operation(name):\n    return (Path(__file__).parents[2] / \"web\" / \"src\" / name).read_text()\n\n\nORDER_STATUS_QUERY = \"\"\"\nquery OrderStatus($id: Int!) {\n  orderStatus(itemId: $id)\n}\n\"\"\"\n\nBILLING_TOTAL_QUERY = \"\"\"\nquery BillingTotal($id: Int!) {\n  billingTotal(itemId: $id)\n}\n\"\"\"\n\nORDER_REFUND_QUERY = load_operation(\"OrderRefund.graphql\")\n",
+    );
+    r.write(
+        "tests/graphql/client.py",
+        "from api.schema import schema\n\ndef run_query(q):\n    return schema.execute_sync(q)\n",
+    );
+    r.write(
+        "tests/graphql/test_order_status.py",
+        "from tests.graphql.client import run_query\nfrom tests.graphql.operations import ORDER_STATUS_QUERY\n\ndef test_status():\n    assert run_query(ORDER_STATUS_QUERY)\n\ndef test_shape():\n    assert True\n",
+    );
+    r.write(
+        "tests/graphql/test_billing.py",
+        "from tests.graphql.client import run_query\nfrom tests.graphql.operations import BILLING_TOTAL_QUERY\n\ndef test_total():\n    assert run_query(BILLING_TOTAL_QUERY)\n",
+    );
+    r.write(
+        "tests/graphql/test_order_refund.py",
+        "from tests.graphql.client import run_query\nfrom tests.graphql.operations import ORDER_REFUND_QUERY\n\ndef test_refund():\n    assert run_query(ORDER_REFUND_QUERY)\n",
+    );
+    r.write("web/src/OrderRefund.graphql", "query OrderRefund($id: Int!) {\n  orderRefund(itemId: $id)\n}\n");
+    r.write("tests/test_schema_loads.py", "from api.schema import schema\n\ndef test_loads():\n    assert schema\n");
+    r.write("web/src/Billing.graphql", "query BillingTotal($id: Int!) {\n  billingTotal(itemId: $id)\n}\n");
+    r.write("web/src/Order.graphql", "query OrderStatus($id: Int!) {\n  orderStatus(itemId: $id)\n}\n");
+    r.commit("base");
+
+    // One line inside one resolver, and its docstring.
+    r.write("api/schema.py", &schema("return check_access(1) + 0").replace("The order_status.", "The order's status."));
+    let rep = r.analyze(None, true);
+    assert_eq!(rep.changed[0].symbols.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), vec!["order_status"]);
+    assert_eq!(rep.tests, vec!["tests/graphql/test_order_status.py"], "{:?}", rep.reasons);
+    assert_eq!(
+        rep.reasons["tests/graphql/test_order_status.py"],
+        "api/schema.py (graphql:orderStatus (embedded OrderStatus)) → tests/graphql/operations.py:ORDER_STATUS_QUERY → tests/graphql/test_order_status.py"
+    );
+    let to: Vec<&str> = rep.contract_links.iter().map(|l| l.to.as_str()).collect();
+    assert_eq!(
+        to,
+        vec!["tests/graphql/operations.py", "web/src/Order.graphql"],
+        "only the changed operation's consumers"
+    );
+    assert_eq!(rep.infrastructure, vec!["tests/graphql/operations.py"], "a helper is never handed to pytest");
+    assert_eq!(rep.commands, vec!["pytest tests/graphql/test_order_status.py"]);
+    assert_eq!(rep.shortlist.commands, vec!["pytest tests/graphql/test_order_status.py::test_status"]);
+    assert_eq!((rep.estimate.files, rep.estimate.suite_files), (1, 4));
+
+    // A helper that loads the operation's document by its file name consumes it.
+    r.git(&["checkout", "-q", "--", "."]);
+    r.write("api/schema.py", &schema("return check_access(1)").replace("return 4", "return 5"));
+    let rep = r.analyze(None, true);
+    assert_eq!(rep.tests, vec!["tests/graphql/test_order_refund.py"], "{:?}", rep.reasons);
+    assert_eq!(
+        rep.reasons["tests/graphql/test_order_refund.py"],
+        "api/schema.py (graphql:orderRefund (operation OrderRefund)) → web/src/OrderRefund.graphql → tests/graphql/operations.py (loads it):ORDER_REFUND_QUERY → tests/graphql/test_order_refund.py"
+    );
+
+    // A comment-only change touches no code.
+    r.git(&["checkout", "-q", "--", "."]);
+    r.write(
+        "api/schema.py",
+        &schema("# checked\n        return check_access(1)").replace("from api.access", "# access\nfrom api.access"),
+    );
+    let rep = r.analyze(None, true);
+    assert!(rep.tests.is_empty(), "{:?} {:?}", rep.reasons, rep.changed);
+
+    // Module-level code runs on import: every user of the module.
+    r.git(&["checkout", "-q", "--", "."]);
+    r.write("api/schema.py", &format!("{}print('loaded')\n", schema("return check_access(1)")));
+    let rep = r.analyze(None, true);
+    assert!(rep.tests.contains(&"tests/test_schema_loads.py".to_string()), "{:?}", rep.tests);
+
+    // A helper the resolvers call: the resolvers calling it, and their operations' tests.
+    r.git(&["checkout", "-q", "--", "."]);
+    r.write("api/access.py", "def check_access(x):\n    return x * 1\n");
+    let rep = r.analyze(None, true);
+    assert_eq!(rep.tests, vec!["tests/graphql/test_order_status.py"], "{:?}", rep.reasons);
+}
+
+/// A conftest hook that uses a name the conftest defines itself isn't reached by another file's
+/// definition of that name; one that uses changed code is, and the reason names how.
+#[test]
+fn full_suite_only_when_the_change_reaches_a_hook() {
+    let r = Repo::new("hook");
+    r.write("lib/order.py", "def sort_key(x):\n    return x\n");
+    r.write(
+        "scripts/split.py",
+        "from lib.order import sort_key\n\ndef _group_of(item):\n    return sort_key(item)\n\nGROUPS = [_group_of(i) for i in range(3)]\n",
+    );
+    r.write(
+        "conftest.py",
+        "def _group_of(item):\n    return item\n\ndef pytest_collection_modifyitems(items):\n    items.sort(key=_group_of)\n",
+    );
+    r.write("tests/test_a.py", "def test_a():\n    assert True\n");
+    r.write("tests/test_b.py", "from lib.order import sort_key\n\ndef test_b():\n    assert sort_key(1) == 1\n");
+    r.commit("base");
+    r.write("lib/order.py", "def sort_key(x):\n    return x or 0\n");
+    let rep = r.analyze(None, false);
+    assert!(rep.full_suite.is_none(), "{:?}", rep.full_suite);
+    assert_eq!(rep.tests, vec!["tests/test_b.py"]);
+
+    // The hook itself uses the changed function: the whole suite, and why.
+    r.write(
+        "conftest.py",
+        "from lib.order import sort_key\n\ndef pytest_collection_modifyitems(items):\n    items.sort(key=sort_key)\n",
+    );
+    r.commit("hook uses it");
+    r.write("lib/order.py", "def sort_key(x):\n    return x or 1\n");
+    let rep = r.analyze(None, false);
+    let why = rep.full_suite.unwrap_or_default();
+    assert!(why.contains("pytest_collection_modifyitems") && why.contains("lib/order.py:sort_key"), "{why}");
+}
+
 /// `rev` of a commit that isn't checked out reads that commit's tree: its hunks land on its own
 /// symbols even when the checkout has moved the lines.
 #[test]
@@ -326,4 +465,141 @@ fn rev_reads_the_commits_own_tree() {
     // The checkout itself: its own index.
     let rep = r.analyze(Some("HEAD"), false);
     assert!(rep.graph.starts_with("the checkout"), "{}", rep.graph);
+}
+
+/// A JS package whose test script is one vitest command runs just the selected files; any other
+/// script runs whole, and says why.
+#[test]
+fn js_tests_are_narrowed() {
+    let r = Repo::new("js");
+    r.write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+    r.write("web/package.json", "{\"name\":\"web\",\"scripts\":{\"test\":\"vitest\"}}\n");
+    r.write("web/src/price.ts", "export function totalPrice(a: number) {\n  return a;\n}\n");
+    r.write(
+        "web/src/price.test.ts",
+        "import { totalPrice } from './price';\ntest('total', () => expect(totalPrice(1)).toBe(1));\n",
+    );
+    r.write("web/src/other.test.ts", "test('other', () => expect(1).toBe(1));\n");
+    r.write("app/package.json", "{\"name\":\"app\",\"scripts\":{\"test\":\"turbo run test\"}}\n");
+    r.write(
+        "app/src/use.ts",
+        "import { totalPrice } from '../../web/src/price';\nexport const shown = () => totalPrice(2);\n",
+    );
+    r.write("app/src/use.test.ts", "import { shown } from './use';\ntest('shown', () => expect(shown()).toBe(2));\n");
+    r.commit("base");
+    r.write("web/src/price.ts", "export function totalPrice(a: number) {\n  return a * 1;\n}\n");
+    let rep = r.analyze(None, false);
+    assert!(
+        rep.commands.contains(&"pnpm --filter web test src/price.test.ts --run --passWithNoTests".to_string()),
+        "{:?}",
+        rep.commands
+    );
+    let app = rep.plan.iter().find(|p| p.command == "pnpm --filter app test").expect("app runs whole");
+    assert!(
+        app.why.contains("isn't one vitest or jest command") && app.why.contains("app/src/use.test.ts"),
+        "{}",
+        app.why
+    );
+
+    // The project's own command for a package.
+    r.write(".gittem/project.yaml", "test:\n  commands:\n    app: pnpm --filter app exec vitest run {tests}\n");
+    let rep = r.analyze(None, false);
+    assert!(
+        rep.commands.contains(&"pnpm --filter app exec vitest run src/use.test.ts".to_string()),
+        "{:?}",
+        rep.commands
+    );
+}
+
+/// A test that runs a changed script by path is selected; one that names it in a comment isn't.
+#[test]
+fn mentions_in_comments_select_nothing() {
+    let r = Repo::new("mentions");
+    r.write("scripts/rollup_daily.py", "def main():\n    return 1\n\nif __name__ == \"__main__\":\n    main()\n");
+    r.write(
+        "tests/test_cli.py",
+        "import subprocess\n\ndef test_runs():\n    subprocess.run([\"python\", \"scripts/rollup_daily.py\"])\n",
+    );
+    r.write(
+        "tests/test_notes.py",
+        "# Like scripts/rollup_daily.py, but by hand.\ndef test_notes():\n    assert True\n",
+    );
+    r.commit("base");
+    r.write("scripts/rollup_daily.py", "def main():\n    return 2\n\nif __name__ == \"__main__\":\n    main()\n");
+    let rep = r.analyze(None, true);
+    assert_eq!(rep.tests, vec!["tests/test_cli.py"], "{:?}", rep.reasons);
+}
+
+/// In a consumer of a changed operation, only the code that uses it carries the change on.
+#[test]
+fn a_consumer_carries_only_the_code_that_uses_the_operation() {
+    let r = Repo::new("consumer");
+    let schema = |a: &str| {
+        format!(
+            "import strawberry\n\n\n@strawberry.type\nclass Query:\n    @strawberry.field\n    def order_status(self) -> int:\n        return {a}\n\n    @strawberry.field\n    def billing_total(self) -> int:\n        return 2\n"
+        )
+    };
+    r.write("api/schema.py", &schema("1"));
+    r.write("web/src/Order.graphql", "query OrderStatus {\n  orderStatus\n}\n");
+    r.write(
+        "web/src/order.ts",
+        "import {\n  OrderStatusDocument,\n} from \"./gql\";\n\nexport function loadOrder() {\n  return run(OrderStatusDocument);\n}\n\nexport function orderLabel() {\n  return \"order\";\n}\n",
+    );
+    r.write("web/src/load.test.ts", "import { loadOrder } from \"./order\";\ntest(\"load\", () => loadOrder());\n");
+    r.write("web/src/label.test.ts", "import { orderLabel } from \"./order\";\ntest(\"label\", () => orderLabel());\n");
+    r.commit("base");
+    r.write("api/schema.py", &schema("10"));
+    let rep = r.analyze(None, false);
+    assert_eq!(rep.tests, vec!["web/src/load.test.ts"], "{:?}", rep.reasons);
+    assert_eq!(
+        rep.reasons["web/src/load.test.ts"],
+        "api/schema.py (graphql:orderStatus (uses OrderStatus from web/src/Order.graphql)) → web/src/order.ts:loadOrder → web/src/load.test.ts"
+    );
+}
+
+/// A method nothing calls by name is a framework's hook: changing it changes its class for every
+/// user of the class.
+#[test]
+fn a_changed_hook_method_reaches_its_class_users() {
+    let r = Repo::new("hook-method");
+    let support = |body: &str| {
+        format!(
+            "from http.server import BaseHTTPRequestHandler\n\n\nclass FakeApi(BaseHTTPRequestHandler):\n    def do_GET(self):\n        {body}\n"
+        )
+    };
+    r.write("tests/support/fake_api.py", &support("self.send_response(200)"));
+    r.write(
+        "tests/test_client.py",
+        "from tests.support.fake_api import FakeApi\n\ndef test_client():\n    assert FakeApi\n",
+    );
+    r.write("tests/test_other.py", "def test_other():\n    assert True\n");
+    r.commit("base");
+    r.write("tests/support/fake_api.py", &support("self.send_response(503)"));
+    let rep = r.analyze(None, false);
+    assert_eq!(rep.tests, vec!["tests/test_client.py"], "{:?}", rep.reasons);
+    assert_eq!(rep.reasons["tests/test_client.py"], "tests/support/fake_api.py:FakeApi → tests/test_client.py");
+
+    // A helper method nobody calls yet isn't a hook: it reaches nothing.
+    r.write(
+        "tests/support/fake_api.py",
+        &format!(
+            "{}
+    def arrange_outage(self):
+        return 503
+",
+            support("self.send_response(200)")
+        ),
+    );
+    r.commit("helper");
+    r.write(
+        "tests/support/fake_api.py",
+        &format!(
+            "{}
+    def arrange_outage(self):
+        return 504
+",
+            support("self.send_response(200)")
+        ),
+    );
+    assert!(r.analyze(None, false).tests.is_empty());
 }

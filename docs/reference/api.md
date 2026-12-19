@@ -190,14 +190,17 @@ A `conftest.py`, changed or reached by the change, stands for:
 - **the tests that use its fixtures** that reach the change, and fixtures built on those, otherwise;
 - **nothing** when only its imports do.
 
-Diffs the working tree against the base (`base`, default the base branch as in [`gm`](cli.md#the-base-branch), merge-base with HEAD; untracked files count as added) or one commit (`rev`, against its parent), then:
+Diffs the working tree against the base (`base`, default the base branch as in [`gm`](cli.md#the-base-branch), merge-base with HEAD; untracked files count as added) or one commit (`rev`, against its parent; `A..B` for what B changed since A), then:
 
-1. **Changed symbols**: symbols whose lines overlap a hunk, closed over same-file callers (a function calling a changed helper counts as changed).
-2. **Impacted files, depth 1**: files using a changed symbol's name. Names with more than 3 definitions only count in files that already depend on the changed file. Test files that mention a changed module (dotted import path, `dir/file` path, a distinctive file name, or a changed config file's path) are impacted too, and so are test files that mention a distinctive string from the changed lines, such as an option or a key (`"max_warnings"`), when at most 12 test files do (`mentions=false` turns both off).
-3. **Depth 2+** (`depth`, default 2, max 6): the change travels by symbol, not by file. In an impacted file, only the functions and classes that contain a use carry it on, by their own names; a use in module-level code carries every name the file defines.
-4. **Tests**: changed test files plus impacted ones; **packages**: the nearest `Cargo.toml` / `package.json` / `pyproject.toml` / `go.mod` of each changed or impacted file; **commands**: `pytest <tests>`, and the test command of each affected Cargo, Go or (when one of its tests is selected) npm package.
+1. **Changed symbols**: each changed line belongs to the innermost function, method or class around it, so a one-line change in a method is that method's, not its class's or its file's. Comment, docstring and blank lines change no code. A removed symbol counts (its users break). A changed constructor or special method (`__init__`, `__eq__`) stands for its class. The set is closed over the file's own symbols that use them (a function calling a changed helper counts as changed). A changed line of module-level code, which runs on import, makes the whole file count.
+2. **Impacted files, depth 1**: files using a changed symbol's name. Names with more than 3 definitions only count in files that already depend on the changed file, and a file that defines the name itself uses its own. Test files that name a changed file by path, or are named after it (`test_pricing.py`), are impacted too; for a module-level change, so are tests that mention its dotted import path or distinctive file name. So are test files that mention a distinctive string from the changed lines, such as an option or a key (`"max_warnings"`), when at most 12 test files do (`mentions=false` turns both off). Mentions in comments don't count.
+3. **Contracts**: only the GraphQL resolvers and HTTP routes the change touched (a changed line is in them, or they call a function changed directly) link to their consumers in other files and languages, and in each consumer only the code that names the operation or route carries it on.
+4. **Depth 2+** (`depth`, default 2, max 6): the change travels by symbol, not by file. In an impacted file, only the functions and classes that contain a use carry it on, by their own names; a use in module-level code carries every name the file defines. Test infrastructure (helpers, builders, fake servers: test code a runner doesn't collect) carries it on to the tests using it, one hop past `depth`.
+5. **Tests**: changed test files plus impacted ones that a runner collects (pytest's `python_files`, default `test_*.py` and `*_test.py`; `*.test.*`, `*.spec.*` and `__tests__/` for JS; `*_test.go`; C# test classes), and tests named after a changed or impacted module. **packages**: the nearest `Cargo.toml` / `package.json` / `pyproject.toml` / `go.mod` / `.csproj` of each changed or impacted file; **commands**: `pytest <tests>`, `dotnet test` filtered to the selected classes, a JS package's test script with its selected files when the script is one vitest or jest command (else the whole package, and its `why` says so), the test command of each affected Cargo or Go package, or the project's own (`test.commands` in [project settings](cli.md#project-settings-gittemprojectyaml)).
 
-With `rev`, a commit that isn't what's checked out (or with uncommitted changes) is traced through an index of the commit's own tree, read from git; `graph` says which tree the graph came from.
+Each selected test has a **reason chain** in `reasons` (`api/schema.py:order_status → tests/ops.py:STATUS_QUERY → tests/test_status.py`), each command a `why`, and a full-suite decision names what reached it. `shortlist` names the 5 most relevant tests (changed tests, then the most directly reached, tests named after the change first) with commands that run just them, pytest by node id where only some of a file's tests use the change. `estimate` counts the test files and test cases selected against the suite's.
+
+With `rev`, a commit that isn't what's checked out (or with uncommitted changes) is traced through an index of the commit's own tree, read from git; `graph` says which tree the graph came from. Changed files in languages the index doesn't parse are listed in `uncovered`.
 
 `sources_only=true` ignores changes to test files (used to evaluate selection on history: [`bench/impact_real.py`](../../bench/impact_real.py)).
 
@@ -208,12 +211,18 @@ type ImpactReport = {
   tree?: string // the commit, when the graph is a commit's own tree
   changed: { path: string; status: "added" | "modified" | "deleted"; ranges: [number, number][]; symbols: { id: string; name: string; kind: string; line: number }[]; test: boolean }[]
   impacted_total: number
-  impacted: { path: string; depth: number; via: string; test: boolean }[]   // closest first, max 300
+  impacted: { path: string; depth: number; via: string; from: string; uses: string; test: boolean }[]   // closest first, max 300
   tests: string[]; tests_total: number
-  packages: { dir: string; kind: "cargo" | "npm" | "python" | "go"; name?: string; command?: string; changed: number; impacted: number }[]
+  reasons: Record<string, string> // test → its reason chain
+  infrastructure: string[] // test code reached that is not a test itself
+  packages: { dir: string; kind: "cargo" | "npm" | "python" | "go" | "dotnet" | "dotnet-test"; name?: string; command?: string; changed: number; impacted: number }[]
   commands: string[]
+  plan: { command: string; package?: string; tests: string[]; why: string }[]
+  shortlist: { tests: { path: string; ids?: string[]; why: string }[]; commands: string[]; more: number }
+  estimate: { files: number; tests: number; suite_files: number; suite_tests: number; percent: number }
   full_suite: string | null // why the whole suite should run, if it should
-  uncovered: string[] // changed code in languages the index doesn't parse (C#, Java, ...): not traced to tests
+  uncovered: string[] // changed code in languages the index doesn't parse (Swift, Java, ...): not traced to tests
+  contract_links: { from: string; to: string; via: string }[]
   duration_ms: number
 }
 ```

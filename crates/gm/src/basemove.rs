@@ -209,6 +209,7 @@ mod tests {
             "tests/test_report.py",
             "from app.report import report\n\ndef test_report():\n    assert report([1]) == '1'\n",
         );
+        write(&main, "tests/test_misc.py", "def test_misc():\n    assert True\n");
         sh(&main, &["init", "-q", "-b", "main"]);
         sh(&main, &["add", "-A"]);
         sh(&main, &["commit", "-qm", "init"]);

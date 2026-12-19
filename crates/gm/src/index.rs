@@ -589,6 +589,14 @@ impl CodeIndex {
         p.occ.iter().filter(|o| o.0 as usize == n).map(|o| o.1 as usize).collect()
     }
 
+    /// Where identifier `name` occurs in `path`: (line, column), both 1-based.
+    pub fn occurrences(&self, path: &str, name: &str) -> Vec<(usize, usize)> {
+        let Some(&i) = self.by_path.get(path) else { return vec![] };
+        let p = &self.parsed[i];
+        let Some(n) = p.names.iter().position(|x| x == name) else { return vec![] };
+        p.occ.iter().filter(|o| o.0 as usize == n).map(|o| (o.1 as usize, o.2 as usize)).collect()
+    }
+
     /// Symbols defined in `path`.
     pub fn symbols_in(&self, path: &str) -> Vec<&Symbol> {
         self.by_path

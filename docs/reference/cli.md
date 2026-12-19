@@ -574,7 +574,9 @@ Below the answer are the important branches and where each stands against the re
 
 ## `gm test`
 
-Run the tests a change affects. The change against the base (working tree included) is traced through the code index to the tests that use it. Changes to dependencies or root test config (lockfiles, `pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod`, pytest/tox config) run the full suite. A `conftest.py` selects the tests that use the fixtures the change reaches, and its whole folder only when a hook or an autouse fixture reaches it. When the selection covers every test file of the suite, the plan says so (`full_suite`) and the runner uses its own defaults. With `--rev`, a commit that isn't checked out is traced through its own tree, read from git, and the plan says which tree its graph came from. How selection works: [API reference](api.md#change-impact-apicodechanges).
+Run the tests a change affects. The change against the base (working tree included) is traced through the code index to the tests that use it, by symbol: a change inside one function reaches the users of that function, not everything that imports its file. Changes to dependencies or root test config (lockfiles, `pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod`, pytest/tox config) run the full suite. A `conftest.py` selects the tests that use the fixtures the change reaches, and its whole folder only when a hook or an autouse fixture reaches it; the reason then names the changed code that does. When the selection covers every test file of the suite, the plan says so (`full_suite`) and the runner uses its own defaults. How selection works: [API reference](api.md#change-impact-apicodechanges).
+
+Only files the runner collects are handed to it (pytest's `python_files`); helpers and builders next to the tests carry the change on to the tests that use them. A JS package whose `test` script is one vitest or jest command gets just its selected test files. The plan says why each command runs (the reason chain of its most relevant test, `changed symbol → user → test`), estimates the size (test files and cases, against the suite), and names the 5 most relevant tests with a command that runs just them, so you can run those now and leave the rest to CI. `--json` adds every test's reason chain. With `--rev`, a commit that isn't checked out is traced through its own tree, and the plan says so.
 
 ```
 gm test --affected [OPTIONS]
@@ -1131,6 +1133,13 @@ topology:              # gm index --services, and deployables named in questions
       entry: lambdas/{name}.py                # where its code is
     - name: billing-worker
       entry: billing/worker.py
+test:                  # gm test --affected, detect_changes
+  commands:            # a package's test command, by its folder (`.` for the root); {tests} = its selected test files, relative to that folder
+    web: pnpm --filter web exec vitest run {tests}
+    .: uv run pytest -q {tests}
+  python_files: [test_*.py, check_*.py]   # what pytest collects (default: pytest's own config, else test_*.py and *_test.py)
+  infrastructure: [tests/support/**]      # test code that is never a test itself: it carries a change to the tests using it
+  shortlist: 5         # how many of the most relevant tests the plan names
 ```
 
 ### The base branch

@@ -117,15 +117,19 @@ impl ImpactReport {
 /// The folders pytest collects from by default (`testpaths` in pyproject.toml, pytest.ini,
 /// tox.ini or setup.cfg), each ending in `/`. None when no config names them.
 pub(super) fn pytest_testpaths(root: &Path) -> Option<Vec<String>> {
-    let norm = |v: Vec<String>| -> Option<Vec<String>> {
-        let v: Vec<String> = v
-            .into_iter()
-            .map(|d| d.trim().trim_start_matches("./").trim_end_matches('/').to_string())
-            .filter(|d| !d.is_empty() && !d.contains('*'))
-            .map(|d| format!("{d}/"))
-            .collect();
-        (!v.is_empty()).then_some(v)
-    };
+    let v: Vec<String> = pytest_option(root, "testpaths")?
+        .into_iter()
+        .map(|d| d.trim().trim_start_matches("./").trim_end_matches('/').to_string())
+        .filter(|d| !d.is_empty() && !d.contains('*'))
+        .map(|d| format!("{d}/"))
+        .collect();
+    (!v.is_empty()).then_some(v)
+}
+
+/// A list option of pytest's config (`testpaths`, `python_files`), from pyproject.toml,
+/// pytest.ini, tox.ini or setup.cfg, as pytest reads them. None when no config sets it.
+pub(super) fn pytest_option(root: &Path, key: &str) -> Option<Vec<String>> {
+    let some = |v: Vec<String>| (!v.is_empty()).then_some(v);
     if let Ok(t) = std::fs::read_to_string(root.join("pyproject.toml"))
         && let Ok(v) = t.parse::<toml::Table>()
     {
@@ -133,12 +137,12 @@ pub(super) fn pytest_testpaths(root: &Path) -> Option<Vec<String>> {
             .get("tool")
             .and_then(|t| t.get("pytest"))
             .and_then(|p| p.get("ini_options").or(Some(p)))
-            .and_then(|o| o.get("testpaths"));
+            .and_then(|o| o.get(key));
         match tp {
             Some(toml::Value::Array(a)) => {
-                return norm(a.iter().filter_map(|x| x.as_str().map(String::from)).collect());
+                return some(a.iter().filter_map(|x| x.as_str().map(String::from)).collect());
             }
-            Some(toml::Value::String(s)) => return norm(s.split_whitespace().map(String::from).collect()),
+            Some(toml::Value::String(s)) => return some(s.split_whitespace().map(String::from).collect()),
             _ => {}
         }
     }
@@ -167,67 +171,172 @@ pub(super) fn pytest_testpaths(root: &Path) -> Option<Vec<String>> {
                 break;
             }
             if let Some((k, v)) = l.split_once('=')
-                && k.trim() == "testpaths"
+                && k.trim() == key
             {
                 found = Some(v.split_whitespace().map(String::from).collect());
             }
         }
         if let Some(f) = found {
-            return norm(f);
+            return some(f);
         }
     }
     None
 }
 
-/// Test commands: pytest with the selected Python test files, and each JS/Rust/Go package's own
-/// test command when one of its tests (or, for Rust and Go, its code) is affected.
-pub(super) fn commands_for(tests: &BTreeSet<String>, packages: &[Package], pk: &mut Packages) -> Vec<String> {
-    let mut cmds = Vec::new();
-    let py: Vec<&String> = tests.iter().filter(|t| t.ends_with(".py") && !t.ends_with("conftest.py")).collect();
-    if !py.is_empty() {
-        let mut c = String::from("pytest");
-        for t in &py {
-            c.push(' ');
-            c.push_str(&shell_quote(t));
+/// One command of the plan: what it runs, and why.
+#[derive(Debug, Clone, Serialize)]
+pub struct Planned {
+    pub command: String,
+    /// The package it tests (its folder, `.` for the root), when it is one package's.
+    pub package: Option<String>,
+    /// The test files it runs; empty when it runs a whole package.
+    pub tests: Vec<String>,
+    /// Why it runs: the reason chain of its most relevant test, or what changed in the package.
+    pub why: String,
+}
+
+fn rel_to(dir: &str, f: &str) -> String {
+    if dir.is_empty() { f.to_string() } else { f.strip_prefix(&format!("{dir}/")).unwrap_or(f).to_string() }
+}
+
+fn args(dir: &str, tests: &[&String]) -> String {
+    tests.iter().map(|t| shell_quote(&rel_to(dir, t))).collect::<Vec<_>>().join(" ")
+}
+
+/// Why a command over `tests` runs: how many, and the reason chain of the first.
+fn tests_why(tests: &[&String], why: &dyn Fn(&str) -> String) -> String {
+    match tests {
+        [] => String::new(),
+        [t] => why(t),
+        [t, ..] => format!("{} test files; the first: {}", tests.len(), why(t)),
+    }
+}
+
+/// Test commands: the project's own command for a package (`test.commands`), pytest with the
+/// selected Python test files, `dotnet test` filtered to the selected classes, a JS package's
+/// vitest or jest script with its selected test files, and each Rust or Go package's own test
+/// command when its code is changed or affected. `tests` are the runnable selected tests; `why`
+/// gives a test's reason chain.
+pub(super) fn commands_for(
+    tests: &BTreeSet<String>,
+    packages: &[Package],
+    pk: &mut Packages,
+    own: &BTreeMap<String, String>,
+    why: &dyn Fn(&str) -> String,
+) -> Vec<Planned> {
+    let mut out: Vec<Planned> = Vec::new();
+    // The project's own commands first: the tests of each package that has one.
+    let mut by_own: BTreeMap<String, Vec<&String>> = BTreeMap::new();
+    let mut rest: Vec<&String> = Vec::new();
+    for t in tests {
+        let owner = pk.owner(t);
+        let key = owner.as_deref().map(|d| if d.is_empty() { "." } else { d }).unwrap_or(".");
+        // The nearest package with a command of its own, or the root's.
+        let hit = own
+            .keys()
+            .filter(|k| *k == "." || key == k.as_str() || key.starts_with(&format!("{k}/")))
+            .max_by_key(|k| k.len());
+        match hit {
+            Some(k) => by_own.entry(k.clone()).or_default().push(t),
+            None => rest.push(t),
         }
-        cmds.push(c);
+    }
+    for (dir, ts) in &by_own {
+        let d = if dir == "." { "" } else { dir.as_str() };
+        let cmd = own[dir].replace("{tests}", &args(d, ts));
+        out.push(Planned {
+            command: cmd.trim().to_string(),
+            package: Some(dir.clone()),
+            tests: ts.iter().map(|t| t.to_string()).collect(),
+            why: tests_why(ts, why),
+        });
+    }
+    let py: Vec<&String> = rest.iter().copied().filter(|t| t.ends_with(".py")).collect();
+    if !py.is_empty() {
+        out.push(Planned {
+            command: format!("pytest {}", args("", &py)),
+            package: None,
+            tests: py.iter().map(|t| t.to_string()).collect(),
+            why: tests_why(&py, why),
+        });
     }
     // C#: `dotnet test` per test project, filtered to the selected test classes (file name = class
     // name by convention); the whole project when the selection is large.
-    let mut cs: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for t in tests.iter().filter(|t| t.ends_with(".cs")) {
+    let mut cs: BTreeMap<String, Vec<&String>> = BTreeMap::new();
+    for t in rest.iter().copied().filter(|t| t.ends_with(".cs")) {
         if let Some(d) = pk.owner(t) {
-            let stem = t.rsplit('/').next().unwrap_or(t).trim_end_matches(".cs").to_string();
-            cs.entry(d).or_default().insert(stem);
+            cs.entry(d).or_default().push(t);
         }
     }
-    for (dir, classes) in cs {
+    for (dir, ts) in cs {
         let Some(m) = pk.manifest(&dir) else { continue };
         let Some(base) = m.command.clone().filter(|_| m.kind == "dotnet-test") else { continue };
-        if classes.len() > 60 {
-            cmds.push(base);
+        let classes: BTreeSet<String> =
+            ts.iter().map(|t| t.rsplit('/').next().unwrap_or(t).trim_end_matches(".cs").to_string()).collect();
+        let command = if classes.len() > 60 {
+            base
         } else {
             let filter = classes.iter().map(|c| format!("FullyQualifiedName~{c}")).collect::<Vec<_>>().join("|");
-            cmds.push(format!("{base} --filter {}", shell_quote(&filter)));
-        }
-    }
-    let js_test_pkgs: BTreeSet<String> = tests
-        .iter()
-        .filter(|t| [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"].iter().any(|e| t.ends_with(e)))
-        .filter_map(|t| pk.owner(t))
-        .collect();
-    for p in packages {
-        let Some(cmd) = &p.command else { continue };
-        let wanted = match p.kind.as_str() {
-            "cargo" | "go" => true,
-            "npm" => js_test_pkgs.contains(&p.dir),
-            _ => false,
+            format!("{base} --filter {}", shell_quote(&filter))
         };
-        if wanted && !cmds.contains(cmd) {
-            cmds.push(cmd.clone());
+        out.push(Planned {
+            command,
+            package: Some(dir.clone()),
+            tests: ts.iter().map(|t| t.to_string()).collect(),
+            why: tests_why(&ts, why),
+        });
+    }
+    // JS: a package whose test script is one vitest or jest command runs just its selected test
+    // files; any other script runs whole.
+    let mut js: BTreeMap<String, Vec<&String>> = BTreeMap::new();
+    for t in rest
+        .iter()
+        .copied()
+        .filter(|t| [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"].iter().any(|e| t.ends_with(e)))
+    {
+        if let Some(d) = pk.owner(t) {
+            js.entry(d).or_default().push(t);
         }
     }
-    cmds
+    for p in packages.iter().filter(|p| p.kind == "npm") {
+        let (Some(cmd), Some(ts)) = (&p.command, js.get(&p.dir)) else { continue };
+        let (command, tests, why) = match pk.js_runner(&p.dir) {
+            Some(runner) => {
+                let mut a = args(&p.dir, ts);
+                if runner == "vitest-watch" {
+                    a.push_str(" --run");
+                }
+                a.push_str(" --passWithNoTests");
+                let command = if pk.pm == "npm" { format!("{cmd} -- {a}") } else { format!("{cmd} {a}") };
+                (command, ts.iter().map(|t| t.to_string()).collect(), tests_why(ts, why))
+            }
+            None => (
+                cmd.clone(),
+                vec![],
+                format!(
+                    "the whole package: its test script isn't one vitest or jest command (set `test.commands` for `{}` in .gittem/project.yaml to run only the selected files); {}",
+                    if p.dir.is_empty() { "." } else { &p.dir },
+                    tests_why(ts, why)
+                ),
+            ),
+        };
+        if !out.iter().any(|o| o.command == command) {
+            out.push(Planned { command, package: Some(p.dir.clone()), tests, why });
+        }
+    }
+    for p in packages.iter().filter(|p| matches!(p.kind.as_str(), "cargo" | "go")) {
+        let Some(cmd) = &p.command else { continue };
+        if out.iter().any(|o| &o.command == cmd) {
+            continue;
+        }
+        let why = match (p.changed, p.impacted) {
+            (0, i) => format!("{i} of its files use the change"),
+            (c, 0) => format!("{c} of its files changed"),
+            (c, i) => format!("{c} of its files changed, {i} use the change"),
+        };
+        out.push(Planned { command: cmd.clone(), package: Some(p.dir.clone()), tests: vec![], why });
+    }
+    out
 }
 
 pub(crate) fn shell_quote(s: &str) -> String {
@@ -249,7 +358,7 @@ pub(super) struct Packages {
     root: PathBuf,
     owners: HashMap<String, Option<String>>,
     manifests: HashMap<String, Option<Manifest>>,
-    pm: &'static str,
+    pub(super) pm: &'static str,
 }
 
 impl Packages {
@@ -295,6 +404,26 @@ impl Packages {
             self.owners.insert(x, None);
         }
         None
+    }
+
+    /// The runner a JS package's `test` script is, when it is one vitest or jest command:
+    /// `vitest`, `vitest-watch` (vitest without `run`, which watches in a terminal) or `jest`.
+    pub(super) fn js_runner(&self, dir: &str) -> Option<&'static str> {
+        let text = std::fs::read_to_string(self.root.join(dir).join("package.json")).ok()?;
+        let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let s = v["scripts"]["test"].as_str()?;
+        if s.contains("&&") || s.contains(';') || s.contains('|') {
+            return None;
+        }
+        let words: Vec<&str> = s.split_whitespace().collect();
+        let at = words
+            .iter()
+            .position(|w| *w == "vitest" || w.ends_with("/vitest") || *w == "jest" || w.ends_with("/jest"))?;
+        if words[at].ends_with("jest") {
+            return Some("jest");
+        }
+        let runs = words[at + 1..].iter().any(|w| *w == "run" || *w == "--run");
+        Some(if runs { "vitest" } else { "vitest-watch" })
     }
 
     pub(super) fn manifest(&mut self, dir: &str) -> Option<&Manifest> {
