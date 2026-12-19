@@ -16,7 +16,7 @@
 //! messages reach agents marked as coming from another person.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
 
@@ -286,8 +286,8 @@ pub struct Team {
     /// Per reader: messages acknowledged one by one, by id. `acks.jsonl` records each
     /// acknowledgement: when, which reader, which messages, and who (agent, branch).
     acked: Mutex<HashMap<String, HashSet<String>>>,
-    /// project id → repo id, computed once per project.
-    repos: Mutex<HashMap<String, String>>,
+    /// project id → its repo id, read again when the repository's git config changes.
+    repos: Mutex<HashMap<String, KnownRepo>>,
     dir: PathBuf,
     pub http: reqwest::Client,
 }
@@ -447,7 +447,10 @@ impl Team {
     /// which are never shared.
     pub fn repo_of(&self, project: &super::projects::Project) -> Option<String> {
         let mut m = self.repos.lock().unwrap();
-        let r = m.entry(project.id.clone()).or_insert_with(|| crate::parse_cache::repo_id(&project.path)).clone();
+        if let Some(k) = known_repo(&project.path, m.get(&project.id)) {
+            m.insert(project.id.clone(), k);
+        }
+        let r = m.get(&project.id).map(|k| k.repo.clone())?;
         (!r.starts_with('/')).then_some(r)
     }
 
@@ -535,4 +538,28 @@ impl Team {
         }
         self.peer(author).map(|p| p.user).unwrap_or_else(|| author[..8].to_string())
     }
+}
+
+/// A project's repo id, with the git config it came from: a remote added or changed later
+/// changes that file.
+#[derive(Debug, Clone)]
+struct KnownRepo {
+    repo: String,
+    config: Option<PathBuf>,
+    modified: Option<std::time::SystemTime>,
+}
+
+/// The project's repo id, read again when its git config changed since `cached`; None when
+/// `cached` still holds.
+fn known_repo(path: &Path, cached: Option<&KnownRepo>) -> Option<KnownRepo> {
+    let modified = |f: &Path| f.metadata().ok()?.modified().ok();
+    if let Some(k) = cached
+        && k.config.as_deref().is_none_or(|f| modified(f) == k.modified)
+    {
+        return None;
+    }
+    let config = crate::git::read_trimmed(path, &["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .map(|d| PathBuf::from(d).join("config"));
+    let modified = config.as_deref().and_then(modified);
+    Some(KnownRepo { repo: crate::parse_cache::repo_id(path), config, modified })
 }

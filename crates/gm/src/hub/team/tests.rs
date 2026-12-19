@@ -129,3 +129,20 @@ fn knows_a_hub_on_this_machine() {
         assert!(!views::on_this_machine(u), "{u}");
     }
 }
+
+#[test]
+fn a_remote_added_later_is_seen() {
+    let dir = std::env::temp_dir().join(format!("gm-team-remote-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = |args: &[&str]| {
+        std::process::Command::new("git").arg("-C").arg(&dir).args(args).output().unwrap();
+    };
+    git(&["init", "-q"]);
+    let first = known_repo(&dir, None).unwrap();
+    assert!(first.repo.starts_with('/'), "no remote yet: {first:?}");
+    assert!(known_repo(&dir, Some(&first)).is_none(), "unchanged config: kept");
+    git(&["remote", "add", "origin", "git@github.com:acme/app.git"]);
+    let now = known_repo(&dir, Some(&first)).expect("the config changed");
+    assert_eq!(now.repo, "github.com/acme/app");
+    let _ = std::fs::remove_dir_all(&dir);
+}

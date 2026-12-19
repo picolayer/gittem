@@ -176,7 +176,6 @@ Known gaps after the fixes, each planned:
 - The default `comments` answer is about 18 KB, and the human output of `gm changelog check` and `gm design` isn't paged yet.
 - The GUI doesn't yet show where a team message came from.
 - Claude Code already loads path-scoped `.claude/rules` itself; the rules hook should leave those to it.
-- The hub reads a project's remotes once, until it restarts.
 
 Not planned, on the same evidence: more prompt-time hints matched on words, and general code search as a headline feature.
 
