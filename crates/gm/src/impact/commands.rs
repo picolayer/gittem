@@ -90,7 +90,8 @@ impl ImpactReport {
             c.extend(self.packages.iter().filter_map(|p| p.command.clone()).filter(|x| !x.starts_with("pytest")));
             c
         } else if run.is_empty() {
-            return None;
+            // No test files, but packages whose tests live in their code (Rust, Go) or run whole.
+            self.commands.iter().filter(|c| !c.starts_with("pytest")).cloned().collect()
         } else {
             self.commands.clone()
         };

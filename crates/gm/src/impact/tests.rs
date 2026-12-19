@@ -607,3 +607,16 @@ fn a_changed_hook_method_reaches_its_class_users() {
     );
     assert!(r.analyze(None, false).tests.is_empty());
 }
+
+/// A Rust package's tests live in its code: a change to it runs the package's tests.
+#[test]
+fn a_rust_change_runs_its_packages_tests() {
+    let r = Repo::new("cargo");
+    r.write("Cargo.toml", "[package]\nname = \"pricing\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    r.write("src/lib.rs", "pub fn total(a: u32) -> u32 {\n    a\n}\n");
+    r.commit("base");
+    r.write("src/lib.rs", "pub fn total(a: u32) -> u32 {\n    a + 0\n}\n");
+    let rep = r.analyze(None, false);
+    assert!(rep.tests.is_empty());
+    assert_eq!(rep.test_command(&r.0, None).as_deref(), Some("cargo test -p pricing"));
+}

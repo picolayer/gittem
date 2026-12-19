@@ -240,6 +240,9 @@ pub(crate) fn affected_tests(
     let e = &report.estimate;
     let what = match (&sel.full_suite, command.is_some()) {
         (Some(why), _) => format!("full suite: {why}"),
+        (None, true) if sel.tests == 0 => {
+            format!("no test files selected; {} affected package(s) run their own tests", report.plan.len())
+        }
         (None, true) => format!(
             "{} of {} test files, about {} tests ({}% of the suite's)",
             sel.tests, sel.tests_total, e.tests, e.percent
