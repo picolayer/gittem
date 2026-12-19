@@ -174,6 +174,32 @@ fn says_when_nothing_stands_out() {
 }
 
 #[test]
+fn ranks_test_infrastructure_like_code_for_questions_about_test_runs() {
+    let t = repo(&[
+        (
+            "conftest.py",
+            "import pytest\n\n@pytest.fixture(autouse=True)\ndef local_database_only(monkeypatch):\n    \"\"\"Fail the session unless the database host is local.\"\"\"\n    return monkeypatch\n".into(),
+        ),
+        ("tests/test_orders.py", "def test_orders_database_host():\n    \"\"\"The database host of an order.\"\"\"\n    assert True\n".into()),
+        ("tests/factories.py", "def make_order(host):\n    \"\"\"An order row for the test database.\"\"\"\n    return host\n".into()),
+        ("app/db.py", "def connect(host):\n    \"\"\"Open the database at host.\"\"\"\n    return host\n".into()),
+        ("app/orders.py", "def total(order):\n    return order.sum\n".into()),
+    ]);
+    let r = ask(
+        &t,
+        "Local test runs can write to a remote database: the session should fail unless the database host is local",
+    );
+    let conftest = rank(&r, "conftest.py").unwrap();
+    assert!(conftest <= 2, "{:#?}", r.files);
+    assert!(rank(&r, "tests/test_orders.py").is_none_or(|k| k > conftest), "{:#?}", r.files);
+    // A question about the code itself keeps tests and their machinery after it.
+    let r = ask(&t, "Connecting to a remote database host fails");
+    assert_eq!(r.files[0].path, "app/db.py", "{:#?}", r.files);
+    assert!(r.files.iter().find(|f| f.path == "conftest.py").is_some_and(|f| f.score < 0.5), "{:#?}", r.files);
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+#[test]
 fn a_camel_case_field_finds_its_snake_case_resolver() {
     assert_eq!(snake_case("cartTotal").as_deref(), Some("cart_total"));
     assert_eq!(snake_case("userHTTPRoutes").as_deref(), Some("user_http_routes"));

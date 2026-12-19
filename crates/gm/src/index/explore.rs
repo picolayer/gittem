@@ -12,10 +12,10 @@
 //!   they use and are used by. A file much of the code uses gains as little from each step as
 //!   it gives.
 //!
-//! Test files come after code unless the question is about tests, and so do demos, examples and
-//! benchmarks unless it's about them. Each result says why it is there, and the answer says how
-//! clearly the first file is the one. No model is involved: the same tree and question give the
-//! same answer.
+//! Test files come after code unless the question is about tests (about how they run: then
+//! conftest files and test helpers rank like code), and so do demos, examples and benchmarks
+//! unless it's about them. Each result says why it is there, and the answer says how clearly the
+//! first file is the one. No model is involved: the same tree and question give the same answer.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -251,6 +251,37 @@ pub struct Explored {
     /// Files the question named that aren't in the index.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_found: Vec<String>,
+}
+
+/// `explore:` in .gittem/project.yaml, for repositories whose layout gittem can't tell.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Settings {
+    /// Test files that are infrastructure rather than tests, as globs (`tests/support/**`),
+    /// besides conftest files and the files in test folders that aren't test cases.
+    pub test_infrastructure: Vec<String>,
+}
+
+impl Settings {
+    pub fn read(root: &std::path::Path) -> Settings {
+        #[derive(serde::Deserialize, Default)]
+        struct ProjectFile {
+            #[serde(default)]
+            explore: Option<Settings>,
+        }
+        let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
+        serde_yaml_ng::from_str::<ProjectFile>(&y).ok().and_then(|f| f.explore).unwrap_or_default()
+    }
+
+    fn infrastructure(&self) -> globset::GlobSet {
+        let mut b = globset::GlobSetBuilder::new();
+        for g in &self.test_infrastructure {
+            if let Ok(g) = globset::Glob::new(g) {
+                b.add(g);
+            }
+        }
+        b.build().unwrap_or_else(|_| globset::GlobSet::empty())
+    }
 }
 
 pub struct Options {
@@ -517,7 +548,10 @@ impl CodeIndex {
         }
 
         // 5. Tests after code, unless asked for; demos, examples and benchmarks too, unless the
-        // question is about them.
+        // question is about them. A question about how the tests run (their fixtures, database,
+        // session) ranks their infrastructure like code: conftest files and test helpers.
+        let settings = Settings::read(&self.root);
+        let infrastructure = settings.infrastructure();
         let tests_asked = opt.tests;
         let asides_asked = q.terms.iter().any(|t| {
             ["demo", "example", "sample", "playground", "bench", "stories", "storybook"]
@@ -526,13 +560,16 @@ impl CodeIndex {
         });
         let mut order: Vec<usize> = (0..nf).filter(|&f| score[f] > 0.0).collect();
         for &f in &order {
-            if (!tests_asked && is_test_path(&self.parsed[f].path))
-                || (!asides_asked && is_aside_path(&self.parsed[f].path))
-            {
+            let path = &self.parsed[f].path;
+            let test = is_test_path(path)
+                && !tests_asked
+                && !(q.about_test_runs && (!is_test_case(path) || infrastructure.is_match(path)));
+            if test || (!asides_asked && is_aside_path(path)) {
                 score[f] *= 0.35;
             }
         }
         order.sort_by(|&a, &b| score[b].total_cmp(&score[a]).then(a.cmp(&b)));
+
         let exact = |f: usize| why.get(&f).is_some_and(|w| w.iter().any(|r| is_exact(r)));
         let exact_first = order.first().is_some_and(|&f| exact(f));
         order.truncate(opt.limit);
@@ -757,6 +794,23 @@ fn symbol_score(s: &Symbol, q: &HashMap<u32, f32>) -> f32 {
 }
 
 pub(super) type TermsCell = OnceLock<FileTerms>;
+
+/// A test file that is a test case: `test_x.py`, `x_test.go`, `x.test.ts`, `XTests.cs`, or any file
+/// under `__tests__`. Other test files (conftest files, fixtures, helpers, factories) are the
+/// infrastructure the tests run on.
+fn is_test_case(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let file = lower.rsplit('/').next().unwrap_or(&lower);
+    file.starts_with("test_") && file != "test_utils.py" && file != "test_helpers.py"
+        || file.ends_with("_test.py")
+        || file.ends_with("_test.go")
+        || file.ends_with("_test.rs")
+        || file.ends_with("_spec.rb")
+        || file.ends_with("tests.cs")
+        || file.ends_with("test.cs")
+        || [".test.", ".spec.", ".e2e."].iter().any(|m| file.contains(m))
+        || lower.split('/').any(|d| d == "__tests__")
+}
 
 /// Code beside the product: demos, examples, samples, playgrounds, benchmarks, stories.
 fn is_aside_path(path: &str) -> bool {

@@ -20,6 +20,42 @@ pub(super) struct Question {
     pub(super) dotted: Vec<Vec<String>>,
     /// Identifiers written as code: backticked, CamelCase, snake_case, or in a code block.
     pub(super) idents: Vec<String>,
+    /// Whether it asks how the tests run (their fixtures, conftest files, database, session)
+    /// rather than about the code they test.
+    pub(super) about_test_runs: bool,
+}
+
+/// A question about how tests run names their machinery (`conftest`, a fixture, teardown) or
+/// says "test" next to a word for it: test runs, the test database, the test session.
+fn about_test_runs(text: &str) -> bool {
+    let mut words: Vec<String> = Vec::new();
+    each_word(text, |w| {
+        for p in parts(w) {
+            words.push(stem(&p.to_ascii_lowercase()));
+        }
+    });
+    let is = |w: &str, list: &[&str]| list.iter().any(|x| stem(x) == w);
+    let machinery = ["conftest", "fixture", "teardown", "xdist"];
+    let after_test = [
+        "run",
+        "runs",
+        "runner",
+        "session",
+        "suite",
+        "database",
+        "db",
+        "setup",
+        "helper",
+        "harness",
+        "isolation",
+        "environment",
+        "env",
+        "collection",
+        "seed",
+        "guard",
+    ];
+    let test = stem("test");
+    words.iter().any(|w| is(w, &machinery)) || words.windows(2).any(|p| p[0] == test && is(&p[1], &after_test))
 }
 
 const CODE_EXT: &[&str] = &[
@@ -276,7 +312,7 @@ pub(super) fn read_question(text: &str) -> Question {
             }
         }
     }
-    Question { terms, paths, dotted, idents }
+    Question { terms, paths, dotted, idents, about_test_runs: about_test_runs(text) }
 }
 
 #[cfg(test)]
@@ -303,6 +339,15 @@ mod tests {
             s.contains("Images next to") && s.contains("not a heading in code") && s.contains("removed { from"),
             "{s}"
         );
+    }
+
+    #[test]
+    fn tells_questions_about_how_tests_run() {
+        assert!(about_test_runs("Local test runs write to the shared database"));
+        assert!(about_test_runs("The `db_session` fixture leaks rows between tests"));
+        assert!(about_test_runs("tests/api/conftest.py builds its own settings"));
+        assert!(!about_test_runs("Login answers 401 instead of 403, with a test that pins it"));
+        assert!(!about_test_runs("The export job runs twice; add a test"));
     }
 
     #[test]
