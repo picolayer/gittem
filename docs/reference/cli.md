@@ -550,15 +550,15 @@ Branch `fix-retry` is 41 commits behind `origin/main` (the oldest one missing is
   develop: checked-out, 3 behind (checked out in /home/user/src/app-develop: `git pull --ff-only` there)
 ```
 
-The base is the important branch this one started from: of the default branch, `develop`, `dev` and `staging`, the one with the fewest of this branch's commits since they parted. Its remote copy (`origin/main`) is used when it has everything the local one has. On an important branch itself, the base is its remote copy and the command is `git pull --rebase`. `REF` measures against another ref instead.
+The base is [the base branch](#the-base-branch) every command uses: the important branch this one started from (of the default branch, `main`, `master`, `develop`, `dev` and `staging`), or on an important branch itself, its remote copy, with the command `git pull --rebase`. `REF` measures against another ref instead.
 
-It advises a rebase when the branch is behind and one of these holds: it is 30 commits behind or more, the oldest commit it's missing is 3 days old or more, or a file it changed (committed or not) also changed on the base. `branches:` in [project settings](#project-settings-gittemprojectyaml) changes the numbers. The [context hooks](../guide/agents.md#context-without-asking) tell an agent the same at the start of a session, and again during it when the base moves and it gets worse: another file changed on both sides, or another threshold crossed.
+It advises a rebase when the branch is behind and one of these holds: it is 30 commits behind or more, the oldest commit it's missing is 3 days old or more, a file it changed (committed or not) also changed on the base, or the base changed the agents' instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/rules` and the like). Then it lists those files, removed and added first, so an agent doesn't follow rules the team has since changed, and says how to read the current ones (`git show origin/main:<path>`). `branches:` in [project settings](#project-settings-gittemprojectyaml) changes the numbers. The [context hooks](../guide/agents.md#context-without-asking) tell an agent the same at the start of a session, and again during it when the base moves and it gets worse: another file changed on both sides, or another threshold crossed.
 
 Below the answer are the important branches and where each stands against the remote: `current`, `behind`, `checked-out` (behind, but in use), `ahead` (commits not pushed), `diverged`, `no-local` or `not-on-remote`.
 
 `--refresh` fetches the important branches first and fast-forwards the local ones that are only behind and checked out nowhere. The hub does this for every project every 5 minutes: it fetches only those branches, with no tags and no prompt for credentials, updates only the remote's copies (`origin/main`), and moves a local branch only when it's checked out nowhere and has no commits of its own. A working tree is never touched. When the default branch moves, each worktree with a change of its own is told what the new commits mean for it ([base moves](../guide/in-flight.md#the-base-moved-does-it-matter)). `fetch: false` in `branches:`, or `GITTEM_FETCH=off`, turns the fetching off.
 
-`--json` prints `{branch, important}`: `branch` has `base`, `behind`, `ahead`, `days`, `both_changed`, `rebase`, `why` and `command`.
+`--json` prints `{branch, important}`: `branch` has `base`, `behind`, `ahead`, `days`, `both_changed`, `instructions` (`[path, "added" | "changed" | "removed"]`), `rebase`, `why` and `command`.
 
 ## `gm test`
 
@@ -1066,6 +1066,7 @@ branches:              # the base of a change, gm base, and the hub keeping bran
   every: 300           # seconds between fetches
   rebase_after_commits: 30
   rebase_after_days: 3
+  instructions: [CLAUDE.md, docs/agents]   # agent instructions to compare with the base (default: CLAUDE.md, AGENTS.md and GEMINI.md anywhere, .claude/rules, skills, agents and commands, .cursor/rules, Copilot's)
 release:               # gm changelog release
   files: [crates/app/Cargo.toml, web/package.json]   # set the new version in these
   tag: v{version}      # the release tag (the default)
