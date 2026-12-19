@@ -14,6 +14,9 @@ use super::{ImpactReport, Package};
 pub struct Selection {
     pub base: Option<String>,
     pub base_sha: Option<String>,
+    /// Why that base (when gm picked it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_reason: Option<String>,
     pub rev: Option<String>,
     pub changed_files: usize,
     /// Test paths run (files, or directories for a changed conftest.py); 0 on a full run.
@@ -29,6 +32,7 @@ impl ImpactReport {
         Selection {
             base: self.base.base.clone(),
             base_sha: self.base.base_sha.clone(),
+            base_reason: self.base.reason.clone(),
             rev: self.rev.clone(),
             changed_files: self.changed.len(),
             tests: if self.full_suite.is_some() { 0 } else { run.len() },

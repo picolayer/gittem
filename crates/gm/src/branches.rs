@@ -18,8 +18,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Branches kept current besides the default branch (default: develop, dev and staging,
-    /// when the remote has them).
+    /// The default branch, the one changes merge into (default: the remote's HEAD, else main or
+    /// master). For repositories whose remote HEAD isn't set, or isn't the integration branch.
+    pub default: Option<String>,
+    /// Branches kept current besides the default branch (default: main, master, develop, dev and
+    /// staging, when the remote has them).
     pub keep_current: Option<Vec<String>>,
     /// Whether the hub fetches them (default: yes; GITTEM_FETCH=off turns it off everywhere).
     pub fetch: bool,
@@ -33,7 +36,14 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { keep_current: None, fetch: true, every: 300, rebase_after_commits: 30, rebase_after_days: 3 }
+        Settings {
+            default: None,
+            keep_current: None,
+            fetch: true,
+            every: 300,
+            rebase_after_commits: 30,
+            rebase_after_days: 3,
+        }
     }
 }
 
@@ -75,28 +85,98 @@ pub fn remote(root: &Path) -> Option<String> {
     (remotes.len() == 1).then(|| remotes[0].to_string())
 }
 
-/// The default branch's short name: the remote's HEAD, else main or master.
-fn default_branch(root: &Path, remote: Option<&str>) -> Option<String> {
+/// The default branch's short name, and how it was found: `branches: default:`, else the
+/// remote's HEAD, else the first of main, master, develop and trunk that exists.
+fn default_branch(root: &Path, remote: Option<&str>, s: &Settings) -> Option<(String, String)> {
+    if let Some(d) = s.default.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        return Some((d.to_string(), "the default branch set in .gittem/project.yaml".into()));
+    }
     if let Some(r) = remote
         && let Some(h) = git::read_trimmed(root, &["symbolic-ref", "--quiet", &format!("refs/remotes/{r}/HEAD")])
+        && let Some((_, b)) = h.rsplit_once(&format!("refs/remotes/{r}/"))
     {
-        return h.rsplit_once(&format!("refs/remotes/{r}/")).map(|(_, b)| b.to_string());
+        return Some((b.to_string(), format!("the default branch of `{r}`")));
     }
-    ["main", "master"]
+    let b = ["main", "master", "develop", "trunk"]
         .into_iter()
-        .find(|b| sha(root, b).is_some() || remote.is_some_and(|r| sha(root, &format!("{r}/{b}")).is_some()))
-        .map(str::to_string)
+        .find(|b| sha(root, b).is_some() || remote.is_some_and(|r| sha(root, &format!("{r}/{b}")).is_some()))?;
+    let why = match remote {
+        Some(r) => format!(
+            "assumed: `{r}/HEAD` isn't set (`git remote set-head {r} --auto`, or `branches: default:` in \
+             .gittem/project.yaml)"
+        ),
+        None => "assumed: the repository has no remote".into(),
+    };
+    Some((b.to_string(), why))
+}
+
+/// A ref to measure a change against, and why that one: shown next to every count of changes.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Base {
+    /// e.g. `origin/develop`.
+    pub name: String,
+    pub why: String,
+}
+
+/// The default branch as a ref: the remote's copy when there is one, else the local branch.
+pub fn default_ref(root: &Path) -> Option<Base> {
+    let remote = remote(root);
+    let (b, why) = default_branch(root, remote.as_deref(), &settings(root))?;
+    let theirs = remote.map(|r| format!("{r}/{b}")).filter(|r| sha(root, r).is_some());
+    let name = theirs.or_else(|| sha(root, &b).map(|_| b))?;
+    Some(Base { name, why })
+}
+
+/// What a checkout's change is measured against. On a long-lived branch: its copy on the remote.
+/// Elsewhere: the long-lived branch it was started from, the one with the fewest commits of this
+/// branch since they parted (one that hasn't moved since, then the default branch, on a tie).
+pub fn base(root: &Path) -> Option<Base> {
+    let s = settings(root);
+    let remote = remote(root);
+    let branch = git::read_trimmed(root, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD");
+    let def = default_branch(root, remote.as_deref(), &s);
+    let imp = important_from(root, &s, remote.as_deref(), def.as_ref().map(|(b, _)| b.clone()));
+    if let Some(b) = branch.filter(|b| imp.contains(b)) {
+        let kind =
+            if def.as_ref().is_some_and(|(d, _)| *d == b) { "the default branch" } else { "a long-lived branch" };
+        return Some(match remote.as_deref().map(|r| format!("{r}/{b}")).filter(|r| sha(root, r).is_some()) {
+            Some(r) => Base { name: r, why: format!("`{b}` is {kind}: its copy on the remote") },
+            None => Base { why: format!("`{b}` is {kind} with no copy on a remote: its last commit"), name: b },
+        });
+    }
+    let (i, name) =
+        imp.iter().enumerate().filter_map(|(i, b)| freshest(root, remote.as_deref(), b).map(|r| (i, r))).min_by_key(
+            |(i, r)| {
+                // Fewest commits of this branch since they parted; on a tie, one that hasn't moved
+                // since (a hotfix from main isn't measured against a develop that contains main);
+                // then the default branch.
+                let own = git::read_trimmed(root, &["merge-base", "HEAD", r])
+                    .map(|mb| count(root, &format!("{mb}..HEAD")))
+                    .unwrap_or(u64::MAX);
+                (own, count(root, &format!("HEAD..{r}")) > 0, *i)
+            },
+        )?;
+    let why = match (i, def) {
+        (0, Some((_, why))) => why,
+        _ => format!("the long-lived branch this one was started from (`{}`)", imp[i]),
+    };
+    Some(Base { name, why })
 }
 
 /// The important branches, default branch first.
 pub fn important(root: &Path, s: &Settings) -> Vec<String> {
     let remote = remote(root);
-    let mut out: Vec<String> = default_branch(root, remote.as_deref()).into_iter().collect();
+    let def = default_branch(root, remote.as_deref(), s).map(|(b, _)| b);
+    important_from(root, s, remote.as_deref(), def)
+}
+
+fn important_from(root: &Path, s: &Settings, remote: Option<&str>, default: Option<String>) -> Vec<String> {
+    let mut out: Vec<String> = default.into_iter().collect();
     let extra: Vec<String> = match &s.keep_current {
         Some(list) => list.clone(),
-        None => ["develop", "dev", "staging"]
+        None => ["main", "master", "develop", "dev", "staging"]
             .iter()
-            .filter(|b| remote.as_deref().is_some_and(|r| sha(root, &format!("{r}/{b}")).is_some()))
+            .filter(|b| remote.is_some_and(|r| sha(root, &format!("{r}/{b}")).is_some()))
             .map(|b| b.to_string())
             .collect(),
     };
@@ -299,21 +379,12 @@ pub fn behind(root: &Path, s: &Settings, base: Option<&str>) -> Option<Behind> {
     let (base, short) = match base {
         Some(b) => (b.to_string(), b.rsplit('/').next().unwrap_or(b).to_string()),
         None => {
-            // On an important branch itself: its remote copy. Else the important branch with the
-            // fewest commits of this one since they parted (the one it was started from).
-            let imp = important(root, s);
-            if let Some(b) = branch.as_ref().filter(|b| imp.contains(b)) {
-                let r = remote.as_deref().map(|r| format!("{r}/{b}")).filter(|r| sha(root, r).is_some())?;
-                (r, b.clone())
-            } else {
-                imp.iter().filter_map(|b| freshest(root, remote.as_deref(), b).map(|r| (r, b.clone()))).min_by_key(
-                    |(r, _)| {
-                        git::read_trimmed(root, &["merge-base", "HEAD", r])
-                            .map(|mb| count(root, &format!("{mb}..HEAD")))
-                            .unwrap_or(u64::MAX)
-                    },
-                )?
+            let b = self::base(root)?.name;
+            if branch.as_ref() == Some(&b) {
+                return None;
             }
+            let short = remote.as_deref().and_then(|r| b.strip_prefix(&format!("{r}/"))).unwrap_or(&b).to_string();
+            (b, short)
         }
     };
     let base_sha = sha(root, &base)?;
@@ -511,6 +582,63 @@ mod tests {
         refresh(&me, &few, true);
         let b = behind(&me, &few, None).unwrap();
         assert!(b.rebase && b.both_changed.is_empty() && b.why.as_deref() == Some("2 commits behind"), "{b:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A remote whose default branch is `develop`, and a local `main` far behind: a clean
+    /// checkout of develop has no change, a feature branch only its own, a hotfix branch from
+    /// main is measured against main, and the setting wins over the remote.
+    #[test]
+    fn the_base_follows_the_remote_default_branch() {
+        let d = std::env::temp_dir().join(format!("gm-base-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (up, me) = (d.join("up"), d.join("me"));
+        std::fs::create_dir_all(&up).unwrap();
+        run(&up, &["init", "-q", "-b", "main"]);
+        commit(&up, "a.txt", "1\n");
+        run(&up, &["checkout", "-qb", "develop"]);
+        for i in 0..5 {
+            commit(&up, &format!("d{i}.txt"), "x\n");
+        }
+        run(&d, &["clone", "-q", up.to_str().unwrap(), "me"]);
+        run(&me, &["branch", "main", "origin/main"]);
+
+        let base_of = |dir: &Path| base(dir).map(|b| (b.name, b.why)).unwrap();
+        let changed = |dir: &Path| {
+            let b = crate::checks::resolve_base(dir, None, None);
+            (b.base.clone().unwrap(), crate::checks::changed_files(dir, &b).unwrap())
+        };
+        // On develop itself: nothing changed.
+        let (name, why) = base_of(&me);
+        assert_eq!(name, "origin/develop");
+        assert!(why.contains("default branch"), "{why}");
+        assert_eq!(changed(&me), ("origin/develop".to_string(), vec![]));
+
+        // A feature branch from develop: its own file only.
+        run(&me, &["checkout", "-qb", "feature"]);
+        commit(&me, "f.txt", "f\n");
+        assert_eq!(changed(&me), ("origin/develop".to_string(), vec!["f.txt".to_string()]));
+        assert_eq!(base_of(&me).1, "the default branch of `origin`");
+        assert_eq!(crate::diagnostics::merge_base(&me, None).unwrap(), sha(&me, "origin/develop").unwrap());
+
+        // A hotfix branch from main: against main.
+        run(&me, &["checkout", "-qb", "hotfix", "origin/main"]);
+        commit(&me, "h.txt", "h\n");
+        assert_eq!(changed(&me), ("origin/main".to_string(), vec!["h.txt".to_string()]));
+        assert!(base_of(&me).1.contains("started from (`main`)"), "{:?}", base_of(&me));
+
+        // Detached at develop's tip (a CI checkout, an agent's scratch worktree): nothing changed.
+        run(&me, &["checkout", "-q", "--detach", "origin/develop"]);
+        assert_eq!(changed(&me), ("origin/develop".to_string(), vec![]));
+
+        // Without origin/HEAD, gm says it assumed main; the setting overrides that.
+        run(&me, &["remote", "set-head", "origin", "-d"]);
+        let assumed = default_ref(&me).unwrap();
+        assert!(assumed.name == "origin/main" && assumed.why.starts_with("assumed"), "{assumed:?}");
+        std::fs::create_dir_all(me.join(".gittem")).unwrap();
+        std::fs::write(me.join(".gittem/project.yaml"), "branches:\n  default: develop\n").unwrap();
+        assert_eq!(base_of(&me), ("origin/develop".into(), "the default branch set in .gittem/project.yaml".into()));
+        assert_eq!(crate::hub::worktrees::default_branch(&me).as_deref(), Some("origin/develop"));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

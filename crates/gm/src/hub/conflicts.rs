@@ -342,9 +342,12 @@ pub fn compute(
     // isn't checked out in one.
     // Long-lived branches work can target; a worktree targets the one it branched from most recently.
     let mut targets: Vec<String> = vec![base.to_string()];
-    for b in ["origin/main", "origin/master", "origin/develop", "origin/staging", "origin/release"] {
-        if !targets.iter().any(|t| t == b) && git::read(root, &["rev-parse", "--verify", "--quiet", b]).is_some() {
-            targets.push(b.to_string());
+    let remote = crate::branches::remote(root).unwrap_or_else(|| "origin".into());
+    let long_lived = crate::branches::important(root, &crate::branches::settings(root));
+    for b in long_lived.iter().map(String::as_str).chain(["main", "master", "release"]).map(|b| format!("{remote}/{b}"))
+    {
+        if !targets.contains(&b) && git::read(root, &["rev-parse", "--verify", "--quiet", &b]).is_some() {
+            targets.push(b);
         }
     }
     struct Item {

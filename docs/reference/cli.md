@@ -417,7 +417,7 @@ gm check [OPTIONS]
 | Flag | Meaning |
 |---|---|
 | `--repo <PATH>` | Repository to check (default `.`) |
-| `--base <REV>` | Base revision for the change (default: `base:` in the file, else main/master, else HEAD) |
+| `--base <REV>` | Base revision for the change (default: `base:` in the file, else [the base branch](#the-base-branch)) |
 | `--all` | Check the whole tree instead of only the change |
 | `--message-file <FILE>` | Check one commit message (`-` reads standard input) against the `commit_message` checks instead: the `commit-msg` git hook runs `gm check --message-file "$1"` |
 | `--json` | Print the report as JSON (same shape as `GET /api/checks`) |
@@ -481,7 +481,7 @@ gm diag [--repo <PATH>] [--base <REV>] [--jobs typecheck,lint] [--json]
 
 | Flag | Meaning |
 |---|---|
-| `--base <REV>` | Compare with this revision (default: merge-base with main/master) |
+| `--base <REV>` | Compare with this revision (default: the merge-base with [the base branch](#the-base-branch)) |
 | `--jobs <LIST>` | Which jobs to run (default `typecheck,lint`) |
 | `--json` | Print the full report |
 
@@ -572,7 +572,7 @@ gm test --affected [OPTIONS]
 |---|---|
 | `--affected` | Select only the affected tests. Required: it is the only mode; run a full suite with its own command. |
 | `--repo <PATH>` | Repository to test (default `.`) |
-| `--base <REV>` | Base revision (default: main/master merge-base) |
+| `--base <REV>` | Base revision (default: the merge-base with [the base branch](#the-base-branch)) |
 | `--rev <REV>` | Select for this one commit (against its parent), or for a range `A..B` (what B changed since A), instead of the working tree |
 | `--cmd <CMD>` | Command to run, with `{tests}` replaced by the selected paths, e.g. `"uv run pytest -n 8 {tests}"`. Default: `pytest`, `cargo test -p`, `pnpm --filter`, `go test` as fits. |
 | `--depth <N>` | How far to follow dependents (default 2) |
@@ -762,7 +762,7 @@ gm changelog [diff|check|add|pending|release] [--repo <PATH>]
 
 | Subcommand | What it does |
 |---|---|
-| `diff` (default) | Public declarations, routes and migrations the change adds, removes or changes, and the version bump that asks for. `--base <REF>` (default: the default branch), `--rev <SHA>` for one commit against its parent, `--json`. |
+| `diff` (default) | Public declarations, routes and migrations the change adds, removes or changes, and the version bump that asks for. `--base <REF>` (default: [the base branch](#the-base-branch)), `--rev <SHA>` for one commit against its parent, `--json`. |
 | `check` | Exit `1` when the change moves the public surface without an entry, or can break callers and no entry says whether it does; prints a draft entry. `--base`, `--json`. |
 | `add [TEXT]` | Write this branch's entry in `.gittem/changes/`. `-t/--type` (`added`, `changed`, `deprecated`, `removed`, `fixed`, `security`), `--breaking` or `--not-breaking`, `--scope`, `--id` (file name; default the branch). Without TEXT or `--type`, both come from the change. |
 | `pending` | The entries waiting for a release and the version they ask for, and what the commits since the last release tag ask for (read as Conventional Commits). `--json`. |
@@ -787,7 +787,7 @@ gm coverage [--repo <PATH>] [--affected [--base <REV>]] [--history] [--json]
 |---|---|
 | (none) | Run the whole suite under coverage and add the result to the history |
 | `--affected` | Run only the tests the change affects (as `gm test --affected` selects them), and show which changed code lines none of them run |
-| `--base <REV>` | With `--affected`: the base revision (default: merge-base with main/master) |
+| `--base <REV>` | With `--affected`: the base revision (default: the merge-base with [the base branch](#the-base-branch)) |
 | `--history` | Print the history: one line per kept run, with the change from the previous full run |
 | `--json` | Print the result as JSON |
 
@@ -1059,8 +1059,9 @@ tools:                 # the tools per language and job (gm tools); `off` turns 
     lint: off
 diagnostics: off       # don't type-check and lint worktrees automatically after edits
 coverage: track        # run the full suite under coverage each time the default branch moves
-branches:              # gm base, and the hub keeping branches current
-  keep_current: [develop, release]   # besides the default branch (default: develop, dev, staging)
+branches:              # the base of a change, gm base, and the hub keeping branches current
+  default: develop     # the default branch (default: the remote's HEAD, else main or master)
+  keep_current: [develop, release]   # besides the default branch (default: main, master, develop, dev, staging)
   fetch: true          # the hub fetches them (false: never)
   every: 300           # seconds between fetches
   rebase_after_commits: 30
@@ -1069,3 +1070,13 @@ release:               # gm changelog release
   files: [crates/app/Cargo.toml, web/package.json]   # set the new version in these
   tag: v{version}      # the release tag (the default)
 ```
+
+### The base branch
+
+What a change is measured against when no `--base` is given: `gm check`, `gm test --affected`, `gm verify`, `gm quality`, `gm changelog`, `gm docs check` and the session-start context all use the same one, and print it with the reason they picked it.
+
+1. On a long-lived branch (the default branch, or one in `branches: keep_current:`): its copy on the remote, so a clean checkout has no changes.
+2. Elsewhere: the long-lived branch this one was started from, the one with the fewest of its commits since they parted. On a tie, one that hasn't moved since, then the default branch.
+3. The default branch is `branches: default:`, else the remote's HEAD (`origin/HEAD`), else the first of main, master, develop and trunk that exists. When gm has to assume, it says so: `git remote set-head origin --auto` or the setting fixes it.
+
+The remote's copy is used when it has everything the local branch has, so a local branch that has fallen behind is never the base.

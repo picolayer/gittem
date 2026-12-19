@@ -21,6 +21,10 @@ pub fn render_header(p: &Plan) -> String {
         (_, Some(s)) => s[..s.len().min(9)].to_string(),
         _ => "the base".into(),
     };
+    let base = match &p.base_reason {
+        Some(why) => format!("{base}, {why}"),
+        None => base,
+    };
     format!(
         "gm verify: {} changed file{} against {base}. CI would start {} job{} in {}. Tests the change reaches: {}.\n",
         p.changed.len(),

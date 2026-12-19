@@ -13,7 +13,10 @@ pub fn render(r: &CheckReport) -> String {
     let scope = match (r.mode, &r.changed_files) {
         (Mode::Change, Some(ch)) => {
             let base = match (&r.base.base, &r.base.base_sha) {
-                (Some(b), Some(s)) => format!("{b} @ {}", &s[..s.len().min(10)]),
+                (Some(b), Some(s)) => match &r.base.reason {
+                    Some(why) => format!("{b} @ {} ({why})", &s[..s.len().min(10)]),
+                    None => format!("{b} @ {}", &s[..s.len().min(10)]),
+                },
                 _ => "(no commits yet: every file counts)".into(),
             };
             format!("change vs {base} · {} changed file{}", ch.len(), if ch.len() == 1 { "" } else { "s" })

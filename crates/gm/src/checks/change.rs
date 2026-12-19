@@ -11,7 +11,9 @@ fn nul_list(s: &str) -> Vec<String> {
     s.split('\0').filter(|x| !x.is_empty()).map(String::from).collect()
 }
 
-/// Pick the base revision: `requested`, else the file's `base:`, else main/master, else HEAD.
+/// Pick the base revision: `requested`, else the checks file's `base:`, else the branch this
+/// checkout's change is measured against (see [`crate::branches::base`]), else HEAD. The
+/// result says which one and why.
 pub fn resolve_base(root: &Path, requested: Option<&str>, configured: Option<&str>) -> BaseInfo {
     if git::read(root, &["rev-parse", "--is-inside-work-tree"]).is_none() {
         return BaseInfo { note: Some("not a git repository".into()), ..Default::default() };
@@ -21,23 +23,26 @@ pub fn resolve_base(root: &Path, requested: Option<&str>, configured: Option<&st
         info.note = Some("no commits yet".into());
         return info;
     };
-    let explicit = requested.or(configured).filter(|s| !s.trim().is_empty());
-    let candidates: Vec<&str> = match explicit {
-        Some(r) => vec![r],
-        None => vec!["main", "master", "origin/main", "origin/master", "HEAD"],
+    let requested = requested.filter(|s| !s.trim().is_empty());
+    let configured = configured.filter(|s| !s.trim().is_empty());
+    let (name, why) = match (requested, configured) {
+        (Some(r), _) => (r.to_string(), "asked for".to_string()),
+        (None, Some(c)) => (c.to_string(), "`base:` in .gittem/checks.yaml".to_string()),
+        (None, None) => match crate::branches::base(root) {
+            Some(b) => (b.name, b.why),
+            None => ("HEAD".to_string(), "no default branch found: the last commit".to_string()),
+        },
     };
-    for c in candidates {
-        let Some(sha) =
-            git::read(root, &["rev-parse", "--verify", "-q", &format!("{c}^{{commit}}")]).map(|s| s.trim().to_string())
-        else {
-            continue;
-        };
-        let mb = git::read(root, &["merge-base", &sha, &head]).map(|s| s.trim().to_string()).unwrap_or(sha);
-        info.base = Some(c.to_string());
-        info.base_sha = Some(mb);
+    let Some(sha) =
+        git::read(root, &["rev-parse", "--verify", "-q", &format!("{name}^{{commit}}")]).map(|s| s.trim().to_string())
+    else {
+        info.note = Some(format!("base `{name}` not found"));
         return info;
-    }
-    info.note = Some(format!("base `{}` not found", explicit.unwrap_or("main")));
+    };
+    let mb = git::read(root, &["merge-base", &sha, &head]).map(|s| s.trim().to_string()).unwrap_or(sha);
+    info.base = Some(name);
+    info.base_sha = Some(mb);
+    info.reason = Some(why);
     info
 }
 

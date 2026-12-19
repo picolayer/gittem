@@ -81,6 +81,7 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
         since: opts.since.as_ref().map(|x| x.commit.clone()),
         base: report.base.base.clone(),
         base_sha: report.base.base_sha.clone(),
+        base_reason: report.base.reason.clone(),
         changed: report.changed.iter().map(|c| c.path.clone()).collect(),
         selection: match (&sel.full, sel.all) {
             (_, true) => "every test (--all)".into(),
