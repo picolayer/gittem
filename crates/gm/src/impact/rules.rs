@@ -1,7 +1,8 @@
 //! What the project says about its tests: `test:` in .gittem/project.yaml, which files a runner
-//! collects as tests (the rest of the test code is infrastructure: helpers, builders, fixtures).
+//! collects as tests (the rest of the test code is infrastructure: helpers, builders, fixtures),
+//! and which files aren't the project's own code (vendored, built, generated).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use serde::Deserialize;
@@ -19,6 +20,9 @@ pub struct Settings {
     /// Test code that is never a test itself (helpers, builders, fake servers), as globs: it
     /// carries a change on to the tests that use it.
     pub infrastructure: Vec<String>,
+    /// Files that aren't the project's own code, as globs, besides build folders, `.xcframework`
+    /// bundles and what `.gitattributes` marks `linguist-vendored` or `linguist-generated`.
+    pub vendored: Vec<String>,
     /// How many tests the shortlist names (default 5).
     pub shortlist: Option<usize>,
 }
@@ -97,6 +101,89 @@ impl Rules {
     }
 }
 
+/// Build output and bundled third-party code, by folder: `.xcframework` and `.framework` bundles,
+/// Carthage and CocoaPods checkouts, build folders.
+fn vendored_dir(seg: &str) -> bool {
+    crate::index::skip_dir(seg)
+        || seg.ends_with(".xcframework")
+        || seg.ends_with(".framework")
+        || seg.ends_with(".bundle")
+        || matches!(
+            seg,
+            "Carthage"
+                | "Pods"
+                | "DerivedData"
+                | ".build"
+                | "out"
+                | "third_party"
+                | "third-party"
+                | "external"
+                | "deps"
+        )
+}
+
+/// Of `paths`, the ones that aren't the project's own code: in a build or vendor folder, matched
+/// by `globs`, or marked `linguist-vendored` or `linguist-generated` in `.gitattributes`.
+pub(super) fn vendored(root: &Path, paths: &[String], extra: &[String]) -> HashSet<String> {
+    let set = globs(extra.iter().map(String::as_str));
+    let mut out: HashSet<String> = paths
+        .iter()
+        .filter(|p| {
+            let segs: Vec<&str> = p.split('/').collect();
+            segs[..segs.len().saturating_sub(1)].iter().any(|s| vendored_dir(s)) || set.is_match(p.as_str())
+        })
+        .cloned()
+        .collect();
+    let rest: Vec<&String> = paths.iter().filter(|p| !out.contains(*p)).collect();
+    if rest.is_empty() || !root.join(".gitattributes").exists() && !has_nested_attributes(root, &rest) {
+        return out;
+    }
+    // `<path>\0<attribute>\0<value>\0` for each path and attribute.
+    let input: String = rest.iter().map(|p| format!("{p}\0")).collect();
+    if let Some(o) = check_attr(root, &input) {
+        let f: Vec<&str> = o.split('\0').collect();
+        for c in f.chunks(3) {
+            if let [p, _, v] = c
+                && (*v == "set" || *v == "true")
+            {
+                out.insert(p.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn has_nested_attributes(root: &Path, paths: &[&String]) -> bool {
+    paths.iter().any(|p| {
+        let mut d = Path::new(p.as_str()).parent();
+        while let Some(x) = d.filter(|x| !x.as_os_str().is_empty()) {
+            if root.join(x).join(".gitattributes").exists() {
+                return true;
+            }
+            d = x.parent();
+        }
+        false
+    })
+}
+
+fn check_attr(root: &Path, input: &str) -> Option<String> {
+    use std::io::Write;
+    let mut c = crate::git::read_command(root);
+    c.args(["check-attr", "-z", "--stdin", "linguist-vendored", "linguist-generated"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+    let mut ch = c.spawn().ok()?;
+    let mut si = ch.stdin.take()?;
+    let input = input.to_string();
+    let w = std::thread::spawn(move || {
+        let _ = si.write_all(input.as_bytes());
+    });
+    let o = ch.wait_with_output().ok()?;
+    let _ = w.join();
+    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,6 +216,42 @@ mod tests {
         let r = Rules::new(&t, &s);
         assert!(r.runnable("tests/test_api.py", None));
         assert!(!r.runnable("tests/test_support_db.py", None));
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn vendored_code_is_not_the_projects() {
+        let t = std::env::temp_dir().join(format!("gm-vendored-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(t.join("lib")).unwrap();
+        let git = |args: &[&str]| {
+            assert!(
+                std::process::Command::new(crate::sysdetect::git())
+                    .arg("-C")
+                    .arg(&t)
+                    .args(args)
+                    .output()
+                    .unwrap()
+                    .status
+                    .success()
+            )
+        };
+        git(&["init", "-q"]);
+        std::fs::write(t.join(".gitattributes"), "lib/gen/** linguist-generated\nlib/ext.c linguist-vendored\n")
+            .unwrap();
+        let paths: Vec<String> = [
+            "ios/Frameworks/Kit.xcframework/ios-arm64/Kit.framework/Headers/Kit-Swift.h",
+            "ios/Carthage/Build/Lib.swift",
+            "lib/gen/api.java",
+            "lib/ext.c",
+            "lib/own.c",
+            "third/lib.swift",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let mut v: Vec<String> = vendored(&t, &paths, &["third/**".to_string()]).into_iter().collect();
+        v.sort();
+        assert_eq!(v, vec![paths[1].clone(), paths[0].clone(), paths[3].clone(), paths[2].clone(), paths[5].clone()]);
         let _ = std::fs::remove_dir_all(&t);
     }
 }

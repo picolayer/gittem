@@ -123,6 +123,8 @@ pub struct ImpactReport {
     /// Test code the change reaches that isn't a test itself (helpers, builders, fixtures): it
     /// carries the change to the tests that use it and is never handed to a runner.
     pub infrastructure: Vec<String>,
+    /// Changed files that aren't the project's own code (vendored, built, generated).
+    pub vendored: Vec<String>,
     /// Which tree the code graph came from: the checkout, or (for `rev`) the commit's own tree.
     pub graph: String,
     /// Set when the graph is a commit's tree rather than the checkout.
@@ -932,7 +934,9 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         })
         .map(|c| c.path.clone())
         .collect();
-    let uncovered: Vec<String> = code_ext;
+    let mut vendored: Vec<String> = rules::vendored(root, &code_ext, &settings.vendored).into_iter().collect();
+    vendored.sort();
+    let uncovered: Vec<String> = code_ext.into_iter().filter(|p| !vendored.contains(p)).collect();
     let full_suite = changed
         .iter()
         .find(|c| global_change(&c.path))
@@ -959,6 +963,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         estimate,
         infrastructure,
         tree: idx.tree.clone(),
+        vendored,
         graph,
         duration_ms: start.elapsed().as_millis() as u64,
     })

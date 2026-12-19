@@ -231,7 +231,7 @@ pub(crate) fn affected_tests(
                 "selection": sel, "index_ms": index_ms, "paths": run, "command": command, "changed": report.changed.iter().map(|c| &c.path).collect::<Vec<_>>(),
                 "contract_links": report.contract_links, "commands": report.commands, "plan": report.plan,
                 "reasons": report.reasons, "shortlist": report.shortlist, "estimate": report.estimate,
-                "infrastructure": report.infrastructure, "uncovered": report.uncovered,
+                "infrastructure": report.infrastructure, "uncovered": report.uncovered, "vendored": report.vendored,
                 "graph": report.graph,
             }))?
         );

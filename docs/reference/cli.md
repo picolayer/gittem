@@ -1139,6 +1139,7 @@ test:                  # gm test --affected, detect_changes
     .: uv run pytest -q {tests}
   python_files: [test_*.py, check_*.py]   # what pytest collects (default: pytest's own config, else test_*.py and *_test.py)
   infrastructure: [tests/support/**]      # test code that is never a test itself: it carries a change to the tests using it
+  vendored: [ios/ThirdParty/**]           # not your code: a change there needs no suite of its own (build folders, .xcframework bundles and linguist-vendored/-generated files already count)
   shortlist: 5         # how many of the most relevant tests the plan names
 ```
 
