@@ -3,7 +3,9 @@
 #
 # gm is installed on its own (see https://github.com/picolayer/gittem). An agent app opened from
 # the Dock or a launcher gets a short PATH, so look in the usual install folders too.
-# GITTEM_GM names a gm to use instead.
+# GITTEM_GM names a gm to use instead. GITTEM_PLUGIN tells gm the plugin runs it, so the agent
+# has gittem's MCP tools too.
+export GITTEM_PLUGIN=1
 for c in "${GITTEM_GM:-}" "$(command -v gm 2>/dev/null)" "$HOME/.cargo/bin/gm" "$HOME/.local/bin/gm" /opt/homebrew/bin/gm /usr/local/bin/gm; do
   if [ -n "$c" ] && [ -f "$c" ] && [ -x "$c" ]; then
     exec "$c" "$@"

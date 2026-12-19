@@ -40,7 +40,7 @@ pub use pairing::{PairReq, accept_hello, accept_pair, create_invite, join};
 pub use post::{Post, post};
 pub use requests::{check_signed, signed};
 pub use sync::{feed, nudge, spawn};
-pub use views::{ack, board_view, mark_read, messages, overview, who};
+pub use views::{ack, board_view, messages, overview, who};
 
 // ---------- identity ----------
 
@@ -153,6 +153,10 @@ pub struct Peer {
     pub last_seen: Option<u64>,
     #[serde(default)]
     pub last_error: Option<String>,
+    /// The teammate's hub said it is a demo (`GITTEM_DEMO`): its people and messages are
+    /// made up.
+    #[serde(default)]
+    pub demo: bool,
 }
 
 /// Who wrote an event: a person's hub, and which of their agents (and on which branch).
@@ -260,6 +264,9 @@ fn yes() -> bool {
 
 pub struct Team {
     pub me: Identity,
+    /// This hub is a demo (`GITTEM_DEMO`): it says so when it pairs, so teammates' hubs label
+    /// what it sends.
+    pub demo: bool,
     /// Advertised team URL (from `--team-url`, `--team-listen` or the identity file).
     pub url: RwLock<Option<String>>,
     pub peers: Mutex<Vec<Peer>>,
@@ -337,6 +344,7 @@ impl Team {
         }
         Team {
             me,
+            demo: std::env::var("GITTEM_DEMO").is_ok_and(|v| !v.is_empty() && v != "0"),
             url: RwLock::new(url),
             peers: Mutex::new(peers),
             logs: Mutex::new(logs),
@@ -388,6 +396,7 @@ impl Team {
                 Some(x) => {
                     x.user = p.user;
                     x.hub_name = p.hub_name;
+                    x.demo |= p.demo;
                     if !p.url.is_empty() {
                         x.url = p.url;
                     }
@@ -511,6 +520,13 @@ impl Team {
         let mut v: Vec<TeamEvent> = self.logs.lock().unwrap().values().flatten().cloned().collect();
         v.sort_by(|a, b| (a.lamport, &a.author, a.seq).cmp(&(b.lamport, &b.author, b.seq)));
         v
+    }
+
+    /// A teammate's event, as if pulled from their hub.
+    #[cfg(test)]
+    pub fn receive_for_test(&self, e: TeamEvent) {
+        self.lamport.fetch_max(e.lamport, Ordering::Relaxed);
+        self.logs.lock().unwrap().entry(e.author.clone()).or_default().push(e);
     }
 
     fn user_of(&self, author: &str) -> String {

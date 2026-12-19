@@ -14,6 +14,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 mod hooks;
+mod mcp_here;
 mod setup;
 mod shell;
 

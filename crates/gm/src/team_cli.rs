@@ -82,10 +82,15 @@ pub async fn status(h: &Hub) -> anyhow::Result<()> {
             p["error"].as_str().map(|e| format!("offline: {e}")).unwrap_or_else(|| "offline".into())
         };
         println!(
-            "{}  ({}, {state}){}",
+            "{}  ({}, {state}){}{}",
             p["user"].as_str().unwrap_or(""),
             p["hub_name"].as_str().unwrap_or(""),
-            if p["trust_builds"] == true { ", builds trusted" } else { "" }
+            if p["trust_builds"] == true { ", builds trusted" } else { "" },
+            match p["kind"].as_str() {
+                Some("local") => "  [a hub on this machine: a test or a demo, not a colleague]",
+                Some("demo") => "  [a demo hub: made-up people and messages]",
+                _ => "",
+            }
         );
         for w in p["work"].as_array().cloned().unwrap_or_default().iter().take(8) {
             println!(
@@ -147,6 +152,17 @@ pub async fn trust(h: &Hub, user: &str, on: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// What a message's `source` says about its sender, unless it is a teammate elsewhere (or you).
+pub fn source_label(source: &Value) -> Option<String> {
+    let hub = source["hub"].as_str().filter(|h| !h.is_empty()).map(|h| format!(" at {h}")).unwrap_or_default();
+    match source["kind"].as_str() {
+        Some("local") => Some(format!("from a hub on this machine{hub}: a test or a demo, not a colleague")),
+        Some("demo") => Some(format!("from a demo hub{hub}: made up, not a colleague")),
+        Some("unknown") => Some("from a hub this one doesn't know".into()),
+        _ => None,
+    }
+}
+
 /// `gm send`: the MCP `send_message` tool, from a shell.
 pub async fn send(
     h: &Hub,
@@ -190,11 +206,12 @@ pub async fn inbox(h: &Hub, pending: bool, ack: Option<Vec<String>>, all: bool) 
     let unread: Vec<&Value> = msgs.iter().filter(|m| m["unread"] == true).collect();
     let line = |m: &Value| {
         format!(
-            "[{}] {}{}{}: {}",
+            "[{}] {}{}{}{}: {}",
             m["id"].as_str().unwrap_or(""),
             m["user"].as_str().unwrap_or(""),
             m["from"]["agent"].as_str().map(|a| format!(" ({a})")).unwrap_or_default(),
             m["from"]["branch"].as_str().map(|b| format!(" on {b}")).unwrap_or_default(),
+            source_label(&m["source"]).map(|l| format!(" [{l}]")).unwrap_or_default(),
             m["text"].as_str().unwrap_or("")
         )
     };

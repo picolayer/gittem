@@ -119,3 +119,13 @@ fn reading_messages_leaves_them_unread_until_acknowledged() {
     ack(&hub, &reader, Some(next), &[], &by);
     assert_eq!(unread(&reader), 0);
 }
+
+#[test]
+fn knows_a_hub_on_this_machine() {
+    for u in ["http://127.0.0.1:7431", "http://localhost:7421/team", "http://[::1]:7421", "http://0.0.0.0:7421"] {
+        assert!(views::on_this_machine(u), "{u}");
+    }
+    for u in ["http://203.0.113.7:7421", "http://hub.example.com:7421", "", "http://[2001:db8::1]:7421"] {
+        assert!(!views::on_this_machine(u), "{u}");
+    }
+}

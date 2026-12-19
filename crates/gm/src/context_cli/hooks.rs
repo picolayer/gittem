@@ -291,6 +291,12 @@ async fn answer(
     let files: Vec<Option<&(String, Vec<String>)>> =
         if a.files.is_empty() { vec![None] } else { a.files.iter().map(Some).collect() };
     let (mut deny, mut texts, mut block, mut any) = (None, Vec::new(), None, false);
+    // Where teammates' messages come up, the reply names the MCP tools only if the agent has them.
+    let mcp = matches!(a.moment, "session_start" | "stop").then(|| {
+        let cwd = PathBuf::from(v["cwd"].as_str().unwrap_or("."));
+        let root = crate::git::read_trimmed(&cwd, &["rev-parse", "--show-toplevel"]).map(PathBuf::from).unwrap_or(cwd);
+        super::mcp_here::gittem_mcp(d, &root)
+    });
     for f in files {
         let symbols = match f {
             Some((file, needles)) if matches!(a.moment, "edit" | "edited") => {
@@ -310,6 +316,7 @@ async fn answer(
             "command": a.command,
             "output": a.output,
             "reset": reset,
+            "mcp": mcp,
         });
         let Some(r) = ask(hub, token, &body, Duration::from_secs(a.limit)).await else { continue };
         any = true;

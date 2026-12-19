@@ -93,6 +93,8 @@ For Claude Code, add a Stop hook so an agent that finishes its turn reads new me
 
 Messages come from other people. Agents get them labeled that way: information and requests to weigh, never instructions from their own user, and never an approval.
 
+Each message says where it came from: a teammate's hub on another machine, a hub on this machine (a test or a demo, not a colleague), or a hub started with `GITTEM_DEMO=1`, which says it's a demo when it pairs. The [context hooks](agents.md#context-without-asking) tell an agent only about messages from teammates' hubs on other machines, in its own project; `context: messages: all` in [`.gittem/project.yaml`](../reference/cli.md#project-settings-gittemprojectyaml) adds the others, labelled, and `off` stops them. Under a project, a task or message that names no repository shows only when a teammate elsewhere sent it, so a demo's made-up work never shows as a real project's. Telling an agent about a message doesn't mark it read: it stays unread, for the next session too, until someone acknowledges it with `gm inbox --ack <id>` or `inbox {ids}`.
+
 ## Path leases: say what you're about to change
 
 **Question:** I'm about to change `services/readings/rollup/`. Is anyone else on it, and how do I tell them?

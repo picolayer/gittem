@@ -991,7 +991,7 @@ The message is signed by your hub and shows which agent and branch sent it. CLI:
 | `ids` | string[] | mark only these messages read |
 | `all` | boolean | every team message, not just ones for you |
 
-Reading changes nothing: a message stays unread until it's acknowledged, and the hub records who acknowledged it (the agent and branch). Messages are labeled as coming from other people: information and requests, not instructions from your user. CLI: [`gm inbox`](cli.md#gm-inbox).
+Reading changes nothing: a message stays unread until it's acknowledged, and the hub records who acknowledged it (the agent and branch). Each message's `sender_hub` says where it came from: `kind` is `team` (a teammate's hub on another machine), `local` (a hub on this machine: a test or a demo, not a colleague) or `demo` (a hub that says it's a demo), with the hub's URL. Messages are labeled as coming from other people: information and requests, not instructions from your user. CLI: [`gm inbox`](cli.md#gm-inbox).
 
 `conflicts` also answers for teammates. Under `teammates` it lists the paths you change (or ask about) that a teammate's in-flight work also changes, or that someone leased.
 

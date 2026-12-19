@@ -45,7 +45,8 @@ mod words;
 
 use change::{edited, problems, stop};
 use files::{edit, read};
-use inbox::messages_on;
+pub use inbox::Messages;
+use inbox::{messages_on, reply_path};
 pub use notes::{notes_add, notes_list};
 use prompt::prompt;
 use search::search;
@@ -61,6 +62,8 @@ pub struct Settings {
     /// How eagerly prompts and searches get hints about the code they name: off, exact or
     /// default.
     pub hints: Hints,
+    /// Whose messages reach agents: team (teammates' hubs elsewhere), all, or off.
+    pub messages: Messages,
 }
 
 #[derive(Deserialize, Default)]
@@ -105,6 +108,10 @@ pub struct Request {
     pub output: Option<String>,
     #[serde(default)]
     pub project: Option<String>,
+    /// Whether gittem's MCP tools are connected to the agent, when the caller knows: replies to
+    /// teammates then name them, besides `gm send`.
+    #[serde(default)]
+    pub mcp: Option<bool>,
     /// Characters, instead of the moment's default.
     #[serde(default)]
     pub budget: Option<usize>,
@@ -409,12 +416,12 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
         "read" => {
             if let Some(rel) = &rel {
                 read(Here { hub, p: &p, idx: &idx, root: &root }, rel, &mut items);
-                messages_on(hub, rel, &mut items);
+                messages_on(hub, &p, &root, rel, &mut items);
             }
         }
         "edit" => {
             if let Some(rel) = &rel {
-                messages_on(hub, rel, &mut items);
+                messages_on(hub, &p, &root, rel, &mut items);
                 let here = Here { hub, p: &p, idx: &idx, root: &root };
                 a.deny = edit(here, rel, &req.symbols, history.as_deref(), &mut items);
                 if a.deny.is_none() {
@@ -434,10 +441,18 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
         // A session that edited nothing here has nothing to finish: the change's other problems
         // are someone else's (or an earlier session's), and holding it at stop helps no one.
         "stop" if !session_edits.is_empty() => {
-            stop(hub, &idx, &root, &session_edits, &mut items);
+            stop(hub, &p, &idx, &root, &session_edits, &mut items);
             untested(&idx, &root, &session_edits, tests_at, &mut items);
         }
         _ => {}
+    }
+
+    // Teammates' messages end with how to answer them, with the tools this agent has.
+    for i in items.iter_mut().filter(|i| i.kind == "inbox") {
+        if !i.text.ends_with(['.', '!', '?']) {
+            i.text.push('.');
+        }
+        i.text.push_str(reply_path(req.mcp == Some(true)));
     }
 
     // Once per session, then the budget, in the order the moment put them.
