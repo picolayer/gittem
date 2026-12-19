@@ -974,7 +974,7 @@ Before stopping, the hook holds the agent back once with what's left: failing en
 ```
 $ gm context show edit --path src/app.py
 gittem context (each item says why it's here):
-- `src/app.py` is imported by 1 file: `test_app.py` [you're editing this file]
+- `src/app.py` is imported directly by 1 file: `test_app.py` [you're editing this file]
 - 1 enforced rule covers `src/app.py`: `no-print` (error): No print() in app code; use the logger [`gm check` enforces these in CI]
 - One doc names `src/app.py`: `docs/architecture/overview.md` (line 3) [these docs describe this file; keep them true if you change what they say]
 ```

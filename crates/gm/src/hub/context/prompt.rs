@@ -4,8 +4,9 @@
 use std::collections::HashSet;
 
 use super::notes::note_item;
+use super::search::used_by;
 use super::words::{Hints, code_shaped, common};
-use super::{Item, NotesView, list};
+use super::{Item, NotesView, count_verb, list};
 use crate::index::CodeIndex;
 use crate::notes::Anchor;
 use crate::text::hash;
@@ -173,10 +174,21 @@ pub(super) fn prompt(idx: &CodeIndex, notes: &NotesView, text: &str, hints: Hint
             listed.insert(s.path.clone());
             named.push((s.path.clone(), s.qualified()));
         }
+        // What uses it, counted as a search counts it; for a name defined in a few places, the
+        // other files whose code names it.
+        let uses = if let [s] = defs.as_slice() {
+            used_by(idx, s).0
+        } else {
+            let elsewhere = idx.files_using(&name).iter().filter(|(p, _)| !defs.iter().any(|d| d.path == *p)).count();
+            format!(
+                "; {} the name (in code; comments, strings and docs aren't counted)",
+                count_verb(elsewhere, "other file", "uses", "use")
+            )
+        };
         items.push(Item {
             key: symbol_key(&defs, &w),
             kind: "symbol",
-            text: format!("{text}; the name appears in {used} files"),
+            text: format!("{text}{uses}"),
             reason: format!("the prompt names `{w}`"),
         });
         syms_n += 1;
@@ -322,6 +334,12 @@ mod tests {
             std::fs::write(d.join("m.py"), "def name():\n    return 1\n\n\ndef load_rows():\n    return 2\n").unwrap();
         }
         std::fs::write(t.join("only.py"), "def sha():\n    return 3\n\n\ndef impact():\n    return 4\n").unwrap();
+        std::fs::write(t.join("uses_sha.py"), "from only import sha\n\n\ndef run():\n    return sha()\n").unwrap();
+        // Mentions in docs, strings and comments aren't uses.
+        std::fs::write(t.join("README.md"), "`sha` and `to_rows` are documented here.\n").unwrap();
+        std::fs::write(t.join("one.py"), "def to_rows():\n    return 'to_rows'  # to_rows\n").unwrap();
+        std::fs::write(t.join("two.py"), "def to_rows():\n    return 5\n").unwrap();
+        std::fs::write(t.join("three.py"), "import one\n\n\ndef go():\n    return one.to_rows()\n").unwrap();
         let idx = CodeIndex::build(&t).unwrap();
         let ask = |p: &str, hints: Hints| {
             let mut items = Vec::new();
@@ -332,6 +350,15 @@ mod tests {
         let symbols: Vec<&String> = texts.iter().filter(|x| x.starts_with('`')).collect();
         assert_eq!(symbols.len(), 1, "{texts:?}");
         assert!(symbols[0].starts_with("`sha` function at only.py"), "{texts:?}");
+        // Each count says what it counts.
+        assert!(symbols[0].ends_with("; used in 1 other file that imports it: `uses_sha.py`"), "{texts:?}");
+        let two = ask("Where is `to_rows` defined?", Hints::Default);
+        assert!(
+            two.iter()
+                .any(|x| x
+                    .ends_with("; 1 other file uses the name (in code; comments, strings and docs aren't counted)")),
+            "{two:?}"
+        );
         assert!(ask("Check the `sha`", Hints::Off).is_empty());
         assert_eq!(ask("Check the `sha`", Hints::Exact).len(), 1);
         let _ = std::fs::remove_dir_all(&t);

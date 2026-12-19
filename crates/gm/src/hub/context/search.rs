@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use super::files::users_of;
+use super::files::{Users, users_of};
 use super::notes::note_item;
 use super::prompt::symbol_key;
 use super::words::{Hints, code_shaped, common};
@@ -48,37 +48,14 @@ pub(super) fn search(hub: &Hub, idx: &CodeIndex, root: &Path, pattern: &str, hin
                 s.line,
                 s.sig.as_deref().map(|g| format!(" `{}`", g.chars().take(140).collect::<String>())).unwrap_or_default()
             );
-            let users = users_of(idx, &s.path, &Touched { name: s.name.clone(), container: s.container.clone() });
-            let used = match &users {
-                Some(u) if !u.linked.is_empty() => format!(
-                    "; used in {} that import{} it: {}{}",
-                    count(u.linked.len(), "other file"),
-                    if u.linked.len() == 1 { "s" } else { "" },
-                    list(&u.linked, 5),
-                    if u.by_name.is_empty() {
-                        String::new()
-                    } else {
-                        format!(", and by the name `{}` in {}", s.name, count(u.by_name.len(), "more file"))
-                    }
-                ),
-                Some(u) if !u.by_name.is_empty() => format!(
-                    "; {} by name: {}",
-                    count_verb(u.by_name.len(), "file", "uses it", "use it"),
-                    list(&u.by_name, 5)
-                ),
-                _ => "; no other file uses it".into(),
-            };
+            let (used, users) = used_by(idx, s);
             items.push(Item {
                 key: symbol_key(&[*s], &name),
                 kind: "symbol",
                 text: format!("{at}{used}"),
                 reason: format!(
                     "the search is for `{name}`; `find_references` lists each use{}",
-                    if users.as_ref().is_some_and(|u| u.method) {
-                        ", checked by a language server where one runs"
-                    } else {
-                        ""
-                    }
+                    if users.is_some_and(|u| u.method) { ", checked by a language server where one runs" } else { "" }
                 ),
             });
             for n in &notes.notes {
@@ -99,6 +76,30 @@ pub(super) fn search(hub: &Hub, idx: &CodeIndex, root: &Path, pattern: &str, hin
 /// `Batcher.flush`), follows a definition word (`def flush`), is called (`flush\(`), or is the
 /// whole pattern and starts with a capital (`Batcher`); never when it is a common word. Plain
 /// words in an alternation (`Fix|Bug`) or a phrase are text, not code.
+/// What uses a symbol, saying how each was found: files that import it (an import backs the
+/// use), then files that use its name (matched by name, where imports don't settle it).
+pub(super) fn used_by(idx: &CodeIndex, s: &crate::index::Symbol) -> (String, Option<Users>) {
+    let users = users_of(idx, &s.path, &Touched { name: s.name.clone(), container: s.container.clone() });
+    let text = match &users {
+        Some(u) if !u.linked.is_empty() => format!(
+            "; used in {} that import{} it: {}{}",
+            count(u.linked.len(), "other file"),
+            if u.linked.len() == 1 { "s" } else { "" },
+            list(&u.linked, 5),
+            if u.by_name.is_empty() {
+                String::new()
+            } else {
+                format!(", and by the name `{}` in {}", s.name, count(u.by_name.len(), "more file"))
+            }
+        ),
+        Some(u) if !u.by_name.is_empty() => {
+            format!("; {} by name: {}", count_verb(u.by_name.len(), "file", "uses it", "use it"), list(&u.by_name, 5))
+        }
+        _ => "; no other file uses it".into(),
+    };
+    (text, users)
+}
+
 fn pattern_names(pattern: &str, hints: Hints) -> Vec<(Option<String>, String)> {
     const DEFINES: &[&str] = &[
         "def",
