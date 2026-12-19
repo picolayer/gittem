@@ -237,7 +237,10 @@ async fn main() -> anyhow::Result<()> {
                     b.base,
                     if b.ahead > 0 { format!(", {} ahead", b.ahead) } else { String::new() }
                 ),
-                None => println!("No base found: this checkout has no commits, or none of the important branches."),
+                None => match base.is_none().then(|| branches::base(&repo)).flatten() {
+                    Some(b) => println!("Nothing to compare with: the base is `{}` itself ({}).", b.name, b.why),
+                    None => println!("No base found: this checkout has no commits, or none of the important branches."),
+                },
             }
             if let Some(e) = &kept.error {
                 println!("{}: {e}", if refresh { "fetch" } else { "important branches" });

@@ -160,7 +160,7 @@ pub async fn run(a: UpArgs) -> anyhow::Result<()> {
         .collect();
     if !added_dirs.is_empty() {
         println!(
-            "Tools were installed outside your PATH; open a new shell, or: export PATH=\"{}:$PATH\"",
+            "Some tools are in folders outside your PATH; open a new shell, or: export PATH=\"{}:$PATH\"",
             added_dirs.join(":")
         );
     }
