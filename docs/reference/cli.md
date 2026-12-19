@@ -390,7 +390,7 @@ With `--run`, one run job by job. Without it, the slowest successful pull reques
 
 ## `gm wait`
 
-Wait until something happens to a pull request or branch, then print it and exit. Run it as a background command and an agent is resumed when it exits. The wait is stored on the hub as a watch, so it survives hub restarts (`gm wait` retries until the hub is back).
+Wait until something happens to a pull request or branch, then print it and exit. Run it as a background command and an agent is resumed when it exits. The wait is stored on the hub as a watch, so it survives hub restarts (`gm wait` retries until the hub is back), and what happened while the hub was down (checks that finished, a review, a merge, the base moving) fires once it is back.
 
 It looks first at what has already happened: a pull request that already merged or closed, or CI that already finished on the commit checked out here (on the PR's last commit, or for a branch without a PR on its runs for that commit), answers at once. A review that was already given answers at once only when the wait isn't also for CI. The watch goes away when the wait ends, times out or is stopped (Ctrl-C, or the background command cancelled); a wait whose process was killed outright leaves a watch that expires a few minutes later.
 

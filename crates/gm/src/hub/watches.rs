@@ -26,6 +26,7 @@ use super::SharedHub;
 use crate::sysdetect::now_ms;
 
 mod already;
+mod seen;
 pub use already::already;
 
 pub const KINDS: &[&str] = &[
@@ -141,6 +142,8 @@ struct Inner {
     runs_ready: HashSet<String>,
     conflicts: HashMap<String, HashSet<String>>,
     base_heads: HashMap<String, String>,
+    /// Projects whose base this hub process has looked at (for coverage), saved or not.
+    base_checked: HashSet<String>,
 }
 
 pub struct Watches {
@@ -149,6 +152,8 @@ pub struct Watches {
     file: Option<PathBuf>,
     /// Set when a watch is added: the checker runs now instead of at its next tick.
     poke: std::sync::atomic::AtomicBool,
+    /// What `save_seen` last wrote.
+    seen_saved: Mutex<String>,
 }
 
 impl Watches {
@@ -162,7 +167,27 @@ impl Watches {
             let now = now_ms();
             inner.watches = saved.into_iter().filter(|w| w.expires_at > now).collect();
         }
-        Watches { inner: Mutex::new(inner), notify: tokio::sync::Notify::new(), file, poke: Default::default() }
+        if let Some(s) = file.as_deref().and_then(|f| seen::Seen::load(&seen::file(f))) {
+            s.restore(&mut inner);
+        }
+        Watches {
+            inner: Mutex::new(inner),
+            notify: tokio::sync::Notify::new(),
+            file,
+            poke: Default::default(),
+            seen_saved: Default::default(),
+        }
+    }
+
+    /// Keep what the checker last saw, when it changed: after a restart it is compared with.
+    fn save_seen(&self) {
+        let Some(f) = &self.file else { return };
+        let Ok(t) = serde_json::to_string(&seen::Seen::of(&self.inner.lock().unwrap())) else { return };
+        let mut last = self.seen_saved.lock().unwrap();
+        if *last != t {
+            crate::files::save(&seen::file(f), t.clone());
+            *last = t;
+        }
     }
 
     /// Run the checker now instead of at its next tick (a watch was added, a branch was fetched).
@@ -717,8 +742,11 @@ fn tick(hub: &SharedHub, rt: &tokio::runtime::Handle, last_fetch: &mut HashMap<S
         if let Some(base) = super::worktrees::default_branch(&p.path)
             && let Some(head) = super::worktrees::rev(&p.path, &base)
         {
-            let prev = hub.watches.inner.lock().unwrap().base_heads.insert(id.clone(), head.clone());
-            if prev.as_ref() != Some(&head) {
+            let (prev, first) = {
+                let mut g = hub.watches.inner.lock().unwrap();
+                (g.base_heads.insert(id.clone(), head.clone()), g.base_checked.insert(id.clone()))
+            };
+            if first || prev.as_ref() != Some(&head) {
                 super::cov::base_moved(hub, &id, &p.path, &head);
             }
             if prev.as_ref().is_some_and(|x| *x != head) {
@@ -774,10 +802,12 @@ pub fn spawn(hub: SharedHub) {
         .name("gm-watches".into())
         .spawn(move || {
             let mut last_fetch = HashMap::new();
-            // Let the first forge fetch and worktree scan land, so they become the baseline.
+            // Let the first forge fetch and worktree scan land: they are compared with what was
+            // seen before a restart, or become the baseline.
             std::thread::sleep(Duration::from_secs(8));
             loop {
                 tick(&hub, &rt, &mut last_fetch);
+                hub.watches.save_seen();
                 for _ in 0..40 {
                     if hub.watches.poke.swap(false, std::sync::atomic::Ordering::Relaxed) {
                         break;

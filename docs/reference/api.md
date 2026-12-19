@@ -775,7 +775,7 @@ Watches are kept in `hub-watches.json` and expire after `hours` (default 24, max
 - 2 if it was a failure (CI failed, changes requested, a conflict)
 - 124 on `--timeout`
 
-It survives hub restarts. Run it as a background command and the agent is resumed when it exits. Measured: a job failure woke `gm wait` in 0.21 s, and watching an already-merged monorepo PR fired at once.
+It survives hub restarts, and what happened while the hub was down fires once it is back. Run it as a background command and the agent is resumed when it exits. Measured: a job failure woke `gm wait` in 0.21 s, and watching an already-merged monorepo PR fired at once.
 
 ## Dead code (`/api/deadcode`)
 

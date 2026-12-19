@@ -177,7 +177,6 @@ Known gaps after the fixes, each planned:
 - The GUI doesn't yet show where a team message came from.
 - Claude Code already loads path-scoped `.claude/rules` itself; the rules hook should leave those to it.
 - The hub reads a project's remotes once, until it restarts.
-- A watch that survives a hub restart isn't checked for events that already happened.
 
 Not planned, on the same evidence: more prompt-time hints matched on words, and general code search as a headline feature.
 
