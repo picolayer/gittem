@@ -26,7 +26,7 @@ static BUILD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\b(cargo\s+(build|check|doc|hack)|go\s+build|make|cmake|ninja|bazel|meson|npm\s+run\s+build|pnpm\s+(run\s+)?build|yarn\s+(run\s+)?build|bun\s+run\s+build|vite\s+build|python[0-9.]*\s+-m\s+build|mvn|gradle|\./gradlew|dotnet\s+build|maturin|tsc\s+(-b|--build))\b").unwrap()
 });
 static CI_ONLY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"((^|\s)--?publish\b|\bdeploy\b|\bgh\s|\bgit\s+(push|commit|tag)\b|\b(docker|podman|buildah)\b|\b(twine|npm|pnpm|yarn|cargo)\s+publish\b|\bcodecov\b|\bcoveralls\b|\bsentry-cli\b|\b(aws|gcloud|az|kubectl|helm|terraform|vercel|netlify|firebase|wrangler)\s|::(set-output|add-mask|save-state)|\$\{?GITHUB_(TOKEN|EVENT_PATH|REF|SHA|RUN_ID)\b)").unwrap()
+    Regex::new(r"(\bgh\s|\bgit\s+(commit|tag)\b|\b(docker|podman|buildah)\b|\bcodecov\b|\bcoveralls\b|\bsentry-cli\b|::(set-output|add-mask|save-state)|\$\{?GITHUB_(TOKEN|EVENT_PATH|REF|SHA|RUN_ID)\b)").unwrap()
 });
 
 /// A script's simple commands, by line and by `&&`: continuation lines joined, comments out.

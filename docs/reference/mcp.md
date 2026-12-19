@@ -697,7 +697,7 @@ In the result, `type_and_lint_errors` lists the type and lint errors the change 
 
 ### `verify`
 
-Runs what CI would run for the change, in the agent's worktree, before the push: the GitHub Actions jobs a pull request with this change would start. Lint and type checks run as CI writes them, and test steps are narrowed to the tests the change reaches. It answers with each step's result, the failing tests with the lines that say why, and what was left out and why (installs, other operating systems, steps that need secrets). See [`gm verify`](cli.md#gm-verify).
+Runs what CI would run for the change, in the agent's worktree, before the push: the GitHub Actions jobs a pull request with this change would start. Lint and type checks run as CI writes them, and test steps are narrowed to the tests the change reaches. It answers with each step's result, the failing tests with the lines that say why, and what was left out and why (installs, other operating systems, steps that need secrets, steps with side effects outside the checkout, tools this machine lacks). See [`gm verify`](cli.md#gm-verify).
 
 On a worktree with no uncommitted changes, the hub runs it and keeps a signed result for the commit, which `gm verified` shows to a reviewer ([verified results](cli.md#verified-results)). The agent can start it but can't write the result. With uncommitted changes it runs where `gm mcp` runs, and the answer says the result wasn't recorded.
 
@@ -707,6 +707,7 @@ On a worktree with no uncommitted changes, the hub runs it and keeps a signed re
 | `all` | boolean | run test steps whole instead of narrowing them |
 | `job` | string | only jobs whose name contains this |
 | `base` | string | base revision (default: the merge-base with the base branch (see `gm` [The base branch](cli.md#the-base-branch))) |
+| `allow_side_effects` | boolean | also run steps with side effects outside the checkout (cloud CLIs, deploys, secret pulls, stopping processes); only when the user asks. It runs where `gm mcp` runs, never on the hub, and keeps no record |
 | `publish` | boolean | also post the GitHub commit status `gittem/verified` and push the signed record with the commit, so CI can skip the jobs it covers ([`gm ci verified`](cli.md#gm-ci-verified)) |
 
 ### `changelog`

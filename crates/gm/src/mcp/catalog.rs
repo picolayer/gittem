@@ -228,12 +228,13 @@ fn own_tools() -> Value {
         },
         {
             "name": "verify",
-            "description": "Run what CI would run for YOUR change, here, before you push, so the first CI run passes: the GitHub Actions jobs a pull request with this change would start, with lint and type checks as CI writes them and test steps narrowed to the tests your change reaches. Returns each step's result, the failing tests with the lines that say why, and what was left out (installs, steps that need secrets, other OSes). On a committed tree the hub runs it and keeps a signed result reviewers can check. `plan: true` lists what would run, without running it. Takes as long as those steps.",
+            "description": "Run what CI would run for YOUR change, here, before you push, so the first CI run passes: the GitHub Actions jobs a pull request with this change would start, with lint and type checks as CI writes them and test steps narrowed to the tests your change reaches. Returns each step's result, the failing tests with the lines that say why, and what was left out (installs, steps that need secrets, steps with side effects such as cloud CLIs, deploys or secret pulls, other OSes). On a committed tree the hub runs it and keeps a signed result reviewers can check. `plan: true` lists what would run, without running it. Takes as long as those steps.",
             "inputSchema": { "type": "object", "properties": {
                 "plan": { "type": "boolean", "description": "Only list what would run." },
                 "all": { "type": "boolean", "description": "Run test steps whole instead of narrowing them." },
                 "job": { "type": "string", "description": "Only jobs whose name contains this." },
                 "base": { "type": "string", "description": "Base revision. Default: the merge base with main or master." },
+                "allow_side_effects": { "type": "boolean", "description": "Also run steps with side effects outside this checkout (cloud CLIs, deploys, secret pulls, stopping processes, pushes). They're listed and left out otherwise. Only when the user asks for it; runs here, never on the hub." },
                 "publish": { "type": "boolean", "description": "Also post the result as the GitHub commit status gittem/verified and push the signed record with the commit, so CI can skip jobs it covers. Do it when you push the branch." }
             } }
         },

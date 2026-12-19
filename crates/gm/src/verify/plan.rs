@@ -89,6 +89,7 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
             (Some(why), _) => format!("the full suite: {why}"),
             (None, _) => format!("{} of {} test files", sel.files.len(), sel.total),
         },
+        side_effects_allowed: opts.allow_side_effects,
         ..Default::default()
     };
     let mut wf: Vec<PathBuf> = std::fs::read_dir(root.join(".github/workflows"))
@@ -121,6 +122,7 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
     let branch = if branch == base_name { "change".to_string() } else { branch };
     let changes: Vec<filters::Change> = report.changed.iter().map(|c| (c.path.clone(), c.status.clone())).collect();
     let settings = super::settings(root);
+    let effects = super::effects::Patterns::new(&settings.side_effects);
     let refs = Vars::from([
         ("github.head_ref".to_string(), branch.clone()),
         ("github.base_ref".to_string(), base_name.clone()),
@@ -171,6 +173,7 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
             uploaded,
             changes: &changes,
             settings: &settings,
+            effects: &effects,
         };
         let wf = Workflow {
             doc: &doc,
