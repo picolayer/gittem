@@ -246,9 +246,9 @@ pub fn compute(repo: &str, since: i64, pulls: &[Value], runs: &[Value], truncate
                 title: pr["title"].as_str().unwrap_or("").to_string(),
                 author: login.clone(),
                 url: pr["html_url"].as_str().unwrap_or("").to_string(),
-                wait_s: wait,
+                wait_s: (!mine.is_empty()).then_some(wait),
                 open_s: (merged - opened).max(0) as u64,
-                runs: mine.len(),
+                runs: (!mine.is_empty()).then_some(mine.len()),
                 failed_runs: failed,
                 reruns,
                 merged_while_running: running,
@@ -260,9 +260,10 @@ pub fn compute(repo: &str, since: i64, pulls: &[Value], runs: &[Value], truncate
             kind_of(pr),
         ));
     }
-    let mut waits: Vec<u64> = rows.iter().map(|r| r.0.wait_s).collect();
-    let mut rpp: Vec<u64> = rows.iter().map(|r| r.0.runs as u64).collect();
-    let mut moves: Vec<u64> = rows.iter().filter(|r| r.0.runs > 0).map(|r| r.0.base_moves as u64).collect();
+    // A PR none of whose runs were found has an unknown wait, not a wait of 0.
+    let mut waits: Vec<u64> = rows.iter().filter_map(|r| r.0.wait_s).collect();
+    let mut rpp: Vec<u64> = rows.iter().filter_map(|r| r.0.runs.map(|n| n as u64)).collect();
+    let mut moves: Vec<u64> = rows.iter().filter(|r| r.0.runs.is_some()).map(|r| r.0.base_moves as u64).collect();
     let mut rep = Report {
         repo: repo.to_string(),
         since: date(since),
@@ -270,6 +271,7 @@ pub fn compute(repo: &str, since: i64, pulls: &[Value], runs: &[Value], truncate
         runs_read: runs.len(),
         pr_runs,
         truncated,
+        prs_without_runs: rows.iter().filter(|r| r.0.runs.is_none()).count(),
         wait_median_s: pct(&mut waits, 0.5),
         wait_p90_s: pct(&mut waits, 0.9),
         wait_total_s: waits.iter().sum(),
@@ -291,13 +293,13 @@ pub fn compute(repo: &str, since: i64, pulls: &[Value], runs: &[Value], truncate
     rep.by_author = authors
         .into_iter()
         .map(|((author, kind), rs)| {
-            let mut w: Vec<u64> = rs.iter().map(|r| r.wait_s).collect();
+            let mut w: Vec<u64> = rs.iter().filter_map(|r| r.wait_s).collect();
             AuthorRow {
                 author,
                 kind,
                 prs: rs.len(),
                 wait_median_s: pct(&mut w, 0.5),
-                runs: rs.iter().map(|r| r.runs).sum(),
+                runs: rs.iter().filter_map(|r| r.runs).sum(),
                 prs_with_failure: rs.iter().filter(|r| r.failed_runs > 0).count(),
             }
         })
@@ -422,9 +424,9 @@ mod tests {
         assert_eq!(r.prs, 2);
         let p1 = r.pulls.iter().find(|p| p.number == 1).unwrap();
         // 09:00–09:20 and 10:00–10:05.
-        assert_eq!((p1.wait_s, p1.runs, p1.failed_runs, p1.reruns), (25 * 60, 3, 1, 1));
+        assert_eq!((p1.wait_s, p1.runs, p1.failed_runs, p1.reruns), (Some(25 * 60), Some(3), 1, 1));
         let p2 = r.pulls.iter().find(|p| p.number == 2).unwrap();
-        assert_eq!((p2.wait_s, p2.runs), (20 * 60, 1));
+        assert_eq!((p2.wait_s, p2.runs), (Some(20 * 60), Some(1)));
         // The re-run isn't known to have followed a failure.
         assert_eq!((r.prs_with_failure, r.passed_on_rerun), (1, 0));
         let mut with_prev = runs.clone();
@@ -436,6 +438,21 @@ mod tests {
         with_prev[1]["previous_conclusion"] = json!("action_required");
         let approved = compute("o/x", epoch("2026-12-01T00:00:00Z").unwrap(), &pulls, &with_prev, false);
         assert_eq!((approved.passed_on_rerun, approved.pulls.iter().find(|p| p.number == 1).unwrap().reruns), (0, 0));
+        // A PR none of whose runs were read: unknown, not 0, and out of the medians.
+        let mut more = pulls.clone();
+        more.push(pr(3, "ana", "docs", "2026-12-03T09:00:00Z", "2026-12-03T10:00:00Z", "d"));
+        let r3 = compute("o/x", epoch("2026-12-01T00:00:00Z").unwrap(), &more, &runs, false);
+        let p3 = r3.pulls.iter().find(|p| p.number == 3).unwrap();
+        assert_eq!((p3.wait_s, p3.runs, r3.prs_without_runs), (None, None, 1));
+        assert_eq!((r3.wait_median_s, r3.runs_per_pr_median), (r.wait_median_s, r.runs_per_pr_median));
+        assert_eq!(r3.pulls.last().map(|p| p.number), Some(3), "unknown waits sort last");
+        let text = r3.render();
+        assert!(text.contains("Waiting on CI per PR (the 2 PRs whose runs were found)"), "{text}");
+        assert!(text.contains("No runs found for 1 PRs: their wait and runs are unknown, not 0"), "{text}");
+        assert!(text.contains("#3 PR 3 — unknown on CI over 1.0 h open, unknown runs"), "{text}");
+        let mut partial = r3.clone();
+        (partial.runs_listed, partial.runs_counted) = (1000, 1873);
+        assert!(partial.render().lines().next().unwrap().ends_with("— partial: 1000 of 1873 runs read (GitHub lists 1,000 at most, even for a quarter of an hour); some PRs may miss runs"));
         assert!(r.by_author.iter().any(|a| a.author == "claude-bot" && a.kind == "Claude Code"));
         // A run GitHub touched at the merge has its end read from its jobs.
         let mut touched = runs.clone();
@@ -444,12 +461,12 @@ mod tests {
         // Not read: it counts as done at the merge, so PR 1 waited 25 min + 1 h.
         let t = compute("o/x", epoch("2026-12-01T00:00:00Z").unwrap(), &pulls, &touched, false);
         let p1 = t.pulls.iter().find(|p| p.number == 1).unwrap();
-        assert_eq!((p1.wait_s, p1.merged_while_running), (85 * 60, false));
+        assert_eq!((p1.wait_s, p1.merged_while_running), (Some(85 * 60), false));
         // Read from its jobs: it ended at 11:30.
         touched[4]["updated_at"] = json!("2026-12-01T11:30:00Z");
         touched[4]["end_from_jobs"] = json!(true);
         let t = compute("o/x", epoch("2026-12-01T00:00:00Z").unwrap(), &pulls, &touched, false);
-        assert_eq!(t.pulls.iter().find(|p| p.number == 1).unwrap().wait_s, 55 * 60);
+        assert_eq!(t.pulls.iter().find(|p| p.number == 1).unwrap().wait_s, Some(55 * 60));
     }
 
     #[test]

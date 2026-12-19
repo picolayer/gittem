@@ -262,6 +262,8 @@ Where the time goes between push and merge. It covers the pull requests merged i
 gm ci report [--days N] [--json] [--project ID]
 ```
 
+Every run in the period is read: GitHub lists 1,000 runs at most for one query, so a busy day is read in smaller windows. If even a quarter of an hour has more, the headline says the report is partial, with how many runs were read of how many GitHub counted. A PR none of whose runs were found has an unknown wait and run count, not 0, and the medians leave it out.
+
 It reads GitHub Actions through the hub, with the hub's GitHub credentials, and the hub keeps the answer for 10 minutes. On 11 public repositories, two weeks took 7 s to read, or 2 minutes for one with about 10,000 runs in that time. The **CI wait** page in the GUI shows the same.
 
 It was checked against a separate script that finds each PR's runs by branch and reads every run's jobs for its true end. On 67 PRs from three repositories, 66 matched to the minute and the run count. On the other one, a run failed before any job started and was closed when the PR merged 6.8 hours later. gittem counts it as ending when it started, and GitHub's run timing counts the 6.8 hours.
@@ -369,6 +371,8 @@ Failures CI found on the default branch that the merged pull request's own check
 ```
 gm ci escapes [--days N] [--json] [--project ID]
 ```
+
+It reads every push run on the default branch in the period, and each suspect's runs from its branch, so a busy day of pull request runs can't hide breaks. If GitHub can't list them all, the headline says how many were read of how many.
 
 A test that broke the default branch more than once in the period is marked, as is one on the `gm ci flaky` list. When a gittem verified result exists for the PR's head, it is named with what it ran: an escape there is what verification missed and the full suite caught. Each break also says how long the workflow stayed red. A failure right after another failure isn't a new break.
 

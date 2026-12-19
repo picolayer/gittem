@@ -438,7 +438,7 @@ pub async fn times(path: &Path, run: Option<u64>, days: u64) -> Result<Times, St
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)
                 .unwrap_or(0);
-            let (runs, _) = runs_from(&http, &token, &api, &owner_name, now - days as i64 * 86_400, now).await?;
+            let runs = runs_from(&http, &token, &api, &owner_name, "", now - days as i64 * 86_400, now).await?.runs;
             let mut ok: Vec<(u64, Value)> = runs
                 .into_iter()
                 .filter(|r| {
