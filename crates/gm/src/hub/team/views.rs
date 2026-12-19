@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::board::{addressed, board, leases, path_matches};
 use super::sync::my_presence;
-use super::{Team, TeamEvent, write_private};
+use super::{Peer, Team, TeamEvent, write_private};
 use crate::hub::state::Hub;
 use crate::sysdetect::now_ms;
 
@@ -22,7 +22,7 @@ pub fn overview(hub: &Hub) -> Value {
         .iter()
         .map(|p| {
             let online = p.last_seen.is_some_and(|s| now - s < 15_000) && p.last_error.is_none();
-            json!({ "id": p.id, "short": &p.id[..8], "user": p.user, "hub_name": p.hub_name, "url": p.url, "online": online, "last_seen": p.last_seen, "error": p.last_error, "trust_builds": p.trust_builds, "introduced_by": p.introduced_by.as_ref().map(|i| t.user_of(i)), "work": presence.get(&p.id).map(|x| x.work.clone()).unwrap_or_default() })
+            json!({ "id": p.id, "short": &p.id[..8], "user": p.user, "hub_name": p.hub_name, "url": p.url, "kind": kind_of(p), "online": online, "last_seen": p.last_seen, "error": p.last_error, "trust_builds": p.trust_builds, "introduced_by": p.introduced_by.as_ref().map(|i| t.user_of(i)), "work": presence.get(&p.id).map(|x| x.work.clone()).unwrap_or_default() })
         })
         .collect();
     let me = my_presence(hub);
@@ -35,7 +35,59 @@ pub fn overview(hub: &Hub) -> Value {
 }
 
 fn event_view(t: &Team, e: &TeamEvent) -> Value {
-    json!({ "id": e.id, "kind": e.kind, "at": e.at, "user": t.user_of(&e.author), "mine": e.author == t.me.id, "from": e.from, "to": e.to, "re": e.re, "title": e.title, "text": e.text, "status": e.status, "paths": e.paths, "repo": e.repo })
+    json!({ "id": e.id, "kind": e.kind, "at": e.at, "user": t.user_of(&e.author), "mine": e.author == t.me.id, "from": e.from, "to": e.to, "re": e.re, "title": e.title, "text": e.text, "status": e.status, "paths": e.paths, "repo": e.repo, "source": source(t, &e.author) })
+}
+
+/// Where an author's events come from. `kind`: `team` (a teammate's hub on another machine),
+/// `local` (a hub on this machine: a test or a demo, not a colleague), `demo` (a hub that says
+/// it is a demo), `me`, or `unknown` (not a teammate this hub knows). `hub`: its team URL.
+pub fn source(t: &Team, author: &str) -> Value {
+    if author == t.me.id {
+        return json!({ "kind": "me" });
+    }
+    match t.peer(author) {
+        Some(p) => json!({ "kind": kind_of(&p), "hub": p.url, "hub_name": p.hub_name }),
+        None => json!({ "kind": "unknown" }),
+    }
+}
+
+fn kind_of(p: &Peer) -> &'static str {
+    if p.demo {
+        "demo"
+    } else if on_this_machine(&p.url) {
+        "local"
+    } else {
+        "team"
+    }
+}
+
+/// Whether a URL's host is this machine: loopback, `localhost`, or one of its own addresses.
+pub fn on_this_machine(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = match host_port.strip_prefix('[') {
+        Some(h) => h.split(']').next().unwrap_or(""),
+        None => host_port.rsplit_once(':').map_or(host_port, |(h, _)| h),
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if host == "localhost" || host.ends_with(".localhost") {
+        return true;
+    }
+    // Binding works only to an address this machine has.
+    host.parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified() || std::net::UdpSocket::bind((ip, 0)).is_ok())
+}
+
+/// Whether an event belongs in a view of `repo`. An event names the repository it is about; one
+/// that names none shows under every project only when it comes from the person or a teammate
+/// elsewhere, so a demo or a test hub's made-up work never shows as a real project's.
+fn in_view(t: &Team, repo: Option<&str>, of: Option<&str>, author: &str) -> bool {
+    match (repo, of) {
+        (None, _) => true,
+        (Some(r), Some(x)) => r == x,
+        (Some(_), None) => author == t.me.id || t.peer(author).is_some_and(|p| kind_of(&p) == "team"),
+    }
 }
 
 /// Messages, newest last. `reader`: `me` (the person) or `branch:<name>` (one agent's branch).
@@ -48,7 +100,7 @@ pub fn messages(hub: &Hub, repo: Option<&str>, reader: Option<&str>, since: Opti
         .iter()
         .enumerate()
         .filter(|(_, e)| e.kind == "msg")
-        .filter(|(_, e)| repo.is_none() || e.repo.is_none() || e.repo.as_deref() == repo)
+        .filter(|(_, e)| in_view(t, repo, e.repo.as_deref(), &e.author))
         .filter(|(_, e)| reader.is_none() || addressed(e, &t.me, &branches))
         .collect();
     let read_key = reader.unwrap_or("me").to_string();
@@ -80,7 +132,7 @@ pub fn ack(hub: &Hub, reader: &str, upto: Option<u64>, ids: &[String], by: &Valu
         ids.iter().filter(|id| all.iter().any(|e| e.kind == "msg" && &e.id == *id)).cloned().collect()
     };
     if let Some(u) = upto {
-        mark_read(hub, reader, u);
+        mark_read(t, reader, u);
     }
     if !known.is_empty() {
         t.acked.lock().unwrap().entry(reader.to_string()).or_default().extend(known.iter().cloned());
@@ -102,16 +154,12 @@ pub fn ack(hub: &Hub, reader: &str, upto: Option<u64>, ids: &[String], by: &Valu
     known
 }
 
-pub fn mark_read(hub: &Hub, reader: &str, upto: u64) {
-    let t = &hub.team;
-    {
-        let mut r = t.read.lock().unwrap();
-        let e = r.entry(reader.to_string()).or_default();
-        *e = (*e).max(upto);
-        write_private(&t.dir.join("read.json"), &serde_json::to_vec(&*r).unwrap_or_default());
-    }
-    t.bump();
-    hub.emit("team", &json!({ "read": reader }));
+/// Every message up to `upto` is read, for this reader.
+fn mark_read(t: &Team, reader: &str, upto: u64) {
+    let mut r = t.read.lock().unwrap();
+    let e = r.entry(reader.to_string()).or_default();
+    *e = (*e).max(upto);
+    write_private(&t.dir.join("read.json"), &serde_json::to_vec(&*r).unwrap_or_default());
 }
 
 pub fn board_view(hub: &Hub, repo: Option<&str>) -> Value {
@@ -119,10 +167,11 @@ pub fn board_view(hub: &Hub, repo: Option<&str>) -> Value {
     let all = t.all_events();
     let tasks: Vec<Value> = board(&all)
         .into_iter()
-        .filter(|x| repo.is_none() || x.repo.is_none() || x.repo.as_deref() == repo)
+        .filter(|x| in_view(t, repo, x.repo.as_deref(), &x.by_hub))
         .map(|x| {
             let mut v = serde_json::to_value(&x).unwrap_or_default();
             v["by_user"] = json!(t.user_of(&x.by_hub));
+            v["source"] = source(t, &x.by_hub);
             v["mine"] = json!(x.claimed_hub.as_deref() == Some(t.me.id.as_str()));
             v
         })
@@ -130,8 +179,12 @@ pub fn board_view(hub: &Hub, repo: Option<&str>) -> Value {
     let now = now_ms();
     let ls: Vec<Value> = leases(&all, &t.me.id, now)
         .into_iter()
-        .filter(|l| repo.is_none() || l.repo.is_none() || l.repo.as_deref() == repo)
-        .map(|l| serde_json::to_value(l).unwrap_or_default())
+        .filter(|l| in_view(t, repo, l.repo.as_deref(), &l.hub))
+        .map(|l| {
+            let mut v = serde_json::to_value(&l).unwrap_or_default();
+            v["source"] = source(t, &l.hub);
+            v
+        })
         .collect();
     json!({ "tasks": tasks, "leases": ls })
 }
@@ -158,7 +211,7 @@ pub fn who(hub: &Hub, repo: Option<&str>, paths: &[String]) -> Value {
         }
         let held: Vec<Value> = ls
             .iter()
-            .filter(|l| !l.mine && (repo.is_none() || l.repo.is_none() || l.repo.as_deref() == repo))
+            .filter(|l| !l.mine && in_view(t, repo, l.repo.as_deref(), &l.hub))
             .filter(|l| l.paths.iter().any(|p| path_matches(p, path) || path_matches(path, p)))
             .map(|l| json!({ "user": l.by.user, "agent": l.by.agent, "branch": l.by.branch, "note": l.text, "until": l.expires_at, "lease": l.id }))
             .collect();

@@ -39,6 +39,9 @@ pub struct PairReq {
     pub user: String,
     pub hub_name: String,
     pub url: String,
+    /// The joiner is a demo hub.
+    #[serde(default)]
+    pub demo: bool,
 }
 
 /// The inviter's answer, signed so the joiner knows it came from the key in the invite.
@@ -53,6 +56,9 @@ pub struct PairResp {
     pub team: Vec<Peer>,
     #[serde(default)]
     pub sig: String,
+    /// The inviter is a demo hub.
+    #[serde(default)]
+    pub demo: bool,
 }
 
 fn pair_resp_bytes(r: &PairResp) -> Vec<u8> {
@@ -66,7 +72,14 @@ pub async fn join(hub: &SharedHub, invite: &str) -> Result<Value, String> {
     let (url, code, inviter) =
         parse_invite(invite).ok_or("That isn't a gittem invite (it starts with gittem-invite:).")?;
     let my_url = t.url.read().unwrap().clone().unwrap_or_default();
-    let req = PairReq { code, id: t.me.id.clone(), user: t.me.user.clone(), hub_name: hub.name.clone(), url: my_url };
+    let req = PairReq {
+        code,
+        id: t.me.id.clone(),
+        user: t.me.user.clone(),
+        hub_name: hub.name.clone(),
+        url: my_url,
+        demo: t.demo,
+    };
     let body = serde_json::to_vec(&req).map_err(|e| e.to_string())?;
     let r = signed(t, reqwest::Method::POST, &url, "/team/pair", Some(body))
         .await
@@ -85,10 +98,11 @@ pub async fn join(hub: &SharedHub, invite: &str) -> Result<Value, String> {
         introduced_by: None,
         last_seen: Some(now_ms()),
         last_error: None,
+        demo: resp.demo,
     });
     let mut introduced = 0;
     for p in resp.team.into_iter().filter(|p| p.id != t.me.id) {
-        let hello = json!({ "id": t.me.id, "user": t.me.user, "hub_name": hub.name, "url": t.url.read().unwrap().clone().unwrap_or_default(), "introduced_by": inviter, "intro": resp.intro });
+        let hello = json!({ "id": t.me.id, "user": t.me.user, "hub_name": hub.name, "url": t.url.read().unwrap().clone().unwrap_or_default(), "introduced_by": inviter, "intro": resp.intro, "demo": t.demo });
         match signed(
             t,
             reqwest::Method::POST,
@@ -138,6 +152,7 @@ pub fn accept_pair(hub: &Hub, signer: &str, req: PairReq) -> Result<PairResp, St
         introduced_by: None,
         last_seen: Some(now_ms()),
         last_error: None,
+        demo: req.demo,
     });
     let mut resp = PairResp {
         id: t.me.id.clone(),
@@ -147,6 +162,7 @@ pub fn accept_pair(hub: &Hub, signer: &str, req: PairReq) -> Result<PairResp, St
         intro: t.me.sign(format!("introduce:{}", req.id).as_bytes()),
         team,
         sig: String::new(),
+        demo: t.demo,
     };
     resp.sig = t.me.sign(&pair_resp_bytes(&resp));
     Ok(resp)
@@ -173,6 +189,7 @@ pub fn accept_hello(hub: &Hub, signer: &str, v: &Value) -> Result<(), String> {
         introduced_by: Some(by),
         last_seen: Some(now_ms()),
         last_error: None,
+        demo: v["demo"].as_bool().unwrap_or(false),
     });
     Ok(())
 }

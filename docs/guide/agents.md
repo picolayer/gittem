@@ -49,7 +49,7 @@ The same moments work in all three, with three differences:
 
 | Moment | What the agent is told |
 |---|---|
-| Session start | The project, branch and files changed so far; how far the branch is behind its base, with the rebase command when it's time ([`gm base`](../reference/cli.md#gm-base)); other agents' work on the same files; its pull request's CI; teammates' unread messages sent to its branch or about files it changes |
+| Session start | The project, branch and files changed so far; how far the branch is behind its base, with the rebase command when it's time ([`gm base`](../reference/cli.md#gm-base)); other agents' work on the same files; its pull request's CI; teammates' unread messages sent to its branch or about files it changes, each with the hub it came from and how to reply (`gm send`, or `send_message` when gittem's MCP tools are connected) |
 | Prompt | Where the files and functions the prompt names are, and the notes on them; when the prompt names code, other files that match it. A prompt that names no code gets nothing, and neither does a turn nobody typed (a background task's notification). That the base moved far enough to rebase, when it did |
 | Before reading a file | The [notes](#notes) on it, on what's in it, on the folders holding it and on the code it uses; the architecture docs that name it; that it's generated, if it is; a teammate's message from the last two weeks about it |
 | Before a search | When the Grep tool or a `grep`, `rg` or `git grep` command looks for a name of code the index defines: where it's defined, the files that import and use it and the notes on it. A search of files outside the repository, plain words (`impact`, `Fix\|Bug`), a phrase and other commands get nothing |

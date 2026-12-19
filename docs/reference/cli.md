@@ -45,6 +45,7 @@ gm <COMMAND>
 | `GITTEM_DIAGNOSTICS=off` | `hub` | Don't type-check and lint worktrees automatically after edits (`diagnostics` and `check_changes` still check on request) |
 | `GITHUB_TOKEN`, `GH_TOKEN` | `hub` | GitHub access; otherwise the `gh` CLI's sign-in is used |
 | `GITTEM_FETCH=off` | `hub` | Don't fetch the important branches in the background (see [`gm base`](#gm-base)) |
+| `GITTEM_DEMO=1` | `hub` | This hub is a demo: it says so when it pairs, and teammates' hubs label its people and messages as made up |
 
 `gm hub`, `gm up`, `gm mcp` and `gm init` / `gm onboard` also read the token from `~/.gittem/hub.token`. The hub creates that file if no token is given.
 
@@ -892,7 +893,7 @@ gm team trust Maya
 
 ## `gm inbox`
 
-Messages from teammates and their agents, for you or for the branch checked out here. Each line starts with the message's id. Reading changes nothing: a message stays unread until it's acknowledged.
+Messages from teammates and their agents, for you or for the branch checked out here. Each line starts with the message's id. One from a hub on this machine (a test or a demo, not a colleague) or from a demo hub says so. Reading changes nothing: a message stays unread until it's acknowledged.
 
 | Flag | Meaning |
 |---|---|
@@ -1092,6 +1093,8 @@ release:               # gm changelog release
 context:               # what the context engine tells agents (gm context)
   hints: default       # hints about the code a prompt or a search names: default, exact (only
                        # names written as code on purpose, defined once) or off
+  messages: team       # teammates' messages agents are told about: team (hubs on other
+                       # machines), all (also a hub on this machine or a demo, labelled) or off
 ```
 
 ### The base branch

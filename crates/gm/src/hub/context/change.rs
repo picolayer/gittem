@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use super::files::users_of;
 use super::inbox::inbox;
 use super::notes::{stale_item, stale_notes};
-use super::{Hub, Item, Touched, count, list, within};
+use super::{Hub, Item, Project, Touched, count, list, within};
 use crate::git;
 use crate::hub::diag;
 use crate::index::CodeIndex;
@@ -146,6 +146,7 @@ pub(super) fn edited(hub: &Hub, idx: &CodeIndex, root: &Path, rel: &str, touched
 
 pub(super) fn stop(
     hub: &Hub,
+    p: &Project,
     idx: &Arc<CodeIndex>,
     root: &Path,
     edited: &HashMap<PathBuf, u64>,
@@ -292,6 +293,6 @@ pub(super) fn stop(
     if let Some(b) = git::read_trimmed(root, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD") {
         let base = crate::checks::resolve_base(root, None, None);
         let changed = crate::checks::changed_files(root, &base).unwrap_or_default();
-        inbox(hub, &b, &changed, items);
+        inbox(hub, p, root, &b, &changed, items);
     }
 }

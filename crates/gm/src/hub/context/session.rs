@@ -163,6 +163,6 @@ fn session_where(hub: &Hub, p: &Project, root: &Path, items: &mut Vec<Item>) {
                 },
             });
         }
-        inbox(hub, b, &changed, items);
+        inbox(hub, p, root, b, &changed, items);
     }
 }
