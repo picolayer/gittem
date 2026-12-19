@@ -44,20 +44,25 @@ export function useConflictRisk() {
   }, [res.data])
 }
 
-/** "2 conflicts" / "rebase" chip linking to the Conflicts page, focused on this work. */
+/** "2 conflicts" / "breaks" / "rebase" chip linking to the Conflicts page, focused on this work. */
 export function ConflictBadge({ risk }: { risk: Risk | undefined }) {
-  if (!risk || (!risk.high && !risk.rebase)) return null
+  const breaks = risk?.breaks ?? 0
+  if (!risk || (!risk.high && !risk.rebase && !breaks)) return null
   const parts = [
     risk.high
       ? `${risk.high} likely conflict${risk.high === 1 ? "" : "s"}`
+      : "",
+    breaks
+      ? `${breaks} break${breaks === 1 ? "" : "s"}: removes what other work uses, or uses what it removes`
       : "",
     risk.rebase
       ? `${risk.rebase} file${risk.rebase === 1 ? "" : "s"} to rebase`
       : "",
   ].filter(Boolean)
+  const tab = risk.high ? "likely" : breaks ? "breaks" : "rebase"
   return (
     <Link
-      to={`/conflicts?tab=${risk.high ? "likely" : "rebase"}&work=${encodeURIComponent(risk.id)}`}
+      to={`/conflicts?tab=${tab}&work=${encodeURIComponent(risk.id)}`}
       onClick={(e) => e.stopPropagation()}
       title={parts.join(" · ")}
       className="inline-flex shrink-0 items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-px text-[11px] text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
@@ -65,7 +70,9 @@ export function ConflictBadge({ risk }: { risk: Risk | undefined }) {
       <GitMergeIcon className="size-3" />
       {risk.high
         ? `${risk.high} conflict${risk.high === 1 ? "" : "s"}`
-        : "rebase"}
+        : breaks
+          ? `${breaks} break${breaks === 1 ? "" : "s"}`
+          : "rebase"}
     </Link>
   )
 }

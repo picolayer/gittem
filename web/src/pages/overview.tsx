@@ -5,6 +5,7 @@ import {
   BellRingIcon,
   BookCheckIcon,
   BoxesIcon,
+  FootprintsIcon,
   GitBranchIcon,
   GitMergeIcon,
   GitPullRequestIcon,
@@ -98,19 +99,26 @@ function Attention() {
   const dead = a?.dead_code
   const cm = a?.comments
   const last = a?.watches.last
+  const fx = a?.effects
   return (
     <div className="flex flex-col gap-3">
       <SectionTitle>In flight</SectionTitle>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <AttentionCard
           to="/conflicts"
           label="Likely conflicts"
           icon={GitMergeIcon}
           value={c ? num(c.high) : null}
-          tone={c?.high ? "warn" : "ok"}
+          tone={c?.high || c?.breaks ? "warn" : "ok"}
           hint={
             c
-              ? `${plural(c.rebase, "needs", "need")} a rebase · ${plural(c.hotspots, "hotspot")}`
+              ? [
+                  c.breaks ? plural(c.breaks, "break") : "",
+                  `${plural(c.rebase, "needs", "need")} a rebase`,
+                  plural(c.hotspots, "hotspot"),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
               : ""
           }
         />
@@ -150,6 +158,20 @@ function Attention() {
               : a?.watches.active
                 ? "Nothing fired yet"
                 : "Get woken when a PR merges or CI fails"
+          }
+        />
+        <AttentionCard
+          to="/effects"
+          label="Left behind"
+          icon={FootprintsIcon}
+          value={fx ? num(fx.leftovers) : a ? "—" : null}
+          tone={fx?.leftovers ? "warn" : "ok"}
+          hint={
+            fx
+              ? fx.open
+                ? `still running · ${num(fx.open - fx.leftovers)} lasting`
+                : "Agents left nothing outside the repo"
+              : ""
           }
         />
       </div>

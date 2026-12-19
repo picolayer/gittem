@@ -29,6 +29,7 @@ type Version =
   | "localServicesVersion"
   | "watchVersion"
   | "teamVersion"
+  | "effectsVersion"
 export type Connection = "connecting" | "live" | "down"
 
 const MAX_LOG_LINES = 5000
@@ -71,6 +72,8 @@ interface State {
   /** Bumped on watch events and watch changes in the current project. */
   watchVersion: number
   teamVersion: number
+  /** Bumped when an agent leaves something outside a repository, or it's undone or handled. */
+  effectsVersion: number
   /** Bumped when a local service starts, becomes ready, stops or exits. */
   localServicesVersion: number
   /** Bumped when a worktree is made, removed or restored through gittem, or the template changes. */
@@ -197,6 +200,9 @@ export const useHub = create<State & Actions>()((set, get) => {
     for (const kind of ["watch_event", "watch", "watch_removed"])
       on(kind, () => increment("watchVersion"))
     on("team", () => increment("teamVersion"))
+    // The ledger also lists agents' watches and jobs, so those change it too.
+    for (const kind of ["effects", "watch", "watch_removed", "job"])
+      on(kind, () => increment("effectsVersion"))
     on<{ project: string; worktree: Worktree }>("worktree", (w) => {
       if (w.project === currentProjectId(get()))
         setWorktrees({ ...get().worktrees, [w.worktree.path]: w.worktree })
@@ -296,6 +302,7 @@ export const useHub = create<State & Actions>()((set, get) => {
     conflictsVersion: 0,
     watchVersion: 0,
     teamVersion: 0,
+    effectsVersion: 0,
     localServicesVersion: 0,
     worktreeLifecycleVersion: 0,
     checksVersion: 0,

@@ -10,6 +10,7 @@ import {
   Loader2Icon,
   RefreshCcwIcon,
   SplitIcon,
+  UnlinkIcon,
   type LucideIcon,
 } from "lucide-react"
 
@@ -32,7 +33,7 @@ import { cn } from "@/lib/utils"
 import { oneOf } from "@/lib/params"
 import { fileHref } from "@/pages/code/shared"
 
-const TABS = ["likely", "rebase", "hotspots", "work"] as const
+const TABS = ["likely", "breaks", "rebase", "hotspots", "work"] as const
 type Tab = (typeof TABS)[number]
 
 const KIND_LABEL: Record<FileOverlap["kind"], string> = {
@@ -173,6 +174,64 @@ function Body({
       </div>
     )
   }
+  if (tab === "breaks") {
+    const items = (r.breaks ?? []).filter(
+      (b) => !focus || b.removes === focus || b.user === focus
+    )
+    if (!items.length)
+      return (
+        <Empty>
+          No work removes a function, class or constant that other work starts
+          using.
+        </Empty>
+      )
+    return (
+      <ul className="flex flex-col divide-y rounded-xl border bg-card">
+        {items.map((b) => {
+          const [path, line] = splitAt(b.used_at)
+          return (
+            <li
+              key={`${b.removes}|${b.user}|${b.name}`}
+              className="flex flex-col gap-2 px-4 py-3"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+                <WorkChip w={byId.get(b.removes)} />
+                <span className="text-muted-foreground">removes</span>
+                <Mono className="text-[12px]">{b.name}</Mono>
+                <span className="text-muted-foreground">and</span>
+                <WorkChip w={byId.get(b.user)} />
+                <span className="text-muted-foreground">starts using it</span>
+              </div>
+              <div className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted-foreground">
+                <span className="min-w-0 truncate">
+                  defined in{" "}
+                  <Link
+                    to={fileHref(b.defined_in, 1)}
+                    className="font-mono hover:text-foreground"
+                  >
+                    {b.defined_in}
+                  </Link>
+                </span>
+                <span className="min-w-0 truncate">
+                  used at{" "}
+                  <Link
+                    to={fileHref(path, line)}
+                    className="font-mono hover:text-foreground"
+                  >
+                    {b.used_at}
+                  </Link>
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Both merge cleanly, and whichever merges second won't build.
+                Agree who changes first, or keep the name until both are in.
+              </p>
+            </li>
+          )
+        })}
+      </ul>
+    )
+  }
   if (tab === "rebase") {
     const items = r.work.filter(
       (w) => w.base_conflicts.length > 0 && (!focus || w.id === focus)
@@ -304,6 +363,13 @@ function Body({
   )
 }
 
+/** `path:line` → [path, line]. */
+function splitAt(at: string): [string, number] {
+  const i = at.lastIndexOf(":")
+  const n = Number(at.slice(i + 1))
+  return i > 0 && Number.isFinite(n) ? [at.slice(0, i), n] : [at, 1]
+}
+
 function Empty({ children }: { children: React.ReactNode }) {
   return (
     <EmptyState icon={GitMergeIcon} title="All clear">
@@ -329,9 +395,11 @@ export function ConflictsPage() {
   const high = r?.overlaps.filter((o) => o.risk === "high").length ?? 0
   const rebase = r?.work.filter((w) => w.base_conflicts.length).length ?? 0
   const prs = r?.work.filter((w) => w.kind === "pull_request").length ?? 0
+  const breaks = r?.breaks?.length ?? 0
 
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "likely", label: "Likely conflicts", count: r ? high : undefined },
+    { id: "breaks", label: "Breaks", count: r ? breaks : undefined },
     { id: "rebase", label: "Needs a rebase", count: r ? rebase : undefined },
     { id: "hotspots", label: "Hotspots", count: r?.hotspots.length },
     { id: "work", label: "In flight", count: r?.work.length },
@@ -347,7 +415,7 @@ export function ConflictsPage() {
         </EmptyState>
       )}
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <Stat
           label="In flight"
           icon={SplitIcon}
@@ -362,6 +430,13 @@ export function ConflictsPage() {
           tone={high > 0 ? "warning" : "default"}
           value={r ? num(high) : "—"}
           hint="pairs changing the same lines"
+        />
+        <Stat
+          label="Breaks"
+          icon={UnlinkIcon}
+          tone={breaks > 0 ? "warning" : "default"}
+          value={r ? num(breaks) : "—"}
+          hint="removes what other work uses"
         />
         <Stat
           label="Needs a rebase"
@@ -425,9 +500,11 @@ export function ConflictsPage() {
             Every worktree (uncommitted edits included) and open pull request is
             compared with the branch it merges into, line by line, in that
             branch's current numbering. Two changes to the same or touching
-            lines conflict; the same edit on both sides doesn't. Agents ask
-            through the MCP tool <Mono>conflicts</Mono> before they edit, and
-            can be woken by a{" "}
+            lines conflict; the same edit on both sides doesn't. A break is work
+            that stops defining a name (four letters or more, defined once in
+            the project) that other work starts using. Agents ask through the
+            MCP tool <Mono>conflicts</Mono> before they edit, and can be woken
+            by a{" "}
             <Link to="/watches" className="underline">
               watch
             </Link>{" "}

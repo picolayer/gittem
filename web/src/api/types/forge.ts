@@ -85,3 +85,37 @@ export interface ForgeView {
   issues_total: number
   boards: Board[]
 }
+
+/** `GET /api/ready`: whether a pull request is ready to merge by the repository's own rules. */
+export interface ReadyVerdict {
+  state: "ready" | "waiting" | "blocked" | "merged" | "closed"
+  pr: number
+  url: string
+  branch: string
+  head: string
+  /** What holds. */
+  done: string[]
+  /** What's still coming: CI running, a review due. */
+  waiting: string[]
+  /** What needs the author. */
+  blockers: string[]
+  /** Review threads still to answer. */
+  threads: {
+    path: string
+    line: number | null
+    author: string
+    text: string
+    url: string
+  }[]
+  /** Reviews not waited for, and why. */
+  skipped: string[]
+  recheck_at: number | null
+  /** Where the definition came from, in words. */
+  definition: string
+}
+
+export interface ReadyView {
+  title: string
+  detail?: string
+  verdict: ReadyVerdict | null
+}

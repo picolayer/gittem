@@ -42,6 +42,21 @@ export interface Hotspot {
   advice: string
 }
 
+/**
+ * One piece of work stops defining a name that another starts using: both merge cleanly and
+ * the second one doesn't build.
+ */
+export interface Break {
+  /** The work that removes the definition (a work id). */
+  removes: string
+  /** The work that starts using it. */
+  user: string
+  name: string
+  defined_in: string
+  /** `path:line` of the first new use. */
+  used_at: string
+}
+
 export interface ConflictReport {
   project: string
   pending?: boolean
@@ -49,6 +64,8 @@ export interface ConflictReport {
   work: ConflictWork[]
   overlaps: Overlap[]
   hotspots: Hotspot[]
+  /** Removals other work starts using; older hubs don't send it. */
+  breaks?: Break[]
   in_flight: Record<string, string[]>
   computed_at: number
   duration_ms: number
@@ -70,5 +87,7 @@ export interface ConflictSummary {
     low: number
     /** Files its target changed on the same lines since it started. */
     rebase: number
+    /** Breaks it is part of, removing or using. */
+    breaks?: number
   }[]
 }

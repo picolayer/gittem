@@ -83,6 +83,8 @@ const WorktreesPage = page(() => import("@/pages/worktrees"), "WorktreesPage")
 const CommentsPage = page(() => import("@/pages/comments"), "CommentsPage")
 const ConflictsPage = page(() => import("@/pages/conflicts"), "ConflictsPage")
 const WatchesPage = page(() => import("@/pages/watches"), "WatchesPage")
+const EffectsPage = page(() => import("@/pages/effects"), "EffectsPage")
+const ChangelogPage = page(() => import("@/pages/changelog"), "ChangelogPage")
 const TeamPage = page(() => import("@/pages/team"), "TeamPage")
 const CiImportPage = page(() => import("@/pages/ci-import"), "CiImportPage")
 const ReleasesPage = page(() => import("@/pages/releases"), "ReleasesPage")
@@ -184,6 +186,8 @@ function Shell() {
                   <Route path="/comments" element={<CommentsPage />} />
                   <Route path="/conflicts" element={<ConflictsPage />} />
                   <Route path="/watches" element={<WatchesPage />} />
+                  <Route path="/effects" element={<EffectsPage />} />
+                  <Route path="/changelog" element={<ChangelogPage />} />
                   <Route path="/ci-wait" element={<CiWaitPage />} />
                   <Route path="/team" element={<TeamPage />} />
                   <Route path="/releases" element={<ReleasesPage />} />

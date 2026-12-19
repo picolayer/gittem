@@ -9,6 +9,8 @@ These pages answer "what is being changed, by whom, and is any of it about to go
 | [Conflicts](#conflicts) | `/conflicts` | Which pieces of work will collide when they merge? |
 | [Watches](#watches) | `/watches` | Tell me (or my agent) when something happens. |
 | [Jobs](#jobs) | `/jobs` | Run a command on the best machine and see its output. |
+| [Left behind](#left-behind) | `/effects` | What did agents start, publish or hold that's still there? |
+| [CI wait](#ci-wait) | `/ci-wait` | Where does the time go between push and merge, and which tests are flaky? |
 
 The hub keeps all of this current on its own. It watches every project and its git worktrees for file changes (FSEvents / inotify), and reindexes once writes go quiet. Git always runs read-only (`GIT_OPTIONAL_LOCKS=0`, fsmonitor off), so watching someone's checkout never touches it.
 
@@ -32,7 +34,15 @@ Each row also shows:
 - the **PR chip**, which opens that PR on Pull requests;
 - a **bell**: click to watch the worktree (merged, closed, CI, reviews, new conflicts), click again to stop.
 
-**New worktree**, **Remove** (in an open row), the **Template** line and the **Removed** list (with **Restore**) make and clean up worktrees from this page. How they work: [worktrees guide](worktrees.md).
+**New worktree**, **Remove** (in an open row), the **Template** line and the **Removed** list (with **Restore**) make and clean up worktrees from this page. How they work: [worktrees guide](worktrees.md). An open row also has **Run setup again** (env files, installs and the other setup steps) and **Stop its services** (what gittem started there).
+
+An open row shows what's known about its change, the same answers agents get:
+- whether [the base moving](#the-base-moved-does-it-matter) matters to it;
+- the type and lint errors the change introduced, with **check now**;
+- its last failing test run, each failure [labelled](../reference/cli.md#gm-failures) as this change's, the base's, flaky or this machine's;
+- whether it has the [changelog entry](changelog.md#the-check) it needs;
+- its [verified result](../reference/api.md#verified-results-apiverify-apiverified);
+- on the main checkout, what the change reaches: the files it touches and reaches, the tests to run and why each one runs.
 
 **How to act:** "PR merged" lists worktrees whose work has landed. Open one and click **Remove**: uncommitted changes go to the trash with it, so nothing is lost. `gm worktree clean` removes every landed worktree that has nothing uncommitted.
 
@@ -50,7 +60,7 @@ Each row also shows:
 - open issues;
 - project boards, with open items per status column.
 
-Each open PR row also has a **conflict badge** when it will collide with other work, a **bell** to watch it, and, when checks fail, a link from the checks icon to that branch's CI runs on [Jobs](#jobs). `/pulls?q=<text>` opens the list filtered, and `&state=recent` opens the merged-or-closed list.
+Each open PR row also has a **conflict badge** when it will collide with other work, a **bell** to watch it, and, when checks fail, a link from the checks icon to that branch's CI runs on [Jobs](#jobs). **Ready?** says whether it's ready to merge by the repository's rules, and what's left: what needs the author, what's still running, unresolved review threads. **Why failed?** (when checks fail) shows the failed jobs, the failing tests and the log lines around them, as agents get them from `ci_failure`. `/pulls?q=<text>` opens the list filtered, and `&state=recent` opens the merged-or-closed list.
 
 The old URL `/forge` redirects here.
 
@@ -202,3 +212,15 @@ Jobs run in the project selected in the top bar.
 **Agent and CLI:** MCP `run_job {command, node?, affected?, base?, stage?}` waits up to 10 minutes and returns the job with the last 200 lines of output. MCP `github {kind: "runs", q?}` lists CI runs. CLI `gm test` runs affected tests locally. API: `POST /api/jobs`, `GET /api/jobs/:id?wait=` ([reference](../reference/api.md#routes)).
 
 **Limits:** a job is a shell command; there is no pipeline definition yet. Nodes are described in [system.md](system.md#nodes).
+
+## Left behind
+
+**Question:** what did agents start, publish or hold that's still there?
+
+**What you see:** every lasting effect of an agent's commands, newest first: servers and containers still running, ports held, packages installed, branches pushed, pull requests opened, messages sent, and the hub's watches and jobs agents started. Each shows who did it, in which session and folder, and the command that undoes it; leftovers (still running or holding something) are marked and counted at the top. **Mark done**, **Remove watch** or **Cancel job** closes one. **Open** and **All** switch between what's still open and everything. The CLI shows the same with [`gm effects`](../reference/cli.md#gm-effects), and an agent is told at its stop what it left running.
+
+## CI wait
+
+**Question:** where does the time go between push and merge, and which tests are flaky?
+
+**What you see:** for pull requests merged in the last 7 to 90 days, the wait from push to merge split into CI running, CI queued and waiting for review, with the longest waits, the authors and workflows, what the slowest runs waited on, and uneven shards. Below: where the slowest runs' time went by job, failures on the default branch that the merged PRs' checks missed, and the **flaky tests**: tests that failed and then passed on a re-run of the same commit, how often, in which jobs, with the last failed run, and the tests quarantined on the default branch.

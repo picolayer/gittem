@@ -33,6 +33,8 @@ import {
   PaletteIcon,
   WorkflowIcon,
   SkullIcon,
+  FootprintsIcon,
+  NotebookPenIcon,
   type LucideIcon,
 } from "lucide-react"
 
@@ -151,6 +153,24 @@ export const NAV: NavGroup[] = [
         keywords: ["run", "command", "ci", "cd", "actions", "workflow runs"],
       },
       {
+        title: "Left behind",
+        to: "/effects",
+        description:
+          "What agents started outside the repository, and how to undo it",
+        icon: FootprintsIcon,
+        keywords: [
+          "effects",
+          "side effects",
+          "cleanup",
+          "containers",
+          "docker",
+          "background",
+          "leftovers",
+          "undo",
+          "ledger",
+        ],
+      },
+      {
         title: "CI wait",
         to: "/ci-wait",
         description: "How long PRs wait on CI, and why",
@@ -219,6 +239,20 @@ export const NAV: NavGroup[] = [
           "pypi",
           "cargo",
           "nuget",
+        ],
+      },
+      {
+        title: "Changelog",
+        to: "/changelog",
+        description:
+          "What the next release says, and whether a change has its entry",
+        icon: NotebookPenIcon,
+        keywords: [
+          "changelog",
+          "release notes",
+          "changes",
+          "version",
+          "semver",
         ],
       },
       {

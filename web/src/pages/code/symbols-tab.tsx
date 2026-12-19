@@ -11,7 +11,7 @@ import {
 
 import { api } from "@/api/client"
 import { usePrefs } from "@/lib/prefs"
-import { useHub } from "@/api/store"
+import { currentProjectId, useHub } from "@/api/store"
 import type { CodeSymbol } from "@/api/types"
 import { useApi } from "@/api/use-api"
 import { EmptyState } from "@/components/app/page"
@@ -39,6 +39,104 @@ import { fileHref, KindBadge, LangDot } from "./shared"
 import { SearchScopeResults } from "./search-scope"
 import { Segmented } from "@/components/app/mock-ui"
 import { SEARCH_SCOPES, type SearchScope } from "@/mock/review"
+
+/** Why it's like this: the notes on it, the commits that changed it, the docs that name it. */
+function Why({ anchor }: { anchor: string }) {
+  const res = useApi(() => api.why(anchor), [anchor])
+  const w = res.data
+  if (!w || (!w.notes.length && !w.commits.length && !w.docs.length))
+    return null
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+        Why it's like this
+      </div>
+      {w.notes.map((n) => (
+        <div key={n.id} className="rounded-md border bg-muted/20 px-3 py-2">
+          <div className="text-[11px] text-muted-foreground">
+            {n.kind} note {n.relation}
+            {n.proposed ? " · proposed by an agent" : ""}
+          </div>
+          <p className="line-clamp-4 text-[12.5px] whitespace-pre-line">
+            {n.text}
+          </p>
+        </div>
+      ))}
+      {w.commits.length > 0 && (
+        <ul className="flex flex-col gap-1 text-[12px]">
+          {w.commits.slice(0, 8).map((c) => (
+            <li key={c.commit} className="flex min-w-0 items-baseline gap-2">
+              <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                {c.commit.slice(0, 8)}
+              </span>
+              <span className="min-w-0 truncate" title={c.body || c.subject}>
+                {c.subject}
+              </span>
+              {c.url && (
+                <a
+                  href={c.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="shrink-0 text-muted-foreground hover:text-foreground hover:underline"
+                >
+                  #{c.pr}
+                </a>
+              )}
+              <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+                {c.author} · {c.date}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {w.docs.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 text-[11px]">
+          <span className="text-muted-foreground">Named in</span>
+          {w.docs.map((d) => (
+            <Link
+              key={d.doc}
+              to={fileHref(d.doc, d.lines[0] ?? 1)}
+              className="font-mono hover:underline"
+            >
+              {d.doc}
+              {d.lines.length ? `:${d.lines[0]}` : ""}
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Uses in other worktrees and open pull requests: removing or renaming it breaks them. */
+function Elsewhere({ name }: { name: string }) {
+  const root = useHub((st) => st.projects[currentProjectId(st) ?? ""]?.path)
+  const res = useApi(
+    () => (root ? api.elsewhere(name, root) : Promise.resolve({ uses: [] })),
+    [name, root]
+  )
+  const uses = res.data?.uses ?? []
+  if (!uses.length) return null
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+        Used by work in flight
+      </div>
+      <ul className="flex flex-col gap-1 text-[12px]">
+        {uses.map((u) => (
+          <li key={`${u.where}|${u.at}`} className="flex min-w-0 gap-2">
+            <span className="shrink-0 text-muted-foreground">{u.where}</span>
+            <span className="min-w-0 truncate font-mono">{u.at}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">
+        These aren't in this checkout yet: removing or renaming it breaks them
+        when both merge.
+      </p>
+    </div>
+  )
+}
 
 function SymbolDetailPanel({ id }: { id: string }) {
   const { data, error, loading } = useApi(() => api.symbol(id), [id])
@@ -131,6 +229,12 @@ function SymbolDetailPanel({ id }: { id: string }) {
             ))}
           </div>
         </div>
+
+        <Elsewhere name={s.name} />
+
+        <Why
+          anchor={`${s.path}#${s.container ? `${s.container}.` : ""}${s.name}`}
+        />
 
         <div className="flex flex-col gap-2">
           <div className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">

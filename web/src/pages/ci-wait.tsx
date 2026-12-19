@@ -91,6 +91,7 @@ export function CiWaitPage() {
       {/* Read alongside the report, not after it: each takes a while on a busy repository. */}
       <RunTimes days={Math.min(days, 60)} projectId={projectId} />
       <Escapes days={Math.min(days, 60)} projectId={projectId} />
+      <Flaky days={Math.min(days, 90)} projectId={projectId} />
     </Page>
   )
 }
@@ -626,5 +627,108 @@ function Jobs({ r }: { r: CiRunTimes }) {
         On GitHub <ArrowUpRightIcon className="size-3" />
       </a>
     </div>
+  )
+}
+
+/** Tests that failed and passed on a re-run of the same commit, and what's quarantined. */
+function Flaky({
+  days,
+  projectId,
+}: {
+  days: number
+  projectId: string | null
+}) {
+  const res = useApi(() => api.ciFlaky(days, projectId), [projectId, days])
+  const q = useApi(() => api.quarantined(projectId), [projectId])
+  const f = res.data?.flaky
+  return (
+    <section className="mt-7 flex flex-col gap-3">
+      <SectionTitle>Flaky tests</SectionTitle>
+      {!f ? (
+        res.error ? (
+          <p className="text-xs text-muted-foreground">{res.error}</p>
+        ) : (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2Icon className="size-4 animate-spin" /> Reading runs that
+            passed on a re-run.
+          </div>
+        )
+      ) : (
+        <>
+          <p className="text-sm text-muted-foreground">
+            {f.runs === 0
+              ? `No run since ${f.since} failed and then passed on a re-run.`
+              : `${num(f.runs)} runs since ${f.since} failed and then passed on a re-run; the logs of ${num(f.read)} were read.`}
+          </p>
+          {f.tests.length > 0 && (
+            <div className="overflow-x-auto rounded-xl border bg-card">
+              <table className="w-full text-[13px]">
+                <thead className="text-left text-xs text-muted-foreground">
+                  <tr className="border-b">
+                    <th className="px-4 py-2 font-normal">Test</th>
+                    <th className="px-3 py-2 text-right font-normal">Times</th>
+                    <th className="px-3 py-2 font-normal">Jobs</th>
+                    <th className="px-4 py-2 font-normal">Last</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {f.tests.map((t) => (
+                    <tr key={t.test}>
+                      <td
+                        className="w-full max-w-0 truncate px-4 py-2 font-mono text-[12px]"
+                        title={t.test}
+                      >
+                        {t.test}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono">
+                        {t.times}
+                      </td>
+                      <td
+                        className="max-w-64 truncate px-3 py-2 text-xs text-muted-foreground"
+                        title={t.jobs.join(", ")}
+                      >
+                        {t.jobs.join(", ")}
+                      </td>
+                      <td className="px-4 py-2 text-xs whitespace-nowrap">
+                        <a
+                          href={t.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-muted-foreground hover:text-foreground hover:underline"
+                        >
+                          {t.last}
+                        </a>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {f.jobs.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Jobs that passed on a re-run without naming a test:{" "}
+              {f.jobs.map(([j, n]) => `${j} (${n}×)`).join(", ")}.
+            </p>
+          )}
+        </>
+      )}
+      {q.data && (
+        <p className="text-xs text-muted-foreground">
+          {q.data.tests.length === 0
+            ? `Nothing is quarantined on ${q.data.from}.`
+            : `Quarantined on ${q.data.from}: `}
+          {q.data.tests.map((t, i) => (
+            <span key={t.test}>
+              {i > 0 && ", "}
+              <span className="font-mono">{t.test}</span> ({t.owner}
+              {t.issue ? `, ${t.issue}` : ""})
+            </span>
+          ))}
+          {q.data.tests.length > 0 && "."} When one of these fails, agents are
+          told it's flaky or quarantined instead of being sent to fix it.
+        </p>
+      )}
+    </section>
   )
 }

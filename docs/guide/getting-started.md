@@ -98,8 +98,8 @@ The sidebar is grouped by what you are doing:
 | Group | Pages | Guide |
 |---|---|---|
 | Home | What needs attention, across everything below | |
-| In flight | Worktrees, Pull requests, Conflicts, Watches, Jobs | [in-flight.md](in-flight.md) |
-| Codebase | Code, Services, Dependencies, Design system | [codebase.md](codebase.md) |
+| In flight | Worktrees, Team, Pull requests, Conflicts, Watches, Jobs, Left behind, CI wait | [in-flight.md](in-flight.md) |
+| Codebase | Code, Services, Dependencies, Changelog, Design system | [codebase.md](codebase.md) |
 | Health | Agent context, Coverage, Dead code, Comments | [health.md](health.md) |
 | System | Nodes, Secrets, Settings | [system.md](system.md), [secrets.md](secrets.md) |
 

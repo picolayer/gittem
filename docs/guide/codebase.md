@@ -7,16 +7,17 @@ These pages answer "what is in this repository, and how does it fit together?". 
 | [Code](#code) | `/code` | Where is this defined, who uses it, and what breaks if it changes? |
 | [Services](#services) | `/services` | What are the deployable units, and which calls which? |
 | [Dependencies](#dependencies) | `/dependencies` | What third-party packages do we ship, under which licenses, and are any vulnerable? |
+| [Changelog](#changelog) | `/changelog` | What will the next release say, and does this change have its entry? |
 | [Design system](#design-system) | `/design` | Which components and tokens exist, and where does the UI drift from them? |
 
-All four are computed from the code index, with nothing to configure. The hub rebuilds the index when files change (once writes go quiet: 0.15 s after a save, 0.8 s after a larger burst, at most 5 s while one goes on) and re-parses only files whose size or modification time changed. Results are served from memory, so a page never waits for a scan.
+Code, Services, Dependencies and Design system are computed from the code index, with nothing to configure. The hub rebuilds the index when files change (once writes go quiet: 0.15 s after a save, 0.8 s after a larger burst, at most 5 s while one goes on) and re-parses only files whose size or modification time changed. Results are served from memory, so a page never waits for a scan.
 
 ## Code
 
 **Question:** where is a symbol defined, who references it, and how far does a change to it reach?
 
 **What you see:** three tabs.
-- **Symbols:** fuzzy search over functions, methods, types, classes, interfaces, traits, modules and constants. Open one to see its definition, its references (with a snippet each) and its impacted files (the blast radius).
+- **Symbols:** fuzzy search over functions, methods, types, classes, interfaces, traits, modules and constants. Open one to see its definition, its references (with a snippet each) and its impacted files (the blast radius). Below them: other worktrees and open pull requests that start using it (removing or renaming it breaks them), and why it's like this: the notes on it, the commits that changed it with their pull requests, and the docs that name it.
 - **Files:** every indexed file with its language, symbol count, lines, and fan-in / fan-out (how many files depend on it, and how many it depends on).
 - **Graph:** the file-level dependency graph.
 
@@ -91,6 +92,12 @@ For public-registry packages only (never your private ones), the hub looks up re
 **How to act:** use **Needs attention** as the to-do list. In CI, run `gm deps --check --fail-on high` to fail on license errors and high or critical vulnerabilities.
 
 **Agent and CLI:** MCP `dependencies {name?, filter?}`; agents should call it before adding or upgrading a package. CLI `gm deps`, `gm sbom`. API: `/api/deps`, `/api/deps/package`, `/api/deps/sbom`.
+
+## Changelog
+
+**Question:** what will the next release say, and does this change have its entry?
+
+**What you see:** the entries waiting in `.gittem/changes/`, grouped by type, the version bump they add up to, and whether the checkout's change has the entry it needs, with the draft gittem would start from. How entries work: [changelog guide](changelog.md).
 
 ## Design system
 

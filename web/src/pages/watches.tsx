@@ -43,6 +43,8 @@ const KIND: Record<
   base_moved: { label: "target moved", tone: "info" },
   job_failed: { label: "job failed", tone: "bad" },
   job_succeeded: { label: "job passed", tone: "good" },
+  ready: { label: "ready to merge", tone: "good" },
+  not_ready: { label: "needs the author", tone: "bad" },
 }
 
 const PICKABLE: WatchEventKind[] = [
@@ -55,6 +57,8 @@ const PICKABLE: WatchEventKind[] = [
   "conflict",
   "base_moved",
   "job_failed",
+  "ready",
+  "not_ready",
 ]
 
 const DEFAULT_PICK: WatchEventKind[] = [

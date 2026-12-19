@@ -17,7 +17,7 @@ Agent context, Dead code and Comments are computed with the code index and serve
 
 "Agent context" is every instruction file an agent loads: `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` and `GEMINI.md` in any directory (nested ones apply to their directory), `.cursorrules` and `.cursor/rules/`, `.github/copilot-instructions.md` and `.github/instructions/`, `.windsurfrules` and `.windsurf/rules/`, `.clinerules`, `.continue/rules/`, `.junie/guidelines.md`, `.roo/rules*/` and `.roorules`, `CONVENTIONS.md`, Claude commands (`.claude/commands/`) and skills (`.claude/skills/*/SKILL.md`). `@path` imports, symlinks and short "see AGENTS.md" stubs are followed. Agents covered: Claude, Codex, Cursor, Copilot, Gemini, Windsurf, Cline, Continue, Junie, Roo, Aider, opencode.
 
-The page has seven tabs.
+The page has eleven tabs.
 
 ### Quality
 
@@ -78,6 +78,16 @@ The MCP servers configured per agent, from `.mcp.json` (Claude Code), `.cursor/m
 **Agent and CLI:** MCP `agent_rules {agent?}` (unified rules, inconsistencies and enforced checks) and `check_changes {base?, all?}`. CLI `gm check`. API: `/api/rules`, `/api/mcp`, `/api/checks`, `/api/context-quality` ([reference](../reference/api.md#agent-rules-and-mcp-configs-apirules-apimcp)).
 
 **Limits:** rules are found from bullet, numbered and short imperative lines outside code fences, and compared after normalizing wording. `command` checks are listed but not run yet.
+
+### Docs
+
+The architecture docs (`ARCHITECTURE.md`, `architecture/`, `docs/architecture/`, `adr/`, or the `docs:` globs in `.gittem/docs.yaml`) checked against the code: each file, command and name they mention that doesn't exist, and the services, apps and Lambdas no doc names. Agents check the docs their change touches with `architecture_docs` (`gm docs check`).
+
+### Notes, Told, Toolchain
+
+- **Notes:** the [notes](agents.md#notes) pinned to files, folders and symbols, whether each still holds (current, moved, needs a look, orphaned), and a form to add one. Notes agents propose are marked.
+- **Told:** what the context hooks told each agent session, moment by moment (start, read, edit, test run, stop): each item and why it was sent, its size and how long the answer took. Click a session to see only it.
+- **Toolchain:** the type checkers, linters, formatters and test runners the hub runs on agents' changes, where each was found, and the install command for a missing one (`gm tools`, `project_tools`).
 
 ## Coverage
 

@@ -4,7 +4,9 @@ import {
   Loader2Icon,
   PlusIcon,
   RefreshCwIcon,
+  SquareIcon,
   Trash2Icon,
+  WrenchIcon,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -332,5 +334,77 @@ export function Trash({ life, now }: { life: WorktreeLifecycle; now: number }) {
         ))}
       </div>
     </div>
+  )
+}
+
+/** Run the worktree's setup again, or stop the services gittem started in it. */
+export function WorktreeActions({ path }: { path: string }) {
+  const [busy, setBusy] = useState<"setup" | "stop" | null>(null)
+  const setup = async () => {
+    setBusy("setup")
+    try {
+      const r = await api.setupWorktree(path)
+      const failed = r.steps.filter((s) => !s.ok)
+      const say = failed.length ? toast.error : toast.success
+      say(
+        failed.length
+          ? `Setup: ${failed.length} of ${r.steps.length} steps failed`
+          : `Setup ran ${r.steps.length} steps in ${(r.ms / 1000).toFixed(1)} s`,
+        {
+          description: [...failed.map((s) => s.name), ...r.notes].join(" · "),
+        }
+      )
+    } catch (e) {
+      showError("Setup failed", e)
+    } finally {
+      setBusy(null)
+    }
+  }
+  const stop = async () => {
+    setBusy("stop")
+    try {
+      const r = await api.stopWorktreeServices(path)
+      toast.success(
+        r.stopped.length
+          ? `Stopped ${r.stopped.length} service${r.stopped.length === 1 ? "" : "s"}`
+          : "Nothing was running here"
+      )
+    } catch (e) {
+      showError("Couldn't stop its services", e)
+    } finally {
+      setBusy(null)
+    }
+  }
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={busy !== null}
+        onClick={setup}
+        title="Copy env files, install dependencies and the other setup steps again"
+      >
+        {busy === "setup" ? (
+          <Loader2Icon className="size-3.5 animate-spin" />
+        ) : (
+          <WrenchIcon className="size-3.5" />
+        )}
+        Run setup again
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={busy !== null}
+        onClick={stop}
+        title="Stop the services and previews gittem started in this worktree"
+      >
+        {busy === "stop" ? (
+          <Loader2Icon className="size-3.5 animate-spin" />
+        ) : (
+          <SquareIcon className="size-3.5" />
+        )}
+        Stop its services
+      </Button>
+    </>
   )
 }

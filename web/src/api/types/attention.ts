@@ -10,11 +10,14 @@ export interface Attention {
     low: number
     rebase: number
     hotspots: number
+    breaks?: number
     work: number
     computed_at: number
   } | null
   worktrees: { total: number; active: number; dirty: number; merged: number }
   watches: { active: number; events_24h: number; last: WatchEvent | null }
+  /** What agents left outside the repository; older hubs don't send it. */
+  effects?: { open: number; leftovers: number }
   team: {
     peers: number
     online: number

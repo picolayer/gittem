@@ -25,6 +25,10 @@ import { FilesByAgent } from "./files"
 import { FRESHNESS, Findings } from "./findings"
 import { McpServers } from "./mcp"
 import { Unified } from "./unified"
+import { NotesTab } from "./notes"
+import { LedgerTab } from "./ledger"
+import { ToolchainTab } from "./toolchain"
+import { DocsTab } from "./docs"
 
 export function AgentRulesPage() {
   const [params, setParams] = useSearchParams()
@@ -174,10 +178,22 @@ export function AgentRulesPage() {
           <TabsTrigger value="files">Files</TabsTrigger>
           <TabsTrigger value="rules">Unified rules</TabsTrigger>
           <TabsTrigger value="mcp">MCP servers</TabsTrigger>
+          <TabsTrigger value="docs">Docs</TabsTrigger>
+          <TabsTrigger value="notes">Notes</TabsTrigger>
+          <TabsTrigger value="told">Told</TabsTrigger>
+          <TabsTrigger value="tools">Toolchain</TabsTrigger>
         </TabsList>
       </Tabs>
 
-      {tab === "checks" ? (
+      {tab === "docs" ? (
+        <DocsTab projectId={projectId} />
+      ) : tab === "notes" ? (
+        <NotesTab projectId={projectId} />
+      ) : tab === "told" ? (
+        <LedgerTab />
+      ) : tab === "tools" ? (
+        <ToolchainTab projectId={projectId} />
+      ) : tab === "checks" ? (
         <ChecksTab projectId={projectId} rules={r} />
       ) : tab === "quality" ? (
         <QualityTab projectId={projectId} />

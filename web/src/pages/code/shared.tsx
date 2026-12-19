@@ -51,6 +51,4 @@ export function LangDot({
   )
 }
 
-export function fileHref(path: string, line?: number) {
-  return `/code?tab=files&file=${encodeURIComponent(path)}${line ? `&line=${line}` : ""}`
-}
+export { fileHref } from "@/lib/links"

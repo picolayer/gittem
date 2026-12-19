@@ -12,6 +12,8 @@ export type WatchEventKind =
   | "base_moved"
   | "job_failed"
   | "job_succeeded"
+  | "ready"
+  | "not_ready"
 
 export interface Watch {
   id: string

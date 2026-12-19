@@ -152,3 +152,35 @@ export interface CiTimes {
     example: string
   }[]
 }
+
+/** `GET /api/ci/flaky`: tests that failed and then passed on a re-run of the same commit. */
+export interface CiFlaky {
+  repo: string
+  since: string
+  /** Runs that failed and then passed on a re-run. */
+  runs: number
+  /** Of those, the ones whose failed jobs' logs were read. */
+  read: number
+  tests: {
+    test: string
+    times: number
+    jobs: string[]
+    last: string
+    url: string
+  }[]
+  /** Jobs that failed and passed on a re-run without a test named in their log: [job, times]. */
+  jobs: [string, number][]
+}
+
+/** `GET /api/ci/quarantined`: tests the default branch quarantines. */
+export interface Quarantined {
+  tests: {
+    test: string
+    owner: string
+    issue?: string
+    since?: string
+    why?: string
+  }[]
+  /** Where they were read from (`origin/main`), or why nothing could be. */
+  from: string
+}

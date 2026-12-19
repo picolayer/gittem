@@ -15,6 +15,7 @@ import {
   GitPullRequestDraftIcon,
   GitPullRequestIcon,
   KanbanIcon,
+  Loader2Icon,
   MessageSquareIcon,
   EyeIcon,
   RefreshCwIcon,
@@ -23,7 +24,7 @@ import {
 
 import { api } from "@/api/client"
 import { currentProjectId, useHub } from "@/api/store"
-import type { ChangeRequest, ForgeView } from "@/api/types"
+import type { ChangeRequest, ForgeView, ReadyView } from "@/api/types"
 import { useApi } from "@/api/use-api"
 import { GithubIcon } from "@/components/app/brand-icons"
 import { EmptyState, Mono, Page, PageHeader, Stat } from "@/components/app/page"
@@ -257,6 +258,8 @@ function Pulls({ data, now }: { data: ForgeView; now: number }) {
     params.get("state") === "recent" ? "recent" : "open"
   )
   const risk = useConflictRisk()
+  const [openReady, setOpenReady] = useState<number | null>(null)
+  const [openWhy, setOpenWhy] = useState<number | null>(null)
   const { rows, box } = useFilter(
     which === "open" ? data.open_pulls : data.recent_pulls,
     pullText
@@ -290,7 +293,7 @@ function Pulls({ data, now }: { data: ForgeView; now: number }) {
         {rows.map((p) => (
           <div
             key={p.number}
-            className="group/pr relative flex items-start gap-3 px-4 py-3 hover:bg-muted/40"
+            className="group/pr relative flex flex-wrap items-start gap-3 px-4 py-3 hover:bg-muted/40"
           >
             <PullIcon state={p.state} />
             <div className="min-w-0 flex-1">
@@ -326,6 +329,37 @@ function Pulls({ data, now }: { data: ForgeView; now: number }) {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-3 text-xs">
+              {(p.state === "open" || p.state === "draft") && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenReady(openReady === p.number ? null : p.number)
+                  }
+                  className={cn(
+                    "rounded-md border px-1.5 py-px text-[11px] text-muted-foreground hover:text-foreground",
+                    openReady === p.number &&
+                      "border-foreground text-foreground"
+                  )}
+                  title="Is it ready to merge by this repository's rules? Asks GitHub."
+                >
+                  Ready?
+                </button>
+              )}
+              {p.checks === "failure" && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenWhy(openWhy === p.number ? null : p.number)
+                  }
+                  className={cn(
+                    "rounded-md border px-1.5 py-px text-[11px] text-muted-foreground hover:text-foreground",
+                    openWhy === p.number && "border-foreground text-foreground"
+                  )}
+                  title="Its failed jobs, the failing tests and the log lines around them"
+                >
+                  Why failed?
+                </button>
+              )}
               <span className="font-mono">
                 <span className="text-success">+{num(p.additions)}</span>{" "}
                 <span className="text-destructive">−{num(p.deletions)}</span>
@@ -346,9 +380,146 @@ function Pulls({ data, now }: { data: ForgeView; now: number }) {
                 <WatchButton pr={p.number} label={`#${p.number}`} />
               )}
             </div>
+            {openReady === p.number && (
+              <div className="basis-full pl-7">
+                <ReadyPanel pr={p.number} />
+              </div>
+            )}
+            {openWhy === p.number && (
+              <div className="basis-full pl-7">
+                <WhyFailed pr={p.number} />
+              </div>
+            )}
           </div>
         ))}
       </Card>
+    </div>
+  )
+}
+
+const READY_TONE: Record<string, string> = {
+  ready: "border-emerald-500/40 text-emerald-600 dark:text-emerald-400",
+  waiting: "border-amber-500/40 text-amber-700 dark:text-amber-300",
+  blocked: "border-destructive/40 text-destructive",
+  merged: "text-muted-foreground",
+  closed: "text-muted-foreground",
+}
+
+/** Why a pull request's CI failed, as agents get it from `ci_failure`. */
+function WhyFailed({ pr }: { pr: number }) {
+  const res = useApi(() => api.ciFailure(pr), [pr])
+  return (
+    <div className="mt-2 rounded-lg border bg-background/50 p-3">
+      {res.loading && !res.data ? (
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Loader2Icon className="size-3.5 animate-spin" /> Reading the failed
+          jobs' logs…
+        </div>
+      ) : (
+        <pre className="gm-scroll max-h-96 overflow-auto font-mono text-[11.5px] whitespace-pre-wrap">
+          {res.error ?? res.data?.error ?? res.data?.text}
+        </pre>
+      )}
+    </div>
+  )
+}
+
+/** Whether a pull request is ready to merge, and what's left: blockers, what's coming, threads. */
+function ReadyPanel({ pr }: { pr: number }) {
+  const [nonce, setNonce] = useState(0)
+  const res = useApi<ReadyView>(() => api.ready(pr), [pr, nonce])
+  const v = res.data?.verdict
+  if (res.loading && !res.data)
+    return (
+      <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground">
+        <Loader2Icon className="size-3.5 animate-spin" /> Asking GitHub…
+      </div>
+    )
+  if (res.error && !res.data)
+    return <p className="py-2 text-xs text-destructive">{res.error}</p>
+  if (!v)
+    return (
+      <p className="py-2 text-xs text-muted-foreground">{res.data?.title}</p>
+    )
+  const list = (title: string, items: string[], cls?: string) =>
+    items.length > 0 && (
+      <div className="flex flex-col gap-0.5">
+        <span className="text-[11px] font-medium text-muted-foreground">
+          {title}
+        </span>
+        <ul className={cn("flex flex-col gap-0.5 text-xs", cls)}>
+          {items.map((x) => (
+            <li key={x}>{x}</li>
+          ))}
+        </ul>
+      </div>
+    )
+  return (
+    <div className="mt-1 flex flex-col gap-2.5 rounded-lg border bg-muted/30 p-3">
+      <div className="flex items-center gap-2 text-[13px]">
+        <span
+          className={cn(
+            "rounded-md border px-1.5 py-px text-[11px] font-medium",
+            READY_TONE[v.state]
+          )}
+        >
+          {v.state === "blocked"
+            ? "needs the author"
+            : v.state === "waiting"
+              ? "waiting"
+              : v.state === "ready"
+                ? "ready to merge"
+                : v.state}
+        </span>
+        <span className="min-w-0 flex-1 truncate">{res.data?.title}</span>
+        <button
+          type="button"
+          onClick={() => setNonce((n) => n + 1)}
+          className="shrink-0 text-muted-foreground hover:text-foreground"
+          aria-label="Ask again"
+          title="Ask again"
+        >
+          <RefreshCwIcon
+            className={cn("size-3.5", res.loading && "animate-spin")}
+          />
+        </button>
+      </div>
+      {list("Needs the author", v.blockers, "text-destructive")}
+      {v.threads.length > 0 && (
+        <div className="flex flex-col gap-0.5">
+          <span className="text-[11px] font-medium text-muted-foreground">
+            Review threads to answer
+          </span>
+          <ul className="flex flex-col gap-1 text-xs">
+            {v.threads.map((t) => (
+              <li key={t.url} className="flex min-w-0 items-baseline gap-2">
+                <a
+                  href={t.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="shrink-0 font-mono text-[11px] hover:underline"
+                >
+                  {t.line ? `${t.path}:${t.line}` : t.path}
+                </a>
+                <span className="shrink-0 text-muted-foreground">
+                  {t.author}
+                </span>
+                <span className="min-w-0 truncate" title={t.text}>
+                  {t.text}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {list("Still coming", v.waiting)}
+      {list("Holds", v.done, "text-muted-foreground")}
+      {list("Not waited for", v.skipped, "text-muted-foreground")}
+      <p className="text-[11px] text-muted-foreground">
+        Ready means {v.definition}. Agents wait for this with{" "}
+        <Mono>gm wait --until ready</Mono>; a watch with the <Mono>ready</Mono>{" "}
+        event wakes them.
+      </p>
     </div>
   )
 }

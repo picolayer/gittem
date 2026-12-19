@@ -49,6 +49,19 @@ import type {
   LocalServiceLine,
   LocalServiceStatus,
   LocalServicesView,
+  EffectsView,
+  ReadyView,
+  DiagnosticsState,
+  FailuresView,
+  NotesView,
+  LedgerEntry,
+  Toolchain,
+  WhyView,
+  DocsCheck,
+  ChangeImpact,
+  CiFlaky,
+  Quarantined,
+  ChangelogView,
 } from "./types"
 
 export class ApiError extends Error {
@@ -178,6 +191,18 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ ...body, project: currentProject ?? undefined }),
     }),
+  /** Run the project's worktree setup (copy env files, install, …) again in `path`. */
+  setupWorktree: (path: string) =>
+    request<WorktreeCreated>("/api/worktrees/setup", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    }),
+  /** Stop the services gittem started in `path`. */
+  stopWorktreeServices: (path: string) =>
+    request<{ stopped: unknown[] }>("/api/worktrees/stop-services", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    }),
   removeWorktree: (body: {
     path: string
     force?: boolean
@@ -273,6 +298,14 @@ export const api = {
     request<{ times: CiTimes; text: string }>(
       scoped(`/api/ci/times?days=${days}`, project ?? currentProject)
     ),
+  ciFlaky: (days: number, project?: string | null) =>
+    request<{ flaky: CiFlaky; text: string }>(
+      scoped(`/api/ci/flaky?days=${days}`, project ?? currentProject)
+    ),
+  quarantined: (project?: string | null) =>
+    request<Quarantined>(
+      scoped("/api/ci/quarantined", project ?? currentProject)
+    ),
   ciReport: (days: number, project?: string | null) =>
     request<{ report: CiReport; text: string }>(
       scoped(`/api/ci/report?days=${days}`, project ?? currentProject)
@@ -366,6 +399,67 @@ export const api = {
     request<{ tasks: TeamTask[]; leases: TeamLease[] }>(
       scoped("/api/team/board", currentProject)
     ),
+  /** Uses of a name in other in-flight work and on the target since `path` branched. */
+  elsewhere: (name: string, path: string) =>
+    request<{ uses: { where: string; at: string }[] }>(
+      scoped(`/api/code/elsewhere?name=${q(name)}&path=${q(path)}`)
+    ),
+  /** The next release's entries, and whether the checkout at `path` (or the project) has its own. */
+  changelog: (path?: string) =>
+    request<ChangelogView>(
+      path ? `/api/changelog?path=${q(path)}` : scoped("/api/changelog")
+    ),
+  /** Why a pull request's CI failed: its newest failed run's jobs, tests and log lines. */
+  ciFailure: (pr: number) =>
+    request<{ text: string; error?: string | null }>(
+      scoped(`/api/ci/failure?pr=${pr}`)
+    ),
+  /** Why code is like it is: `anchor` is a folder, file, `path#Symbol` or `path:LINE`. */
+  why: (anchor: string) =>
+    request<WhyView>(scoped(`/api/why?anchor=${q(anchor)}`)),
+  /** What the project checkout's uncommitted and branch change reaches, and its tests. */
+  changeImpact: () => request<ChangeImpact>(scoped("/api/code/changes")),
+  docsCheck: () => request<DocsCheck>(scoped("/api/docs/check")),
+  notes: () => request<NotesView>(scoped("/api/notes")),
+  addNote: (body: { anchor: string; kind: string; text: string }) =>
+    request<{ file: string }>("/api/notes", {
+      method: "POST",
+      body: JSON.stringify({ ...body, project: currentProject ?? undefined }),
+    }),
+  ledger: (limit = 300) =>
+    request<{ entries: LedgerEntry[] }>(`/api/context/ledger?limit=${limit}`),
+  toolchain: () => request<Toolchain>(scoped("/api/tools")),
+  /** Every checkout's last type and lint check, without starting one. */
+  diagnostics: () => request<DiagnosticsState[]>("/api/diagnostics"),
+  /** Checks one checkout now when its edits are newer than the last check. */
+  checkCheckout: (path: string) =>
+    request<DiagnosticsState>(`/api/diagnostics?path=${q(path)}&wait=0`),
+  failures: (path: string) =>
+    request<FailuresView>(`/api/failures?path=${q(path)}`),
+  baseImpact: (cwd: string) =>
+    request<{ impact: unknown; text: string }>(
+      `/api/base-impact?cwd=${q(cwd)}`
+    ),
+  verified: (cwd: string) =>
+    request<{
+      record: { ok: boolean; started: string; secs: number; selection: string }
+      valid: boolean
+      signer: string
+      text: string
+    }>(`/api/verified?cwd=${q(cwd)}`),
+  /** Asks GitHub: several calls, so only on demand. */
+  ready: (pr: number) => request<ReadyView>(scoped(`/api/ready?pr=${pr}`)),
+  effects: (opts: { all?: boolean; limit?: number } = {}) =>
+    request<EffectsView>(
+      scoped(
+        `/api/effects?limit=${opts.limit ?? 200}${opts.all ? "&all=true" : ""}`
+      )
+    ),
+  /** Marks one handled; a watch is removed and a job cancelled. */
+  effectDone: (id: string) =>
+    request<{ closed: string; text: string }>(`/api/effects/${q(id)}/done`, {
+      method: "POST",
+    }),
   removeWatch: (id: string) =>
     request<{ removed: string }>(`/api/watches/${q(id)}`, { method: "DELETE" }),
   comments: (project?: string | null) =>

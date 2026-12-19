@@ -20,6 +20,7 @@ import type { Worktree, WorktreeLifecycle } from "@/api/types"
 import {
   NewWorktreeButton,
   RemoveWorktreeButton,
+  WorktreeActions,
   TemplateLine,
   Trash,
   useLifecycle,
@@ -31,6 +32,7 @@ import { Input } from "@/components/ui/input"
 import { num, timeAgo } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
+import { WorktreeHealth } from "@/components/app/worktree-health"
 import { oneOf } from "@/lib/params"
 
 type Filter = "all" | "active" | "changed" | "merged"
@@ -361,10 +363,12 @@ function WorktreeRow({
             )}
           </div>
           {!w.main && (
-            <div className="flex">
+            <div className="flex flex-wrap gap-2">
+              <WorktreeActions path={w.path} />
               <RemoveWorktreeButton w={w} />
             </div>
           )}
+          <WorktreeHealth path={w.path} main={w.main} />
           {w.files.length > 0 ? (
             <div className="flex flex-col">
               {w.files.map((f) => (
