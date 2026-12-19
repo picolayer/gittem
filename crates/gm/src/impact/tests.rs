@@ -89,6 +89,7 @@ fn python_resolver_change_selects_csharp_tests() {
             sources_only: false,
             mentions: false,
             exact_base: false,
+            tree_index: false,
         },
     )
     .unwrap();
@@ -135,6 +136,7 @@ fn conftest_stands_for_the_tests_using_its_fixtures() {
         sources_only: false,
         mentions: false,
         exact_base: false,
+        tree_index: false,
     };
 
     // The conftest uses the changed function in a fixture: the tests using that fixture, and
@@ -203,6 +205,7 @@ fn impact_follows_users_to_tests() {
             sources_only: false,
             mentions: false,
             exact_base: false,
+            tree_index: false,
         },
     )
     .unwrap();
@@ -229,6 +232,7 @@ fn impact_follows_users_to_tests() {
         sources_only: false,
         mentions: false,
         exact_base: false,
+        tree_index: false,
     };
     // A new conftest.py stands for its directory.
     w("tests/conftest.py", "import pytest\n");
@@ -250,4 +254,76 @@ fn impact_follows_users_to_tests() {
     assert_eq!(r.test_command(&t, Some("pytest {tests}")), None);
     assert_eq!(r.test_command(&t, None), None);
     let _ = std::fs::remove_dir_all(&t);
+}
+
+/// A throwaway git repository for one test.
+struct Repo(std::path::PathBuf);
+
+impl Repo {
+    fn new(name: &str) -> Repo {
+        let t = std::env::temp_dir().join(format!("gm-{name}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&t).unwrap();
+        let r = Repo(t);
+        r.git(&["init", "-q", "-b", "main"]);
+        r
+    }
+    fn write(&self, p: &str, s: &str) {
+        let p = self.0.join(p);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, s).unwrap();
+    }
+    fn git(&self, args: &[&str]) -> String {
+        let o = Command::new(crate::sysdetect::git()).arg("-C").arg(&self.0).args(args).output().unwrap();
+        assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).trim().to_string()
+    }
+    fn commit(&self, msg: &str) -> String {
+        self.git(&["add", "-A"]);
+        self.git(&["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", msg]);
+        self.git(&["rev-parse", "HEAD"])
+    }
+    fn analyze(&self, rev: Option<&str>, mentions: bool) -> ImpactReport {
+        let idx = CodeIndex::build(&self.0).unwrap();
+        let req = Request {
+            base: None,
+            configured_base: None,
+            rev,
+            depth: 2,
+            sources_only: false,
+            mentions,
+            exact_base: false,
+            tree_index: true,
+        };
+        analyze(&self.0, &idx, &req).unwrap()
+    }
+}
+
+impl Drop for Repo {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// `rev` of a commit that isn't checked out reads that commit's tree: its hunks land on its own
+/// symbols even when the checkout has moved the lines.
+#[test]
+fn rev_reads_the_commits_own_tree() {
+    let r = Repo::new("rev");
+    let lib = |a: &str| format!("def alpha():\n    return {a}\n\ndef beta():\n    return 2\n");
+    r.write("lib/m.py", &lib("1"));
+    r.write("tests/test_alpha.py", "from lib.m import alpha\n\ndef test_alpha():\n    assert alpha()\n");
+    r.write("tests/test_beta.py", "from lib.m import beta\n\ndef test_beta():\n    assert beta()\n");
+    r.commit("base");
+    r.write("lib/m.py", &lib("10"));
+    let target = r.commit("change alpha");
+    // Later work moves every line of the file down.
+    r.write("lib/m.py", &format!("{}{}", "\n".repeat(30), lib("10")));
+    r.commit("move");
+    let rep = r.analyze(Some(&target), false);
+    assert_eq!(rep.changed[0].symbols.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), vec!["alpha"]);
+    assert_eq!(rep.tests, vec!["tests/test_alpha.py"]);
+    assert!(rep.graph.contains("own tree") && rep.tree.as_deref() == Some(target.as_str()), "{}", rep.graph);
+    // The checkout itself: its own index.
+    let rep = r.analyze(Some("HEAD"), false);
+    assert!(rep.graph.starts_with("the checkout"), "{}", rep.graph);
 }

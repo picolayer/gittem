@@ -70,10 +70,6 @@ impl CodeIndex {
         let old_skipped: Option<&HashMap<String, (u64, i128, Skip)>> =
             prev.filter(|p| p.root == root).map(|p| &p.skipped);
         let mut skipped: HashMap<String, (u64, i128, Skip)> = HashMap::new();
-        enum Slot<'a> {
-            Reuse(&'a Arc<Parsed>),
-            Parse(ToParse),
-        }
         let mut slots: Vec<Slot> = Vec::new();
         let walker = ignore::WalkBuilder::new(&root)
             .hidden(true)
@@ -114,210 +110,354 @@ impl CodeIndex {
                     lang,
                     size: meta.len(),
                     mtime_ns: mtime,
+                    blob: None,
                 })),
             }
         }
 
-        // 2. Parse changed files on all cores. A cold build (no previous index) first looks
-        // each file's content up in the repo's parse cache.
-        let repo_id = crate::parse_cache::repo_id(&root);
-        let pack = crate::parse_cache::get(&repo_id);
-        let hits = AtomicUsize::new(0);
-        let jobs: Vec<(usize, &ToParse)> = slots
-            .iter()
-            .enumerate()
-            .filter_map(|(i, s)| match s {
-                Slot::Parse(job) => Some((i, job)),
-                Slot::Reuse(_) => None,
-            })
-            .collect();
-        let reparsed = jobs.len();
-        let next = AtomicUsize::new(0);
-        let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(jobs.len().max(1));
-        let mut fresh: Vec<(usize, Result<Parsed, Skip>)> = std::thread::scope(|sc| {
-            let handles: Vec<_> = (0..workers)
-                .map(|_| {
-                    sc.spawn(|| {
-                        let mut parsers: HashMap<Lang, Parser> = HashMap::new();
-                        let mut out = Vec::new();
-                        loop {
-                            let k = next.fetch_add(1, Ordering::Relaxed);
-                            let Some(&(i, job)) = jobs.get(k) else { break };
-                            out.push((i, parse_file(&mut parsers, job, &pack, &hits)));
-                        }
-                        out
-                    })
-                })
-                .collect();
-            handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
-        });
-        fresh.sort_by_key(|(i, _)| *i);
-        let mut fresh = fresh.into_iter().peekable();
-        let mut parsed: Vec<Arc<Parsed>> = Vec::with_capacity(slots.len());
-        for (i, slot) in slots.iter().enumerate() {
-            match slot {
-                Slot::Reuse(p) => parsed.push((*p).clone()),
-                Slot::Parse(ToParse { rel, size, mtime_ns: mtime, .. }) => {
-                    if let Some((j, p)) = fresh.peek_mut()
-                        && *j == i
-                    {
-                        match std::mem::replace(p, Err(Skip::Unparsed)) {
-                            Ok(p) => parsed.push(Arc::new(p)),
-                            Err(why) => {
-                                skipped.insert(rel.clone(), (*size, *mtime, why));
-                            }
-                        }
-                        fresh.next();
-                    }
-                }
-            }
-        }
+        let prev_none = prev.is_none();
         drop(old);
-        let cache_hits = hits.into_inner();
-        if reparsed > cache_hits {
-            let entries: crate::parse_cache::Pack = parsed.iter().map(|p| (p.key, Arc::new(p.to_entry()))).collect();
-            crate::parse_cache::put(&repo_id, entries, prev.is_none());
-        }
+        finish(root, slots, skipped, Built { start, started_at, commit, branch, tree: None, docs: None }, prev_none)
+    }
 
-        // 3. Link: global symbol table and name → (file, count) occurrences. Symbols and
-        // positions stay in the per-file parse results; these tables only point into them.
-        let mut files: Vec<FileEntry> = Vec::with_capacity(parsed.len());
-        let mut sym_at: Vec<(u32, u32)> = Vec::new();
-        let mut occ: HashMap<String, Vec<(u32, u32)>> = HashMap::new();
-        for (fi, p) in parsed.iter().enumerate() {
-            let first = sym_at.len();
-            sym_at.extend((0..p.syms.len()).map(|li| (fi as u32, li as u32)));
-            let mut counts = vec![0u32; p.names.len()];
-            for &(n, _, _) in &p.occ {
-                counts[n as usize] += 1;
-            }
-            for (n, &c) in counts.iter().enumerate() {
-                if c == 0 {
-                    continue;
-                }
-                let name = &p.names[n];
-                match occ.get_mut(name.as_str()) {
-                    Some(v) => v.push((fi as u32, c)),
-                    None => {
-                        occ.insert(name.clone(), vec![(fi as u32, c)]);
-                    }
-                }
-            }
-            files.push(FileEntry {
-                path: p.path.clone(),
-                lang: p.lang,
-                content: p.content.clone(),
-                symbols: (first..sym_at.len()).collect(),
-                fan_in: 0,
-                fan_out: 0,
-            });
-        }
-        let sym = |i: usize| -> &Symbol {
-            let (f, l) = sym_at[i];
-            &parsed[f as usize].syms[l as usize]
-        };
-        // Definitions by name -> files defining it.
-        let mut defs: HashMap<&str, BTreeSet<usize>> = HashMap::new();
-        for (fi, f) in files.iter().enumerate() {
-            for &si in &f.symbols {
-                defs.entry(sym(si).name.as_str()).or_default().insert(fi);
-            }
-        }
-        let mut edges: HashMap<(usize, usize), usize> = HashMap::new();
-        for (name, occs) in &occ {
-            let Some(def_files) = defs.get(name.as_str()) else { continue };
-            if name.len() < 3 || STOP_NAMES.contains(&name.as_str()) || def_files.len() > 3 {
+    /// Builds the index of a commit's tree, read from git: the code as that commit has it, not
+    /// as the checkout does. The same files as a checkout's walk (tracked, not hidden, not in
+    /// build or dependency folders), parsed through the repo's parse cache.
+    pub fn build_at(root: &Path, rev: &str) -> anyhow::Result<CodeIndex> {
+        let start = Instant::now();
+        let started_at = crate::sysdetect::now_ms();
+        let root = root.canonicalize()?;
+        anyhow::ensure!(!rev.starts_with('-'), "bad rev `{rev}`");
+        let sha = crate::git::read_trimmed(&root, &["rev-parse", "--verify", "-q", &format!("{rev}^{{commit}}")])
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| anyhow::anyhow!("no commit `{rev}`"))?;
+        let ls = crate::git::try_read(&root, &["ls-tree", "-r", "-z", "-l", "--full-tree", &sha])?;
+        let mut skipped: HashMap<String, (u64, i128, Skip)> = HashMap::new();
+        // (path, language or None for a GraphQL document, blob id, size)
+        let mut wanted: Vec<(String, Option<Lang>, String, u64)> = Vec::new();
+        for rec in ls.split('\0') {
+            let Some((meta, rel)) = rec.split_once('\t') else { continue };
+            let mut m = meta.split_whitespace();
+            let (Some(mode), Some(kind), Some(oid), Some(size)) = (m.next(), m.next(), m.next(), m.next()) else {
+                continue;
+            };
+            if kind != "blob" || mode == "120000" || rel.split('/').any(skip_dir) {
                 continue;
             }
-            for &(f, c) in occs {
-                for &df in def_files {
-                    if df != f as usize && files[df].lang.family() == files[f as usize].lang.family() {
-                        *edges.entry((f as usize, df)).or_default() += c as usize;
+            let size: u64 = size.parse().unwrap_or(0);
+            // Code as a checkout's walk finds it (hidden files left out); GraphQL documents as
+            // contracts look for them (hidden folders included).
+            let lang = Lang::from_path(Path::new(rel)).filter(|_| !rel.split('/').any(|seg| seg.starts_with('.')));
+            let doc = rel.ends_with(".graphql") || rel.ends_with(".gql");
+            if lang.is_none() && !doc {
+                continue;
+            }
+            if size > MAX_FILE_BYTES {
+                if lang.is_some() {
+                    skipped.insert(rel.to_string(), (size, 0, Skip::TooLarge));
+                }
+                continue;
+            }
+            wanted.push((rel.to_string(), lang, oid.to_string(), size));
+        }
+        let blobs = read_blobs(&root, wanted.iter().map(|w| w.2.as_str()))?;
+        let mut slots: Vec<Slot> = Vec::new();
+        let mut docs: Vec<(String, Arc<str>)> = Vec::new();
+        for ((rel, lang, _, size), blob) in wanted.into_iter().zip(blobs) {
+            let Some(text) = blob else {
+                if lang.is_some() {
+                    skipped.insert(rel, (size, 0, Skip::Unreadable));
+                }
+                continue;
+            };
+            match lang {
+                Some(lang) => slots.push(Slot::Parse(ToParse {
+                    path: root.join(&rel),
+                    rel,
+                    lang,
+                    size,
+                    mtime_ns: 0,
+                    blob: Some(text),
+                })),
+                None => docs.push((rel, text)),
+            }
+        }
+        let built =
+            Built { start, started_at, commit: Some(sha.clone()), branch: None, tree: Some(sha), docs: Some(docs) };
+        finish(root, slots, skipped, built, false)
+    }
+}
+
+/// The contents of these blobs, in order, from one `git cat-file --batch` (None: missing, or not
+/// UTF-8 text).
+fn read_blobs<'a>(root: &Path, oids: impl Iterator<Item = &'a str>) -> anyhow::Result<Vec<Option<Arc<str>>>> {
+    use std::io::{BufRead, Read, Write};
+    let input: String = oids.map(|o| format!("{o}\n")).collect();
+    let n = input.lines().count();
+    let mut child = crate::git::read_command(root)
+        .args(["cat-file", "--batch"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    let mut stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("git cat-file: no stdin"))?;
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(input.as_bytes());
+    });
+    let mut out =
+        std::io::BufReader::new(child.stdout.take().ok_or_else(|| anyhow::anyhow!("git cat-file: no stdout"))?);
+    let mut blobs = Vec::with_capacity(n);
+    let mut header = String::new();
+    for _ in 0..n {
+        header.clear();
+        if out.read_line(&mut header)? == 0 {
+            break;
+        }
+        // `<oid> blob <size>`, or `<oid> missing`.
+        let size: Option<usize> = header.trim_end().rsplit(' ').next().and_then(|s| s.parse().ok());
+        let Some(size) = size.filter(|_| !header.trim_end().ends_with(" missing")) else {
+            blobs.push(None);
+            continue;
+        };
+        let mut buf = vec![0u8; size + 1];
+        out.read_exact(&mut buf)?;
+        buf.pop();
+        blobs.push(String::from_utf8(buf).ok().map(Arc::from));
+    }
+    let _ = writer.join();
+    let _ = child.wait();
+    blobs.resize(n, None);
+    Ok(blobs)
+}
+
+/// A file of the build: one the previous index already parsed, or one to parse.
+enum Slot<'a> {
+    Reuse(&'a Arc<Parsed>),
+    Parse(ToParse),
+}
+
+/// How a build began: what it saw, and when.
+struct Built {
+    start: Instant,
+    started_at: u64,
+    commit: Option<String>,
+    branch: Option<String>,
+    /// Built from this commit's tree, not a checkout.
+    tree: Option<String>,
+    /// GraphQL documents of that tree.
+    docs: Option<Vec<(String, Arc<str>)>>,
+}
+
+/// Parse what needs parsing (on all cores; a cold build, `cold`, first looks each file's content up
+/// in the repo's parse cache), then link symbols, names and file dependencies.
+fn finish(
+    root: PathBuf,
+    slots: Vec<Slot<'_>>,
+    mut skipped: HashMap<String, (u64, i128, Skip)>,
+    b: Built,
+    cold: bool,
+) -> anyhow::Result<CodeIndex> {
+    let Built { start, started_at, commit, branch, tree, docs } = b;
+    // 2. Parse changed files on all cores. A cold build (no previous index) first looks
+    // each file's content up in the repo's parse cache.
+    let repo_id = crate::parse_cache::repo_id(&root);
+    let pack = crate::parse_cache::get(&repo_id);
+    let hits = AtomicUsize::new(0);
+    let jobs: Vec<(usize, &ToParse)> = slots
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| match s {
+            Slot::Parse(job) => Some((i, job)),
+            Slot::Reuse(_) => None,
+        })
+        .collect();
+    let reparsed = jobs.len();
+    let next = AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(jobs.len().max(1));
+    let mut fresh: Vec<(usize, Result<Parsed, Skip>)> = std::thread::scope(|sc| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                sc.spawn(|| {
+                    let mut parsers: HashMap<Lang, Parser> = HashMap::new();
+                    let mut out = Vec::new();
+                    loop {
+                        let k = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(&(i, job)) = jobs.get(k) else { break };
+                        out.push((i, parse_file(&mut parsers, job, &pack, &hits)));
                     }
+                    out
+                })
+            })
+            .collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+    });
+    fresh.sort_by_key(|(i, _)| *i);
+    let mut fresh = fresh.into_iter().peekable();
+    let mut parsed: Vec<Arc<Parsed>> = Vec::with_capacity(slots.len());
+    for (i, slot) in slots.iter().enumerate() {
+        match slot {
+            Slot::Reuse(p) => parsed.push((*p).clone()),
+            Slot::Parse(ToParse { rel, size, mtime_ns: mtime, .. }) => {
+                if let Some((j, p)) = fresh.peek_mut()
+                    && *j == i
+                {
+                    match std::mem::replace(p, Err(Skip::Unparsed)) {
+                        Ok(p) => parsed.push(Arc::new(p)),
+                        Err(why) => {
+                            skipped.insert(rel.clone(), (*size, *mtime, why));
+                        }
+                    }
+                    fresh.next();
                 }
             }
         }
-        let mut fan_in: HashMap<usize, HashSet<usize>> = HashMap::new();
-        let mut fan_out: HashMap<usize, HashSet<usize>> = HashMap::new();
-        for &(from, to) in edges.keys() {
-            fan_in.entry(to).or_default().insert(from);
-            fan_out.entry(from).or_default().insert(to);
-        }
-        let rdeps: HashMap<usize, Vec<usize>> = fan_in
-            .iter()
-            .map(|(&to, from)| {
-                let mut v: Vec<usize> = from.iter().copied().collect();
-                v.sort_unstable();
-                (to, v)
-            })
-            .collect();
-        let deps: HashMap<usize, Vec<usize>> = fan_out
-            .iter()
-            .map(|(&from, to)| {
-                let mut v: Vec<usize> = to.iter().copied().collect();
-                v.sort_unstable();
-                (from, v)
-            })
-            .collect();
-        for (i, f) in files.iter_mut().enumerate() {
-            f.fan_in = fan_in.get(&i).map(|s| s.len()).unwrap_or(0);
-            f.fan_out = fan_out.get(&i).map(|s| s.len()).unwrap_or(0);
-        }
-        let ref_counts_v: Vec<usize> = (0..sym_at.len())
-            .map(|i| {
-                occ.get(&sym(i).name)
-                    .map(|v| v.iter().map(|&(_, c)| c as usize).sum::<usize>().saturating_sub(1))
-                    .unwrap_or(0)
-            })
-            .collect();
-        let mut defs_per_name: HashMap<&str, usize> = HashMap::new();
-        for i in 0..sym_at.len() {
-            *defs_per_name.entry(sym(i).name.as_str()).or_insert(0) += 1;
-        }
-        let rank = (0..sym_at.len())
-            .map(|i| {
-                let s = sym(i);
-                let defs = defs_per_name.get(s.name.as_str()).copied().unwrap_or(1).max(1);
-                // A name defined once is a specific thing; one defined in many places is a generic word.
-                (is_test_path(&s.path), defs > 2, usize::MAX - ref_counts_v[i] / defs)
-            })
-            .collect();
-        drop(defs_per_name);
-        let ref_counts = ref_counts_v;
-        let by_id = (0..sym_at.len()).map(|i| (sym(i).id.clone(), i)).collect();
-        let lower = (0..sym_at.len()).map(|i| sym(i).name.to_lowercase()).collect();
-        drop(defs);
-        let by_path = files.iter().enumerate().map(|(i, f)| (f.path.clone(), i)).collect();
-        Ok(CodeIndex {
-            root,
-            files,
-            sym_at,
-            parsed,
-            by_id,
-            lower,
-            reparsed,
-            cache_hits,
-            skipped,
-            by_path,
-            occ,
-            edges,
-            rdeps,
-            deps,
-            ref_counts,
-            rank,
-            contracts: Default::default(),
-            topology: Default::default(),
-            imports: Default::default(),
-            design: Default::default(),
-            text: Default::default(),
-            derived: Default::default(),
-            indexed_at: crate::sysdetect::now_ms(),
-            duration_ms: start.elapsed().as_millis() as u64,
-            started_at,
-            commit,
-            branch,
-        })
     }
+    let cache_hits = hits.into_inner();
+    if reparsed > cache_hits {
+        let entries: crate::parse_cache::Pack = parsed.iter().map(|p| (p.key, Arc::new(p.to_entry()))).collect();
+        crate::parse_cache::put(&repo_id, entries, cold);
+    }
+
+    // 3. Link: global symbol table and name → (file, count) occurrences. Symbols and
+    // positions stay in the per-file parse results; these tables only point into them.
+    let mut files: Vec<FileEntry> = Vec::with_capacity(parsed.len());
+    let mut sym_at: Vec<(u32, u32)> = Vec::new();
+    let mut occ: HashMap<String, Vec<(u32, u32)>> = HashMap::new();
+    for (fi, p) in parsed.iter().enumerate() {
+        let first = sym_at.len();
+        sym_at.extend((0..p.syms.len()).map(|li| (fi as u32, li as u32)));
+        let mut counts = vec![0u32; p.names.len()];
+        for &(n, _, _) in &p.occ {
+            counts[n as usize] += 1;
+        }
+        for (n, &c) in counts.iter().enumerate() {
+            if c == 0 {
+                continue;
+            }
+            let name = &p.names[n];
+            match occ.get_mut(name.as_str()) {
+                Some(v) => v.push((fi as u32, c)),
+                None => {
+                    occ.insert(name.clone(), vec![(fi as u32, c)]);
+                }
+            }
+        }
+        files.push(FileEntry {
+            path: p.path.clone(),
+            lang: p.lang,
+            content: p.content.clone(),
+            symbols: (first..sym_at.len()).collect(),
+            fan_in: 0,
+            fan_out: 0,
+        });
+    }
+    let sym = |i: usize| -> &Symbol {
+        let (f, l) = sym_at[i];
+        &parsed[f as usize].syms[l as usize]
+    };
+    // Definitions by name -> files defining it.
+    let mut defs: HashMap<&str, BTreeSet<usize>> = HashMap::new();
+    for (fi, f) in files.iter().enumerate() {
+        for &si in &f.symbols {
+            defs.entry(sym(si).name.as_str()).or_default().insert(fi);
+        }
+    }
+    let mut edges: HashMap<(usize, usize), usize> = HashMap::new();
+    for (name, occs) in &occ {
+        let Some(def_files) = defs.get(name.as_str()) else { continue };
+        if name.len() < 3 || STOP_NAMES.contains(&name.as_str()) || def_files.len() > 3 {
+            continue;
+        }
+        for &(f, c) in occs {
+            for &df in def_files {
+                if df != f as usize && files[df].lang.family() == files[f as usize].lang.family() {
+                    *edges.entry((f as usize, df)).or_default() += c as usize;
+                }
+            }
+        }
+    }
+    let mut fan_in: HashMap<usize, HashSet<usize>> = HashMap::new();
+    let mut fan_out: HashMap<usize, HashSet<usize>> = HashMap::new();
+    for &(from, to) in edges.keys() {
+        fan_in.entry(to).or_default().insert(from);
+        fan_out.entry(from).or_default().insert(to);
+    }
+    let rdeps: HashMap<usize, Vec<usize>> = fan_in
+        .iter()
+        .map(|(&to, from)| {
+            let mut v: Vec<usize> = from.iter().copied().collect();
+            v.sort_unstable();
+            (to, v)
+        })
+        .collect();
+    let deps: HashMap<usize, Vec<usize>> = fan_out
+        .iter()
+        .map(|(&from, to)| {
+            let mut v: Vec<usize> = to.iter().copied().collect();
+            v.sort_unstable();
+            (from, v)
+        })
+        .collect();
+    for (i, f) in files.iter_mut().enumerate() {
+        f.fan_in = fan_in.get(&i).map(|s| s.len()).unwrap_or(0);
+        f.fan_out = fan_out.get(&i).map(|s| s.len()).unwrap_or(0);
+    }
+    let ref_counts_v: Vec<usize> = (0..sym_at.len())
+        .map(|i| {
+            occ.get(&sym(i).name)
+                .map(|v| v.iter().map(|&(_, c)| c as usize).sum::<usize>().saturating_sub(1))
+                .unwrap_or(0)
+        })
+        .collect();
+    let mut defs_per_name: HashMap<&str, usize> = HashMap::new();
+    for i in 0..sym_at.len() {
+        *defs_per_name.entry(sym(i).name.as_str()).or_insert(0) += 1;
+    }
+    let rank = (0..sym_at.len())
+        .map(|i| {
+            let s = sym(i);
+            let defs = defs_per_name.get(s.name.as_str()).copied().unwrap_or(1).max(1);
+            // A name defined once is a specific thing; one defined in many places is a generic word.
+            (is_test_path(&s.path), defs > 2, usize::MAX - ref_counts_v[i] / defs)
+        })
+        .collect();
+    drop(defs_per_name);
+    let ref_counts = ref_counts_v;
+    let by_id = (0..sym_at.len()).map(|i| (sym(i).id.clone(), i)).collect();
+    let lower = (0..sym_at.len()).map(|i| sym(i).name.to_lowercase()).collect();
+    drop(defs);
+    let by_path = files.iter().enumerate().map(|(i, f)| (f.path.clone(), i)).collect();
+    Ok(CodeIndex {
+        root,
+        files,
+        sym_at,
+        parsed,
+        by_id,
+        lower,
+        reparsed,
+        cache_hits,
+        skipped,
+        by_path,
+        occ,
+        edges,
+        rdeps,
+        deps,
+        ref_counts,
+        rank,
+        contracts: Default::default(),
+        topology: Default::default(),
+        imports: Default::default(),
+        design: Default::default(),
+        text: Default::default(),
+        derived: Default::default(),
+        indexed_at: crate::sysdetect::now_ms(),
+        duration_ms: start.elapsed().as_millis() as u64,
+        started_at,
+        commit,
+        branch,
+        tree,
+        docs,
+    })
 }
 
 impl Parsed {
@@ -351,6 +491,8 @@ struct ToParse {
     lang: Lang,
     size: u64,
     mtime_ns: i128,
+    /// Its content, when it comes from a commit's tree rather than the disk.
+    blob: Option<Arc<str>>,
 }
 
 /// Parse a file, or take its symbols from `pack` (counted in `hits`) when it hasn't changed.
@@ -360,12 +502,15 @@ fn parse_file(
     pack: &crate::parse_cache::Pack,
     hits: &AtomicUsize,
 ) -> Result<Parsed, Skip> {
-    let ToParse { path, rel, lang, size, mtime_ns } = job;
+    let ToParse { path, rel, lang, size, mtime_ns, blob } = job;
     let (rel, lang, size, mtime_ns) = (rel.as_str(), *lang, *size, *mtime_ns);
     if is_generated_name(rel) {
         return Err(Skip::Generated);
     }
-    let content = std::fs::read_to_string(path).map_err(|_| Skip::Unreadable)?;
+    let content: Arc<str> = match blob {
+        Some(b) => b.clone(),
+        None => std::fs::read_to_string(path).map_err(|_| Skip::Unreadable)?.into(),
+    };
     // Skip minified/generated files.
     if has_generated_header(&content) {
         return Err(Skip::Generated);
@@ -398,7 +543,7 @@ fn parse_file(
             lang,
             size,
             mtime_ns,
-            content: content.into(),
+            content,
             syms,
             names: e.names.clone(),
             occ: e.occ.clone(),
@@ -417,7 +562,7 @@ fn parse_file(
         lang,
         size,
         mtime_ns,
-        content: content.into(),
+        content,
         syms,
         names,
         occ,
@@ -451,6 +596,42 @@ mod tests {
         let i = b.symbol_by_id(&alpha.id).expect("id survives reindex");
         assert_eq!(b.sym(i).name, "alpha");
         assert_eq!(b.symbol_detail(i).references.len(), 2);
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn indexes_a_commits_own_tree() {
+        let t = std::env::temp_dir().join(format!("gm-index-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(t.join("src")).unwrap();
+        let git = |args: &[&str]| {
+            let o = std::process::Command::new(crate::sysdetect::git()).arg("-C").arg(&t).args(args).output().unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
+        };
+        git(&["init", "-q"]);
+        std::fs::write(t.join("src/a.py"), "def alpha():\n    return 1\n").unwrap();
+        std::fs::write(t.join("src/q.graphql"), "query A { alpha }\n").unwrap();
+        git(&["add", "-A"]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "one"]);
+        let one = git(&["rev-parse", "HEAD"]);
+        std::fs::write(t.join("src/a.py"), "\n\ndef beta():\n    return 2\n\ndef alpha():\n    return 1\n").unwrap();
+        git(&["add", "-A"]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "two"]);
+        // Uncommitted work in the checkout doesn't reach a commit's index.
+        std::fs::write(t.join("src/c.py"), "def gamma():\n    pass\n").unwrap();
+
+        let a = CodeIndex::build_at(&t, &one).unwrap();
+        assert_eq!(a.tree.as_deref(), Some(one.as_str()));
+        assert_eq!(a.commit.as_deref(), Some(one.as_str()));
+        let names: Vec<&str> = a.symbols_in("src/a.py").iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, vec!["alpha"]);
+        assert_eq!(a.symbols_in("src/a.py")[0].line, 1);
+        assert!(a.symbols_in("src/c.py").is_empty());
+        assert_eq!(a.docs.as_ref().map(|d| d.len()), Some(1), "operation documents come from the tree too");
+
+        let b = CodeIndex::build_at(&t, "HEAD").unwrap();
+        let alpha = b.symbols_in("src/a.py").iter().find(|s| s.name == "alpha").map(|s| s.line);
+        assert_eq!(alpha, Some(6));
         let _ = std::fs::remove_dir_all(&t);
     }
 

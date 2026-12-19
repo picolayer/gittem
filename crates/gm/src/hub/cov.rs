@@ -136,6 +136,7 @@ pub fn patch(hub: &SharedHub, project: &str, wt: &Path, wait: Duration) -> Patch
                     sources_only: false,
                     mentions: true,
                     exact_base: false,
+                    tree_index: false,
                 };
                 let report = crate::impact::analyze(&wt, &idx, &req)?;
                 let tests = crate::coverage::tests_for_patch(&wt, &idx, &report);

@@ -574,7 +574,7 @@ Below the answer are the important branches and where each stands against the re
 
 ## `gm test`
 
-Run the tests a change affects. The change against the base (working tree included) is traced through the code index to the tests that use it. Changes to dependencies or root test config (lockfiles, `pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod`, pytest/tox config) run the full suite. A `conftest.py` selects the tests that use the fixtures the change reaches, and its whole folder only when a hook or an autouse fixture reaches it. When the selection covers every test file of the suite, the plan says so (`full_suite`) and the runner uses its own defaults. How selection works: [API reference](api.md#change-impact-apicodechanges).
+Run the tests a change affects. The change against the base (working tree included) is traced through the code index to the tests that use it. Changes to dependencies or root test config (lockfiles, `pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod`, pytest/tox config) run the full suite. A `conftest.py` selects the tests that use the fixtures the change reaches, and its whole folder only when a hook or an autouse fixture reaches it. When the selection covers every test file of the suite, the plan says so (`full_suite`) and the runner uses its own defaults. With `--rev`, a commit that isn't checked out is traced through its own tree, read from git, and the plan says which tree its graph came from. How selection works: [API reference](api.md#change-impact-apicodechanges).
 
 ```
 gm test --affected [OPTIONS]

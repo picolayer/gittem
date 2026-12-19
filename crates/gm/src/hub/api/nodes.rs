@@ -139,6 +139,7 @@ pub(super) async fn create_job(
                 sources_only: false,
                 mentions: true,
                 exact_base: false,
+                tree_index: false,
             };
             let report = crate::impact::analyze(&p.path, &idx, &req)?;
             let run = report.runnable_tests(&p.path);

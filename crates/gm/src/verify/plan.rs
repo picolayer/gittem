@@ -27,6 +27,7 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
         sources_only: false,
         mentions: true,
         exact_base: false,
+        tree_index: false,
     };
     let report = crate::impact::analyze(root, &idx, &req)?;
     let files = report.runnable_tests(root);
@@ -59,6 +60,7 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
                     sources_only: false,
                     mentions: true,
                     exact_base: true,
+                    tree_index: false,
                 },
             )?;
             let files = r.runnable_tests(root);

@@ -332,6 +332,10 @@ pub struct CodeIndex {
     /// The checkout's commit and branch when the walk began.
     pub commit: Option<String>,
     pub branch: Option<String>,
+    /// Built from this commit's tree, read from git, not from a checkout (`CodeIndex::build_at`).
+    pub tree: Option<String>,
+    /// That tree's GraphQL documents, for contracts (a checkout's are read from disk).
+    pub docs: Option<Vec<(String, Arc<str>)>>,
 }
 
 /// Test code: test folders and the usual test file names across languages.

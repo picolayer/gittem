@@ -474,23 +474,32 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
 
     let contents: HashMap<&str, &str> = idx.files.iter().map(|f| (f.path.as_str(), &*f.content)).collect();
 
-    // 2. GraphQL documents (not schema files) and the code generated from them.
-    let mut walker = ignore::WalkBuilder::new(root);
-    walker
-        .hidden(false)
-        .filter_entry(|e| !e.file_name().to_str().is_some_and(crate::index::skip_dir) && e.file_name() != ".git");
-    for e in walker.build().flatten() {
-        let p = e.path();
-        let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("");
-        if ext != "graphql" && ext != "gql" {
-            continue;
+    // 2. GraphQL documents (not schema files) and the code generated from them: the checkout's,
+    //    or those of the commit an index of a commit's tree was built from.
+    let docs: Vec<(String, std::sync::Arc<str>)> = match &idx.docs {
+        Some(d) => d.clone(),
+        None => {
+            let mut walker = ignore::WalkBuilder::new(root);
+            walker.hidden(false).filter_entry(|e| {
+                !e.file_name().to_str().is_some_and(crate::index::skip_dir) && e.file_name() != ".git"
+            });
+            walker
+                .build()
+                .flatten()
+                .filter(|e| e.path().extension().is_some_and(|x| x == "graphql" || x == "gql"))
+                .filter_map(|e| {
+                    let p = e.path();
+                    let rel = p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/");
+                    Some((rel, std::fs::read_to_string(p).ok()?.into()))
+                })
+                .collect()
         }
-        let rel = p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/");
+    };
+    for (rel, doc) in docs {
         let fname = rel.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
         if fname.contains("schema") || rel.contains("/generated/") {
             continue;
         }
-        let Ok(doc) = std::fs::read_to_string(p) else { continue };
         let ops = graphql_operations(&doc);
         if ops.is_empty() {
             continue;

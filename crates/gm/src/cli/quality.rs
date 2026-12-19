@@ -118,6 +118,7 @@ pub(crate) fn coverage(
             sources_only: false,
             mentions: true,
             exact_base: false,
+            tree_index: false,
         };
         let report = impact::analyze(&root, &idx, &req)?;
         let run = crate::coverage::tests_for_patch(&root, &idx, &report);
@@ -203,7 +204,11 @@ pub(crate) fn affected_tests(
     json: bool,
 ) -> anyhow::Result<i32> {
     let t0 = std::time::Instant::now();
-    let idx = index::CodeIndex::build(repo)?;
+    // A commit that isn't what's checked out is traced through its own tree.
+    let idx = match rev.and_then(|r| impact::rev_tree(repo, r)) {
+        Some(sha) => index::CodeIndex::build_at(repo, &sha)?,
+        None => index::CodeIndex::build(repo)?,
+    };
     let index_ms = t0.elapsed().as_millis() as u64;
     let req = impact::Request {
         base,
@@ -213,6 +218,7 @@ pub(crate) fn affected_tests(
         sources_only: false,
         mentions: true,
         exact_base: false,
+        tree_index: true,
     };
     let report = impact::analyze(repo, &idx, &req)?;
     let run = report.runnable_tests(repo);
@@ -223,7 +229,7 @@ pub(crate) fn affected_tests(
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({
                 "selection": sel, "index_ms": index_ms, "paths": run, "command": command, "changed": report.changed.iter().map(|c| &c.path).collect::<Vec<_>>(),
-                "contract_links": report.contract_links, "commands": report.commands,
+                "contract_links": report.contract_links, "commands": report.commands, "graph": report.graph,
             }))?
         );
         return Ok(0);
@@ -248,6 +254,9 @@ pub(crate) fn affected_tests(
         _ => String::new(),
     };
     eprintln!("gm test: {what}{against} (index {index_ms} ms, analysis {} ms)", report.duration_ms);
+    if rev.is_some() {
+        eprintln!("gm test: the code graph is {}", report.graph);
+    }
     let Some(command) = command else { return Ok(0) };
     if plan {
         println!("{command}");

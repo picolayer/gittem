@@ -352,6 +352,7 @@ pub(super) async fn code_changes(State(hub): State<SharedHub>, Query(q): Query<C
             sources_only: q.sources_only,
             mentions: q.mentions.unwrap_or(true),
             exact_base: false,
+            tree_index: true,
         };
         crate::impact::analyze(&p.path, &idx, &req)
     })
