@@ -199,7 +199,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **MCP server**: `gm mcp` gives agents tools for code, rules, checks, diagnostics, coverage, conflicts, watches, team, secrets, services and jobs ([mcp](reference/mcp.md)).
 - [x] **Plugin**: one install for Claude Code (`/plugin marketplace add picolayer/gittem`), Codex and Gemini CLI brings the MCP server, the context hooks and a workflow skill ([agents](guide/agents.md#setup)).
 - [x] **The CLI and MCP offer the same**: every MCP tool runs as `gm tool NAME`, and every command is an MCP tool or action, except commands for a person (secret values, trust, starting the hub); a test keeps them matched ([cli](reference/cli.md#gm-tool)).
-- [x] **A small tool list**: six tools listed by default, the rest one call away through a `gittem` tool, so an agent's tool list costs about 1,800 tokens instead of 8,700; `--tools` picks another set ([mcp](reference/mcp.md#which-tools-an-agent-sees)).
+- [x] **A small tool list**: six tools listed by default, the rest one call away through a `gittem` tool, so an agent's tool list costs about 2,000 tokens instead of 11,400 for all 52; `--tools` picks another set ([mcp](reference/mcp.md#which-tools-an-agent-sees)).
 - [x] **Agent workflow guide**: the recommended order for an agent: orient, learn the rules, check for collisions, change, verify, push ([agents](guide/agents.md)).
 - [x] **AGENTS.md template**: written by `gm init` and `gm onboard`, telling agents to use gittem, `gm run` and `gm services` ([agents](guide/agents.md#a-snippet-for-your-agentsmd)).
 - [x] **HTTP API**: everything the GUI shows is available as JSON, with server-sent events ([api](reference/api.md)).

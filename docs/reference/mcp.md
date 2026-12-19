@@ -16,9 +16,9 @@ An agent reads every listed tool's description before it does anything, so `gm m
 
 | `--tools` | Listed | Size of the list |
 |---|---|---|
-| `default` | `explore`, `read_symbol`, `find_references`, `check_changes`, `notes`, and `gittem` | 7.2 KB, about 1,800 tokens |
-| `all` | every tool below | 34.7 KB, about 8,700 tokens |
-| `default,worktrees` | the default ones, `worktrees`, and `gittem` | 8.4 KB |
+| `default` | `explore`, `read_symbol`, `find_references`, `check_changes`, `notes`, and `gittem` | 8.1 KB, about 2,000 tokens |
+| `all` | every tool below | 45.6 KB, about 11,400 tokens |
+| `default,worktrees` | the default ones, `worktrees`, and `gittem` | 9.7 KB |
 
 The `gittem` tool runs any tool that isn't listed. Its description names each one in a line, so the agent knows what's there without the tools' parameters:
 
