@@ -146,13 +146,13 @@ Two lessons shape all of them. Most of an agent's cost is before the work (dupli
 |---|---|---|---|---|
 | R1, I1 | **Stale checkout and instructions guard** | At session start, how far the checkout is behind its base, and which agent instruction files (`CLAUDE.md`, `AGENTS.md`, `.claude/rules`…) changed there, with how to read the current ones. | 1 | built |
 | R2 | **Consumers across work in flight** | Before a symbol, route or field is removed or renamed: who still uses it on the target branch's tip, in open PRs and in other worktrees. Two green PRs can merge into a red base when one removes what the other just started using. | 1 | planned |
-| R3 | **Agent rules by path** | The repository's own rules (`.claude/rules` with `paths:` globs, nested `CLAUDE.md` and `AGENTS.md`) that apply to the file being read or edited. | 1 | in progress |
+| R3 | **Agent rules by path** | The repository's own rules (`.claude/rules` with `paths:` globs, nested `CLAUDE.md` and `AGENTS.md`) that apply to the file being read or edited. | 1 | built |
 | R4, I12 | **Ready to merge, as the repo defines it** | `gm wait --until ready`: CI plus the review bot's comments answered, returning at once when already reached, knowing when no review will come, listing unresolved threads. | 1 | planned |
-| R5 | **Symbol-level test selection with a cost** | Tests of the changed symbols, run with the runner's own narrowing (`vitest related`, `--findRelatedTests`, pytest node ids), with an estimated runtime and a shortlist of five to run now. | 1 | in progress |
-| R6 | **Deployables to code** | `explore` resolves a Lambda, service or job name from CDK, serverless, compose or config to its handler. | 1 | in progress |
-| R7 | **Explore confidence** | `explore` says when nothing stands out, instead of ranking noise. | 1 | in progress |
-| R8 | **Team messages from the CLI** | `gm send` and `gm inbox --ack`, so agents without MCP take part. | 1 | in progress |
-| R9 | **Reason chains** | Every selected test and command says why: `changed symbol → importer → test`. | 1 | in progress |
+| R5 | **Symbol-level test selection with a cost** | Tests of the changed symbols, run with the runner's own narrowing (`vitest related`, `--findRelatedTests`, pytest node ids), with an estimated runtime and a shortlist of five to run now. | 1 | built, without a time estimate yet |
+| R6 | **Deployables to code** | `explore` resolves a Lambda, service or job name from CDK, serverless, compose or config to its handler. | 1 | built |
+| R7 | **Explore confidence** | `explore` says when nothing stands out, instead of ranking noise. | 1 | built |
+| R8 | **Team messages from the CLI** | `gm send` and `gm inbox --ack`, so agents without MCP take part. | 1 | built |
+| R9 | **Reason chains** | Every selected test and command says why: `changed symbol → importer → test`. | 1 | built |
 | I2 | **Where is my change** | `gm where <PR, issue or commit>` follows a change past merge: base merge, promotion PR, release branch merge, the deploy job actually running, the running version moving, migrations applied, post-deploy checks. The stages are declared per project in `.gittem/`. `gm wait --until deployed`, and a hub page of everything merged but not in production, oldest first. | 1 local, 2 team | planned |
 | I3 | **Obligations from the diff** | Rules gain triggers (paths, symbols, diff patterns, external actions) and obligations (a PR-body section, a file touched, a post-merge check). gittem lists the open ones for the current diff when the change is ready for review, and keeps tracking them after merge. Starts from `paths:` front matter. Prompt-time hints come from these triggers, not from words. | 1, 2 | planned |
 | I4 | **Baseline before blame** | Each failing test is labelled: introduced by this change, already failing on the base (with the run), known flaky, or this machine's environment. | 1 | planned |
@@ -164,6 +164,20 @@ Two lessons shape all of them. Most of an agent's cost is before the work (dupli
 | I10 | **Consumers across repositories and versions** | `gm consumers <symbol, route, field or message>` over every repository the hub indexes, at every tag a project marks as deployed (firmware, old mobile builds), per consumer and version. | 2 | planned |
 | I11 | **Knowledge flow** | Opt-in: private agent memories that state repository facts become drafted shared lessons, deduplicated against the rules; memories and rules naming files or tools that no longer exist are flagged. Review comments that recur on three or more PRs are proposed as a rule or check. | 2 | planned |
 | I13 | **Production signal back to the change** | After a deploy, new error groups or a latency shift in the services it touched are reported on the PR or issue, or to the author's agent. | 2 | planned |
+
+Known gaps after the fixes, each planned:
+
+- `gm verify` can't decide a job gated on outputs a CI script computes. It marks the job "CI may skip it", and `verify: undecided_jobs: skip` leaves such jobs out.
+- `gm test --affected` estimates the cost of a selection in test files and cases. A time estimate needs recorded durations.
+- An issue that names a deployable whose name several fit (six functions with the same word) gets a low-confidence answer listing them, the right one first, rather than its handler.
+- The prompt hook could stay silent when `explore` itself has low confidence.
+- A long hand-written module can be taken for minified code and left out of the index.
+- In a pnpm workspace, a prototype pinned only in the root lockfile counts as shipped.
+- The default `comments` answer is about 18 KB, and the human output of `gm changelog check` and `gm design` isn't paged yet.
+- The GUI doesn't yet show where a team message came from.
+- Claude Code already loads path-scoped `.claude/rules` itself; the rules hook should leave those to it.
+- The hub reads a project's remotes once, until it restarts.
+- A watch that survives a hub restart isn't checked for events that already happened.
 
 Not planned, on the same evidence: more prompt-time hints matched on words, and general code search as a headline feature.
 
