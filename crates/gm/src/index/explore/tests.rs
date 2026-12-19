@@ -55,3 +55,103 @@ fn finds_the_file_for_an_issue() {
     assert!(r.files[0].why.iter().any(|w| w.starts_with("named:")), "{:?}", r.files[0].why);
     let _ = std::fs::remove_dir_all(&t);
 }
+
+/// A throwaway repository with these files.
+fn repo(files: &[(&str, String)]) -> std::path::PathBuf {
+    let t = std::env::temp_dir().join(format!("gm-explore-{}", uuid::Uuid::new_v4()));
+    for (path, text) in files {
+        let p = t.join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    t
+}
+
+fn ask(t: &std::path::Path, q: &str) -> Explored {
+    let idx = CodeIndex::build(t).unwrap();
+    idx.explore(q, &Options { limit: 10, budget: 0, tests: false })
+}
+
+fn rank(r: &Explored, path: &str) -> Option<usize> {
+    r.files.iter().position(|f| f.path == path).map(|i| i + 1)
+}
+
+/// A 3,000-line schema whose resolvers each use a word of the question, far apart.
+fn schema() -> String {
+    let words = ["invoice", "emails", "retried", "partial", "batch", "queue", "failures", "report"];
+    let mut s = String::from("import strawberry\n\n");
+    for i in 0..600 {
+        let w = if i % 75 == 30 { words[i / 75] } else { "record" };
+        s += &format!(
+            "def resolve_{w}_field_{i}(info, key):\n    \"\"\"Read the {w} rows for one key.\"\"\"\n    rows = load(\"{w}\", key)\n    return rows\n\n"
+        );
+    }
+    s
+}
+
+#[test]
+fn a_long_file_counts_for_its_best_part_not_for_words_spread_over_it() {
+    let mut files = vec![
+        ("api/schema.py".to_string(), schema()),
+        (
+            "jobs/mailer.py".to_string(),
+            "def send_invoice_emails(batch):\n    \"\"\"Mail each invoice in the batch.\"\"\"\n    for item in batch:\n        deliver(item)\n".to_string(),
+        ),
+        (
+            "jobs/outbox.py".to_string(),
+            "def drain(queue):\n    \"\"\"Report failures; a failed message is retried from the queue.\"\"\"\n    return [m for m in queue if not m.sent]\n".to_string(),
+        ),
+    ];
+    for i in 0..20 {
+        files.push((format!("misc/m{i}.py"), format!("def helper_{i}(x):\n    return x + {i}\n")));
+    }
+    let files: Vec<(&str, String)> = files.iter().map(|(p, s)| (p.as_str(), s.clone())).collect();
+    let t = repo(&files);
+    let r = ask(&t, "Invoice emails that fail in a batch are not retried: report partial batch failures to the queue");
+    assert!(rank(&r, "jobs/mailer.py").is_some_and(|k| k <= 2), "{:#?}", r.files);
+    assert!(rank(&r, "api/schema.py").is_none_or(|k| k > 2), "{:#?}", r.files);
+    // A question about one part of it still finds it.
+    let r = ask(&t, "resolve_batch_field_330 reads the wrong batch rows");
+    assert_eq!(r.files[0].path, "api/schema.py", "{:#?}", r.files);
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+#[test]
+fn a_file_everything_uses_is_not_lifted_by_the_matches_next_to_it() {
+    let mut files: Vec<(String, String)> = vec![(
+        "core/models.py".into(),
+        "class Record:\n    def save(self):\n        pass\n\nclass Account:\n    pass\n".into(),
+    )];
+    for i in 0..40 {
+        let words = match i {
+            3 => "refund the invoice twice when the card is declined",
+            7 => "refund requests for a declined card",
+            11 => "invoice refund totals",
+            _ => "export rows",
+        };
+        files.push((
+            format!("features/f{i}.py"),
+            format!("from core.models import Record, Account\n\ndef handle_{i}(r: Record, a: Account):\n    \"\"\"{words}\"\"\"\n    r.save()\n"),
+        ));
+    }
+    for i in 0..6 {
+        files.push((
+            format!("misc/card{i}.py"),
+            format!("def card_{i}():\n    \"\"\"The card number.\"\"\"\n    return {i}\n"),
+        ));
+    }
+    let files: Vec<(&str, String)> = files.iter().map(|(p, s)| (p.as_str(), s.clone())).collect();
+    let t = repo(&files);
+    let r = ask(&t, "A declined card refunds the invoice twice");
+    assert!(rank(&r, "features/f3.py").is_some_and(|k| k <= 3), "{:#?}", r.files);
+    assert!(rank(&r, "core/models.py").is_none_or(|k| k > 5), "{:#?}", r.files);
+    let _ = std::fs::remove_dir_all(&t);
+}
+
+#[test]
+fn a_camel_case_field_finds_its_snake_case_resolver() {
+    assert_eq!(snake_case("cartTotal").as_deref(), Some("cart_total"));
+    assert_eq!(snake_case("userHTTPRoutes").as_deref(), Some("user_http_routes"));
+    assert_eq!(snake_case("plain"), None);
+    assert_eq!(snake_case("Already"), None);
+}

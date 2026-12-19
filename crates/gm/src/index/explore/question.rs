@@ -94,8 +94,32 @@ fn frame_line(t: &str) -> bool {
         || [".py:", ".go:", ".rs:", ".ts:", ".tsx:", ".js:", ".cs:"].iter().any(|e| t.contains(e))
 }
 
+/// The question without web addresses, whose host, organisation and repository names match code
+/// by chance. A link to a file in a repository (`…/blob/<ref>/src/app.py#L12`) keeps its path.
+fn strip_urls(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find("http://").into_iter().chain(rest.find("https://")).min() {
+        out.push_str(&rest[..i]);
+        let after = &rest[i..];
+        let end = after
+            .find(|c: char| c.is_whitespace() || matches!(c, ')' | '>' | ']' | '"' | '\'' | '`' | '<'))
+            .unwrap_or(after.len());
+        let url = after[..end].split(['#', '?']).next().unwrap_or("");
+        let segs: Vec<&str> = url.split('/').collect();
+        if let Some(k) = segs.iter().position(|s| matches!(*s, "blob" | "tree" | "src" | "raw"))
+            && segs.len() > k + 2
+        {
+            out.push_str(&segs[k + 2..].join("/"));
+        }
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 pub(super) fn read_question(text: &str) -> Question {
-    let stripped = strip_template(text);
+    let stripped = strip_urls(&strip_template(text));
     let text = stripped.as_str();
     // Spans written as code: `backticks`, ``` blocks ```, and indented or traceback lines.
     // A block that is a terminal session or program output reads as prose, but its stack frames
@@ -279,6 +303,17 @@ mod tests {
             s.contains("Images next to") && s.contains("not a heading in code") && s.contains("removed { from"),
             "{s}"
         );
+    }
+
+    #[test]
+    fn web_addresses_are_not_words_but_file_links_keep_their_path() {
+        let s = strip_urls(
+            "Found under https://github.com/acme-corp/widgets/issues/12 (see https://example.com/x?y=1).\nIn https://github.com/acme-corp/widgets/blob/main/src/app/views.py#L40 it fails",
+        );
+        assert!(!s.contains("acme") && !s.contains("example") && !s.contains("issues"), "{s}");
+        assert!(s.contains("Found under  (see ).") && s.contains("In src/app/views.py it fails"), "{s}");
+        let q = read_question("Broken since https://git.example.org/team/repo/src/branch/main/lib/parse.py");
+        assert!(q.paths.iter().any(|p| p == "main/lib/parse.py" || p == "lib/parse.py"), "{:?}", q.paths);
     }
 
     #[test]

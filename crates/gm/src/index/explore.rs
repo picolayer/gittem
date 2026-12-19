@@ -2,17 +2,19 @@
 //!
 //! The question is prose mixed with names, paths, modules and tracebacks. Each file gets:
 //! - a BM25F score over four fields: its path, the names it defines, its declarations and doc
-//!   lines, and its whole text;
+//!   lines, and its whole text. A long file is scored by its best part: as a whole, it holds
+//!   most words of any question by chance;
 //! - the score of its best-matching symbol, so one function that matches several words counts
 //!   for more than the same words spread over a long file;
 //! - boosts for what the question names exactly: a file path, a dotted module, `Class.method`,
 //!   an identifier the file defines;
 //! - a short random walk over the dependency graph from the best files, which lifts the code
-//!   they use and are used by.
+//!   they use and are used by. A file much of the code uses gains as little from each step as
+//!   it gives.
 //!
 //! Test files come after code unless the question is about tests, and so do demos, examples and
-//! benchmarks unless it's about them. Each result says why it is
-//! there. No model is involved: the same tree and question give the same answer.
+//! benchmarks unless it's about them. Each result says why it is there. No model is involved: the
+//! same tree and question give the same answer.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -34,15 +36,58 @@ const WEIGHT: [f32; FIELDS] = [2.0, 3.0, 1.0, 1.0];
 const B: [f32; FIELDS] = [0.3, 0.5, 0.5, 0.75];
 const K1: f32 = 1.2;
 
-/// One file's search terms: (term, count per field), sorted by term, and each field's length.
-pub(crate) struct FileTerms {
+/// A file longer than this is scored by its best part: as a whole, a file of tens of thousands
+/// of lines holds most words of any question by chance.
+const LONG_LINES: u32 = 1500;
+/// Lines in a part of a long file. Parts overlap by half, so a function is whole in one of them.
+const PART_LINES: usize = 200;
+/// Long files among this many best text matches are scored by their parts.
+const LONG_CANDIDATES: usize = 400;
+
+/// Search terms of a file or of a part of one: (term, count per field), sorted by term, and each
+/// field's length.
+pub(crate) struct Terms {
     terms: Vec<(u32, [u8; FIELDS])>,
     len: [u32; FIELDS],
 }
 
-impl FileTerms {
+impl Terms {
     fn get(&self, t: u32) -> Option<&[u8; FIELDS]> {
         self.terms.binary_search_by_key(&t, |x| x.0).ok().map(|i| &self.terms[i].1)
+    }
+
+    fn collect(m: HashMap<u32, [u8; FIELDS]>, len: [u32; FIELDS]) -> Terms {
+        let mut terms: Vec<(u32, [u8; FIELDS])> = m.into_iter().collect();
+        terms.sort_unstable_by_key(|x| x.0);
+        terms.shrink_to_fit();
+        Terms { terms, len }
+    }
+
+    /// BM25F of these terms for the question's weighted terms.
+    fn score(&self, q: &[(u32, f32)], avg: &[f32; FIELDS]) -> f32 {
+        let norm: [f32; FIELDS] = std::array::from_fn(|f| 1.0 - B[f] + B[f] * self.len[f] as f32 / avg[f]);
+        let mut s = 0.0;
+        for &(t, w) in q {
+            if let Some(tf) = self.get(t) {
+                let x: f32 = (0..FIELDS).map(|f| WEIGHT[f] * tf[f] as f32 / norm[f]).sum();
+                s += w * bm25(x, K1);
+            }
+        }
+        s
+    }
+}
+
+/// One file's search terms, and for a long file the terms of its parts, made when it is first a
+/// good match.
+pub(crate) struct FileTerms {
+    all: Terms,
+    lines: u32,
+    parts: OnceLock<Vec<Terms>>,
+}
+
+impl FileTerms {
+    fn get(&self, t: u32) -> Option<&[u8; FIELDS]> {
+        self.all.get(t)
     }
 }
 
@@ -53,9 +98,13 @@ pub(crate) struct TextIndex {
     n: usize,
     /// file → (neighbour file, weight), both directions of the dependency edges.
     adj: Vec<Vec<(u32, f32)>>,
+    /// Each file's total edge weight.
+    degree: Vec<f32>,
 }
 
-fn file_terms(p: &Parsed) -> FileTerms {
+/// The terms of a file, or of its lines `lines` (1-based, inclusive) and the symbols that start
+/// there.
+fn terms_of(p: &Parsed, text: &str, lines: Option<(usize, usize)>) -> Terms {
     let mut m: HashMap<u32, [u8; FIELDS]> = HashMap::new();
     let mut len = [0u32; FIELDS];
     let mut add = |field: usize, t: &str| {
@@ -67,7 +116,12 @@ fn file_terms(p: &Parsed) -> FileTerms {
     each_term(stem_path, |t, _| add(0, t));
     // Module data (constants, variables) is found by name, but ranks as the file's content: in
     // scripts and config files its names match a question's words by chance.
-    for s in p.syms.iter().filter(|s| !matches!(s.kind.as_str(), "const" | "variable")) {
+    for s in p
+        .syms
+        .iter()
+        .filter(|s| !matches!(s.kind.as_str(), "const" | "variable"))
+        .filter(|s| lines.is_none_or(|(a, b)| (a..=b).contains(&s.line)))
+    {
         each_term(&s.name, |t, _| add(1, t));
         if let Some(sig) = &s.sig {
             each_term(sig, |t, _| add(2, t));
@@ -76,11 +130,33 @@ fn file_terms(p: &Parsed) -> FileTerms {
             each_term(doc, |t, _| add(2, t));
         }
     }
-    each_term(&p.content, |t, _| add(3, t));
-    let mut terms: Vec<(u32, [u8; FIELDS])> = m.into_iter().collect();
-    terms.sort_unstable_by_key(|x| x.0);
-    terms.shrink_to_fit();
-    FileTerms { terms, len }
+    each_term(text, |t, _| add(3, t));
+    Terms::collect(m, len)
+}
+
+fn file_terms(p: &Parsed) -> FileTerms {
+    let lines = p.content.bytes().filter(|&b| b == b'\n').count() as u32 + 1;
+    FileTerms { all: terms_of(p, &p.content, None), lines, parts: OnceLock::new() }
+}
+
+/// Overlapping parts of `PART_LINES` lines of a long file.
+fn part_terms(p: &Parsed) -> Vec<Terms> {
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(p.content.match_indices('\n').map(|(i, _)| i + 1))
+        .filter(|&i| i < p.content.len())
+        .collect();
+    let mut out = Vec::new();
+    let mut first = 0;
+    while first < starts.len() {
+        let last = (first + PART_LINES).min(starts.len());
+        let end = starts.get(last).copied().unwrap_or(p.content.len());
+        out.push(terms_of(p, &p.content[starts[first]..end], Some((first + 1, last))));
+        if last == starts.len() {
+            break;
+        }
+        first += PART_LINES / 2;
+    }
+    out
 }
 
 impl TextIndex {
@@ -103,10 +179,10 @@ impl TextIndex {
         let mut total = [0f64; FIELDS];
         for p in parsed {
             let ft = p.terms.get_or_init(|| file_terms(p));
-            for &(t, _) in &ft.terms {
+            for &(t, _) in &ft.all.terms {
                 *df.entry(t).or_default() += 1;
             }
-            for (f, l) in ft.len.iter().enumerate() {
+            for (f, l) in ft.all.len.iter().enumerate() {
                 total[f] += *l as f64;
             }
         }
@@ -118,7 +194,8 @@ impl TextIndex {
             adj[from].push((to as u32, w));
             adj[to].push((from as u32, w));
         }
-        TextIndex { df, avg, n, adj }
+        let degree = adj.iter().map(|a| a.iter().map(|x| x.1).sum::<f32>()).collect();
+        TextIndex { df, avg, n, adj, degree }
     }
 
     fn idf(&self, t: u32) -> f32 {
@@ -195,20 +272,32 @@ impl CodeIndex {
             .collect();
         top_terms.sort_by(|a, b| b.0.total_cmp(&a.0));
 
-        // 1. BM25F over every file.
+        // 1. BM25F over every file; a long file that matches well, by its best part.
         let nf = self.parsed.len();
         let mut text = vec![0f32; nf];
         for (fi, p) in self.parsed.iter().enumerate() {
             let Some(ft) = p.terms.get() else { continue };
-            let norm: [f32; FIELDS] = std::array::from_fn(|f| 1.0 - B[f] + B[f] * ft.len[f] as f32 / ti.avg[f]);
-            let mut s = 0.0;
-            for &(t, w) in &qterms {
-                if let Some(tf) = ft.get(t) {
-                    let x: f32 = (0..FIELDS).map(|f| WEIGHT[f] * tf[f] as f32 / norm[f]).sum();
-                    s += w * bm25(x, K1);
-                }
-            }
-            text[fi] = s;
+            text[fi] = ft.all.score(&qterms, &ti.avg);
+        }
+        let mut best_text: Vec<usize> = (0..nf).filter(|&f| text[f] > 0.0).collect();
+        if best_text.len() > LONG_CANDIDATES {
+            best_text.select_nth_unstable_by(LONG_CANDIDATES, |&a, &b| text[b].total_cmp(&text[a]));
+            best_text.truncate(LONG_CANDIDATES);
+        }
+        // A long file's best part: its position, and its first and last line.
+        let mut best_part: HashMap<usize, (usize, usize, usize)> = HashMap::new();
+        for f in best_text {
+            let p = &self.parsed[f];
+            let Some(ft) = p.terms.get().filter(|ft| ft.lines > LONG_LINES) else { continue };
+            let parts = ft.parts.get_or_init(|| part_terms(p));
+            let (i, s) = parts
+                .iter()
+                .map(|t| t.score(&qterms, &ti.avg))
+                .enumerate()
+                .fold((0, 0.0), |best, x| if x.1 > best.1 { x } else { best });
+            text[f] = s;
+            let first = i * PART_LINES / 2 + 1;
+            best_part.insert(f, (i, first, first + PART_LINES - 1));
         }
         let max_text = text.iter().copied().fold(0.0, f32::max).max(1e-6);
 
@@ -289,14 +378,49 @@ impl CodeIndex {
                 }
             }
         }
+        // file → (first line, last line, weight, name) of the question's names it defines.
+        let mut defined: HashMap<usize, Vec<(usize, usize, f32, String)>> = HashMap::new();
         for (k, name) in q.idents.iter().enumerate().take(40) {
-            let defs: HashSet<usize> = self.defining_files(name);
+            let mut name = name.clone();
+            let mut defs: HashSet<usize> = self.defining_files(&name);
+            // An API's `camelCase` field is often a `snake_case` function in the code that serves it.
+            if defs.is_empty()
+                && let Some(snake) = snake_case(&name)
+            {
+                defs = self.defining_files(&snake);
+                name = snake;
+            }
             if defs.is_empty() || defs.len() > 6 {
                 continue;
             }
             // Earlier mentions are usually the subject; later ones context.
             let w = 0.35 / (defs.len() as f32).sqrt() * if k < 10 { 1.0 } else { 0.6 };
             for f in defs {
+                let (line, end) =
+                    self.parsed[f].syms.iter().find(|s| s.name == name).map_or((0, 0), |s| (s.line, s.end_line));
+                defined.entry(f).or_default().push((line, end, w, name.clone()));
+            }
+        }
+        // A long file defines some of any question's names by chance: like its text, it counts
+        // for the names it defines in the part that matches best, or else close together.
+        for (f, mut hits) in defined {
+            let long = self.parsed[f].terms.get().is_some_and(|ft| ft.lines > LONG_LINES);
+            if let Some(&(_, a, b)) = best_part.get(&f) {
+                hits.retain(|h| h.0 <= b && h.1 >= a);
+            } else if long && hits.len() > 1 {
+                hits.sort_by_key(|h| h.0);
+                let best = (0..hits.len())
+                    .max_by(|&a, &b| {
+                        let sum = |i: usize| -> f32 {
+                            hits[i..].iter().take_while(|h| h.0 < hits[i].0 + PART_LINES).map(|h| h.2).sum()
+                        };
+                        sum(a).total_cmp(&sum(b))
+                    })
+                    .unwrap_or(0);
+                let start = hits[best].0;
+                hits.retain(|h| h.0 >= start && h.0 < start + PART_LINES);
+            }
+            for (_, _, w, name) in hits {
                 boost[f] += w;
                 let e = why.entry(f).or_default();
                 if e.len() < 6 {
@@ -315,12 +439,18 @@ impl CodeIndex {
         let mut max_sym = 1e-6f32;
         for &f in &cand {
             let p = &self.parsed[f];
+            // A long file's symbols count in full in its best part: among thousands, some name
+            // fits any question.
+            let part = best_part.get(&f);
             let mut syms: Vec<(f32, usize)> = p
                 .syms
                 .iter()
                 .enumerate()
                 .filter(|(_, s)| !matches!(s.kind.as_str(), "const" | "variable"))
-                .map(|(i, s)| (symbol_score(s, &qmap), i))
+                .map(|(i, s)| {
+                    let inside = part.is_none_or(|&(_, a, b)| s.line <= b && s.end_line >= a);
+                    (symbol_score(s, &qmap) * if inside { 1.0 } else { OUTSIDE_PART }, i)
+                })
                 .filter(|x| x.0 > 0.0)
                 .collect();
             syms.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -346,15 +476,17 @@ impl CodeIndex {
         }
         let mut r = seed.clone();
         const ALPHA: f32 = 0.3;
+        // Each step is shared by the degrees of both ends: a file that half the code uses (a
+        // schema, a models file) is next to every match, so it gains as little from each as it
+        // gives to each.
         for _ in 0..8 {
             let mut next: Vec<f32> = seed.iter().map(|s| (1.0 - ALPHA) * s).collect();
             for (f, &rf) in r.iter().enumerate() {
                 if rf == 0.0 || ti.adj[f].is_empty() {
                     continue;
                 }
-                let total: f32 = ti.adj[f].iter().map(|x| x.1).sum();
                 for &(g, w) in &ti.adj[f] {
-                    next[g as usize] += ALPHA * rf * w / total;
+                    next[g as usize] += ALPHA * rf * w / (ti.degree[f] * ti.degree[g as usize]).sqrt();
                 }
             }
             r = next;
@@ -395,10 +527,16 @@ impl CodeIndex {
         for &f in &order {
             let p = &self.parsed[f];
             let ft = p.terms.get();
+            // A long file's words where it matched best.
+            let part =
+                best_part.get(&f).and_then(|&(i, _, _)| ft.and_then(|ft| ft.parts.get()).and_then(|ps| ps.get(i)));
             let mut matched: Vec<(f32, &str)> = q
                 .terms
                 .iter()
-                .filter(|t| ft.is_some_and(|ft| ft.get(t.id).is_some()))
+                .filter(|t| match part {
+                    Some(part) => part.get(t.id).is_some(),
+                    None => ft.is_some_and(|ft| ft.get(t.id).is_some()),
+                })
                 .map(|t| (t.weight * ti.idf(t.id), t.text.as_str()))
                 .collect();
             matched.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -494,6 +632,30 @@ impl CodeIndex {
         out
     }
 }
+
+/// `cartTotal` → `cart_total`; None for a name that isn't camelCase.
+fn snake_case(name: &str) -> Option<String> {
+    let b = name.as_bytes();
+    if name.contains('_') || !b.first().is_some_and(u8::is_ascii_lowercase) || !b.iter().any(u8::is_ascii_uppercase) {
+        return None;
+    }
+    let mut out = String::with_capacity(name.len() + 4);
+    for (i, &c) in b.iter().enumerate() {
+        if c.is_ascii_uppercase() {
+            let acronym_end = b[i - 1].is_ascii_uppercase() && b.get(i + 1).is_some_and(u8::is_ascii_lowercase);
+            if !b[i - 1].is_ascii_uppercase() || acronym_end {
+                out.push('_');
+            }
+            out.push(c.to_ascii_lowercase() as char);
+        } else {
+            out.push(c as char);
+        }
+    }
+    Some(out)
+}
+
+/// A long file's symbols outside its best part count this much.
+const OUTSIDE_PART: f32 = 0.7;
 
 fn hit(s: &Symbol) -> SymbolHit {
     SymbolHit {
