@@ -94,6 +94,10 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
         side_effects_allowed: opts.allow_side_effects,
         ..Default::default()
     };
+    // No change: a pull request with nothing in it gives CI nothing to check, so nothing runs here.
+    if plan.changed.is_empty() {
+        return Ok(plan);
+    }
     let mut wf: Vec<PathBuf> = std::fs::read_dir(root.join(".github/workflows"))
         .map(|rd| {
             rd.flatten()

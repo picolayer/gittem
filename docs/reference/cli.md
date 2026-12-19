@@ -501,7 +501,7 @@ The hub does the same continuously for every worktree it watches, with type chec
 
 ## `gm verify`
 
-Runs what CI would run for this change, in this worktree, before the push. It reads the GitHub Actions workflows and keeps the jobs a pull request with this change would start. Those are workflows that run on pull requests or on pushes to any branch, and whose `paths` filters the change matches.
+Runs what CI would run for this change, in this worktree, before the push. It reads the GitHub Actions workflows and keeps the jobs a pull request with this change would start. Those are workflows that run on pull requests or on pushes to any branch, and whose `paths` filters the change matches. With no changes against the base, there is nothing for CI to check, so it plans and runs nothing.
 
 ```
 gm verify [--plan] [--base REF] [--all] [--setup] [--only check,test,build,run] [--job NAME] [--allow-side-effects] [--fail-fast] [--timeout SECS] [--since REV|auto] [--logs DIR] [--json]
