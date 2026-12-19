@@ -191,6 +191,25 @@ fn one(prog: &str, a: &[&str], output: &str, out: &mut Vec<Effect>) {
                     out.push(e);
                 }
             }
+            ("release", "upload") => {
+                let p = positional(&a[2..], &["-R", "--repo"]);
+                if let Some((tag, files)) = p.split_first() {
+                    for f in files {
+                        // `file#label` names the asset `file`'s base name.
+                        let asset = f.split('#').next().unwrap_or(f).rsplit('/').next().unwrap_or(f);
+                        out.push(effect(
+                            "release",
+                            format!("uploaded `{asset}` to release `{tag}`"),
+                            Some(format!(
+                                "gh release delete-asset {} {} --yes{}",
+                                quote(tag),
+                                quote(asset),
+                                carried(a, &["--repo"])
+                            )),
+                        ));
+                    }
+                }
+            }
             ("release", "create") => {
                 let tag = positional(
                     &a[2..],
@@ -241,8 +260,29 @@ fn one(prog: &str, a: &[&str], output: &str, out: &mut Vec<Effect>) {
                     ));
                 }
             }
-            ("pr", "merge") => out.push(effect("github", format!("merged pull request {}", sub(2)), None)),
-            ("workflow", "run") => out.push(effect("github", format!("started workflow `{}`", sub(2)), None)),
+            ("pr", "merge") => {
+                let valued = [
+                    "-t",
+                    "--subject",
+                    "-b",
+                    "--body",
+                    "-F",
+                    "--body-file",
+                    "-A",
+                    "--author-email",
+                    "--match-head-commit",
+                ];
+                let what = match positional(&a[2..], &valued).first() {
+                    Some(pr) => format!("merged pull request {pr}"),
+                    None => "merged the branch's pull request".to_string(),
+                };
+                out.push(effect("github", what, None));
+            }
+            ("workflow", "run") => {
+                let valued = ["-r", "--ref", "-f", "--raw-field", "-F", "--field", "--json"];
+                let name = positional(&a[2..], &valued).first().copied().unwrap_or("").to_string();
+                out.push(effect("github", format!("started workflow `{name}`"), None));
+            }
             ("api", _) => {
                 let method = option(a, &["-X", "--method"])
                     .unwrap_or(if has(a, &["-f", "-F", "--field", "--raw-field", "--input"]) { "POST" } else { "GET" });
@@ -454,6 +494,20 @@ fn one(prog: &str, a: &[&str], output: &str, out: &mut Vec<Effect>) {
                 _ => install(&names, "cargo uninstall", out),
             }
         }
+        "npm" | "pnpm" | "yarn" | "bun" if sub(0) == "publish" && !has(a, &["--dry-run"]) => {
+            let tag = option(a, &["--tag"]).map(|t| format!(" with the tag `{t}`")).unwrap_or_default();
+            out.push(effect("release", format!("published the package to the registry{tag}"), None));
+        }
+        // System packages: `sudo` is skipped before this.
+        "apt-get" | "apt" | "dnf" | "yum" | "zypper" if sub(0) == "install" => {
+            let names: Vec<&str> = positional(&a[1..], &["-o", "-t", "--target-release", "--option"])
+                .into_iter()
+                .filter(|n| !n.ends_with(".deb") && !n.ends_with(".rpm"))
+                .collect();
+            let undo = if matches!(prog, "apt-get" | "apt") { "sudo apt-get remove" } else { "sudo dnf remove" };
+            install(&names, undo, out)
+        }
+        "apk" if sub(0) == "add" => install(&positional(&a[1..], &["-X", "--repository", "-t"]), "apk del", out),
         "brew" if matches!(sub(0), "install" | "reinstall") => {
             install(&positional(&a[1..], &[]), "brew uninstall", out)
         }
@@ -464,8 +518,18 @@ fn one(prog: &str, a: &[&str], output: &str, out: &mut Vec<Effect>) {
             install(&positional(&a[2..], &["--with", "--python", "-p", "--from"]), "uv tool uninstall", out)
         }
         "go" if sub(0) == "install" => {
-            for p in positional(&a[1..], &["-tags", "-ldflags", "-gcflags"]).iter().filter(|p| p.contains('@')) {
-                let bin = p.split('@').next().unwrap_or(p).rsplit('/').next().unwrap_or(p);
+            // A versioned module (`x/cmd/y@v1`) or a local package (`./cmd/promtool/.`); `./...`
+            // installs every command under it, with no one binary to name.
+            let local = |p: &&&str| p.starts_with('.') || p.starts_with('/');
+            for p in positional(&a[1..], &["-tags", "-ldflags", "-gcflags"])
+                .iter()
+                .filter(|p| p.contains('@') || local(p) && !p.ends_with("..."))
+            {
+                let path = p.split('@').next().unwrap_or(p);
+                let Some(bin) = path.split('/').rev().find(|s| !s.is_empty() && *s != ".") else { continue };
+                if bin == ".." {
+                    continue;
+                }
                 out.push(effect(
                     "install",
                     format!("installed `{p}` with go"),

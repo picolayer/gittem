@@ -43,7 +43,8 @@ pub struct ShellCommand {
 }
 
 /// A command line's simple commands, split at unquoted `|`, `;`, `&` and newlines, with quotes and
-/// backslashes as a POSIX shell reads them. `$(…)` and redirections aren't interpreted.
+/// backslashes as a POSIX shell reads them, and `#` comments left out. `$(…)` and redirections
+/// aren't interpreted.
 pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
     let (mut out, mut cmd, mut word) = (Vec::<ShellCommand>::new(), Vec::new(), None::<String>);
     let (mut piped, mut prev) = (false, '\0');
@@ -79,6 +80,12 @@ pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
             '\\' => {
                 if let Some(e) = it.next() {
                     word.get_or_insert_with(String::new).push(e);
+                }
+            }
+            // A `#` that starts a word starts a comment, to the end of the line: `npm ci  # deps`.
+            '#' if word.is_none() => {
+                while it.peek().is_some_and(|d| *d != '\n') {
+                    it.next();
                 }
             }
             // `2>&1`, `>&2` and `&>log` redirect; they don't end a command.
@@ -120,5 +127,14 @@ mod tests {
         assert_eq!(secs(4.24), "4.2 s");
         assert_eq!(secs(187.0), "3m07s");
         assert_eq!(hash("a"), hash("a"));
+    }
+
+    #[test]
+    fn comments_are_not_arguments() {
+        let words = |l: &str| shell_commands(l).into_iter().map(|c| c.words.join(" ")).collect::<Vec<_>>();
+        assert_eq!(words("uv tool install ruff@latest  # Install Ruff globally."), ["uv tool install ruff@latest"]);
+        assert_eq!(words("# just a comment\nnpm ci"), ["npm ci"]);
+        // Not a comment: inside a word, or quoted.
+        assert_eq!(words("curl https://x.dev/a#frag 'b # c'"), ["curl https://x.dev/a#frag b # c"]);
     }
 }

@@ -105,3 +105,25 @@ fn keeps_one_open_entry_per_effect_and_closes_what_is_undone() {
     assert_eq!(open, ["dropdb scratch"], "closed and kept on disk");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn reads_what_public_repositories_ci_and_docs_do() {
+    // Commands found in public repositories' CI files, Makefiles and docs (bench/features).
+    assert_eq!(one("gh pr merge --squash 42", "").what, "merged pull request 42");
+    assert_eq!(one("gh pr merge --auto --squash", "").what, "merged the branch's pull request");
+    assert_eq!(one("gh workflow run --ref main release.yml", "").what, "started workflow `release.yml`");
+    // A trailing comment isn't more packages.
+    assert_eq!(undo("uv tool install ruff@latest  # Install Ruff globally.", ""), "uv tool uninstall ruff@latest");
+    let apt = recognize("sudo apt-get install -y --no-install-recommends libssl-dev pkg-config", "");
+    let undos: Vec<_> = apt.iter().filter_map(|e| e.undo.as_deref()).collect();
+    assert_eq!(undos, ["sudo apt-get remove libssl-dev", "sudo apt-get remove pkg-config"]);
+    assert_eq!(undo("dnf install -y gcc", ""), "sudo dnf remove gcc");
+    assert_eq!(one("npm publish --tag next", "").kind, "release");
+    assert!(recognize("npm publish --dry-run", "").is_empty());
+    assert_eq!(
+        undo("gh release upload v1.2.0 dist/app.tar.gz --clobber", ""),
+        "gh release delete-asset v1.2.0 app.tar.gz --yes"
+    );
+    assert_eq!(undo("go install ./cmd/promtool/.", ""), "rm \"$(go env GOPATH)/bin/promtool\"");
+    assert!(recognize("go install ./...", "").is_empty());
+}
