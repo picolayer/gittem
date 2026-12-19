@@ -39,12 +39,57 @@ pub(super) struct Ctx<'a> {
     pub(super) env: &'a Vars,
     pub(super) inputs: &'a Vars,
     pub(super) root: &'a Path,
+    /// Values worked out here, by lowercase context path: `needs.<job>.result` and
+    /// `.outputs.<name>`, `steps.<id>.outcome` and `.outputs.<name>`, the pull request's branches.
+    /// `<…>.outputs.*` stands for every output not named: empty for a job or step that doesn't
+    /// run, or a paths filter whose outputs are all known.
+    pub(super) known: &'a Vars,
+}
+
+/// Keys of a `pull_request` event's payload when a branch is pushed to (`synchronize`). Every
+/// other `github.event.<key>` (`schedule`, `inputs`, `workflow_run`, `release`, …) is null.
+const PR_EVENT_KEYS: &[&str] = &[
+    "action",
+    "number",
+    "pull_request",
+    "repository",
+    "sender",
+    "organization",
+    "installation",
+    "enterprise",
+    "before",
+    "after",
+];
+
+/// A value worked out for this run (`Ctx::known`).
+fn known(id: &str, c: &Ctx) -> Option<V> {
+    if c.known.is_empty() {
+        return None;
+    }
+    let id = id.to_lowercase();
+    if let Some(v) = c.known.get(&id) {
+        return Some(V::S(v.clone()));
+    }
+    if id == "needs.*.result" {
+        let rs: Vec<V> = c
+            .known
+            .iter()
+            .filter(|(k, _)| k.starts_with("needs.") && k.ends_with(".result") && k.matches('.').count() == 2)
+            .map(|(_, v)| V::S(v.clone()))
+            .collect();
+        return (!rs.is_empty()).then_some(V::Arr(rs));
+    }
+    let at = id.find(".outputs.")?;
+    c.known.get(&format!("{}.outputs.*", &id[..at])).map(|v| V::S(v.clone()))
 }
 
 // GitHub's expression language, as far as it can be answered on this machine. The run is a
-// push to an open pull request from a fork, with no labels: CI's secrets aren't here, and steps
-// that need them shouldn't run. Jobs a job needs passed. What can't be known here is Unknown,
-// and so is everything computed from it, except where `&&`, `||` or a comparison settles it.
+// push to an open pull request with no labels, from a branch of the repository (from a fork when
+// this clone has an `upstream` other than `origin`). CI's secrets aren't here, and steps that need
+// them don't run. Other events' payloads (a schedule, a dispatch's inputs) are null. Jobs a job
+// needs passed, unless they don't run; their outputs, and those of earlier steps, are known when
+// a path filter computes them. What can't be known here is Unknown, and so is everything computed
+// from it, except where `&&`, `||` or a comparison settles it.
 
 #[derive(Clone, Debug, PartialEq)]
 enum V {
@@ -180,26 +225,34 @@ fn tokens(e: &str) -> Option<Vec<Tok>> {
     Some(out)
 }
 
-/// `owner/name` of the repository's GitHub remote: `upstream`, else `origin`.
-fn repo_slug(root: &Path) -> Option<String> {
-    static SLUGS: LazyLock<Mutex<BTreeMap<PathBuf, Option<String>>>> = LazyLock::new(Default::default);
+/// `owner/name` of the repository's GitHub remote (`upstream`, else `origin`), and whether this
+/// clone works from a fork of it (an `upstream` other than `origin`).
+fn repo_slug(root: &Path) -> (Option<String>, bool) {
+    type Slugs = BTreeMap<PathBuf, (Option<String>, bool)>;
+    static SLUGS: LazyLock<Mutex<Slugs>> = LazyLock::new(Default::default);
     if let Some(s) = SLUGS.lock().ok().and_then(|m| m.get(root).cloned()) {
         return s;
     }
-    let slug = ["upstream", "origin"].iter().find_map(|r| {
+    let of = |r: &str| {
         let o = crate::git::read_command(root).args(["remote", "get-url", r]).stderr(Stdio::null()).output().ok()?;
         let url = String::from_utf8_lossy(&o.stdout).trim().trim_end_matches(".git").to_string();
         let rest = url.split("github.com").nth(1)?.trim_start_matches([':', '/']).to_string();
         (rest.matches('/').count() == 1).then_some(rest)
-    });
+    };
+    let (upstream, origin) = (of("upstream"), of("origin"));
+    let fork = matches!((&upstream, &origin), (Some(u), Some(o)) if u != o);
+    let s = (upstream.or(origin), fork);
     if let Ok(mut m) = SLUGS.lock() {
-        m.insert(root.to_path_buf(), slug.clone());
+        m.insert(root.to_path_buf(), s.clone());
     }
-    slug
+    s
 }
 
 /// What a context path is here.
 fn lookup(id: &str, c: &Ctx) -> V {
+    if let Some(v) = known(id, c) {
+        return v;
+    }
     let (head, rest) = id.split_once('.').unwrap_or((id, ""));
     let s = |x: &str| V::S(x.to_string());
     match head {
@@ -222,22 +275,33 @@ fn lookup(id: &str, c: &Ctx) -> V {
         "steps" if rest.ends_with(".outcome") || rest.ends_with(".conclusion") => s("success"),
         "job" if rest == "status" => s("success"),
         "github" => {
-            let slug = repo_slug(c.root);
+            let (slug, fork) = repo_slug(c.root);
             match rest {
                 "event_name" => s("pull_request"),
                 "ref" => s("refs/pull/1/merge"),
                 "ref_type" => s("branch"),
                 "workspace" => s(&c.root.to_string_lossy()),
-                "repository" => slug.map(|x| s(&x)).unwrap_or(V::Unknown),
+                "repository" => slug.clone().map(|x| s(&x)).unwrap_or(V::Unknown),
                 "repository_owner" => slug.and_then(|x| x.split('/').next().map(s)).unwrap_or(V::Unknown),
                 "event.action" => s("synchronize"),
-                "event.pull_request.draft" => V::B(false),
-                "event.pull_request.head.repo.fork" => V::B(true),
-                "event.pull_request.head.repo.full_name" => s("a-fork/of-this"),
+                "event.pull_request.draft" | "event.pull_request.merged" => V::B(false),
+                "event.pull_request.state" => s("open"),
+                // A pull request from a branch of the repository itself, or from a fork when this
+                // clone works from one.
+                "event.pull_request.head.repo.fork" => V::B(fork),
+                "event.pull_request.head.repo.full_name" if fork => s("a-fork/of-this"),
+                "event.pull_request.head.repo.full_name" => slug.map(|x| s(&x)).unwrap_or(V::Unknown),
                 "actor" | "triggering_actor" | "event.pull_request.user.login" | "event.sender.login" => {
                     s("a-contributor")
                 }
                 r if r.ends_with("labels.*.name") || r.ends_with("labels") => V::Arr(Vec::new()),
+                // Another event's payload (a schedule's cron, a dispatch's inputs): not this one's.
+                r if r
+                    .strip_prefix("event.")
+                    .is_some_and(|k| !PR_EVENT_KEYS.contains(&k.split('.').next().unwrap_or(k))) =>
+                {
+                    V::Null
+                }
                 _ => V::Unknown,
             }
         }
@@ -249,6 +313,8 @@ struct Parser<'a, 'c> {
     t: Vec<Tok>,
     i: usize,
     c: &'a Ctx<'c>,
+    /// The context paths that couldn't be known here.
+    unknown: Vec<String>,
 }
 
 impl Parser<'_, '_> {
@@ -351,7 +417,13 @@ impl Parser<'_, '_> {
                 }
                 Some(call(&id, &args))
             }
-            Tok::Id(id) => Some(lookup(&id, self.c)),
+            Tok::Id(id) => {
+                let v = lookup(&id, self.c);
+                if v == V::Unknown && !self.unknown.contains(&id) {
+                    self.unknown.push(id);
+                }
+                Some(v)
+            }
             _ => None,
         }
     }
@@ -385,6 +457,12 @@ fn call(f: &str, a: &[V]) -> V {
             }
             _ => V::Unknown,
         },
+        "fromjson" => {
+            match a.first().and_then(V::text).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) {
+                Some(j) => from_json(&j),
+                None => V::Unknown,
+            }
+        }
         "format" => {
             let Some(mut fmt) = a.first().and_then(V::text) else { return V::Unknown };
             for (i, x) in a.iter().enumerate().skip(1) {
@@ -397,13 +475,30 @@ fn call(f: &str, a: &[V]) -> V {
     }
 }
 
+fn from_json(j: &serde_json::Value) -> V {
+    use serde_json::Value as J;
+    match j {
+        J::Null => V::Null,
+        J::Bool(b) => V::B(*b),
+        J::Number(n) => n.as_f64().map(V::N).unwrap_or(V::Unknown),
+        J::String(s) => V::S(s.clone()),
+        J::Array(a) => V::Arr(a.iter().map(from_json).collect()),
+        J::Object(_) => V::Unknown,
+    }
+}
+
 /// An expression's value here; Unknown when it can't be answered outside CI.
 fn evaluate(e: &str, c: &Ctx) -> V {
-    let Some(t) = tokens(e) else { return V::Unknown };
-    let mut p = Parser { t, i: 0, c };
+    evaluate_why(e, c).0
+}
+
+/// An expression's value here, and the context paths it read that can't be known here.
+fn evaluate_why(e: &str, c: &Ctx) -> (V, Vec<String>) {
+    let Some(t) = tokens(e) else { return (V::Unknown, Vec::new()) };
+    let mut p = Parser { t, i: 0, c, unknown: Vec::new() };
     match p.or() {
-        Some(v) if p.i == p.t.len() => v,
-        _ => V::Unknown,
+        Some(v) if p.i == p.t.len() => (v, p.unknown),
+        _ => (V::Unknown, p.unknown),
     }
 }
 
@@ -428,21 +523,57 @@ pub(super) fn subst(s: &str, c: &Ctx) -> Result<String, String> {
     }
 }
 
-/// Why an `if:` keeps this out of a pull request's run here, when it does.
-pub(super) fn condition(cond: &Y, c: &Ctx) -> Option<String> {
+/// What an `if:` means for a pull request's run.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Decision {
+    Runs,
+    /// False for a pull request: CI skips it too.
+    Skipped(String),
+    /// It needs CI's secrets: CI runs it, but not here.
+    LeftOut(String),
+    /// It depends on what only CI works out (these context paths).
+    Undecided(Vec<String>),
+}
+
+fn cond_text(cond: &Y) -> Option<String> {
     let raw = scalar(cond)?;
     let e = raw.trim();
-    let e = e.strip_prefix("${{").and_then(|x| x.strip_suffix("}}")).unwrap_or(e).trim().replace('"', "'");
+    Some(e.strip_prefix("${{").and_then(|x| x.strip_suffix("}}")).unwrap_or(e).trim().replace('"', "'"))
+}
+
+/// Whether an `if:` calls `always()`, `failure()` or `cancelled()`: such a job runs (or is
+/// decided) even when a job it needs was skipped.
+pub(super) fn uses_status(cond: Option<&Y>) -> bool {
+    cond.and_then(cond_text).is_some_and(|e| {
+        let e = e.to_lowercase().replace(' ', "");
+        ["always()", "failure()", "cancelled()"].iter().any(|f| e.contains(f))
+    })
+}
+
+/// What an `if:` means for a pull request's run, here.
+pub(super) fn decide(cond: &Y, c: &Ctx) -> Decision {
+    let Some(e) = cond_text(cond) else { return Decision::Runs };
     let short: String = e.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect();
-    match evaluate(&e, c).truthy() {
-        Some(true) => None,
-        Some(false) if e.contains("failure()") || e.contains("cancelled()") => Some("runs only after a failure".into()),
-        Some(false) if e.contains("labels") => Some(format!("runs only with a label ({short})")),
-        Some(false) if e.contains("refs/tags") => Some(format!("runs only on tags ({short})")),
-        Some(false) => Some(format!("its condition is false here ({short})")),
+    let (v, unknown) = evaluate_why(&e, c);
+    match v.truthy() {
+        Some(true) => Decision::Runs,
+        Some(false) if e.contains("failure()") || e.contains("cancelled()") => {
+            Decision::Skipped("runs only after a failure".into())
+        }
+        Some(false) if e.contains("labels") => Decision::Skipped(format!("runs only with a label ({short})")),
+        Some(false) if e.contains("refs/tags") => Decision::Skipped(format!("runs only on tags ({short})")),
+        Some(false) => Decision::Skipped(format!("its condition is false here ({short})")),
         // Can't tell here: it runs, unless it's about secrets, which aren't here.
-        None if e.contains("secrets.") => Some(format!("needs CI's secrets ({short})")),
-        None => None,
+        None if e.contains("secrets.") => Decision::LeftOut(format!("needs CI's secrets ({short})")),
+        None => Decision::Undecided(unknown),
+    }
+}
+
+/// Why an `if:` keeps this out of a pull request's run here, when it does.
+pub(super) fn condition(cond: &Y, c: &Ctx) -> Option<String> {
+    match decide(cond, c) {
+        Decision::Skipped(why) | Decision::LeftOut(why) => Some(why),
+        Decision::Runs | Decision::Undecided(_) => None,
     }
 }
 
@@ -459,7 +590,8 @@ mod tests {
             Vars::from([("FOO".to_string(), "bar".to_string())]),
             Vars::new(),
         );
-        let c = Ctx { matrix: &m, env: &e, inputs: &i, root: Path::new("/r") };
+        let k = Vars::new();
+        let c = Ctx { matrix: &m, env: &e, inputs: &i, root: Path::new("/r"), known: &k };
         assert_eq!(
             subst("py${{ matrix.python-version }} ${{ env.FOO }} ${{ inputs.x || 'd' }}", &c).unwrap(),
             "py3.12 bar d"

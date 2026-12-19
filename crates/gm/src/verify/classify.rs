@@ -14,6 +14,8 @@ static INSTALL: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+/// Variables set for one command, before it: `A=1 B=2 cmd`.
+static ASSIGNS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+").unwrap());
 static NOISE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(echo|printf|export|cd|pushd|popd|mkdir|ls|cat|which|type|env|set|unset|ulimit|sleep|df|du|free|nproc|uname|date|pwd|true|git\s+(config|fetch|submodule|log|status|--version)|[A-Za-z_][A-Za-z0-9_]*=\S*$|\S+\s+(--version|-V|version)$)\b").unwrap()
 });
@@ -90,7 +92,8 @@ pub(super) fn localize(script: &str) -> String {
 pub(super) fn classify(script: &str, setup: bool) -> (&'static str, String, Vec<String>) {
     let ls = lines(script);
     let cmds: Vec<&String> = ls.iter().flatten().collect();
-    let install = |c: &str| INSTALL.is_match(c);
+    // `UV_PYTHON_VERSION=3.12 uv sync` installs too.
+    let install = |c: &str| INSTALL.is_match(ASSIGNS.replace(c, "").as_ref());
     let env_only = !cmds.is_empty()
         && cmds.iter().all(|c| {
             (c.starts_with("echo ") || c.starts_with("printf "))
@@ -189,6 +192,9 @@ pub(super) fn action(
             let (kind, s, _) = classify(&s, true);
             (kind, Some(s), String::new())
         }
+        _ if super::filters::known_action(&name) => {
+            ("setup", None, format!("its outputs are worked out here from the changed files ({uses})"))
+        }
         n if n.starts_with("actions/checkout")
             || n.starts_with("actions/setup-")
             || n.starts_with("actions/cache")
@@ -225,6 +231,7 @@ mod tests {
         assert_eq!(classify("npm ci && npm test", false).1, "npm test");
         assert_eq!(classify("pnpm runtime set node 24 -g", false).0, "setup");
         assert_eq!(classify("corepack enable", false).0, "setup");
+        assert_eq!(classify("UV_PYTHON_VERSION=3.12 uv sync --frozen", false).0, "setup");
         assert_eq!(
             DIFF_CHECK.replace_all("pnpm format && git diff --exit-code", |c: &regex::Captures| format!(
                 "git diff{} SNAP",
