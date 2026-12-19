@@ -390,19 +390,21 @@ With `--run`, one run job by job. Without it, the slowest successful pull reques
 
 Wait until something happens to a pull request or branch, then print it and exit. Run it as a background command and an agent is resumed when it exits. The wait is stored on the hub as a watch, so it survives hub restarts (`gm wait` retries until the hub is back).
 
+It looks first at what has already happened: a pull request that already merged or closed, or CI that already finished on the commit checked out here (on the PR's last commit, or for a branch without a PR on its runs for that commit), answers at once. A review that was already given answers at once only when the wait isn't also for CI. The watch goes away when the wait ends, times out or is stopped (Ctrl-C, or the background command cancelled); a wait whose process was killed outright leaves a watch that expires a few minutes later.
+
 ```
-gm wait [OPTIONS] --token <TOKEN>
+gm wait [OPTIONS]
 ```
 
 | Flag | Meaning |
 |---|---|
 | `--hub <HUB>` | Hub URL (env `GITTEM_HUB`) |
-| `--token <TOKEN>` | Hub token (env `GITTEM_TOKEN`) |
+| `--token <TOKEN>` | Hub token (env `GITTEM_TOKEN`; default: `~/.gittem/hub.token`) |
 | `--pr <N>` | Pull request number |
 | `--branch <BRANCH>` | Branch (default: the one checked out here, when no `--pr`) |
 | `--until <EVENTS>` | Comma-separated: `merged`, `closed`, `ci`, `ci_failed`, `ci_passed`, `review`, `approved`, `changes_requested`, `conflict`, `base_moved`, `any`. `ci` means both CI events, `review` both review events. Default `merged,closed,ci,review,conflict`. |
 | `--project <ID>` | Project id (default: the hub's default project) |
-| `--timeout <SECONDS>` | Give up after this long (default: wait until it happens) |
+| `--timeout <SECONDS>` | Give up after this long and exit 124 (default 3600; 0 waits until it happens) |
 | `--json` | Print the event as JSON |
 
 Exit codes: `0` on the event, `2` when it was a failure (CI failed, changes requested, a conflict), `124` on `--timeout`.

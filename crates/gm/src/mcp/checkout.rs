@@ -173,6 +173,23 @@ pub(super) fn watch_body(args: &Value, once: bool) -> Value {
             b["worktree"] = json!(top);
         }
     }
+    // A wait: the commit checked out here, so CI that already finished on it answers at once.
+    if b["once"].as_bool() == Some(true)
+        && let Ok(dir) = std::env::current_dir()
+    {
+        let git = |a: &[&str]| {
+            crate::git::read_command(&dir)
+                .args(a)
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        };
+        if let (Some(h), Some(br)) = (git(&["rev-parse", "HEAD"]), git(&["rev-parse", "--abbrev-ref", "HEAD"])) {
+            b["head"] = json!(h);
+            b["head_branch"] = json!(br);
+        }
+    }
     if b["label"].is_null() {
         b["label"] = json!("agent (MCP)");
     }

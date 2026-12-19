@@ -56,9 +56,14 @@ pub(super) async fn add_watch(
         Ok(p) => p,
         Err(e) => return project_err(e),
     };
+    let (head, head_branch) = (n.head.clone(), n.head_branch.clone());
     match hub.watches.add(&p.id, n) {
         Ok(w) => {
             hub.emit("watch", &w);
+            if w.once {
+                // A wait: what it waits for may have happened already.
+                tokio::spawn(crate::hub::watches::already(hub.clone(), w.clone(), head, head_branch));
+            }
             Json(w).into_response()
         }
         Err(e) => err(StatusCode::BAD_REQUEST, e),
@@ -86,6 +91,10 @@ pub(super) struct EventsQ {
 pub(super) async fn watch_events(State(hub): State<SharedHub>, Query(q): Query<EventsQ>) -> Response {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(q.wait.unwrap_or(0).min(600));
     let since = q.since.unwrap_or(0);
+    if let Some(w) = q.watch.as_deref() {
+        // Someone is waiting on it: keep it alive until a while after this poll ends.
+        hub.watches.touch(w, (q.wait.unwrap_or(0).min(600) + 120) * 1000);
+    }
     loop {
         // Register interest before looking, so an event between the look and the wait isn't missed.
         let notified = hub.watches.notify.notified();

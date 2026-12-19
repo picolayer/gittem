@@ -461,7 +461,11 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 _ => {
                     // Start after the latest event: only what happens from now on.
                     let seq = c.get("/watches").await?["seq"].as_u64().unwrap_or(0);
-                    let w = c.post("/watches", watch_body(args, true)).await?;
+                    let mut body = watch_body(args, true);
+                    // It outlives this call by ten minutes, for the agent to keep waiting with it;
+                    // each wait keeps it alive. Left alone, it expires.
+                    body["seconds"] = json!(timeout + 600);
+                    let w = c.post("/watches", body).await?;
                     (w["id"].as_str().unwrap_or("").to_string(), seq)
                 }
             };
@@ -472,7 +476,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                     json!({ "error": "the watch is gone (expired or removed)" })
                 }
                 None => {
-                    json!({ "timed_out": true, "watch": id, "since": v["next"], "hint": "call wait_for again with this watch and since to keep waiting" })
+                    json!({ "timed_out": true, "watch": id, "since": v["next"], "hint": "call wait_for again with this watch and since to keep waiting; left alone, the watch expires in 10 minutes" })
                 }
             }
         }

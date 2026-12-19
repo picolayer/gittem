@@ -266,12 +266,14 @@ pub(super) enum Cmd {
     /// Wait until something happens to a pull request or branch, then exit: merged, closed, CI
     /// failed or passed, reviewed, a new likely conflict. Run it as a background command and an
     /// agent is resumed when it exits. Exit 0 on the event, 2 when CI failed, changes were
-    /// requested or a conflict appeared, 124 on --timeout.
+    /// requested or a conflict appeared, 124 on --timeout. What already happened (the PR merged,
+    /// CI finished on the commit checked out here) answers at once.
     Wait {
         #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420")]
         hub: String,
+        /// Hub token (default: ~/.gittem/hub.token).
         #[arg(long, env = "GITTEM_TOKEN")]
-        token: String,
+        token: Option<String>,
         #[command(flatten)]
         what: mcp::WaitFor,
         /// Print the event as JSON.

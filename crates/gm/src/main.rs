@@ -135,6 +135,10 @@ async fn main() -> anyhow::Result<()> {
             ci::ci(what, hub, token, run, pr, branch, project).await
         }
         Cmd::Wait { hub, token, what, json } => {
+            let token = token
+                .or_else(|| std::fs::read_to_string(sysdetect::gittem_dir().join("hub.token")).ok())
+                .map(|t| t.trim().to_string())
+                .unwrap_or_default();
             let code = mcp::wait(&hub, &token, what, json).await?;
             std::process::exit(code);
         }

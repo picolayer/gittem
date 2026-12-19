@@ -47,6 +47,9 @@ pub struct ChangeRequest {
     /// success, failure, pending or none: the combined checks of the last commit.
     pub checks: String,
     pub labels: Vec<String>,
+    /// The last commit.
+    #[serde(default)]
+    pub head_sha: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -332,7 +335,7 @@ async fn fetch(path: &Path) -> ForgeView {
 }
 
 const PULL_FIELDS: &str = "number title url isDraft state createdAt updatedAt additions deletions reviewDecision \
-    headRefName baseRefName author { login } labels(first: 6) { nodes { name } } \
+    headRefName headRefOid baseRefName author { login } labels(first: 6) { nodes { name } } \
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }";
 
 fn parse_pull(p: &Value) -> ChangeRequest {
@@ -368,6 +371,7 @@ fn parse_pull(p: &Value) -> ChangeRequest {
             .unwrap_or("none")
             .to_string(),
         labels: names(&p["labels"], "name"),
+        head_sha: s(&p["headRefOid"]),
     }
 }
 

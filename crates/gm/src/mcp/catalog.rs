@@ -450,7 +450,7 @@ fn own_tools() -> Value {
         },
         {
             "name": "wait_for",
-            "description": "Block until something happens to your work, then return the event: e.g. wait for your PR's CI (events: [ci_failed, ci_passed]) or for it to merge (events: [merged, closed]). Same targets and events as watch; with none, the current directory's branch and the default events. Waits up to timeout seconds (default 540, max 590); on timeout it returns timed_out with a watch id: call again with that id to keep waiting without missing events in between. For longer waits run `gm wait --pr N --until merged` as a background shell command instead.",
+            "description": "Block until something happens to your work, then return the event: e.g. wait for your PR's CI (events: [ci_failed, ci_passed]) or for it to merge (events: [merged, closed]). Same targets and events as watch; with none, the current directory's branch and the default events. What already happened (the PR merged, CI finished on the commit checked out here) returns at once. Waits up to timeout seconds (default 540, max 590); on timeout it returns timed_out with a watch id: call again with that id to keep waiting without missing events in between. For longer waits run `gm wait --pr N --until merged` as a background shell command instead.",
             "inputSchema": { "type": "object", "properties": {
                 "pr": { "type": "integer" },
                 "branch": { "type": "string" },

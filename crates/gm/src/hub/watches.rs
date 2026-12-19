@@ -25,6 +25,9 @@ use serde::{Deserialize, Serialize};
 use super::SharedHub;
 use crate::sysdetect::now_ms;
 
+mod already;
+pub use already::already;
+
 pub const KINDS: &[&str] = &[
     "merged",
     "closed",
@@ -83,6 +86,16 @@ pub struct NewWatch {
     pub node: Option<String>,
     pub once: Option<bool>,
     pub hours: Option<u64>,
+    /// Expire after this many seconds instead (60 at least): a wait's watch lives as long as the
+    /// wait, and its long-poll keeps it alive.
+    #[serde(default)]
+    pub seconds: Option<u64>,
+    /// The commit checked out where the watch was asked for, and its branch: what already
+    /// happened to that commit (its CI finished) answers a wait at once.
+    #[serde(default)]
+    pub head: Option<String>,
+    #[serde(default)]
+    pub head_branch: Option<String>,
     /// Resume the agent session last seen in `worktree` when it fires (Claude Code), instead of
     /// a `wake` command.
     #[serde(default)]
@@ -114,13 +127,16 @@ pub struct Event {
     pub failure: Option<String>,
 }
 
+/// A PR as last seen: state, checks, review, updated_at and head commit.
+type PrSeen = (String, String, String, String, String);
+
 #[derive(Default)]
 struct Inner {
     watches: Vec<Watch>,
     events: VecDeque<Event>,
     seq: u64,
     // Last seen state, to turn snapshots into transitions.
-    prs: HashMap<(String, u64), (String, String, String, String)>,
+    prs: HashMap<(String, u64), PrSeen>,
     runs: HashSet<(String, u64)>,
     runs_ready: HashSet<String>,
     conflicts: HashMap<String, HashSet<String>>,
@@ -187,7 +203,10 @@ impl Watches {
             return Err("say what to watch: pr, branch or worktree".into());
         }
         let now = now_ms();
-        let hours = n.hours.unwrap_or(24).clamp(1, MAX_HOURS);
+        let life_ms = match n.seconds {
+            Some(s) => s.clamp(60, MAX_HOURS * 3600) * 1000,
+            None => n.hours.unwrap_or(24).clamp(1, MAX_HOURS) * 3_600_000,
+        };
         let w = Watch {
             id: format!("w-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
             project: project.to_string(),
@@ -201,7 +220,7 @@ impl Watches {
             agent: n.agent,
             once: n.once.unwrap_or(false),
             created_at: now,
-            expires_at: now + hours * 3_600_000,
+            expires_at: now + life_ms,
             fired: 0,
             last_fired_at: None,
         };
@@ -210,6 +229,18 @@ impl Watches {
         self.save(&g.watches);
         self.poke.store(true, std::sync::atomic::Ordering::Relaxed);
         Ok(w)
+    }
+
+    /// Keep a watch someone is waiting on alive for `ms` more, at least: a wait whose process
+    /// was killed leaves a watch that expires soon after.
+    pub fn touch(&self, id: &str, ms: u64) {
+        let until = now_ms() + ms;
+        let mut g = self.inner.lock().unwrap();
+        if let Some(w) = g.watches.iter_mut().find(|w| w.id == id && w.expires_at < until) {
+            w.expires_at = until;
+            let ws = g.watches.clone();
+            self.save(&ws);
+        }
     }
 
     pub fn remove(&self, id: &str) -> bool {
@@ -304,7 +335,16 @@ fn matches(w: &Watch, e: &Event) -> bool {
 }
 
 /// Record an event, wake matching watches, start wake jobs.
-pub fn fire(hub: &super::state::Hub, mut e: Event) {
+pub fn fire(hub: &super::state::Hub, e: Event) {
+    fire_inner(hub, e, None)
+}
+
+/// Fire `e` to one watch only: what had already happened when it was set up.
+pub fn fire_to(hub: &super::state::Hub, e: Event, watch: &str) {
+    fire_inner(hub, e, Some(watch))
+}
+
+fn fire_inner(hub: &super::state::Hub, mut e: Event, only: Option<&str>) {
     let (event, wakes) = {
         let mut g = hub.watches.inner.lock().unwrap();
         g.seq += 1;
@@ -313,7 +353,7 @@ pub fn fire(hub: &super::state::Hub, mut e: Event) {
         let now = e.at;
         let mut wakes = Vec::new();
         for w in g.watches.iter_mut().filter(|w| w.expires_at > now) {
-            if matches(w, &e) {
+            if only.map_or_else(|| matches(w, &e), |id| w.id == id) {
                 w.fired += 1;
                 w.last_fired_at = Some(now);
                 e.watches.push(w.id.clone());
@@ -469,9 +509,12 @@ fn pr_event(project: &str, kind: &str, p: &crate::forge::ChangeRequest, detail: 
 
 fn pr_transitions(hub: &SharedHub, project: &str, p: &crate::forge::ChangeRequest) {
     let key = (project.to_string(), p.number);
-    let now = (p.state.clone(), p.checks.clone(), p.review.clone(), p.updated_at.clone());
+    let now = (p.state.clone(), p.checks.clone(), p.review.clone(), p.updated_at.clone(), p.head_sha.clone());
     let prev = hub.watches.inner.lock().unwrap().prs.insert(key, now.clone());
     let Some(prev) = prev else { return };
+    // A new commit whose checks finished between two looks is news too, even when they end as
+    // the last commit's did.
+    let new_head = !prev.4.is_empty() && prev.4 != now.4;
     if prev.0 != now.0 {
         match now.0.as_str() {
             "merged" => fire(hub, pr_event(project, "merged", p, format!("into {}", p.base))),
@@ -482,7 +525,7 @@ fn pr_transitions(hub: &SharedHub, project: &str, p: &crate::forge::ChangeReques
             _ => {}
         }
     }
-    if prev.1 != now.1 {
+    if prev.1 != now.1 || new_head {
         match now.1.as_str() {
             "failure" => {
                 let e = pr_event(project, "ci_failed", p, "the last commit's checks failed".into());
@@ -561,7 +604,13 @@ fn tick(hub: &SharedHub, rt: &tokio::runtime::Handle, last_fetch: &mut HashMap<S
                         // state the watch waits for, say so now.
                         hub.watches.inner.lock().unwrap().prs.insert(
                             key,
-                            (pr.state.clone(), pr.checks.clone(), pr.review.clone(), pr.updated_at.clone()),
+                            (
+                                pr.state.clone(),
+                                pr.checks.clone(),
+                                pr.review.clone(),
+                                pr.updated_at.clone(),
+                                pr.head_sha.clone(),
+                            ),
                         );
                         match pr.state.as_str() {
                             "merged" => {
@@ -811,6 +860,31 @@ mod tests {
             .unwrap();
         let got = String::from_utf8_lossy(&out.stdout);
         assert!(got.contains("gittem woke you: ci_failed on PR #7.") && got.ends_with("--resume|abc-1|"), "{got}");
+    }
+
+    #[test]
+    fn a_wait_lives_as_long_as_it_waits_and_hears_what_already_happened() {
+        let hub = crate::hub::state::Hub::new("t".into(), "tok".into(), None);
+        let new = |v: serde_json::Value| serde_json::from_value::<NewWatch>(v).unwrap();
+        let a = hub
+            .watches
+            .add("p", new(serde_json::json!({ "pr": 7, "events": ["merged"], "once": true, "seconds": 120 })))
+            .unwrap();
+        let b = hub.watches.add("p", new(serde_json::json!({ "pr": 7, "events": ["merged"], "once": true }))).unwrap();
+        assert_eq!((a.expires_at - a.created_at, b.expires_at - b.created_at), (120_000, 24 * 3_600_000));
+        // A long-poll keeps it alive; touching never shortens a watch.
+        hub.watches.touch(&a.id, 600_000);
+        hub.watches.touch(&b.id, 1_000);
+        let expiry = |id: &str| hub.watches.list(None).into_iter().find(|w| w.id == id).map(|w| w.expires_at);
+        assert!(expiry(&a.id).unwrap() >= a.created_at + 599_000);
+        assert_eq!(expiry(&b.id), Some(b.expires_at));
+        // What had already happened goes to the new wait only.
+        let mut e = event("p", "merged", "#7 merged".into(), "already merged into main".into());
+        e.pr = Some(7);
+        fire_to(&hub, e, &a.id);
+        assert_eq!(hub.watches.events(0, Some(&a.id), None, 10).0.len(), 1);
+        assert!(hub.watches.events(0, Some(&b.id), None, 10).0.is_empty());
+        assert_eq!((expiry(&a.id), expiry(&b.id).is_some()), (None, true), "a fired wait is done");
     }
 
     #[test]
