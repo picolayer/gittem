@@ -12,10 +12,12 @@
 //!   they use and are used by. A file much of the code uses gains as little from each step as
 //!   it gives.
 //!
-//! Test files come after code unless the question is about tests (about how they run: then
-//! conftest files and test helpers rank like code), and so do demos, examples and benchmarks
-//! unless it's about them. Each result says why it is there, and the answer says how clearly the
-//! first file is the one. No model is involved: the same tree and question give the same answer.
+//! When the first file stands out, the files of apps that neither use its app nor are used by
+//! it move down. Test files come after code unless the question is about tests (about how they
+//! run: then conftest files and test helpers rank like code), and so do demos, examples and
+//! benchmarks unless it's about them. Each result says why it is there, and the answer says how
+//! clearly the first file is the one. No model is involved: the same tree and question give the
+//! same answer.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -25,8 +27,11 @@ use serde::Serialize;
 
 use super::{CodeIndex, Parsed, Symbol, is_test_path};
 
+mod apps;
 mod question;
 mod words;
+
+use apps::Apps;
 
 use question::read_question;
 use words::{each_term, fnv};
@@ -101,6 +106,9 @@ pub(crate) struct TextIndex {
     adj: Vec<Vec<(u32, f32)>>,
     /// Each file's total edge weight.
     degree: Vec<f32>,
+    /// Apps and packages, made the first time a question has a clear best match, with the
+    /// `explore.apps` setting they were made for.
+    apps: std::sync::Mutex<Option<(Vec<String>, std::sync::Arc<Apps>)>>,
 }
 
 /// The terms of a file, or of its lines `lines` (1-based, inclusive) and the symbols that start
@@ -196,7 +204,19 @@ impl TextIndex {
             adj[to].push((from as u32, w));
         }
         let degree = adj.iter().map(|a| a.iter().map(|x| x.1).sum::<f32>()).collect();
-        TextIndex { df, avg, n, adj, degree }
+        TextIndex { df, avg, n, adj, degree, apps: Default::default() }
+    }
+
+    fn apps(&self, idx: &CodeIndex, configured: &[String]) -> std::sync::Arc<Apps> {
+        let mut g = self.apps.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((c, a)) = g.as_ref()
+            && c == configured
+        {
+            return a.clone();
+        }
+        let a = std::sync::Arc::new(Apps::build(idx, configured));
+        *g = Some((configured.to_vec(), a.clone()));
+        a
     }
 
     fn idf(&self, t: u32) -> f32 {
@@ -257,6 +277,9 @@ pub struct Explored {
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
+    /// Folders that are apps or packages of their own, as globs (`apps/*`, `services/billing`).
+    /// Default: the folders of package manifests.
+    pub apps: Vec<String>,
     /// Test files that are infrastructure rather than tests, as globs (`tests/support/**`),
     /// besides conftest files and the files in test folders that aren't test cases.
     pub test_infrastructure: Vec<String>,
@@ -570,7 +593,23 @@ impl CodeIndex {
         }
         order.sort_by(|&a, &b| score[b].total_cmp(&score[a]).then(a.cmp(&b)));
 
+        // 6. A clear best match keeps the list in its app: files of apps and packages that
+        // neither use the first file's app nor are used by it move down.
         let exact = |f: usize| why.get(&f).is_some_and(|w| w.iter().any(|r| is_exact(r)));
+        if order.len() > 1 && stands_out(score[order[0]], score[order[1]], exact(order[0])) {
+            let apps = ti.apps(self, &settings.apps);
+            let home = apps.of(order[0]);
+            let mut moved = false;
+            for &f in order.iter().skip(1).take(opt.limit.max(10) * 5) {
+                if !apps.related(home, apps.of(f)) {
+                    score[f] *= OTHER_APP;
+                    moved = true;
+                }
+            }
+            if moved {
+                order.sort_by(|&a, &b| score[b].total_cmp(&score[a]).then(a.cmp(&b)));
+            }
+        }
         let exact_first = order.first().is_some_and(|&f| exact(f));
         order.truncate(opt.limit);
 
@@ -711,6 +750,9 @@ fn snake_case(name: &str) -> Option<String> {
     }
     Some(out)
 }
+
+/// Files of other apps keep this much of their score when the first file stands out.
+const OTHER_APP: f32 = 0.6;
 
 /// A long file's symbols outside its best part count this much.
 const OUTSIDE_PART: f32 = 0.7;

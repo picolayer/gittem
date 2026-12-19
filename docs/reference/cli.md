@@ -1043,7 +1043,7 @@ gm explore [OPTIONS] <TEXT>     # TEXT `-` reads it from stdin, e.g. a pasted is
 | `--tests` | Rank test files like code (by default they come after it) |
 | `--json` | The files, scores, reasons, symbols and confidence as JSON |
 
-When nothing stands out, the first line says so (`low confidence: …`) and what to try instead. How files are ranked is under the [`explore`](mcp.md#explore) MCP tool; `explore:` in the [project settings](#project-settings-gittemprojectyaml) tells it your test helpers when it can't.
+When nothing stands out, the first line says so (`low confidence: …`) and what to try instead. How files are ranked is under the [`explore`](mcp.md#explore) MCP tool; `explore:` in the [project settings](#project-settings-gittemprojectyaml) tells it your apps and test helpers when it can't.
 
 ```
 $ gm explore --limit 2 "cache plugin: last-failed mode runs every test when the failed file was deleted"
@@ -1121,6 +1121,7 @@ verify:                # gm verify
     - '\binternal-sync\b'
   services: false      # true: run jobs with `services:` when each service's port is open here (off by default)
 explore:               # gm explore and the explore tool
+  apps: [apps/*, services/billing]     # folders that are apps of their own (default: package manifests' folders)
   test_infrastructure: [tests/support/**]   # test files that are machinery, not tests (conftest files and helpers are found on their own)
 ```
 
