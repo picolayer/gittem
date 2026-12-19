@@ -321,9 +321,62 @@ pub(super) fn services_view(t: &Value, unit: &str) -> Value {
     })
 }
 
+/// Where a package is pinned and what each pin exposes (runtime, dev, prototype), and who requires it.
+fn pins(inv: &Value, c: &Value) -> (Value, Value) {
+    let prototype =
+        |l: &str| inv["lockfiles"].as_array().into_iter().flatten().any(|x| x["path"] == l && x["prototype"] == true);
+    let dev_in: Vec<&str> = c["dev_in"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect();
+    let pinned: Vec<Value> = c["lockfiles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l.as_str())
+        .map(|l| {
+            let used = if prototype(l) {
+                "prototype"
+            } else if c["dev"] == true || dev_in.contains(&l) {
+                "dev"
+            } else {
+                "runtime"
+            };
+            json!({ "lockfile": l, "used_as": used })
+        })
+        .collect();
+    let by: Vec<Value> = c["required_by"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(5)
+        .map(|x| if x == "(project)" { json!("(the lockfile's own package)") } else { x.clone() })
+        .collect();
+    (json!(pinned), json!(by))
+}
+
+/// Runtime pins first, then dev, then prototypes; worst severity first within each.
+fn exposure_rank(c: &Value) -> (u8, u8) {
+    let used = match c["used_as"].as_str() {
+        Some("runtime") => 0,
+        Some("dev") => 1,
+        _ => 2,
+    };
+    let worst = c["vulns"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| match v["severity"].as_str() {
+            Some("critical") => 0,
+            Some("high") => 1,
+            Some("moderate" | "medium") => 2,
+            _ => 3,
+        })
+        .min()
+        .unwrap_or(3);
+    (used, worst)
+}
+
 /// Dependencies for an agent: compact rows, only what the question needs.
 pub(super) fn deps_view(inv: &Value, name: &str, filter: &str) -> Value {
-    let comps = inv["components"].as_array().cloned().unwrap_or_default();
+    let mut comps = inv["components"].as_array().cloned().unwrap_or_default();
     let row = |c: &Value| {
         let mut r = json!({ "name": c["name"], "version": c["version"], "ecosystem": c["ecosystem"], "license": c["license"], "direct": c["direct"] });
         if c["dev"] == true {
@@ -336,6 +389,10 @@ pub(super) fn deps_view(inv: &Value, name: &str, filter: &str) -> Value {
         }
         if let Some(v) = c["vulns"].as_array() {
             r["vulns"] = json!(v.iter().map(|x| json!({ "id": x["id"], "severity": x["severity"], "fixed": x["fixed"], "summary": x["summary"] })).collect::<Vec<_>>());
+            let (pinned, by) = pins(inv, c);
+            r["used_as"] = c["used_as"].clone();
+            r["pinned_in"] = pinned;
+            r["required_by"] = by;
         }
         r
     };
@@ -364,6 +421,9 @@ pub(super) fn deps_view(inv: &Value, name: &str, filter: &str) -> Value {
             return json!({ "found": false, "name": name, "note": "not pinned by any lockfile in this project", "project_license": inv["project"]["spdx"] });
         }
         return json!({ "found": true, "versions": hits, "findings": findings, "project_license": inv["project"]["spdx"], "registry_lookup": enrichment });
+    }
+    if filter.is_empty() || filter == "vulnerable" {
+        comps.sort_by_key(exposure_rank);
     }
     let pick: Box<dyn Fn(&Value) -> bool> = match filter {
         "vulnerable" => Box::new(|c| c["vulns"].as_array().is_some_and(|v| !v.is_empty())),

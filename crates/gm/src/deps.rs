@@ -54,6 +54,13 @@ pub struct Component {
     pub public: bool,
     /// Lockfiles that pin it.
     pub lockfiles: Vec<String>,
+    /// What a vulnerability in it exposes: `runtime` (a runtime dependency of a package outside the
+    /// prototype folders: it ships), `dev` (only for development), or `prototype` (only pinned in
+    /// prototype, example or demo folders).
+    pub used_as: &'static str,
+    /// Lockfiles where it is only a development dependency, when another lockfile uses it at runtime.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dev_in: Vec<String>,
     /// Names of packages that depend on it (the project's own packages included).
     pub required_by: Vec<String>,
     /// Hash from the lockfile: (algorithm, hex), e.g. ("SHA-256", "ab12…").
@@ -87,6 +94,64 @@ pub struct Lockfile {
     pub path: String,
     pub ecosystem: &'static str,
     pub packages: usize,
+    /// In a prototype, example or demo folder (`deps.prototypes` in .gittem/project.yaml).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub prototype: bool,
+}
+
+/// `deps:` in .gittem/project.yaml.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Folders (globs, repo-relative) whose packages don't ship: prototypes, examples, demos.
+    /// Default: folders named poc, prototype(s), example(s), sample(s), demo(s), sandbox,
+    /// playground(s), experiment(s) or spike(s), and names starting with `poc-` or `poc_`.
+    pub prototypes: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, Default)]
+struct ProjectFile {
+    #[serde(default)]
+    deps: Option<Settings>,
+}
+
+pub fn settings(root: &Path) -> Settings {
+    let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
+    serde_yaml_ng::from_str::<ProjectFile>(&y).ok().and_then(|f| f.deps).unwrap_or_default()
+}
+
+/// Whether a lockfile (repo-relative) sits in a prototype folder: the configured globs match it
+/// or one of its folders, else a folder has one of the usual names.
+fn is_prototype(lockfile: &str, globs: Option<&globset::GlobSet>) -> bool {
+    let dirs: Vec<&str> = lockfile.split('/').collect();
+    let dirs = &dirs[..dirs.len().saturating_sub(1)];
+    match globs {
+        Some(g) => g.is_match(lockfile) || (1..=dirs.len()).any(|n| g.is_match(dirs[..n].join("/"))),
+        None => dirs.iter().any(|d| {
+            let d = d.to_ascii_lowercase();
+            matches!(
+                d.as_str(),
+                "poc"
+                    | "pocs"
+                    | "prototype"
+                    | "prototypes"
+                    | "example"
+                    | "examples"
+                    | "sample"
+                    | "samples"
+                    | "demo"
+                    | "demos"
+                    | "sandbox"
+                    | "playground"
+                    | "playgrounds"
+                    | "experiment"
+                    | "experiments"
+                    | "spike"
+                    | "spikes"
+            ) || d.starts_with("poc-")
+                || d.starts_with("poc_")
+        }),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -124,6 +189,8 @@ pub struct Summary {
     pub license_errors: usize,
     pub license_warnings: usize,
     pub vulnerable: usize,
+    /// Vulnerable packages by what they expose: runtime, dev, prototype.
+    pub vulnerable_used_as: BTreeMap<&'static str, usize>,
     pub vulns: usize,
     pub vulns_by_severity: BTreeMap<String, usize>,
     pub outdated: usize,
@@ -176,6 +243,15 @@ fn skip_dir(name: &str) -> bool {
 pub fn inventory(root: &Path, prev: Option<&Inventory>) -> anyhow::Result<Inventory> {
     let start = std::time::Instant::now();
     let policy = licenses::load_policy(root)?;
+    let prototype_globs = settings(root).prototypes.map(|pats| {
+        let mut b = globset::GlobSetBuilder::new();
+        for p in pats {
+            if let Ok(g) = globset::Glob::new(p.trim_end_matches('/')) {
+                b.add(g);
+            }
+        }
+        b.build().unwrap_or_else(|_| globset::GlobSet::empty())
+    });
     let mut lockfiles = Vec::new();
     let mut unsupported = Vec::new();
     let mut by_purl: BTreeMap<String, Component> = BTreeMap::new();
@@ -227,7 +303,8 @@ pub fn inventory(root: &Path, prev: Option<&Inventory>) -> anyhow::Result<Invent
             python_licenses(dir, &mut py);
             python_licenses(root, &mut py);
         }
-        lockfiles.push(Lockfile { path: rel.clone(), ecosystem: eco, packages: raws.len() });
+        let prototype = is_prototype(&rel, prototype_globs.as_ref());
+        lockfiles.push(Lockfile { path: rel.clone(), ecosystem: eco, packages: raws.len(), prototype });
         let names_here: HashMap<String, String> =
             raws.iter().map(|r| (norm_name(r.eco, &r.name), purl(r.eco, &r.name, &r.version))).collect();
         for r in raws {
@@ -256,6 +333,8 @@ pub fn inventory(root: &Path, prev: Option<&Inventory>) -> anyhow::Result<Invent
                 dev: true,
                 public: r.public,
                 lockfiles: vec![],
+                used_as: "prototype",
+                dev_in: vec![],
                 required_by: vec![],
                 hash: r.hash.clone(),
                 license: None,
@@ -273,6 +352,15 @@ pub fn inventory(root: &Path, prev: Option<&Inventory>) -> anyhow::Result<Invent
             c.dev &= r.dev;
             c.public |= r.public;
             c.lockfiles.push(rel.clone());
+            if r.dev {
+                c.dev_in.push(rel.clone());
+            }
+            if !prototype {
+                c.used_as = match (c.used_as, r.dev) {
+                    ("runtime", _) | (_, false) => "runtime",
+                    _ => "dev",
+                };
+            }
             if c.license.is_none()
                 && let Some((l, src)) = lic
             {
@@ -301,6 +389,12 @@ pub fn inventory(root: &Path, prev: Option<&Inventory>) -> anyhow::Result<Invent
         }
     }
     let mut components: Vec<Component> = by_purl.into_values().collect();
+    for c in &mut components {
+        // Only worth saying when it differs between lockfiles: `dev` covers the rest.
+        if c.dev || c.dev_in.is_empty() {
+            c.dev_in.clear();
+        }
+    }
     let mut enrichment = Enrichment { status: "none".into(), ..Default::default() };
     if let Some(p) = prev {
         let old: HashMap<&str, &Component> = p.components.iter().map(|c| (c.purl.as_str(), c)).collect();
@@ -443,6 +537,7 @@ impl Inventory {
             s.license_known += c.license.is_some() as usize;
             if !c.vulns.is_empty() {
                 s.vulnerable += 1;
+                *s.vulnerable_used_as.entry(c.used_as).or_default() += 1;
                 s.vulns += c.vulns.len();
                 for v in &c.vulns {
                     *s.vulns_by_severity.entry(v.severity.clone().unwrap_or_else(|| "unknown".into())).or_default() +=
@@ -456,5 +551,53 @@ impl Inventory {
         s.license_errors = self.findings.iter().filter(|f| f.severity == "error").count();
         s.license_warnings = self.findings.iter().filter(|f| f.severity == "warning").count();
         self.summary = s;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A lockfile under a prototype folder doesn't ship; dev-only pins are dev; the rest is runtime.
+    /// `deps.prototypes` replaces the folder names gittem guesses.
+    #[test]
+    fn pins_say_what_they_expose() {
+        let t = std::env::temp_dir().join(format!("gm-deps-use-{}", uuid::Uuid::new_v4().simple()));
+        let lock = |deps: &[(&str, &str, bool)]| {
+            let mut pkgs = serde_json::json!({ "": { "dependencies": {}, "devDependencies": {} } });
+            for (n, v, dev) in deps {
+                pkgs[""][if *dev { "devDependencies" } else { "dependencies" }][*n] = serde_json::json!(v);
+                pkgs[format!("node_modules/{n}")] = serde_json::json!({ "version": v, "dev": dev, "license": "MIT" });
+            }
+            serde_json::json!({ "lockfileVersion": 3, "packages": pkgs }).to_string()
+        };
+        let w = |p: &str, s: &str| {
+            let f = t.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, s).unwrap();
+        };
+        w("web/package-lock.json", &lock(&[("left-pad", "1.0.0", false), ("bundler-x", "2.0.0", true)]));
+        w("tools/cli/package-lock.json", &lock(&[("bundler-x", "2.0.0", false)]));
+        w("POC/pricing-v2/package-lock.json", &lock(&[("bundler-x", "3.0.0", false), ("chart-y", "1.0.0", false)]));
+        w("labs/try-z/package-lock.json", &lock(&[("chart-y", "1.0.0", true)]));
+        let inv = inventory(&t, None).unwrap();
+        let get = |n: &str, v: &str| inv.components.iter().find(|c| c.name == n && c.version == v).unwrap();
+        assert_eq!(get("left-pad", "1.0.0").used_as, "runtime");
+        let bx = get("bundler-x", "2.0.0");
+        assert_eq!((bx.used_as, bx.dev_in.clone()), ("runtime", vec!["web/package-lock.json".to_string()]));
+        assert_eq!(get("bundler-x", "3.0.0").used_as, "prototype");
+        // labs/ isn't a prototype folder by name: a dev pin there is dev.
+        assert_eq!(get("chart-y", "1.0.0").used_as, "dev");
+        assert!(inv.lockfiles.iter().any(|l| l.path == "POC/pricing-v2/package-lock.json" && l.prototype));
+
+        w(".gittem/project.yaml", "deps:\n  prototypes: [labs/*]\n");
+        let inv = inventory(&t, None).unwrap();
+        let get = |n: &str, v: &str| inv.components.iter().find(|c| c.name == n && c.version == v).unwrap();
+        assert_eq!(get("bundler-x", "3.0.0").used_as, "runtime", "set, the setting replaces the guessed names");
+        assert_eq!(get("chart-y", "1.0.0").used_as, "runtime");
+        w(".gittem/project.yaml", "deps:\n  prototypes: [labs/*, POC]\n");
+        let inv = inventory(&t, None).unwrap();
+        assert_eq!(inv.components.iter().find(|c| c.name == "chart-y").unwrap().used_as, "prototype");
+        std::fs::remove_dir_all(&t).ok();
     }
 }

@@ -93,10 +93,18 @@ fn render_deps(inv: &deps::Inventory) -> String {
     if inv.enrichment.status != "none" {
         let _ = writeln!(
             o,
-            "  online ({} looked up in {} ms): {} vulnerable packages ({} advisories: {}), {} outdated, {} deprecated",
+            "  online ({} looked up in {} ms): {} vulnerable packages{} ({} advisories: {}), {} outdated, {} deprecated",
             inv.enrichment.looked_up,
             inv.enrichment.duration_ms,
             s.vulnerable,
+            if s.vulnerable == 0 {
+                String::new()
+            } else {
+                format!(
+                    " [{}]",
+                    s.vulnerable_used_as.iter().map(|(k, v)| format!("{v} {k}")).collect::<Vec<_>>().join(", ")
+                )
+            },
             s.vulns,
             s.vulns_by_severity.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", "),
             s.outdated,
@@ -118,6 +126,11 @@ fn render_deps(inv: &deps::Inventory) -> String {
     let mut vul: Vec<&deps::Component> = inv.components.iter().filter(|c| !c.vulns.is_empty()).collect();
     vul.sort_by_key(|c| {
         (
+            match c.used_as {
+                "runtime" => 0,
+                "dev" => 1,
+                _ => 2,
+            },
             c.vulns
                 .iter()
                 .map(|v| match v.severity.as_deref() {
@@ -135,14 +148,37 @@ fn render_deps(inv: &deps::Inventory) -> String {
         for c in vul.iter().take(30) {
             let fix =
                 c.vulns.iter().filter_map(|v| v.fixed.as_deref()).max_by(|a, b| a.len().cmp(&b.len()).then(a.cmp(b)));
+            let worst = c
+                .vulns
+                .iter()
+                .filter_map(|v| v.severity.as_deref())
+                .min_by_key(|s| match *s {
+                    "critical" => 0,
+                    "high" => 1,
+                    "moderate" | "medium" => 2,
+                    _ => 3,
+                })
+                .unwrap_or("?");
+            let by: Vec<&str> = c
+                .required_by
+                .iter()
+                .take(3)
+                .map(|r| if r == "(project)" { "its own package" } else { r.as_str() })
+                .collect();
             let _ = writeln!(
                 o,
-                "  {}@{}  {} advisories (worst: {}){}",
+                "  {}@{}  {} advisories (worst: {worst}){}  [{}]",
                 c.name,
                 c.version,
                 c.vulns.len(),
-                c.vulns[0].severity.as_deref().unwrap_or("?"),
-                fix.map(|f| format!(", fixed in {f}")).unwrap_or_default()
+                fix.map(|f| format!(", fixed in {f}")).unwrap_or_default(),
+                c.used_as,
+            );
+            let _ = writeln!(
+                o,
+                "      in {}{}",
+                c.lockfiles.join(", "),
+                if by.is_empty() { String::new() } else { format!(", required by {}", by.join(", ")) }
             );
         }
     }

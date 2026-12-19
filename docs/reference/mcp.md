@@ -585,6 +585,8 @@ Third-party packages from the lockfiles (pypi, npm, cargo, go, nuget): license a
 | `filter` | string | `vulnerable`, `license`, `outdated`, `deprecated` or `direct` |
 | `project` | string | optional |
 
+Each vulnerable package says what it exposes (`used_as`: `runtime`, `dev` or `prototype`), each lockfile that pins it with what that pin is (`pinned_in`), and the packages that require it (`required_by`). Runtime pins come first, then dev, then prototypes.
+
 Without either, a summary with the license errors and the vulnerable packages:
 
 ```json
@@ -592,6 +594,12 @@ Without either, a summary with the license errors and the vulnerable packages:
  "summary":{"total":972,"direct":75,"dev":236,"vulnerable":0,"license_errors":0,"license_warnings":79,
             "by_ecosystem":{"cargo":316,"npm":656},…},
  "license_errors":[],"vulnerable":[]}
+
+// dependencies {"filter":"vulnerable"}: one row
+{"name":"vite","version":"8.3.5","ecosystem":"npm","direct":true,"dev":true,"used_as":"prototype",
+ "pinned_in":[{"lockfile":"examples/pricing/pnpm-lock.yaml","used_as":"prototype"}],
+ "required_by":["(the lockfile's own package)","vitest"],
+ "vulns":[{"id":"GHSA-…","severity":"critical","fixed":"8.3.7","summary":"…"}]}
 
 // dependencies {"name":"serde"}
 {"found":true,"project_license":"MIT",
