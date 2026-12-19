@@ -42,6 +42,9 @@ pub fn settings(root: &Path) -> Settings {
 pub(super) struct Rules {
     python: globset::GlobSet,
     infrastructure: globset::GlobSet,
+    /// Each Playwright suite's folder (its config's `testDir`, as `perf/tests/`) and the
+    /// patterns its `testMatch` adds to the usual `*.spec.ts` and `*.test.ts`.
+    playwright: Vec<(String, Vec<regex::bytes::Regex>)>,
 }
 
 fn globs<'a>(pats: impl IntoIterator<Item = &'a str>) -> globset::GlobSet {
@@ -64,7 +67,33 @@ impl Rules {
         Rules {
             python: globs(py.iter().map(String::as_str)),
             infrastructure: globs(s.infrastructure.iter().map(String::as_str)),
+            playwright: Vec::new(),
         }
+    }
+
+    /// Reads the Playwright configs among `files` (path and content): in a suite's `testDir`, the
+    /// files its `testMatch` names are tests too (`*.perf.ts`), besides `*.spec.ts` and `*.test.ts`.
+    pub(super) fn with_playwright<'a>(mut self, files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Rules {
+        for (path, content) in files {
+            let (dir, file) = path.rsplit_once('/').map(|(d, f)| (format!("{d}/"), f)).unwrap_or((String::new(), path));
+            if !file.starts_with("playwright.config.") {
+                continue;
+            }
+            let pats = test_match(content);
+            if pats.is_empty() {
+                continue;
+            }
+            let dirs = string_values(content, "testDir");
+            for d in if dirs.is_empty() { vec![String::new()] } else { dirs } {
+                let d = d.trim_start_matches("./").trim_end_matches('/');
+                if d.contains("${") || d.starts_with('/') || d.contains("..") {
+                    continue;
+                }
+                let suite = if d.is_empty() || d == "." { dir.clone() } else { format!("{dir}{d}/") };
+                self.playwright.push((suite, pats.clone()));
+            }
+        }
+        self
     }
 
     /// A test file its runner collects (`tests/test_api.py`, `a.test.ts`, `FooTests.cs`), as
@@ -96,9 +125,49 @@ impl Rules {
             _ => {
                 [".test.", ".spec.", ".e2e.", "_test.", "-test."].iter().any(|m| file.contains(m))
                     || path.contains("__tests__/")
+                    || self.playwright.iter().any(|(d, pats)| {
+                        path.starts_with(d.as_str()) && pats.iter().any(|re| re.is_match(&path.as_bytes()[d.len()..]))
+                    })
             }
         }
     }
+}
+
+/// The string values of `key:` in a JS config (`testDir: "tests"`), each on its line.
+fn string_values(config: &str, key: &str) -> Vec<String> {
+    let strings = regex::Regex::new(r#"^\s*:\s*(?:"([^"\n]*)"|'([^'\n]*)'|`([^`\n]*)`)"#).expect("valid");
+    config
+        .match_indices(key)
+        .filter_map(|(at, _)| strings.captures(&config[at + key.len()..]))
+        .filter_map(|c| c.get(1).or(c.get(2)).or(c.get(3)).map(|m| m.as_str().to_string()))
+        .collect()
+}
+
+/// The patterns a Playwright config's `testMatch` gives, each on one line: regex literals
+/// (`/api\\.perf\\.ts/`) and globs (`"**/*.perf.ts"`), alone or in an array.
+fn test_match(config: &str) -> Vec<regex::bytes::Regex> {
+    let strings = regex::Regex::new(r#""([^"\n]*)"|'([^'\n]*)'|`([^`\n]*)`"#).expect("valid");
+    let literals = regex::Regex::new(r"/((?:\\.|[^/\\\n])+)/([a-z]*)").expect("valid");
+    let mut out = Vec::new();
+    for (at, _) in config.match_indices("testMatch") {
+        let rest = config[at + "testMatch".len()..].trim_start();
+        let Some(line) = rest.strip_prefix(':').and_then(|r| r.lines().next()) else { continue };
+        for c in strings.captures_iter(line) {
+            let glob = c.get(1).or(c.get(2)).or(c.get(3)).map_or("", |m| m.as_str());
+            if let Ok(g) = globset::GlobBuilder::new(glob).literal_separator(false).build()
+                && let Ok(re) = regex::bytes::Regex::new(g.regex())
+            {
+                out.push(re);
+            }
+        }
+        for c in literals.captures_iter(&strings.replace_all(line, "")) {
+            let flags = if c[2].contains('i') { "(?i)" } else { "" };
+            if let Ok(re) = regex::bytes::Regex::new(&format!("{flags}{}", &c[1])) {
+                out.push(re);
+            }
+        }
+    }
+    out
 }
 
 /// Build output and bundled third-party code, by folder: `.xcframework` and `.framework` bundles,
@@ -200,6 +269,23 @@ mod tests {
             assert!(!r.runnable(p, None), "{p}");
         }
         assert!(r.runnable("Api.Tests/Checks.cs", Some("[Fact]\npublic void Works() {}")));
+
+        // A Playwright suite's tests are the files its testMatch names.
+        let config = "export default defineConfig({\n  testDir: \"tests\",\n  projects: [\n    { name: \"api\", testMatch: /api\\.perf\\.ts/ },\n    { name: \"site\", testMatch: [\"**/*.site.ts\", /Gui\\.perf/i] },\n  ],\n})\n";
+        let pw = Rules::new(&t, &Settings::default()).with_playwright([("perf/playwright.config.ts", config)]);
+        for p in ["perf/tests/api.perf.ts", "perf/tests/home.site.ts", "perf/tests/gui.perf.ts", "perf/tests/a.spec.ts"]
+        {
+            assert!(pw.runnable(p, None), "{p}");
+        }
+        for p in ["perf/tests/lib.ts", "perf/tests/flows.ts", "perf/bench/api.perf.ts", "web/tests/api.perf.ts"] {
+            assert!(!pw.runnable(p, None), "{p}");
+        }
+        // Only in its testDir: the package's unit tests elsewhere keep their own rules.
+        let config = "export default defineConfig({\n  testDir: `tests/browser`,\n  projects: [{ name: \"setup\", testMatch: /.*\\.setup\\.ts/ }],\n})\n";
+        let pw = Rules::new(&t, &Settings::default()).with_playwright([("app/playwright.config.ts", config)]);
+        assert!(pw.runnable("app/tests/browser/auth.setup.ts", None));
+        assert!(pw.runnable("app/src/__tests__/x.test.tsx", None));
+        assert!(!pw.runnable("app/tests/util/auth.setup.ts", None));
         assert!(!r.runnable("Api.Tests/WebFactory.cs", Some("class WebFactory {}")));
 
         // pytest's own config, and the project's settings.
