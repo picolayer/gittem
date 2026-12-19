@@ -1071,6 +1071,8 @@ gm index [OPTIONS] [PATH]       # PATH defaults to .
 | `--contracts` | Print cross-language contracts: API providers and their consumers in other languages |
 | `--services` | Print the system topology: services, apps, lambdas, jobs, infrastructure and their links |
 
+Lambdas come from handler code and from where they are declared: `serverless.yml`, SAM and CloudFormation templates, CDK stacks (TypeScript and Python) and Terraform, each with the names it gives them. `topology.deployables` in the [project settings](#project-settings-gittemprojectyaml) adds the ones none of these describe.
+
 ```sh
 gm index --find create_job
 gm index ~/src/monorepo --services
@@ -1123,6 +1125,12 @@ verify:                # gm verify
 explore:               # gm explore and the explore tool
   apps: [apps/*, services/billing]     # folders that are apps of their own (default: package manifests' folders)
   test_infrastructure: [tests/support/**]   # test files that are machinery, not tests (conftest files and helpers are found on their own)
+topology:              # gm index --services
+  deployables:
+    - declared: infra/functions/*_config.py   # each such file declares one; `*` is its name
+      entry: lambdas/{name}.py                # where its code is
+    - name: billing-worker
+      entry: billing/worker.py
 ```
 
 ### The base branch
