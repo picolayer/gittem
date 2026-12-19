@@ -51,9 +51,9 @@ The same moments work in all three, with three differences:
 |---|---|
 | Session start | The project, branch and files changed so far; how far the branch is behind its base, with the rebase command when it's time ([`gm base`](../reference/cli.md#gm-base)); other agents' work on the same files; its pull request's CI; teammates' unread messages sent to its branch or about files it changes, each with the hub it came from and how to reply (`gm send`, or `send_message` when gittem's MCP tools are connected) |
 | Prompt | Where the files and functions the prompt names are, and the notes on them; when the prompt names code, other files that match it. A prompt that names no code gets nothing, and neither does a turn nobody typed (a background task's notification). That the base moved far enough to rebase, when it did |
-| Before reading a file | The [notes](#notes) on it, on what's in it, on the folders holding it and on the code it uses; the architecture docs that name it; that it's generated, if it is; a teammate's message from the last two weeks about it |
+| Before reading a file | The [notes](#notes) on it, on what's in it, on the folders holding it and on the code it uses; the architecture docs that name it; that it's generated, if it is; the repository's own [agent rules for its path](#the-repositorys-own-rules); a teammate's message from the last two weeks about it |
 | Before a search | When the Grep tool or a `grep`, `rg` or `git grep` command looks for a name of code the index defines: where it's defined, the files that import and use it and the notes on it. A search of files outside the repository, plain words (`impact`, `Fix\|Bug`), a phrase and other commands get nothing |
-| Before an edit | The notes on what's being changed; who uses that code; a revert in the last year that changed the same function, with the change it undid and why; that a test in the file is flaky, here or in CI; the files that usually change with this one in git history, and who commits to it most; the enforced rules for the path. An edit to a generated file is refused, with what to do instead |
+| Before an edit | The notes on what's being changed; who uses that code; a revert in the last year that changed the same function, with the change it undid and why; that a test in the file is flaky, here or in CI; the files that usually change with this one in git history, and who commits to it most; the enforced rules for the path, and the repository's own agent rules for it. An edit to a generated file is refused, with what to do instead |
 | After an edit | The notes whose code just changed, to check they still hold; the tests that use what changed. Then, with the agent's next step, the type and lint errors the edit introduced, there or in the files that use it, once the project's checkers have run |
 | Before a test run | The tests in what it runs that are [known to be flaky](../reference/cli.md#flaky-tests): they failed and passed on the same code |
 | After a test run | It records which tests failed and passed. When a test that failed is flaky, it says so, so the agent runs it again instead of changing code for it. It says the same when a test passes right after failing on unchanged code. A test that failed and is [flaky in CI](../reference/cli.md#gm-ci-flaky) gets the same note, with how often |
@@ -72,6 +72,10 @@ gittem: before you stop, this change still has:
 - Enforced rules fail on the change: `no-print`: 1 violation (src/app.py:11: `print(` is not allowed here) [`gm check` fails in CI; `check_changes` has every violation]
 - Docs reference files this change removes or renames: `docs/architecture/overview.md`:3 names `src/old.py` (deleted) [`gm docs check --fix` rewrites renamed ones]
 ```
+
+#### The repository's own rules
+
+Before a file is read or edited, the agent is pointed at the rule files the repository keeps for that path, whichever agent wrote them: `.claude/rules/*.md` whose `paths:` match, `.cursor/rules/*.mdc` whose `globs:` match, `.github/instructions/*.instructions.md` whose `applyTo:` matches, and the `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` of the folders holding the file. Each item names the file, what it's about and its first rules. The most specific come first (the ones covering the fewest files), three at a time, each once per session. Rule files every session loads anyway, the root's and those without paths, aren't repeated. `context: agent_rules: false` in [`.gittem/project.yaml`](../reference/cli.md#project-settings-gittemprojectyaml) turns this off.
 
 ### Notes
 
