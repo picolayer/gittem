@@ -69,6 +69,10 @@ pub struct CiEscapes {
     pub reasons: Vec<(String, usize)>,
     /// Whether GitHub returned fewer runs than there were.
     pub truncated: bool,
+    /// Push runs on the base branch GitHub counted from three days before the period, and how
+    /// many were read: fewer read makes the result partial.
+    pub runs_counted: usize,
+    pub runs_listed: usize,
 }
 
 /// A break: the first failing push run of a workflow after a green one, with that green run and
@@ -290,9 +294,12 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
     let now =
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let since = now - days as i64 * 86_400;
-    // Three days more, for the green run before the first break and the PRs' own runs.
-    let (runs, truncated) = runs_from(&http, &token, &api, &owner_name, since - 3 * 86_400, now).await?;
-    let base_pushes = pushes(&runs, &owner_name, &base);
+    // The base branch's push runs only, so a busy day of pull request runs can't crowd them out;
+    // three days more, for the green run before the first break.
+    let filter = format!("branch={}&event=push", crate::mcp::urlencode(&base));
+    let listed = runs_from(&http, &token, &api, &owner_name, &filter, since - 3 * 86_400, now).await?;
+    let (truncated, runs_counted, runs_listed) = (!listed.complete(), listed.counted, listed.runs.len());
+    let base_pushes = pushes(&listed.runs, &owner_name, &base);
     let in_period: Vec<&&Value> = base_pushes.iter().filter(|r| t(r, "created_at") >= since).collect();
     let mut out = CiEscapes {
         repo: owner_name.clone(),
@@ -305,9 +312,13 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
             .filter(|r| matches!(r["conclusion"].as_str(), Some("failure" | "timed_out")))
             .count(),
         truncated,
+        runs_counted,
+        runs_listed,
         ..Default::default()
     };
     let found = breaks(&base_pushes, since);
+    // Each suspect's runs, by its branch: read once.
+    let mut branch_runs: HashMap<String, Vec<Value>> = HashMap::new();
     out.breaks = found.len();
     // Merged PRs, by the commit their merge made on the base branch.
     let mut by_commit: HashMap<String, Value> = HashMap::new();
@@ -361,6 +372,25 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
                     .unwrap_or_default();
             }
         }
+        // The suspects' runs: their branches' newest 100.
+        for pr in &prs {
+            let head_ref = pr["head"]["ref"].as_str().unwrap_or("").to_string();
+            if head_ref.is_empty() || branch_runs.contains_key(&head_ref) {
+                continue;
+            }
+            let url = format!(
+                "{api}/repos/{owner_name}/actions/runs?branch={}&per_page=100",
+                crate::mcp::urlencode(&head_ref)
+            );
+            let got = get(url).await.ok().and_then(|v| v["workflow_runs"].as_array().cloned()).unwrap_or_default();
+            branch_runs.insert(head_ref, got);
+        }
+        let runs: Vec<Value> = prs
+            .iter()
+            .filter_map(|pr| branch_runs.get(pr["head"]["ref"].as_str().unwrap_or("")))
+            .flatten()
+            .cloned()
+            .collect();
         // Each suspect's last run of the workflow on its last commit: its jobs.
         let pr_runs: Vec<Option<u64>> = prs
             .iter()
@@ -490,13 +520,18 @@ pub fn reason_words(r: &str) -> &'static str {
 
 impl CiEscapes {
     pub fn render(&self) -> String {
+        let partial = if self.truncated {
+            format!(
+                " Partial: {} of {} push runs read (GitHub lists 1,000 at most, even for a quarter of an hour), so breaks may be missing.",
+                self.runs_listed, self.runs_counted
+            )
+        } else {
+            String::new()
+        };
         let mut s = format!(
-            "Escapes on {} of {}, since {}: {} push runs, {} failed; {} times a workflow went from green to red.\n",
+            "Escapes on {} of {}, since {}: {} push runs, {} failed; {} times a workflow went from green to red.{partial}\n",
             self.base, self.repo, self.since, self.push_runs, self.failed_push_runs, self.breaks
         );
-        if self.truncated {
-            s.push_str("GitHub returned fewer runs than there were on some days: breaks may be missing.\n");
-        }
         if self.escapes.is_empty() {
             s.push_str("No breaks: every failure on the base branch followed another failure, or there were none.\n");
             return s;
@@ -590,5 +625,14 @@ mod tests {
         let mut red = runs.clone();
         red[1]["conclusion"] = json!("failure");
         assert_eq!(classify(&pr(7, "p7"), &red, ci, &failed, None, &p, "main").0, "merged_red");
+    }
+
+    #[test]
+    fn a_partial_read_says_so_in_the_headline() {
+        let e = CiEscapes { base: "main".into(), repo: "o/r".into(), push_runs: 1000, ..Default::default() };
+        assert!(!e.render().contains("Partial"));
+        let e = CiEscapes { truncated: true, runs_listed: 1000, runs_counted: 1240, ..e };
+        let head = e.render().lines().next().unwrap().to_string();
+        assert!(head.ends_with("Partial: 1000 of 1240 push runs read (GitHub lists 1,000 at most, even for a quarter of an hour), so breaks may be missing."), "{head}");
     }
 }

@@ -78,7 +78,7 @@ pub async fn flaky(path: &Path, days: u64) -> Result<CiFlaky, String> {
     let (owner_name, api, http, token) = github(path).await?;
     let now = now_s();
     let since = now - days as i64 * 86_400;
-    let (runs, _) = runs_from(&http, &token, &api, &owner_name, since, now).await?;
+    let runs = runs_from(&http, &token, &api, &owner_name, "", since, now).await?.runs;
     let mut reruns: Vec<Value> = runs
         .into_iter()
         .filter(|r| r["run_attempt"].as_u64().unwrap_or(1) > 1 && r["conclusion"].as_str() == Some("success"))

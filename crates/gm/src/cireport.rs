@@ -30,10 +30,17 @@ pub struct Report {
     pub since: String,
     pub prs: usize,
     pub runs_read: usize,
+    /// Runs GitHub counted in the period's list, and how many of them were read. Fewer read than
+    /// counted: the report is partial, and its headline says so.
+    pub runs_counted: usize,
+    pub runs_listed: usize,
+    /// PRs none of whose runs were found: their wait and run count are unknown (`null`), and the
+    /// medians leave them out.
+    pub prs_without_runs: usize,
     /// The ids of the runs counted for the PRs.
     #[serde(skip)]
     pub pr_runs: Vec<u64>,
-    /// GitHub had more runs in the period than were read: the oldest PRs may miss some.
+    /// GitHub had more runs in the period than were read: some PRs may miss runs.
     pub truncated: bool,
     /// Runs whose end or earlier attempt wasn't read (past the limits): counted as finished by
     /// the merge, and not as flaky.
@@ -78,10 +85,12 @@ pub struct PrRow {
     pub title: String,
     pub author: String,
     pub url: String,
-    pub wait_s: u64,
+    /// Unknown (`null`) when none of its runs were found.
+    pub wait_s: Option<u64>,
     /// From opening to merge.
     pub open_s: u64,
-    pub runs: usize,
+    /// Unknown (`null`) when none were found.
+    pub runs: Option<usize>,
     pub failed_runs: usize,
     pub reruns: usize,
     pub merged_while_running: bool,

@@ -128,10 +128,12 @@ function Report({ r }: { r: CiReport }) {
           hint={`PRs that merged or rebased onto it while waiting, starting ${num(r.runs_after_base_updates)} more runs; the base moved a median ${r.base_moves_median} times per PR`}
         />
       </div>
-      {(r.truncated || r.unread > 0) && (
+      {(r.truncated || r.unread > 0 || r.prs_without_runs > 0) && (
         <div className="text-xs text-muted-foreground">
           {r.truncated &&
-            "On some day GitHub had more than 1,000 runs and returned the newest 1,000, so some PRs may be missing runs. "}
+            `Partial: ${num(r.runs_listed)} of ${num(r.runs_counted)} runs read, so some PRs may be missing runs. `}
+          {r.prs_without_runs > 0 &&
+            `No runs found for ${num(r.prs_without_runs)} PRs: their wait is unknown and left out of the medians. `}
           {r.unread > 0 &&
             `${num(r.unread)} runs' ends or earlier attempts weren't read, past the limit of GitHub calls: they count as done by the merge and not as flaky.`}
         </div>
@@ -182,13 +184,13 @@ function Report({ r }: { r: CiReport }) {
                   {p.author}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {secs(p.wait_s)}
+                  {p.wait_s === null ? "unknown" : secs(p.wait_s)}
                 </TableCell>
                 <TableCell className="text-right text-muted-foreground tabular-nums">
                   {secs(p.open_s)}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {p.runs}
+                  {p.runs ?? "unknown"}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {p.failed_runs || ""}
@@ -462,6 +464,12 @@ function Escapes({
           ? `No workflow went from green to red in ${num(e.push_runs)} pushes since ${e.since}.`
           : `A workflow went from green to red ${e.breaks} times in ${num(e.push_runs)} pushes since ${e.since}: ${e.reasons.map(([r, n]) => `${n} ${REASONS[r] ?? r}`).join(", ")}.`}
       </p>
+      {e.truncated && (
+        <p className="text-xs text-muted-foreground">
+          Partial: {num(e.runs_listed)} of {num(e.runs_counted)} push runs read,
+          so breaks may be missing.
+        </p>
+      )}
       {e.escapes.length > 0 && (
         <Table>
           <TableHeader>

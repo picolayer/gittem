@@ -6,6 +6,11 @@ export interface CiReport {
   since: string
   prs: number
   runs_read: number
+  /** Runs GitHub counted in the period, and how many were read: fewer read is partial. */
+  runs_counted: number
+  runs_listed: number
+  /** PRs none of whose runs were found: their wait and runs are null. */
+  prs_without_runs: number
   truncated: boolean
   unread: number
   wait_median_s: number
@@ -32,9 +37,9 @@ export interface CiReport {
     title: string
     author: string
     url: string
-    wait_s: number
+    wait_s: number | null
     open_s: number
-    runs: number
+    runs: number | null
     failed_runs: number
     reruns: number
     merged_while_running: boolean
@@ -128,6 +133,8 @@ export interface CiEscapes {
   }[]
   reasons: [string, number][]
   truncated: boolean
+  runs_counted: number
+  runs_listed: number
 }
 
 export interface CiTimes {

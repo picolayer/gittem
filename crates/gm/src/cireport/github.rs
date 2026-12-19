@@ -1,5 +1,6 @@
-//! Reading GitHub's REST API with the hub's credentials: retried reads, a period's workflow runs a
-//! day at a time, and the report of the PRs merged in it.
+//! Reading GitHub's REST API with the hub's credentials: retried reads, a period's workflow runs
+//! (a day at a time, and a busy day in smaller windows, so every run is read), and the report of
+//! the PRs merged in it.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -9,11 +10,13 @@ use futures_util::StreamExt;
 use serde_json::Value;
 
 use super::compute::{compute, critical_path, ends_unknown, pr_of, slowest_ids};
-use super::time::{date, epoch};
+use super::time::{epoch, timestamp};
 use super::{Report, SlowRun};
 
-/// Runs read at most: GitHub answers a filtered run list up to 1,000.
-const MAX_RUNS_PER_DAY: usize = 1000;
+/// Runs GitHub lists for one filter at most.
+const MAX_LISTED: usize = 1000;
+/// The smallest window a busy period is split into: past it, the newest 1,000 runs are read.
+const MIN_WINDOW_S: i64 = 900;
 const MAX_PULLS: usize = 500;
 /// Runs whose end is read from their jobs, at most; and earlier attempts of re-runs read.
 const MAX_JOB_READS: usize = 600;
@@ -74,24 +77,60 @@ async fn branch_runs(http: reqwest::Client, token: String, url: String, head_rep
     out
 }
 
-/// The runs created on one day (UTC), and whether GitHub had more than it returns.
-async fn runs_on(http: reqwest::Client, token: String, url: String, day: i64) -> Result<(Vec<Value>, bool), String> {
-    let d = date(day);
-    let mut out: Vec<Value> = Vec::new();
-    for page in 1..=(MAX_RUNS_PER_DAY / 100) {
-        let v = gh_get(http.clone(), token.clone(), format!("{url}?created={d}&per_page=100&page={page}")).await?;
-        let total = v["total_count"].as_u64().unwrap_or(0) as usize;
-        let arr = v["workflow_runs"].as_array().cloned().unwrap_or_default();
-        let n = arr.len();
-        out.extend(arr);
-        if n < 100 {
-            return Ok((out, false));
-        }
-        if page == MAX_RUNS_PER_DAY / 100 {
-            return Ok((out, total > MAX_RUNS_PER_DAY));
-        }
+/// One window's runs: all of them, or a split when GitHub has more than it lists for one filter.
+enum Window {
+    Read {
+        runs: Vec<Value>,
+        counted: usize,
+    },
+    /// Read it as two halves, split here.
+    Split(i64),
+}
+
+/// The runs created in `[a, b)`, or a split of the window when there are more than GitHub lists.
+/// `query` is the list's other filters, each followed by `&`.
+async fn window(
+    http: reqwest::Client,
+    token: String,
+    url: String,
+    query: String,
+    a: i64,
+    b: i64,
+) -> Result<Window, String> {
+    let range = format!("{}..{}", timestamp(a), timestamp(b - 1));
+    let page =
+        |n: usize| gh_get(http.clone(), token.clone(), format!("{url}?{query}created={range}&per_page=100&page={n}"));
+    let first = page(1).await?;
+    let counted = first["total_count"].as_u64().unwrap_or(0) as usize;
+    if counted > MAX_LISTED && b - a > MIN_WINDOW_S {
+        return Ok(Window::Split(a + (b - a) / 2));
     }
-    Ok((out, false))
+    let mut runs = first["workflow_runs"].as_array().cloned().unwrap_or_default();
+    for n in 2..=counted.min(MAX_LISTED).div_ceil(100) {
+        let v = page(n).await?;
+        let arr = v["workflow_runs"].as_array().cloned().unwrap_or_default();
+        if arr.is_empty() {
+            break;
+        }
+        runs.extend(arr);
+    }
+    Ok(Window::Read { runs, counted })
+}
+
+/// A period's runs, and how many GitHub counted in it.
+#[derive(Debug, Default)]
+pub(crate) struct Listed {
+    pub runs: Vec<Value>,
+    /// GitHub's count for the period. More than `runs.len()` when a window had more runs than
+    /// GitHub lists even at its smallest.
+    pub counted: usize,
+}
+
+impl Listed {
+    /// Every run counted was read.
+    pub fn complete(&self) -> bool {
+        self.runs.len() >= self.counted
+    }
 }
 
 /// Read the period from GitHub and report.
@@ -122,33 +161,46 @@ pub(crate) async fn github(path: &Path) -> Result<(String, String, reqwest::Clie
     Ok((format!("{}/{}", repo.owner, repo.name), api, http, token))
 }
 
-/// Every run created from `from` until now, a day at a time; and whether some day had more than
-/// GitHub returns.
+/// Every run created from `from` until now: a day at a time, and a day with more runs than GitHub
+/// lists for one filter (1,000) in halves, down to a quarter of an hour. `filter` narrows the
+/// list (`branch=main&event=push`), with no leading `&`.
 pub(crate) async fn runs_from(
     http: &reqwest::Client,
     token: &str,
     api: &str,
     owner_name: &str,
+    filter: &str,
     from: i64,
     now: i64,
-) -> Result<(Vec<Value>, bool), String> {
-    let days_back: Vec<i64> =
-        (0..=((now - from) / 86_400)).map(|d| from - from.rem_euclid(86_400) + d * 86_400).collect();
-    let day_runs: Vec<Result<(Vec<Value>, bool), String>> =
-        futures_util::stream::iter(days_back.into_iter().map(|day| {
-            runs_on(http.clone(), token.to_string(), format!("{api}/repos/{owner_name}/actions/runs"), day)
-        }))
-        .buffer_unordered(6)
-        .collect()
-        .await;
-    let mut runs: Vec<Value> = Vec::new();
-    let mut truncated = false;
-    for d in day_runs {
-        let (r, cut) = d?;
-        runs.extend(r);
-        truncated |= cut;
+) -> Result<Listed, String> {
+    let url = format!("{api}/repos/{owner_name}/actions/runs");
+    let query = if filter.is_empty() { String::new() } else { format!("{filter}&") };
+    let start = from - from.rem_euclid(86_400);
+    let mut todo: Vec<(i64, i64)> =
+        (0..=((now - start) / 86_400)).map(|d| (start + d * 86_400, start + (d + 1) * 86_400)).collect();
+    let mut out = Listed::default();
+    while !todo.is_empty() {
+        let read: Vec<(Result<Window, String>, (i64, i64))> =
+            futures_util::stream::iter(std::mem::take(&mut todo).into_iter().map(|(a, b)| {
+                let (http, token, url, query) = (http.clone(), token.to_string(), url.clone(), query.clone());
+                async move { (window(http, token, url, query, a, b).await, (a, b)) }
+            }))
+            .buffer_unordered(6)
+            .collect()
+            .await;
+        for (w, (a, b)) in read {
+            match w? {
+                Window::Read { runs, counted } => {
+                    out.runs.extend(runs);
+                    out.counted += counted;
+                }
+                Window::Split(m) => todo.extend([(a, m), (m, b)]),
+            }
+        }
     }
-    Ok((runs, truncated))
+    out.runs.sort_by_key(|r| r["id"].as_u64());
+    out.runs.dedup_by_key(|r| r["id"].as_u64());
+    Ok(out)
 }
 
 pub(super) fn now_s() -> i64 {
@@ -185,7 +237,9 @@ pub async fn report(path: &Path, days: u64) -> Result<Report, String> {
     // GitHub answers a filtered list up to 1,000 runs.
     let oldest = pulls.iter().filter_map(|p| p["created_at"].as_str().and_then(epoch)).min().unwrap_or(since);
     let from = oldest.max(since - 14 * 86_400).min(since);
-    let (mut runs, truncated) = runs_from(&http, &token, &api, &owner_name, from, now).await?;
+    let listed = runs_from(&http, &token, &api, &owner_name, "", from, now).await?;
+    let (runs_counted, runs_listed, truncated) = (listed.counted, listed.runs.len(), !listed.complete());
+    let mut runs = listed.runs;
     // PRs opened before that: their branch's runs, newest first, back to when they opened.
     let older: Vec<(String, String, i64)> = pulls
         .iter()
@@ -274,6 +328,7 @@ pub async fn report(path: &Path, days: u64) -> Result<Report, String> {
     rep.pr_runs.sort_unstable();
     // The critical path of the five slowest successful PR runs.
     rep.unread = unread;
+    (rep.runs_counted, rep.runs_listed) = (runs_counted, runs_listed);
     for (id, workflow, url, duration) in slowest_ids(&runs, &rep.pr_runs, since, 5) {
         let Ok(v) = get(jobs_url(id)).await else { continue };
         let jobs = v["jobs"].as_array().cloned().unwrap_or_default();
@@ -318,4 +373,59 @@ pub async fn report(path: &Path, days: u64) -> Result<Report, String> {
         });
     }
     Ok(rep)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    use axum::extract::{Query, State};
+    use serde_json::{Value, json};
+
+    use super::runs_from;
+    use crate::cireport::{epoch, timestamp};
+
+    /// A GitHub that lists at most 1,000 runs for a query, as the real one does.
+    async fn github_with(created: Vec<i64>) -> String {
+        async fn list(
+            State(runs): State<Arc<Vec<i64>>>,
+            Query(q): Query<HashMap<String, String>>,
+        ) -> axum::Json<Value> {
+            let (a, b) = q["created"].split_once("..").unwrap();
+            let (a, b) = (epoch(a).unwrap(), epoch(b).unwrap());
+            let here: Vec<(usize, i64)> =
+                runs.iter().copied().enumerate().filter(|(_, t)| *t >= a && *t <= b).collect();
+            let (page, per) = (q["page"].parse::<usize>().unwrap(), q["per_page"].parse::<usize>().unwrap());
+            let listed: Vec<Value> = here
+                .iter()
+                .take(1000)
+                .skip((page - 1) * per)
+                .take(per)
+                .map(|(i, t)| json!({ "id": i, "created_at": timestamp(*t) }))
+                .collect();
+            axum::Json(json!({ "total_count": here.len(), "workflow_runs": listed }))
+        }
+        let app = axum::Router::new()
+            .route("/repos/o/r/actions/runs", axum::routing::get(list))
+            .with_state(Arc::new(created));
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        url
+    }
+
+    #[tokio::test]
+    async fn a_busy_day_is_read_whole_and_a_burst_is_said_to_be_partial() {
+        let day = epoch("2026-12-10T00:00:00Z").unwrap();
+        let http = reqwest::Client::new();
+        // 3,000 runs over a day: GitHub lists 1,000 of them for the day; halves get the rest.
+        let api = github_with((0..3000).map(|i| day + i * 28).collect()).await;
+        let got = runs_from(&http, "t", &api, "o/r", "", day + 60, day + 3600).await.unwrap();
+        assert_eq!((got.runs.len(), got.counted, got.complete()), (3000, 3000, true));
+        // 1,500 runs in one minute: even a quarter of an hour has more than GitHub lists.
+        let api = github_with((0..1500).map(|i| day + 7200 + i % 60).collect()).await;
+        let got = runs_from(&http, "t", &api, "o/r", "", day, day + 3600).await.unwrap();
+        assert_eq!((got.runs.len(), got.counted, got.complete()), (1000, 1500, false));
+    }
 }

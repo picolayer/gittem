@@ -13,16 +13,43 @@ fn dur(s: u64) -> String {
 impl Report {
     pub fn render(&self) -> String {
         let mut o = String::new();
-        o.push_str(&format!("{}: {} pull requests merged since {}\n", self.repo, self.prs, self.since));
+        let partial = if self.runs_listed < self.runs_counted {
+            format!(
+                " — partial: {} of {} runs read (GitHub lists 1,000 at most, even for a quarter of an hour); some PRs may miss runs",
+                self.runs_listed, self.runs_counted
+            )
+        } else {
+            String::new()
+        };
+        o.push_str(&format!("{}: {} pull requests merged since {}{partial}\n", self.repo, self.prs, self.since));
         if self.prs == 0 {
             return o.trim_end().to_string();
         }
+        let known = self.prs - self.prs_without_runs;
+        if known == 0 {
+            o.push_str("Waiting on CI and runs per PR: unknown, no runs were found for any of them\n");
+        } else {
+            let of = if self.prs_without_runs > 0 {
+                format!(" (the {known} PRs whose runs were found)")
+            } else {
+                String::new()
+            };
+            o.push_str(&format!(
+                "Waiting on CI per PR{of}: median {}, 90th percentile {}, {} in all\nRuns per PR: median {}\n",
+                dur(self.wait_median_s),
+                dur(self.wait_p90_s),
+                dur(self.wait_total_s),
+                self.runs_per_pr_median,
+            ));
+        }
+        if self.prs_without_runs > 0 {
+            o.push_str(&format!(
+                "No runs found for {} PRs: their wait and runs are unknown, not 0, and left out of the medians\n",
+                self.prs_without_runs
+            ));
+        }
         o.push_str(&format!(
-            "Waiting on CI per PR: median {}, 90th percentile {}, {} in all\nRuns per PR: median {}; {} of {} PRs had a failed run before merging\nFailed, then passed on a re-run of the same commit: {} runs (flaky, not fixed)\nMerged while checks were still running: {}; while a check had failed: {}\n",
-            dur(self.wait_median_s),
-            dur(self.wait_p90_s),
-            dur(self.wait_total_s),
-            self.runs_per_pr_median,
+            "{} of {} PRs had a failed run before merging\nFailed, then passed on a re-run of the same commit: {} runs (flaky, not fixed)\nMerged while checks were still running: {}; while a check had failed: {}\n",
             self.prs_with_failure,
             self.prs,
             self.passed_on_rerun,
@@ -32,9 +59,6 @@ impl Report {
         o.push_str(&format!("The base moved during the wait: median {} pushes per PR; {} PRs took it in (a merge of the base or a rebase), starting {} more runs\n", self.base_moves_median, self.prs_updated_from_base, self.runs_after_base_updates));
         if self.unread > 0 {
             o.push_str(&format!("({} runs' ends or earlier attempts weren't read, past the limit of GitHub calls: counted as done by the merge and not flaky.)\n", self.unread));
-        }
-        if self.truncated {
-            o.push_str("(On some day GitHub had more than 1,000 runs and returned the newest 1,000: some PRs may be missing runs.)\n");
         }
         o.push_str("\nBy author:\n");
         for a in &self.by_author {
@@ -54,9 +78,9 @@ impl Report {
                 "  #{} {} — {} on CI over {} open, {} runs, {} failed, {} re-run{}\n",
                 p.number,
                 p.title.chars().take(60).collect::<String>(),
-                dur(p.wait_s),
+                p.wait_s.map(dur).unwrap_or_else(|| "unknown".into()),
                 dur(p.open_s),
-                p.runs,
+                p.runs.map(|n| n.to_string()).unwrap_or_else(|| "unknown".into()),
                 p.failed_runs,
                 p.reruns,
                 if p.merged_while_running { "; merged while running" } else { "" }

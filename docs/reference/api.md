@@ -391,25 +391,27 @@ When the newest run of each workflow on the branch passed, only `text` is set an
 
 `GET /api/ci/report?days=30` reports on the pull requests merged in the last `days` (1 to 90, default 30), as `gm ci report` prints it. Kept for 10 minutes.
 
-A PR's runs are those of its head repository and branch from when it was opened to when it merged. GitHub stops linking runs to a PR once its branch is deleted, and it moves such a run's `updated_at` to that moment. So the end of any run updated after its PR merged, or more than 3 hours after it started, is read from its jobs; a run with no jobs ended when it started. Runs are listed a day at a time, because GitHub returns at most 1,000 for one query. A PR opened earlier than two weeks before the period gets its branch's runs read separately.
+A PR's runs are those of its head repository and branch from when it was opened to when it merged. GitHub stops linking runs to a PR once its branch is deleted, and it moves such a run's `updated_at` to that moment. So the end of any run updated after its PR merged, or more than 3 hours after it started, is read from its jobs; a run with no jobs ended when it started. Runs are listed a day at a time, because GitHub returns at most 1,000 for one query, and a day with more is split into halves, down to a quarter of an hour, until every run is read. A PR opened earlier than two weeks before the period gets its branch's runs read separately.
 
 ```ts
 interface CiReport { report: {
     repo: string; since: string; prs: number; runs_read: number; truncated: boolean; unread: number;
+    runs_counted: number; runs_listed: number;  // GitHub's count for the period, and how many were read
+    prs_without_runs: number;             // PRs none of whose runs were found: wait_s and runs are null
     wait_median_s: number; wait_p90_s: number; wait_total_s: number; runs_per_pr_median: number;
     prs_with_failure: number; passed_on_rerun: number; merged_while_running: number; merged_while_red: number;
     base_moves_median: number;            // pushes to a PR's base between its first run and its merge
     prs_updated_from_base: number;        // PRs that merged in or rebased onto the moved base
     runs_after_base_updates: number;      // runs those updates started
     by_author: { author; kind: "person" | "bot" | string; prs; wait_median_s; runs; prs_with_failure }[];
-    pulls: { number; title; author; url; wait_s; open_s; runs; failed_runs; reruns; merged_while_running; merged_while_red;
+    pulls: { number; title; author; url; wait_s: number | null; open_s; runs: number | null; failed_runs; reruns; merged_while_running; merged_while_red;
              base_moves; base_updates }[];
     workflows: { workflow; runs; failed; duration_median_s; passed_on_rerun }[];
     slowest: { workflow; url; duration_s; job; job_s; job_setup_s; path: string[] }[] };
   text: string }
 ```
 
-`truncated` is set when some day had more than 1,000 runs. `unread` counts runs whose end or earlier attempt wasn't read, past 600 GitHub calls of each kind: they count as done by the merge and not as flaky.
+`truncated` is set when fewer runs were read than GitHub counted (`runs_listed` of `runs_counted`): a quarter of an hour still had more than 1,000. A PR none of whose runs were found has `wait_s` and `runs` null, and the medians leave it out (`prs_without_runs`). `unread` counts runs whose end or earlier attempt wasn't read, past 600 GitHub calls of each kind: they count as done by the merge and not as flaky.
 
 
 ## CI run times (`/api/ci/times`)
@@ -452,7 +454,7 @@ interface CiFlakyView { flaky: {
 
 ## Escapes (`/api/ci/escapes`)
 
-`GET /api/ci/escapes?days=14` reads the push runs on the default branch over the last `days` (1 to 60). Every workflow that went from green to red is a break. For each break, newest first and 25 at most, it reads the failed jobs and their logs (three at most), the pull requests merged since the last green run, and each one's last run of the workflow and its jobs. Kept for 10 minutes.
+`GET /api/ci/escapes?days=14` reads the push runs on the default branch over the last `days` (1 to 60), every one of them: it lists only that branch's push runs, in windows small enough for GitHub to list whole. Each suspect's runs are read from its branch. Every workflow that went from green to red is a break. For each break, newest first and 25 at most, it reads the failed jobs and their logs (three at most), the pull requests merged since the last green run, and each one's last run of the workflow and its jobs. Kept for 10 minutes.
 
 ```ts
 interface CiEscapesView { escapes: {
@@ -468,7 +470,8 @@ interface CiEscapesView { escapes: {
                   why: string; verified?: string }[];
       fixed?: string; fixed_after_s?: number }[];
     reasons: [string, number][];
-    truncated: boolean };
+    truncated: boolean;                 // fewer push runs read than GitHub counted
+    runs_counted: number; runs_listed: number };
   text: string }
 ```
 
