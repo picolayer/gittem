@@ -17,13 +17,25 @@ use crate::git;
 /// Names kept per piece of work: enough for a real change, bounded for a generated one.
 const MAX_NAMES: usize = 8_000;
 
-/// A function, class or type defined on a line, at any depth.
+/// A function, class or type defined on a line, at any depth, after any modifiers: `pub const fn`,
+/// `unsafe extern "C" fn`, `export abstract class`, `public sealed record`.
 static DEF: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^\s*(?:export\s+)?(?:default\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:static\s+)?(?:def|fn|class|struct|enum|trait|interface|function|func(?:\s*\([^)]*\))?)\s+([A-Za-z_][A-Za-z0-9_]*)",
+        r#"^\s*(?:(?:export|default|declare|pub(?:\([^)]*\))?|public|private|protected|internal|static|sealed|abstract|partial|override|virtual|async|unsafe|const|final|extern(?:\s+"[^"]*")?)\s+)*(?:def|fn|class|struct|enum|trait|interface|record|function|func(?:\s*\([^)]*\))?)\s+([A-Za-z_][A-Za-z0-9_]*)"#,
     )
     .unwrap()
 });
+/// A method declared with an access modifier and a return type, as C# and Java write it:
+/// `public async Task<Item> GetItem(`. A constructor has no return type, so it isn't one.
+static METHOD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\s*(?:public|private|protected|internal)\s+(?:(?:static|virtual|override|abstract|sealed|async|extern|unsafe|new|partial|readonly|final|synchronized)\s+)*[A-Za-z_][\w.]*(?:<[^()]*?>)?(?:\[\])*\??\s+([A-Za-z_]\w*)\s*(?:<[^()]*>)?\s*\(",
+    )
+    .unwrap()
+});
+/// A constant at the top level, named in capitals: `DEFAULT_TIMEOUT = 30` (Python, Makefiles,
+/// env files).
+static CONST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([A-Z][A-Z0-9_]*[A-Z0-9])\s*(?::[^=]*)?=[^=]").unwrap());
 /// A constant, variable or type alias defined at the top level of a file.
 static TOP: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:export\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:const|let|var|type|static)\s+([A-Za-z_][A-Za-z0-9_]*)")
@@ -33,7 +45,12 @@ static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z_][A-Za-z0-9
 
 /// The name a line of code defines, if any.
 pub fn defines(code: &str) -> Option<&str> {
-    DEF.captures(code).or_else(|| TOP.captures(code)).and_then(|c| c.get(1)).map(|m| m.as_str())
+    DEF.captures(code)
+        .or_else(|| METHOD.captures(code))
+        .or_else(|| TOP.captures(code))
+        .or_else(|| CONST.captures(code))
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str())
 }
 
 /// What one piece of work does to names.
@@ -262,11 +279,29 @@ mod tests {
             ("export const DEFAULT_LIMIT = 50", "DEFAULT_LIMIT"),
             ("func (s *Server) Serve() error {", "Serve"),
             ("class Batcher:", "Batcher"),
+            ("pub const fn new(cap: usize) -> Self {", "new"),
+            ("    pub(crate) unsafe fn raw_parts(&self) {", "raw_parts"),
+            (r#"pub unsafe extern "C" fn gm_open(p: *const c_char) {"#, "gm_open"),
+            ("export abstract class BaseStore<T> {", "BaseStore"),
+            ("export const enum Mode {", "Mode"),
+            ("public sealed partial class MediaEncoder : IDisposable", "MediaEncoder"),
+            ("    internal static class Paths", "Paths"),
+            ("public record PlaybackInfo(string Id);", "PlaybackInfo"),
+            ("        public async Task<IActionResult> GetItems(Guid userId)", "GetItems"),
+            ("    private static Dictionary<string, int> Counts<T>(IEnumerable<T> xs)", "Counts"),
+            ("    protected override void Dispose(bool disposing)", "Dispose"),
+            ("DEFAULT_TIMEOUT = 30", "DEFAULT_TIMEOUT"),
+            ("MAX_ROWS: int = 1000", "MAX_ROWS"),
         ] {
             assert_eq!(defines(code), Some(name), "{code}");
         }
         // A variable inside a function isn't a definition other work could use.
         assert_eq!(defines("    let total = 0;"), None);
         assert_eq!(defines("total = rows(x)"), None);
+        // A constructor, a field, a comparison and an indented assignment define nothing new.
+        assert_eq!(defines("    public MediaEncoder(ILogger log)"), None);
+        assert_eq!(defines("    private readonly ILogger _log;"), None);
+        assert_eq!(defines("DEBUG == True"), None);
+        assert_eq!(defines("    TIMEOUT = 5"), None);
     }
 }
