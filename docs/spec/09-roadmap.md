@@ -136,6 +136,37 @@ The roadmap follows the [adoption path](../VISION.md#adoption-path-local-first-g
 - **Advanced review and testing:** audit sampling and per-agent track records, mutation testing and hotspots, continuous fuzzing.
 - **Compliance:** compliance platform integrations and customer-managed keys.
 
+### Requests from field use (December 2026)
+
+A coding agent used gittem for a day on a large polyglot monorepo: hundreds of pull requests merged a week, dozens of agent worktrees from several tools, about seventy agent rules. It reported the problems it hit and what it would want next. The problems (the base branch, hints, team messages, verify's side effects, test selection, explore ranking, answer sizes and the rest) are fixed as the [changelog](../../CHANGELOG.md) records. The requests are below, each with its stage. The stories they serve, with how each is measured, are in [agent stories](../ux/agent-stories.md).
+
+Two lessons shape all of them. Most of an agent's cost is before the work (duplicates, conflicts, stale context) and after the merge (promotion, deploy, migrations, clean-up), not in code search, where grep already copes. And a hint is worth its attention only when it is specific: of 24 prompt-time hints matched on words, one helped.
+
+| # | Request | What it does | Stage | Status |
+|---|---|---|---|---|
+| R1, I1 | **Stale checkout and instructions guard** | At session start, how far the checkout is behind its base, and which agent instruction files (`CLAUDE.md`, `AGENTS.md`, `.claude/rules`…) changed there, with how to read the current ones. | 1 | built |
+| R2 | **Consumers across work in flight** | Before a symbol, route or field is removed or renamed: who still uses it on the target branch's tip, in open PRs and in other worktrees. Two green PRs can merge into a red base when one removes what the other just started using. | 1 | planned |
+| R3 | **Agent rules by path** | The repository's own rules (`.claude/rules` with `paths:` globs, nested `CLAUDE.md` and `AGENTS.md`) that apply to the file being read or edited. | 1 | in progress |
+| R4, I12 | **Ready to merge, as the repo defines it** | `gm wait --until ready`: CI plus the review bot's comments answered, returning at once when already reached, knowing when no review will come, listing unresolved threads. | 1 | planned |
+| R5 | **Symbol-level test selection with a cost** | Tests of the changed symbols, run with the runner's own narrowing (`vitest related`, `--findRelatedTests`, pytest node ids), with an estimated runtime and a shortlist of five to run now. | 1 | in progress |
+| R6 | **Deployables to code** | `explore` resolves a Lambda, service or job name from CDK, serverless, compose or config to its handler. | 1 | in progress |
+| R7 | **Explore confidence** | `explore` says when nothing stands out, instead of ranking noise. | 1 | in progress |
+| R8 | **Team messages from the CLI** | `gm send` and `gm inbox --ack`, so agents without MCP take part. | 1 | in progress |
+| R9 | **Reason chains** | Every selected test and command says why: `changed symbol → importer → test`. | 1 | in progress |
+| I2 | **Where is my change** | `gm where <PR, issue or commit>` follows a change past merge: base merge, promotion PR, release branch merge, the deploy job actually running, the running version moving, migrations applied, post-deploy checks. The stages are declared per project in `.gittem/`. `gm wait --until deployed`, and a hub page of everything merged but not in production, oldest first. | 1 local, 2 team | planned |
+| I3 | **Obligations from the diff** | Rules gain triggers (paths, symbols, diff patterns, external actions) and obligations (a PR-body section, a file touched, a post-merge check). gittem lists the open ones for the current diff when the change is ready for review, and keeps tracking them after merge. Starts from `paths:` front matter. Prompt-time hints come from these triggers, not from words. | 1, 2 | planned |
+| I4 | **Baseline before blame** | Each failing test is labelled: introduced by this change, already failing on the base (with the run), known flaky, or this machine's environment. | 1 | planned |
+| I5 | **Side-effect ledger** | Everything an agent creates outside the repository (watches, jobs, worktrees, background processes, kept databases, cloud and SaaS changes, issues and PRs) is recorded with the command that undoes it, and listed when the session ends. For a team hub it is also an audit log. | 1 local, 2 audit | planned |
+| I6 | **Every agent worktree, whatever made it** | Worktrees from any tool, attributed to their tool or session, with branch, PR state, last activity, disk use and a health check (commit identity, hooks, `.env`, toolchains, compose project, index). The project's own bootstrap runs when it has one. Clean-up of merged ones after confirmation. | 1 | planned |
+| I7 | **Duplicate-work check** | Before an agent files an issue or opens a PR: the open issues, PRs and active sessions doing the same work, with links. | 2 | planned |
+| I8 | **Conflicting-PR triage** | Nightly, each conflicting PR is rebased in a scratch worktree, generated files regenerated with the project's commands, checked and tested; reported as clean or needing a person at a line. Report-only first. | 2 | planned |
+| I9 | **What a change deploys** | `gm deploy --affected`: the services, functions and stacks a diff redeploys, from the project's declared change detection and the import graph, beside `gm test --affected`. | 1 | planned |
+| I10 | **Consumers across repositories and versions** | `gm consumers <symbol, route, field or message>` over every repository the hub indexes, at every tag a project marks as deployed (firmware, old mobile builds), per consumer and version. | 2 | planned |
+| I11 | **Knowledge flow** | Opt-in: private agent memories that state repository facts become drafted shared lessons, deduplicated against the rules; memories and rules naming files or tools that no longer exist are flagged. Review comments that recur on three or more PRs are proposed as a rule or check. | 2 | planned |
+| I13 | **Production signal back to the change** | After a deploy, new error groups or a latency shift in the services it touched are reported on the PR or issue, or to the author's agent. | 2 | planned |
+
+Not planned, on the same evidence: more prompt-time hints matched on words, and general code search as a headline feature.
+
 ---
 
 ## 15. Targets
@@ -160,5 +191,10 @@ The roadmap follows the [adoption path](../VISION.md#adoption-path-local-first-g
 | Stage 1: install `gm` → agent gets graph, LSP and memory in an existing GitHub clone | Under 5 min |
 | Stage 1: machine registered as a warm GitHub Actions runner | 1 command |
 | Hub → cloud migration | 1 command, no data loss, reversible |
+| Clean checkout of the default branch, whatever it's called → changed files reported | 0 |
+| Prompt-time hints an agent didn't need | Under 1 in 5 (field run, December 2026: 23 of 24) |
+| Default answer of any CLI command or MCP tool | Under 8 KB, with the rest a page away |
+| `gm explore` on real issues: a file the fix changed in the top 10 | At least 8 of 10, and never behind grep |
+| `gm test --affected` on a one-line change in a large monorepo | Under 30 test files, every failing test selected |
 
 ---

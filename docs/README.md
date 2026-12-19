@@ -12,6 +12,7 @@ What to read depends on what you want.
 | Give a demo | [demo/README.md](demo/README.md) |
 | Understand where gittem is going | [VISION.md](VISION.md) and the [specs](#specs) |
 | See how the GUI is organized, and why | [ux/user-stories.md](ux/user-stories.md); for teams, [ux/team-stories.md](ux/team-stories.md) |
+| See what an agent needs from gittem over a session, and how each need is measured | [ux/agent-stories.md](ux/agent-stories.md) |
 | See what we're speeding up next, and how we measure it | [ux/speed-plan.md](ux/speed-plan.md) |
 
 ## Guide
@@ -54,3 +55,4 @@ The product direction. These describe more than is built today; the GUI marks pl
 ## UX
 
 - [ux/user-stories.md](ux/user-stories.md): personas, user stories walked through in the GUI, the problems found, and the information architecture the sidebar follows.
+- [ux/agent-stories.md](ux/agent-stories.md): what a coding agent needs from gittem from session start to clean-up, from a field run on a large monorepo, each with how it's measured and its status.
