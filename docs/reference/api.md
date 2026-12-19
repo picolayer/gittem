@@ -580,11 +580,11 @@ all units with lambdas summarized per folder.
 
 Shown on the **Design system** page (`/design`).
 
-Detected from the code, nothing to configure. Per UI app (a `package.json` with React, Vue, Svelte or Solid):
+Detected from the code; `design:` in `.gittem/project.yaml` names folders the defaults miss ([project settings](cli.md#project-settings-gittemprojectyaml)). Per UI app (a `package.json` with React, Vue, Svelte or Solid):
 
 - **Libraries**: shadcn/ui (`components.json`), MUI, Chakra UI, Mantine, Ant Design, Radix, Base UI, Headless UI, React Aria, Tailwind CSS, Emotion, styled-components.
-- **Tokens**: CSS custom properties in `:root`, `.dark` and `@theme` blocks (light and dark values), and W3C `*.tokens.json` files. Themes kept in code (MUI, Chakra) are pointed to (`theme_file`), not parsed.
-- **Components**: exported PascalCase components. `primitive` = in the UI kit folder (the shadcn `ui` alias, or `components/ui`); `composite` = other shared components under `components/`, ranked by `used_by` (how many files import them). `variants` come from `cva(...)` definitions; Storybook stories are linked by file name.
+- **Tokens**: CSS custom properties in `:root`, `.dark` and `@theme` blocks (light and dark values), W3C `*.tokens.json` files, and literal colors, radii, fonts, spacing and shadows in a theme kept in code (`theme_file`, such as an MUI `createTheme` module, plus the other modules of its `theme/` folder), named by their path (`palette.primary.main`). Component style overrides aren't tokens. `tokens_note` says "unsupported design system" when the app's library keeps its theme in code and none of it could be read.
+- **Components**: exported PascalCase components. `primitive` = in the UI kit folder (`design.primitives`, the shadcn `ui` alias, `components/ui`, or `components/core`); `composite` = other shared components under `components/`, ranked by `used_by` (how many files import them). `variants` come from `cva(...)` definitions; Storybook stories are linked by file name.
 - **Guidance**: `DESIGN.md`, `STYLEGUIDE.md` and friends in the repo or the app. A generated guide says to read the team's own guide first.
 
 **Live previews** render the real components with the app's own Vite: gittem writes a small gallery into `<app>/node_modules/.gittem/preview` (never into tracked files), merges the app's `vite.config.*` (aliases, plugins, Tailwind via `@source`), imports its global CSS and serves it on `127.0.0.1`. Every `cva` variant is shown side by side; the usual primitives (menus, selects, dialogs, tabs, tooltips, sheets, cards, tables, …) render as small interactive compositions. `?only=Button,Card` and `?theme=dark` select; the GUI syncs the theme by `postMessage`. Previews need a Vite app with its dependencies installed (`preview_blocker` says why not otherwise); Next.js apps: use Storybook for now.

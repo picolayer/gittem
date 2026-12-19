@@ -386,17 +386,26 @@ async fn main() -> anyhow::Result<()> {
             }
             for a in &ds.apps {
                 let prim = a.components.iter().filter(|c| c.kind == "primitive").count();
+                let tokens = match &a.tokens_note {
+                    Some(_) => "tokens unsupported".to_string(),
+                    None => format!(
+                        "{} tokens ({} colors)",
+                        a.tokens.len(),
+                        a.tokens.iter().filter(|t| t.kind == "color").count()
+                    ),
+                };
                 println!(
-                    "{:<20} {} + {}  {} primitives, {} shared components, {} tokens ({} colors){}",
+                    "{:<20} {} + {}  {} primitives, {} shared components, {tokens}{}",
                     if a.root.is_empty() { "." } else { &a.root },
                     a.framework,
                     a.bundler,
                     prim,
                     a.components.len() - prim,
-                    a.tokens.len(),
-                    a.tokens.iter().filter(|t| t.kind == "color").count(),
                     if a.shadcn.is_some() { "  shadcn/ui" } else { "" }
                 );
+                if let Some(n) = &a.tokens_note {
+                    println!("{:<20} {n}", "");
+                }
             }
             if ds.apps.is_empty() {
                 println!("no UI apps found (React, Vue, Svelte or Solid with a package.json)");

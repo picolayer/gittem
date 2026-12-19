@@ -38,6 +38,8 @@ export interface DesignApp {
   ui_dir: string | null
   libraries: string[]
   theme_file: string | null
+  /** Why no tokens are listed, when the app's library keeps its theme in code. */
+  tokens_note?: string
   guidance: string[]
   storybook: boolean
   /** Why live previews can't run for this app (null: they can). */

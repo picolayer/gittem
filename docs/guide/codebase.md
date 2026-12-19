@@ -97,8 +97,8 @@ For public-registry packages only (never your private ones), the hub looks up re
 **Question:** what UI components and tokens does this app already have, and where does the UI drift from them?
 
 **What you see:** per UI app (a `package.json` with React, Vue, Svelte or Solid), four tabs:
-- **Components:** shared components ranked by how many files import them, with their `cva` variants and linked Storybook stories. Primitives (the UI kit folder, such as shadcn's `components/ui`) are separated from composites.
-- **Tokens:** CSS custom properties from `:root`, `.dark` and `@theme` blocks (light and dark values), and W3C `*.tokens.json` files. Themes kept in code (MUI, Chakra) are pointed to, not parsed.
+- **Components:** shared components ranked by how many files import them, with their `cva` variants and linked Storybook stories. Primitives (the UI kit folder, such as shadcn's `components/ui`, or a `components/core` folder of wrappers around MUI) are separated from composites.
+- **Tokens:** CSS custom properties from `:root`, `.dark` and `@theme` blocks (light and dark values), W3C `*.tokens.json` files, and the literal colors, radii and fonts of a theme kept in code (an MUI `createTheme` module and the other modules in its `theme/` folder; `mode === 'dark' ? a : b` gives the dark value). When a library keeps its theme in code and gittem finds no literal values, the app says "unsupported design system" instead of 0 tokens; name the theme modules in `.gittem/project.yaml` (`design.theme`).
 - **Issues:** where components drift from the system, each with a recommendation: `duplicate` (the same component name in several files), `merge` (near-copies, with % similarity), `family` (many components with the same role, such as 18 kinds of Button), `bypass` (a shared wrapper exists but files import the library component directly), `hardcoded` (literal colors), `inline` (inline style objects), `unused`.
 - **Agent guide:** a generated `DESIGN.md` for agents, and the checks that enforce it. **Write DESIGN.md** saves it at the project root (it never overwrites a hand-written one).
 

@@ -22,7 +22,35 @@ pub use components::cva_variants;
 use components::exported_components;
 pub use guidance::{guide, suggested_checks};
 pub use preview::{preview_support, spawn_preview, write_harness};
-use tokens::{css_tokens, w3c_tokens};
+use tokens::{css_tokens, theme_tokens, w3c_tokens};
+
+/// Theme modules read for tokens, at most this many tokens per app.
+const MAX_THEME_TOKENS: usize = 400;
+/// Component libraries that keep their theme in code (a theme object), not in CSS.
+const THEME_IN_CODE: &[&str] = &["MUI", "Chakra UI", "Mantine", "Ant Design", "styled-components", "Emotion", "HeroUI"];
+
+/// `design:` in .gittem/project.yaml: where an app's own system is when the usual places miss it.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Folders of an app's own primitives (its wrappers around the component library), repo-relative.
+    /// Default: `components/ui`, `components/core`, `ui` or `components/primitives` in the app (or its `src`).
+    pub primitives: Vec<String>,
+    /// Theme modules or folders whose literal values are the tokens (a `createTheme` file, a map of
+    /// brand colors), repo-relative. Default: the app's theme file and the other modules in its folder.
+    pub theme: Vec<String>,
+}
+
+#[derive(serde::Deserialize, Default)]
+struct ProjectFile {
+    #[serde(default)]
+    design: Option<Settings>,
+}
+
+pub fn settings(root: &Path) -> Settings {
+    let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
+    serde_yaml_ng::from_str::<ProjectFile>(&y).ok().and_then(|f| f.design).unwrap_or_default()
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Token {
@@ -80,6 +108,9 @@ pub struct App {
     pub libraries: Vec<String>,
     /// A theme module (MUI/Chakra/… themes live in code, not CSS), relative to the app root.
     pub theme_file: Option<String>,
+    /// Why the app has no tokens listed, when its library keeps them somewhere gittem didn't read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tokens_note: Option<String>,
     /// Written guidance inside the app (STYLEGUIDE.md, DESIGN.md), relative to the repo.
     pub guidance: Vec<String>,
     /// Storybook config present.
@@ -129,6 +160,7 @@ fn walk(root: &Path, max_depth: Option<usize>) -> impl Iterator<Item = ignore::D
 
 pub fn detect(root: &Path) -> DesignSystem {
     let start = std::time::Instant::now();
+    let set = settings(root);
     let mut apps = Vec::new();
     for e in walk(root, Some(6)) {
         if e.file_name() != "package.json" {
@@ -172,7 +204,7 @@ pub fn detect(root: &Path) -> DesignSystem {
         } else {
             "other"
         };
-        apps.push(read_app(root, dir, &pkg, framework, bundler));
+        apps.push(read_app(root, dir, &pkg, framework, bundler, &set));
     }
     apps.sort_by(|a, b| b.components.len().cmp(&a.components.len()).then(a.root.cmp(&b.root)));
     let mut guidance = Vec::new();
@@ -194,20 +226,50 @@ pub fn detect(root: &Path) -> DesignSystem {
     DesignSystem { apps, guidance, duration_ms: start.elapsed().as_millis() as u64 }
 }
 
-fn read_app(root: &Path, dir: &Path, pkg: &Value, framework: &'static str, bundler: &'static str) -> App {
+fn read_app(
+    root: &Path,
+    dir: &Path,
+    pkg: &Value,
+    framework: &'static str,
+    bundler: &'static str,
+    set: &Settings,
+) -> App {
     let shadcn: Option<Value> =
         std::fs::read_to_string(dir.join("components.json")).ok().and_then(|t| serde_json::from_str(&t).ok());
     let base = if dir.join("src").is_dir() { "src/" } else { "" };
-    // The shadcn ui alias (@/components/ui) → a folder, else the usual places.
-    let ui_dir = shadcn
-        .as_ref()
-        .and_then(|s| s["aliases"]["ui"].as_str())
-        .map(|a| format!("{base}{}", a.trim_start_matches("@/").trim_start_matches("~/")))
+    // A setting's paths that are in this app, relative to it.
+    let in_app = |paths: &[String]| -> Vec<String> {
+        paths
+            .iter()
+            .filter_map(|p| {
+                let full = root.join(p.trim_matches('/'));
+                full.strip_prefix(dir).ok().map(|r| r.to_string_lossy().replace('\\', "/"))
+            })
+            .filter(|r| !r.is_empty() && dir.join(r).exists())
+            .collect()
+    };
+    // The folder set in project.yaml, the shadcn ui alias (@/components/ui), else the usual places.
+    let ui_dir = in_app(&set.primitives)
+        .into_iter()
+        .next()
         .or_else(|| {
-            ["src/components/ui", "components/ui", "src/ui", "src/components/primitives"]
-                .iter()
-                .find(|d| dir.join(d).is_dir())
-                .map(|d| d.to_string())
+            shadcn
+                .as_ref()
+                .and_then(|s| s["aliases"]["ui"].as_str())
+                .map(|a| format!("{base}{}", a.trim_start_matches("@/").trim_start_matches("~/")))
+        })
+        .or_else(|| {
+            [
+                "src/components/ui",
+                "components/ui",
+                "src/ui",
+                "src/components/primitives",
+                "src/components/core",
+                "components/core",
+            ]
+            .iter()
+            .find(|d| dir.join(d).is_dir())
+            .map(|d| d.to_string())
         })
         .filter(|d| dir.join(d).is_dir());
     let css = shadcn
@@ -370,21 +432,71 @@ fn read_app(root: &Path, dir: &Path, pkg: &Value, framework: &'static str, bundl
         libraries.insert(0, "shadcn/ui".into());
     }
     libraries.dedup();
-    let theme_file = [
-        "src/theme/theme.ts",
-        "src/theme/index.ts",
-        "src/theme.ts",
-        "theme/theme.ts",
-        "theme/index.ts",
-        "theme.ts",
-        "src/styles/theme.ts",
-        "src/theme/theme.tsx",
-        "tailwind.config.ts",
-        "tailwind.config.js",
-    ]
-    .iter()
-    .find(|f| dir.join(f).is_file())
-    .map(|f| f.to_string());
+    let configured_theme = in_app(&set.theme);
+    let theme_file = configured_theme.iter().find(|f| dir.join(f).is_file()).cloned().or_else(|| {
+        [
+            "src/theme/theme.ts",
+            "src/theme/index.ts",
+            "src/theme.ts",
+            "theme/theme.ts",
+            "theme/index.ts",
+            "theme.ts",
+            "src/styles/theme.ts",
+            "src/theme/theme.tsx",
+            "tailwind.config.ts",
+            "tailwind.config.js",
+        ]
+        .iter()
+        .find(|f| dir.join(f).is_file())
+        .map(|f| f.to_string())
+    });
+    // Tokens a theme in code writes as literals: the configured modules, else the theme file and
+    // the other modules of its folder (a theme/ folder of palettes).
+    let mut files: Vec<PathBuf> = if !configured_theme.is_empty() {
+        configured_theme
+            .iter()
+            .map(|f| dir.join(f))
+            .flat_map(|p| if p.is_dir() { modules_in(&p) } else { vec![p] })
+            .collect()
+    } else if let Some(t) = &theme_file {
+        let p = dir.join(t);
+        let folder = p
+            .parent()
+            .filter(|d| d.file_name().is_some_and(|n| matches!(n.to_str(), Some("theme" | "themes" | "styles"))));
+        let mut v = vec![p.clone()];
+        v.extend(folder.map(modules_in).unwrap_or_default());
+        v
+    } else {
+        Vec::new()
+    };
+    let mut seen_file = BTreeSet::new();
+    files.retain(|f| seen_file.insert(f.clone()));
+    for f in files {
+        if tokens.len() >= MAX_THEME_TOKENS {
+            break;
+        }
+        if let Ok(t) = std::fs::read_to_string(&f) {
+            let mut found = Vec::new();
+            theme_tokens(&t, &rel(dir, &f), &mut found, MAX_THEME_TOKENS - tokens.len());
+            // A later module may repeat a name: keep the first.
+            for t in found {
+                if !tokens.iter().any(|x| x.name == t.name) {
+                    tokens.push(t);
+                }
+            }
+        }
+    }
+    let tokens_note = (tokens.is_empty())
+        .then(|| libraries.iter().find(|l| THEME_IN_CODE.contains(&l.as_str())))
+        .flatten()
+        .map(|lib| match &theme_file {
+            Some(t) => format!(
+                "unsupported design system: {lib} keeps its tokens in code, and `{t}` has no literal colors, radii or fonts; name the modules that do in .gittem/project.yaml (design.theme)"
+            ),
+            None => format!(
+                "unsupported design system: {lib} keeps its tokens in code, and no theme module was found; name it in .gittem/project.yaml (design.theme)"
+            ),
+        });
     let mut guidance: Vec<String> = [
         "DESIGN.md",
         "STYLEGUIDE.md",
@@ -406,6 +518,7 @@ fn read_app(root: &Path, dir: &Path, pkg: &Value, framework: &'static str, bundl
         issues,
         libraries,
         theme_file,
+        tokens_note,
         guidance,
         storybook,
         preview_blocker,
@@ -434,6 +547,26 @@ fn read_app(root: &Path, dir: &Path, pkg: &Value, framework: &'static str, bundl
         components,
         ui_dir,
     }
+}
+
+/// The JS/TS modules of a folder (not tests or stories), sorted.
+fn modules_in(folder: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|x| {
+            let n = x.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            [".ts", ".tsx", ".js", ".mjs"].iter().any(|e| n.ends_with(e))
+                && !n.ends_with(".d.ts")
+                && !n.contains(".test.")
+                && !n.contains(".spec.")
+                && !n.contains(".stories.")
+        })
+        .collect();
+    v.sort();
+    v
 }
 
 /// How many files import each module, keyed by its path without extension (relative to the app).
@@ -496,4 +629,80 @@ fn import_counts(dir: &Path, files: &[PathBuf]) -> std::collections::HashMap<Str
         }
     }
     counts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(root: &Path, files: &[(&str, &str)]) {
+        for (p, body) in files {
+            let f = root.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, body).unwrap();
+        }
+    }
+
+    /// An MUI app: tokens from its createTheme module and the palettes beside it, primitives from
+    /// its core wrappers; one whose theme has no literal values says it isn't supported, not 0.
+    #[test]
+    fn mui_apps_have_tokens_and_primitives() {
+        let t = std::env::temp_dir().join(format!("gm-design-{}", uuid::Uuid::new_v4().simple()));
+        let pkg = r#"{"name": "NAME", "dependencies": {"react": "19", "next": "16", "@mui/material": "7", "@emotion/react": "11"}}"#;
+        write(
+            &t,
+            &[
+                ("console/package.json", &pkg.replace("NAME", "console")),
+                (
+                    "console/src/theme/theme.ts",
+                    "import { createTheme } from '@mui/material/styles';\nexport const theme = createTheme({ shape: { borderRadius: 6 }, palette: { primary: { main: '#0055aa' } } });\n",
+                ),
+                ("console/src/theme/brand.ts", "export const BRAND = { ink: '#101820', paper: '#fafafa' };\n"),
+                ("console/src/theme/brand.test.ts", "const x = { bad: '#ff0000' };\n"),
+                (
+                    "console/src/components/core/AppButton.tsx",
+                    "import Button from '@mui/material/Button';\nexport function AppButton() { return <Button />; }\n",
+                ),
+                (
+                    "console/src/components/Toolbar.tsx",
+                    "import { AppButton } from './core/AppButton';\nexport function Toolbar() { return <AppButton />; }\n",
+                ),
+                ("kiosk/package.json", &pkg.replace("NAME", "kiosk")),
+                ("kiosk/src/theme.ts", "import { build } from './palette';\nexport const theme = build(mode);\n"),
+                ("kiosk/src/kit/KioskCard.tsx", "export function KioskCard() { return <div />; }\n"),
+                ("kiosk/src/components/Screen.tsx", "export function Screen() { return <div />; }\n"),
+            ],
+        );
+        let ds = detect(&t);
+        let app = |r: &str| ds.apps.iter().find(|a| a.root == r).unwrap();
+        let console = app("console");
+        assert_eq!(console.ui_dir.as_deref(), Some("src/components/core"));
+        assert!(console.components.iter().any(|c| c.name == "AppButton" && c.kind == "primitive"));
+        let names: Vec<&str> = console.tokens.iter().map(|t| t.name.as_str()).collect();
+        assert!(names.contains(&"palette.primary.main") && names.contains(&"BRAND.ink"), "{names:?}");
+        assert!(names.contains(&"shape.borderRadius"), "{names:?}");
+        assert!(!names.contains(&"bad"), "tests aren't the theme: {names:?}");
+        assert!(console.tokens_note.is_none());
+        let kiosk = app("kiosk");
+        assert!(kiosk.tokens.is_empty());
+        assert!(kiosk.tokens_note.as_deref().is_some_and(|n| n.starts_with("unsupported design system: MUI")));
+        // project.yaml names the kit folder and the palette module.
+        write(
+            &t,
+            &[
+                (".gittem/project.yaml", "design:\n  primitives: [kiosk/src/kit]\n  theme: [kiosk/src/palette.ts]\n"),
+                (
+                    "kiosk/src/palette.ts",
+                    "export const build = (m) => ({ palette: { primary: { main: '#336699' } } });\n",
+                ),
+            ],
+        );
+        let ds = detect(&t);
+        let kiosk = ds.apps.iter().find(|a| a.root == "kiosk").unwrap();
+        assert_eq!(kiosk.ui_dir.as_deref(), Some("src/kit"));
+        assert!(kiosk.components.iter().any(|c| c.name == "KioskCard" && c.kind == "primitive"));
+        assert_eq!(kiosk.tokens.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), vec!["palette.primary.main"]);
+        assert!(kiosk.tokens_note.is_none());
+        std::fs::remove_dir_all(&t).ok();
+    }
 }
