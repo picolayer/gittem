@@ -138,6 +138,7 @@ interface Symbol {
 | POST | `/api/repo/sync?project=` | body `{ base?: manifestId, have?: Record<path, hash>, dirty?: string[] }` → `.tar.gz` of the files that differ, whose last entry `.gittem-sync-meta.json` holds `{ manifest, files, deleted, total, full }`. `409 { need: "have" }` when the hub doesn't remember `base` (e.g. after a restart): resend with `have`. |
 | GET | `/api/worktrees?project=` | Worktrees, see [Worktrees](#worktrees-apiworktrees) |
 | POST | `/api/worktrees` | Make a worktree, see [Worktree lifecycle](#worktree-lifecycle) |
+| GET | `/api/code/elsewhere?name=&path=&project=` | `{ uses: [{ where, at }] }`: who uses `name` where the checkout at `path` can't show it: other worktrees and open pull requests whose changes start using it, and the target branch since the checkout branched (`at` is `path:line`) |
 | GET | `/api/conflicts?project=&paths=&here=&summary=` | Conflict report, see [Conflicts](#conflicts-before-they-happen-apiconflicts). With `summary=true`, only per-work risk counts (about 10 KB instead of about 500 KB on the monorepo) |
 | GET | `/api/attention?project=` | Counts of what needs attention across features, for Home and the sidebar. See [Attention](#attention-apiattention) |
 | GET / POST | `/api/watches?project=` | List watches and recent events, or add one. See [Watches](#watches-wake-an-agent-when-something-happens-apiwatches) |
@@ -696,7 +697,7 @@ Shown on **Home** (`/`) and as the sidebar's counts. One call returns a count pe
 }
 ```
 
-`GET /api/conflicts?summary=true` gives `{ project, computed_at, work: [{ id, kind, pr, branch, high, low, rebase }] }`, only for work with some risk. Worktree and Pull request rows use it for their conflict badges.
+`GET /api/conflicts?summary=true` gives `{ project, computed_at, work: [{ id, kind, pr, branch, high, low, rebase, breaks }] }`, only for work with some risk. Worktree and Pull request rows use it for their conflict badges.
 
 ## Conflicts before they happen (`/api/conflicts`)
 
@@ -723,6 +724,7 @@ What it reports:
 - `overlaps[]`: pairs of work, as `risk: high` (same lines, or both add a file differently) or `low` (different parts of a file). A file where one side already conflicts with its target is marked `rebase`.
 - `hotspots[]`: files three or more pieces of work change. Each comes with advice for its kind: lockfile, changelog, generated, registry, migration or plain file.
 - `in_flight`: path → work, used for "who else is editing this file".
+- `breaks[]`: `{ removes, user, name, defined_in, used_at }`: work (`removes`) that stops defining a name other work (`user`) starts using at `used_at`. Only names of four letters or more the project defines once. A watch's `conflict` event fires for each new one.
 
 Query parameters:
 

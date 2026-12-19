@@ -142,6 +142,11 @@ pub(super) fn conflicts_view(r: &Value, with_paths: bool) -> Value {
             "behind": you["work"]["behind"],
             "rebase_conflicts": you["work"]["base_conflicts"],
             "overlaps": overlaps,
+            "breaks": r["breaks"].as_array().map(|a| a.iter().filter(|b| b["removes"] == me || b["user"] == me).take(10).map(|b| if b["removes"] == me {
+                json!({ "you_remove": b["name"], "used_by": who(b["user"].as_str().unwrap_or("")), "at": b["used_at"] })
+            } else {
+                json!({ "you_use": b["name"], "removed_by": who(b["removes"].as_str().unwrap_or("")), "at": b["used_at"] })
+            }).collect::<Vec<_>>()),
             "advice": if you["work"]["base_conflicts"].as_array().is_some_and(|a| !a.is_empty()) { "Your target changed the same lines: rebase onto it now, while the conflict is small." } else if overlaps.iter().any(|o| o["risk"] == "high") { "Other work changes the same lines. Coordinate: land the smaller change first, or keep your edits out of those ranges." } else { "No line conflicts with other in-flight work." },
         });
     }
@@ -150,6 +155,7 @@ pub(super) fn conflicts_view(r: &Value, with_paths: bool) -> Value {
     } else {
         let high: Vec<Value> = r["overlaps"].as_array().map(|a| a.iter().filter(|o| o["risk"] == "high").take(15).map(|o| json!({ "a": who(o["a"].as_str().unwrap_or("")), "b": who(o["b"].as_str().unwrap_or("")), "files": o["files"].as_array().map(|f| f.iter().filter(|x| x["kind"] == "lines" || x["kind"] == "added").cloned().collect::<Vec<_>>()) })).collect()).unwrap_or_default();
         out["likely_conflicts"] = json!(high);
+        out["breaks"] = json!(r["breaks"].as_array().map(|a| a.iter().take(15).map(|b| json!({ "removes": who(b["removes"].as_str().unwrap_or("")), "name": b["name"], "defined_in": b["defined_in"], "used_by": who(b["user"].as_str().unwrap_or("")), "at": b["used_at"] })).collect::<Vec<_>>()));
         out["hotspots"] = json!(r["hotspots"].as_array().map(|a| a.iter().take(10).map(|h| json!({ "path": h["path"], "pieces_of_work": h["work"].as_array().map(|w| w.len()), "kind": h["kind"], "advice": h["advice"] })).collect::<Vec<_>>()));
     }
     out

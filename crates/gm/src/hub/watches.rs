@@ -730,6 +730,7 @@ fn tick(hub: &SharedHub, rt: &tokio::runtime::Handle, last_fetch: &mut HashMap<S
                     ),
                 );
             }
+            now.extend(super::conflicts::breaks::events(&rep));
             let prev = hub.watches.inner.lock().unwrap().conflicts.insert(id.clone(), now.keys().cloned().collect());
             if let Some(prev) = prev {
                 for (k, (involves, title, files)) in now {
@@ -858,7 +859,9 @@ pub fn spawn_conflicts(hub: SharedHub) {
                     if sigs.get(&p.id) == Some(&sig) {
                         continue;
                     }
-                    let rep = super::conflicts::compute(&p.id, &p.path, base.as_deref(), &wts, &pulls);
+                    let idx = p.index();
+                    let defined = |n: &str| idx.as_ref().map_or(0, |i| i.definitions_named(n));
+                    let rep = super::conflicts::compute(&p.id, &p.path, base.as_deref(), &wts, &pulls, &defined);
                     tracing::info!(
                         "conflicts in {}: {} pieces of work, {} overlaps ({} high) in {} ms",
                         p.id,

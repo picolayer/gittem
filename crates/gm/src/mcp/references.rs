@@ -8,6 +8,38 @@ use super::code::{ambiguous, def_line, find_defs, local_parse};
 use super::{Client, proj, urlencode};
 
 pub(super) async fn find_references(c: &Client, args: &Value) -> anyhow::Result<Value> {
+    let v = here(c, args).await?;
+    let (Value::String(text), Some(root)) = (&v, local_root()) else { return Ok(v) };
+    let name = args["name"].as_str().unwrap_or("");
+    if name.is_empty() {
+        return Ok(v);
+    }
+    // What this checkout can't show: other work in flight, and the target branch since it branched.
+    let q = format!(
+        "/code/elsewhere?name={}&path={}{}",
+        urlencode(name),
+        urlencode(&root.to_string_lossy()),
+        proj(args, false)
+    );
+    let Ok(e) = c.get(&q).await else { return Ok(v) };
+    let uses: Vec<String> = e["uses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|u| format!("- {}: {}", u["where"].as_str().unwrap_or(""), u["at"].as_str().unwrap_or("")))
+        .collect();
+    if uses.is_empty() {
+        return Ok(v);
+    }
+    Ok(Value::String(format!(
+        "{}\n\nAlso used where this checkout doesn't show it (breaks if you remove or rename it):\n{}",
+        text.trim_end(),
+        uses.join("\n")
+    )))
+}
+
+/// The uses this checkout and the hub's index know.
+async fn here(c: &Client, args: &Value) -> anyhow::Result<Value> {
     let defs = find_defs(c, args).await?;
     // An interface and its implementation, overloads, a declaration and its body: their uses
     // together are the answer. Many unrelated definitions need narrowing first.

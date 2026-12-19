@@ -7,6 +7,9 @@
 //! will conflict on rebase. Files many pieces of work touch at once are hotspots, with advice on
 //! how to stop them conflicting (lockfiles, changelogs, registries, migrations).
 //!
+//! A piece of work that removes a definition another one starts using breaks the second when
+//! both merge ([`breaks`]).
+//!
 //! Everything is read-only: `git diff` and `git merge-base`, with optional locks off, so watching
 //! someone's checkouts never touches them.
 
@@ -15,6 +18,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
+
+pub mod breaks;
+
+pub use breaks::{Break, Uses};
 
 use super::worktrees::Worktree;
 use crate::forge::ChangeRequest;
@@ -88,6 +95,11 @@ pub struct ConflictReport {
     pub hotspots: Vec<Hotspot>,
     /// path → ids of work changing it, for "who else is editing this file".
     pub in_flight: BTreeMap<String, Vec<String>>,
+    /// Work that removes a definition other work starts using.
+    pub breaks: Vec<Break>,
+    /// Per piece of work, the names its added lines use and define.
+    #[serde(skip)]
+    pub uses: HashMap<String, std::sync::Arc<Uses>>,
     pub computed_at: u64,
     pub duration_ms: u64,
 }
@@ -107,6 +119,9 @@ struct Diff {
     /// Per file, (old start, old count, new start, new count) of each hunk: to move line numbers
     /// from the old side to the new.
     moves: HashMap<String, Vec<(u32, u32, u32, u32)>>,
+    /// What its removed lines define (and its added lines don't again), and what its added lines
+    /// use and define.
+    names: Uses,
 }
 
 /// A base line number after the changes in `moves` (old → new side).
@@ -136,6 +151,8 @@ fn parse_hunks(diff: &str, into: &mut Diff) {
     let mut new_file = false;
     let mut body = String::new();
     let mut cur: Option<(u32, u32)> = None;
+    // The new side's line of the next added line.
+    let mut line = 0u32;
     let flush =
         |into: &mut Diff, file: &Option<String>, new_file: bool, cur: &mut Option<(u32, u32)>, body: &mut String| {
             if let Some(f) = file {
@@ -174,13 +191,21 @@ fn parse_hunks(diff: &str, into: &mut Diff) {
             if let Some(f) = &file {
                 into.moves.entry(f.clone()).or_default().push((start, count, ns, nc));
             }
+            line = ns;
             cur = Some(if count == 0 { (start, start) } else { (start, start + count - 1) });
         } else if (l.starts_with('+') || l.starts_with('-')) && !l.starts_with("+++ ") && !l.starts_with("--- ") {
             body.push_str(l);
             body.push('\n');
+            if let Some(f) = &file {
+                into.names.read(f, l, line);
+            }
+            if l.starts_with('+') {
+                line += 1;
+            }
         }
     }
     flush(into, &file, new_file, &mut cur, &mut body);
+    into.names.settle();
 }
 
 fn diff_range(dir: &Path, from: &str, to: Option<&str>, paths: &[String]) -> Diff {
@@ -326,12 +351,15 @@ static CACHE: Mutex<Option<HashMap<String, DiffCache>>> = Mutex::new(None);
 /// What each work's target changed since its merge base, in its files.
 static BASE_CACHE: Mutex<Option<HashMap<String, HashMap<String, Diff>>>> = Mutex::new(None);
 
+/// `defined` says how many definitions of a name the project has: a removal is only flagged for
+/// a name defined once, so a common method name isn't mistaken for another's.
 pub fn compute(
     project: &str,
     root: &Path,
     base: Option<&str>,
     wts: &[Worktree],
     pulls: &[ChangeRequest],
+    defined: &dyn Fn(&str) -> usize,
 ) -> ConflictReport {
     let start = std::time::Instant::now();
     let Some(base) = base else { return ConflictReport::default() };
@@ -698,6 +726,11 @@ pub fn compute(
     }
     in_flight.retain(|_, ids| !ids.is_empty());
 
+    let ids: Vec<&str> = items.iter().map(|it| it.work.id.as_str()).collect();
+    let breaks = breaks::find(&ids, &diffs, defined);
+    let uses =
+        items.iter().zip(&diffs).map(|(it, d)| (it.work.id.clone(), std::sync::Arc::new(d.names.clone()))).collect();
+
     work.sort_by_key(|w| (std::cmp::Reverse(w.base_conflicts.len()), !w.active, w.main));
     *CACHE.lock().unwrap() = Some(cache_all);
     ConflictReport {
@@ -706,6 +739,8 @@ pub fn compute(
         overlaps,
         hotspots,
         in_flight,
+        breaks,
+        uses,
         computed_at: crate::sysdetect::now_ms(),
         duration_ms: start.elapsed().as_millis() as u64,
     }

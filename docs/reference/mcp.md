@@ -214,11 +214,11 @@ What gittem puts in front of an agent at a moment of its work, each item with th
 
 | `moment` | What comes back |
 |---|---|
-| `session_start` | The project, branch and files changed against the base; other agents' work on the same files; the branch's pull request and its CI; unread messages for the branch; the tests the base branch's CI is failing, with the run (also at the first `prompt` after it's read) |
+| `session_start` | The project, branch and files changed against the base; other agents' work on the same files; other work that removes what this branch starts using, or starts using what it removes; the branch's pull request and its CI; unread messages for the branch; the tests the base branch's CI is failing, with the run (also at the first `prompt` after it's read) |
 | `prompt` | The files a text names, where the functions and classes it names are defined, and the notes on them; then, if the best match is exact (a path, module or definition the text names), other files that match it. Names are read from `snake_case`, `CamelCase`, `dotted.names`, `calls()` and backticks; a text with none gets nothing |
 | `read` | The notes on the file, inside it, on the folders holding it and on code it uses; the architecture docs that name the file, or a small folder that holds it; whether the file is generated; the repository's agent rule files for its path (`.claude/rules` with `paths:`, Cursor and Copilot path rules, nested `CLAUDE.md` and `AGENTS.md`) |
 | `edit` | The notes on what's being changed; who uses that code; a revert in the last year that changed the same function, with the change it undid and why; that a test in the file is flaky, here or in CI; the files that usually change with this one, and who commits to it most (from the last 4,000 commits); the enforced rules for the path; the docs. For a generated file, why the edit would be refused |
-| `edited` | Notes whose code just changed; the test files that use what changed |
+| `edited` | Notes whose code just changed; the test files that use what changed; when the edit removed or renamed a definition the branch started with, who still uses it where this checkout can't show it (other worktrees, open pull requests, the target branch since it branched) |
 | `tests` | The tests in what `command` runs that are [known to be flaky](cli.md#flaky-tests); and it records that the session started a test command (the Claude Code hook sends it for `pytest`, `cargo test`, `pnpm test`, `go test`, `gm test` and the like) |
 | `tested` | Hooks and the API only, as it carries the run's output. Records which tests failed and passed in the run's `output`, and [labels each failure](cli.md#gm-failures): this change's, failing on the base too (with the run), flaky (here, in CI or quarantined), or this machine's setup. When nothing is known about any of them, it says once a session how to find out. A test that passed right after failing on the same code is reported as flaky |
 | `search` | For a search pattern (`pattern`) naming a function, class or method the index defines at most three times: where it's defined, the files that use it (the ones an import backs, then those matched by name, each counted apart), the notes on it. Regex escapes and words like `def`, `class` and `fn` are read past, so `def flush\(` and `Batcher\.flush` work |
@@ -454,7 +454,7 @@ crates/gm/src/hub/watches.rs:134-168  method Watches.add
 
 ### `find_references`
 
-Who uses a symbol, grouped by file and by the function or method each use is in.
+Who uses a symbol, grouped by file and by the function or method each use is in. The answer ends with the uses this checkout can't show: other worktrees and open pull requests that start using the name, and the uses the target branch gained since the checkout branched. Removing or renaming the symbol breaks them when both merge.
 
 **Exact references first.** For TypeScript/JavaScript, Python, Rust and Go, the hub asks the language's own server (tsserver, `ty server`, rust-analyzer, gopls), kept running per checkout, which knows which definition each use refers to. gopls is found in the module's tools, on `PATH`, in `GOBIN`, or in `GOPATH/bin` (`go install golang.org/x/tools/gopls@latest` puts it there). On caddy, callers of 30 Go functions matched gopls' own call hierarchy with 0.92 precision and 1.00 recall, against 0.24 precision by name. The header says `exact, from <server>`. On the monorepo, for a method name shared by 11 classes, exact lookup returned 95 uses in 12 files; the name-based lookup returned 275, of which 180 were other classes' methods. A server's first query in a checkout loads the project, which can take 10–20 s; later ones take tens of milliseconds to 2 s. While a server is still loading, the answer starts with `Not exact: <server> is still loading this project, so these are name matches. Ask again in about 30 s for the exact uses.` When it isn't installed, and for other languages (C#), the name-based lookup below answers, and its header says so: `matched by name, not checked by a language server`, with the reason.
 
@@ -840,8 +840,10 @@ Without `paths`: your own work (found from the directory `gm mcp` runs in), the 
  "you":{"branch":"feat/retry","target":"origin/main","behind":3,"rebase_conflicts":[],
         "overlaps":[{"with":{"label":"PR #412","kind":"pull_request","pr":412,"branch":"fix/timeouts","agent":null,"active":false},
                      "risk":"high","files":[{"path":"src/client.ts","kind":"lines",…}]}],
+        "breaks":[{"you_remove":"parse_v1","used_by":{"label":"PR #415",…},"at":"src/export.py:1"}],
         "advice":"Other work changes the same lines. Coordinate: land the smaller change first, or keep your edits out of those ranges."},
  "likely_conflicts":[{"a":{…},"b":{…},"files":[…]}],
+ "breaks":[{"removes":{"label":"rm-parse",…},"name":"parse_v1","defined_in":"src/parse.py","used_by":{"label":"PR #415",…},"at":"src/export.py:1"}],
  "hotspots":[{"path":"pnpm-lock.yaml","pieces_of_work":5,"kind":"lockfile","advice":"Don't hand-merge lockfiles: …"}]}
 ```
 

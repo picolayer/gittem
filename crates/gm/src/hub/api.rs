@@ -53,7 +53,7 @@ use rules::{checks, comments, deadcode, mcp_configs, rules, run_checks};
 use secrets::{secrets_sync, secrets_view};
 use verify::{base_impact, verified_get, verify_record};
 use watches::{add_watch, list_watches, ready, remove_watch, watch_events};
-use work::{attention, conflicts_view, context_quality, worktrees_view};
+use work::{attention, conflicts_view, context_quality, elsewhere, worktrees_view};
 
 pub fn router() -> Router<SharedHub> {
     Router::new()
@@ -116,6 +116,7 @@ pub fn router() -> Router<SharedHub> {
         .route("/worktrees/stop-services", post(super::lifecycle::stop_services))
         .route("/worktrees/template", post(super::lifecycle::build_template))
         .route("/conflicts", get(conflicts_view))
+        .route("/code/elsewhere", get(elsewhere))
         .route("/context-quality", get(context_quality))
         .route("/attention", get(attention))
         .route("/watches", get(list_watches).post(add_watch))

@@ -61,12 +61,13 @@ pub(super) async fn conflicts_view(State(hub): State<SharedHub>, Query(q): Query
             .filter_map(|w| {
                 let mine: Vec<_> = rep.overlaps.iter().filter(|o| o.a == w.id || o.b == w.id).collect();
                 let high = mine.iter().filter(|o| o.risk == "high").count();
-                if mine.is_empty() && w.base_conflicts.is_empty() {
+                let breaks = rep.breaks.iter().filter(|b| b.removes == w.id || b.user == w.id).count();
+                if mine.is_empty() && w.base_conflicts.is_empty() && breaks == 0 {
                     return None;
                 }
                 Some(json!({
                     "id": w.id, "kind": w.kind, "pr": w.pr, "branch": w.branch,
-                    "high": high, "low": mine.len() - high, "rebase": w.base_conflicts.len(),
+                    "high": high, "low": mine.len() - high, "rebase": w.base_conflicts.len(), "breaks": breaks,
                 }))
             })
             .collect();
@@ -258,4 +259,29 @@ pub(super) async fn attention(State(hub): State<SharedHub>, Query(q): Query<Proj
         "comments": comments,
     }))
     .into_response()
+}
+
+#[derive(Deserialize)]
+pub(super) struct ElsewhereQ {
+    name: String,
+    /// The checkout asking: its own uses aren't elsewhere.
+    path: String,
+    project: Option<String>,
+}
+
+/// Who uses a name outside a checkout: other worktrees and open pull requests that start using
+/// it, and the target branch since the checkout branched (AS13).
+pub(super) async fn elsewhere(State(hub): State<SharedHub>, Query(q): Query<ElsewhereQ>) -> Response {
+    let p = match hub.project(q.project.as_deref()) {
+        Ok(p) => p,
+        Err(e) => return project_err(e),
+    };
+    let rep = hub.conflicts.lock().unwrap().get(&p.id).cloned();
+    let uses = tokio::task::spawn_blocking(move || {
+        crate::hub::conflicts::breaks::elsewhere(rep.as_deref(), std::path::Path::new(&q.path), &q.name)
+    })
+    .await
+    .unwrap_or_default();
+    let uses: Vec<Value> = uses.into_iter().map(|(w, at)| json!({ "where": w, "at": at })).collect();
+    Json(json!({ "uses": uses })).into_response()
 }

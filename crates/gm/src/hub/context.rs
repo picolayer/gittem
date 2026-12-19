@@ -39,6 +39,7 @@ mod files;
 mod inbox;
 mod left;
 mod prompt;
+mod removed;
 mod search;
 mod session;
 mod testing;
@@ -480,6 +481,7 @@ pub fn answer(hub: &Hub, req: &Request) -> Answer {
         "edited" => {
             if let Some(rel) = &rel {
                 edited(hub, &idx, &root, rel, &req.symbols, &mut items);
+                removed::removed(hub, &p, &idx, &root, rel, &mut items);
             }
         }
         "search" => search(hub, &idx, &root, req.pattern.as_deref().unwrap_or(""), settings(&root).hints, &mut items),
@@ -643,7 +645,7 @@ fn record(hub: &Hub, req: &Request, a: &Answer) {
     }
 }
 
-fn canon(p: &Path) -> PathBuf {
+pub(crate) fn canon(p: &Path) -> PathBuf {
     if let Ok(c) = p.canonicalize() {
         return c;
     }

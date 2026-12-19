@@ -124,6 +124,38 @@ fn session_where(hub: &Hub, p: &Project, root: &Path, items: &mut Vec<Item>) {
                 lines.push(format!("`{f}`: {}", others.join(", ")));
             }
         }
+        // Work that removes what other work starts using: one of them breaks at merge.
+        let mine = |id: &str| canon(Path::new(id)).to_string_lossy() == me || id == me;
+        let breaks: Vec<String> = r
+            .breaks
+            .iter()
+            .filter_map(|b| {
+                let other = |id: &str| label.get(id).cloned().unwrap_or_else(|| id.to_string());
+                if mine(&b.removes) {
+                    Some(format!("you remove `{}`, which {} starts using at `{}`", b.name, other(&b.user), b.used_at))
+                } else if mine(&b.user) {
+                    Some(format!(
+                        "{} removes `{}`, which you start using at `{}`",
+                        other(&b.removes),
+                        b.name,
+                        b.used_at
+                    ))
+                } else {
+                    None
+                }
+            })
+            .take(3)
+            .collect();
+        if !breaks.is_empty() {
+            items.push(Item {
+                key: "breaks".into(),
+                kind: "breaks",
+                text: format!("Other work in flight breaks with yours at merge: {}.", breaks.join("; ")),
+                reason:
+                    "whichever merges second won't build; agree who changes first, or keep the name until both are in"
+                        .into(),
+            });
+        }
         if !lines.is_empty() {
             let n = lines.len();
             lines.truncate(5);

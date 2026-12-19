@@ -68,6 +68,7 @@ The old URL `/forge` redirects here.
 - **Likely conflicts:** pairs of work that change the same lines (risk high), or both add the same file with different content.
 - **Needs a rebase:** work whose target branch already changed the same lines since it started.
 - **Hotspots:** files that three or more pieces of work change, with advice for the kind of file (lockfile, changelog, generated file, registry, migration, plain file).
+- **Breaks:** work that removes or renames a function, class or constant that other work starts using. Both merge cleanly, and the second one doesn't build.
 - **In flight:** every piece of work and the files it changes, so you can see who is editing a file.
 
 A "piece of work" is a worktree (uncommitted edits and untracked files included) or an open pull request whose branch has been fetched. A worktree whose PR is already merged or closed, and that has no new uncommitted changes, is finished and left out. On the monorepo, that removed 17 finished worktrees and dropped "needs a rebase" from 19 to 11.
@@ -81,6 +82,7 @@ Every work name links to its worktree or PR. `/conflicts?work=<id>` (what the ba
 3. **Overlap.** Two changes conflict when their line ranges overlap or touch (git also conflicts on adjacent lines). Changes to different parts of one file are listed as low risk: they merge cleanly.
 4. **Hunk hashes.** Each hunk carries a hash of its text. The same edit on both sides, as with a cherry-pick or a stacked PR, doesn't count as a conflict.
 5. **Rebase marking.** If one side already conflicts with its own target in a file, the overlap in that file is marked `rebase`: rebasing comes first, and it may change the picture.
+6. **Breaks.** Each diff's removed lines are read for what they define (`def`, `fn`, `class`, `function`, `func`, `struct`, top-level `const`, and the like), and its added lines for the names they use. A name one piece of work stops defining and another starts using is a break. Only names of four letters or more that the project defines once count, so a common method name isn't mistaken for another one's; a definition removed and added again was changed or moved, not removed.
 
 Each pass is cached per piece of work and per target diff, and reruns only when a worktree, PR or target moves. A piece of work with more than 1,500 changed files (a rename or a reformat) is listed with its files but not compared line by line.
 
@@ -94,7 +96,9 @@ Each pass is cached per piece of work and per target diff, and reruns only when 
 
 **Agent and CLI:** MCP `conflicts {paths?}`. Without `paths` it answers for the agent's own work (found from the directory `gm mcp` runs in) plus the top likely conflicts and hotspots. With `paths` it says who is changing each path. API: `GET /api/conflicts?paths=&here=` ([reference](../reference/api.md#conflicts-before-they-happen-apiconflicts)).
 
-**Limits:** conflicts are textual, from diffs. Two changes on different lines that break each other's logic aren't detected. A PR is only compared if its branch has been fetched.
+**Before removing something:** after an edit removes or renames a definition the branch started with, the agent is told who still uses it where its checkout can't show it: other worktrees and open pull requests that start using it, and the uses the target branch gained since the checkout branched. `find_references` ends with the same list. A watch with the `conflict` event fires for a new break, and an agent's session starts with the breaks its work is part of.
+
+**Limits:** conflicts are textual, from diffs. Breaks are found by name, for definitions written on one line: a removal that changes behavior without changing a name isn't detected. A PR is only compared if its branch has been fetched.
 
 ## Watches
 

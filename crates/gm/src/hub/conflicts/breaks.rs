@@ -1,0 +1,272 @@
+//! Work that breaks other work at merge (AS13): one piece removes or renames a definition that
+//! another starts using. Each diff's removed lines are read for what they define and its added
+//! lines for the names they use, so a pull request that starts calling `parse_v1` while another
+//! deletes it is flagged before either merges. The same names answer "who else uses this" for a
+//! checkout: other worktrees, open pull requests, and the target branch since it branched.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::{Arc, LazyLock};
+
+use regex::Regex;
+use serde::Serialize;
+
+use super::{ConflictReport, Diff};
+use crate::git;
+
+/// Names kept per piece of work: enough for a real change, bounded for a generated one.
+const MAX_NAMES: usize = 8_000;
+
+/// A function, class or type defined on a line, at any depth.
+static DEF: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\s*(?:export\s+)?(?:default\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:static\s+)?(?:def|fn|class|struct|enum|trait|interface|function|func(?:\s*\([^)]*\))?)\s+([A-Za-z_][A-Za-z0-9_]*)",
+    )
+    .unwrap()
+});
+/// A constant, variable or type alias defined at the top level of a file.
+static TOP: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:export\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:const|let|var|type|static)\s+([A-Za-z_][A-Za-z0-9_]*)")
+        .unwrap()
+});
+static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z_][A-Za-z0-9_]{2,}").unwrap());
+
+/// The name a line of code defines, if any.
+pub fn defines(code: &str) -> Option<&str> {
+    DEF.captures(code).or_else(|| TOP.captures(code)).and_then(|c| c.get(1)).map(|m| m.as_str())
+}
+
+/// What one piece of work does to names.
+#[derive(Debug, Clone, Default)]
+pub struct Uses {
+    /// Defined by its removed lines and not by its added ones: (name, file).
+    pub removed: Vec<(String, String)>,
+    /// Defined by its added lines.
+    pub defines: HashSet<String>,
+    /// Used by its added lines, at the first place: name → (file, line).
+    pub at: HashMap<String, (Arc<str>, u32)>,
+    /// The file being read, shared by its names.
+    file: Option<Arc<str>>,
+}
+
+impl Uses {
+    /// One `+` or `-` line of `file`'s diff; `line` is an added line's number.
+    pub(super) fn read(&mut self, file: &str, diff_line: &str, line: u32) {
+        let (sign, code) = diff_line.split_at(1);
+        let def = defines(code);
+        if sign == "-" {
+            if let Some(n) = def
+                && !self.removed.iter().any(|(r, _)| r == n)
+            {
+                self.removed.push((n.to_string(), file.to_string()));
+            }
+            return;
+        }
+        if let Some(n) = def {
+            self.defines.insert(n.to_string());
+        }
+        if self.file.as_deref() != Some(file) {
+            self.file = Some(Arc::from(file));
+        }
+        let Some(f) = self.file.clone() else { return };
+        for w in WORD.find_iter(code).map(|m| m.as_str()) {
+            if Some(w) != def && self.at.len() < MAX_NAMES && !self.at.contains_key(w) {
+                self.at.insert(w.to_string(), (f.clone(), line));
+            }
+        }
+    }
+
+    /// After the whole diff: a definition removed and added again was changed or moved.
+    pub(super) fn settle(&mut self) {
+        let again = &self.defines;
+        self.removed.retain(|(n, _)| !again.contains(n));
+    }
+
+    /// Where its added lines use `name`, unless it defines `name` itself.
+    pub fn uses(&self, name: &str) -> Option<&(Arc<str>, u32)> {
+        self.at.get(name).filter(|_| !self.defines.contains(name))
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Break {
+    /// The work that removes the definition.
+    pub removes: String,
+    /// The work that starts using it.
+    pub user: String,
+    pub name: String,
+    pub defined_in: String,
+    /// Where the user uses it: `path:line`.
+    pub used_at: String,
+}
+
+/// Pairs of work where one removes a name the other starts using: only names of four letters or
+/// more that the project defines once, and work aimed at the same branch.
+pub(super) fn find(ids: &[&str], diffs: &[Diff], defined: &dyn Fn(&str) -> usize) -> Vec<Break> {
+    let mut out = Vec::new();
+    for (i, a) in diffs.iter().enumerate() {
+        for (name, file) in a.names.removed.iter().filter(|(n, _)| n.len() >= 4 && defined(n) == 1) {
+            for (j, b) in diffs.iter().enumerate() {
+                if i == j || a.target != b.target || a.mass || b.mass {
+                    continue;
+                }
+                if let Some((f, l)) = b.names.uses(name) {
+                    out.push(Break {
+                        removes: ids[i].to_string(),
+                        user: ids[j].to_string(),
+                        name: name.clone(),
+                        defined_in: file.clone(),
+                        used_at: format!("{f}:{l}"),
+                    });
+                }
+            }
+        }
+    }
+    out.truncate(100);
+    out
+}
+
+/// A watch's conflict: the work and branches it involves, its title and detail.
+pub type Conflict = (Vec<String>, String, String);
+
+/// Each break as a watch's conflict, by key.
+pub fn events(rep: &ConflictReport) -> Vec<(String, Conflict)> {
+    let work: HashMap<&str, &super::Work> = rep.work.iter().map(|w| (w.id.as_str(), w)).collect();
+    let label = |id: &str| work.get(id).map(|w| w.label.clone()).unwrap_or_else(|| id.to_string());
+    rep.breaks
+        .iter()
+        .map(|b| {
+            let mut involves = vec![b.removes.clone(), b.user.clone()];
+            involves.extend([&b.removes, &b.user].iter().filter_map(|id| work.get(id.as_str())?.branch.clone()));
+            (
+                format!("break|{}|{}|{}", b.removes, b.user, b.name),
+                (
+                    involves,
+                    format!("{} removes `{}`, which {} starts using", label(&b.removes), b.name, label(&b.user)),
+                    format!("defined in {}, used at {}", b.defined_in, b.used_at),
+                ),
+            )
+        })
+        .collect()
+}
+
+/// Who uses `name` outside the checkout at `root`: other in-flight work whose added lines use it
+/// (labelled), and the target branch since `root` branched from it. Each with `path:line`.
+pub fn elsewhere(rep: Option<&ConflictReport>, root: &Path, name: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let branch = git::read_trimmed(root, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD");
+    let me = crate::hub::context::canon(root);
+    if let Some(rep) = rep {
+        for w in &rep.work {
+            let mine = crate::hub::context::canon(Path::new(&w.id)) == me || (w.branch.is_some() && w.branch == branch);
+            if mine {
+                continue;
+            }
+            if let Some((f, l)) = rep.uses.get(&w.id).and_then(|u| u.uses(name)) {
+                let what = if w.kind == "pull_request" { w.label.clone() } else { format!("worktree `{}`", w.label) };
+                out.push((what, format!("{f}:{l}")));
+            }
+        }
+    }
+    if let Some(b) = crate::branches::behind(root, &crate::branches::settings(root), None).filter(|b| b.behind > 0)
+        && let Some(mb) = git::read_trimmed(root, &["merge-base", "HEAD", &b.base])
+    {
+        for at in added_uses(root, &mb, &b.base_sha, name).into_iter().take(3) {
+            out.push((format!("`{}` since you branched", b.base), at));
+        }
+    }
+    out
+}
+
+/// Where the commits `from..to` add lines that use `name` (and don't define it): `path:line`.
+fn added_uses(dir: &Path, from: &str, to: &str, name: &str) -> Vec<String> {
+    let range = format!("{from}..{to}");
+    let pick = format!("-G{name}");
+    let Some(diff) = git::read(dir, &["diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", &pick, &range])
+    else {
+        return vec![];
+    };
+    let word = Regex::new(&format!(r"\b{}\b", regex::escape(name))).ok();
+    let (mut file, mut line, mut out) = (String::new(), 0u32, Vec::new());
+    for l in diff.lines() {
+        if let Some(f) = l.strip_prefix("+++ b/") {
+            file = f.to_string();
+        } else if let Some(rest) = l.strip_prefix("@@ -") {
+            line = rest
+                .split_whitespace()
+                .nth(1)
+                .and_then(|n| n.trim_start_matches('+').split(',').next()?.parse().ok())
+                .unwrap_or(0);
+        } else if let Some(code) = l.strip_prefix('+').filter(|_| !l.starts_with("+++")) {
+            // The first use in each file says enough.
+            let seen = out.iter().any(|o: &String| o.rsplit_once(':').is_some_and(|(f, _)| f == file));
+            if !seen && word.as_ref().is_some_and(|w| w.is_match(code)) && defines(code) != Some(name) {
+                out.push(format!("{file}:{line}"));
+            }
+            line += 1;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn diff(text: &str) -> Diff {
+        let mut d = Diff { target: Some("origin/main".into()), ..Default::default() };
+        super::super::parse_hunks(text, &mut d);
+        d
+    }
+
+    #[test]
+    fn flags_work_that_starts_using_what_other_work_removes() {
+        let removes = diff(
+            "diff --git a/src/parse.py b/src/parse.py\n--- a/src/parse.py\n+++ b/src/parse.py\n@@ -10,3 +9,0 @@\n-def parse_v1(raw):\n-    result = load(raw)\n-    return result\n",
+        );
+        assert_eq!(removes.names.removed, [("parse_v1".to_string(), "src/parse.py".to_string())]);
+        let uses = diff(
+            "diff --git a/src/export.py b/src/export.py\nnew file mode 100644\n--- /dev/null\n+++ b/src/export.py\n@@ -0,0 +1,3 @@\n+from parse import parse_v1\n+\n+rows = parse_v1(open('x').read())\n",
+        );
+        assert_eq!(uses.names.uses("parse_v1"), Some(&(Arc::from("src/export.py"), 1)));
+        // A rename keeps its name: changed in place, nothing removed.
+        let changed = diff(
+            "diff --git a/src/parse.py b/src/parse.py\n--- a/src/parse.py\n+++ b/src/parse.py\n@@ -10 +10 @@\n-def parse_v1(raw):\n+def parse_v1(raw, strict=False):\n",
+        );
+        assert!(changed.names.removed.is_empty());
+        let unrelated = diff("diff --git a/b.py b/b.py\n--- a/b.py\n+++ b/b.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n");
+
+        let ids = ["pr:12", "/w/export", "/w/other", "/w/changed"];
+        let all = [removes.clone(), uses.clone(), unrelated, changed];
+        let b = find(&ids, &all, &|n| usize::from(n == "parse_v1"));
+        assert_eq!(b.len(), 1, "{b:?}");
+        assert_eq!(
+            (b[0].removes.as_str(), b[0].user.as_str(), b[0].used_at.as_str()),
+            ("pr:12", "/w/export", "src/export.py:1")
+        );
+        // A name the project defines twice could be another one's: not flagged.
+        assert!(find(&ids, &all, &|_| 2).is_empty());
+        // Work aimed at another branch meets it later, if ever.
+        let mut elsewhere = uses;
+        elsewhere.target = Some("origin/release".into());
+        assert!(find(&ids[..2], &[removes, elsewhere], &|_| 1).is_empty());
+    }
+
+    #[test]
+    fn reads_definitions_across_languages() {
+        for (code, name) in [
+            ("def parse_v1(raw):", "parse_v1"),
+            ("    async def fetch_all(self):", "fetch_all"),
+            ("pub(crate) fn load_index() -> Index {", "load_index"),
+            ("export function renderRow(p) {", "renderRow"),
+            ("export const DEFAULT_LIMIT = 50", "DEFAULT_LIMIT"),
+            ("func (s *Server) Serve() error {", "Serve"),
+            ("class Batcher:", "Batcher"),
+        ] {
+            assert_eq!(defines(code), Some(name), "{code}");
+        }
+        // A variable inside a function isn't a definition other work could use.
+        assert_eq!(defines("    let total = 0;"), None);
+        assert_eq!(defines("total = rows(x)"), None);
+    }
+}
