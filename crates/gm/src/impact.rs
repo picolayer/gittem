@@ -371,7 +371,8 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     };
     let idx: &CodeIndex = tree_idx.as_ref().unwrap_or(idx);
     let settings = rules::settings(root);
-    let test_rules = rules::Rules::new(root, &settings);
+    let test_rules = rules::Rules::new(root, &settings)
+        .with_playwright(idx.files.iter().map(|f| (f.path.as_str(), f.content.as_ref())));
     let runnable = |p: &str| test_rules.runnable(p, idx.file_content(p).as_deref());
 
     let mut diffs = parse_diff(&diff);
