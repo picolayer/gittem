@@ -267,10 +267,10 @@ Summary of the indexed repository: files, symbols, languages, dependency edges, 
 Finds the code for a question, a task or an issue in one call: the files to read, best first, each with its matching functions and why it's there, then their code within a budget. Paste the issue, or describe the behaviour in words.
 
 How files are ranked, with no model involved:
-- **Text:** each file is scored on its path, the names it defines, its declarations and doc lines, and its whole text. Words are split into `camelCase` and `snake_case` parts, and `ModelChoiceField` also matches as a whole.
-- **What the question names exactly:** a file path (also one from another machine's traceback), a dotted module, `Class.method`, an identifier written as code. A file that defines it ranks higher.
+- **Text:** each file is scored on its path, the names it defines, its declarations and doc lines, and its whole text. Words are split into `camelCase` and `snake_case` parts, and `ModelChoiceField` also matches as a whole. A file of more than 1,500 lines counts for its best stretch of 200, so a large schema or models file doesn't match every question by its size.
+- **What the question names exactly:** a file path (also one from another machine's traceback or a link to a code host), a dotted module, `Class.method`, an identifier written as code (a `camelCase` API field also finds its `snake_case` resolver). A file that defines it ranks higher.
 - **The best symbol:** a function that matches several of the words counts for more than the same words spread over a long file.
-- **The dependency graph:** files that use or are used by the best matches move up a little.
+- **The dependency graph:** files that use or are used by the best matches move up a little; a file most of the code uses gains as little from each as it gives.
 - **Tests come after code**, unless `tests` is true.
 
 | Parameter | Type | |
