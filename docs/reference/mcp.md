@@ -31,7 +31,7 @@ The `gittem` tool runs any tool that isn't listed. Its description names each on
 
 ## Common parameter: `project`
 
-Every tool that reads a project takes an optional `project`: a project id from `list_projects`. Without it, the hub's default project is used. `list_projects`, `list_nodes` take no project.
+Every tool that reads a project takes an optional `project`: a project id from `list_projects`. Without it, the tool answers for the agent's own repository: the hub project that holds the checkout `gm mcp` works in (its directory, `--repo`, or the client's MCP roots), also from a linked worktree of it. When no hub project holds it, the hub's default project answers, and a line under the answer says so and how to add the repository. `list_projects`, `list_nodes` take no project. `gm tool` does the same from the directory it runs in, with that line on stderr.
 
 ## Tools at a glance
 

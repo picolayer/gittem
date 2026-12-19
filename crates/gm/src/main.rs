@@ -112,20 +112,24 @@ async fn main() -> anyhow::Result<()> {
                     .map(|t| t.trim().to_string())
                     .map_err(|_| anyhow::anyhow!("no hub token: run `gm up` (or pass --token / GITTEM_TOKEN)"))?,
             };
-            match mcp::run_tool(hub, token, &name, mcp_cli::parse_args(&args)?).await? {
+            let (answer, note) = mcp::run_tool(hub, token, &name, mcp_cli::parse_args(&args)?).await?;
+            match answer {
                 serde_json::Value::String(t) => println!("{t}"),
                 v => println!("{}", serde_json::to_string_pretty(&v)?),
             }
+            if let Some(n) = note {
+                eprintln!("{n}");
+            }
             Ok(())
         }
-        Cmd::Mcp { hub, token, tools } => {
+        Cmd::Mcp { hub, token, tools, repo } => {
             let token = match token {
                 Some(t) => t,
                 None => std::fs::read_to_string(crate::sysdetect::gittem_dir().join("hub.token"))
                     .map(|t| t.trim().to_string())
                     .map_err(|_| anyhow::anyhow!("no hub token: run `gm up` (or pass --token / GITTEM_TOKEN)"))?,
             };
-            mcp::run(mcp::McpArgs { hub, token, tools }).await
+            mcp::run(mcp::McpArgs { hub, token, tools, repo }).await
         }
         Cmd::Ci { what, hub, token, run, pr, branch, project } => {
             ci::ci(what, hub, token, run, pr, branch, project).await

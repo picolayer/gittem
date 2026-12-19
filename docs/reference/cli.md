@@ -224,6 +224,7 @@ gm mcp [OPTIONS] --token <TOKEN>
 | `--hub <HUB>` | Hub URL (env `GITTEM_HUB`, default `http://127.0.0.1:7420`) |
 | `--token <TOKEN>` | Hub token (env `GITTEM_TOKEN`) |
 | `--tools <TOOLS>` | The tools listed to the agent (env `GITTEM_MCP_TOOLS`): `default`, `all`, or names separated by commas, such as `default,worktrees`. See [profiles](mcp.md#which-tools-an-agent-sees) |
+| `--repo <PATH>` | The repository the agent works in. Default: the directory `gm mcp` runs in, or the client's MCP roots when it names them. Tools answer for the hub project that holds it ([`project`](mcp.md#common-parameter-project)) |
 
 ```sh
 claude mcp add gittem -- gm mcp --hub http://127.0.0.1:7420 --token <token>

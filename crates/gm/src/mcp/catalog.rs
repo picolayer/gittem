@@ -129,7 +129,25 @@ pub(super) fn help(name: &str) -> Value {
     }
 }
 
-const PROJECT: &str = "Project id from list_projects. Defaults to the hub's default project.";
+const PROJECT: &str =
+    "Project id from list_projects. Defaults to the project holding your checkout, else the hub's default.";
+
+/// Whether a tool reads a project, so a call without one is pointed at the agent's own.
+pub(super) fn takes_project(name: &str) -> bool {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            tools()
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|t| !t["inputSchema"]["properties"]["project"].is_null())
+                .filter_map(|t| t["name"].as_str().map(str::to_string))
+                .collect()
+        })
+        .iter()
+        .any(|n| n == name)
+}
 
 /// Every tool: the server's own, and the actions and tools that run gm commands (mcp_cli.rs).
 fn tools() -> Value {
