@@ -33,6 +33,10 @@ The `gittem` tool runs any tool that isn't listed. Its description names each on
 
 Every tool that reads a project takes an optional `project`: a project id from `list_projects`. Without it, the tool answers for the agent's own repository: the hub project that holds the checkout `gm mcp` works in (its directory, `--repo`, or the client's MCP roots), also from a linked worktree of it. When no hub project holds it, the hub's default project answers, and a line under the answer says so and how to add the repository. `list_projects`, `list_nodes` take no project. `gm tool` does the same from the directory it runs in, with that line on stderr.
 
+## Long answers come a page at a time
+
+Tools whose answers can run to hundreds of kilobytes on a large repository (`agent_rules`, `changelog`, `design_system` with `issues`, `file_outline`) answer with a summary with counts first, then as much of the list as fits in about 8 KB. The page says what it holds and, when there is more, the `next_offset` to pass as `offset` for the next one. `limit` sets the page's length instead; `detail: true` returns everything, unpaged. `list_nodes` gives each machine's CPU and memory history as min, average, max and last unless `detail: true`. From the command line: `gm tool agent_rules offset=25`.
+
 ## Tools at a glance
 
 Tools in bold are listed by default.
@@ -404,6 +408,7 @@ A file's functions, classes and methods: line ranges, signatures and the first s
 | Parameter | Type | |
 |---|---|---|
 | `path` | string | required, repo-relative |
+| `offset`, `limit`, `detail` | | a large file's outline comes in pages of about 8 KB: `rows 1–55 of 179 (pass offset=55 …)` |
 | `project` | string | optional |
 
 ```
@@ -621,15 +626,18 @@ The project's design system for building UI: per app, the component library, tok
 | `app` | string | app folder, e.g. `web` (default: all) |
 | `component` | string | where that component lives, its parts and variants, and the issues it is part of |
 | `issues` | boolean | where the UI drifts from the system, each with a recommendation |
+| `offset`, `limit`, `detail` | | `issues`: pages of about 8 KB |
 | `project` | string | optional |
 
 Without `component` or `issues` it returns `{guide, enforce_with}`: the DESIGN.md text for agents, and the checks YAML that enforces it.
 
 ```json
 // design_system {"issues":true}
-[{"app":"web","kind":"unused","severity":"low","count":5,"title":"5 shared components aren't imported anywhere",
+{"summary":{"issues":71,"by_kind":{"merge":38,"duplicate":21,…},"by_severity":{"high":12,…}},
+ "issues":[{"app":"web","kind":"unused","severity":"low","count":5,"title":"5 shared components aren't imported anywhere",
   "recommendation":"Delete them, or use them where a copy was written instead.",
-  "where":["web/src/components/ui/alert.tsx (used by 0)",…]},…]
+  "where":["web/src/components/ui/alert.tsx (used by 0)",…]},…],
+ "page":{"total":71,"offset":0,"shown":14,"next_offset":14,"note":"14 of 71 issues shown (from 0); pass offset=14 for the next ones, or a larger limit"}}
 ```
 
 ## Rules
@@ -641,12 +649,15 @@ The team's agent instructions unified across CLAUDE.md, AGENTS.md, `.cursor/rule
 | Parameter | Type | |
 |---|---|---|
 | `agent` | string | only rules this agent reads: `claude`, `codex`, `cursor`, `copilot`, `gemini`, `windsurf`, `cline`, `continue`, `junie`, `roo`, `aider`, `opencode` |
+| `offset`, `limit`, `detail` | | the rules come in pages of about 4 KB (`rules_page`); the first 10 files and 5 inconsistencies are shown, `detail: true` lists everything |
 | `project` | string | optional |
 
 ```json
 {"project":"gittem",
+ "summary":{"files":12,"rules":140,"rules_by_scope":{"":96,"web":44},"rules_missing_for":{"cursor":3},"inconsistencies":2,"inconsistencies_by_kind":{"stale":2},"enforced_checks":9},
  "files":[{"path":"AGENTS.md","agents":["codex","opencode",…],"rules":24},…],
  "rules":[{"rule":"Use pnpm, not npm","scope":".","from":["AGENTS.md:12"],"missing_for":[],"enforced_by":["pnpm-only"]},…],
+ "rules_page":{"total":140,"offset":0,"shown":22,"next_offset":22,"note":"22 of 140 rules shown (from 0); pass offset=22 for the next ones, or a larger limit"},
  "inconsistencies":[{"kind":"stale","title":"…","rules":["…"]}],
  "enforced_checks":[{"id":"no-console-log","rule":"No console.log or console.debug in the web GUI …","kind":"forbid_pattern","severity":"error","paths":["web/src/**/*.{ts,tsx}"]},…],
  "enforced_note":"These rules are machine-checked on every change: call check_changes before finishing and fix all `error` violations."}
@@ -713,6 +724,7 @@ What the change does to the public surface, worked out from the code, and the ch
 | `text` | string | `add`: one line for users about what changed for them |
 | `breaking` | boolean | `add`: `true` when callers break; `false` when a signature changed but callers keep working |
 | `scope` | string | `add`: package, app or area, in a monorepo |
+| `offset`, `limit`, `detail` | | `diff` and `check`: `summary` counts the items by change and kind; `items` comes in pages of about 8 KB (`items_page`) |
 
 ```json
 {"action":"check"}
@@ -1051,7 +1063,9 @@ A service the agent starts runs under agent rules for secrets, and its output is
 
 The machines connected to the hub, with status, load and installed tools.
 
-Parameters: none.
+| Parameter | Type | |
+|---|---|---|
+| `detail` | boolean | each machine's CPU and memory history point by point (default: `{points, min, avg, max, last}`) |
 
 ```json
 [{"id":"cloud-1","name":"cloud-1","kind":"cloud","status":"online","os":"Linux (Debian GNU/Linux 12)","arch":"aarch64",

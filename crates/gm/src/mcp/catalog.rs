@@ -161,6 +161,12 @@ pub fn tool_names() -> Vec<String> {
 
 fn own_tools() -> Value {
     let project = json!({ "type": "string", "description": PROJECT });
+    // Long lists come a page at a time: a summary with counts, then about 8 KB of the list.
+    let offset =
+        json!({ "type": "integer", "description": "Where the list continues: the last answer's `next_offset`." });
+    let limit =
+        json!({ "type": "integer", "description": "How many list entries (default: as many as fit in about 8 KB)." });
+    let detail = json!({ "type": "boolean", "description": "Everything, unpaged and uncut." });
     json!([
         {
             "name": "list_projects",
@@ -272,7 +278,7 @@ fn own_tools() -> Value {
         {
             "name": "file_outline",
             "description": "A file's structure without reading it: every function, class and method with its line range, signature and doc line, nested. Read it before opening a large file; then read_symbol what you need.",
-            "inputSchema": { "type": "object", "properties": { "path": { "type": "string", "description": "Repo-relative path." }, "project": project }, "required": ["path"] }
+            "inputSchema": { "type": "object", "properties": { "path": { "type": "string", "description": "Repo-relative path." }, "offset": offset, "limit": limit, "detail": detail, "project": project }, "required": ["path"] }
         },
         {
             "name": "read_symbol",
@@ -328,7 +334,8 @@ fn own_tools() -> Value {
             "description": "The project's agent instructions unified across CLAUDE.md, AGENTS.md, .cursor/rules, Copilot, Gemini and other agents' files: every distinct rule with where it comes from, plus inconsistencies (rules some agents don't get, contradictions). Read this to follow the team's rules even if your own instruction file is incomplete.",
             "inputSchema": { "type": "object", "properties": {
                 "project": project,
-                "agent": { "type": "string", "description": "Only rules this agent reads: claude, codex, cursor, copilot, gemini, windsurf, cline, continue, junie, roo, aider, opencode." }
+                "agent": { "type": "string", "description": "Only rules this agent reads: claude, codex, cursor, copilot, gemini, windsurf, cline, continue, junie, roo, aider, opencode." },
+                "offset": offset, "limit": limit, "detail": detail
             } }
         },
         {
@@ -340,7 +347,8 @@ fn own_tools() -> Value {
                 "type": { "type": "string", "enum": ["added", "changed", "deprecated", "removed", "fixed", "security"] },
                 "text": { "type": "string" },
                 "breaking": { "type": "boolean", "description": "add: true when callers break; false when a public signature changed but callers keep working." },
-                "scope": { "type": "string", "description": "Package, app or area, in a monorepo." }
+                "scope": { "type": "string", "description": "Package, app or area, in a monorepo." },
+                "offset": offset, "limit": limit, "detail": detail
             } }
         },
         {
@@ -394,7 +402,7 @@ fn own_tools() -> Value {
         {
             "name": "list_nodes",
             "description": "List the machines (laptops, desktops, cloud nodes) connected to the gittem hub, with status, load and installed tools.",
-            "inputSchema": { "type": "object", "properties": {} }
+            "inputSchema": { "type": "object", "properties": { "detail": { "type": "boolean", "description": "Include each node's CPU and memory history (default: min, average, max and last)." } } }
         },
         {
             "name": "dependencies",
@@ -404,7 +412,7 @@ fn own_tools() -> Value {
         {
             "name": "design_system",
             "description": "The project's design system for building UI: per app, the component library, design tokens (colors, radius, fonts), the shared components with their variants and how widely each is used, the team's style guide, and the rules (no literal colors, reuse components). Call it before writing or changing UI. With component: where that component lives, its parts and variants, and any issues it is part of. With issues: true: where the UI drifts from the system (same-named components, near-copies to merge, a shared wrapper skipped in favor of the raw library component, literal colors, unused components), each with a recommendation.",
-            "inputSchema": { "type": "object", "properties": { "app": { "type": "string", "description": "App folder, e.g. web or dashboard (default: all)." }, "component": { "type": "string" }, "issues": { "type": "boolean" }, "project": project } }
+            "inputSchema": { "type": "object", "properties": { "app": { "type": "string", "description": "App folder, e.g. web or dashboard (default: all)." }, "component": { "type": "string" }, "issues": { "type": "boolean" }, "offset": offset, "limit": limit, "detail": detail, "project": project } }
         },
         {
             "name": "comments",

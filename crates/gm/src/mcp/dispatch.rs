@@ -128,7 +128,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
         "code_summary" => c.get(&format!("/code/summary{}", proj(args, true))).await?,
         "agent_rules" => {
             let report = c.get(&format!("/rules{}", proj(args, true))).await?;
-            agent_rules_view(&report, &s("agent"))
+            agent_rules_view(&report, &s("agent"), args)
         }
         "check_changes" => {
             if !s("message").is_empty() {
@@ -272,11 +272,16 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
             let root = local_root().ok_or_else(|| anyhow::anyhow!("run this from inside a git checkout"))?;
             let base = Some(s("base")).filter(|b| !b.is_empty());
             match s("action").as_str() {
-                "" | "diff" => serde_json::to_value(crate::changelog::diff(&root, base.as_deref(), None)?)?,
+                "" | "diff" => {
+                    changelog_items(serde_json::to_value(crate::changelog::diff(&root, base.as_deref(), None)?)?, args)
+                }
                 "check" => {
                     let d = crate::changelog::diff(&root, base.as_deref(), None)?;
                     let c = crate::changelog::check(&root, &d);
-                    json!({ "ok": c.ok, "problems": c.problems, "entries": c.entries.iter().map(|e| json!({ "id": e.id, "type": e.kind, "breaking": e.breaking, "text": e.text })).collect::<Vec<_>>(), "draft": c.draft.map(|e| json!({ "type": e.kind, "breaking": e.breaking, "text": e.text })), "bump": d.bump, "items": d.items })
+                    changelog_items(
+                        json!({ "ok": c.ok, "problems": c.problems, "entries": c.entries.iter().map(|e| json!({ "id": e.id, "type": e.kind, "breaking": e.breaking, "text": e.text })).collect::<Vec<_>>(), "draft": c.draft.map(|e| json!({ "type": e.kind, "breaking": e.breaking, "text": e.text })), "bump": d.bump, "items": d.items }),
+                        args,
+                    )
                 }
                 "add" => {
                     if s("type").is_empty() || s("text").trim().is_empty() {
@@ -359,7 +364,20 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 other => anyhow::bail!("unknown action `{other}`"),
             }
         }
-        "list_nodes" => c.get("/nodes").await?,
+        "list_nodes" => {
+            let mut v = c.get("/nodes").await?;
+            // A node's 90-point CPU and memory histories, as min / average / max / last.
+            if !super::budget::detail(args) {
+                for n in v.as_array_mut().into_iter().flatten() {
+                    for k in ["cpu_history", "mem_history"] {
+                        if let Some(h) = n.get(k).cloned() {
+                            n[k] = super::budget::series(&h);
+                        }
+                    }
+                }
+            }
+            v
+        }
         "dependencies" => {
             let mut q = String::from("/deps");
             if !s("project").is_empty() {
@@ -479,7 +497,10 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 let ds = c.get(&dq).await?;
                 let issues = design_issues_view(&ds, &s("app"), &s("component"));
                 if want_issues {
-                    return Ok(issues);
+                    let all = issues.as_array().cloned().unwrap_or_default();
+                    let summary = json!({ "issues": all.len(), "by_kind": super::budget::counts(&all, "kind"), "by_severity": super::budget::counts(&all, "severity") });
+                    let (shown, page) = super::budget::page(all, args, 200, super::budget::BUDGET, "issues");
+                    return Ok(json!({ "summary": summary, "issues": shown, "page": page }));
                 }
                 let mut v = v;
                 if issues.as_array().is_some_and(|a| !a.is_empty()) {
@@ -660,4 +681,18 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
         }
         other => anyhow::bail!("unknown tool `{other}`"),
     })
+}
+
+/// A changelog diff or check with its items paged: counts by change and kind first.
+fn changelog_items(mut v: Value, args: &Value) -> Value {
+    let items = v["items"].as_array().cloned().unwrap_or_default();
+    v["summary"] = json!({
+        "items": items.len(),
+        "by_change": super::budget::counts(&items, "change"),
+        "by_kind": super::budget::counts(&items, "kind"),
+    });
+    let (shown, page) = super::budget::page(items, args, 500, super::budget::BUDGET, "items");
+    v["items"] = json!(shown);
+    v["items_page"] = page;
+    v
 }
