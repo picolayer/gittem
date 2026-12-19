@@ -22,6 +22,8 @@ pub(super) async fn find_references(c: &Client, args: &Value) -> anyhow::Result<
     let mut precise_note = String::from(
         "; matched by name, not checked by a language server (run from the project's checkout for exact uses)",
     );
+    // The language server is still reading the project: say so first, and when to ask again.
+    let mut loading: Option<String> = None;
     if let Some(root) = local_root() {
         let mut found: Vec<(String, u64, String, String)> = Vec::new();
         let mut server = String::new();
@@ -55,10 +57,8 @@ pub(super) async fn find_references(c: &Client, args: &Value) -> anyhow::Result<
                     }
                 }
                 Some("loading") => {
-                    precise_note = format!(
-                        "; {} is still loading the project, so these are name matches (ask again in a minute for exact ones)",
-                        a["server"].as_str().unwrap_or("the language server")
-                    );
+                    loading = Some(a["server"].as_str().unwrap_or("the language server").to_string());
+                    precise_note = String::new();
                     ok = false;
                     break;
                 }
@@ -73,7 +73,35 @@ pub(super) async fn find_references(c: &Client, args: &Value) -> anyhow::Result<
             }
         }
         if ok && !server.is_empty() {
-            return Ok(Value::String(precise_view(&defs, found, &server, limit as usize)));
+            // What the server may not see (a package re-exporting the name lazily, an alias):
+            // files that import the definition, directly or through such a package, and use the
+            // name, but aren't in the server's answer. Listed apart, as unconfirmed.
+            let mut by_name: Vec<(String, u64, String, String)> = Vec::new();
+            for d in &defs {
+                let Ok(r) = c
+                    .get(&format!(
+                        "/code/references/{}?limit=1000&all=false{}",
+                        urlencode(d["id"].as_str().unwrap_or("")),
+                        proj(args, false)
+                    ))
+                    .await
+                else {
+                    continue;
+                };
+                for x in r["references"].as_array().into_iter().flatten().filter(|x| x["linked"] == true) {
+                    by_name.push((
+                        x["path"].as_str().unwrap_or("").to_string(),
+                        x["line"].as_u64().unwrap_or(0),
+                        String::new(),
+                        x["snippet"].as_str().unwrap_or("").to_string(),
+                    ));
+                }
+            }
+            let confirmed: std::collections::HashSet<String> = found.iter().map(|r| r.0.clone()).collect();
+            let aliases = aliases(&name, found.iter().chain(&by_name));
+            by_name.retain(|r| !confirmed.contains(&r.0));
+            by_name.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+            return Ok(Value::String(precise_view(&defs, found, by_name, &aliases, &server, limit as usize)));
         }
     }
     // (path, line, in, code)
@@ -126,6 +154,11 @@ pub(super) async fn find_references(c: &Client, args: &Value) -> anyhow::Result<
         }
     }
     let mut out = String::new();
+    if let Some(server) = &loading {
+        out.push_str(&format!(
+            "Not exact: {server} is still loading this project, so these are name matches. Ask again in about 30 s for the exact uses.\n\n"
+        ));
+    }
     for d in &defs {
         out.push_str(&format!(
             "{} {} — {}\n",
@@ -133,6 +166,9 @@ pub(super) async fn find_references(c: &Client, args: &Value) -> anyhow::Result<
             d["name"].as_str().unwrap_or(""),
             def_line(d)
         ));
+    }
+    for a in aliases(&name, refs.iter()).iter().chain(alias_of(&defs).iter()) {
+        out.push_str(&format!("{a}\n"));
     }
     let files: std::collections::BTreeSet<&str> = refs.iter().map(|r| r.0.as_str()).collect();
     out.push_str(&format!("{} uses shown in {} files", refs.len(), files.len()));
@@ -173,9 +209,64 @@ pub(super) async fn find_references(c: &Client, args: &Value) -> anyhow::Result<
     Ok(Value::String(out.trim_end().to_string()))
 }
 
-/// Exact references (from a language server), grouped like name-based ones: by file, then by the
-/// symbol each use sits in (from parsing the agent's checkout).
-fn precise_view(defs: &[Value], mut refs: Vec<(String, u64, String, String)>, server: &str, limit: usize) -> String {
+/// Other names bound to this one at the top level (`Alias = Name`), from the uses found: their uses
+/// are uses of the same thing under another name.
+fn aliases<'a>(name: &str, refs: impl Iterator<Item = &'a (String, u64, String, String)>) -> Vec<String> {
+    let Ok(re) = regex::Regex::new(&format!(r"^([A-Za-z_]\w*)\s*(?::\s*[\w\[\]., ]+)?=\s*{}\s*$", regex::escape(name)))
+    else {
+        return vec![];
+    };
+    let mut out: Vec<String> = Vec::new();
+    for r in refs {
+        if let Some(m) = re.captures(r.3.trim()).and_then(|c| c.get(1))
+            && m.as_str() != name
+        {
+            let line = format!(
+                "Also bound to `{}` ({}:{}): its uses are uses of this under that name; find_references {} lists them.",
+                m.as_str(),
+                r.0,
+                r.1,
+                m.as_str()
+            );
+            if !out.contains(&line) {
+                out.push(line);
+            }
+        }
+    }
+    out
+}
+
+/// The name a definition is an alias of (`Alias = Name`), from its signature.
+fn alias_of(defs: &[Value]) -> Vec<String> {
+    defs.iter()
+        .filter_map(|d| {
+            let name = d["name"].as_str()?;
+            let sig = d["sig"].as_str()?.trim();
+            let target = sig.strip_prefix(name)?.trim_start().strip_prefix('=')?.trim();
+            (!target.is_empty()
+                && target != name
+                && target.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.'))
+            .then(|| {
+                format!(
+                    "`{name}` is another name for `{target}`: find_references {target} lists the uses under that name."
+                )
+            })
+        })
+        .collect()
+}
+
+/// References from a language server, grouped like name-based ones: by file, then by the symbol
+/// each use sits in (from parsing the agent's checkout). Name matches in files that import the
+/// definition (directly or through a re-exporting package) but that the server didn't list come
+/// after, marked unconfirmed: with any, the answer isn't called exact.
+fn precise_view(
+    defs: &[Value],
+    mut refs: Vec<(String, u64, String, String)>,
+    unconfirmed: Vec<(String, u64, String, String)>,
+    aliases: &[String],
+    server: &str,
+    limit: usize,
+) -> String {
     let total = refs.len();
     refs.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
     // Tests last: callers in the product code first.
@@ -199,8 +290,22 @@ fn precise_view(defs: &[Value], mut refs: Vec<(String, u64, String, String)>, se
             def_line(d)
         ));
     }
+    for a in aliases.iter().cloned().chain(alias_of(defs)) {
+        out.push_str(&format!("{a}\n"));
+    }
     let files: std::collections::BTreeSet<&str> = refs.iter().map(|r| r.0.as_str()).collect();
-    out.push_str(&format!("{} uses in {} files (exact, from {server})", total, files.len()));
+    let extra: std::collections::BTreeSet<&str> = unconfirmed.iter().map(|r| r.0.as_str()).collect();
+    if extra.is_empty() {
+        out.push_str(&format!("{} uses in {} files (exact, from {server})", total, files.len()));
+    } else {
+        out.push_str(&format!(
+            "{} uses in {} files confirmed by {server}, and {} more in {} files that import it (directly or through a package that re-exports it) and use the name, which {server} didn't confirm: not exact",
+            total,
+            files.len(),
+            unconfirmed.len(),
+            extra.len()
+        ));
+    }
     if total > refs.len() {
         out.push_str(&format!("; first {} shown (raise limit)", refs.len()));
     }
@@ -225,6 +330,19 @@ fn precise_view(defs: &[Value], mut refs: Vec<(String, u64, String, String)>, se
             for r in refs.iter().filter(|r| r.0 == f && r.2 == within) {
                 out.push_str(&format!("    {}\t{}\n", r.1, cut(&r.3, 160)));
             }
+        }
+    }
+    if !extra.is_empty() {
+        out.push_str(&format!("\nUnconfirmed (same name, the file imports it; {server} didn't list them):\n"));
+        let mut order: Vec<&str> = extra.into_iter().collect();
+        order.sort_by_key(|p| crate::index::is_test_path(p));
+        let shown = order.len().min(limit);
+        for f in &order[..shown] {
+            let lines: Vec<String> = unconfirmed.iter().filter(|r| r.0 == *f).map(|r| r.1.to_string()).collect();
+            out.push_str(&format!("{f}  (lines {})\n", lines.join(", ")));
+        }
+        if order.len() > shown {
+            out.push_str(&format!("… {} more files (raise limit)\n", order.len() - shown));
         }
     }
     out.trim_end().to_string()

@@ -533,4 +533,52 @@ mod tests {
         assert!(deps("src/mypkg/inner.py").is_empty(), "inside a package, `import json` is absolute: not a sibling");
         let _ = std::fs::remove_dir_all(&d);
     }
+    /// A package that re-exports a name lazily (PEP 562 `__getattr__`, `TYPE_CHECKING`, `__all__`):
+    /// callers importing the package use the definition; a module with its own one doesn't.
+    #[test]
+    fn python_package_reexports_link_callers() {
+        let d = std::env::temp_dir().join(format!("gm-reexports-{}", uuid::Uuid::new_v4().simple()));
+        let w = |p: &str, s: &str| {
+            let f = d.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, s).unwrap();
+        };
+        w("pyproject.toml", "[project]\nname = 'shop'\n");
+        w("src/shop/__init__.py", "");
+        w(
+            "src/shop/billing/__init__.py",
+            "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from .ledger import InvoiceReader, InvoiceService\n\n__all__ = [\"InvoiceReader\", \"InvoiceService\"]\n\n_LAZY = {\"InvoiceReader\": \".ledger\", \"InvoiceService\": \".ledger\"}\n\n\ndef __getattr__(name):\n    import importlib\n\n    return getattr(importlib.import_module(_LAZY[name], __name__), name)\n",
+        );
+        w(
+            "src/shop/billing/ledger.py",
+            "class InvoiceService:\n    def total(self):\n        return 0\n\n\nInvoiceReader = InvoiceService\n",
+        );
+        w(
+            "src/shop/api/reports.py",
+            "from shop.billing import InvoiceReader\n\n\ndef monthly():\n    return InvoiceReader().total()\n",
+        );
+        w("src/shop/api/direct.py", "from shop.billing.ledger import InvoiceReader\n\nREADER = InvoiceReader()\n");
+        w("src/shop/legacy.py", "class InvoiceReader:\n    pass\n\n\ndef old():\n    return InvoiceReader()\n");
+        let idx = crate::index::CodeIndex::build(&d).unwrap();
+        let i = idx.symbol_at("src/shop/billing/ledger.py", "InvoiceReader", None).unwrap();
+        let mut uses: Vec<(String, Option<bool>)> = idx
+            .references(i, 100, true)
+            .0
+            .into_iter()
+            .filter(|r| r.path != "src/shop/billing/ledger.py")
+            .map(|r| (r.path, r.linked))
+            .collect();
+        uses.sort();
+        uses.dedup();
+        assert_eq!(
+            uses,
+            vec![
+                ("src/shop/api/direct.py".into(), Some(true)),
+                ("src/shop/api/reports.py".into(), Some(true)),
+                ("src/shop/billing/__init__.py".into(), Some(true)),
+                ("src/shop/legacy.py".into(), Some(false)),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
