@@ -1041,7 +1041,9 @@ gm explore [OPTIONS] <TEXT>     # TEXT `-` reads it from stdin, e.g. a pasted is
 | `--limit <N>` | Files to show (default 10) |
 | `--budget <N>` | Also print the best symbols' code, up to N characters |
 | `--tests` | Rank test files like code (by default they come after it) |
-| `--json` | The files, scores, reasons and symbols as JSON |
+| `--json` | The files, scores, reasons, symbols and confidence as JSON |
+
+When nothing stands out, the first line says so (`low confidence: …`) and what to try instead. How files are ranked is under the [`explore`](mcp.md#explore) MCP tool.
 
 ```
 $ gm explore --limit 2 "cache plugin: last-failed mode runs every test when the failed file was deleted"

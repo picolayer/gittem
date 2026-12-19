@@ -13,8 +13,9 @@
 //!   it gives.
 //!
 //! Test files come after code unless the question is about tests, and so do demos, examples and
-//! benchmarks unless it's about them. Each result says why it is there. No model is involved: the
-//! same tree and question give the same answer.
+//! benchmarks unless it's about them. Each result says why it is there, and the answer says how
+//! clearly the first file is the one. No model is involved: the same tree and question give the
+//! same answer.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -228,11 +229,22 @@ pub struct FileHit {
     pub symbols: Vec<SymbolHit>,
 }
 
+/// How clearly the first file is the answer.
+#[derive(Debug, Clone, Serialize)]
+pub struct Confidence {
+    /// `high`: the first file defines or is a name the question gives, and leads the rest;
+    /// `low`: nothing stands out, so the list is a guess; `medium` otherwise.
+    pub level: &'static str,
+    /// Why, and for `low`, what to try instead.
+    pub why: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Explored {
     /// The search terms that weighed most, best first.
     pub terms: Vec<String>,
     pub files: Vec<FileHit>,
+    pub confidence: Confidence,
     /// The code of the best symbols, verbatim, within the budget.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub code: String,
@@ -521,6 +533,8 @@ impl CodeIndex {
             }
         }
         order.sort_by(|&a, &b| score[b].total_cmp(&score[a]).then(a.cmp(&b)));
+        let exact = |f: usize| why.get(&f).is_some_and(|w| w.iter().any(|r| is_exact(r)));
+        let exact_first = order.first().is_some_and(|&f| exact(f));
         order.truncate(opt.limit);
 
         let mut files = Vec::with_capacity(order.len());
@@ -557,7 +571,14 @@ impl CodeIndex {
             });
         }
         let code = if opt.budget > 0 { self.code_for(&files, opt.budget) } else { String::new() };
-        Explored { terms: top_terms.iter().take(12).map(|x| x.1.to_string()).collect(), files, code, not_found }
+        let confidence = confidence(&files, exact_first);
+        Explored {
+            terms: top_terms.iter().take(12).map(|x| x.1.to_string()).collect(),
+            files,
+            confidence,
+            code,
+            not_found,
+        }
     }
 
     /// Files whose path is `p` or ends with `/p`.
@@ -656,6 +677,45 @@ fn snake_case(name: &str) -> Option<String> {
 
 /// A long file's symbols outside its best part count this much.
 const OUTSIDE_PART: f32 = 0.7;
+
+/// A reason that says the question names the file or what it defines.
+fn is_exact(reason: &str) -> bool {
+    ["named: ", "module ", "defines "].iter().any(|p| reason.starts_with(p))
+}
+
+/// Whether the first file is clearly the answer: it leads the second by a wide margin, or by a
+/// fair one while matching a name the question gives.
+fn stands_out(first: f32, second: f32, exact: bool) -> bool {
+    let lead = (first - second) / first.max(1e-6);
+    lead >= 0.3 || (exact && lead >= 0.15)
+}
+
+/// How clearly the first file is the answer, from its lead over the next ones and whether the
+/// question names it or what it defines.
+fn confidence(files: &[FileHit], exact: bool) -> Confidence {
+    let s: Vec<f32> = files.iter().map(|f| f.score).collect();
+    let Some(&first) = s.first() else {
+        return Confidence { level: "low", why: "nothing matches the question's words".into() };
+    };
+    let lead = |k: usize| s.get(k).map_or(1.0, |x| (first - x) / first.max(1e-6));
+    if stands_out(first, s.get(1).copied().unwrap_or(0.0), exact) && exact {
+        return Confidence {
+            level: "high",
+            why: "the first file matches a name the question gives and leads the rest".into(),
+        };
+    }
+    if !exact && lead(1) < 0.03 && lead(4) < 0.2 {
+        return Confidence {
+            level: "low",
+            why: format!(
+                "nothing stands out: the first {} files score within {:.0}% of each other and none defines a name the question gives. Try the names of functions, files or error messages from the code, or narrow the question to one behaviour",
+                s.len().min(5),
+                lead(4) * 100.0
+            ),
+        };
+    }
+    Confidence { level: "medium", why: "the first file leads, but on its words alone".into() }
+}
 
 fn hit(s: &Symbol) -> SymbolHit {
     SymbolHit {
