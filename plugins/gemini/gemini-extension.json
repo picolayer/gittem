@@ -1,6 +1,6 @@
 {
   "name": "gittem",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Context from your gittem hub at each step, and gittem's MCP tools for reading code by symbol, checking changes and waiting on CI. Needs gm installed and a gittem hub running.",
   "mcpServers": {
     "gittem": {
