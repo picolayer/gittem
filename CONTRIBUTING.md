@@ -18,6 +18,10 @@ gm check                          # the rules in .gittem/checks.yaml, for your c
 
 [Getting started](docs/guide/getting-started.md) shows how to run a hub against your clone.
 
+### Every feature in the GUI
+
+What agents and the CLI can see, a person can see in the GUI. `pnpm lint` runs `web/scripts/gui-coverage.ts`, which fails when a hub route under `/api` has no caller in `web/src` and isn't in its `AGENT_ONLY` list. That list is for routes only agents need (an agent's edit primitive, a long-poll the GUI gets from its event stream), each with the reason.
+
 ## Commits
 
 Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):
