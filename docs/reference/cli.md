@@ -1088,6 +1088,9 @@ branches:              # the base of a change, gm base, and the hub keeping bran
   rebase_after_commits: 30
   rebase_after_days: 3
   instructions: [CLAUDE.md, docs/agents]   # agent instructions to compare with the base (default: CLAUDE.md, AGENTS.md and GEMINI.md anywhere, .claude/rules, skills, agents and commands, .cursor/rules, Copilot's)
+design:                # gm design: where an app's own system is, when the defaults miss it
+  primitives: [web/src/kit]          # its wrappers around the component library (default: components/ui or components/core)
+  theme: [web/src/theme/palette.ts]  # theme modules or folders whose literal values are the tokens (default: the theme file and its theme/ folder)
 release:               # gm changelog release
   files: [crates/app/Cargo.toml, web/package.json]   # set the new version in these
   tag: v{version}      # the release tag (the default)

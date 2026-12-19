@@ -697,8 +697,15 @@ function TokensView({ app }: { app: DesignApp }) {
   )
   if (app.tokens.length === 0)
     return (
-      <EmptyState icon={SwatchBookIcon} title="No tokens in CSS">
-        {app.theme_file ? (
+      <EmptyState
+        icon={SwatchBookIcon}
+        title={
+          app.tokens_note ? "Unsupported design system" : "No tokens in CSS"
+        }
+      >
+        {app.tokens_note ? (
+          <>{app.tokens_note}.</>
+        ) : app.theme_file ? (
           <>
             This app keeps its theme in code: <Mono>{app.theme_file}</Mono>.
             Agents are pointed there.

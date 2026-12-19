@@ -41,10 +41,18 @@ pub fn guide(ds: &DesignSystem) -> String {
         }
         let colors: Vec<&Token> =
             app.tokens.iter().filter(|t| t.kind == "color" && !t.name.starts_with("--color-")).collect();
+        if let Some(n) = &app.tokens_note {
+            let _ = writeln!(o, "Tokens: {n}.\n");
+        }
         if !colors.is_empty() {
             let _ = writeln!(
                 o,
-                "### Colors\n\nUse these through their utilities (`bg-primary`, `text-muted-foreground`, `border-border`) or `var(--name)`. They switch with the theme.\n"
+                "{}",
+                if colors.iter().all(|t| t.name.starts_with("--")) {
+                    "### Colors\n\nUse these through their utilities (`bg-primary`, `text-muted-foreground`, `border-border`) or `var(--name)`. They switch with the theme.\n"
+                } else {
+                    "### Colors\n\nUse these through the theme (`theme.palette.primary.main`, `sx={{ color: 'primary.main' }}`) or the module that exports them, never as literals.\n"
+                }
             );
             for t in colors.iter().take(60) {
                 let _ = writeln!(
