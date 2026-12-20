@@ -33,7 +33,7 @@ pub struct Cov {
 
 pub fn tracking_enabled(root: &Path) -> bool {
     let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
-    y.lines().any(|l| l.replace(' ', "") == "coverage:track")
+    crate::text::yaml_switch(&y, "coverage", "track")
 }
 
 pub fn running_full(hub: &SharedHub, project: &str) -> bool {

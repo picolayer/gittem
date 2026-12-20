@@ -164,7 +164,7 @@ pub fn auto_enabled(root: &Path) -> bool {
         return false;
     }
     let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
-    !y.lines().any(|l| l.trim().replace(' ', "") == "diagnostics:off")
+    !crate::text::yaml_switch(&y, "diagnostics", "off")
 }
 
 /// The report for a worktree, checking it first if there is none or edits came after it.

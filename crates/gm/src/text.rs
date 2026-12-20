@@ -265,9 +265,29 @@ pub fn xargs_options<'a>(args: &[&'a str]) -> (usize, Option<&'a str>) {
     (i.min(args.len()), file)
 }
 
+/// Whether a YAML file sets the switch `key: value` on a line of its own, read without parsing
+/// the file, so a mistake elsewhere in it doesn't turn the switch off. Spaces don't matter, and
+/// neither does a comment after the value (`diagnostics: off  # slow in this repo`).
+pub fn yaml_switch(yaml: &str, key: &str, value: &str) -> bool {
+    let want = format!("{key}:{value}");
+    yaml.lines().any(|l| {
+        let code = l.split_once(" #").or_else(|| l.split_once("\t#")).map_or(l, |(c, _)| c);
+        code.split_whitespace().collect::<String>() == want
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_a_switch_with_a_comment_after_it() {
+        let y = "version: 1\ndiagnostics: off  # slow here\ncoverage:track\n# coverage: off\n";
+        assert!(yaml_switch(y, "diagnostics", "off"));
+        assert!(yaml_switch(y, "coverage", "track"));
+        assert!(!yaml_switch(y, "coverage", "off"), "a commented-out line isn't a setting");
+        assert!(!yaml_switch("diagnostics: offline\n", "diagnostics", "off"));
+    }
 
     #[test]
     fn encodes_and_formats() {
