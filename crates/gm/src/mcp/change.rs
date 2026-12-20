@@ -170,7 +170,19 @@ pub(super) fn changes_view(r: &Value, page: ChangesPage) -> Value {
 pub(super) fn check_view(r: &Value) -> Value {
     let empty = vec![];
     if r["config_found"] != true {
-        return json!({ "ok": true, "note": "No .gittem/checks.yaml in this project: nothing is enforced." });
+        // Not `ok: true`: nothing was checked, which isn't a pass.
+        let mut v = json!({
+            "ok": null,
+            "checked": 0,
+            "note": "Not a pass: this project has no .gittem/checks.yaml, so nothing was checked.",
+        });
+        if let Some(e) = r["existing"].as_array().filter(|e| !e.is_empty()) {
+            v["repository_checks"] = json!(e);
+            v["hint"] = json!(
+                "Run these yourself before finishing. To have check_changes run them, add each to .gittem/checks.yaml as a `kind: command` check with its `run`."
+            );
+        }
+        return v;
     }
     let failing: Vec<Value> = r["checks"]
         .as_array()

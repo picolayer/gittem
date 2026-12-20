@@ -13,6 +13,7 @@ use regex::Regex;
 mod change;
 mod comments;
 mod engine;
+mod existing;
 mod imports;
 mod parse;
 mod render;
@@ -22,6 +23,7 @@ mod tests;
 
 pub use change::{changed_files, resolve_base};
 pub use engine::{check_message, run_config};
+pub use existing::{Existing, existing};
 pub use imports::{imports, join_norm};
 pub use parse::parse;
 pub use render::render;
@@ -285,6 +287,10 @@ pub struct CheckReport {
     pub summary: Summary,
     /// No parse errors and no failing `error` checks.
     pub ok: bool,
+    /// Without a config: the checks the repository already runs some other way, so "nothing
+    /// configured" doesn't read as a pass.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub existing: Vec<Existing>,
 }
 
 pub fn run(root: &Path, mode: Mode, base: Option<&str>) -> anyhow::Result<CheckReport> {

@@ -410,6 +410,7 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
         parse_errors: cfg.errors.clone(),
         checks: results,
         summary: s,
+        existing: if cfg.found { vec![] } else { super::existing(root) },
     }
 }
 

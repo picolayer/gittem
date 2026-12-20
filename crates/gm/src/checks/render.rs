@@ -7,7 +7,13 @@ pub fn render(r: &CheckReport) -> String {
     use std::fmt::Write;
     let mut o = String::new();
     if !r.config_found {
-        let _ = writeln!(o, "gm check: no {CONFIG_PATH} in {} (nothing to check)", r.root);
+        let _ = writeln!(o, "gm check: no {CONFIG_PATH} in {}: nothing was checked, so this is not a pass", r.root);
+        if !r.existing.is_empty() {
+            let _ = writeln!(o, "This repository's own checks, to run yourself or add as `kind: command` checks:");
+            for e in &r.existing {
+                let _ = writeln!(o, "  {:<28} {}   ({})", e.name, e.run, e.from);
+            }
+        }
         return o;
     }
     let scope = match (r.mode, &r.changed_files) {
