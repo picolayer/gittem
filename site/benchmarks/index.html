@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Benchmarks: gittem</title>
+  <meta name="description" content="gittem's tools measured against what agents use without them: code-context tools, ripgrep, worktree tools, CI and git. On public repositories, with harnesses you can rerun." />
+  <meta property="og:title" content="gittem benchmarks" />
+  <meta property="og:description" content="gittem's tools against the alternatives, on public repositories." />
+  <meta property="og:url" content="https://gittem.com/benchmarks/" />
+  <link rel="icon" href="../favicon.svg?v=3" type="image/svg+xml" />
+  <link rel="icon" type="image/png" sizes="32x32" href="../favicon-32.png?v=3" />
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png?v=3" />
+  <link rel="preload" href="../fonts/jersey25.woff2" as="font" type="font/woff2" crossorigin />
+  <style>
+    @font-face { font-family: "Jersey 25"; src: url("../fonts/jersey25.woff2") format("woff2"); font-display: swap; }
+    :root {
+      --canvas: #ececec;
+      --surface: #f7f7f7;
+      --surface-2: #e2e2e2;
+      --line: #c6c6c6;
+      --ink: #0a0a0a;
+      --ink-2: #3a3a3a;
+      --muted: #6b6b6b;
+      --bar: #858585;
+      --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.65' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .09 -.03'/%3E%3C/filter%3E%3Crect width='100%' height='100%' filter='url(%23n)'/%3E%3C/svg%3E");
+      --pixel: "Jersey 25", var(--mono);
+      --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+      --sans: -apple-system, "SF Pro Text", "Segoe UI", "Inter", system-ui, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --canvas: #111111;
+        --surface: #1a1a1a;
+        --surface-2: #242424;
+        --line: #353535;
+        --ink: #fafafa;
+        --ink-2: #c8c8c8;
+        --muted: #8a8a8a;
+        --bar: #737373;
+        --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.65' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .06 -.02'/%3E%3C/filter%3E%3Crect width='100%' height='100%' filter='url(%23n)'/%3E%3C/svg%3E");
+      }
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+    body { margin: 0; background: var(--grain), var(--canvas); color: var(--ink); font: 16px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+    a { color: inherit; }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+    .label { display: flex; align-items: center; gap: 8px; font: 12px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .label::before { content: ""; width: 8px; height: 8px; background: currentColor; flex: none; }
+
+    nav { display: flex; align-items: center; justify-content: space-between; padding: 24px 0; }
+    .brand { display: block; text-decoration: none; }
+    .brand svg { height: 24px; width: auto; display: block; }
+    .links { display: flex; gap: 24px; font: 12px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    .links a { text-decoration: none; }
+    .links a:hover, .links a[aria-current] { color: var(--ink); }
+
+    header { padding: 72px 0 40px; }
+    h1 { margin: 0; font: 400 100px/0.9 var(--pixel); }
+    .sub { margin: 24px 0 0; font-size: clamp(22px, 3.4vw, 36px); line-height: 1.15; font-weight: 650; letter-spacing: -0.02em; color: var(--muted); }
+    .lede { max-width: 700px; font-size: 18px; color: var(--ink-2); margin: 24px 0 0; }
+
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; padding: 32px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .stats b { display: block; font: 400 50px/1 var(--pixel); }
+    .stats span { display: block; margin-top: 8px; font: 12px/1.5 var(--mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+
+    .toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 32px 0 0; padding: 0; list-style: none; }
+    .toc a { display: inline-block; padding: 6px 10px; font: 12px var(--mono); text-decoration: none; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line); }
+    .toc a:hover { border-color: var(--ink); color: var(--ink); }
+
+    section { padding: 80px 0 0; scroll-margin-top: 16px; }
+    h2 { margin: 16px 0 16px; font: 400 44px/1 var(--pixel); }
+    h3 { margin: 32px 0 12px; font-size: 17px; letter-spacing: -0.01em; }
+    p { margin: 0 0 16px; max-width: 760px; color: var(--ink-2); }
+    p.what { font-size: 17px; }
+    code { font: 13px var(--mono); background: var(--surface-2); padding: 2px 6px; }
+
+    .scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); margin: 0 0 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    caption { caption-side: top; text-align: left; padding: 16px 16px 0; font: 12px var(--mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+    th, td { padding: 9px 16px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+    thead th { font: 600 11px/1.4 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); vertical-align: bottom; }
+    tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
+    tbody th { font-weight: 600; }
+    td code, th code { white-space: nowrap; }
+    td.n, th.n { text-align: right; font-family: var(--mono); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    tr.me th, tr.me td { color: var(--ink); font-weight: 700; }
+    tr.me td.n { font-weight: 700; }
+    td.dim, span.dim { color: var(--muted); }
+    .glance td { font-size: 14px; }
+    .glance th a { text-decoration: none; }
+    .glance th a:hover { text-decoration: underline; }
+    .glance td:last-child { color: var(--muted); }
+
+    /* Bar tables: the table is the chart. One measure per table; gittem's bar is ink, the others grey. */
+    td.bar { width: 45%; min-width: 160px; vertical-align: middle; padding-right: 24px; }
+    td.bar span { display: block; height: 10px; width: max(2px, calc(var(--v) * 100%)); background: var(--bar); border-radius: 0 4px 4px 0; }
+    tr.me td.bar span { background: var(--ink); }
+    .bars tbody tr:hover, .bars tbody tr:focus-visible { background: var(--surface-2); outline: none; }
+
+    .behind { margin: 0 0 16px; padding: 16px 20px; max-width: 760px; background: var(--surface); border-left: 3px solid var(--ink); font-size: 15px; color: var(--ink-2); }
+    .behind b { display: block; margin-bottom: 4px; font: 600 11px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); }
+    .behind ul { margin: 0; padding-left: 18px; }
+    .rerun { margin: 0 0 8px; font: 13px/1.6 var(--mono); color: var(--muted); }
+    .rerun a { color: var(--ink-2); }
+    ul.plain { margin: 0 0 16px; padding-left: 20px; max-width: 760px; color: var(--ink-2); }
+    ul.plain li { margin: 0 0 6px; }
+
+    #tip { position: fixed; z-index: 10; pointer-events: none; max-width: 300px; padding: 8px 12px; background: var(--ink); color: var(--surface); font: 12px/1.5 var(--mono); opacity: 0; transition: opacity 80ms; }
+    #tip.on { opacity: 1; }
+
+    footer { margin-top: 96px; padding: 32px 0 48px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; color: var(--muted); font: 12px var(--mono); letter-spacing: 0.04em; text-transform: uppercase; }
+    footer svg { height: 16px; width: auto; display: block; color: var(--ink); }
+    footer a { text-decoration: none; }
+    footer a:hover { color: var(--ink); }
+
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } #tip { transition: none; } }
+    @media (max-width: 820px) {
+      header { padding-top: 40px; }
+      h1 { font-size: 64px; }
+      h2 { font-size: 40px; }
+      .stats { grid-template-columns: 1fr 1fr; }
+      .links .hide-sm { display: none; }
+      th, td { padding: 8px 10px; }
+      td.bar { min-width: 100px; }
+      .scroll table { min-width: 640px; }
+      .scroll table.glance, .scroll table.wide { min-width: 820px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="/" aria-label="gittem home">
+        <svg viewBox="30 -750 2820 930" role="img" aria-label="gittem"><path fill="currentColor" d="M210 -210V-180H330V-210H360V-450H210V-420H180V-210ZM180 0V30H210V60H330V30H360V-90H330V-60H150V-90H90V-120H60V-180H30V-450H60V-510H90V-540H150V-570H510V60H480V120H450V150H390V180H150V150H90V120H60V60H30V0ZM780 -750V-630H630V-750ZM780 -540V0H630V-540ZM1080 -150V-120H1170V0H1020V-30H960V-60H930V-120H900V-420H840V-540H900V-600H930V-630H960V-660H990V-690H1020V-720H1050V-540H1170V-420H1050V-150ZM1440 -150V-120H1530V0H1380V-30H1320V-60H1290V-120H1260V-420H1200V-540H1260V-600H1290V-630H1320V-660H1350V-690H1380V-720H1410V-540H1530V-420H1410V-150ZM1770 -150V-120H1890V-150H1920V-180H2070V-120H2040V-60H2010V-30H1950V0H1710V-30H1650V-60H1620V-120H1590V-450H1620V-510H1650V-540H1710V-570H1950V-540H2010V-510H2040V-450H2070V-240H1740V-150ZM1740 -420V-330H1920V-420H1890V-450H1770V-420ZM2340 -450V-420H2310V0H2160V-570H2310V-540H2340V-570H2490V-540H2520V-510H2550V-540H2580V-570H2730V-540H2790V-510H2820V-450H2850V0H2700V-420H2670V-450H2610V-420H2580V0H2430V-420H2400V-450Z"/></svg>
+      </a>
+      <div class="links">
+        <a class="hide-sm" href="/#features">Features</a>
+        <a href="/benchmarks/" aria-current="page">Benchmarks</a>
+        <a class="hide-sm" href="/#start">Try it</a>
+        <a href="https://github.com/picolayer/gittem">Source</a>
+      </div>
+    </nav>
+
+    <header>
+      <h1>Benchmarks</h1>
+      <p class="sub">gittem against what agents use without it.</p>
+      <p class="lede">Almost every number here was measured on public repositories, with a harness in the repository, so you can run it again. Where another tool does better, the page says so. Measured in December 2026.</p>
+    </header>
+
+    <div class="stats">
+      <div><b>0.73</b><span>recall@10 finding the files for an issue; next best 0.55</span></div>
+      <div><b>95–97%</b><span>fewer tokens to read a function or its callers</span></div>
+      <div><b>0.3 s</b><span>median full index; other tools 5–95 s</span></div>
+      <div><b>0.07 s</b><span>to a ready worktree, with a spare</span></div>
+    </div>
+
+    <ul class="toc" aria-label="Sections">
+      <li><a href="#glance">At a glance</a></li>
+      <li><a href="#explore">Files for an issue</a></li>
+      <li><a href="#read">Reading code</a></li>
+      <li><a href="#callers">Callers</a></li>
+      <li><a href="#tests">Tests for a change</a></li>
+      <li><a href="#index">Index and freshness</a></li>
+      <li><a href="#notes">Notes</a></li>
+      <li><a href="#hooks">Hooks</a></li>
+      <li><a href="#worktrees">Worktrees</a></li>
+      <li><a href="#remote">Tests on another machine</a></li>
+      <li><a href="#ci">CI</a></li>
+      <li><a href="#conflicts">Conflicts</a></li>
+      <li><a href="#session">Effects and resources</a></li>
+      <li><a href="#private">A private repository</a></li>
+      <li><a href="#gaps">Not compared yet</a></li>
+      <li><a href="#method">Method</a></li>
+    </ul>
+
+    <section id="glance">
+      <div class="label">Summary</div>
+      <h2>At a glance</h2>
+      <div class="scroll">
+        <table class="glance">
+          <thead><tr><th scope="col">What an agent needs</th><th scope="col">gittem</th><th scope="col">Compared with</th><th scope="col">Result</th><th scope="col">Where gittem is behind</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="#explore">The files to change for an issue</a></th><td><code>explore</code></td><td>8 code-context tools, grep</td><td>recall@10 0.73 on 51 tasks; next best 0.55</td><td>Go: Graphify 0.73 against 0.70</td></tr>
+            <tr><th scope="row"><a href="#read">One function's code</a></th><td><code>read_symbol</code></td><td>ripgrep, then read the file</td><td>97% fewer tokens; 69% fewer than a 120-line window</td><td>2 of 40 not found: generated files</td></tr>
+            <tr><th scope="row"><a href="#read">Who calls a function</a></th><td><code>find_references</code></td><td><code>rg -w -C 10</code></td><td>95% fewer tokens</td><td>1 of 30 not found: a Rust macro block</td></tr>
+            <tr><th scope="row"><a href="#read">Code of a given shape</a></th><td><code>ast_search</code></td><td>ripgrep</td><td>only the matches: 6 of grep's 99 lines</td><td>shows at most 500 matches</td></tr>
+            <tr><th scope="row"><a href="#callers">Every caller, precisely (Go)</a></th><td><code>find_references</code></td><td>8 tools, against gopls</td><td>precision 1.00; recall 0.93 and 1.00</td><td>gortex: recall 0.99 on prometheus</td></tr>
+            <tr><th scope="row"><a href="#tests">The tests a commit needs</a></th><td><code>gm test --affected</code></td><td>6 tools, grep</td><td>astropy: all 20 commits; scikit-learn 11 of 20</td><td>CBM finds all 20 on scikit-learn, by running the whole suite</td></tr>
+            <tr><th scope="row"><a href="#index">An index that's ready and fresh</a></th><td>the hub's index</td><td>8 code-context tools</td><td>0.3 s median, 135 MiB peak; kubernetes in 3.5 s</td><td>freshness: gortex 0.45 s against 0.57 s</td></tr>
+            <tr><th scope="row"><a href="#notes">Notes that survive edits</a></th><td><code>notes</code></td><td>sgx</td><td>19 of 20 right with <code>--watch body</code>; sgx 17</td><td>by default 16 of 20</td></tr>
+            <tr><th scope="row"><a href="#hooks">Hooks that don't slow the agent</a></th><td>context hooks</td><td>sgx, CBM, codegraph</td><td>9–10 ms per tool call</td><td>session start on vscode: 1.5 s</td></tr>
+            <tr><th scope="row"><a href="#worktrees">A worktree ready to build</a></th><td><code>gm worktree new</code></td><td>clove, rift, worktrunk, wtp, gtr, git worktree</td><td>0.15–1.15 s; 0.07–0.19 s with a spare</td><td>next.js without a spare: clove 1.10 s against 1.15 s</td></tr>
+            <tr><th scope="row"><a href="#remote">Tests on another machine</a></th><td>jobs on nodes</td><td>CI with a restored build cache</td><td>Rust tests 43 s → 34 s, within 0.6 s of your own machine; a type-check 1.8 s → 0.6 s</td><td>a new machine's first build: no shared cache yet</td></tr>
+            <tr><th scope="row"><a href="#remote">A change on a second machine</a></th><td>sync</td><td><code>git fetch</code></td><td>23 ms after a one-line change, against 175 ms</td><td>a first copy of 10,000 files: 3.5 s, <code>git clone</code> 2.0 s</td></tr>
+            <tr><th scope="row"><a href="#ci">Why CI failed</a></th><td><code>ci_failure</code></td><td>the job's log</td><td>156 times smaller; 19 lines median</td><td>4 of 33 runs had no log to read</td></tr>
+            <tr><th scope="row"><a href="#ci">Knowing when CI is done</a></th><td><code>gm wait</code></td><td>polling (<code>gh run watch</code>, every 3 s)</td><td>woke 0.21 s after a job failed</td><td>–</td></tr>
+            <tr><th scope="row"><a href="#ci">Whether a pull request is ready</a></th><td><code>ready</code></td><td>GitHub's merge state</td><td>agreed wherever GitHub's answer doesn't depend on who asks</td><td>no required checks: any failing check means "not ready"</td></tr>
+            <tr><th scope="row"><a href="#conflicts">Work that breaks other work</a></th><td>conflicts</td><td>finding out at merge</td><td>flagged in 4–10 s on 11 repositories</td><td>Java, Kotlin, Ruby, PHP and C aren't indexed</td></tr>
+            <tr><th scope="row"><a href="#session">What a session left behind</a></th><td>effects</td><td>the agent's transcript</td><td>73 of 2,466 commands flagged, all lasting</td><td>a push or new PR needs the command's output</td></tr>
+            <tr><th scope="row"><a href="#session">Docker only when it's needed</a></th><td>resources</td><td>leaving it running</td><td>17 of 2,466 commands needed it; 10–17 ms a command</td><td>Docker only, so far</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="explore">
+      <div class="label">explore</div>
+      <h2>The files for an issue</h2>
+      <p class="what">Given only an issue's text, does the tool put the files the fix changed in its top 10? 51 sealed tasks from SWE-bench Verified and SWE-bench Multilingual, on 13 repositories in Python, Go, Rust and TypeScript. Each tool was built from source and run in the same Linux VM (6 CPUs, 12 GiB) with no network. gittem wasn't tuned on these tasks.</p>
+      <div class="scroll">
+        <table class="bars">
+          <caption>recall@10, all 51 tasks (higher is better)</caption>
+          <thead><tr><th scope="col">Tool</th><th scope="col"><span class="sr">bar</span></th><th scope="col" class="n">recall@10</th><th scope="col" class="n">recall@5</th><th scope="col" class="n">MRR</th></tr></thead>
+          <tbody>
+            <tr class="me" tabindex="0" data-tip="Python 1.00 · Go 0.70 · Rust 0.75 · TS/JS 0.43"><th scope="row">gittem</th><td class="bar"><span style="--v:.73"></span></td><td class="n">0.73</td><td class="n">0.66</td><td class="n">0.50</td></tr>
+            <tr tabindex="0" data-tip="Python 0.73 · Go 0.37 · Rust 0.75 · TS/JS 0.32"><th scope="row">codebase-memory-mcp (CBM)</th><td class="bar"><span style="--v:.55"></span></td><td class="n">0.55</td><td class="n">0.45</td><td class="n">0.28</td></tr>
+            <tr tabindex="0" data-tip="Python 0.60 · Go 0.73 · Rust 0.29 · TS/JS 0.30"><th scope="row">Graphify</th><td class="bar"><span style="--v:.47"></span></td><td class="n">0.47</td><td class="n">0.28</td><td class="n">0.19</td></tr>
+            <tr tabindex="0" data-tip="Python 0.67 · Go 0.17 · Rust 0.33 · TS/JS 0.36"><th scope="row">sgx</th><td class="bar"><span style="--v:.41"></span></td><td class="n">0.41</td><td class="n">0.30</td><td class="n">0.24</td></tr>
+            <tr tabindex="0" data-tip="Python 0.67 · Go 0.43 · Rust 0.38 · TS/JS 0.14"><th scope="row">gortex (<code>explore</code>)</th><td class="bar"><span style="--v:.41"></span></td><td class="n">0.41</td><td class="n">0.33</td><td class="n">0.28</td></tr>
+            <tr tabindex="0" data-tip="Python 0.73 · Go 0.33 · Rust 0.33 · TS/JS 0.14"><th scope="row">codegraph</th><td class="bar"><span style="--v:.40"></span></td><td class="n">0.40</td><td class="n">0.34</td><td class="n">0.26</td></tr>
+            <tr tabindex="0" data-tip="Python 0.60 · Go 0.17 · Rust 0.38 · TS/JS 0.29"><th scope="row">repowise</th><td class="bar"><span style="--v:.38"></span></td><td class="n">0.38</td><td class="n">0.23</td><td class="n">0.22</td></tr>
+            <tr tabindex="0" data-tip="Python 0.40 · Go 0.40 · Rust 0.25 · TS/JS 0.23"><th scope="row">GitNexus</th><td class="bar"><span style="--v:.32"></span></td><td class="n">0.32</td><td class="n">0.18</td><td class="n">0.09</td></tr>
+            <tr tabindex="0" data-tip="Python 0.40 · Go 0.03 · Rust 0.12 · TS/JS 0.07 · 2 timeouts"><th scope="row">Serena</th><td class="bar"><span style="--v:.17"></span></td><td class="n">0.17</td><td class="n">0.12</td><td class="n">0.09</td></tr>
+            <tr tabindex="0" data-tip="Python 0.27 · Go 0.13 · Rust 0.17 · TS/JS 0.07"><th scope="row">grep and the file tree</th><td class="bar"><span style="--v:.16"></span></td><td class="n">0.16</td><td class="n">0.06</td><td class="n">0.06</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Median query time: gittem 0.13 s, sgx 0.41 s, codegraph 0.60 s, gortex 0.62 s, CBM 1.1 s, GitNexus 1.2 s, Graphify 2.2 s, repowise 2.3 s, Serena 10.4 s. Median update after a checkout: gittem 0.35 s, gortex 0.56 s, the others 5.6–85 s.</p>
+      <div class="behind"><b>Where gittem is behind</b><ul>
+        <li>In Go, Graphify's recall@10 is 0.73 and gittem's 0.70. gittem leads in Python (1.00), Rust (0.75, tied with CBM) and TypeScript (0.43, sgx 0.36).</li>
+        <li>On 8 of 51 tasks another tool put a changed file in its top 10 and gittem didn't (2 each on hugo, nushell, vuejs/core and preact). Where gittem misses, its top 10 holds demo, benchmark and website files, tests and <code>.d.ts</code> declarations.</li>
+      </ul></div>
+      <p class="rerun">Rerun: <a href="https://github.com/picolayer/gittem/tree/main/bench/context">bench/context</a>, round 3. Tasks, pins and every tool's rows are committed.</p>
+    </section>
+
+    <section id="read">
+      <div class="label">read_symbol · find_references · ast_search</div>
+      <h2>Reading code</h2>
+      <p class="what">What an agent puts in its context to answer a question, with gittem's tools and without them. Without them, a careful agent runs ripgrep, then reads the file. The questions come from five public repositories by a fixed rule: a seeded sample of functions defined once, outside tests, 8 to show and 6 to find the callers of, plus two code shapes per language. Tokens are bytes divided by 4.</p>
+      <div class="scroll">
+        <table>
+          <caption>Tokens in context, all five repositories (a question gittem got wrong or answered in part is counted, not summed)</caption>
+          <thead><tr><th scope="col">Question</th><th scope="col">Without gittem</th><th scope="col" class="n">Compared</th><th scope="col" class="n">Without gittem</th><th scope="col" class="n">gittem</th><th scope="col" class="n">Fewer</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Show one function</th><td>ripgrep for the definition, then read the file</td><td class="n">38 of 40</td><td class="n">327,934</td><td class="n">10,189</td><td class="n">97%</td></tr>
+            <tr><th scope="row">Show one function</th><td>the same, reading 120 lines around it</td><td class="n">38 of 40</td><td class="n">33,144</td><td class="n">10,189</td><td class="n">69%</td></tr>
+            <tr><th scope="row">Who calls it</th><td><code>rg -n -w -C 10 NAME</code></td><td class="n">29 of 30</td><td class="n">184,710</td><td class="n">8,501</td><td class="n">95%</td></tr>
+            <tr><th scope="row">Code by shape</th><td>a ripgrep regex for it</td><td class="n">8 of 10</td><td class="n">33,521</td><td class="n">11,139</td><td class="n">67%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="scroll">
+        <table class="wide">
+          <caption>Per repository</caption>
+          <thead><tr><th scope="col">Repository</th><th scope="col" class="n">Show a function<br>tokens, without → gittem</th><th scope="col" class="n">Who calls it<br>tokens, without → gittem</th><th scope="col">Code by shape: lines grep returns → matches</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">django <span class="dim">Python</span></th><td class="n">126,324 → 1,307</td><td class="n">20,221 → 1,212</td><td>swallowed exceptions 99 → 6; naive <code>datetime.now()</code> 144 → 84</td></tr>
+            <tr><th scope="row">docusaurus <span class="dim">TypeScript</span></th><td class="n">11,493 → 1,774</td><td class="n">30,030 → 1,323</td><td>effects that run once 45 → 7; JSON round trips 6 → 1</td></tr>
+            <tr><th scope="row">prometheus <span class="dim">Go</span></th><td class="n">32,909 → 1,364 <span class="dim">(6 of 8)</span></td><td class="n">53,730 → 2,236</td><td>errors returned unwrapped 1,718 → 200; goroutines started inline 149 → 123</td></tr>
+            <tr><th scope="row">tokio <span class="dim">Rust</span></th><td class="n">85,571 → 3,181</td><td class="n">50,906 → 1,979 <span class="dim">(5 of 6)</span></td><td><code>unwrap()</code> 2,528 → 1,594; <code>unsafe</code> blocks 589 → 514 <span class="dim">(both cut at 500)</span></td></tr>
+            <tr><th scope="row">jellyfin <span class="dim">C#</span></th><td class="n">71,637 → 2,563</td><td class="n">29,824 → 1,751</td><td>blocking on <code>.Result</code> 95 → 92; <code>Task.Run</code> 17 → 17</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The window is cheaper than the whole file, but it can cut a long function short or hold several short ones. <code>ast_search</code> doesn't save tokens the same way: it returns only the code that has the shape asked for, where grep returns every line that mentions it.</p>
+      <div class="behind"><b>Where gittem is behind</b><ul>
+        <li><code>read_symbol</code> found nothing for 2 of 40 functions, both in prometheus's generated protobuf files (<code>*.pb.go</code>). The index skips generated code.</li>
+        <li><code>find_references</code> found nothing for 1 of 30, a tokio function defined inside a <code>cfg_rt_multi_thread! { … }</code> block. Code inside a macro call isn't indexed.</li>
+        <li><code>ast_search</code> shows at most 500 matches: on tokio, 1,594 <code>unwrap()</code> calls were cut to 500. Those rows are left out of the totals.</li>
+      </ul></div>
+      <p class="rerun">Rerun: <code>python3 perf/ast/bench.py --repo PATH --lang python</code> (<a href="https://github.com/picolayer/gittem/blob/main/perf/ast/bench.py">perf/ast/bench.py</a>), on the pins in <a href="https://github.com/picolayer/gittem/blob/main/bench/features/repos.json">bench/features/repos.json</a>.</p>
+    </section>
+
+    <section id="callers">
+      <div class="label">find_references</div>
+      <h2>Every caller, precisely</h2>
+      <p class="what">For 30 functions per repository, the callers each tool finds, scored against gopls's call hierarchy at the level of (file, calling function). gittem asks gopls in the hub; where no language server runs, it matches by name and says so.</p>
+      <div class="scroll">
+        <table>
+          <caption>Precision / recall against gopls (higher is better)</caption>
+          <thead><tr><th scope="col">Tool</th><th scope="col" class="n">prometheus</th><th scope="col" class="n">hugo</th></tr></thead>
+          <tbody>
+            <tr class="me"><th scope="row">gittem</th><td class="n">1.00 / 0.93</td><td class="n">1.00 / 1.00</td></tr>
+            <tr><th scope="row">gortex</th><td class="n">1.00 / 0.99</td><td class="n">0.30 / 0.95</td></tr>
+            <tr><th scope="row">Serena</th><td class="n">0.81 / 0.78</td><td class="n">0.95 / 0.93</td></tr>
+            <tr><th scope="row">CBM</th><td class="n">0.94 / 0.92</td><td class="n">0.91 / 0.66</td></tr>
+            <tr><th scope="row">codegraph</th><td class="n">0.82 / 0.93</td><td class="n">0.89 / 0.69</td></tr>
+            <tr><th scope="row">repowise</th><td class="n">0.96 / 0.79</td><td class="n">0.81 / 0.69</td></tr>
+            <tr><th scope="row">GitNexus</th><td class="n">1.00 / 0.76</td><td class="n">0.88 / 0.59</td></tr>
+            <tr><th scope="row">sgx</th><td class="n">1.00 / 0.12</td><td class="n">1.00 / 0.28</td></tr>
+            <tr><th scope="row">Graphify</th><td class="n">0.19 / 0.98</td><td class="n">0.16 / 0.92</td></tr>
+            <tr><th scope="row">grep</th><td class="n">0.09 / 0.98</td><td class="n">0.04 / 0.95</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="behind"><b>Where gittem is behind</b><ul>
+        <li>On prometheus, gortex's recall is 0.99 and gittem's 0.93. All 6 callers gittem missed are inside generated protobuf files.</li>
+      </ul></div>
+      <p class="rerun">Rerun: <a href="https://github.com/picolayer/gittem/tree/main/bench/context">bench/context</a>, B2. The truth from gopls v0.22.0 is committed.</p>
+    </section>
+
+    <section id="tests">
+      <div class="label">gm test --affected · detect_changes</div>
+      <h2>The tests a commit needs</h2>
+      <p class="what">For the 20 newest commits that changed 1–5 library files and a test file, does the tool's selection include the tests the author changed, and how much does it select? Fewer files is better only if recall holds. scikit-learn has 230 test files, astropy 342.</p>
+      <div class="scroll">
+        <table>
+          <caption>Per repository: mean recall · commits with every changed test · median files selected · commits where the answer was the whole suite</caption>
+          <thead><tr><th scope="col">Tool</th><th scope="col" class="n">scikit-learn</th><th scope="col" class="n">astropy</th></tr></thead>
+          <tbody>
+            <tr class="me"><th scope="row">gittem</th><td class="n">0.60 · 11/20 · 34 · 6/20</td><td class="n">1.00 · 20/20 · 222 · 5/20</td></tr>
+            <tr><th scope="row">CBM</th><td class="n">1.00 · 20/20 · 230 · 20/20</td><td class="n">1.00 · 20/20 · 341 · 20/20</td></tr>
+            <tr><th scope="row">codegraph</th><td class="n">0.30 · 5/20 · 153 · 0/20</td><td class="n">1.00 · 20/20 · 283 · 0/20</td></tr>
+            <tr><th scope="row">repowise</th><td class="n">0.38 · 7/20 · 0 · 19/20</td><td class="n">1.00 · 20/20 · 341 · 19/20</td></tr>
+            <tr><th scope="row">gortex</th><td class="n">0.07 · 1/20 · 0 · 0/20</td><td class="n">0.88 · 17/20 · 8 · 0/20</td></tr>
+            <tr><th scope="row">sgx</th><td class="n">0.10 · 1/20 · 4 · 0/20</td><td class="n">0.15 · 3/20 · 0 · 0/20</td></tr>
+            <tr><th scope="row">grep</th><td class="n">0.17 · 3/20 · 2 · 0/20</td><td class="n">0.40 · 7/20 · 2 · 0/20</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>CBM answers "run everything" on every commit, which finds every test by running the whole suite. On pytest (round 2, 20 commits), gittem found every changed test with a median of 28 of 106 files; codegraph also found every test, with 77.</p>
+      <div class="behind"><b>Where gittem is behind</b><ul>
+        <li>On scikit-learn, all 9 commits gittem doesn't fully cover miss one file, <code>test_public_functions.py</code>, which reaches the changed functions through dotted-name strings and <code>importlib</code> rather than imports.</li>
+      </ul></div>
+      <p class="rerun">Rerun: <a href="https://github.com/picolayer/gittem/tree/main/bench/context">bench/context</a>, B4.</p>
+    </section>
+
+    <section id="index">
+      <div class="label">The hub's index</div>
+      <h2>Index and freshness</h2>
+      <p class="what">Time to build a full index, peak memory, and freshness: the time from saving an edited definition to an answer that has it. Medians over 13 repositories, then four large ones alone. One tool at a time, nothing else running.</p>
+      <div class="scroll">
+        <table class="bars">
+          <caption>Full index, median over 13 repositories (lower is better)</caption>
+          <thead><tr><th scope="col">Tool</th><th scope="col"><span class="sr">bar</span></th><th scope="col" class="n">Index</th><th scope="col" class="n">Peak memory</th><th scope="col" class="n">Freshness</th></tr></thead>
+          <tbody>
+            <tr class="me" tabindex="0" data-tip="kubernetes 3.5 s · vscode 8.6 s · home-assistant 4.6 s · roslyn 10.0 s"><th scope="row">gittem</th><td class="bar"><span style="--v:.0032"></span></td><td class="n">0.3 s</td><td class="n">135 MiB</td><td class="n">0.57 s</td></tr>
+            <tr tabindex="0" data-tip="kubernetes 104 s · vscode 183 s · home-assistant 70 s · roslyn 180 s"><th scope="row">CBM</th><td class="bar"><span style="--v:.054"></span></td><td class="n">5.1 s</td><td class="n">1,990 MiB</td><td class="n">6.09 s</td></tr>
+            <tr tabindex="0" data-tip="kubernetes 250 s · vscode 210 s · home-assistant 173 s · roslyn 438 s"><th scope="row">sgx</th><td class="bar"><span style="--v:.060"></span></td><td class="n">5.7 s</td><td class="n">2,645 MiB</td><td class="n">1.19 s</td></tr>
+            <tr tabindex="0" data-tip="kubernetes 143 s · vscode 516 s · home-assistant 160 s · roslyn 483 s"><th scope="row">codegraph</th><td class="bar"><span style="--v:.082"></span></td><td class="n">7.8 s</td><td class="n">2,420 MiB</td><td class="n">2.00 s</td></tr>
+            <tr tabindex="0" data-tip="kubernetes 899 s · vscode 469 s · home-assistant 406 s · roslyn 421 s"><th scope="row">Graphify</th><td class="bar"><span style="--v:.135"></span></td><td class="n">12.8 s</td><td class="n">814 MiB</td><td class="n">12.36 s</td></tr>
+            <tr tabindex="0" data-tip="kubernetes timeout · vscode 29 s · home-assistant 399 s · roslyn failed (no .NET)"><th scope="row">Serena</th><td class="bar"><span style="--v:.182"></span></td><td class="n">17.2 s</td><td class="n">1,800 MiB</td><td class="n">6.82 s</td></tr>
+            <tr tabindex="0" data-tip="timed out on all four large repositories"><th scope="row">gortex</th><td class="bar"><span style="--v:.252"></span></td><td class="n">23.9 s</td><td class="n">2,700 MiB</td><td class="n">0.45 s</td></tr>
+            <tr tabindex="0" data-tip="out of memory on three large repositories, timed out on vscode"><th scope="row">GitNexus</th><td class="bar"><span style="--v:.956"></span></td><td class="n">90.5 s</td><td class="n">3,400 MiB</td><td class="n">37.28 s</td></tr>
+            <tr tabindex="0" data-tip="timed out on all four large repositories"><th scope="row">repowise</th><td class="bar"><span style="--v:1"></span></td><td class="n">94.7 s</td><td class="n">1,085 MiB</td><td class="n">38.65 s</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="scroll">
+        <table>
+          <caption>Full index on four large repositories</caption>
+          <thead><tr><th scope="col">Tool</th><th scope="col" class="n">kubernetes<br>18,384 .go</th><th scope="col" class="n">vscode<br>16,316 .ts/.js</th><th scope="col" class="n">home-assistant<br>21,263 .py</th><th scope="col" class="n">roslyn<br>18,257 .cs</th></tr></thead>
+          <tbody>
+            <tr class="me"><th scope="row">gittem</th><td class="n">3.5 s</td><td class="n">8.6 s</td><td class="n">4.6 s</td><td class="n">10.0 s</td></tr>
+            <tr><th scope="row">CBM</th><td class="n">103.5 s</td><td class="n">182.9 s</td><td class="n">70.2 s</td><td class="n">179.6 s</td></tr>
+            <tr><th scope="row">codegraph</th><td class="n">143.2 s</td><td class="n">516.0 s</td><td class="n">160.3 s</td><td class="n">482.9 s</td></tr>
+            <tr><th scope="row">sgx</th><td class="n">250.2 s</td><td class="n">210.2 s</td><td class="n">173.2 s</td><td class="n">437.9 s</td></tr>
+            <tr><th scope="row">Graphify</th><td class="n">898.8 s</td><td class="n">468.8 s</td><td class="n">405.5 s</td><td class="n">421.4 s</td></tr>
+            <tr><th scope="row">Serena</th><td class="n dim">timeout</td><td class="n">29.1 s</td><td class="n">399.1 s</td><td class="n dim">failed</td></tr>
+            <tr><th scope="row">GitNexus</th><td class="n dim">failed</td><td class="n dim">timeout</td><td class="n dim">failed</td><td class="n dim">failed</td></tr>
+            <tr><th scope="row">gortex, repowise</th><td class="n dim">timeout</td><td class="n dim">timeout</td><td class="n dim">timeout</td><td class="n dim">timeout</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>On the large repositories gittem peaked at 0.7–1.3 GiB with a 50–88 MiB index on disk; the others peaked at 2.3–9.2 GiB with 0.7–2.9 GiB on disk.</p>
+      <div class="behind"><b>Where gittem is behind</b><ul>
+        <li>gortex is fresher: 0.45 s median against gittem's 0.57 s.</li>
+        <li>gittem's first freshness probe was never answered on 6 of 17 repositories, because of a startup race in the hub that has since been fixed. A second probe, once the hub had settled, took 0.21–1.85 s everywhere but vscode, where the renamed function wasn't found within 120 s.</li>
+        <li>gittem indexes code files only, and some tools do more work per file, so index time is time until a tool can answer, not equal work.</li>
+      </ul></div>
+      <p class="rerun">Rerun: <a href="https://github.com/picolayer/gittem/tree/main/bench/context">bench/context</a>, B1.</p>
+    </section>
+
+    <section id="notes">
+      <div class="label">notes</div>
+      <h2>Notes that survive edits</h2>
+      <p class="what">20 notes on django functions and classes, then six months of django history. A right answer keeps a note on unchanged or comment-only code, flags a changed body, follows moved code and drops deleted code.</p>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Tool</th><th scope="col" class="n">Right</th><th scope="col" class="n">Right with no person needed</th><th scope="col">Wrong</th></tr></thead>
+          <tbody>
+            <tr class="me"><th scope="row">gittem, <code>--watch body</code></th><td class="n">19/20</td><td class="n">17</td><td>a deleted function followed to a namesake with the same body</td></tr>
+            <tr><th scope="row">sgx</th><td class="n">17/20</td><td class="n">13</td><td>2 comment-only edits flagged as changes; a deleted symbol followed to a namesake</td></tr>
+            <tr><th scope="row">gittem, default</th><td class="n">16/20</td><td class="n">14</td><td>3 body changes inside classes not flagged (a note on a class watches its public surface); the same deleted function</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="rerun">Rerun: <a href="https://github.com/picolayer/gittem/tree/main/bench/context">bench/context</a>, B5.</p>
+    </section>
+
+    <section id="hooks">
+      <div class="label">Context hooks</div>
+      <h2>Hooks that don't slow the agent</h2>
+      <p class="what">A hook runs before or after every tool call, so its time adds up. Median time of the hook as the agent runs it, process start included; for gittem's after-edit row, the hub's own answer time.</p>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Tool</th><th scope="col">Hook</th><th scope="col" class="n">p50</th><th scope="col">Where</th></tr></thead>
+          <tbody>
+            <tr class="me"><th scope="row">gittem</th><td>before a shell command</td><td class="n">9–10 ms</td><td>17 public repositories, a Mac</td></tr>
+            <tr class="me"><th scope="row">gittem</th><td>after an edit (the hub's answer)</td><td class="n">6–12 ms</td><td>the same; 22 ms on vscode</td></tr>
+            <tr><th scope="row">CBM</th><td>session start; before Grep</td><td class="n">19 ms; 26 ms</td><td>pytest, caddy, django, a Linux VM</td></tr>
+            <tr><th scope="row">sgx</th><td>before a tool; prompt</td><td class="n">32 ms; 52 ms</td><td>the same</td></tr>
+            <tr><th scope="row">codegraph</th><td>prompt</td><td class="n">903 ms</td><td>the same</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="behind"><b>Where gittem is behind</b><ul>
+        <li>The two sets ran on different machines, so compare them loosely.</li>
+        <li>gittem's session start takes 112–272 ms on most repositories, but 488 ms on kubernetes and 1.5 s on vscode, where it asks git for untracked files.</li>
+      </ul></div>
+      <p class="rerun">Rerun: <code>python3 bench/features/run.py --feature latency --feature resources</code> (<a href="https://github.com/picolayer/gittem/tree/main/bench/features">bench/features</a>); the others: <a href="https://github.com/picolayer/gittem/tree/main/bench/context">bench/context</a>, B6.</p>
+    </section>
+
+    <section id="worktrees">
+      <div class="label">gm worktree new</div>
+      <h2>A worktree ready to build</h2>
+      <p class="what">From nothing to a worktree an agent can work in: branch checked out, dependencies installed, build run. clove's own harness, unchanged except for adding gittem, on the repositories clove publishes results for. A MacBook Pro (M1 Pro), median of 7 runs (5 on the two slowest).</p>
+      <div class="scroll">
+        <table>
+          <caption>Ready, median (lower is better)</caption>
+          <thead><tr><th scope="col">Tool</th><th scope="col" class="n">poetry<br>1,024 files</th><th scope="col" class="n">gitea<br>6,468</th><th scope="col" class="n">cal.com<br>7,713</th><th scope="col" class="n">next.js<br>35,535</th><th scope="col" class="n">typescript<br>69,667</th></tr></thead>
+          <tbody>
+            <tr class="me"><th scope="row">gittem, with a spare</th><td class="n">0.07 s</td><td class="n">0.14 s</td><td class="n">0.12 s</td><td class="n">0.19 s</td><td class="n">0.07 s</td></tr>
+            <tr><th scope="row">clove, with a spare</th><td class="n">0.18 s</td><td class="n">0.23 s</td><td class="n">0.29 s</td><td class="n">0.40 s</td><td class="n">0.18 s</td></tr>
+            <tr class="me"><th scope="row">gittem</th><td class="n">0.15 s</td><td class="n">0.82 s</td><td class="n">0.83 s</td><td class="n">1.15 s</td><td class="n">0.67 s</td></tr>
+            <tr><th scope="row">clove</th><td class="n">0.69 s</td><td class="n">0.94 s</td><td class="n">1.02 s</td><td class="n">1.10 s</td><td class="n">0.80 s</td></tr>
+            <tr><th scope="row">rift*</th><td class="n">0.82 s</td><td class="n">3.07 s</td><td class="n">22.9 s</td><td class="n">16.5 s</td><td class="n">206.2 s</td></tr>
+            <tr><th scope="row">git worktree*</th><td class="n">2.56 s</td><td class="n">25.7 s</td><td class="n">51.0 s</td><td class="n">21.9 s</td><td class="n">202.7 s</td></tr>
+            <tr><th scope="row">wtp*</th><td class="n">2.71 s</td><td class="n">25.7 s</td><td class="n">52.1 s</td><td class="n">22.2 s</td><td class="n">202.9 s</td></tr>
+            <tr><th scope="row">worktrunk*</th><td class="n">1.63 s</td><td class="n">30.4 s</td><td class="n">48.7 s</td><td class="n">59.0 s</td><td class="n">208.9 s</td></tr>
+            <tr><th scope="row">gtr*</th><td class="n">3.66 s</td><td class="n">36.4 s</td><td class="n">78.1 s</td><td class="n">92.3 s</td><td class="n">213.9 s</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>* From an earlier run on the same machine and harness; gittem and clove are from a later run with gittem's current design, in which clove's times were within 0.1 s of the earlier run. jellyfin, a .NET solution, takes 65–76 s with every tool, because each one runs <code>dotnet restore</code> and <code>dotnet build</code>. A new worktree takes 2–7 MB of disk with gittem, 4–15 MB with clove and up to 6.7 GB with <code>git worktree</code>.</p>
+      <div class="behind"><b>Where gittem is behind</b><ul>
+        <li>On next.js without a spare, clove is ready in 1.10 s and gittem in 1.15 s. Most of gittem's time is mounting the disk image (0.55–0.95 s).</li>
+        <li>Building the template once took gittem 208 s on next.js, against clove's 130 s.</li>
+      </ul></div>
+      <p class="rerun">Rerun: <a href="https://github.com/picolayer/gittem/blob/main/bench/worktrees.md">bench/worktrees.md</a>, with clove's harness and the patch in <a href="https://github.com/picolayer/gittem/blob/main/bench/clove-harness.patch">bench/clove-harness.patch</a>.</p>
+    </section>
+
+    <section id="remote">
+      <div class="label">Jobs on nodes · sync</div>
+      <h2>Tests on another machine</h2>
+      <p class="what">Run the tests on another machine after a small change, from the moment the change is ready to the exit code, on gittem's own repository (<code>cargo test --workspace</code>, about 300 tests). Without gittem: push, then a CI runner clones fresh and restores a saved build cache (2.6 GB here), as rust-cache does on GitHub Actions. With gittem: a job on a node that has built the project before. The runner and the node are folders on one machine, so neither pays network or queue time. Medians of 5 runs on a busy machine (load average 16–37).</p>
+      <div class="scroll">
+        <table class="bars">
+          <caption>Rust tests after a small change (lower is better)</caption>
+          <thead><tr><th scope="col">Where</th><th scope="col"><span class="sr">bar</span></th><th scope="col" class="n">Time</th><th scope="col" class="n">Moved</th></tr></thead>
+          <tbody>
+            <tr tabindex="0" data-tip="the floor: no second machine"><th scope="row">your own machine</th><td class="bar"><span style="--v:.305"></span></td><td class="n">33.4 s</td><td class="n">–</td></tr>
+            <tr class="me" tabindex="0" data-tip="sync 27 ms, dispatch 7 ms, the rest is cargo"><th scope="row">gittem, a warm node</th><td class="bar"><span style="--v:.311"></span></td><td class="n">34.0 s</td><td class="n">8.4 KB</td></tr>
+            <tr tabindex="0" data-tip="cache restore 6.9 s, then cargo rebuilds the workspace crates"><th scope="row">CI, restored build cache</th><td class="bar"><span style="--v:.393"></span></td><td class="n">43.0 s</td><td class="n">2.6 GB</td></tr>
+            <tr class="me" tabindex="0" data-tip="every dependency built once"><th scope="row">gittem, a node's first job</th><td class="bar"><span style="--v:.995"></span></td><td class="n">108.9 s</td><td class="n">3.3 MB</td></tr>
+            <tr tabindex="0" data-tip="every dependency built from scratch"><th scope="row">CI, no cache</th><td class="bar"><span style="--v:1"></span></td><td class="n">109.5 s</td><td class="n">2.6 MB</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="scroll">
+        <table>
+          <caption>Smaller jobs and syncing</caption>
+          <thead><tr><th scope="col">Task</th><th scope="col">Without gittem</th><th scope="col">gittem</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Type-check the web app after a change</th><td>CI: fresh clone, <code>pnpm install</code>, <code>tsc</code>: 1.77 s</td><td>a warm node: 0.56 s, the same as your own machine</td></tr>
+            <tr><th scope="row">A one-line change reaches a second machine (715 files)</th><td><code>git fetch</code>: 175 ms, 3.8 KB</td><td>sync: 23 ms, 3.4 KB</td></tr>
+            <tr><th scope="row">A one-file change, 10,000 generated files</th><td><code>git fetch</code>: 455 ms, 8.0 KB</td><td>sync: 102 ms, 2.2 KB</td></tr>
+            <tr><th scope="row">The first copy of those 10,000 files</th><td><code>git clone --depth 1</code>: 2.02 s, 18.4 MB</td><td>first sync: 3.50 s, 17.8 MB</td></tr>
+            <tr><th scope="row">An agent runs <code>true</code> on another machine</th><td>on its own machine: 6.8 ms</td><td>a job through MCP: 20 ms</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="behind"><b>Where gittem is behind</b><ul>
+        <li>A node's first build is no faster than CI without a cache (108.9 s against 109.5 s): new machines don't share a build cache yet.</li>
+        <li>The first copy of a 10,000-file tree takes 3.5 s, against 2.0 s for <code>git clone --depth 1</code>.</li>
+        <li>Real CI also waits in a queue, starts a VM and downloads its cache over the network. None of that is counted here, which favours CI.</li>
+      </ul></div>
+      <p class="rerun">Rerun: <code>python3 bench/run.py</code> (<a href="https://github.com/picolayer/gittem/tree/main/bench">bench</a>); method and caveats in <a href="https://github.com/picolayer/gittem/blob/main/bench/README.md">bench/README.md</a>.</p>
+    </section>
+
+    <section id="ci">
+      <div class="label">ci_failure · gm wait · ready · failures</div>
+      <h2>CI and pull requests</h2>
+      <h3>Why CI failed</h3>
+      <p><code>ci_failure</code> reads a failed run and returns the failing step's error, against reading the job's log. On the three newest failed runs of 11 public repositories (25 runs with a log that weren't used while building it), an answer was a median of 19 lines and at most 110; the logs were a median of 858 lines. In characters, the answers were 156 times smaller. A run takes about 2 s to read, then is kept for an hour. 4 of the 33 runs had no log to read.</p>
+      <h3>Knowing when CI is done</h3>
+      <p>An agent that polls spends a turn on every check: <code>gh run watch</code> asks every 3 seconds. <code>gm wait</code> sleeps until the hub sees the event and returns then; a failed job woke it 0.21 s later.</p>
+      <h3>Whether a pull request is ready, and whether a change broke a test</h3>
+      <p>On 15 open pull requests of five public repositories, <code>ready</code>'s verdict agreed with GitHub's merge state wherever GitHub's answer doesn't depend on who asks: conflicts, drafts, required reviews and the one clean pull request. <code>failures</code> matched GitHub's CI on all five: on prometheus, whose <code>main</code> was red, it said the test had failed on the base already.</p>
+      <div class="behind"><b>Where gittem is behind</b><ul>
+        <li>On a repository with no required checks (vuejs/core), any failing check makes a pull request "not ready", where GitHub says it can be merged. A <code>ready:</code> block in <code>.gittem/project.yaml</code> changes that.</li>
+        <li>These read live GitHub state, which changes by the hour.</li>
+      </ul></div>
+      <p class="rerun">Rerun: <code>python3 bench/features/run.py --feature ready --feature failures</code> (<a href="https://github.com/picolayer/gittem/tree/main/bench/features">bench/features</a>).</p>
+    </section>
+
+    <section id="conflicts">
+      <div class="label">conflicts</div>
+      <h2>Work that breaks other work</h2>
+      <p class="what">One worktree removes a definition while another starts using it. Without gittem, nobody finds out until both merge and the build fails. On each repository, gittem had to flag the removal while both were still in progress, name both sources in the agent's after-edit hook, and stay silent about names defined three or more times.</p>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Repository</th><th scope="col">Languages</th><th scope="col" class="n">Removals detected</th><th scope="col" class="n">Flagged after</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">prometheus</th><td>Go, TypeScript</td><td class="n">98%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">scikit-learn</th><td>Python</td><td class="n">94%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">django</th><td>Python</td><td class="n">99%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">tokio</th><td>Rust</td><td class="n">93%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">caddy</th><td>Go</td><td class="n">98%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">ruff</th><td>Rust</td><td class="n">86%</td><td class="n">10 s</td></tr>
+            <tr><th scope="row">vuejs/core</th><td>TypeScript</td><td class="n">91%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">docusaurus</th><td>TypeScript</td><td class="n">96%</td><td class="n">4 s</td></tr>
+            <tr><th scope="row">preact</th><td>JavaScript</td><td class="n">96%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">jellyfin</th><td>C#</td><td class="n">93%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">redis (its Python)</th><td>Python</td><td class="n">100%</td><td class="n">6 s</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>A use in an edited tracked file and one in a new file not yet added to git were both flagged on every repository, and an edit that kept every definition said nothing. On a private repository, likely conflicts between pull requests were scored against real merges: see <a href="#private">below</a>.</p>
+      <div class="behind"><b>Where gittem is behind</b><ul>
+        <li>Java, Kotlin, Ruby, PHP and C aren't indexed, so gson, okhttp, jekyll and laravel couldn't be checked.</li>
+        <li>Names shorter than 4 letters are never flagged, and neither are locals inside function bodies.</li>
+      </ul></div>
+      <p class="rerun">Rerun: <code>python3 bench/features/run.py --feature breaks</code>.</p>
+    </section>
+
+    <section id="session">
+      <div class="label">effects · resources</div>
+      <h2>Effects and resources</h2>
+      <p class="what">2,466 shell commands from the CI workflows, Makefiles, docs and <code>package.json</code> scripts of 17 public repositories, each passed through the agent's hook as the agent would run it. Nothing was executed.</p>
+      <ul class="plain">
+        <li><b>Effects</b> recorded 73 commands that change something outside the checkout: installs, branches, containers, releases, pull requests and background processes. None of them only changed the checkout. Of the commands a rough pattern marks as lasting, the 4 left unflagged are right not to be: a <code>git push --delete</code>, an <code>npm publish --dry-run</code>, an <code>echo</code> and a <code>go install</code> of a whole package tree. Without gittem, the record is whatever is left of the agent's transcript.</li>
+        <li><b>Resources</b> read 17 commands as needing Docker (<code>docker run</code>, <code>build</code>, <code>exec</code> and the like, on four repositories), with none missed or wrongly read on review. The first one started the engine and was told so: 356–396 ms, most of it the start. After that, a command that needs Docker costs the same as one that doesn't, 10–17 ms. The alternative is leaving Docker running all day.</li>
+      </ul>
+      <div class="behind"><b>Where gittem is behind</b><ul>
+        <li>A <code>git push</code> or <code>gh pr create</code> is recorded only with its output, since that's where the branch and the number are.</li>
+        <li>Resources manages Docker only, for now.</li>
+      </ul></div>
+      <p class="rerun">Rerun: <code>python3 bench/features/run.py --feature effects --feature resources</code>.</p>
+    </section>
+
+    <section id="private">
+      <div class="label">Not reproducible</div>
+      <h2>On a private repository</h2>
+      <p class="what">Some features were first measured on a copy of a private production monorepo of 22,000–31,000 files in Python, TypeScript, Go and C#. Its name and code stay private, so these numbers can't be rerun from outside. They're here because the docs quote them.</p>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">What</th><th scope="col">Without gittem</th><th scope="col">gittem</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Show one function (7 questions)</th><td>133,878 tokens, 14 calls</td><td>3,831 tokens, 7 calls (97% fewer)</td></tr>
+            <tr><th scope="row">Who calls this (5 questions)</th><td>31,245 tokens, 85 calls</td><td>3,926 tokens, 5 calls (87% fewer)</td></tr>
+            <tr><th scope="row">Find code by shape (4 questions)</th><td>177,783 tokens</td><td>6,851 tokens (96% fewer)</td></tr>
+            <tr><th scope="row">Likely conflicts, 69 pull request pairs scored against real merges</th><td>found at merge</td><td>85% precision, 100% recall (files: 82%, 100%)</td></tr>
+            <tr><th scope="row">Tests for a change, 60 held-out commits</th><td>a filename rule: recall 0.54</td><td>recall 0.97, selecting 8.5% of tests</td></tr>
+            <tr><th scope="row">Sync to a node after a one-file edit</th><td>a full snapshot: 19 s, 396 MB</td><td>0.35 s, 3 KB</td></tr>
+            <tr><th scope="row">Cold index on a new machine</th><td>10.8 s</td><td>2.1 s, with a teammate's parse cache</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The public rerun of the first three rows is in <a href="#read">Reading code</a>.</p>
+    </section>
+
+    <section id="gaps">
+      <div class="label">Next</div>
+      <h2>Not compared yet</h2>
+      <p class="what">These tools are measured on their own, or not yet, but not against an alternative. Each line says what we'll compare them with.</p>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Tool</th><th scope="col">Measured so far</th><th scope="col">To compare with</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>dependencies</code></th><td>964 packages scanned in 0.25 s offline; licenses and advisories online in 7 s</td><td>osv-scanner, <code>npm audit</code>, <code>cargo audit</code>, <code>pip-audit</code></td></tr>
+            <tr><th scope="row"><code>dead_code</code></th><td>257k symbols checked in 1.7 s on a private repository; 13 of 14 sampled findings confirmed</td><td>knip, vulture, deadcode</td></tr>
+            <tr><th scope="row"><code>comments</code></th><td>–</td><td>grep for TODO and suppressions</td></tr>
+            <tr><th scope="row"><code>agent_rules</code></th><td>a score per instruction file on a private repository</td><td>reading the files by hand; agent evals</td></tr>
+            <tr><th scope="row"><code>secrets</code></th><td>–</td><td><code>.env</code> files, direnv</td></tr>
+            <tr><th scope="row"><code>coverage</code></th><td>–</td><td>the project's own coverage report</td></tr>
+            <tr><th scope="row"><code>design</code></th><td>a design system detected in 19 ms</td><td>reading the component folders</td></tr>
+            <tr><th scope="row">team</th><td>a message reached a teammate's hub in 155 ms</td><td>Slack, a shared issue tracker</td></tr>
+            <tr><th scope="row">shared build cache</th><td>a release build restored in 0.17 s instead of built in 80 s</td><td>sccache, a CI cache</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="method">
+      <div class="label">How</div>
+      <h2>Method</h2>
+      <ul class="plain">
+        <li><b>Repositories are pinned.</b> Every public repository is pinned to a commit in the harness's data, so a rerun asks the same questions of the same code.</li>
+        <li><b>Questions aren't picked by hand.</b> Tasks come from SWE-bench, commits from a fixed rule on recent history, functions from a seeded sample. Where gittem was tuned, it was tuned on other tasks, and the sealed tasks ran once.</li>
+        <li><b>Other tools are built from source</b> at a recorded commit, with their own homes and caches, no API keys and no network. Steps that need an LLM key weren't run.</li>
+        <li><b>Failures count.</b> Timeouts, crashes and out-of-memory kills are results, and score zero.</li>
+        <li><b>Tokens are estimated</b> as bytes divided by 4. Fewer tokens only matter if the agent still gets the task right; the tables report what was found, not just its size.</li>
+        <li><b>Everything ran on one machine at a time</b>: a Linux VM for the code-context tools, a MacBook Pro for the rest. CI and the second machine of the job benchmarks are folders on that machine, so neither side pays network or queue time, which favours CI. That Mac was busy with other work during the job benchmarks, so their times are noisy; the variants ran interleaved to spread it.</li>
+      </ul>
+      <p>Raw rows, harnesses and caveats for each benchmark are in <a href="https://github.com/picolayer/gittem/tree/main/bench">bench/</a> and <a href="https://github.com/picolayer/gittem/tree/main/perf">perf/</a>. Found a mistake? <a href="https://github.com/picolayer/gittem/issues">Open an issue</a>.</p>
+    </section>
+
+    <footer>
+      <span style="display:flex;align-items:center;gap:16px"><svg viewBox="30 -750 2820 930" aria-hidden="true"><path fill="currentColor" d="M210 -210V-180H330V-210H360V-450H210V-420H180V-210ZM180 0V30H210V60H330V30H360V-90H330V-60H150V-90H90V-120H60V-180H30V-450H60V-510H90V-540H150V-570H510V60H480V120H450V150H390V180H150V150H90V120H60V60H30V0ZM780 -750V-630H630V-750ZM780 -540V0H630V-540ZM1080 -150V-120H1170V0H1020V-30H960V-60H930V-120H900V-420H840V-540H900V-600H930V-630H960V-660H990V-690H1020V-720H1050V-540H1170V-420H1050V-150ZM1440 -150V-120H1530V0H1380V-30H1320V-60H1290V-120H1260V-420H1200V-540H1260V-600H1290V-630H1320V-660H1350V-690H1380V-720H1410V-540H1530V-420H1410V-150ZM1770 -150V-120H1890V-150H1920V-180H2070V-120H2040V-60H2010V-30H1950V0H1710V-30H1650V-60H1620V-120H1590V-450H1620V-510H1650V-540H1710V-570H1950V-540H2010V-510H2040V-450H2070V-240H1740V-150ZM1740 -420V-330H1920V-420H1890V-450H1770V-420ZM2340 -450V-420H2310V0H2160V-570H2310V-540H2340V-570H2490V-540H2520V-510H2550V-540H2580V-570H2730V-540H2790V-510H2820V-450H2850V0H2700V-420H2670V-450H2610V-420H2580V0H2430V-420H2400V-450Z"/></svg> Agentic Codebase</span>
+      <span><a href="https://github.com/picolayer/gittem">github.com/picolayer/gittem</a> · <a href="/">gittem.com</a></span>
+    </footer>
+  </div>
+  <div id="tip" role="tooltip"></div>
+  <script>
+    // Rows with data-tip show their details on hover or keyboard focus.
+    const tip = document.getElementById("tip");
+    const show = (row, x, y) => {
+      tip.textContent = row.querySelector("th").textContent + ": " + row.dataset.tip;
+      tip.classList.add("on");
+      const r = tip.getBoundingClientRect();
+      tip.style.left = Math.min(x + 14, innerWidth - r.width - 8) + "px";
+      tip.style.top = Math.max(8, y - r.height - 10) + "px";
+    };
+    for (const row of document.querySelectorAll("tr[data-tip]")) {
+      row.addEventListener("mousemove", (e) => show(row, e.clientX, e.clientY));
+      row.addEventListener("mouseleave", () => tip.classList.remove("on"));
+      row.addEventListener("focus", () => { const b = row.getBoundingClientRect(); show(row, b.left + b.width / 2, b.top); });
+      row.addEventListener("blur", () => tip.classList.remove("on"));
+    }
+  </script>
+</body>
+</html>
