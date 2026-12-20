@@ -29,7 +29,7 @@ static DEF: LazyLock<Regex> = LazyLock::new(|| {
 /// `public async Task<Item> GetItem(`. A constructor has no return type, so it isn't one.
 static METHOD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^\s*(?:public|private|protected|internal)\s+(?:(?:static|virtual|override|abstract|sealed|async|extern|unsafe|new|partial|readonly|final|synchronized)\s+)*[A-Za-z_][\w.]*(?:<[^()]*?>)?(?:\[\])*\??\s+([A-Za-z_]\w*)\s*(?:<[^()]*>)?\s*\(",
+        r"^\s*(?:public|private|protected|internal)\s+(?:(?:static|virtual|override|abstract|sealed|async|extern|unsafe|new|partial|readonly|final|synchronized)\s+)*[A-Za-z_][\w.]*(?:<[^()=;]*?>)?(?:\[\])*\??\s+([A-Za-z_]\w*)\s*(?:<[^()=;]*>)?\s*\(",
     )
     .unwrap()
 });
@@ -58,7 +58,7 @@ static GO_BLOCK: LazyLock<Regex> = LazyLock::new(|| {
 /// C#: a property, `public string Name { get; set; }` or `int Count => items.Count;`.
 static CS_PROPERTY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^\s*(?:(?:public|private|protected|internal|static|virtual|override|abstract|sealed|new|readonly|required)\s+)*[A-Za-z_][\w.]*(?:<[^()]*?>)?(?:\[\])*\??\s+([A-Za-z_]\w*)\s*(?:\{\s*(?:get|set|init)\b|=>)",
+        r"^\s*(?:(?:public|private|protected|internal|static|virtual|override|abstract|sealed|new|readonly|required)\s+)*[A-Za-z_][\w.]*(?:<[^()=;]*?>)?(?:\[\])*\??\s+([A-Za-z_]\w*)\s*(?:\{\s*(?:get|set|init)\b|=>)",
     )
     .unwrap()
 });
@@ -69,6 +69,17 @@ static JS_METHOD: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+/// JavaScript and TypeScript: a class field holding a function, `  restart = () => {`,
+/// `  private onClick = (e: MouseEvent): void => {`.
+static JS_FIELD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\s+(?:(?:public|private|protected|static|readonly|override)\s+)*#?([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::\s*[^=]+)?=>",
+    )
+    .unwrap()
+});
+/// Rust: a constant in an `impl` or a trait, `    const MAX_RETRIES: u32 = 3;`, named in capitals.
+static RUST_ASSOC: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s+(?:pub(?:\([^)]*\))?\s+)?const\s+([A-Z][A-Z0-9_]*)\s*:").unwrap());
 /// Words that open a block with parentheses the way a method does, and aren't one.
 const NOT_METHODS: &[&str] = &["if", "for", "while", "switch", "catch", "with", "function", "return", "constructor"];
 static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z_][A-Za-z0-9_]{2,}").unwrap());
@@ -84,7 +95,8 @@ pub fn defines<'a>(path: &str, code: &'a str) -> Option<&'a str> {
         "py" | "pyi" => &[&PY_VAR],
         "go" => &[&GO_BLOCK],
         "cs" => &[&CS_PROPERTY],
-        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => &[&JS_METHOD],
+        "rs" => &[&RUST_ASSOC],
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => &[&JS_METHOD, &JS_FIELD],
         _ => &[],
     };
     lang.iter().find_map(|r| r.captures(code)?.get(1)).map(|m| m.as_str()).filter(|n| !NOT_METHODS.contains(n))
@@ -347,6 +359,13 @@ mod tests {
             ("src/store.js", "  static get instance() {", "instance"),
             ("src/types.ts", "  export type Row<T> = { id: T }", "Row"),
             ("src/macros.rs", "macro_rules! bail_out {", "bail_out"),
+            ("Data/Context.cs", "    public DbSet<ApiKey> ApiKeys => Set<ApiKey>();", "ApiKeys"),
+            ("src/task/state.rs", "    const CLOSED_BIT: usize = 1;", "CLOSED_BIT"),
+            ("src/task/state.rs", "    pub(crate) const MAX_REFS: usize = usize::MAX;", "MAX_REFS"),
+            ("src/app.jsx", "  restart = () => {", "restart"),
+            ("src/app.jsx", "  svgRef = c => {", "svgRef"),
+            ("src/Explorer.tsx", "  handleMetricClick = (query: string): void => {", "handleMetricClick"),
+            ("src/Explorer.tsx", "  private onScroll = async (e: Event) => {", "onScroll"),
         ] {
             assert_eq!(defines(path, code), Some(name), "{path}: {code}");
         }
@@ -363,6 +382,13 @@ mod tests {
             ("Item.cs", "        return Count > 0;"),
             ("app/x.py", "    total = 0"),
             ("app/x.py", "x == y"),
+            // A call in a method's body, an object's property, an arrow kept in a local.
+            ("Data/Context.cs", "        var keys = Set<ApiKey>();"),
+            ("src/app.jsx", "  onClick: () => {"),
+            ("src/app.jsx", "  const retry = () => {"),
+            ("src/app.jsx", "  this.handler = () => {"),
+            ("src/app.jsx", "  if (x == y) => {"),
+            ("src/task/state.rs", "    let MAX: usize = 1;"),
         ] {
             assert_eq!(defines(path, code), None, "{path}: {code}");
         }
