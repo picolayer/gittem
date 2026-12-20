@@ -1,7 +1,6 @@
 # Enforced rules for gittem itself. Checked by `gm check` (git hook / CI), the hub
 # (Agent context → Checks) and the `check_changes` MCP tool. Format: docs/reference/checks.md
 version: 1
-base: main
 
 checks:
   - id: no-console-log

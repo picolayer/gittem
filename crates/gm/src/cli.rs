@@ -418,7 +418,7 @@ pub(super) enum Cmd {
         /// Repository to check.
         #[arg(long, default_value = ".")]
         repo: PathBuf,
-        /// Base revision for the change (default: `base:` in the file, else main/master, else HEAD).
+        /// Base revision for the change (default: `base:` in the file, else the base branch: see `gm base`).
         #[arg(long)]
         base: Option<String>,
         /// Check the whole tree instead of only the change.
@@ -558,7 +558,7 @@ pub(super) enum Cmd {
         /// Repository to test.
         #[arg(long, default_value = ".")]
         repo: PathBuf,
-        /// Base revision (default: main/master merge-base).
+        /// Base revision (default: the merge-base with the base branch: see `gm base`).
         #[arg(long)]
         base: Option<String>,
         /// Select for this one commit (vs its parent), or a range `A..B` (what B changed since A),

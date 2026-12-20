@@ -318,7 +318,7 @@ fn own_tools() -> Value {
             "description": "Impact of the current change (working tree vs the base branch, or one commit with `rev`): the symbols it touches, files that use them (directly and transitively), the test files to run with why each runs, a shortlist of the most relevant to run now, and the commands. Counts first; long lists are cut to fit (it says what it left out). Use it to test only what your change affects, and to see the blast radius before you finish.",
             "inputSchema": { "type": "object", "properties": {
                 "project": project,
-                "base": { "type": "string", "description": "Base revision (default main/master)." },
+                "base": { "type": "string", "description": "Base revision (default: the base branch, as `gm base` shows it)." },
                 "rev": { "type": "string", "description": "Analyze this commit instead of the working tree." },
                 "depth": { "type": "integer", "description": "How many dependency hops to follow (default 2, max 6)." },
                 "detail": { "type": "boolean", "description": "A longer answer (up to 40 KB instead of 8 KB): more files, symbols and tests." },
@@ -419,7 +419,7 @@ fn own_tools() -> Value {
             "description": "Verify your change against the team's enforced rules (.gittem/checks.yaml): forbidden patterns and imports, required files, file size limits, immutable paths; also reports how many new type-check and lint errors the change has (see diagnostics). Checks the files changed vs the base branch (committed, staged, unstaged and untracked). Call it before you say you are done and fix every `error` violation; `warn` ones are advisory. With `message`, it checks a commit message against the project's commit message rules (e.g. Conventional Commits) instead: call it before `git commit`.",
             "inputSchema": { "type": "object", "properties": {
                 "project": project,
-                "base": { "type": "string", "description": "Base revision to compare with (default: the file's `base:`, else main/master)." },
+                "base": { "type": "string", "description": "Base revision to compare with (default: the file's `base:`, else the base branch)." },
                 "all": { "type": "boolean", "description": "Check the whole tree instead of only the change." },
                 "message": { "type": "string", "description": "A commit message to check instead of the change." }
             } }

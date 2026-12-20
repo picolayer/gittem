@@ -283,7 +283,7 @@ pub async fn init(path: &Path, name: Option<String>, hub: &HubTarget) -> anyhow:
 const CHECKS_TEMPLATE: &str = "# Enforced rules: checked by `gm check` (git hook / CI), the hub and the `check_changes`
 # MCP tool, so agents fix violations before they finish. Add rules as the project grows.
 version: 1
-base: main
+# base: develop   # what \"the change\" is measured against (default: the base branch, see `gm base`)
 
 checks: []
   # - id: no-console-log
