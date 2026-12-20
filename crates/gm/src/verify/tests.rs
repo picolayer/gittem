@@ -451,3 +451,44 @@ fn services_run_only_when_asked_and_up() {
     );
     drop(up);
 }
+
+#[test]
+fn the_repository_own_checks_run_after_ci_steps() {
+    let ci = "on: pull_request\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n";
+    let checks = "checks:\n  - id: naming\n    kind: command\n    run: python3 scripts/check_naming.py\n  - id: web-lint\n    kind: command\n    paths: 'web/**'\n    run: pnpm lint\n";
+    let repo = Repo::new(&[
+        (".github/workflows/ci.yml", ci),
+        (".pre-commit-config.yaml", "ci:\n  autofix_prs: false\nrepos: []\n"),
+        (".gittem/checks.yaml", checks),
+        ("app/main.py", "x = 1\n"),
+        ("app/old.py", "x = 1\n"),
+    ]);
+    repo.git(&["rm", "-q", "app/old.py"]);
+    let p = repo.change(&[("app/main.py", "x = 2\n"), ("app/new file.py", "y = 1\n")], Options::default());
+    let steps: Vec<(&str, &str)> =
+        p.steps.iter().map(|s| (s.workflow.as_str(), s.command.as_deref().unwrap_or(""))).collect();
+    // A command check runs when the change touches its paths; `web-lint` doesn't.
+    assert!(steps.contains(&(".gittem/checks.yaml", "python3 scripts/check_naming.py")), "{steps:?}");
+    assert!(!steps.iter().any(|(_, c)| *c == "pnpm lint"), "{steps:?}");
+    // The pre-commit hooks, on the files the change keeps, since no workflow runs them.
+    let hooks = p.steps.iter().find(|s| s.workflow == ".pre-commit-config.yaml").expect("pre-commit step");
+    let cmd = hooks.command.as_deref().unwrap();
+    assert!(
+        cmd.ends_with(" run --show-diff-on-failure --files app/main.py 'app/new file.py'"),
+        "{cmd} {:?}",
+        p.changed
+    );
+    assert!(hooks.note.as_deref().unwrap().contains("pre-commit.ci does"));
+    let here = crate::sysdetect::on_path("pre-commit") || crate::sysdetect::on_path("prek");
+    assert_eq!(hooks.skip.is_none(), here, "{:?}", hooks.skip);
+
+    // A workflow that runs them already: no second copy.
+    let ci = "on: pull_request\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: pre-commit/action@v3.0.1\n";
+    let repo = Repo::new(&[
+        (".github/workflows/ci.yml", ci),
+        (".pre-commit-config.yaml", "repos: []\n"),
+        ("app/main.py", "x = 1\n"),
+    ]);
+    let p = repo.change(&[("app/main.py", "x = 2\n")], Options::default());
+    assert!(!p.steps.iter().any(|s| s.workflow == ".pre-commit-config.yaml"), "{:#?}", p.steps);
+}

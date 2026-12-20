@@ -37,7 +37,7 @@ Globs are relative to the project root. `*` stays inside one directory. `**` cro
 | `forbid_file` (alias `forbid_path`) | `paths` | a file matching `paths` exists. Use it for `package-lock.json` in a pnpm repo, or a committed `.env`. |
 | `max_lines` | `max` | a file in `paths` has more than `max` lines |
 | `immutable` | `paths` | a file that exists in the base commit was modified or deleted since then. Adding new files is fine, so `migrations/**` stays append-only. Needs git. |
-| `command` | `run` | **planned**. These checks will run as node jobs. They are listed, but the hub never runs them on request. |
+| `command` | `run` | runs in [`gm verify`](cli.md#gm-verify), after CI's steps, when the change touches `paths`. `gm check` and `check_changes` don't run commands: they list it as `planned`. |
 | `commit_message` | `convention` (`conventional`, the default), `types` (list), `max_header` (default 100) | a commit of the change has a message that doesn't follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope)!: description`, a blank line before the body, `BREAKING CHANGE:` in capitals. `types` lists the types allowed (default: feat, fix, perf, refactor, docs, test, build, ci, chore, style, revert; an empty list allows any word). `paths` doesn't apply. Each bad commit is reported with its first line and what to change. Merge commits and `git revert`'s own messages aren't checked; `fixup!` commits fail, to be squashed before merging. |
 
 How `forbid_import` reads imports (line-based, no build needed):

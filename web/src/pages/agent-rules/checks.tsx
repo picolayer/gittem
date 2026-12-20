@@ -22,6 +22,7 @@ import { useHub } from "@/api/store"
 import type {
   CheckReport,
   CheckResult,
+  ExistingCheck,
   RulesReport,
   SuggestedCheck,
 } from "@/api/types"
@@ -241,6 +242,51 @@ function Scope({ r }: { r: CheckReport }) {
   return <>whole tree · {num(r.files_scanned)} files</>
 }
 
+/** The checks the repository runs without gittem, each as a `kind: command` draft. */
+function RepositoryChecks({ items }: { items: ExistingCheck[] }) {
+  const all = `checks:\n${items
+    .flatMap((e) => e.yaml.trimEnd().split("\n"))
+    .map((l) => `  ${l}`)
+    .join("\n")}\n`
+  return (
+    <div data-slot="repository-checks" className="flex flex-col gap-3">
+      <SectionTitle
+        right={
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => void navigator.clipboard?.writeText(all)}
+          >
+            <CopyIcon /> Copy as checks.yaml
+          </Button>
+        }
+      >
+        This repository's own checks · {items.length}
+      </SectionTitle>
+      <p className="-mt-1 text-xs text-muted-foreground">
+        Found in its config files and scripts. Nothing runs them for a change
+        yet: pasted into <Mono>.gittem/checks.yaml</Mono> as{" "}
+        <Mono>kind: command</Mono> checks, <Mono>gm verify</Mono> runs them
+        with CI's steps.
+      </p>
+      <ul className="flex flex-col divide-y rounded-xl border bg-card">
+        {items.map((e) => (
+          <li
+            key={e.run}
+            className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5"
+          >
+            <span className="text-sm font-medium">{e.name}</span>
+            <Mono className="min-w-0 text-[12px] break-all">{e.run}</Mono>
+            <span className="ml-auto font-mono text-[11px] text-muted-foreground">
+              {e.from}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function Suggestions({
   items,
   hasFile,
@@ -381,8 +427,14 @@ export function ChecksTab({
           <Mono>.gittem/checks.yaml</Mono> to verify rules like "no console.log
           in src" or "never edit migrations" on every change, by every agent and
           person.
-          {suggestions.length > 0 ? " Start from the drafts below." : ""}
+          {suggestions.length > 0 || r.existing?.length
+            ? " Start from the drafts below."
+            : ""}
         </EmptyState>
+      )}
+
+      {r && !r.config_found && !!r.existing?.length && (
+        <RepositoryChecks items={r.existing} />
       )}
 
       {r && r.base_note && (

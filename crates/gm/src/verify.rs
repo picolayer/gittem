@@ -27,6 +27,7 @@ mod matrix;
 mod narrow;
 mod plan;
 mod render;
+mod repo_checks;
 mod run;
 #[cfg(test)]
 mod tests;

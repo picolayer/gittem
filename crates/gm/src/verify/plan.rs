@@ -207,6 +207,7 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
             ));
         }
     }
+    super::repo_checks::add(root, &changes, &mut plan);
     plan.carried = plan
         .steps
         .iter()

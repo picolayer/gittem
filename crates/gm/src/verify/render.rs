@@ -35,8 +35,13 @@ pub fn render_header(p: &Plan) -> String {
         0 => String::new(),
         n => format!(" ({n} of them only if what CI works out says so; they run here)"),
     };
+    let own: Vec<&str> = p.steps.iter().filter(|s| super::repo_checks::is_own(s)).map(|s| s.job.as_str()).collect();
+    let own = match own.len() {
+        0 => String::new(),
+        _ => format!(" The repository's own checks: {}.", own.join(", ")),
+    };
     format!(
-        "gm verify: {} changed file{} against {base}. CI would start {} job{} in {}{undecided}. Tests the change reaches: {}.\n",
+        "gm verify: {} changed file{} against {base}. CI would start {} job{} in {}{undecided}.{own} Tests the change reaches: {}.\n",
         p.changed.len(),
         if p.changed.len() == 1 { "" } else { "s" },
         p.jobs,

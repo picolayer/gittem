@@ -179,7 +179,7 @@ pub(super) fn check_view(r: &Value) -> Value {
         if let Some(e) = r["existing"].as_array().filter(|e| !e.is_empty()) {
             v["repository_checks"] = json!(e);
             v["hint"] = json!(
-                "Run these yourself before finishing. To have check_changes run them, add each to .gittem/checks.yaml as a `kind: command` check with its `run`."
+                "Run these yourself before finishing. Each `yaml` is a `kind: command` check to paste under `checks:` in .gittem/checks.yaml: `gm verify` runs those (check_changes doesn't run commands)."
             );
         }
         return v;

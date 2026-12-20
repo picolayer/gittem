@@ -53,7 +53,7 @@ fn res() -> &'static Res {
     })
 }
 
-fn q(s: &str) -> String {
+pub(super) fn q(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
@@ -174,7 +174,7 @@ fn lockfiles(pm: &str) -> Vec<&'static str> {
     LOCKFILES.iter().find(|(p, _)| *p == pm).map(|(_, f)| f.to_vec()).unwrap_or_default()
 }
 
-fn item(id: &str, description: &str, kind: &str, body: &[(&str, String)], source: Option<&str>) -> String {
+pub(super) fn item(id: &str, description: &str, kind: &str, body: &[(&str, String)], source: Option<&str>) -> String {
     let mut y = format!("- id: {id}\n  description: {}\n  kind: {kind}\n", q(description));
     for (k, v) in body {
         y.push_str(&format!("  {k}: {v}\n"));

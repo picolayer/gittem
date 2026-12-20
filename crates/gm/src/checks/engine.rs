@@ -332,8 +332,9 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                 },
                 Spec::Command => {
                     res.status = "planned".into();
-                    res.note =
-                        Some("command checks will run as node jobs; the hub never executes them on request".into());
+                    res.note = Some(
+                        "`gm verify` runs command checks, with CI's steps; `gm check` doesn't run commands".into(),
+                    );
                 }
                 Spec::CommitMessage(rules) => match (&base_info.base_sha, mode) {
                     (Some(sha), Mode::Change) => match crate::commits::log(root, &format!("{sha}..HEAD"), rules) {

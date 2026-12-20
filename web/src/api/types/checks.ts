@@ -45,6 +45,14 @@ export interface CheckResult extends CheckDef {
   duration_us: number
 }
 
+/** A check the repository already runs without gittem, with a `kind: command` draft. */
+export interface ExistingCheck {
+  name: string
+  run: string
+  from: string
+  yaml: string
+}
+
 export interface CheckReport {
   project: string
   root: string
@@ -66,6 +74,8 @@ export interface CheckReport {
     message: string
   }[]
   checks: CheckResult[]
+  /** Without a config: the repository's own checks. */
+  existing?: ExistingCheck[]
   summary: {
     checks: number
     passed: number
