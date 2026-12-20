@@ -24,6 +24,8 @@ gittem's MCP server lists `explore`, `read_symbol`, `find_references`, `check_ch
 
 ## After opening a pull request
 
-Don't poll CI. Run `gm wait --pr <number> --until merged,ci` in the background; it returns when CI finishes, a review arrives or the branch conflicts. When CI fails, `ci_failure` gives the failing tests with their assertions, read from the logs.
+Don't poll CI. Run `gm wait --pr <number> --until ready` in the background. It returns when the pull request is ready to merge as the repository defines it, or earlier with what needs you: failed CI, changes requested, a conflict, review threads to answer. When CI fails, `ci_failure` gives the failing tests with their assertions, read from the logs.
 
 When a test fails that gittem says is flaky, run it again before changing code for it.
+
+For a whole task done with gittem, or a tool you haven't used, read the docs as Markdown: https://gittem.com/llms.txt lists every page, and each tool is in https://gittem.com/docs/reference/mcp.md.

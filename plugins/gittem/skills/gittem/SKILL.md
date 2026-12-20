@@ -33,3 +33,5 @@ Don't poll CI. Run `gm wait --pr <number> --until ready` in the background. It r
 Before you stop, undo what you started only for this task: containers, background servers, watches, jobs. gittem lists what your session left outside the repository with the command that undoes each (`gm effects`); tell the user what stays.
 
 When a test fails that gittem says is flaky, run it again before changing code for it. When it says a test fails on the base too, or fails for this machine's setup, it isn't your change's: don't change code for it. When nothing has said, `gittem` → `failures` (or `gm failures --baseline`) runs the test on the base and tells you.
+
+For a whole task done with gittem, or a tool you haven't used, read the docs as Markdown: https://gittem.com/llms.txt lists every page, and each tool is in https://gittem.com/docs/reference/mcp.md.
