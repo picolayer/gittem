@@ -42,7 +42,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "latency", "routes", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -634,6 +634,72 @@ def check_effects(gm, work, name, r, port):
 
 
 # ---------------------------------------------------------------------------------------------
+# resources on demand (C12)
+
+# What a person would say needs a container engine, by eye: used only to list possible misses and
+# false alarms for a human to judge, never to score.
+ENGINE = re.compile(r"(^|[;&|(!]\s*|\b(sudo|exec|time|nohup|xargs|if|then|do|while|until)\s+|\b[A-Z_][A-Z0-9_]*=\S*\s+)"
+                    r"(docker(-compose)?|podman(-compose)?|kind|k3d|tilt|skaffold|devcontainer|earthly|dagger)"
+                    r"\s+(?!(--version|version|--help|help|-h|-v|context|login|logout)\b)[\w-]")
+
+
+def check_resources(gm, work, name, r, port):
+    """Each harvested command through the pre-tool hook, as an agent would run it, on a hub whose
+    `docker` resource is a fake engine (a file): which commands take a lease on it, and what the hook
+    costs with and without a need. The check never starts, stops or reads a real engine."""
+    src = pristine(work, name, r)
+    cmds = harvest(src)
+    home = work / "run" / STAMP / name / "rs-home"
+    home.mkdir(parents=True, exist_ok=True)
+    up = home / "engine-up"
+    (home / "resources.yaml").write_text(
+        "resources:\n"
+        "  docker:\n"
+        "    title: Fake engine\n"
+        "    manage: auto\n"
+        f"    start: touch '{up}'\n"
+        f"    stop: rm -f '{up}'\n"
+        f"    ready: test -f '{up}'\n"
+        "    list: 'true'\n"
+        "  podman:\n"
+        "    manage: never\n")
+    res = {"repo": name, "commands": len(cmds)}
+    hub = Hub(gm, port, src, home, name + "-rs").start()
+    try:
+        secs, first_note = {}, None
+        for i, (c, _) in enumerate(cmds):
+            payload = {"session_id": f"gmrs-{i}", "cwd": str(src), "hook_event_name": "PreToolUse", "tool_name": "Bash",
+                       "tool_input": {"command": c}}
+            ctx, secs[i] = hub.hook(payload, src)
+            if first_note is None and "Fake engine" in ctx:
+                first_note = ctx[:200]
+        got = hub.get("/api/resources")
+        d = next((x for x in got.get("resources", []) if x["name"] == "docker"), None)
+        if d is None:
+            raise RuntimeError(f"the fake docker resource isn't listed: {got.get('config_error') or got.get('text')}")
+        if "Fake engine" not in d["title"]:
+            raise RuntimeError(f"the hub's docker resource is `{d['title']}`, not the fake one")
+        leased = {int(l["owner"].split("-")[-1]) for l in d["leases"] if l["owner"].startswith("gmrs-")}
+        rows = [{"command": c, "source": s, "needs": i in leased, "looks": bool(ENGINE.search(c))} for i, (c, s) in enumerate(cmds)]
+        ms = lambda ids: [secs[i] * 1000 for i in ids]
+        with_need, without = ms(leased), ms(set(secs) - leased)
+        summary = lambda xs: {"p50": round(pct(xs, 0.5)), "max": round(max(xs))} if xs else None
+        res.update({
+            "needing": len(leased),
+            "started": up.exists() if leased else None,
+            "first_note": first_note,
+            "hook_ms_need": summary(with_need),
+            "hook_ms_none": summary(without),
+            "recognized": [x for x in rows if x["needs"]],
+            "possible_misses": [x for x in rows if x["looks"] and not x["needs"]],
+            "possible_false_alarms": [x for x in rows if x["needs"] and not x["looks"]],
+        })
+    finally:
+        hub.stop()
+    return res
+
+
+# ---------------------------------------------------------------------------------------------
 # latency
 
 
@@ -863,6 +929,17 @@ def md_summary(results):
             L.append(f"| {x['repo']} | {x['commands']} | {x['flagged_commands']} | {', '.join(f'{k} {v}' for k, v in sorted(x['kinds'].items()))} | "
                      f"{len(x['possible_misses'])} | {len(x['possible_false_alarms'])} |")
         L.append("")
+    rs = [x for x in results.get("resources", []) if x]
+    if rs:
+        L += ["### Resources on demand (C12)", "",
+              "| repo | commands | need the engine | started for the first | hook with a need (p50 / max) | hook without (p50 / max) | looks like a need, missed | a need, doesn't look like one |",
+              "|---|---|---|---|---|---|---|---|"]
+        for x in rs:
+            hm = lambda h: f"{h['p50']} / {h['max']} ms" if h else "-"
+            st = "-" if x["started"] is None else ("yes" if x["started"] else "**no**")
+            L.append(f"| {x['repo']} | {x['commands']} | {x['needing']} | {st} | {hm(x['hook_ms_need'])} | {hm(x['hook_ms_none'])} | "
+                     f"{len(x['possible_misses'])} | {len(x['possible_false_alarms'])} |")
+        L.append("")
     t = [x for x in results["latency"] if x]
     if t:
         L += ["### Latency", "", "| repo | files | symbols | index | hub ready | RSS | session start | edited, first (p50 / max) | edited, again (p50 / max) | stop | first conflict pass |",
@@ -913,7 +990,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "latency", "routes", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -936,8 +1013,8 @@ def main():
     feats = args.feature or FEATURES
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
-    results = {"stamp": STAMP, "gm_version": version, "breaks": [], "effects": [], "latency": [], "routes": [], "forge": [],
-               "errors": []}
+    results = {"stamp": STAMP, "gm_version": version, "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [],
+               "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
     free = list(ports)
@@ -968,6 +1045,8 @@ def main():
             steps.append(("breaks", lambda p: check_breaks(gm, work, name, r, p, rng)))
         if "effects" in feats and "effects" in r["checks"]:
             steps.append(("effects", lambda p: check_effects(gm, work, name, r, p)))
+        if "resources" in feats:
+            steps.append(("resources", lambda p: check_resources(gm, work, name, r, p)))
         if "latency" in feats and "latency" in r["checks"]:
             steps.append(("latency", lambda p: check_latency(gm, work, name, r, p, rng)))
         if "routes" in feats:

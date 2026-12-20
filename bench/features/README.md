@@ -19,7 +19,7 @@ python3 bench/features/run.py --summarize results/A.json results/B.json   # one 
 | option | what it does |
 |---|---|
 | `--repo NAME` | Only this repository. Repeatable. |
-| `--feature F` | Only this check: `breaks`, `effects`, `latency`, `routes`, `ready`, `failures`. Repeatable. |
+| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `ready`, `failures`. Repeatable. |
 | `--gm PATH` | The `gm` binary to drive. |
 | `--work DIR` | Where clones and checkouts go (default `$GM_FEATURES_DIR`, else `$TMPDIR/gm-features`). Each run gets its own `run/<time>/` folder; clones under `src/` are reused. |
 | `--jobs N` | Repositories at a time, one hub each (default 3). |
@@ -38,6 +38,8 @@ python3 bench/features/run.py --summarize results/A.json results/B.json   # one 
 
 **`effects` (AS20: what a session leaves outside the repository).** Up to 400 shell commands from each repository: `run:` steps in `.github/workflows`, Makefile recipes, shell blocks in its Markdown, and `package.json` scripts. Each goes through the agent hook as a `PostToolUse` Bash call, and the hub's ledger (`/api/effects`) says what was recorded. `git push`, `gh pr create`, `gh issue create` and `gh release create` get the output they print on success, since what they did shows only there. The tables list what was flagged. A rough pattern list marks commands that look lasting but weren't flagged, and ones that look local but were. Those are for a person to judge, not a score.
 
+**`resources` (C12: resources on demand).** The same commands as `effects`, each through the agent hook as a `PreToolUse` Bash call from its own session, on a hub whose `docker` resource is a fake engine: starting it creates a file, stopping it removes the file, and it lists nothing (`resources.yaml` in the hub's home). So the check never starts, stops or reads a real engine. `/api/resources` then says which sessions took a lease: those are the commands gittem read as needing the engine. The check asserts that the first one started the fake engine and was told so, and records the hook's time with and without a need. A rough pattern marks commands that look like they need an engine but took no lease, and ones that took a lease but don't look like it, for a person to judge.
+
 **`latency`.** Cold index time and the hub's memory, then the context engine's answer times (`ms` from `/api/context`): session start, the after-edit answer for 8 files (first edit of each, then again), the stop, and the first conflict pass. Budget: the after-edit answer stays under 100 ms. The two largest repositories (vscode, kubernetes) run only `effects`, `latency` and `routes`. The clone's index is refreshed first (`git update-index --refresh`), as a person's own `git status` keeps it: the other checks edit and restore files, and gittem's reads take no optional locks, so a stale index would make every diff hash those files again (1.9 s on django).
 
 **`routes`.** The HTTP routes the contracts pass reads (`gm index --contracts`), per language and file. Each must come from code that serves: none from a test, a fixture or an example. Where a repository is known to serve a route (prometheus `GET /query`, jellyfin `GET /auth/keys`, kubernetes `/metrics`), it must be found.
@@ -48,7 +50,7 @@ python3 bench/features/run.py --summarize results/A.json results/B.json   # one 
 
 ## Latest results
 
-Run on 2026-12-19. `breaks` is from gm at `e50863b` (jellyfin at `d4184d1`), `effects`, `latency` and `routes` from `de73805`, and `ready` and `failures` from the first run, at `9683864` (they read GitHub, and nothing they use has changed since). The tables are `results/latest.md`, made with `--summarize`, the later run winning.
+Run on 2026-12-19 and 2026-12-20. `breaks` is from gm at `e50863b` (jellyfin at `d4184d1`), `effects` and `resources` from `7fbca3b`, `latency` and `routes` from `de73805`, and `ready` and `failures` from the first run, at `9683864` (they read GitHub, and nothing they use has changed since). The tables are `results/latest.md`, made with `--summarize`, the later run winning.
 
 ### Breaks (AS13)
 
@@ -91,6 +93,28 @@ Run on 2026-12-19. `breaks` is from gm at `e50863b` (jellyfin at `d4184d1`), `ef
 | redis | 400 | 26 | background 1, install 65, release 1 | 0 | 0 |
 | vscode | 400 | 4 | background 1, install 52 | 0 | 0 |
 | kubernetes | 42 | 0 |  | 0 | 0 |
+
+### Resources on demand (C12)
+
+| repo | commands | need the engine | started for the first | hook with a need (p50 / max) | hook without (p50 / max) | looks like a need, missed | a need, doesn't look like one |
+|---|---|---|---|---|---|---|---|
+| scikit-learn | 131 | 0 | - | - | 10 / 72 ms | 0 | 0 |
+| prometheus | 150 | 7 | yes | 17 / 396 ms | 10 / 96 ms | 0 | 0 |
+| django | 210 | 0 | - | - | 10 / 42 ms | 0 | 0 |
+| caddy | 178 | 0 | - | - | 10 / 102 ms | 0 | 0 |
+| tokio | 115 | 0 | - | - | 10 / 25 ms | 0 | 0 |
+| vue-core | 70 | 0 | - | - | 10 / 72 ms | 0 | 0 |
+| docusaurus | 111 | 0 | - | - | 9 / 32 ms | 0 | 0 |
+| preact | 65 | 0 | - | - | 10 / 38 ms | 0 | 0 |
+| gson | 26 | 0 | - | - | 9 / 57 ms | 0 | 0 |
+| jellyfin | 66 | 1 | yes | 378 / 378 ms | 9 / 51 ms | 0 | 0 |
+| ruff | 360 | 5 | yes | 11 / 394 ms | 9 / 69 ms | 0 | 0 |
+| okhttp | 39 | 0 | - | - | 9 / 11 ms | 0 | 0 |
+| jekyll | 20 | 0 | - | - | 9 / 10 ms | 0 | 0 |
+| laravel | 83 | 4 | yes | 10 / 356 ms | 10 / 23 ms | 0 | 0 |
+| redis | 400 | 0 | - | - | 9 / 31 ms | 0 | 0 |
+| vscode | 400 | 0 | - | - | 9 / 60 ms | 0 | 0 |
+| kubernetes | 42 | 0 | - | - | 9 / 15 ms | 0 | 0 |
 
 ### Latency
 
@@ -175,6 +199,7 @@ Run on 2026-12-19. `breaks` is from gm at `e50863b` (jellyfin at `d4184d1`), `ef
 - The after-edit answer stayed under 100 ms everywhere: 6–12 ms median (22 ms on vscode) and 79 ms worst for a file's first edit. That includes vscode (15,844 files, 259,045 symbols) and kubernetes (13,775 files).
 - The session start takes 112–272 ms and the stop 65–248 ms on every repository but the two largest. On kubernetes they take 488 and 476 ms.
 - `effects` flagged 73 of 2,466 commands and none that only change the checkout. The 4 that look lasting and aren't flagged are right not to be: `git push --delete` undoes a push, `npm publish --dry-run`, an `echo`, and a `go install` of a whole package tree, which names no one binary.
+- `resources` read 17 of 2,466 commands as needing the container engine: `docker run`, `docker build`, `docker volume`, `docker buildx`, `docker exec` and `docker restart` from documentation and CI, on four repositories. No other command names an engine as the program it runs: the two other mentions are `echo`s of the word. The first one started the fake engine and was told so; that hook took 356–396 ms, most of it the engine's start. Once it ran, a command that needs it costs about the same as one that doesn't: 10–17 ms median.
 - `routes` found prometheus's API (58 routes from its own router), jellyfin's 375 ASP.NET routes and kubernetes' `/metrics` endpoints, and none from a test, a fixture or an example.
 - `failures` matched GitHub on all five repositories: prometheus's red `main` gave `base` for the test its CI failed.
 - `ready` agreed with GitHub where GitHub's answer doesn't depend on the viewer: conflicts, drafts, required reviews, and the one `CLEAN` pull request.
@@ -189,6 +214,7 @@ Run on 2026-12-19. `breaks` is from gm at `e50863b` (jellyfin at `d4184d1`), `ef
 | Definitions each language writes its own way: Python module variables, Go `const (`/`var (`/`type (` blocks, JavaScript and TypeScript methods and class fields, nested type aliases, Rust `macro_rules!` and `impl` constants | scikit-learn 52%, vue-core 76%, docusaurus 79%, preact 74%, redis 86%, caddy 84% | 94%, 91%, 96%, 96%, 100%, 98% |
 | HTTP routes were read only from Python and C#, and from test files too (ruff's FastAPI lint fixtures counted as 68 routes) | 0 in Rust, JavaScript or Go | axum, actix, Rocket, Express, Fastify, Hono, Koa, NestJS, Next.js, net/http, gin, echo, chi, gorilla, fiber; none from tests |
 | Hooks asked git for the same refs up to nine times per answer; the stop ran a full docs check and walked every file for checks that weren't configured | session start 311–1102 ms, stop 114–1392 ms; kubernetes 726 and 1621 ms | 112–272 ms, 65–248 ms; kubernetes 488 and 476 ms |
+| `resources` and `effects`: a command after a shell keyword (`until docker exec … ; do sleep 1; done`, in Laravel's CI) read as a command named `until` | laravel 3 of 4 | 4 of 4 |
 | `effects`: a trailing `# comment` read as arguments (`uv tool install ruff@latest  # Install Ruff globally.` was five installs) | | one install |
 | `effects`: `gh pr merge --squash X` recorded as "merged pull request --squash" | | the pull request |
 | `effects`: system package installs, `npm publish`, `gh release upload`, `go install ./cmd/x` not recognized; installs through `xargs`, retry scripts and `case` arms | 37 lasting commands unflagged | 4, all right not to be |
