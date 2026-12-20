@@ -11,6 +11,8 @@ Checks (see README.md for what each one asserts):
   breaks    work that removes a definition other work starts using (AS13)
   effects   real commands from each repository through the `did` hook (AS20)
   latency   index time and context answer times
+  references  find_references' string uses against a scan of our own, its time, a wrong argument
+            refused, check_changes without a checks file, and files a long line used to drop
   ready     whether open pull requests are ready to merge (AS16; GitHub, read-only)
   failures  whether failing tests are the change's (AS12; GitHub Actions, read-only)
 
@@ -42,7 +44,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "references", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -752,6 +754,105 @@ def check_latency(gm, work, name, r, port, rng):
 
 
 # ---------------------------------------------------------------------------------------------
+# references: string uses, nested callers, wrong arguments, check_changes without config
+
+
+INDEXED = {".py", ".rs", ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".cs"}
+SKIP_GLOBS = (".lock", ".min.js", ".map", ".svg")
+
+
+def strings_naming(src, name):
+    """Lines of tracked files where a string literal is the name, alone or ending a dotted path:
+    the same rule as find_references, from a scan of our own."""
+    pat = re.compile(r"""["'`]([A-Za-z0-9_$]+[.:#/])*""" + re.escape(name) + r"""["'`]""")
+    n = 0
+    for rel in git(src, "ls-files", "-z").split("\0"):
+        if not rel or rel.endswith(SKIP_GLOBS):
+            continue
+        try:
+            text = (src / rel).read_bytes()
+        except OSError:
+            continue
+        if b"\0" in text[:8000]:
+            continue
+        n += sum(1 for line in text.decode("utf-8", "replace").split("\n") if pat.search(line))
+    return n
+
+
+def long_line_files(src):
+    """Files of the index's languages with a line over 2,000 characters: all of them were left
+    out as minified before; now only JavaScript and TypeScript made mostly of such lines are."""
+    out = []
+    for rel in git(src, "ls-files", "-z").split("\0"):
+        if Path(rel).suffix not in INDEXED:
+            continue
+        try:
+            text = (src / rel).read_text(errors="replace")
+        except OSError:
+            continue
+        if any(len(l) > 2000 for l in text.splitlines()):
+            out.append(rel)
+    return out
+
+
+def check_references(gm, work, name, r, port, rng):
+    src = pristine(work, name, r)
+    home = work / "run" / STAMP / name / "refs-home"
+    hub = Hub(gm, port, src, home, name + "-refs").start(timeout=1800)
+    res = {"repo": name}
+    tool = lambda *a: subprocess.run([gm, "tool", *a], cwd=src, env=hub.env, capture_output=True, text=True, timeout=300)
+    try:
+        _, syms = sample_symbols(hub, rng, files_max=60)
+        cands = [s for s in syms if s["kind"] in ("function", "method") and len(s["name"]) >= 6 and s.get("detected")
+                 and not is_test_path(s["path"])]
+        rng.shuffle(cands)
+        rows = []
+        for s in cands:
+            if len(rows) >= 6:
+                break
+            if exact_count(hub, s["name"]) != 1:
+                continue
+            t0 = time.time()
+            out = tool("find_references", f"name={s['name']}", f"path={s['path']}")
+            dt = time.time() - t0
+            text = out.stdout
+            listed = None
+            m = re.search(r"Named in strings, not calls[^\n]*\n(.*?)(?:\nNot covered:|\Z)", text, re.S)
+            if m:
+                body = m.group(1)
+                more = re.search(r"(?:… )?(\d+) (?:more )?lines \(`git grep", body)
+                shown = sum(1 for l in body.splitlines() if re.match(r"\s+\d+\t", l))
+                listed = shown + (int(more.group(1)) if more and "more" in more.group(0) else 0)
+                if more and "more" not in more.group(0):
+                    listed = int(more.group(1))
+            truth = strings_naming(src, s["name"])
+            nested = sorted({g for g in re.findall(r"^  in (\S+)$", text, re.M) if "." in g})
+            rows.append({"name": s["name"], "path": s["path"], "s": round(dt, 2), "ok": out.returncode == 0,
+                         "strings": listed or 0, "strings_scan": truth, "nested_callers": nested[:4],
+                         "error": out.stderr.strip()[-300:] if out.returncode else None})
+        res["calls"] = rows
+        bad = tool("why", "path=README.md")
+        res["wrong_argument_refused"] = bad.returncode != 0 and "doesn't take `path`" in (bad.stderr + bad.stdout)
+        chk = tool("check_changes")
+        try:
+            v = json.loads(chk.stdout)
+        except ValueError:
+            v = {}
+        res["check_changes"] = {"ok": v.get("ok", "?"), "repository_checks": [c["name"] for c in v.get("repository_checks") or []]}
+        summ = hub.get("/api/code/summary", project=hub.project)
+        res["minified_now"] = (summ.get("unparsed") or {}).get("minified", 0)
+        res["long_line_files"] = len(long_line_files(src))
+        times = [x["s"] for x in rows]
+        res["p50_s"] = pct(times, .5) if times else None
+        res["pass"] = bool(rows) and all(x["ok"] and x["strings"] == x["strings_scan"] for x in rows) \
+            and res["wrong_argument_refused"] and res["check_changes"]["ok"] in (None, True, False) \
+            and (res["check_changes"]["ok"] is not True)
+    finally:
+        hub.stop()
+    return res
+
+
+# ---------------------------------------------------------------------------------------------
 # ready (AS16) and failures (AS12): the current default branch, read from GitHub
 
 
@@ -960,6 +1061,19 @@ def md_summary(results):
             known = "-" if x["known"] is None else (f"`{x['known']}`: " + ("yes" if x["known_found"] else "**no**"))
             L.append(f"| {x['repo']} | {x['routes']} ({langs}) | {top} | {known} | {len(x['misplaced']) or 'none'} | {x['build_ms']} ms |")
         L.append("")
+    rf = [x for x in results.get("references", []) if x]
+    if rf:
+        L += ["### References", "", "| repo | find_references p50 | string uses listed / scanned | answers with qualified callers | wrong argument refused | check_changes without config | long-line files / minified now |",
+              "|---|---|---|---|---|---|---|"]
+        for x in rf:
+            listed = sum(c["strings"] for c in x["calls"])
+            scanned = sum(c["strings_scan"] for c in x["calls"])
+            nested = sum(1 for c in x["calls"] if c["nested_callers"])
+            cc = x["check_changes"]
+            L.append(f"| {x['repo']} | {x['p50_s']} s | {listed} / {scanned} | {nested} of {len(x['calls'])} | "
+                     f"{'yes' if x['wrong_argument_refused'] else '**no**'} | ok: {cc['ok']}; {', '.join(cc['repository_checks']) or 'none found'} | "
+                     f"{x['long_line_files']} / {x['minified_now']} |")
+        L.append("")
     g = [x for x in results["forge"] if x]
     if g:
         L += ["### Ready (AS16) and failures (AS12)", "", "| repo | tip | PR | gittem says | GitHub merge state / review |", "|---|---|---|---|---|"]
@@ -990,7 +1104,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "references", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -1013,7 +1127,7 @@ def main():
     feats = args.feature or FEATURES
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
-    results = {"stamp": STAMP, "gm_version": version, "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [],
+    results = {"stamp": STAMP, "gm_version": version, "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "references": [],
                "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
@@ -1051,6 +1165,8 @@ def main():
             steps.append(("latency", lambda p: check_latency(gm, work, name, r, p, rng)))
         if "routes" in feats:
             steps.append(("routes", lambda p: check_routes(gm, work, name, r)))
+        if "references" in feats:
+            steps.append(("references", lambda p: check_references(gm, work, name, r, p, rng)))
         fz = [f for f in ("ready", "failures") if f in feats]
         if fz and r.get("forge"):
             steps.append(("forge", lambda p: check_forge(gm, work, name, r, p, fz)))

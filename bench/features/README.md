@@ -19,7 +19,7 @@ python3 bench/features/run.py --summarize results/A.json results/B.json   # one 
 | option | what it does |
 |---|---|
 | `--repo NAME` | Only this repository. Repeatable. |
-| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `ready`, `failures`. Repeatable. |
+| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `references`, `ready`, `failures`. Repeatable. |
 | `--gm PATH` | The `gm` binary to drive. |
 | `--work DIR` | Where clones and checkouts go (default `$GM_FEATURES_DIR`, else `$TMPDIR/gm-features`). Each run gets its own `run/<time>/` folder; clones under `src/` are reused. |
 | `--jobs N` | Repositories at a time, one hub each (default 3). |
@@ -44,13 +44,15 @@ python3 bench/features/run.py --summarize results/A.json results/B.json   # one 
 
 **`routes`.** The HTTP routes the contracts pass reads (`gm index --contracts`), per language and file. Each must come from code that serves: none from a test, a fixture or an example. Where a repository is known to serve a route (prometheus `GET /query`, jellyfin `GET /auth/keys`, kubernetes `/metrics`), it must be found.
 
+**`references`.** Up to six functions or methods per repository, sampled as `breaks` samples them (defined once, at least 6 letters, not in a test), through `gm tool find_references` from the clone. For each, the lines it lists under "Named in strings" must equal the lines a scan of our own finds: tracked text files where a string literal is the name, alone or ending a dotted path, leaving out lock, minified, map and SVG files. It records the answer's time and the callers named through a nested function. Then: `why` with a wrong argument must be refused; `check_changes`, with no checks file in any of these repositories, must not answer `ok: true`, and lists the checks it found; and the files of the index's languages with a line over 2,000 characters (all left out as minified before) against those the index leaves out now.
+
 **`ready` (AS16).** The hub's own forge view lists open pull requests. For two that aren't drafts and one draft, it records `/api/ready`'s verdict next to GitHub's `mergeStateStatus` and `reviewDecision`. GitHub's merge state depends on who asks (`BLOCKED` often means only "you can't merge here"), so this is for reading side by side, not an oracle.
 
 **`failures` (AS12).** `gm failures` on a branch one commit ahead of the default branch's tip. A test id CI never ran should come out `introduced` when every CI run on the base commit passed, and `unknown` otherwise. When the base's CI failed tests, the first three of those should come out `base`, with the run.
 
 ## Latest results
 
-Run on 2026-12-19 and 2026-12-20. `breaks` is from gm at `e50863b` (jellyfin at `d4184d1`), `effects` and `resources` from `7fbca3b`, `latency` and `routes` from `de73805`, and `ready` and `failures` from the first run, at `9683864` (they read GitHub, and nothing they use has changed since). The tables are `results/latest.md`, made with `--summarize`, the later run winning.
+Run on 2026-12-19 and 2026-12-20. `breaks` is from gm at `e50863b` (jellyfin at `d4184d1`), `effects` and `resources` from `7fbca3b`, `latency` and `routes` from `de73805`, `references` from `86184c3` and the commit after it, and `ready` and `failures` from the first run, at `9683864` (they read GitHub, and nothing they use has changed since). The tables are `results/latest.md`, made with `--summarize`, the later run winning.
 
 ### Breaks (AS13)
 
@@ -160,6 +162,30 @@ Run on 2026-12-19 and 2026-12-20. `breaks` is from gm at `e50863b` (jellyfin at 
 | vscode | 3 (ts 3) | `extensions/copilot/src/extension/chatSessions/copilotcli/vscode-node/inProcHttpServer.ts` 3 | - | none | 807 ms |
 | kubernetes | 20 (go 20) | `staging/src/k8s.io/apiserver/pkg/server/routes/debugsocket.go` 6; `cmd/kube-proxy/app/server.go` 2 | `http:ANY /metrics`: yes | none | 591 ms |
 
+### References
+
+| repo | find_references p50 | string uses listed / scanned | answers with qualified callers | wrong argument refused | check_changes without config | long-line files / minified now |
+|---|---|---|---|---|---|---|
+| scikit-learn | 0.55 s | 0 / 0 | 1 of 6 | yes | ok: None; pre-commit hooks | 2 / 0 |
+| caddy | 0.31 s | 0 / 0 | 4 of 6 | yes | ok: None; pre-commit hooks, golangci-lint | 1 / 1 |
+| prometheus | 0.43 s | 0 / 0 | 4 of 6 | yes | ok: None; golangci-lint, scripts/check-go-mod-version.sh | 1 / 0 |
+| django | 0.53 s | 3 / 3 | 3 of 6 | yes | ok: None; pre-commit hooks, scripts/check_migrations.py, scripts/verify_release.sh | 4 / 0 |
+| tokio | 0.52 s | 0 / 0 | 3 of 6 | yes | ok: None; clippy | 0 / 0 |
+| vue-core | 0.27 s | 4 / 4 | 2 of 6 | yes | ok: None; package.json `lint`, package.json `check`, scripts/verify-commit.js, scripts/verify-treeshaking.js | 0 / 0 |
+| preact | 0.31 s | 0 / 0 | 2 of 6 | yes | ok: None; package.json `lint`, package.json `format:check` | 0 / 0 |
+| docusaurus | 0.52 s | 3 / 3 | 1 of 6 | yes | ok: None; package.json `lint` | 3 / 0 |
+| gson | – | 0 / 0 | 0 of 0 | yes | ok: None; none found | 0 / 0 |
+| jellyfin | 0.28 s | 1 / 1 | 6 of 6 | yes | ok: None; none found | 0 / 0 |
+| okhttp | – | 0 / 0 | 0 of 0 | yes | ok: None; none found | 0 / 0 |
+| laravel | – | 0 / 0 | 0 of 0 | yes | ok: None; none found | 1 / 0 |
+| jekyll | 0.26 s | 0 / 0 | 0 of 6 | yes | ok: None; none found | 2 / 2 |
+| redis | 0.44 s | 0 / 0 | 5 of 6 | yes | ok: None; none found | 0 / 0 |
+| ruff | 0.92 s | 1 / 1 | 2 of 6 | yes | ok: None; pre-commit hooks, ruff, clippy, scripts/check_docs_formatted.py, scripts/check_ecosystem.py | 2 / 0 |
+| vscode | 2.11 s | 1 / 1 | 5 of 6 | yes | ok: None; none found | 49 / 5 |
+| kubernetes | 1.52 s | 0 / 0 | 2 of 6 | yes | ok: None; make lint | 20 / 0 |
+
+Times are with gm at `86184c3` plus the fixed-word search: vue-core, docusaurus, django, prometheus, ruff, vscode and kubernetes ran with it, the rest the run before with a slower regular-expression search (counts are the same; times there are up to 0.3 s higher). The same binary without the string search took 1.72 s on vscode and 1.02 s on kubernetes, so the search costs 0.4–0.5 s on the largest repositories. gson and okhttp are Java, and laravel PHP, which the index doesn't read.
+
 ### Ready (AS16) and failures (AS12)
 
 | repo | tip | PR | gittem says | GitHub merge state / review |
@@ -189,6 +215,12 @@ Run on 2026-12-19 and 2026-12-20. `breaks` is from gm at `e50863b` (jellyfin at 
 | jellyfin | OpenAPI Publish success, Format success, Merge Conflict Labeler success, CodeQL success | `introduced` (CI passed on the base commit `6d6fd2e` (`OpenAPI Publish` and the rest) | - |
 
 ## What these results say
+
+**References (from the second field report):**
+- The strings `find_references` lists matched a scan of our own on every repository: 13 lines over 84 symbols.
+- A wrong argument was refused on all 17.
+- No repository has a checks file, and `check_changes` answered `ok: null` on each. It found the repository's own checks on 10: pre-commit hooks, golangci-lint, ruff, clippy, package lint scripts, `make lint` and check scripts such as django's `scripts/check_migrations.py`.
+- 85 files with a line over 2,000 characters were all left out of the index as minified before. 8 still are, in vscode, caddy and jekyll: JavaScript or TypeScript made mostly of long lines.
 
 **Works across languages:**
 - On every repository whose code gittem indexes, a definition removed in one worktree and used in another was flagged within 4–10 s: Python, Go, Rust, TypeScript, JavaScript and C#, and Python scripts in a C repository. That holds for a use in an edited tracked file and for one in a new file not yet added to git.
