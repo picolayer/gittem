@@ -28,8 +28,8 @@ fn start(root: &Path) -> Option<String> {
 }
 
 /// The names a file's lines define, as the conflict report reads them.
-fn names(content: &str) -> HashSet<String> {
-    content.lines().filter_map(crate::hub::conflicts::breaks::defines).map(String::from).collect()
+fn names(rel: &str, content: &str) -> HashSet<String> {
+    content.lines().filter_map(|l| crate::hub::conflicts::breaks::defines(rel, l)).map(String::from).collect()
 }
 
 /// By (commit, file): the names the file defines there.
@@ -42,7 +42,7 @@ fn names_at(root: &Path, commit: &str, rel: &str) -> Option<Arc<HashSet<String>>
     if let Some(n) = KEPT.lock().unwrap().get_or_insert_with(HashMap::new).get(&key) {
         return Some(n.clone());
     }
-    let n = Arc::new(names(&git::read(root, &["show", &format!("{commit}:{rel}")])?));
+    let n = Arc::new(names(rel, &git::read(root, &["show", &format!("{commit}:{rel}")])?));
     let mut g = KEPT.lock().unwrap();
     let kept = g.get_or_insert_with(HashMap::new);
     if kept.len() > 2000 {
@@ -59,7 +59,7 @@ fn gone(idx: &CodeIndex, root: &Path, rel: &str) -> Vec<String> {
         return vec![];
     }
     let Some(before) = start(root).and_then(|mb| names_at(root, &mb, rel)) else { return vec![] };
-    let after = names(&std::fs::read_to_string(root.join(rel)).unwrap_or_default());
+    let after = names(rel, &std::fs::read_to_string(root.join(rel)).unwrap_or_default());
     let mut out: Vec<String> = before
         .iter()
         .filter(|n| n.len() >= 4 && !after.contains(*n) && idx.definitions_named(n) <= 1)

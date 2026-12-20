@@ -41,16 +41,53 @@ static TOP: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:export\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:const|let|var|type|static)\s+([A-Za-z_][A-Za-z0-9_]*)")
         .unwrap()
 });
+/// A type alias below the top level: in a namespace, a `declare module`, a Rust `impl`.
+static NESTED_TYPE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\s+(?:export\s+)?(?:declare\s+)?type\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*=").unwrap()
+});
+/// A Rust macro: `macro_rules! name {`.
+static MACRO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*macro_rules!\s*([A-Za-z_][A-Za-z0-9_]*)").unwrap());
+/// Python: a variable at the top of a module, which other modules import by name.
+static PY_VAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([a-z_][a-z0-9_]*)\s*(?::[^=]*)?=[^=]").unwrap());
+/// Go: a name one tab in, as `const (`, `var (` and `type (` blocks declare them:
+/// `\tmaxEntries = 100`, `\tTimeout time.Duration = 5`, `\tlexer struct {`. In a function body
+/// the first shape assigns, which only counts when the name is a definition the project has once.
+static GO_BLOCK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\t([A-Za-z_][A-Za-z0-9_]*)(?:(?:\s+[\w.*\[\]]+)?\s*=[^=]|\s+(?:struct|interface)\s*\{)").unwrap()
+});
+/// C#: a property, `public string Name { get; set; }` or `int Count => items.Count;`.
+static CS_PROPERTY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\s*(?:(?:public|private|protected|internal|static|virtual|override|abstract|sealed|new|readonly|required)\s+)*[A-Za-z_][\w.]*(?:<[^()]*?>)?(?:\[\])*\??\s+([A-Za-z_]\w*)\s*(?:\{\s*(?:get|set|init)\b|=>)",
+    )
+    .unwrap()
+});
+/// JavaScript and TypeScript: a method in a class or an object, `  async load(id: string) {`.
+static JS_METHOD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\s+(?:(?:public|private|protected|static|async|readonly|override|abstract|get|set)\s+)*\*?\s*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?::\s*[^{=;]+)?\{\s*$",
+    )
+    .unwrap()
+});
+/// Words that open a block with parentheses the way a method does, and aren't one.
+const NOT_METHODS: &[&str] = &["if", "for", "while", "switch", "catch", "with", "function", "return", "constructor"];
 static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z_][A-Za-z0-9_]{2,}").unwrap());
 
-/// The name a line of code defines, if any.
-pub fn defines(code: &str) -> Option<&str> {
-    DEF.captures(code)
-        .or_else(|| METHOD.captures(code))
-        .or_else(|| TOP.captures(code))
-        .or_else(|| CONST.captures(code))
-        .and_then(|c| c.get(1))
-        .map(|m| m.as_str())
+/// The name a line of `path` defines, if any.
+pub fn defines<'a>(path: &str, code: &'a str) -> Option<&'a str> {
+    let any = [&DEF, &METHOD, &TOP, &CONST, &NESTED_TYPE, &MACRO];
+    if let Some(n) = any.iter().find_map(|r| r.captures(code)?.get(1)) {
+        return Some(n.as_str());
+    }
+    let ext = path.rsplit_once('.').map_or("", |(_, e)| e);
+    let lang: &[&LazyLock<Regex>] = match ext {
+        "py" | "pyi" => &[&PY_VAR],
+        "go" => &[&GO_BLOCK],
+        "cs" => &[&CS_PROPERTY],
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => &[&JS_METHOD],
+        _ => &[],
+    };
+    lang.iter().find_map(|r| r.captures(code)?.get(1)).map(|m| m.as_str()).filter(|n| !NOT_METHODS.contains(n))
 }
 
 /// What one piece of work does to names.
@@ -70,7 +107,7 @@ impl Uses {
     /// One `+` or `-` line of `file`'s diff; `line` is an added line's number.
     pub(super) fn read(&mut self, file: &str, diff_line: &str, line: u32) {
         let (sign, code) = diff_line.split_at(1);
-        let def = defines(code);
+        let def = defines(file, code);
         if sign == "-" {
             if let Some(n) = def
                 && !self.removed.iter().any(|(r, _)| r == n)
@@ -217,7 +254,7 @@ fn added_uses(dir: &Path, from: &str, to: &str, name: &str) -> Vec<String> {
         } else if let Some(code) = l.strip_prefix('+').filter(|_| !l.starts_with("+++")) {
             // The first use in each file says enough.
             let seen = out.iter().any(|o: &String| o.rsplit_once(':').is_some_and(|(f, _)| f == file));
-            if !seen && word.as_ref().is_some_and(|w| w.is_match(code)) && defines(code) != Some(name) {
+            if !seen && word.as_ref().is_some_and(|w| w.is_match(code)) && defines(&file, code) != Some(name) {
                 out.push(format!("{file}:{line}"));
             }
             line += 1;
@@ -293,15 +330,49 @@ mod tests {
             ("DEFAULT_TIMEOUT = 30", "DEFAULT_TIMEOUT"),
             ("MAX_ROWS: int = 1000", "MAX_ROWS"),
         ] {
-            assert_eq!(defines(code), Some(name), "{code}");
+            assert_eq!(defines("x.rs", code), Some(name), "{code}");
+        }
+        // What only some languages write as a definition.
+        for (path, code, name) in [
+            ("app/settings.py", "default_timeout = 30", "default_timeout"),
+            ("app/log.py", "logger: Logger = get_logger(__name__)", "logger"),
+            ("net/http/status.go", "\tStatusTeapot = 418", "StatusTeapot"),
+            ("net/http/status.go", "\tDefaultPort int = 80", "DefaultPort"),
+            ("cache.go", "\tmaxCacheEntries = 100", "maxCacheEntries"),
+            ("lexer.go", "\tlexer struct {", "lexer"),
+            ("Tasks/ITask.cs", "    IScheduledTask ScheduledTask { get; }", "ScheduledTask"),
+            ("Models/Item.cs", "    public required string Name { get; init; }", "Name"),
+            ("Models/Item.cs", "    public int Count => _items.Count;", "Count"),
+            ("src/store.ts", "  async loadItems(id: string): Promise<Item[]> {", "loadItems"),
+            ("src/store.js", "  static get instance() {", "instance"),
+            ("src/types.ts", "  export type Row<T> = { id: T }", "Row"),
+            ("src/macros.rs", "macro_rules! bail_out {", "bail_out"),
+        ] {
+            assert_eq!(defines(path, code), Some(name), "{path}: {code}");
+        }
+        for (path, code) in [
+            // Only in their own languages.
+            ("app/x.rs", "default_timeout = 30"),
+            ("src/store.rs", "  loadItems(id) {"),
+            // A block that isn't a method, a local in Go, a short declaration, a call.
+            ("src/store.ts", "  if (ready) {"),
+            ("src/store.ts", "  constructor(private db: Db) {"),
+            ("src/store.ts", "  describe('x', () => {"),
+            ("main.go", "\tTotal := 0"),
+            ("main.go", "\t\tcount = 0"),
+            ("Item.cs", "        return Count > 0;"),
+            ("app/x.py", "    total = 0"),
+            ("app/x.py", "x == y"),
+        ] {
+            assert_eq!(defines(path, code), None, "{path}: {code}");
         }
         // A variable inside a function isn't a definition other work could use.
-        assert_eq!(defines("    let total = 0;"), None);
-        assert_eq!(defines("total = rows(x)"), None);
+        assert_eq!(defines("x.rs", "    let total = 0;"), None);
+        assert_eq!(defines("x.rs", "total = rows(x)"), None);
         // A constructor, a field, a comparison and an indented assignment define nothing new.
-        assert_eq!(defines("    public MediaEncoder(ILogger log)"), None);
-        assert_eq!(defines("    private readonly ILogger _log;"), None);
-        assert_eq!(defines("DEBUG == True"), None);
-        assert_eq!(defines("    TIMEOUT = 5"), None);
+        assert_eq!(defines("x.cs", "    public MediaEncoder(ILogger log)"), None);
+        assert_eq!(defines("x.cs", "    private readonly ILogger _log;"), None);
+        assert_eq!(defines("x.py", "DEBUG == True"), None);
+        assert_eq!(defines("x.py", "    TIMEOUT = 5"), None);
     }
 }

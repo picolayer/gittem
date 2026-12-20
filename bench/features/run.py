@@ -90,14 +90,32 @@ def _rust_regex(name):
     return re.compile(m.group(2))
 
 
-# In the order `defines` in breaks.rs tries them.
-PATTERNS = [_rust_regex(n) for n in ("DEF", "METHOD", "TOP", "CONST")]
+# In the order `defines` in breaks.rs tries them: the ones for every language, then by extension.
+PATTERNS = [_rust_regex(n) for n in ("DEF", "METHOD", "TOP", "CONST", "NESTED_TYPE", "MACRO")]
+BY_EXT = {}
+for _exts, _name in (
+    (("py", "pyi"), "PY_VAR"),
+    (("go",), "GO_BLOCK"),
+    (("cs",), "CS_PROPERTY"),
+    (("js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"), "JS_METHOD"),
+):
+    for _e in _exts:
+        BY_EXT[_e] = [_rust_regex(_name)]
+_m = re.search(r"const NOT_METHODS: &\[&str\] = &\[(.*?)\];", (ROOT / "crates/gm/src/hub/conflicts/breaks.rs").read_text(), re.S)
+if not _m:
+    raise SystemExit("can't find NOT_METHODS in breaks.rs")
+NOT_METHODS = set(re.findall(r'"(\w+)"', _m.group(1)))
 
 
-def defines(code):
+def defines(path, code):
     for p in PATTERNS:
         m = p.search(code)
         if m:
+            return m.group(1)
+    ext = path.rsplit(".", 1)[-1] if "." in path else ""
+    for p in BY_EXT.get(ext, []):
+        m = p.search(code)
+        if m and m.group(1) not in NOT_METHODS:
             return m.group(1)
     return None
 
@@ -273,8 +291,8 @@ def sample_symbols(hub, rng, files_max=120):
         lines = v["content"].split("\n")
         for s in v["symbols"]:
             body = lines[s["line"] - 1: max(s["end_line"], s["line"])]
-            s["detected"] = any(defines(l) == s["name"] for l in body)
-            s["on_line"] = defines(lines[s["line"] - 1]) == s["name"] if s["line"] <= len(lines) else False
+            s["detected"] = any(defines(f["path"], l) == s["name"] for l in body)
+            s["on_line"] = defines(f["path"], lines[s["line"] - 1]) == s["name"] if s["line"] <= len(lines) else False
             s["text"] = lines[s["line"] - 1].strip()[:120] if s["line"] <= len(lines) else ""
             out.append(s)
     return files, out
