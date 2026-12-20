@@ -13,7 +13,7 @@ pub(super) fn parse_with(parser: &mut Parser, lang: Lang, rel: &str, content: &s
     let mut names: Vec<String> = Vec::new();
     let mut name_ix: HashMap<String, u32> = HashMap::new();
     let mut occ = Vec::new();
-    extract(lang, tree.root_node(), content, rel, &mut syms, &mut |name, line, col| {
+    extract(lang, tree.root_node(), None, content, rel, &mut syms, &mut |name, line, col| {
         let n = match name_ix.get(name) {
             Some(&n) => n,
             None => {
@@ -276,19 +276,66 @@ fn cap(s: &str, n: usize) -> String {
     format!("{}…", &s[..cut])
 }
 
+/// The items inside a Rust macro's braces (`cfg_rt! { pub fn f() {} }`), which the grammar keeps
+/// as tokens: the inside parsed as Rust where it is in the file, so lines and columns are the
+/// file's. None unless the macro is at item level and its inside parses, without errors, into
+/// at least one item (not `select! { … }` or `html! { … }`).
+fn macro_items(node: Node, src: &str) -> Option<tree_sitter::Tree> {
+    if !node.parent().is_some_and(|p| matches!(p.kind(), "source_file" | "declaration_list")) {
+        return None;
+    }
+    let mut cur = node.walk();
+    let tt = node.children(&mut cur).find(|c| c.kind() == "token_tree")?;
+    if !text(tt, src).starts_with('{') || !text(tt, src).ends_with('}') || tt.end_byte() - tt.start_byte() < 4 {
+        return None;
+    }
+    let (sp, ep) = (tt.start_position(), tt.end_position());
+    let range = tree_sitter::Range {
+        start_byte: tt.start_byte() + 1,
+        end_byte: tt.end_byte() - 1,
+        start_point: tree_sitter::Point { row: sp.row, column: sp.column + 1 },
+        end_point: tree_sitter::Point { row: ep.row, column: ep.column.saturating_sub(1) },
+    };
+    let mut p = Parser::new();
+    p.set_language(&Lang::Rust.language()).ok()?;
+    p.set_included_ranges(&[range]).ok()?;
+    let tree = p.parse(src, None)?;
+    let ok = {
+        let root = tree.root_node();
+        let mut cur = root.walk();
+        !root.has_error() && root.named_children(&mut cur).any(|c| def_kind(Lang::Rust, c.kind()).is_some())
+    };
+    ok.then_some(tree)
+}
+
 fn extract(
     lang: Lang,
     root: Node,
+    container: Option<String>,
     src: &str,
     rel: &str,
     symbols: &mut Vec<Symbol>,
     occ: &mut dyn FnMut(&str, usize, usize),
 ) {
     // Iterative DFS carrying the enclosing container name.
-    let mut stack: Vec<(Node, Option<String>)> = vec![(root, None)];
+    let mut stack: Vec<(Node, Option<String>)> = vec![(root, container)];
     while let Some((node, container)) = stack.pop() {
         let kind = node.kind();
         let mut child_container = container.clone();
+
+        // A Rust macro whose braces hold items: those items, and the macro's name as a use.
+        if lang == Lang::Rust
+            && kind == "macro_invocation"
+            && let Some(inner) = macro_items(node, src)
+        {
+            extract(lang, inner.root_node(), container.clone(), src, rel, symbols, &mut *occ);
+            let mut cursor = node.walk();
+            let children: Vec<Node> = node.children(&mut cursor).filter(|c| c.kind() != "token_tree").collect();
+            for c in children.into_iter().rev() {
+                stack.push((c, container.clone()));
+            }
+            continue;
+        }
 
         if is_ident(kind) {
             let name = text(node, src);
@@ -508,5 +555,38 @@ mod tests {
             "{go:?}"
         );
         assert!(!go.iter().any(|s| s.0 == "local"), "{go:?}");
+    }
+
+    #[test]
+    fn rust_items_inside_a_macro_braces() {
+        let src = "macro_rules! cfg_rt { ($($i:item)*) => { $($i)* } }\n\
+                   cfg_rt! {\n\
+                   \x20   /// Spawns a task.\n\
+                   \x20   pub fn spawn_task(x: u32) -> u32 { helper(x) }\n\
+                   \x20   pub struct Runtime { n: u32 }\n\
+                   }\n\
+                   impl Runtime {\n\
+                   \x20   cfg_rt! {\n\
+                   \x20       pub fn block_on(&self) {}\n\
+                   \x20   }\n\
+                   }\n\
+                   fn helper(x: u32) -> u32 { x }\n\
+                   fn not_items() { tokio::select! { _ = a => {} } }\n\
+                   other! { 1, 2 }\n";
+        let p = parse_source(Lang::Rust, "f.rs", src).unwrap();
+        let syms: Vec<(&str, &str, Option<&str>, usize)> =
+            p.syms.iter().map(|s| (s.name.as_str(), s.kind.as_str(), s.container.as_deref(), s.line)).collect();
+        assert!(syms.contains(&("spawn_task", "function", None, 4)), "{syms:?}");
+        assert!(syms.contains(&("Runtime", "struct", None, 5)), "{syms:?}");
+        assert!(syms.contains(&("block_on", "method", Some("Runtime"), 9)), "{syms:?}");
+        assert!(syms.contains(&("helper", "function", None, 12)), "{syms:?}");
+        let spawn = p.syms.iter().find(|s| s.name == "spawn_task").unwrap();
+        assert_eq!(spawn.doc.as_deref(), Some("Spawns a task."));
+        assert_eq!(spawn.sig.as_deref(), Some("pub fn spawn_task(x: u32) -> u32"));
+        // The call inside the braces is a use, at its place in the file, counted once.
+        let h = p.names.iter().position(|n| n == "helper").unwrap() as u32;
+        let uses: Vec<(u32, u32)> = p.occ.iter().filter(|o| o.0 == h).map(|o| (o.1, o.2)).collect();
+        assert_eq!(uses, vec![(4, 40), (12, 4)], "{uses:?}");
+        assert_eq!(p.syms.len(), 6, "a macro whose braces aren't items adds nothing: {syms:?}");
     }
 }
