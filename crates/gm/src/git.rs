@@ -109,8 +109,63 @@ fn stdout(mut c: Command, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
+/// The path on a `--- a/…` or `+++ b/…` line of `git diff`, after the marker and with `prefix`
+/// (`a/` or `b/`) taken off: `None` for `/dev/null`. Git ends the line with a tab when the name
+/// has a space, and C-quotes a name with a quote, a backslash or a control character.
+pub fn diff_path(rest: &str, prefix: &str) -> Option<String> {
+    let rest = rest.strip_suffix('\t').unwrap_or(rest);
+    let name = match rest.strip_prefix('"').and_then(|r| r.strip_suffix('"')) {
+        Some(q) => c_unquote(q),
+        None => rest.to_string(),
+    };
+    name.strip_prefix(prefix).map(String::from)
+}
+
+/// Undoes git's C quoting of a path: `\"`, `\\`, `\t`, `\n` and octal bytes (`\303\251`).
+fn c_unquote(q: &str) -> String {
+    let b = q.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'\\' || i + 1 == b.len() {
+            out.push(b[i]);
+            i += 1;
+            continue;
+        }
+        let c = b[i + 1];
+        let octal = b.get(i + 1..i + 4).filter(|d| d.iter().all(|x| (b'0'..=b'7').contains(x)));
+        if let Some(d) = octal {
+            out.push((d[0] - b'0') * 64 + (d[1] - b'0') * 8 + (d[2] - b'0'));
+            i += 4;
+            continue;
+        }
+        out.push(match c {
+            b'n' => b'\n',
+            b't' => b'\t',
+            b'r' => b'\r',
+            b'a' => 7,
+            b'b' => 8,
+            b'f' => 12,
+            b'v' => 11,
+            other => other,
+        });
+        i += 2;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn diff_paths_with_spaces_and_quotes() {
+        use super::diff_path;
+        assert_eq!(diff_path("b/app/new file.py\t", "b/").as_deref(), Some("app/new file.py"));
+        assert_eq!(diff_path("b/src/main.rs", "b/").as_deref(), Some("src/main.rs"));
+        assert_eq!(diff_path("/dev/null", "b/"), None);
+        assert_eq!(diff_path(r#""b/say \"hi\".txt""#, "b/").as_deref(), Some(r#"say "hi".txt"#));
+        assert_eq!(diff_path(r#""a/caf\303\251\tx""#, "a/").as_deref(), Some("café\tx"));
+    }
+
     use super::*;
 
     #[test]

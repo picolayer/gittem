@@ -354,14 +354,10 @@ fn read_reverts(root: &Path, reverts: &mut Vec<Revert>) {
         let sha = lines.next().unwrap_or("").trim().to_string();
         let (mut old_path, mut cur): (Option<String>, Option<String>) = (None, None);
         for l in lines {
-            if let Some(p) = l.strip_prefix("--- a/") {
-                old_path = Some(p.to_string());
-            } else if l.starts_with("--- ") {
-                old_path = None;
-            } else if let Some(p) = l.strip_prefix("+++ b/") {
-                cur = Some(p.to_string());
-            } else if l.starts_with("+++ ") {
-                cur = old_path.clone();
+            if let Some(p) = l.strip_prefix("--- ") {
+                old_path = crate::git::diff_path(p, "a/");
+            } else if let Some(p) = l.strip_prefix("+++ ") {
+                cur = crate::git::diff_path(p, "b/").or_else(|| old_path.clone());
             } else if let (Some(f), Some(h)) = (&cur, l.strip_prefix("@@ -")) {
                 let nums = |s: &str| -> Option<(usize, usize)> {
                     let (a, b) = s.split_once(',').unwrap_or((s, "1"));

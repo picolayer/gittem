@@ -249,13 +249,13 @@ fn parse_diff(out: &str) -> BTreeMap<String, DiffFile> {
             old_path = None;
             cur = None;
         } else if let Some(p) = line.strip_prefix("--- ") {
-            old_path = p.strip_prefix("a/").map(String::from);
+            old_path = crate::git::diff_path(p, "a/");
         } else if let Some(p) = line.strip_prefix("+++ ") {
-            match p.strip_prefix("b/") {
+            match crate::git::diff_path(p, "b/") {
                 Some(new) => {
                     let status = if old_path.is_none() { "added" } else { "modified" };
-                    files.insert(new.to_string(), DiffFile { status: status.into(), ..Default::default() });
-                    cur = Some(new.to_string());
+                    files.insert(new.clone(), DiffFile { status: status.into(), ..Default::default() });
+                    cur = Some(new);
                 }
                 None => {
                     if let Some(old) = old_path.take() {

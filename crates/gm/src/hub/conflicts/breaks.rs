@@ -263,8 +263,8 @@ fn added_uses(dir: &Path, from: &str, to: &str, name: &str) -> Vec<String> {
     let word = Regex::new(&format!(r"\b{}\b", regex::escape(name))).ok();
     let (mut file, mut line, mut out) = (String::new(), 0u32, Vec::new());
     for l in diff.lines() {
-        if let Some(f) = l.strip_prefix("+++ b/") {
-            file = f.to_string();
+        if let Some(f) = l.strip_prefix("+++ ").and_then(|p| crate::git::diff_path(p, "b/")) {
+            file = f;
         } else if let Some(rest) = l.strip_prefix("@@ -") {
             line = rest
                 .split_whitespace()

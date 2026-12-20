@@ -474,8 +474,8 @@ pub fn changed_lines(root: &Path, base: &str) -> BTreeMap<String, Vec<u32>> {
     let mut cur: Option<String> = None;
     let hunk = regex::Regex::new(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@").unwrap();
     for l in diff.lines() {
-        if let Some(p) = l.strip_prefix("+++ b/") {
-            cur = Some(p.to_string());
+        if let Some(p) = l.strip_prefix("+++ ").and_then(|p| crate::git::diff_path(p, "b/")) {
+            cur = Some(p);
         } else if l.starts_with("+++ /dev/null") {
             cur = None;
         } else if let (Some(c), Some(f)) = (hunk.captures(l), &cur) {
