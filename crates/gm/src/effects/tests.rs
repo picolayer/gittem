@@ -161,6 +161,9 @@ fn reads_through_wrappers_and_case_arms() {
     assert_eq!(undo("nice -n 10 pipx install black", ""), "pipx uninstall black");
     // A command that only looks like a case label isn't one.
     assert!(recognize("echo done)", "").is_empty());
+    // Shell keywords before the command.
+    assert_eq!(undo("if ! command -v jq; then sudo apt-get install -y jq; fi", ""), "sudo apt-get remove jq");
+    assert_eq!(undo("until npm install -g pnpm; do sleep 5; done", ""), "npm uninstall -g pnpm");
 }
 
 #[test]

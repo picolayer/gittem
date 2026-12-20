@@ -167,6 +167,11 @@ pub struct Peeled<'a> {
 
 pub fn peel<'a>(words: &[&'a str], background: bool) -> Peeled<'a> {
     let mut words = words;
+    // Shell keywords before the command: `until docker exec db true; do sleep 1; done`, `if ! docker ps`.
+    while words.len() > 1 && matches!(words[0], "if" | "then" | "else" | "elif" | "while" | "until" | "do" | "!" | "{")
+    {
+        words = &words[1..];
+    }
     // A `case` arm's label: `dnf)  dnf install -y git ;;`.
     if words.len() > 1 && words[0].ends_with(')') && !words[0].contains('(') {
         words = &words[1..];

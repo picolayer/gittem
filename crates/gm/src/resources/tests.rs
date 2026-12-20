@@ -23,6 +23,9 @@ fn reads_what_commands_need() {
         "kind create cluster --name t",
         "bash -c 'docker ps -a'",
         "make up; docker logs api | tail",
+        "until docker exec db healthcheck.sh; do sleep 1; done",
+        "if ! docker info >/dev/null 2>&1; then exit 1; fi",
+        "while true; do docker ps; sleep 5; done",
     ] {
         assert_eq!(need_names(c, &cfg), docker, "{c}");
     }
