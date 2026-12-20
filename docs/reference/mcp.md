@@ -511,7 +511,8 @@ Structural search with [ast-grep](https://ast-grep.github.io/) patterns. Write t
 | `pattern` | string | required |
 | `lang` | string | `rust`, `python`, `typescript` (includes `.tsx`), `tsx`, `javascript`, `go`, `csharp`; default every language the pattern is valid in |
 | `path` | string | only under this folder |
-| `limit` | integer | default 50 |
+| `limit` | integer | default 50, at most 500 |
+| `offset` | integer | skip this many matches, to page through them in file and line order |
 | `project` | string | optional |
 
 Only a few files are parsed per search:
@@ -530,7 +531,7 @@ On a 22,000-file monorepo, a search takes 50–150 ms.
 
 ```
 // ast_search {"pattern":"$X.unwrap()","lang":"rust","path":"crates/gm/src/hub","limit":4}
-`$X.unwrap()` in rust: 148 matches in 12 files (parsed 12 files in 16 ms); first 4
+`$X.unwrap()` in rust: 148 matches in 12 files (parsed 12 files in 16 ms); 4 shown (from 0): pass offset=4 for the next ones, or narrow it with `path` or `lang`
 crates/gm/src/hub/cache.rs:128	self.stats.by_peer.lock().unwrap()
 …
 ```

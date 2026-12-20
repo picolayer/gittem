@@ -322,10 +322,20 @@ pub(super) async fn ast_search(c: &Client, args: &Value) -> anyhow::Result<Value
         "pass a pattern: code with $VARS for any expression, like `$X.unwrap()` or `useEffect($F, [])`"
     );
     let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(50).clamp(1, 500) as usize;
+    let offset = args.get("offset").and_then(|v| v.as_u64()).unwrap_or(0).min(1_000_000) as usize;
     let (lang, path) = (s("lang"), s("path"));
+    // Files changed in this checkout: search their current content.
+    let changed: Vec<String> = my_changed_paths()
+        .split(',')
+        .filter(|p| !p.is_empty() && (path.is_empty() || p.starts_with(path.as_str())))
+        .map(String::from)
+        .collect();
+    // With changed files the hub's matches are merged with this checkout's, so the page is cut
+    // after the merge: ask the hub for everything up to the page's end.
+    let (hub_offset, hub_limit) = if changed.is_empty() { (offset, limit) } else { (0, offset + limit) };
     let r = c
         .get(&format!(
-            "/code/ast?pattern={}&lang={}&path={}&limit={limit}{}",
+            "/code/ast?pattern={}&lang={}&path={}&offset={hub_offset}&limit={hub_limit}{}",
             urlencode(&pattern),
             urlencode(&lang),
             urlencode(&path),
@@ -333,12 +343,6 @@ pub(super) async fn ast_search(c: &Client, args: &Value) -> anyhow::Result<Value
         ))
         .await?;
     let mut res: crate::ast::AstResult = serde_json::from_value(r).map_err(|e| anyhow::anyhow!("bad answer: {e}"))?;
-    // Files changed in this checkout: search their current content.
-    let changed: Vec<String> = my_changed_paths()
-        .split(',')
-        .filter(|p| !p.is_empty() && (path.is_empty() || p.starts_with(path.as_str())))
-        .map(String::from)
-        .collect();
     if !changed.is_empty() {
         let mut langs = Vec::new();
         for l in lang.split(',').map(str::trim).filter(|l| !l.is_empty()) {
@@ -359,13 +363,13 @@ pub(super) async fn ast_search(c: &Client, args: &Value) -> anyhow::Result<Value
             .collect();
         let files: Vec<(&str, crate::index::Lang, &str)> =
             local.iter().map(|(p, l, c)| (p.as_str(), *l, c.as_str())).collect();
-        let mine = crate::ast::search_files(&crate::ast::compile(&pattern, &langs), &files, limit);
+        let mine = crate::ast::search_files(&crate::ast::compile(&pattern, &langs), &files, 0, offset + limit);
         let before = res.matches.len();
         res.matches.retain(|m| !changed.contains(&m.path));
         res.total = res.total + mine.total - (before - res.matches.len());
         res.matches.extend(mine.matches);
         res.matches.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
-        res.matches.truncate(limit);
+        res.matches = res.matches.into_iter().skip(offset).take(limit).collect();
     }
     let mut out = format!(
         "`{pattern}` in {}: {} matches in {} files (parsed {} files in {} ms)",
@@ -375,8 +379,14 @@ pub(super) async fn ast_search(c: &Client, args: &Value) -> anyhow::Result<Value
         res.files_scanned,
         res.ms
     );
-    if res.total > res.matches.len() {
-        out.push_str(&format!("; first {}", res.matches.len()));
+    let shown = res.matches.len();
+    if offset + shown < res.total {
+        out.push_str(&format!(
+            "; {shown} shown (from {offset}): pass offset={} for the next ones, or narrow it with `path` or `lang`",
+            offset + shown
+        ));
+    } else if offset > 0 {
+        out.push_str(&format!("; the last {shown}, from {offset}"));
     }
     out.push('\n');
     for e in &res.not_valid_in {

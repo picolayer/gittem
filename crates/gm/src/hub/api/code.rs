@@ -243,6 +243,8 @@ pub(super) struct AstQuery {
     #[serde(default)]
     path: String,
     limit: Option<usize>,
+    /// Skip this many matches (in file and line order).
+    offset: Option<usize>,
     tests: Option<bool>,
 }
 
@@ -266,12 +268,13 @@ pub(super) async fn code_ast(State(hub): State<SharedHub>, Query(q): Query<AstQu
     if q.pattern.trim().is_empty() {
         return err(StatusCode::BAD_REQUEST, "pass a pattern, like `$A.unwrap()`");
     }
-    let limit = q.limit.unwrap_or(50).clamp(1, 2000);
+    let limit = q.limit.unwrap_or(50).clamp(1, 10_000);
+    let offset = q.offset.unwrap_or(0).min(1_000_000);
     let tests = q.tests.unwrap_or(true);
     let (ix, scope) = (idx.clone(), q.path.clone());
     match tokio::task::spawn_blocking(move || {
         let c = crate::ast::compile(&q.pattern, &langs);
-        crate::ast::search(&ix, &c, &q.path, tests, limit)
+        crate::ast::search(&ix, &c, &q.path, tests, offset, limit)
     })
     .await
     {

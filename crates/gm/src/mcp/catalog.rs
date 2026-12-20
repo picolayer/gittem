@@ -361,7 +361,8 @@ fn own_tools() -> Value {
                 "pattern": { "type": "string" },
                 "lang": { "type": "string", "description": "rust, python, typescript (also .tsx), tsx, javascript, go, csharp; comma-separated. Default: every language the pattern is valid in." },
                 "path": { "type": "string", "description": "Only under this folder." },
-                "limit": { "type": "integer", "description": "Most matches to show (default 50)." },
+                "limit": { "type": "integer", "description": "Most matches to show (default 50, at most 500)." },
+                "offset": offset,
                 "project": project
             }, "required": ["pattern"] }
         },

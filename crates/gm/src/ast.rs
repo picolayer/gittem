@@ -184,7 +184,9 @@ fn has_pieces(content: &str, pieces: &[String]) -> bool {
 }
 
 /// Search files given as (path, language, content).
-pub fn search_files(c: &Compiled, files: &[(&str, Lang, &str)], limit: usize) -> AstResult {
+/// Matches sorted by file and line; `limit` of them, after skipping the first `offset`.
+pub fn search_files(c: &Compiled, files: &[(&str, Lang, &str)], offset: usize, limit: usize) -> AstResult {
+    let keep = offset.saturating_add(limit);
     let start = Instant::now();
     let cand: Vec<&(&str, Lang, &str)> = files
         .iter()
@@ -217,7 +219,7 @@ pub fn search_files(c: &Compiled, files: &[(&str, Lang, &str)], limit: usize) ->
                             };
                             for m in root.root().find_all(pat) {
                                 total += 1;
-                                if out.len() >= limit {
+                                if out.len() >= keep {
                                     continue;
                                 }
                                 let text = m.text();
@@ -262,7 +264,8 @@ pub fn search_files(c: &Compiled, files: &[(&str, Lang, &str)], limit: usize) ->
     let files_matched = per.iter().map(|p| p.1).sum();
     let mut matches: Vec<AstMatch> = per.iter_mut().flat_map(|p| std::mem::take(&mut p.2)).collect();
     matches.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
-    matches.truncate(limit);
+    matches.truncate(keep);
+    let matches: Vec<AstMatch> = matches.into_iter().skip(offset).collect();
     AstResult {
         total,
         files_matched,
@@ -276,7 +279,7 @@ pub fn search_files(c: &Compiled, files: &[(&str, Lang, &str)], limit: usize) ->
 }
 
 /// Search the index's files, optionally only under `dir`.
-pub fn search(idx: &CodeIndex, c: &Compiled, dir: &str, tests: bool, limit: usize) -> AstResult {
+pub fn search(idx: &CodeIndex, c: &Compiled, dir: &str, tests: bool, offset: usize, limit: usize) -> AstResult {
     let start = Instant::now();
     let dir = dir.trim_matches('/');
     // The pattern's identifiers narrow the files through the index before any content is read.
@@ -308,7 +311,7 @@ pub fn search(idx: &CodeIndex, c: &Compiled, dir: &str, tests: bool, limit: usiz
         .filter(|(_, f)| tests || !crate::index::is_test_path(&f.path))
         .map(|(_, f)| (f.path.as_str(), f.lang, &*f.content))
         .collect();
-    let mut r = search_files(c, &files, limit);
+    let mut r = search_files(c, &files, offset, limit);
     r.ms = start.elapsed().as_millis() as u64;
     r
 }
@@ -346,18 +349,29 @@ mod tests {
         let rs = "fn f() { let a = g().unwrap(); let b = h()?; }\n";
         let files = [("a.ts", Lang::TypeScript, ts), ("b.py", Lang::Python, py), ("c.rs", Lang::Rust, rs)];
 
-        let r = search_files(&compile("useEffect($F, [])", &[Lang::TypeScript]), &files, 10);
+        let r = search_files(&compile("useEffect($F, [])", &[Lang::TypeScript]), &files, 0, 10);
         assert_eq!(r.total, 1, "{:?}", r.matches);
         assert!(r.matches[0].vars["F"].starts_with("() =>"));
 
-        let r = search_files(&compile("datetime.now()", &[Lang::Python]), &files, 10);
+        let r = search_files(&compile("datetime.now()", &[Lang::Python]), &files, 0, 10);
         assert_eq!(r.total, 1, "only the call without arguments");
 
-        let r = search_files(&compile("datetime.now($$$)", &[Lang::Python]), &files, 10);
+        let r = search_files(&compile("datetime.now($$$)", &[Lang::Python]), &files, 0, 10);
         assert_eq!(r.total, 2, "bare $$$ matches any arguments");
 
-        let r = search_files(&compile("$X.unwrap()", &[Lang::Rust]), &files, 10);
+        let r = search_files(&compile("$X.unwrap()", &[Lang::Rust]), &files, 0, 10);
         assert_eq!(r.total, 1);
+
+        // Pages: the same order, the next ones after `offset`, the total unchanged.
+        let many = "fn f() { a.unwrap(); b.unwrap(); c.unwrap(); d.unwrap(); e.unwrap(); }\n";
+        let files = [("m.rs", Lang::Rust, many)];
+        let all = search_files(&compile("$X.unwrap()", &[Lang::Rust]), &files, 0, 10);
+        let page = search_files(&compile("$X.unwrap()", &[Lang::Rust]), &files, 2, 2);
+        assert_eq!((page.total, page.matches.len()), (5, 2));
+        assert_eq!(page.matches[0].vars["X"], all.matches[2].vars["X"]);
+        assert_eq!(page.matches[1].vars["X"], "d");
+        let past = search_files(&compile("$X.unwrap()", &[Lang::Rust]), &files, 9, 2);
+        assert_eq!((past.total, past.matches.len()), (5, 0));
         assert_eq!(r.matches[0].vars["X"], "g()");
     }
 }

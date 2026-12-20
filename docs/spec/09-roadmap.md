@@ -221,7 +221,6 @@ Found by the read-by-symbol benchmark on five public repositories ([gittem.com/b
 
 - Generated code (`*.pb.go`) isn't indexed, so `read_symbol` can't show its functions. Indexing it on request, or for symbols only, would.
 - Code inside a Rust macro's braces (`cfg_rt_multi_thread! { … }`) isn't read, so its functions and their uses are missing.
-- `ast_search` stops at 500 matches without a way to page past them.
 
 ---
 
