@@ -195,8 +195,12 @@ pub fn search_files(c: &Compiled, files: &[(&str, Lang, &str)], offset: usize, l
         })
         .collect();
     let considered = cand.len();
-    let cand: Vec<&(&str, Lang, &str)> =
+    let mut cand: Vec<&(&str, Lang, &str)> =
         cand.into_iter().filter(|(_, _, content)| has_pieces(content, &c.pieces)).collect();
+    // Files in path order, split into runs: each thread's first `keep` matches are then the
+    // first of its run, so the first `keep` of all of them are the first in the repository, and
+    // a page with an offset neither skips nor repeats a match.
+    cand.sort_unstable_by(|a, b| a.0.cmp(b.0));
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(cand.len().max(1));
     let chunk = cand.len().div_ceil(threads).max(1);
     let mut per: Vec<(usize, usize, Vec<AstMatch>)> = std::thread::scope(|s| {
@@ -372,6 +376,21 @@ mod tests {
         assert_eq!(page.matches[1].vars["X"], "d");
         let past = search_files(&compile("$X.unwrap()", &[Lang::Rust]), &files, 9, 2);
         assert_eq!((past.total, past.matches.len()), (5, 0));
+
+        // Pages are in file and line order whatever order the files come in, so they neither
+        // skip nor repeat a match.
+        let names: Vec<String> = (0..40).rev().map(|i| format!("f{i:02}.rs")).collect();
+        let files: Vec<(&str, Lang, &str)> = names.iter().map(|n| (n.as_str(), Lang::Rust, many)).collect();
+        let c = compile("$X.unwrap()", &[Lang::Rust]);
+        let all: Vec<(String, String)> =
+            search_files(&c, &files, 0, 1000).matches.into_iter().map(|m| (m.path, m.vars["X"].clone())).collect();
+        assert_eq!(all.len(), 200);
+        assert_eq!(all[0], ("f00.rs".to_string(), "a".to_string()));
+        let mut paged = Vec::new();
+        for off in (0..200).step_by(7) {
+            paged.extend(search_files(&c, &files, off, 7).matches.into_iter().map(|m| (m.path, m.vars["X"].clone())));
+        }
+        assert_eq!(paged, all);
         assert_eq!(r.matches[0].vars["X"], "g()");
     }
 }

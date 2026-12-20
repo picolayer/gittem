@@ -394,6 +394,11 @@ pub(super) async fn ast_search(c: &Client, args: &Value) -> anyhow::Result<Value
     } else if offset > 0 {
         out.push_str(&format!("; the last {shown}, from {offset}"));
     }
+    // A long page is for finding where: each match's first line, as grep gives it.
+    let whole = shown <= 50;
+    if !whole {
+        out.push_str("; each match's first line (a limit of 50 or fewer shows them whole)");
+    }
     out.push('\n');
     for e in &res.not_valid_in {
         out.push_str(&format!("not valid code in {e}\n"));
@@ -404,6 +409,10 @@ pub(super) async fn ast_search(c: &Client, args: &Value) -> anyhow::Result<Value
     for m in &res.matches {
         let mut text = m.text.lines();
         out.push_str(&format!("{}:{}\t{}", m.path, m.line, text.next().unwrap_or("").trim()));
+        if !whole {
+            out.push('\n');
+            continue;
+        }
         for l in text {
             out.push_str(&format!("\n\t{}", l));
         }

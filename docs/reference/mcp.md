@@ -518,6 +518,8 @@ Structural search with [ast-grep](https://ast-grep.github.io/) patterns. Write t
 | `offset` | integer | skip this many matches, to page through them in file and line order |
 | `project` | string | optional |
 
+Matches come in file and line order. A page of 50 or fewer shows each match whole (up to four lines, with what each `$NAME` matched); a longer page gives each match's first line, as grep does.
+
 Only a few files are parsed per search:
 1. The pattern's identifiers narrow the files through the index.
 2. Its literal pieces must appear in a file's text, ignoring whitespace.
