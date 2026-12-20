@@ -257,7 +257,7 @@ pub async fn init(path: &Path, name: Option<String>, hub: &HubTarget) -> anyhow:
         (
             PROJECT_FILE,
             format!(
-                "# gittem project settings. Docs: https://gittem.com\nversion: 1\nname: {}\ndefault_branch: main\n",
+                "# gittem project settings. Docs: https://gittem.com/docs/reference/config/\nversion: 1\nname: {}\ndefault_branch: main\n",
                 yaml_str(&name)
             ),
         ),
@@ -319,8 +319,9 @@ fn yaml_str(s: &str) -> String {
 }
 
 fn project_yaml(r: &Report) -> String {
-    let mut s =
-        String::from("# gittem project settings, written by `gm onboard`. Docs: https://gittem.com\nversion: 1\n");
+    let mut s = String::from(
+        "# gittem project settings, written by `gm onboard`. Docs: https://gittem.com/docs/reference/config/\nversion: 1\n",
+    );
     s += &format!("name: {}\n", yaml_str(&r.name));
     if let Some(b) = &r.git.default_branch {
         s += &format!("default_branch: {}\n", yaml_str(b));

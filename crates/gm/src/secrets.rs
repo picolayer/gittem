@@ -187,7 +187,7 @@ pub fn load_policy(root: &Path, agent: bool) -> Result<(Policy, PolicyFrom)> {
             };
             Ok((parse(&w)?, from))
         }
-        None => bail!("no .gittem/secrets.yaml here: see https://gittem.com/docs/guide/secrets"),
+        None => bail!("no .gittem/secrets.yaml here: see https://gittem.com/docs/guide/secrets/"),
     }
 }
 
