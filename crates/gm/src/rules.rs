@@ -25,7 +25,7 @@ use analysis::analyze;
 pub(crate) use analysis::effective;
 pub use mcp_config::scan_mcp;
 use parse::{INSTRUCTION_NAMES, imports, join_rel, parse};
-pub use parse::{conflicts, normalize, same_rule, similarity};
+pub use parse::{conflicts, covers, normalize, rule_df, same_rule, similarity};
 pub use scoped::{applying_to, warm as warm_scoped};
 
 /// Agents gittem knows about: (id, display name, what it reads).
@@ -478,6 +478,31 @@ mod tests {
         assert_eq!(k(".junie/guidelines.md"), Some(("junie_guidelines", "".into())));
         assert_eq!(k("README.md"), None);
         assert_eq!(k("src/main.rs"), None);
+    }
+
+    #[test]
+    fn a_rule_worded_differently_is_not_missing() {
+        let d = tmp("reworded");
+        std::fs::write(
+            d.join("CLAUDE.md"),
+            "# Rules\n- Write commit subjects in the imperative mood\n- Use uv for Python, never pip\n- Never edit applied migrations\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("AGENTS.md"),
+            "# Rules\n- Commit messages: imperative, under 72 characters (\"Add X\", not \"Added X\")\n- Run Python tools through `uv run`\n- Keep functions short\n",
+        )
+        .unwrap();
+        let r = scan(&d).unwrap();
+        let missing: Vec<&str> = r
+            .findings
+            .iter()
+            .filter(|f| f.kind == "missing" && f.present_in == vec!["CLAUDE.md".to_string()])
+            .flat_map(|f| f.rules.iter().map(|x| x.text.as_str()))
+            .collect();
+        assert_eq!(missing, vec!["Never edit applied migrations"]);
+        assert!(r.findings.iter().any(|f| f.kind == "drift" && f.rules.iter().any(|x| x.text.contains("uv run"))));
+        std::fs::remove_dir_all(&d).ok();
     }
 
     pub(super) fn tmp(name: &str) -> PathBuf {

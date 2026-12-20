@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::{
-    AGENTS, AgentCoverage, Finding, Pointer, RuleFile, RuleRef, UnifiedRule, agent_name, conflicts, same_rule,
-    similarity,
+    AGENTS, AgentCoverage, Finding, Pointer, RuleFile, RuleRef, UnifiedRule, agent_name, conflicts, covers, rule_df,
+    same_rule, similarity,
 };
 
 /// Standing instruction files an agent reads at `scope`, following imports and pointers.
@@ -36,14 +36,16 @@ pub(crate) fn effective<'a>(
     set
 }
 
-fn has_rule(set: &[&RuleFile], norm: &str) -> (bool, Option<RuleRef>) {
+/// Whether an agent reading `set` gets the rule: word for word, or the same rule worded
+/// differently (returned, for a drift finding).
+fn has_rule(set: &[&RuleFile], norm: &str, df: &(HashMap<String, usize>, usize)) -> (bool, Option<RuleRef>) {
     let mut near: Option<RuleRef> = None;
     for f in set {
         for r in &f.rules {
             if r.norm == norm {
                 return (true, None);
             }
-            if near.is_none() && same_rule(&r.norm, norm) {
+            if near.is_none() && covers(norm, &r.norm, df) {
                 near = Some(RuleRef { path: f.path.clone(), line: r.line, text: r.text.clone() });
             }
         }
@@ -82,6 +84,7 @@ pub(super) fn analyze(
     let mut findings = Vec::new();
     let mut unified: Vec<UnifiedRule> = Vec::new();
     let mut missing_count: HashMap<&str, usize> = HashMap::new();
+    let df = rule_df(files.iter().flat_map(|f| f.rules.iter().map(|r| r.norm.as_str())));
     let scopes: BTreeSet<&str> =
         files.iter().filter(|f| !f.on_demand && !f.personal).map(|f| f.scope.as_str()).collect();
 
@@ -131,7 +134,7 @@ pub(super) fn analyze(
             let mut lack = Vec::new();
             for (agent, set) in &sets {
                 let exact = set.iter().any(|f| f.rules.iter().any(|r| r.norm == unified[u].norm));
-                let (any, near) = if exact { (true, None) } else { has_rule(set, &unified[u].norm) };
+                let (any, near) = if exact { (true, None) } else { has_rule(set, &unified[u].norm, &df) };
                 if any {
                     have.push(agent.to_string());
                 } else {

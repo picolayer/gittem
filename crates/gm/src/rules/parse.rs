@@ -71,6 +71,46 @@ pub fn similarity(a: &str, b: &str) -> f64 {
     wa.intersection(&wb).count() as f64 / wa.union(&wb).count() as f64
 }
 
+/// Words that say how, not what: two rules sharing them aren't about the same thing.
+const GENERIC: &[&str] = &[
+    "use", "run", "do", "make", "sure", "always", "must", "should", "need", "code", "file", "when", "before", "after",
+    "instead", "only", "prefer", "keep", "it", "are", "as", "by", "from", "if", "can", "will", "e", "g", "eg",
+];
+
+fn subject(norm: &str) -> HashSet<&str> {
+    words(norm).into_iter().filter(|w| !GENERIC.contains(w) && !NEG.contains(w)).collect()
+}
+
+/// How many distinct rules use each subject word, over every rule given: a word few rules use
+/// names what a rule is about (`imperative`, `uv`, `migrations`).
+pub fn rule_df<'a>(norms: impl Iterator<Item = &'a str>) -> (std::collections::HashMap<String, usize>, usize) {
+    let distinct: HashSet<&str> = norms.collect();
+    let mut df: std::collections::HashMap<String, usize> = Default::default();
+    for n in &distinct {
+        for w in subject(n) {
+            *df.entry(w.to_string()).or_default() += 1;
+        }
+    }
+    (df, distinct.len())
+}
+
+/// Whether `other` says what `rule` says, in other words: it shares a word that few rules use and
+/// another subject word, or most of the rule's subject words. Looser than [`same_rule`], for
+/// "is this rule missing from that file": a rule written differently there isn't missing.
+pub fn covers(rule: &str, other: &str, df: &(std::collections::HashMap<String, usize>, usize)) -> bool {
+    if same_rule(rule, other) {
+        return true;
+    }
+    let (a, b) = (subject(rule), subject(other));
+    let shared: Vec<&&str> = a.intersection(&b).collect();
+    if shared.is_empty() {
+        return false;
+    }
+    let rare = df.1.div_ceil(50).max(3);
+    let has_rare = shared.iter().any(|w| df.0.get(**w).copied().unwrap_or(1) <= rare);
+    (has_rare && shared.len() >= 2.min(a.len())) || (shared.len() >= 2 && shared.len() * 5 >= a.len() * 3)
+}
+
 fn negated(norm: &str) -> bool {
     norm.split(' ').any(|w| NEG.contains(&w))
 }
