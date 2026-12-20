@@ -274,3 +274,24 @@ fn a_camel_case_field_finds_its_snake_case_resolver() {
     assert_eq!(snake_case("plain"), None);
     assert_eq!(snake_case("Already"), None);
 }
+
+#[test]
+fn a_word_written_as_one_finds_code_that_writes_it_as_two() {
+    let t = std::env::temp_dir().join(format!("gm-explore-compound-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(t.join("web/reports")).unwrap();
+    std::fs::create_dir_all(t.join("server")).unwrap();
+    std::fs::write(
+        t.join("web/reports/localTime.ts"),
+        "export function localTime(at: Date, zone: string): string {\n  return shiftClock(at, zone).toString();\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        t.join("server/report_view.py"),
+        "class ReportView:\n    def render(self, report):\n        return report.render_report()\n",
+    )
+    .unwrap();
+    let idx = CodeIndex::build(&t).unwrap();
+    let r = idx.explore("the report shows the wrong timezone", &Options { limit: 5, budget: 2000, tests: false });
+    assert_eq!(r.files[0].path, "web/reports/localTime.ts", "{:#?}", r.files);
+    std::fs::remove_dir_all(&t).ok();
+}

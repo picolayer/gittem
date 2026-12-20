@@ -330,7 +330,18 @@ impl CodeIndex {
     /// The code that answers a question or an issue, best first. See the module docs.
     pub fn explore(&self, question: &str, opt: &Options) -> Explored {
         let ti = self.text_index();
-        let q = read_question(question);
+        let mut q = read_question(question);
+        // A word the code never uses, written as one where the code writes two (`timezone`,
+        // `localTime(at, zone)`): search for the two. Words the code uses are left as they are.
+        let split: Vec<question::QTerm> = q
+            .terms
+            .iter()
+            .filter(|t| !ti.df.contains_key(&t.id))
+            .filter_map(|t| words::split_compound(&t.text, |id| ti.df.contains_key(&id)).map(|ab| (t.weight, ab)))
+            .flat_map(|(w, (a, b))| [a, b].map(|x| question::QTerm { id: fnv(&x), text: x, weight: w * 0.7 }))
+            .filter(|n| !q.terms.iter().any(|t| t.id == n.id))
+            .collect();
+        q.terms.extend(split);
         let qterms: Vec<(u32, f32)> =
             q.terms.iter().map(|t| (t.id, t.weight * ti.idf(t.id))).filter(|x| x.1 > 0.0).collect();
         let mut top_terms: Vec<(f32, &str)> = q

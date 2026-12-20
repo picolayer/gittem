@@ -182,6 +182,20 @@ pub(super) fn stem(w: &str) -> String {
     s
 }
 
+/// A stemmed question word the code never uses, as two words the code does: `timezon` →
+/// (`tim`, `zon`) where the code writes `localTime(at, zone)`, `dataset` where it writes `dataSet`. The split
+/// whose shorter half is longest; none when either half is a stop word or shorter than 3.
+pub(super) fn split_compound(w: &str, known: impl Fn(u32) -> bool) -> Option<(String, String)> {
+    if w.len() < 6 || !w.bytes().all(|b| b.is_ascii_lowercase()) {
+        return None;
+    }
+    (3..=w.len() - 3)
+        .filter(|&i| !is_stop(&w[..i]) && !is_stop(&w[i..]))
+        .map(|i| (stem(&w[..i]), stem(&w[i..])))
+        .filter(|(a, b)| a.len() >= 3 && b.len() >= 3 && known(fnv(a)) && known(fnv(b)))
+        .max_by_key(|(a, b)| a.len().min(b.len()))
+}
+
 pub(super) fn fnv(s: &str) -> u32 {
     let mut h: u32 = 0x811c9dc5;
     for b in s.bytes() {
