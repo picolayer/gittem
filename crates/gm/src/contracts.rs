@@ -7,7 +7,8 @@
 //!   by the identifiers derived from the operation name (`OrderTotals`, `useOrderTotalsQuery`,
 //!   `OrderTotalsDocument`).
 //! - **HTTP**: routes (FastAPI `@router.get("/x")`, ASP.NET `[HttpGet("x")]` under `[Route]`,
-//!   minimal APIs `MapGet("/x")`) are consumed by code in another language that has the route's
+//!   minimal APIs `MapGet("/x")`, and in [`routes`] axum, actix-web, Express, NestJS, Next.js,
+//!   net/http, gin, chi and others) are consumed by code in another language that has the route's
 //!   path as a string literal.
 //!
 //! A change to a provider makes its consumers impacted, so the tests of a C# app that calls a
@@ -21,6 +22,8 @@ use regex::Regex;
 use serde::Serialize;
 
 use crate::index::CodeIndex;
+
+mod routes;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Provider {
@@ -444,6 +447,9 @@ pub fn providers_in(path: &str, text: &str) -> Vec<Provider> {
     match path.rsplit('.').next() {
         Some("py") => python_providers(path, text, &mut out),
         Some("cs") => csharp_providers(path, text, &mut out),
+        Some("rs") => routes::rust(path, text, &mut out),
+        Some("go") => routes::go(path, text, &mut out),
+        Some("js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts") => routes::javascript(path, text, &mut out),
         _ => {}
     }
     out
@@ -459,6 +465,9 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
         match f.lang.name() {
             "python" => python_providers(&f.path, &f.content, &mut providers),
             "csharp" => csharp_providers(&f.path, &f.content, &mut providers),
+            "rust" => routes::rust(&f.path, &f.content, &mut providers),
+            "go" => routes::go(&f.path, &f.content, &mut providers),
+            "javascript" | "typescript" | "tsx" => routes::javascript(&f.path, &f.content, &mut providers),
             _ => {}
         }
     }

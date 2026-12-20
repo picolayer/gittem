@@ -12,7 +12,7 @@ gittem works out the first part from the code, not from commit messages. The sec
 |---|---|---|
 | A public declaration removed, moved to another file, or with a new signature | Parsed declarations, by each language's rules for what's public | major |
 | A public declaration added | the same | minor |
-| An HTTP route or GraphQL root field removed | FastAPI and ASP.NET routes, Strawberry fields (as in [Services](codebase.md#services)) | major |
+| An HTTP route or GraphQL root field removed | Routes in FastAPI, ASP.NET, axum, actix-web, Rocket, Express, Fastify, Hono, Koa, NestJS, Next.js, net/http, gin, echo, chi, gorilla and fiber; Strawberry fields (as in [Services](codebase.md#services)) | major |
 | A route or field added | the same | minor |
 | A database migration added | Files under `migrations/`, `alembic/versions/`, `db/migrate/` | minor |
 | A dependency manifest changed | `package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`, `*.csproj` and the like | patch |
@@ -137,6 +137,6 @@ The MCP tool [`changelog`](../reference/mcp.md#changelog) gives an agent the sam
 - Any changed signature can break callers as far as gittem knows, so it asks. It doesn't yet tell a new optional parameter from a new required one.
 - Rust methods are compared by name within their file, not by the type their `impl` is for.
 - An application's commands and flags (a CLI's surface) aren't compared yet.
-- Routes are found for FastAPI, ASP.NET and Strawberry GraphQL. Other frameworks' routes show up as their handler functions.
+- A route's path is as its own file writes it. A prefix added where another file mounts the router (axum's `nest`, Express's `app.use("/api", router)`) isn't known, so a route that moves between routers counts as removed and added. Other frameworks' routes show up as their handler functions.
 - Dependency changes are listed by manifest, without the versions that changed. [Dependencies](codebase.md#dependencies) has those.
 - One `CHANGELOG.md` per repository. In a monorepo, `scope` groups entries by package; a changelog per package isn't there yet.
