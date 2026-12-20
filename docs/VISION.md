@@ -110,6 +110,8 @@ Initial ecosystems: **Rust, Python, TypeScript/JavaScript, Go.**
 | C9 | Agent evals | Prompts, skills, playbooks and bots are tested like code: eval suites, scores per model and version, regressions block rollout. |
 | C10 | Unified agent rules | CLAUDE.md, AGENTS.md, Cursor/Copilot/Gemini rules and the rest are detected, kept consistent from one source, and measured: how often each rule applies and whether it helped. |
 | C11 | Central MCP registry | One managed set of MCP servers and tools for every agent, local or cloud, with brokered credentials, the same access everywhere, and an audit trail. |
+| C12 | Resources on demand | Docker, VMs, local clusters, databases and simulators start when an agent needs them and stop when none does, instead of running all day. |
+| C13 | Machine care | Laptops stay awake while agents work and save battery when they don't; always-on machines never sleep and come back after restarts. |
 
 **D. Build, test, ship**
 

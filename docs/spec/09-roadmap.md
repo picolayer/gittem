@@ -68,6 +68,8 @@ The roadmap follows the [adoption path](../VISION.md#adoption-path-local-first-g
 19. **GitHub mirror mode:** pull requests, CI/CD runs, issues and project boards from the origin, in the GUI and the `github` MCP tool ([§11.8.1](07-integrations.md#1181-mirror-mode-built)). *(built; GitLab and others next)*
 20. **Terminal UI (`gm tui`):** the hub in a terminal, for SSH sessions and people who live there: nodes with usage graphs, jobs with live logs, code search and impact, services, PRs and CI runs, the inbox. Same API as the GUI, keyboard-first, works over the Rex link ([§11.7](07-integrations.md#117-terminal-multiplexers-rex-f2)).
 21. **Cloud computers for agents:** sandbox, desktop and browser providers as ephemeral nodes ([§11.6.1](07-integrations.md#1161-cloud-computers-for-ai-agents)): Docker first, then E2B and Daytona.
+22. **Resources on demand v1** ([§7.12](03-agents-and-devices.md#712-resources-on-demand-c12)): container engines first. The pre-tool hook starts the engine an agent's command needs, sessions hold leases, and the engine stops when the last lease ends, but only if gittem started it. `gm resources`, the MCP tool and the node page show what runs and for whom. Then VMs, local clusters and system databases.
+23. **Machine care v1** ([§7.13](03-agents-and-devices.md#713-machine-care-c13)): the sleep lock while agents work, `gm machine check` for both profiles, and `gm hub` and `gm node` as system services that survive restarts. Then lid-closed operation, battery-aware background work, indexing exclusions and the fallback network.
 
 **Stage 1 benchmark:** the **Rust 10x** claim, measured on a real project using GitHub Actions with `gm` runners and cache vs stock runners.
 

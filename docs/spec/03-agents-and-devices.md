@@ -197,3 +197,50 @@ Each agent has its own MCP config (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp
 - **Brokered credentials.** Servers that need secrets get them from the secrets broker ([§9.4](05-security.md#94-environments-and-secrets-sync-s3)) at call time. Agents never see the tokens, and config files never contain them. Detected configs with inline secrets are flagged.
 - **Policy and audit.** Tool calls are scoped by grants ([§7.2](#72-simple-credentials-and-safe-autonomy-c2)), rate-limited, logged to the event log ([§9.5](05-security.md#95-event-log-backups-and-recovery-s4)) and attributable to agent, session and intent. Risky tools can require approval.
 - **Health and usage.** Registry servers are monitored for availability and latency. Usage per tool shows what agents rely on and what to remove.
+
+### 7.12 Resources on demand (C12)
+
+People leave Docker, a local database, a Kubernetes cluster or a simulator running all day, because starting and stopping them by hand each time is a chore. Docker Desktop alone holds gigabytes of memory and wakes the CPU while doing nothing. Agents don't mind waiting a few seconds, and gittem knows when they need something. So it starts what an agent needs when it needs it, and stops it when no agent does.
+
+- **Resources.** A resource is software a machine runs for many projects and sessions:
+  - container engines: Docker Desktop, OrbStack, Colima, Podman, Rancher Desktop
+  - virtual machines: Lima, UTM
+  - local Kubernetes: kind, k3d, minikube
+  - databases and queues run as system services, such as Postgres or Redis through Homebrew or systemd
+  - simulators and emulators: the iOS Simulator, Android emulators
+  - local model servers, such as Ollama
+
+  A built-in catalog knows how to detect each one, start it, tell when it's ready, and stop it. A project adds its own in `.gittem/resources.yaml`, the same way [local services](../guide/local-services.md) are declared.
+- **Need, seen from what agents do.**
+  - The pre-tool hook sees the command before it runs. `docker compose up`, `kubectl apply` or `psql -h localhost` names what it needs. If it isn't running, gittem starts it and waits until it's ready, up to a limit, then lets the command run with a note saying what's still starting.
+  - A service in `.gittem/services.yaml` can say `needs: [docker]`, so starting the service starts the engine first.
+  - Agents without pre-tool hooks call `gm need docker` (and the MCP tool of the same name) before such commands.
+- **Leases.** Each session that uses a resource holds a lease on it, renewed by every use. A lease ends when the session ends, or after an idle time (15 minutes by default). When no lease is left, gittem stops the resource.
+- **Safe by construction.** gittem stops only what it started itself. It doesn't stop a resource a person started, or one that still runs containers, VMs or databases a person started, unless the person hands it over (`manage: always` for that resource). Every start and stop goes into the effects ledger ([§7.3](#73-bring-your-own-agents-and-bots-c3)), with the command that undoes it.
+- **Visibility.** The node page in the GUI, `gm resources` and the `resources` MCP tool show, for each resource:
+  - whether it's running, and who started it
+  - which sessions hold a lease, and when each last used it
+  - the memory and CPU it uses
+  - how long it ran today, against how long it would have run if left on
+- **Measured.** A benchmark story compares a day of agent work with Docker left running against on demand: memory and CPU used while idle, battery drained, and the time agents spend waiting for starts.
+
+### 7.13 Machine care (C13)
+
+A machine that runs agents has needs a person's laptop settings don't meet. A laptop should keep working while agents run and sleep as soon as they stop. An always-on machine should never sleep, and should come back on its own after a restart or a power cut. gittem checks each machine against a profile and fixes what the person approves.
+
+- **Profiles.** `laptop` and `always-on`, chosen per node in `.gittem/nodes.yaml` or the GUI, with each setting below adjustable.
+- **Awake while agents work (laptop).**
+  - gittem holds a sleep lock only while an agent session or a job is active: a power assertion on macOS, `systemd-inhibit` on Linux, `SetThreadExecutionState` on Windows. When all are idle, it lets go, and the laptop sleeps as it normally would.
+  - With the lid closed, a MacBook sleeps unless it's on power with an external display. Keeping it awake needs admin rights, so it's opt-in: on power only by default, or on battery above a charge threshold. gittem lets it sleep anyway when the machine gets too hot (a laptop in a bag), and checkpoints its sessions first ([§7.5](#75-device-fabric-your-devices-and-the-cloud-as-one-c5)).
+- **Battery.** On battery, the hub defers its own background work: index passes, prefetching, cache sync and fuzzing. Resources get shorter idle times ([§7.12](#712-resources-on-demand-c12)). The node page shows what drains the battery while agents are idle, and suggests what to close. gittem never stops a program it didn't start.
+- **Indexing and scanning.** Worktrees, snapshots and caches that gittem creates are kept out of Spotlight and Time Machine (`tmutil addexclusion`), and the same is offered for build folders such as `target/`, `node_modules/` and `.venv`. On Windows, Defender exclusions for those folders need admin rights and the person's approval.
+- **Network.** When the main network drops, a laptop can join a fallback the person names, such as their phone's hotspot. On a metered network, large downloads and cache sync wait. Agents keep working offline where they can, and the hub catches up when the connection returns.
+- **Always-on machines.**
+  - Never sleep on power. Start again after a power cut where the hardware allows (`pmset autorestart` on a Mac mini). Wake on LAN on.
+  - `gm hub` and `gm node` run as system services (launchd, systemd with lingering, a Windows service): started at boot, restarted after a crash. Services, watches and jobs that were running come back too.
+  - A Mac with FileVault waits at the unlock screen after a power cut until someone logs in. gittem says so when it sets the machine up, and uses `fdesetup authrestart` for restarts it plans, such as OS updates outside working hours.
+  - When a node doesn't come back, the inbox says so, with its uptime and the last restart's reason.
+- **How changes are made.**
+  - `gm machine check` reads the settings and lists each problem with its fix, without changing anything. The node page shows the same.
+  - `gm machine apply` makes the changes the person approves. A change that needs admin rights is shown as the command to run.
+  - Each change goes into the effects ledger with its undo, so a profile can be taken back. gittem never changes a system setting on its own.
