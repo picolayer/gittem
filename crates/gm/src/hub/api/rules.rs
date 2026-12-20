@@ -10,7 +10,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{ProjQ, err, project_err};
+use super::{ProjQ, checkout_for, err, project_err};
 use crate::hub::state::SharedHub;
 
 // ---- agent rules & MCP configs ----
@@ -118,6 +118,8 @@ pub(super) struct ChecksQ {
     /// tree (default) | change
     mode: Option<String>,
     base: Option<String>,
+    /// The asker's checkout: a worktree's change is checked in that worktree.
+    cwd: Option<String>,
 }
 
 async fn run_checks_for(hub: &SharedHub, q: ChecksQ, emit: bool) -> Response {
@@ -126,14 +128,18 @@ async fn run_checks_for(hub: &SharedHub, q: ChecksQ, emit: bool) -> Response {
         "change" => crate::checks::Mode::Change,
         m => return err(StatusCode::BAD_REQUEST, format!("mode must be `tree` or `change`, not `{m}`")),
     };
-    let p = match hub.project(q.project.as_deref()) {
+    let (id, root) = match checkout_for(hub, q.project.as_deref(), q.cwd.as_deref()) {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let p = match hub.project(Some(&id)) {
         Ok(p) => p,
         Err(e) => return project_err(e),
     };
-    let id = p.id.clone();
+    let main = root == p.path || root.canonicalize().ok() == p.path.canonicalize().ok();
     let base = q.base.filter(|b| !b.trim().is_empty());
-    // The whole-tree run is cached on the index snapshot (an explicit run still re-runs).
-    let cacheable = matches!(mode, crate::checks::Mode::Tree) && base.is_none() && !emit;
+    // The main checkout's whole-tree run is cached on the index snapshot (an explicit run still re-runs).
+    let cacheable = main && matches!(mode, crate::checks::Mode::Tree) && base.is_none() && !emit;
     let r = tokio::task::spawn_blocking(move || -> anyhow::Result<serde_json::Value> {
         if cacheable
             && let Some(idx) = p.index()
@@ -145,7 +151,7 @@ async fn run_checks_for(hub: &SharedHub, q: ChecksQ, emit: bool) -> Response {
         {
             return Ok((*v).clone());
         }
-        Ok(serde_json::to_value(crate::checks::run(&p.path, mode, base.as_deref())?)?)
+        Ok(serde_json::to_value(crate::checks::run(&root, mode, base.as_deref())?)?)
     })
     .await;
     match r {
@@ -169,5 +175,5 @@ pub(super) async fn checks(State(hub): State<SharedHub>, Query(q): Query<ChecksQ
 pub(super) async fn run_checks(State(hub): State<SharedHub>, body: Option<Json<serde_json::Value>>) -> Response {
     let b = body.map(|Json(v)| v).unwrap_or_default();
     let s = |k: &str| b.get(k).and_then(|v| v.as_str()).map(String::from);
-    run_checks_for(&hub, ChecksQ { project: s("project"), mode: s("mode"), base: s("base") }, true).await
+    run_checks_for(&hub, ChecksQ { project: s("project"), mode: s("mode"), base: s("base"), cwd: s("cwd") }, true).await
 }

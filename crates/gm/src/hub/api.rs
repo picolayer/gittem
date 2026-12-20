@@ -243,6 +243,31 @@ fn locate_checkout(hub: &SharedHub, path: Option<&str>, project: Option<&str>) -
     }
 }
 
+/// The project and checkout a question about "my change" is asked from: the checkout holding `cwd`
+/// (a worktree answers for its own change), else the project's main checkout. A `cwd` in no project
+/// this hub serves, or in another project than `project` names, is refused rather than answered
+/// for the main checkout, which would be someone else's change.
+fn checkout_for(
+    hub: &SharedHub,
+    project: Option<&str>,
+    cwd: Option<&str>,
+) -> Result<(String, std::path::PathBuf), Response> {
+    let Some(cwd) = cwd.map(str::trim).filter(|c| !c.is_empty()) else {
+        let p = hub.project(project).map_err(project_err)?;
+        return Ok((p.id.clone(), p.path.clone()));
+    };
+    let Some((id, root)) = locate_checkout(hub, Some(cwd), None) else {
+        return Err(err(StatusCode::BAD_REQUEST, format!("{cwd} is not in a checkout of a project this hub serves")));
+    };
+    if let Some(named) = project.filter(|n| !n.is_empty()) {
+        let p = hub.project(Some(named)).map_err(project_err)?;
+        if p.id != id {
+            return Err(err(StatusCode::BAD_REQUEST, format!("{cwd} is a checkout of `{id}`, not of `{}`", p.id)));
+        }
+    }
+    Ok((id, root))
+}
+
 // ---- server-sent events ----
 
 async fn events(State(hub): State<SharedHub>) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
@@ -260,4 +285,54 @@ async fn events(State(hub): State<SharedHub>) -> Sse<impl Stream<Item = Result<S
         }
     });
     Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git(dir: &std::path::Path, args: &[&str]) {
+        let o = std::process::Command::new(crate::sysdetect::git())
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+
+    /// A question about "my change" from a linked worktree is answered for that worktree: the
+    /// main checkout's change is someone else's, and answering for it gave agents a false pass.
+    #[test]
+    fn a_worktree_asks_about_its_own_change() {
+        let d = std::env::temp_dir().join(format!("gm-checkout-for-{}", uuid::Uuid::new_v4()));
+        let main = d.join("repo");
+        std::fs::create_dir_all(&main).unwrap();
+        git(&main, &["init", "-q"]);
+        std::fs::write(main.join("a.txt"), "a\n").unwrap();
+        git(&main, &["add", "."]);
+        git(&main, &["commit", "-qm", "init"]);
+        let wt = d.join("repo-fix");
+        git(&main, &["worktree", "add", "-q", "-b", "fix", wt.to_str().unwrap()]);
+        std::fs::create_dir_all(wt.join("src")).unwrap();
+
+        let hub = crate::hub::Hub::new("t".into(), "tok".into(), None);
+        let p = hub.add_project(main.to_str().unwrap(), Some("repo".into()), false).unwrap();
+        let canon = |x: &std::path::Path| x.canonicalize().unwrap();
+
+        // No cwd: the project's own checkout, as before.
+        let (id, root) = checkout_for(&hub, None, None).unwrap();
+        assert_eq!((id.as_str(), root), (p.id.as_str(), p.path.clone()));
+        // From the worktree, or a folder inside it: that worktree.
+        for here in [&wt, &wt.join("src")] {
+            let (id, root) = checkout_for(&hub, Some(&p.id), Some(here.to_str().unwrap())).unwrap();
+            assert_eq!((id.as_str(), canon(&root)), (p.id.as_str(), canon(&wt)));
+        }
+        let (_, root) = checkout_for(&hub, None, Some(main.to_str().unwrap())).unwrap();
+        assert_eq!(canon(&root), canon(&main));
+        // A folder no project holds is refused, not answered for the main checkout.
+        assert!(checkout_for(&hub, None, Some(d.to_str().unwrap())).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

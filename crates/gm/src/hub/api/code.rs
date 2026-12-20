@@ -10,7 +10,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{ProjQ, err, project_err};
+use super::{ProjQ, checkout_for, err, project_err};
 use crate::hub::projects::Project;
 use crate::hub::state::SharedHub;
 
@@ -353,11 +353,17 @@ pub(super) struct ChangesQ {
     #[serde(default)]
     sources_only: bool,
     mentions: Option<bool>,
+    /// The asker's checkout: a worktree's change is traced in that worktree.
+    cwd: Option<String>,
 }
 
 /// Change impact: changed symbols, impacted files, tests and packages to run (see `crate::impact`).
 pub(super) async fn code_changes(State(hub): State<SharedHub>, Query(q): Query<ChangesQ>) -> Response {
-    let (p, idx) = match index_for(&hub, q.project.as_deref()) {
+    let (id, root) = match checkout_for(&hub, q.project.as_deref(), q.cwd.as_deref()) {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let (_, idx) = match index_for(&hub, Some(&id)) {
         Ok(x) => x,
         Err(r) => return r,
     };
@@ -372,7 +378,7 @@ pub(super) async fn code_changes(State(hub): State<SharedHub>, Query(q): Query<C
             exact_base: false,
             tree_index: true,
         };
-        crate::impact::analyze(&p.path, &idx, &req)
+        crate::impact::analyze(&root, &idx, &req)
     })
     .await;
     match r {

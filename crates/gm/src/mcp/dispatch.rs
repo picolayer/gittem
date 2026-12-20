@@ -128,6 +128,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 }
             }
             q.push_str(&proj(args, false));
+            q.push_str(&own_checkout(c, args));
             let num = |k: &str| args.get(k).and_then(|v| v.as_u64()).map(|n| n as usize);
             let page = super::change::ChangesPage {
                 detail: args.get("detail").and_then(|v| v.as_bool()).unwrap_or(false),
@@ -158,6 +159,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 q.push_str(&format!("&base={}", urlencode(&s("base"))));
             }
             q.push_str(&proj(args, false));
+            q.push_str(&own_checkout(c, args));
             let mut v = check_view(&c.get(&q).await?);
             // The type checkers' and linters' verdict on the same change, from the hub's warm checkers.
             if let Some(root) = local_root()
@@ -759,4 +761,17 @@ fn with_ready(args: &Value) -> Value {
         }
     }
     a
+}
+
+/// `&cwd=` with the agent's own checkout when the call is about the project holding it, so a
+/// worktree's change is checked and traced in that worktree, not in the project's main checkout.
+/// A call that names another project, or that the hub's default project answers, has none.
+fn own_checkout(c: &Client, args: &Value) -> String {
+    let home = c.home.lock().unwrap().clone();
+    match (home, args.get("project").and_then(Value::as_str), local_root()) {
+        (Some(home), Some(asked), Some(root)) if home == asked => {
+            format!("&cwd={}", urlencode(&root.to_string_lossy()))
+        }
+        _ => String::new(),
+    }
 }
