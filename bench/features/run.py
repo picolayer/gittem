@@ -42,7 +42,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "latency", "ready", "failures"]
+FEATURES = ["breaks", "effects", "latency", "routes", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -90,17 +90,21 @@ def _rust_regex(name):
     return re.compile(m.group(2))
 
 
-# In the order `defines` in breaks.rs tries them: the ones for every language, then by extension.
-PATTERNS = [_rust_regex(n) for n in ("DEF", "METHOD", "TOP", "CONST", "NESTED_TYPE", "MACRO")]
+# In the order `defines` in breaks.rs tries them, read from its source: the ones for every
+# language (`let any = [...]`), then the ones its `match ext` gives each extension.
+_src = (ROOT / "crates/gm/src/hub/conflicts/breaks.rs").read_text()
+_fn = _src[_src.index("pub fn defines"):]
+_fn = _fn[:_fn.index("\n}\n")]
+_any = re.search(r"let any = \[(.*?)\];", _fn, re.S)
+if not _any:
+    raise SystemExit("can't find `let any` in breaks.rs defines()")
+PATTERNS = [_rust_regex(n) for n in re.findall(r"&(\w+)", _any.group(1))]
 BY_EXT = {}
-for _exts, _name in (
-    (("py", "pyi"), "PY_VAR"),
-    (("go",), "GO_BLOCK"),
-    (("cs",), "CS_PROPERTY"),
-    (("js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"), "JS_METHOD"),
-):
-    for _e in _exts:
-        BY_EXT[_e] = [_rust_regex(_name)]
+for _exts, _names in re.findall(r'((?:"\w+"\s*\|?\s*)+)=>\s*&\[(.*?)\]', _fn):
+    for _e in re.findall(r'"(\w+)"', _exts):
+        BY_EXT[_e] = [_rust_regex(n) for n in re.findall(r"&(\w+)", _names)]
+if not BY_EXT:
+    raise SystemExit("can't find the per-extension patterns in breaks.rs defines()")
 _m = re.search(r"const NOT_METHODS: &\[&str\] = &\[(.*?)\];", (ROOT / "crates/gm/src/hub/conflicts/breaks.rs").read_text(), re.S)
 if not _m:
     raise SystemExit("can't find NOT_METHODS in breaks.rs")
@@ -640,6 +644,10 @@ def pct(xs, p):
 
 def check_latency(gm, work, name, r, port, rng):
     src = pristine(work, name, r)
+    # The other checks edit and restore files here, which leaves the index's stat data stale, and
+    # gittem's reads take no optional locks, so every diff would hash those files again (1.9 s on
+    # django). A person's own `git status` keeps their index fresh; do what it would.
+    git(src, "update-index", "-q", "--refresh", check=False)
     home = work / "run" / STAMP / name / "lat-home"
     t0 = time.time()
     hub = Hub(gm, port, src, home, name + "-lat").start(timeout=1800)
@@ -679,6 +687,63 @@ def check_latency(gm, work, name, r, port, rng):
 
 # ---------------------------------------------------------------------------------------------
 # ready (AS16) and failures (AS12): the current default branch, read from GitHub
+
+
+# ---------------------------------------------------------------------------------------------
+# routes
+
+
+# A route each repository is known to serve, from reading its code: found, or the check fails.
+KNOWN_ROUTES = {
+    "prometheus": "http:GET /query",
+    "jellyfin": "http:GET /auth/keys",
+    "kubernetes": "http:ANY /metrics",
+}
+
+SAMPLE_DIRS = {"example", "examples", "sample", "samples"}
+
+
+def check_routes(gm, work, name, r):
+    """The HTTP routes the contracts pass reads: how many, from which files, and none from a test,
+    fixture or example."""
+    src = pristine(work, name, r)
+    home = work / "run" / STAMP / name / "routes-home"
+    home.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, GITTEM_HOME=str(home), GITTEM_HUB="http://127.0.0.1:9", GITTEM_FETCH="off",
+               GITTEM_DIAGNOSTICS="off")
+    out = sh([gm, "index", "--contracts", str(src)], env=env)
+    dec, i, docs = json.JSONDecoder(), 0, []
+    while i < len(out):
+        while i < len(out) and out[i].isspace():
+            i += 1
+        if i < len(out):
+            o, i = dec.raw_decode(out, i)
+            docs.append(o)
+    c = docs[-1]
+    routes = [p for ps in (c.get("providers") or {}).values() for p in ps if p["key"].startswith("http:")]
+    files = {}
+    for p in routes:
+        files[p["path"]] = files.get(p["path"], 0) + 1
+    by_lang = {}
+    for p in routes:
+        ext = p["path"].rsplit(".", 1)[-1]
+        by_lang[ext] = by_lang.get(ext, 0) + 1
+    misplaced = [p["path"] for p in routes
+                 if is_test_path(p["path"]) or SAMPLE_DIRS & set(p["path"].lower().split("/"))]
+    keys = {p["key"] for p in routes}
+    known = KNOWN_ROUTES.get(name)
+    return {
+        "repo": name,
+        "routes": len(routes),
+        "by_lang": by_lang,
+        "files": sorted(files.items(), key=lambda kv: -kv[1])[:5],
+        "examples": [(p["key"], p["path"], p["symbol"]) for p in routes[:5]],
+        "build_ms": (c.get("stats") or {}).get("build_ms"),
+        "misplaced": misplaced[:10],
+        "known": known,
+        "known_found": None if known is None else known in keys,
+        "pass": not misplaced and (known is None or known in keys),
+    }
 
 
 def forge_checkout(work, name, r):
@@ -808,6 +873,16 @@ def md_summary(results):
                      f"{x['session_start_ms']} ms | {x['edited_first_ms']['p50']} / {x['edited_first_ms']['max']} ms | "
                      f"{x['edited_again_ms']['p50']} / {x['edited_again_ms']['max']} ms | {x['stop_ms']} ms | {x['conflicts_first_s']} s |")
         L.append("")
+    rt = [x for x in results.get("routes", []) if x]
+    if rt:
+        L += ["### Routes", "", "| repo | routes (by language) | files with most | known route found | from a test or example | contracts pass |",
+              "|---|---|---|---|---|---|"]
+        for x in rt:
+            langs = ", ".join(f"{k} {v}" for k, v in sorted(x["by_lang"].items(), key=lambda kv: -kv[1])) or "-"
+            top = "; ".join(f"`{f}` {n}" for f, n in x["files"][:2]) or "-"
+            known = "-" if x["known"] is None else (f"`{x['known']}`: " + ("yes" if x["known_found"] else "**no**"))
+            L.append(f"| {x['repo']} | {x['routes']} ({langs}) | {top} | {known} | {len(x['misplaced']) or 'none'} | {x['build_ms']} ms |")
+        L.append("")
     g = [x for x in results["forge"] if x]
     if g:
         L += ["### Ready (AS16) and failures (AS12)", "", "| repo | tip | PR | gittem says | GitHub merge state / review |", "|---|---|---|---|---|"]
@@ -838,7 +913,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "latency", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "latency", "routes", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -853,7 +928,7 @@ def main():
         print(md)
         return
     global STAMP
-    STAMP = datetime.datetime.now().strftime("%Y-%m-%d-%H%M")
+    STAMP = datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S")
     work = Path(args.work).resolve()
     (work / "src").mkdir(parents=True, exist_ok=True)
     repos = load_repos()
@@ -861,7 +936,8 @@ def main():
     feats = args.feature or FEATURES
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
-    results = {"stamp": STAMP, "gm_version": version, "breaks": [], "effects": [], "latency": [], "forge": [], "errors": []}
+    results = {"stamp": STAMP, "gm_version": version, "breaks": [], "effects": [], "latency": [], "routes": [], "forge": [],
+               "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
     free = list(ports)
@@ -894,6 +970,8 @@ def main():
             steps.append(("effects", lambda p: check_effects(gm, work, name, r, p)))
         if "latency" in feats and "latency" in r["checks"]:
             steps.append(("latency", lambda p: check_latency(gm, work, name, r, p, rng)))
+        if "routes" in feats:
+            steps.append(("routes", lambda p: check_routes(gm, work, name, r)))
         fz = [f for f in ("ready", "failures") if f in feats]
         if fz and r.get("forge"):
             steps.append(("forge", lambda p: check_forge(gm, work, name, r, p, fz)))
