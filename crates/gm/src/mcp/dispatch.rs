@@ -316,6 +316,23 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
             let root = local_root().ok_or_else(|| anyhow::anyhow!("run this from inside a git checkout"))?;
             Value::String(secrets_view(&root))
         }
+        "resources" => {
+            let name = urlencode(&s("name"));
+            let need = || if s("name").is_empty() { Err(anyhow::anyhow!("name is required")) } else { Ok(()) };
+            match s("action").as_str() {
+                "" | "list" => c.get("/resources").await?,
+                "need" => {
+                    need()?;
+                    let cwd = local_root().map(|p| p.display().to_string());
+                    c.post(&format!("/resources/{name}/need"), json!({ "wait_ms": 120_000, "cwd": cwd })).await?
+                }
+                a @ ("start" | "stop") => {
+                    need()?;
+                    c.post(&format!("/resources/{name}/{a}"), json!({ "by": "cli" })).await?
+                }
+                a => anyhow::bail!("unknown action `{a}`: list, need, start or stop"),
+            }
+        }
         "local_services" => {
             let root = local_root().ok_or_else(|| anyhow::anyhow!("run this from inside a git checkout"))?;
             let at = format!("path={}", urlencode(&root.display().to_string()));

@@ -359,11 +359,31 @@ pub(super) async fn hook(hub: &str, token: Option<String>, d: Dialect) -> i32 {
     let Some(token) = token else { return 0 };
     let event = v["hook_event_name"].as_str().unwrap_or("");
     let held = if d == Dialect::Gemini && event == "AfterTool" { unstash(&v) } else { String::new() };
-    let got = match ask_for(d, &v) {
-        Some(a) => answer(hub, &token, d, &v, &a).await,
-        None => None,
+    // What a shell command needs (a container engine) is made sure of before it runs, and what it
+    // started is read after. That runs alongside the context, so both fit in the hook's time limit.
+    let asked = async {
+        match ask_for(d, &v) {
+            Some(a) => answer(hub, &token, d, &v, &a).await,
+            None => None,
+        }
     };
-    let (deny, text, block) = got.unwrap_or_default();
+    let needs = async {
+        let Some(cmd) = super::needs::shell_command(&v) else { return (None, Vec::new()) };
+        match event {
+            "PreToolUse" | "BeforeTool" => super::needs::before(hub, &token, d, &v, &cmd).await,
+            "PostToolUse" | "AfterTool" => {
+                super::needs::after(hub, &token, &v, &cmd).await;
+                (None, Vec::new())
+            }
+            _ => (None, Vec::new()),
+        }
+    };
+    let (got, (refuse, notes)) = tokio::join!(asked, needs);
+    let (mut deny, mut text, block) = got.unwrap_or_default();
+    deny = refuse.or(deny);
+    if !notes.is_empty() {
+        text = [notes.join("\n"), text].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
+    }
     let context = |e: &str, t: &str| json!({ "hookSpecificOutput": { "hookEventName": e, "additionalContext": t } });
     let again = v["stop_hook_active"] != true;
     let out = match (d, event) {

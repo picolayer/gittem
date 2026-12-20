@@ -84,6 +84,7 @@ const CommentsPage = page(() => import("@/pages/comments"), "CommentsPage")
 const ConflictsPage = page(() => import("@/pages/conflicts"), "ConflictsPage")
 const WatchesPage = page(() => import("@/pages/watches"), "WatchesPage")
 const EffectsPage = page(() => import("@/pages/effects"), "EffectsPage")
+const ResourcesPage = page(() => import("@/pages/resources"), "ResourcesPage")
 const ChangelogPage = page(() => import("@/pages/changelog"), "ChangelogPage")
 const TeamPage = page(() => import("@/pages/team"), "TeamPage")
 const CiImportPage = page(() => import("@/pages/ci-import"), "CiImportPage")
@@ -150,6 +151,7 @@ function Shell() {
                 <Routes>
                   <Route path="/" element={<OverviewPage />} />
                   <Route path="/nodes" element={<NodesPage />} />
+                  <Route path="/resources" element={<ResourcesPage />} />
                   <Route path="/jobs" element={<JobsPage />} />
                   <Route path="/jobs/:id" element={<JobsPage />} />
                   <Route path="/code" element={<CodeRoute />} />

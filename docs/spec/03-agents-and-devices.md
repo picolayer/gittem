@@ -210,18 +210,21 @@ People leave Docker, a local database, a Kubernetes cluster or a simulator runni
   - simulators and emulators: the iOS Simulator, Android emulators
   - local model servers, such as Ollama
 
-  A built-in catalog knows how to detect each one, start it, tell when it's ready, and stop it. A project adds its own in `.gittem/resources.yaml`, the same way [local services](../guide/local-services.md) are declared.
+  A built-in catalog knows how to detect each one, start it, tell when it's ready, and stop it. The machine's resources file (`~/.gittem/resources.yaml`) changes the catalog's settings and adds resources of its own (start, stop, ready, and the commands that need it).
 - **Need, seen from what agents do.**
-  - The pre-tool hook sees the command before it runs. `docker compose up`, `kubectl apply` or `psql -h localhost` names what it needs. If it isn't running, gittem starts it and waits until it's ready, up to a limit, then lets the command run with a note saying what's still starting.
-  - A service in `.gittem/services.yaml` can say `needs: [docker]`, so starting the service starts the engine first.
-  - Agents without pre-tool hooks call `gm need docker` (and the MCP tool of the same name) before such commands.
-- **Leases.** Each session that uses a resource holds a lease on it, renewed by every use. A lease ends when the session ends, or after an idle time (15 minutes by default). When no lease is left, gittem stops the resource.
-- **Safe by construction.** gittem stops only what it started itself. It doesn't stop a resource a person started, or one that still runs containers, VMs or databases a person started, unless the person hands it over (`manage: always` for that resource). Every start and stop goes into the effects ledger ([§7.3](#73-bring-your-own-agents-and-bots-c3)), with the command that undoes it.
-- **Visibility.** The node page in the GUI, `gm resources` and the `resources` MCP tool show, for each resource:
+  - The pre-tool hook sees the command before it runs. `docker compose up` or `kind create cluster` names what it needs. If it isn't running, gittem starts it and waits within the hook's time limit (3 s for Claude Code, 7 s for others). When it's ready in time, the command runs with a note that gittem started it. When it isn't, the command is refused with `gm resources need docker`, which waits until it's ready.
+  - Agents without pre-tool hooks, and work that needs a resource without a command that shows it (tests using testcontainers), call `gm resources need docker` or the `resources` MCP tool.
+- **Leases.** Each session that uses a resource holds a lease on it, renewed by everything the session does. A lease ends after an idle time (15 minutes by default). When no lease is left, gittem stops the resource. A session that comes back after its resource was stopped gets it started again, and is told that what ran in it comes back only if its restart policy says so.
+- **Safe by construction.** gittem stops only what it started itself. It doesn't stop a resource a person started, unless the person hands it over (`manage: always` for that resource). It doesn't stop one that runs something agents' commands didn't start: after each command, the hub reads what runs in the resource, and what was created since the session asked counts as agents'. Every start and stop is listed with who it was for and why.
+- **Visibility.** The Resources page in the GUI, `gm resources` and the `resources` MCP tool show, for each resource:
   - whether it's running, and who started it
   - which sessions hold a lease, and when each last used it
-  - the memory and CPU it uses
-  - how long it ran today, against how long it would have run if left on
+  - what keeps it running when no session uses it
+  - how long it ran for agents in the last day
+- **Next.**
+  - The catalog beyond container engines: VMs, local Kubernetes, databases run as system services, simulators, model servers.
+  - A service in `.gittem/services.yaml` says `needs: [docker]`, so starting the service starts the engine first; and a project's own resources file.
+  - The memory and CPU each resource uses, and starts and stops in the effects ledger ([§7.3](#73-bring-your-own-agents-and-bots-c3)).
 - **Measured.** A benchmark story compares a day of agent work with Docker left running against on demand: memory and CPU used while idle, battery drained, and the time agents spend waiting for starts.
 
 ### 7.13 Machine care (C13)

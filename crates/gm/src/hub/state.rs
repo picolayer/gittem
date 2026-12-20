@@ -183,6 +183,8 @@ pub struct Hub {
     pub context: super::context::Engine,
     /// What agents did outside their repositories, with how to undo it.
     pub effects: crate::effects::Store,
+    /// What this machine runs for agents (a container engine and the like), and who uses it.
+    pub resources: crate::resources::Manager,
 }
 
 pub type SharedHub = Arc<Hub>;
@@ -216,6 +218,12 @@ impl Hub {
             procs: Default::default(),
             context: Default::default(),
             effects: crate::effects::Store::open(projects_file.as_ref().map(|p| p.with_file_name("hub-effects.json"))),
+            resources: crate::resources::Manager::open(
+                projects_file
+                    .as_ref()
+                    .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
+                    .unwrap_or_else(crate::sysdetect::gittem_dir),
+            ),
             projects_file,
         })
     }

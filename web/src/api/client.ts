@@ -50,6 +50,7 @@ import type {
   LocalServiceStatus,
   LocalServicesView,
   EffectsView,
+  ResourcesView,
   ReadyView,
   DiagnosticsState,
   FailuresView,
@@ -458,6 +459,12 @@ export const api = {
   /** Marks one handled; a watch is removed and a job cancelled. */
   effectDone: (id: string) =>
     request<{ closed: string; text: string }>(`/api/effects/${q(id)}/done`, {
+      method: "POST",
+    }),
+  resources: () => request<ResourcesView>("/api/resources"),
+  /** A person starts or stops one; gittem stops what it started when no session uses it. */
+  resourceAction: (name: string, action: "start" | "stop") =>
+    request<{ text: string }>(`/api/resources/${q(name)}/${action}`, {
       method: "POST",
     }),
   removeWatch: (id: string) =>

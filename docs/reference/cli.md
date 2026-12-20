@@ -787,6 +787,27 @@ dashboard        ready     http://localhost:3000  development secrets
 worker           stopped    development secrets
 ```
 
+## `gm resources`
+
+Software this machine runs for agents, such as the container engine: whether each runs, who started it, and which sessions use it. gittem starts one when an agent's command needs it, and stops what it started when no session has used it for a while. See [resources on demand](../guide/resources.md).
+
+```
+gm resources [list] [--json]          each resource, its state and its leases
+gm resources need NAME [--wait SECS]  start it if it isn't running, and wait until it's ready (default 180 s)
+gm resources start NAME               start it now; gittem stops it again when no session uses it
+gm resources stop NAME                stop it now, whoever started it
+```
+
+`need` exits 0 once the resource is ready and 1 if it isn't ready within `--wait`. Agents run it when their hook refused a command because the engine was still starting.
+
+```
+$ gm resources
+Docker (OrbStack) (`docker`): running, started by gittem 4 min ago. gittem starts it when a command needs it, and stops what it started when no session has used it for 15 min.
+  - used by Claude Code session 5e1c0b2a in app, last 1 min ago
+$ gm resources need docker
+Docker (OrbStack) wasn't running, so gittem started it (2.1 s). gittem stops it again when no session has used it for 15 min.
+```
+
 ## `gm worktree`
 
 Make, set up, remove and restore worktrees (alias `gm wt`). See [the guide](../guide/worktrees.md).

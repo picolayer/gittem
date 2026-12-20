@@ -21,6 +21,24 @@ pub(super) struct Cli {
 }
 
 #[derive(clap::Subcommand)]
+pub(super) enum ResourcesCmd {
+    /// Each resource: whether it runs, who started it, and which sessions use it (the default).
+    List,
+    /// Make sure it runs: start it if it doesn't, and wait until it's ready. Agents run this when
+    /// their hook says a resource is still starting.
+    Need {
+        name: String,
+        /// Seconds to wait for it.
+        #[arg(long, default_value_t = 180)]
+        wait: u64,
+    },
+    /// Start it now. gittem stops it again when no session has used it for a while.
+    Start { name: String },
+    /// Stop it now, whoever started it.
+    Stop { name: String },
+}
+
+#[derive(clap::Subcommand)]
 pub(super) enum TeamCmd {
     /// Teammates, whether they're online, and their in-flight work.
     Status,
@@ -667,6 +685,19 @@ pub(super) enum Cmd {
         #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420")]
         hub: String,
         #[arg(long, env = "GITTEM_TOKEN")]
+        token: Option<String>,
+    },
+    /// What this machine runs for agents (a container engine and the like): whether each runs, who
+    /// started it, and which sessions use it. gittem starts one when an agent's command needs it,
+    /// and stops what it started when no session has used it for a while.
+    Resources {
+        #[command(subcommand)]
+        cmd: Option<ResourcesCmd>,
+        #[arg(long, global = true)]
+        json: bool,
+        #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420", global = true)]
+        hub: String,
+        #[arg(long, env = "GITTEM_TOKEN", global = true)]
         token: Option<String>,
     },
     /// Messages from teammates and their agents for you (or for the branch checked out here).

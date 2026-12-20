@@ -10,6 +10,7 @@ import {
   BrainIcon,
   Code2Icon,
   CpuIcon,
+  ContainerIcon,
   FileJson2Icon,
   GitMergeIcon,
   GitPullRequestIcon,
@@ -363,6 +364,25 @@ export const NAV: NavGroup[] = [
         description: "Your machines, as one fabric",
         icon: CpuIcon,
         keywords: ["devices", "machines", "fabric"],
+      },
+      {
+        title: "Resources",
+        to: "/resources",
+        description:
+          "Docker and other software this machine runs for agents, started when needed",
+        icon: ContainerIcon,
+        keywords: [
+          "docker",
+          "orbstack",
+          "colima",
+          "podman",
+          "containers",
+          "engine",
+          "on demand",
+          "idle",
+          "battery",
+          "memory",
+        ],
       },
       {
         title: "Secrets",

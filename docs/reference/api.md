@@ -931,6 +931,20 @@ All take `path=<a folder in the checkout>` or `project=`. Start, stop and restar
 
 The `local_service` event on `/api/events` carries a `status` whenever a service starts, becomes ready, stops or exits.
 
+## Resources (`/api/resources`)
+
+[Resources on demand](../guide/resources.md): software the hub's machine runs for agents.
+
+| Route | |
+|---|---|
+| `GET /api/resources` | `{resources:[…], config_error, config_file, text}`. Each resource: `{name, title, running, starting_since, started_by_gittem, manage, idle_minutes, can_start, commands, leases:[{owner, agent, project, cwd, since, last, ends_at}], kept, ran_ms_24h, log:[{at, what}]}`. `running` is null when it couldn't be checked. `owner` is a session id, or `cli` or `gui` for a person. `kept`: what runs in it that agents' commands didn't start, which keeps it running. |
+| `POST /api/resources/{name}/need` | `{session?, agent?, cwd?, wait_ms?, start?}`: hold the session's lease (without a session, the CLI's), start it if it isn't running, and wait up to `wait_ms` → `{name, title, known, ready, started, starting, waited_ms, text}`. The hooks call this before a command that needs it. |
+| `POST /api/resources/{name}/ran` | `{session}`: after the command; the hub reads what runs in the resource, and what was created since the session asked counts as agents'. |
+| `POST /api/resources/{name}/start` | `{by: "cli" \| "gui"}`: start it now → `{text}` |
+| `POST /api/resources/{name}/stop` | `{by}`: stop it now, whoever started it → `{text}` |
+
+The `resources` event on `/api/events` says the list changed.
+
 ## MCP tools (`gm mcp`)
 
 `gm mcp` is a stdio MCP server that calls this API. Every tool, with its parameters and an example, is in [mcp.md](mcp.md).

@@ -13,6 +13,10 @@ const AGENT_ONLY: Record<string, string> = {
   "/nodes/connect":
     "the WebSocket a node opens to join the hub; Nodes shows them",
   "/repo/snapshot": "how a node copies a project's code from the hub",
+  "/resources/{name}/need":
+    "an agent's hook holding its lease before a command; Resources shows the leases and has Start",
+  "/resources/{name}/ran":
+    "an agent's hook after a command, so the hub reads what it started; Resources shows the result",
   "/repo/sync": "how a node copies a project's code from the hub",
   "/edit": "agents' edit by symbol name; people edit in their editor",
   "/code/ast": "a file's syntax tree, for agents' structural queries",

@@ -41,6 +41,7 @@ const GISTS: &[(&str, &str)] = &[
     ("design_system", "UI components, tokens and rules"),
     ("services", "deployable units and how they connect"),
     ("local_services", "start, stop and read this checkout's local services"),
+    ("resources", "Docker and other software this machine runs for agents: start what you need"),
     ("secrets", "the secrets you can use, by name only"),
     ("worktrees", "make, list and remove worktrees"),
     ("conflicts", "who else is changing the lines you're about to touch"),
@@ -398,6 +399,11 @@ fn own_tools() -> Value {
             "name": "local_services",
             "description": "This checkout's local services from .gittem/services.yaml (an API, a web app, a worker): what is declared, what is running, its port. action: list (default), start (also starts what it depends on, and waits until its port answers), stop, restart, logs (recent output; values of its secrets show as [secret:NAME]). Services run with their secrets stage, so you never handle the values: start the API this way instead of running it with secrets yourself. Stop what you started when you're done.",
             "inputSchema": { "type": "object", "properties": { "action": { "type": "string", "enum": ["list", "start", "stop", "restart", "logs"] }, "name": { "type": "string", "description": "Service name (for start, stop, restart, logs)." }, "lines": { "type": "integer", "description": "logs: how many recent lines (default 80)." } } }
+        },
+        {
+            "name": "resources",
+            "description": "What this machine runs for agents: the container engine (Docker Desktop, OrbStack, Colima, Rancher Desktop), Podman's machine, and what the machine's resources file adds. gittem starts one when a command you run needs it (your hooks do this before `docker`, `docker compose`, `kind`…), and stops what it started when no session has used it for a while. action: list (default: whether each runs, who started it, which sessions use it), need (start it if it isn't running and wait until it's ready, up to 2 min; use it when you were told a resource is still starting, or before work that needs it without a command that shows it, like tests using testcontainers), start, stop (a person's choice: don't stop what others may be using).",
+            "inputSchema": { "type": "object", "properties": { "action": { "type": "string", "enum": ["list", "need", "start", "stop"] }, "name": { "type": "string", "description": "The resource, e.g. docker (for need, start, stop)." } } }
         },
         {
             "name": "worktrees",

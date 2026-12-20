@@ -48,6 +48,8 @@ mod protocol;
 mod quarantine;
 mod ready;
 mod release;
+mod resources;
+mod resources_cli;
 mod rules;
 mod secrets;
 mod services_cli;
@@ -476,6 +478,10 @@ async fn main() -> anyhow::Result<()> {
                 println!("{}", v["text"].as_str().unwrap_or(""));
             }
             Ok(())
+        }
+        Cmd::Resources { cmd, json, hub, token } => {
+            let code = resources_cli::run(cmd, json, hub, token).await?;
+            std::process::exit(code);
         }
         Cmd::Inbox { pending, ack, all, hub, token } => {
             let h = team_cli::Hub::new(hub, token)?;

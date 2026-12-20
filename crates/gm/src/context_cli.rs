@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 mod hooks;
 mod mcp_here;
+mod needs;
 mod setup;
 mod shell;
 
@@ -76,9 +77,13 @@ fn token(t: Option<String>) -> Option<String> {
 }
 
 async fn ask(hub: &str, token: &str, body: &Value, limit: Duration) -> Option<Value> {
+    post(hub, token, "/api/context", body, limit).await
+}
+
+/// POST to the hub; None on any failure, as a hook must never fail or hold up the agent.
+async fn post(hub: &str, token: &str, path: &str, body: &Value, limit: Duration) -> Option<Value> {
     let c = reqwest::Client::builder().connect_timeout(Duration::from_millis(300)).timeout(limit).build().ok()?;
-    let r =
-        c.post(format!("{}/api/context", hub.trim_end_matches('/'))).bearer_auth(token).json(body).send().await.ok()?;
+    let r = c.post(format!("{}{path}", hub.trim_end_matches('/'))).bearer_auth(token).json(body).send().await.ok()?;
     if !r.status().is_success() {
         return None;
     }

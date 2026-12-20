@@ -30,6 +30,7 @@ How to use each feature: the question it answers, what you see, how to act, the 
 | [changelog.md](guide/changelog.md) | A semantic changelog: what a change does to the public surface, entries per change, the CI check, releases with semantic versions |
 | [worktrees.md](guide/worktrees.md) | Making worktrees ready to work in in a second, their ports, the trash, `.gittem/worktrees.yaml`, Claude Code, T3 Code, Orca and Conductor |
 | [local-services.md](guide/local-services.md) | Local services: declare the API, web app and workers once, start them by name with their secrets |
+| [resources.md](guide/resources.md) | Resources on demand: Docker and the like started when an agent's command needs them, stopped when no session does |
 | [team.md](guide/team.md) | Teammates' hubs, the shared board, messages, path leases, the shared cache |
 | [system.md](guide/system.md) | Nodes, job placement, Settings, previews and the roadmap |
 | [agents.md](guide/agents.md) | The recommended workflow for a coding agent, step by step |

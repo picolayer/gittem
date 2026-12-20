@@ -124,6 +124,20 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     crate::branches::spawn(hub.clone());
     lifecycle::spawn_upkeep(hub.clone());
     lifecycle::spawn_auto_setup(hub.clone());
+    // Resources on demand: end idle leases, and stop what gittem started and no session uses.
+    {
+        let h = hub.clone();
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(30));
+            loop {
+                every.tick().await;
+                let h2 = h.clone();
+                if tokio::task::spawn_blocking(move || h2.resources.tick()).await.unwrap_or(false) {
+                    h.emit("resources", &serde_json::json!({}));
+                }
+            }
+        });
+    }
     // Services a person had running when the hub last stopped.
     {
         let h = hub.clone();

@@ -1087,6 +1087,17 @@ A service the agent starts runs under agent rules for secrets, and its output is
 
 ## System
 
+### `resources`
+
+[Resources on demand](../guide/resources.md): what this machine runs for agents, such as the container engine. Same as [`gm resources`](cli.md#gm-resources).
+
+| Parameter | Type | |
+|---|---|---|
+| `action` | string | `list` (default), `need`, `start`, `stop` |
+| `name` | string | the resource, such as `docker`, for every action but `list` |
+
+`need` starts the resource if it isn't running and waits up to 2 minutes until it's ready, then returns `{name, title, known, ready, started, starting, waited_ms, text}`. Agents with hooks rarely need it: the hook does this before `docker`, `docker compose`, `kind` and the like.
+
 ### `list_nodes`
 
 The machines connected to the hub, with status, load and installed tools.

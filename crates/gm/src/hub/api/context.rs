@@ -60,7 +60,37 @@ pub(super) async fn context_answer(
     State(hub): State<SharedHub>,
     Json(req): Json<crate::hub::context::Request>,
 ) -> Response {
-    match tokio::task::spawn_blocking(move || crate::hub::context::answer(&hub, &req)).await {
+    match tokio::task::spawn_blocking(move || {
+        let mut a = crate::hub::context::answer(&hub, &req);
+        // Each hook call keeps the session's resource leases going; one after an idle spell gets
+        // back what gittem stopped meanwhile (not at a stop: the agent is done for now).
+        if let Some(s) = req.session.as_deref().filter(|s| !s.is_empty()) {
+            let (notes, again) = hub.resources.touch(s, req.moment != "stop");
+            for name in again {
+                let h = hub.clone();
+                let who = crate::resources::Who {
+                    owner: s.to_string(),
+                    agent: req.agent.clone(),
+                    project: a.project.clone(),
+                    cwd: req.cwd.clone(),
+                };
+                std::thread::spawn(move || {
+                    h.resources.need(&name, &who, std::time::Duration::ZERO, true);
+                    h.emit("resources", &serde_json::json!({ "name": name }));
+                });
+            }
+            if !notes.is_empty() {
+                let rest = std::mem::take(&mut a.text);
+                a.text = notes.join("\n");
+                if !rest.is_empty() {
+                    a.text = format!("{}\n\n{rest}", a.text);
+                }
+            }
+        }
+        a
+    })
+    .await
+    {
         Ok(a) => Json(a).into_response(),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
