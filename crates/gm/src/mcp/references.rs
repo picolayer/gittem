@@ -11,9 +11,23 @@ pub(super) async fn find_references(c: &Client, args: &Value) -> anyhow::Result<
     let v = here(c, args).await?;
     let (Value::String(text), Some(root)) = (&v, local_root()) else { return Ok(v) };
     let name = args["name"].as_str().unwrap_or("");
-    if name.is_empty() {
+    if name.is_empty() || text.contains(" definitions match; call find_references again") {
         return Ok(v);
     }
+    // Uses by name in a string: `patch.object(Cls, "name")`, `getattr(x, "name")`, a registry
+    // of names. Not calls, so neither the index nor a language server lists them, but a rename
+    // or a removal breaks them all the same.
+    let bare = super::code::split_qualified(name).1;
+    let mut text = text.trim_end().to_string();
+    let strings = in_strings(&root, &bare);
+    if !strings.is_empty() {
+        text.push_str(&format!(
+            "\n\nNamed in strings, not calls (mocks, getattr, lists of names): a rename or removal misses these unless you change them too:\n{strings}"
+        ));
+    }
+    text.push_str("\nNot covered: other repositories, deployed clients, and names built at run time.");
+    let v = Value::String(text);
+    let Value::String(text) = &v else { return Ok(v) };
     // What this checkout can't show: other work in flight, and the target branch since it branched.
     let q = format!(
         "/code/elsewhere?name={}&path={}{}",
@@ -32,10 +46,58 @@ pub(super) async fn find_references(c: &Client, args: &Value) -> anyhow::Result<
         return Ok(v);
     }
     Ok(Value::String(format!(
-        "{}\n\nAlso used where this checkout doesn't show it (breaks if you remove or rename it):\n{}",
+        "{}\n\nAlso used where this checkout doesn't show it, on other branches and in open pull requests (a removal or rename breaks these too):\n{}",
         text.trim_end(),
         uses.join("\n")
     )))
+}
+
+/// Lines of the checkout where a string literal is the name, alone or at the end of a dotted path
+/// (`"name"`, `'Class.name'`, `"pkg.mod:Class.name"`), grouped by file; empty when there are none
+/// or git can't search.
+fn in_strings(root: &std::path::Path, name: &str) -> String {
+    if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$') {
+        return String::new();
+    }
+    let q = "[\"'`]";
+    let pattern = format!("{q}([A-Za-z0-9_$]+[.:#/])*{}{q}", name.replace('$', "\\$"));
+    let Ok(out) = std::process::Command::new("git")
+        .args(["-c", "core.fsmonitor=false", "grep", "-n", "-I", "-E", "--untracked", "-e", &pattern, "--"])
+        .args([".", ":!*.lock", ":!*.min.js", ":!*.map", ":!*.svg"])
+        .current_dir(root)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .output()
+    else {
+        return String::new();
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut hits: Vec<(&str, &str, &str)> = text
+        .lines()
+        .filter_map(|l| {
+            let (path, rest) = l.split_once(':')?;
+            let (line, code) = rest.split_once(':')?;
+            Some((path, line, code.trim()))
+        })
+        .collect();
+    // Tests last, as with the uses.
+    hits.sort_by_key(|h| crate::index::is_test_path(h.0));
+    // A common word (`"id"`, `"get"`) names many things in strings: a count, not a page of noise.
+    let shown = if hits.len() > 200 { 0 } else { hits.len().min(20) };
+    let mut out = String::new();
+    let mut last = "";
+    for (path, line, code) in &hits[..shown] {
+        if *path != last {
+            out.push_str(&format!("{path}\n"));
+            last = path;
+        }
+        out.push_str(&format!("    {line}\t{}\n", cut(code, 160)));
+    }
+    if hits.len() > shown {
+        let more =
+            if shown == 0 { format!("{} lines", hits.len()) } else { format!("… {} more lines", hits.len() - shown) };
+        out.push_str(&format!("{more} (`git grep -nE '{pattern}'`)\n"));
+    }
+    out.trim_end().to_string()
 }
 
 /// The uses this checkout and the hub's index know.
