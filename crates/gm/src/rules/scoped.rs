@@ -129,6 +129,9 @@ fn matching(root: &Path, rel: Option<&str>, files: &dyn Fn() -> Vec<String>) -> 
             let file = format!("{dir}/{name}");
             let Ok(text) = std::fs::read_to_string(root.join(&file)) else { continue };
             let key = root.join(&dir);
+            if !named_exactly(&key, name) {
+                continue;
+            }
             let known = FOLDERS.lock().unwrap().as_ref().and_then(|m| m.get(&key).copied());
             let breadth = known.unwrap_or_else(|| {
                 let all = sampled();
@@ -146,6 +149,12 @@ fn matching(root: &Path, rel: Option<&str>, files: &dyn Fn() -> Vec<String>) -> 
     }
     out.sort_by(|(a, x), (b, y)| a.cmp(b).then_with(|| x.file.cmp(&y.file)));
     out.into_iter().map(|(_, s)| s).collect()
+}
+
+/// Whether `dir` holds a file named exactly `name`. On a file system that ignores case (macOS,
+/// Windows), opening `AGENTS.md` also opens a doc named `agents.md`, which isn't a rule file.
+fn named_exactly(dir: &Path, name: &str) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|rd| rd.flatten().any(|e| e.file_name() == name))
 }
 
 fn collect(dir: &Path, ext: &str, depth: usize, out: &mut Vec<std::path::PathBuf>) {
@@ -292,6 +301,32 @@ mod tests {
         assert!(files("lib/money/sub/round.py").is_empty(), "`*` stays in one folder");
         assert_eq!(files("web/src/App.tsx"), [".claude/rules/web.md"]);
         assert!(files("README.md").is_empty(), "the root's files and unscoped rules are loaded anyway");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_doc_named_like_a_rule_file_is_not_one() {
+        let d = std::env::temp_dir().join(format!("gm-scoped-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(d.join("docs/guide")).unwrap();
+        // A page about agents, which a case-insensitive file system also opens as `AGENTS.md`.
+        std::fs::write(
+            d.join("docs/guide/agents.md"),
+            "# The agent's view
+
+- Start the agent in its worktree.
+",
+        )
+        .unwrap();
+        let none = || Vec::new();
+        assert!(applying_to(&d, "docs/guide/concepts.md", &none).is_empty());
+        std::fs::write(
+            d.join("docs/AGENTS.md"),
+            "- Keep pages short.
+",
+        )
+        .unwrap();
+        let files: Vec<String> = applying_to(&d, "docs/guide/concepts.md", &none).into_iter().map(|s| s.file).collect();
+        assert_eq!(files, ["docs/AGENTS.md"]);
         let _ = std::fs::remove_dir_all(&d);
     }
 }
