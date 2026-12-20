@@ -47,6 +47,7 @@ import { timeAgo } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
 import { oneOf } from "@/lib/params"
+import { docsUrl } from "@/nav"
 import { errorText, showError } from "@/lib/errors"
 
 const TABS = ["people", "board", "messages", "cache"] as const
@@ -837,10 +838,7 @@ function Cache({ t }: { t: TeamOverview }) {
           to="#"
           onClick={(e) => {
             e.preventDefault()
-            window.open(
-              "https://github.com/picolayer/gittem/blob/main/docs/guide/team.md#shared-cache",
-              "_blank"
-            )
+            window.open(docsUrl("guide/team.md#shared-cache"), "_blank")
           }}
         >
           the guide

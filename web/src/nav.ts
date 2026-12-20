@@ -41,9 +41,15 @@ import {
 
 export const SITE_URL = "https://gittem.com"
 export const SOURCE_URL = "https://github.com/picolayer/gittem"
-/** A page of the docs (`docs/<path>`) on GitHub, e.g. `guide/in-flight.md#watches`. */
-export const docsUrl = (path: string) =>
-  `https://github.com/picolayer/gittem/blob/main/docs/${path}`
+/**
+ * A page of the docs (`docs/<path>`) on gittem.com/docs, e.g. `guide/in-flight.md#watches`.
+ * `scripts/site/build.py --check` fails when the page or its heading doesn't exist.
+ */
+export const docsUrl = (path: string) => {
+  const [file, anchor] = path.split("#")
+  const page = file === "README.md" ? "" : file.replace(/\.md$/, "/")
+  return `${SITE_URL}/docs/${page}${anchor ? `#${anchor}` : ""}`
+}
 export const VISION_URL =
   "https://github.com/picolayer/gittem/blob/main/docs/VISION.md"
 
