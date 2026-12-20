@@ -138,6 +138,22 @@ pub fn enclosing(syms: &[Symbol], line: usize) -> Option<&Symbol> {
     syms.iter().filter(|s| s.line <= line && line <= s.end_line).min_by_key(|s| s.end_line - s.line)
 }
 
+/// The name of the code a line sits in, with every symbol around it: `Outer.Class.method._parse`,
+/// so two nested functions that share a name (`_parse` in many parser factories) stay apart.
+pub fn enclosing_name(syms: &[Symbol], line: usize) -> Option<String> {
+    let mut chain: Vec<&Symbol> = syms.iter().filter(|s| s.line <= line && line <= s.end_line).collect();
+    // Outermost first; a symbol that only names a line range (a module constant) can't hold code.
+    chain.sort_by_key(|s| (s.line, std::cmp::Reverse(s.end_line)));
+    let mut parts: Vec<String> = Vec::new();
+    for (i, s) in chain.iter().enumerate() {
+        // A function nested in a method inherits the method's class as its container: the class
+        // is already in the chain.
+        let named = s.container.as_deref().is_some_and(|c| chain[..i].iter().any(|o| o.name == c));
+        parts.push(if named { s.name.clone() } else { s.qualified() });
+    }
+    (!parts.is_empty()).then(|| parts.join("."))
+}
+
 /// One file parsed outside the index (by `gm mcp`, for files that changed in the agent's checkout).
 pub struct FileParse {
     pub syms: Vec<Symbol>,

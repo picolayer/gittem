@@ -179,8 +179,7 @@ async fn here(c: &Client, args: &Value) -> anyhow::Result<Value> {
             if p.syms.iter().any(|s| s.line == line && s.name == name) {
                 continue;
             }
-            let within =
-                crate::index::enclosing(&p.syms, line).map(|s| s.qualified()).unwrap_or_else(|| "(top level)".into());
+            let within = crate::index::enclosing_name(&p.syms, line).unwrap_or_else(|| "(top level)".into());
             refs.push((path.clone(), line as u64, within, lines.get(line - 1).unwrap_or(&"").trim().to_string()));
             local_note += 1;
         }
@@ -300,6 +299,8 @@ fn precise_view(
     limit: usize,
 ) -> String {
     let total = refs.len();
+    // Counted before the list is cut to `limit`: "93 uses in 3 files", not "in 1".
+    let file_count = refs.iter().map(|r| r.0.as_str()).collect::<std::collections::BTreeSet<_>>().len();
     refs.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
     // Tests last: callers in the product code first.
     refs.sort_by_key(|r| crate::index::is_test_path(&r.0));
@@ -309,8 +310,7 @@ fn precise_view(
         let p = parsed.entry(r.0.clone()).or_insert_with(|| local_parse(&r.0).map(|(_, p)| p));
         r.2 = p
             .as_ref()
-            .and_then(|p| crate::index::enclosing(&p.syms, r.1 as usize))
-            .map(|s| s.qualified())
+            .and_then(|p| crate::index::enclosing_name(&p.syms, r.1 as usize))
             .unwrap_or_else(|| "(top level)".into());
     }
     let mut out = String::new();
@@ -325,21 +325,21 @@ fn precise_view(
     for a in aliases.iter().cloned().chain(alias_of(defs)) {
         out.push_str(&format!("{a}\n"));
     }
-    let files: std::collections::BTreeSet<&str> = refs.iter().map(|r| r.0.as_str()).collect();
     let extra: std::collections::BTreeSet<&str> = unconfirmed.iter().map(|r| r.0.as_str()).collect();
     if extra.is_empty() {
-        out.push_str(&format!("{} uses in {} files (exact, from {server})", total, files.len()));
+        out.push_str(&format!("{} uses in {} files (exact, from {server})", total, file_count));
     } else {
         out.push_str(&format!(
             "{} uses in {} files confirmed by {server}, and {} more in {} files that import it (directly or through a package that re-exports it) and use the name, which {server} didn't confirm: not exact",
             total,
-            files.len(),
+            file_count,
             unconfirmed.len(),
             extra.len()
         ));
     }
     if total > refs.len() {
-        out.push_str(&format!("; first {} shown (raise limit)", refs.len()));
+        let shown: std::collections::BTreeSet<&str> = refs.iter().map(|r| r.0.as_str()).collect();
+        out.push_str(&format!("; the first {} shown, from {} of the files (raise limit)", refs.len(), shown.len()));
     }
     out.push_str("\n\n");
     let mut order: Vec<&str> = Vec::new();

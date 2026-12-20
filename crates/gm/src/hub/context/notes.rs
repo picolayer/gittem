@@ -99,7 +99,12 @@ pub(super) fn note_items(v: &NotesView, rel: &str, touched: &[String], items: &m
             None => {
                 let uses = v.users.get(i).is_some_and(|us| {
                     us.iter().any(|(f, s)| {
-                        f == rel && (touched.is_empty() || s.as_ref().is_some_and(|s| touched.iter().any(|t| t == s)))
+                        // `s` names every symbol around the use (`factory._parse`); `t` is the
+                        // symbol edited, qualified by its class only.
+                        f == rel
+                            && (touched.is_empty()
+                                || s.as_ref()
+                                    .is_some_and(|s| touched.iter().any(|t| s == t || s.ends_with(&format!(".{t}")))))
                     })
                 });
                 let (Some(f), Some((name, _))) = (a.file(), a.symbol_name()) else { continue };

@@ -237,7 +237,7 @@ impl CodeIndex {
                     line,
                     col,
                     snippet,
-                    in_symbol: within.map(|s| s.qualified()),
+                    in_symbol: within.and_then(|_| crate::index::enclosing_name(&p.syms, line)),
                     in_id: within.map(|s| s.id.clone()),
                     linked,
                 });
