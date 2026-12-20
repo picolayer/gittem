@@ -390,11 +390,11 @@ These tools answer from the index's syntax trees instead of text, so an agent re
 
 | Question | Without gittem | gittem |
 |---|---|---|
-| Show one function (38 of 40 answered) | ripgrep, then the file: 327,934 tokens; then 120 lines around it: 33,144 | 10,189 tokens (97% fewer; 69% fewer than the window) |
-| Who calls it (29 of 30 answered) | `rg -n -w -C 10`: 184,710 tokens | 8,501 tokens (95% fewer) |
-| Find code by shape (8 of 10 compared) | a ripgrep regex: 33,521 tokens | 11,139 tokens, only the matches |
+| Show one function (40 of 40 answered) | ripgrep, then the file: 365,349 tokens; then 120 lines around it: 35,007 | 10,265 tokens (97% fewer; 71% fewer than the window) |
+| Who calls it (30 of 30 answered) | `rg -n -w -C 10`: 186,973 tokens | 10,799 tokens (94% fewer) |
+| Find code by shape (10 of 10 compared) | a ripgrep regex: 98,013 tokens | 43,815 tokens (55% fewer), only the matches |
 
-The three unanswered questions were two functions in generated protobuf files, which the index skips, and one Rust function inside a `cfg_…! { }` macro block. On a private production repository of 22,497 files, the same three kinds of question took 97%, 87% and 96% fewer tokens.
+Every question is answered since three fixes: functions only generated code defines are read on request, items inside a Rust macro's braces are indexed, and `ast_search` pages with `offset` (tokio's 1,594 `unwrap()` calls take four calls). On a private production repository of 22,497 files, the same three kinds of question took 97%, 87% and 96% fewer tokens.
 
 ### `repo_map`
 

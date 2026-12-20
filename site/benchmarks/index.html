@@ -152,7 +152,7 @@
 
     <div class="stats">
       <div><b>0.73</b><span>recall@10 finding the files for an issue; next best 0.55</span></div>
-      <div><b>95–97%</b><span>fewer tokens to read a function or its callers</span></div>
+      <div><b>94–97%</b><span>fewer tokens to read a function or its callers</span></div>
       <div><b>0.3 s</b><span>median full index; other tools 5–95 s</span></div>
       <div><b>0.07 s</b><span>to a ready worktree, with a spare</span></div>
     </div>
@@ -184,9 +184,9 @@
           <thead><tr><th scope="col">What an agent needs</th><th scope="col">gittem</th><th scope="col">Compared with</th><th scope="col">Result</th><th scope="col">Where gittem is behind</th></tr></thead>
           <tbody>
             <tr><th scope="row"><a href="#explore">The files to change for an issue</a></th><td><code>explore</code></td><td>8 code-context tools, grep</td><td>recall@10 0.73 on 51 tasks; next best 0.55</td><td>Go: Graphify 0.73 against 0.70</td></tr>
-            <tr><th scope="row"><a href="#read">One function's code</a></th><td><code>read_symbol</code></td><td>ripgrep, then read the file</td><td>97% fewer tokens; 69% fewer than a 120-line window</td><td>2 of 40 not found: generated files</td></tr>
-            <tr><th scope="row"><a href="#read">Who calls a function</a></th><td><code>find_references</code></td><td><code>rg -w -C 10</code></td><td>95% fewer tokens</td><td>1 of 30 not found: a Rust macro block</td></tr>
-            <tr><th scope="row"><a href="#read">Code of a given shape</a></th><td><code>ast_search</code></td><td>ripgrep</td><td>only the matches: 6 of grep's 99 lines</td><td>shows at most 500 matches</td></tr>
+            <tr><th scope="row"><a href="#read">One function's code</a></th><td><code>read_symbol</code></td><td>ripgrep, then read the file</td><td>97% fewer tokens; 71% fewer than a 120-line window</td><td>a short function in a small file: 545 tokens against 436</td></tr>
+            <tr><th scope="row"><a href="#read">Who calls a function</a></th><td><code>find_references</code></td><td><code>rg -w -C 10</code></td><td>94% fewer tokens</td><td>none of 30</td></tr>
+            <tr><th scope="row"><a href="#read">Code of a given shape</a></th><td><code>ast_search</code></td><td>ripgrep</td><td>only the matches: 6 of grep's 99 lines</td><td>500 matches a call; where grep's line is the match, more tokens than grep</td></tr>
             <tr><th scope="row"><a href="#callers">Every caller, precisely (Go)</a></th><td><code>find_references</code></td><td>8 tools, against gopls</td><td>precision 1.00; recall 0.93 and 1.00</td><td>gortex: recall 0.99 on prometheus</td></tr>
             <tr><th scope="row"><a href="#tests">The tests a commit needs</a></th><td><code>gm test --affected</code></td><td>6 tools, grep</td><td>astropy: all 20 commits; scikit-learn 11 of 20</td><td>CBM finds all 20 on scikit-learn, by running the whole suite</td></tr>
             <tr><th scope="row"><a href="#index">An index that's ready and fresh</a></th><td>the hub's index</td><td>8 code-context tools</td><td>0.3 s median, 135 MiB peak; kubernetes in 3.5 s</td><td>freshness: gortex 0.45 s against 0.57 s</td></tr>
@@ -245,10 +245,10 @@
           <caption>Tokens in context, all five repositories (a question gittem got wrong or answered in part is counted, not summed)</caption>
           <thead><tr><th scope="col">Question</th><th scope="col">Without gittem</th><th scope="col" class="n">Compared</th><th scope="col" class="n">Without gittem</th><th scope="col" class="n">gittem</th><th scope="col" class="n">Fewer</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Show one function</th><td>ripgrep for the definition, then read the file</td><td class="n">38 of 40</td><td class="n">327,934</td><td class="n">10,189</td><td class="n">97%</td></tr>
-            <tr><th scope="row">Show one function</th><td>the same, reading 120 lines around it</td><td class="n">38 of 40</td><td class="n">33,144</td><td class="n">10,189</td><td class="n">69%</td></tr>
-            <tr><th scope="row">Who calls it</th><td><code>rg -n -w -C 10 NAME</code></td><td class="n">29 of 30</td><td class="n">184,710</td><td class="n">8,501</td><td class="n">95%</td></tr>
-            <tr><th scope="row">Code by shape</th><td>a ripgrep regex for it</td><td class="n">8 of 10</td><td class="n">33,521</td><td class="n">11,139</td><td class="n">67%</td></tr>
+            <tr><th scope="row">Show one function</th><td>ripgrep for the definition, then read the file</td><td class="n">40 of 40</td><td class="n">365,349</td><td class="n">10,265</td><td class="n">97%</td></tr>
+            <tr><th scope="row">Show one function</th><td>the same, reading 120 lines around it</td><td class="n">40 of 40</td><td class="n">35,007</td><td class="n">10,265</td><td class="n">71%</td></tr>
+            <tr><th scope="row">Who calls it</th><td><code>rg -n -w -C 10 NAME</code></td><td class="n">30 of 30</td><td class="n">186,973</td><td class="n">10,799</td><td class="n">94%</td></tr>
+            <tr><th scope="row">Code by shape</th><td>a ripgrep regex for it</td><td class="n">10 of 10</td><td class="n">98,013</td><td class="n">43,815</td><td class="n">55%</td></tr>
           </tbody>
         </table>
       </div>
@@ -257,19 +257,20 @@
           <caption>Per repository</caption>
           <thead><tr><th scope="col">Repository</th><th scope="col" class="n">Show a function<br>tokens, without → gittem</th><th scope="col" class="n">Who calls it<br>tokens, without → gittem</th><th scope="col">Code by shape: lines grep returns → matches</th></tr></thead>
           <tbody>
-            <tr><th scope="row">django <span class="dim">Python</span></th><td class="n">126,324 → 1,307</td><td class="n">20,221 → 1,212</td><td>swallowed exceptions 99 → 6; naive <code>datetime.now()</code> 144 → 84</td></tr>
-            <tr><th scope="row">docusaurus <span class="dim">TypeScript</span></th><td class="n">11,493 → 1,774</td><td class="n">30,030 → 1,323</td><td>effects that run once 45 → 7; JSON round trips 6 → 1</td></tr>
-            <tr><th scope="row">prometheus <span class="dim">Go</span></th><td class="n">32,909 → 1,364 <span class="dim">(6 of 8)</span></td><td class="n">53,730 → 2,236</td><td>errors returned unwrapped 1,718 → 200; goroutines started inline 149 → 123</td></tr>
-            <tr><th scope="row">tokio <span class="dim">Rust</span></th><td class="n">85,571 → 3,181</td><td class="n">50,906 → 1,979 <span class="dim">(5 of 6)</span></td><td><code>unwrap()</code> 2,528 → 1,594; <code>unsafe</code> blocks 589 → 514 <span class="dim">(both cut at 500)</span></td></tr>
-            <tr><th scope="row">jellyfin <span class="dim">C#</span></th><td class="n">71,637 → 2,563</td><td class="n">29,824 → 1,751</td><td>blocking on <code>.Result</code> 95 → 92; <code>Task.Run</code> 17 → 17</td></tr>
+            <tr><th scope="row">django <span class="dim">Python</span></th><td class="n">126,324 → 1,307</td><td class="n">20,221 → 1,596</td><td>swallowed exceptions 99 → 6; naive <code>datetime.now()</code> 144 → 84</td></tr>
+            <tr><th scope="row">docusaurus <span class="dim">TypeScript</span></th><td class="n">11,493 → 1,738</td><td class="n">30,030 → 1,675</td><td>effects that run once 45 → 7; JSON round trips 6 → 1</td></tr>
+            <tr><th scope="row">prometheus <span class="dim">Go</span></th><td class="n">70,324 → 1,476</td><td class="n">53,730 → 3,071</td><td>errors returned unwrapped 1,718 → 200; goroutines started inline 149 → 123</td></tr>
+            <tr><th scope="row">tokio <span class="dim">Rust</span></th><td class="n">85,571 → 3,181</td><td class="n">53,168 → 2,519</td><td><code>unwrap()</code> 2,528 → 1,594; <code>unsafe</code> blocks 589 → 514 <span class="dim">(4 and 2 calls, 500 a page)</span></td></tr>
+            <tr><th scope="row">jellyfin <span class="dim">C#</span></th><td class="n">71,637 → 2,563</td><td class="n">29,824 → 1,938</td><td>blocking on <code>.Result</code> 95 → 92; <code>Task.Run</code> 17 → 17</td></tr>
           </tbody>
         </table>
       </div>
       <p>The window is cheaper than the whole file, but it can cut a long function short or hold several short ones. <code>ast_search</code> doesn't save tokens the same way: it returns only the code that has the shape asked for, where grep returns every line that mentions it.</p>
+      <p>This benchmark's first run left three questions unanswered. They're fixed: functions only generated code defines (prometheus's <code>*.pb.go</code>) are read on request, code inside a Rust macro's braces (tokio's <code>cfg_rt_multi_thread! { … }</code>) is indexed, and <code>ast_search</code> pages past 500 matches with <code>offset</code>.</p>
       <div class="behind"><b>Where gittem is behind</b><ul>
-        <li><code>read_symbol</code> found nothing for 2 of 40 functions, both in prometheus's generated protobuf files (<code>*.pb.go</code>). The index skips generated code.</li>
-        <li><code>find_references</code> found nothing for 1 of 30, a tokio function defined inside a <code>cfg_rt_multi_thread! { … }</code> block. Code inside a macro call isn't indexed.</li>
-        <li><code>ast_search</code> shows at most 500 matches: on tokio, 1,594 <code>unwrap()</code> calls were cut to 500. Those rows are left out of the totals.</li>
+        <li><code>ast_search</code> returns at most 500 matches a call, so tokio's 1,594 <code>unwrap()</code> calls took 4 calls with <code>offset</code>. A page of more than 50 shows each match's first line, about what grep shows, so its saving there is small (45% on tokio).</li>
+        <li>Where grep's line is the whole match, <code>ast_search</code> costs more: jellyfin's 17 <code>Task.Run</code> calls are 494 tokens with grep and 615 with gittem, which adds each match's file and lines. <code>read_symbol</code> did the same once: a 12-line function in a 40-line file, 545 tokens against 436.</li>
+        <li><code>find_references</code> now also lists strings, templates and config that name the symbol, so it costs more than in this benchmark's first run: 3,071 tokens on prometheus, against 2,236. That's the price of not missing those uses.</li>
       </ul></div>
       <p class="rerun">Rerun: <code>python3 perf/ast/bench.py --repo PATH --lang python</code> (<a href="https://github.com/picolayer/gittem/blob/main/perf/ast/bench.py">perf/ast/bench.py</a>), on the pins in <a href="https://github.com/picolayer/gittem/blob/main/bench/features/repos.json">bench/features/repos.json</a>.</p>
     </section>
