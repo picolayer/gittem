@@ -19,7 +19,7 @@ pub(super) fn local_parse(path: &str) -> Option<(String, crate::index::FileParse
 }
 
 /// `Container.name`, `Container::name` or `name` → (container, name).
-fn split_qualified(q: &str) -> (Option<String>, String) {
+pub(super) fn split_qualified(q: &str) -> (Option<String>, String) {
     let q = q.trim().trim_end_matches("()");
     for sep in ["::", ".", "#"] {
         if let Some((c, n)) = q.rsplit_once(sep)

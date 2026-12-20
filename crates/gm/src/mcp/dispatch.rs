@@ -51,8 +51,10 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
             let mut note = None;
             let mut others: Vec<Value> = Vec::new();
             if id.is_empty() {
-                let name = s("name");
-                anyhow::ensure!(!name.is_empty(), "pass `id` or `name`");
+                let raw = s("name");
+                anyhow::ensure!(!raw.is_empty(), "pass `id` or `name` (`Class.method` works)");
+                // `Class.method`, as read_symbol and find_references take it.
+                let (container, name) = super::code::split_qualified(&raw);
                 let found =
                     c.get(&format!("/code/symbols?q={}&limit=200{}", urlencode(&name), proj(args, false))).await?;
                 let found = found.as_array().cloned().unwrap_or_default();
@@ -60,8 +62,10 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 let exact: Vec<&Value> = found
                     .iter()
                     .filter(|x| x["name"].as_str() == Some(name.as_str()))
+                    .filter(|x| container.as_deref().is_none_or(|cn| x["container"].as_str() == Some(cn)))
                     .filter(|x| path.is_empty() || x["path"].as_str().is_some_and(|p| p.contains(path.as_str())))
                     .collect();
+                let name = raw;
                 match exact.len() {
                     0 => {
                         let first = found.first().ok_or_else(|| anyhow::anyhow!("no symbol named `{name}`"))?;

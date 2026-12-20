@@ -353,7 +353,7 @@ A symbol's definition, its references grouped by file, and the files it impacts 
 | Parameter | Type | |
 |---|---|---|
 | `id` | string | a symbol id from `search_symbols` |
-| `name` | string | instead of `id` |
+| `name` | string | instead of `id`; `Class.method` works, as for `read_symbol` |
 | `path` | string | with `name`: only definitions whose file path contains this |
 | `files` | integer | reference files to show (default 20, max 200) |
 | `project` | string | optional |
