@@ -211,7 +211,7 @@ A second agent checked gittem's answers on the same kind of monorepo against gre
 |---|---|---|---|---|
 | R10 | **Notes that start themselves** | The notes layer is empty until someone writes, so it gives nothing on day one. Draft notes from what the repository already says: the reason in the commits and pull requests that shaped a symbol, review threads that ended in a change, and an agent's own finding when it fixes something surprising. A person or the agent accepts each draft. | 1, 2 | planned |
 | R11 | **The repository's own checks, run** | From the checks it finds (pre-commit, type checkers, check scripts), draft `kind: command` entries for `.gittem/checks.yaml`, and have `gm verify` run pre-commit on the changed files. | 1 | planned: listed today, not drafted or run |
-| R12 | **Uses outside code** | Names used in templates (`{{ user.get_short_name }}`), config files and SQL, as uses of the symbol, with the language they're in. | 1 | planned |
+| R12 | **Uses outside code** | Names used in templates (`{{ user.get_short_name }}`), config files and SQL, as uses of the symbol, with the language they're in. | 1 | done: `find_references` lists them by kind, and counts the docs that name it |
 | R13 | **Data flow** | Where a value comes from and where it goes, within a function and across calls: from a request's input to a query or a response, from a setting to its uses. | 2 | planned |
 | R14 | **Explore without identifiers** | Plain-language questions find code that uses other words for the same thing (a report's time zone, where the code says `localTime(at, zone)`). Splitting compound words is the first step; matching by meaning needs a local model. | 2 | open |
 
