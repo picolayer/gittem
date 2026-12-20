@@ -162,3 +162,18 @@ fn reads_through_wrappers_and_case_arms() {
     // A command that only looks like a case label isn't one.
     assert!(recognize("echo done)", "").is_empty());
 }
+
+#[test]
+fn a_graphql_query_is_a_read() {
+    // gh sends every GraphQL request as a POST.
+    assert!(recognize("gh api graphql -f query='query { viewer { login } }'", "").is_empty());
+    assert!(recognize("gh api graphql -F owner=x -f query='{ repository(owner: $owner) { id } }'", "").is_empty());
+    assert!(recognize("gh api graphql -f query='query { a { mutationTestingResult } }'", "").is_empty());
+    let e = one(
+        "gh api graphql -f query='mutation($id: ID!) { addStar(input: {starrableId: $id}) { clientMutationId } }'",
+        "",
+    );
+    assert_eq!(e.what, "changed GitHub: GraphQL mutation `addStar`");
+    // REST is still read by its method.
+    assert_eq!(one("gh api -X DELETE repos/o/r/labels/x", "").what, "changed GitHub: DELETE `repos/o/r/labels/x`");
+}

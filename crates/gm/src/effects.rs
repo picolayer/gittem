@@ -72,6 +72,8 @@ static ISSUE_URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https://\S+/is
 static RELEASE_URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https://\S+/releases/tag/\S+").unwrap());
 static VERCEL_URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https://[\w.-]+\.vercel\.app\b").unwrap());
 static CONTAINER_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^[0-9a-f]{64}$").unwrap());
+/// A GraphQL mutation and its first field: `mutation { addStar(...) }` is `addStar`.
+static MUTATION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bmutation\b[^{]*\{\s*(\w+)").unwrap());
 static NEW_REF: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^\s*\*\s+\[new (tag|branch)\]\s+\S+\s+->\s+(\S+)").unwrap());
 static INSTANCE_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""InstanceId":\s*"(i-[0-9a-f]+)""#).unwrap());
@@ -362,11 +364,21 @@ fn one(prog: &str, a: &[&str], output: &str, out: &mut Vec<Effect>) {
                             "--cache",
                         ],
                     );
-                    out.push(effect(
-                        "github",
-                        format!("changed GitHub: {} `{}`", method.to_ascii_uppercase(), path.first().unwrap_or(&"")),
-                        None,
-                    ));
+                    let target = path.first().copied().unwrap_or("");
+                    if target == "graphql" {
+                        // Every GraphQL request is a POST; only a mutation changes anything. A
+                        // document read from a file (`-F query=@q.graphql`) can't be seen: a read.
+                        let doc: Vec<&str> = a.iter().filter_map(|w| w.strip_prefix("query=")).collect();
+                        if let Some(m) = doc.iter().find_map(|d| MUTATION.captures(d)) {
+                            out.push(effect("github", format!("changed GitHub: GraphQL mutation `{}`", &m[1]), None));
+                        }
+                    } else {
+                        out.push(effect(
+                            "github",
+                            format!("changed GitHub: {} `{target}`", method.to_ascii_uppercase()),
+                            None,
+                        ));
+                    }
                 }
             }
             _ => {}
