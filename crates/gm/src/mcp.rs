@@ -296,7 +296,13 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
                     args = if name == "help" {
                         args["args"].clone()
                     } else {
-                        args.get("args").cloned().filter(Value::is_object).unwrap_or_else(|| json!({}))
+                        // The tool's arguments in `args`, or next to `tool` when an agent puts them there.
+                        args.get("args").cloned().filter(Value::is_object).unwrap_or_else(|| {
+                            let mut rest = args.as_object().cloned().unwrap_or_default();
+                            rest.remove("tool");
+                            rest.remove("args");
+                            Value::Object(rest)
+                        })
                     };
                 }
                 let other_project = client.scope(&name, &mut args).await;

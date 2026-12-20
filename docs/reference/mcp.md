@@ -33,6 +33,16 @@ The `gittem` tool runs any tool that isn't listed. Its description names each on
 
 Every tool that reads a project takes an optional `project`: a project id from `list_projects`. Without it, the tool answers for the agent's own repository: the hub project that holds the checkout `gm mcp` works in (its directory, `--repo`, or the client's MCP roots), also from a linked worktree of it. When no hub project holds it, the hub's default project answers, and a line under the answer says so and how to add the repository. `list_projects`, `list_nodes` take no project. `gm tool` does the same from the directory it runs in, with that line on stderr.
 
+## Arguments are checked
+
+A tool refuses an argument it doesn't take, and a required one that's missing or empty, and runs nothing:
+
+```
+error: why doesn't take `path`; it takes `anchor`, `project`. Nothing was run.
+```
+
+Answering for the defaults instead (`why` without its `anchor` explains the whole repository) would read like an answer to the question asked. Through the `gittem` tool, a tool's arguments go in `args`; arguments put next to `tool` are read as its arguments too.
+
 ## Long answers come a page at a time
 
 Tools whose answers can run to hundreds of kilobytes on a large repository (`agent_rules`, `changelog`, `design_system` with `issues`, `file_outline`) answer with a summary with counts first, then as much of the list as fits in about 8 KB. The page says what it holds and, when there is more, the `next_offset` to pass as `offset` for the next one. `limit` sets the page's length instead; `detail: true` returns everything, unpaged. `list_nodes` gives each machine's CPU and memory history as min, average, max and last unless `detail: true`. From the command line: `gm tool agent_rules offset=25`.

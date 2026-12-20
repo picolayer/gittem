@@ -18,6 +18,7 @@ use super::workdir::{context, edit, notes, why};
 use super::{Client, proj, urlencode};
 
 pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result<Value> {
+    super::catalog::check_args(name, args)?;
     // What the command line does and the server's own tools don't: run that gm command.
     if let Some(argv) = crate::mcp_cli::by_cli(name, args) {
         return crate::mcp_cli::run(&c.hub, &c.token, argv).await;

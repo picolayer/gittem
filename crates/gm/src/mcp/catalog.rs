@@ -131,6 +131,51 @@ pub(super) fn help(name: &str) -> Value {
     }
 }
 
+/// An argument the tool doesn't take, or a required one missing: an error saying what it takes.
+/// Answering anyway would answer for the defaults (`why` without its `anchor` explains the whole
+/// repository), which reads like a real answer to the question asked.
+pub(super) fn check_args(name: &str, args: &Value) -> anyhow::Result<()> {
+    static SCHEMAS: std::sync::OnceLock<std::collections::HashMap<String, Value>> = std::sync::OnceLock::new();
+    let schemas = SCHEMAS.get_or_init(|| {
+        tools()
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| Some((t["name"].as_str()?.to_string(), t["inputSchema"].clone())))
+            .collect()
+    });
+    // A tool the catalog doesn't know says so itself.
+    let Some(schema) = schemas.get(name) else { return Ok(()) };
+    let takes: Vec<&str> =
+        schema["properties"].as_object().map(|p| p.keys().map(String::as_str).collect()).unwrap_or_default();
+    let list = |v: &[&str]| v.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ");
+    let given = args.as_object();
+    let unknown: Vec<&str> = given
+        .into_iter()
+        .flat_map(|o| o.keys())
+        .map(String::as_str)
+        .filter(|k| *k != "project" && !takes.contains(k))
+        .collect();
+    if !unknown.is_empty() {
+        anyhow::bail!(
+            "{name} doesn't take {}; it takes {}. Nothing was run.",
+            list(&unknown),
+            if takes.is_empty() { "no arguments".to_string() } else { list(&takes) }
+        );
+    }
+    for k in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        let v = given.and_then(|o| o.get(k));
+        if v.is_none_or(|v| v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty())) {
+            let what = schema["properties"][k]["description"].as_str().unwrap_or("").trim_end_matches('.');
+            anyhow::bail!(
+                "{name} needs `{k}`{}. Nothing was run.",
+                if what.is_empty() { String::new() } else { format!(": {what}") }
+            );
+        }
+    }
+    Ok(())
+}
+
 const PROJECT: &str =
     "Project id from list_projects. Defaults to the project holding your checkout, else the hub's default.";
 
