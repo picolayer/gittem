@@ -262,10 +262,16 @@ mod tests {
     /// folder, gets its hints.
     #[test]
     fn searches_elsewhere_are_left_alone() {
-        let here = std::env::current_dir().unwrap();
+        // A repository of its own, so the answer doesn't depend on where the tests run: a copy of
+        // the code without `.git`, as on a node that runs jobs in a snapshot, has no repository root.
+        let repo = std::env::temp_dir().join(format!("gm-shell-{}", uuid::Uuid::new_v4().simple()));
+        let here = repo.join("crates/gm");
+        std::fs::create_dir_all(here.join("src")).unwrap();
+        std::fs::create_dir_all(repo.join("docs")).unwrap();
+        crate::git::run(&repo, &["init", "-q", "-b", "main"]).unwrap();
         let s = |c: &str| shell_search(c).map(|(_, paths)| elsewhere(&here, &paths));
         assert_eq!(s("rg -n QuerySet /private/tmp/notes"), Some(true));
-        // Tests run in crates/gm: three folders up is outside the repository, two is its root.
+        // The agent works in crates/gm: three folders up is outside the repository, two is its root.
         assert_eq!(s("grep -rn retry_policy ../../../elsewhere/x.md"), Some(true));
         assert_eq!(s("grep -rn retry_policy ../../docs"), Some(false));
         assert_eq!(s("rg -n QuerySet src/"), Some(false));
@@ -276,6 +282,7 @@ mod tests {
             shell_search("rg -t py -C 3 -e parse_file src lib"),
             Some(("parse_file".into(), vec!["src".into(), "lib".into()]))
         );
+        std::fs::remove_dir_all(&repo).unwrap();
     }
 
     #[test]
