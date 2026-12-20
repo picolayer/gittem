@@ -42,10 +42,10 @@ The list follows the GUI's sidebar.
 Paste this into Claude Code, Codex, Cursor or any coding agent, started in your repository:
 
 ```text
-Set up gittem in this repository. Read https://gittem.com/setup.md and follow its steps: install the gm command, start the hub, add this repository, and connect yourself over MCP and hooks. Ask me before installing anything, and when you're done, tell me what you set up and how to undo it.
+Set up gittem in this repository. Read https://gittem.com/setup.md and follow its steps: install the gm command, start the hub, add this repository, and connect yourself over MCP and hooks. Then try its tools on this repository and on the other projects I name, and tell me what they add and how they compare with what I use now. Ask me before installing anything, and when you're done, tell me what you set up and how to undo it.
 ```
 
-The agent follows [site/setup.md](site/setup.md): it installs `gm`, runs `gm up`, adds the context hooks, checks the result, and tells you what it changed and how to undo each part. It asks before installing anything.
+The agent follows [site/setup.md](site/setup.md): it installs `gm`, runs `gm up`, adds the context hooks and checks the result. Then it tries the tools on your repository and on other repositories you name, compares them with the agent rules, MCP servers, hooks, CI and other tools you already use, and tells you what gittem adds, where it overlaps, and what it changed and how to undo each part. It asks before installing anything or adding another repository, and leaves your existing setup as it is.
 
 ## Install
 

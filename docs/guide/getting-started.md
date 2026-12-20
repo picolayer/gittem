@@ -16,7 +16,7 @@ gittem is one binary, `gm`. It runs as:
 Paste this into your coding agent, started in your repository:
 
 ```text
-Set up gittem in this repository. Read https://gittem.com/setup.md and follow its steps: install the gm command, start the hub, add this repository, and connect yourself over MCP and hooks. Ask me before installing anything, and when you're done, tell me what you set up and how to undo it.
+Set up gittem in this repository. Read https://gittem.com/setup.md and follow its steps: install the gm command, start the hub, add this repository, and connect yourself over MCP and hooks. Then try its tools on this repository and on the other projects I name, and tell me what they add and how they compare with what I use now. Ask me before installing anything, and when you're done, tell me what you set up and how to undo it.
 ```
 
 The steps it follows are in [site/setup.md](../../site/setup.md).

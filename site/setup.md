@@ -63,13 +63,50 @@ gm tool list_projects        # this repository is listed
 
 `gm test --affected --plan` names the branch it compared with and why. On a checkout with no work of its own, the only changed files it counts are the ones step 3 wrote (`.gittem/project.yaml`, `.mcp.json`). If it counts hundreds, it picked the wrong default branch: set `branches: default: <branch>` in `.gittem/project.yaml` and run it again.
 
-## 6. Tell the person
+## 6. See what it gives this repository
+
+Try the tools on the repository as it is, and note what each shows that wasn't easy to see before, with a concrete example from this code. They only read. Each runs from a shell as `gm tool NAME key=value`, or through MCP. Skip the ones that don't apply (`design_system` without a UI, `github` without a GitHub remote), and keep long answers to yourself.
+
+- **Finding code:** `explore` with a question the person would ask about this code, `find_references` on a function many files use, `repo_map` of the main folder. Compare each with how you'd have found it with grep and file reads: what was faster, what was missed.
+- **Changing code:** `gm test --affected --plan` and `detect_changes` on the person's current work if the checkout has some (don't make edits to try them), `conflicts`, `worktrees` (`action=list`).
+- **Health:** `dependencies` (`filter=vulnerable`, then `filter=license`), `dead_code`, `comments`, `agent_rules` (inconsistencies between the agent instruction files), `architecture_docs`, `coverage`.
+- **CI and pull requests**, if the remote is on GitHub and `gh` is signed in: `github`, and `ci_failure` for the last failed run.
+- **This machine:** `resources` (Docker and the like, started when an agent needs them), `local_services` if there is a `.gittem/services.yaml`, `secrets`.
+
+## 7. The person's other repositories
+
+**Ask** which other repositories they work on. Don't search their disk for them. For each one they name:
+
+```sh
+gm onboard <path> --dry-run   # what it has and lacks: languages, tests, CI, agent rules; writes nothing
+```
+
+**Ask** before adding one to the hub: `gm onboard <path>` adds it and writes `.gittem/project.yaml` there if missing. Tools then take `project=<name>` (`gm tool list_projects` lists the names), so you can run step 6's tools on it too.
+
+## 8. Compare with what the person uses now
+
+Read what they already have, in the repository and in your own agent's settings, without changing any of it:
+
+- agent instructions: `CLAUDE.md`, `AGENTS.md`, `.cursor/rules` and others (`agent_rules` lists them)
+- MCP servers (`.mcp.json`, `claude mcp list`, `codex mcp list`) and hooks in the agent's settings. These configs can hold API keys: name the servers, never their settings.
+- CI (`.github/workflows`), pre-commit hooks, the linters, type checkers and test runners
+- code search, review bots, worktree tools, dependency and security scanners
+
+For each area gittem covers, work out:
+- what they use now
+- what gittem added on this repository, from steps 6 and 7
+- where the two overlap. Two MCP servers or hooks that give an agent the same thing cost context on every turn.
+
+Say plainly where gittem added nothing, or where what they have does more. Recommend, don't change: their tools and settings stay as they are.
+
+## 9. Tell the person
 
 Say, briefly:
-- What you installed and wrote: `gm` (if you installed it), `.gittem/project.yaml`, `.mcp.json`, and the hooks file, if any. Suggest committing `.gittem/project.yaml` and `.mcp.json` so teammates get the same setup.
+- What gittem showed on this repository and their other ones, and how it compares with what they use now: a short table of area, what they use now, what gittem showed here (one example each), and your recommendation (keep theirs, use gittem's, or use both).
+- What you installed and wrote: `gm` (if you installed it), `.gittem/project.yaml`, `.mcp.json`, the hooks file if any, and `.gittem/project.yaml` in each repository you added in step 7. Suggest committing `.gittem/project.yaml` and `.mcp.json` so teammates get the same setup.
 - That the hub runs in the background, logging to `~/.gittem/hub.log`, and that its web GUI is at http://127.0.0.1:7420 (the first visit asks for the token in `~/.gittem/hub.token`).
 - That a new agent session picks up the MCP server and hooks. In Claude Code, they may need to approve the server in `/mcp`.
-- How to undo it: `gm context install <agent> --project --remove` for the hooks; delete the `gittem` entry from `.mcp.json`; delete `.gittem/`; stop the hub with `pkill -f "gm hub --listen 127.0.0.1:7420"`; `rm ~/.local/bin/gm ~/.local/bin/gittem`; `rm -r ~/.gittem` for the hub's data.
+- How to undo it: `gm context install <agent> --project --remove` for the hooks; delete the `gittem` entry from `.mcp.json`; delete `.gittem/` (here and in each repository added in step 7); stop the hub with `pkill -f "gm hub --listen 127.0.0.1:7420"`; `rm ~/.local/bin/gm ~/.local/bin/gittem`; `rm -r ~/.gittem` for the hub's data.
 
 ## Using gittem from now on
 
