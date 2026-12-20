@@ -19,7 +19,7 @@ python3 bench/features/run.py --summarize results/A.json results/B.json   # one 
 | option | what it does |
 |---|---|
 | `--repo NAME` | Only this repository. Repeatable. |
-| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `references`, `ready`, `failures`. Repeatable. |
+| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `own-checks`, `references`, `ready`, `failures`. Repeatable. |
 | `--gm PATH` | The `gm` binary to drive. |
 | `--work DIR` | Where clones and checkouts go (default `$GM_FEATURES_DIR`, else `$TMPDIR/gm-features`). Each run gets its own `run/<time>/` folder; clones under `src/` are reused. |
 | `--jobs N` | Repositories at a time, one hub each (default 3). |
@@ -44,6 +44,8 @@ python3 bench/features/run.py --summarize results/A.json results/B.json   # one 
 
 **`routes`.** The HTTP routes the contracts pass reads (`gm index --contracts`), per language and file. Each must come from code that serves: none from a test, a fixture or an example. Where a repository is known to serve a route (prometheus `GET /query`, jellyfin `GET /auth/keys`, kubernetes `/metrics`), it must be found.
 
+**`own-checks`.** The checks the repository already runs (R11). In a shared clone with a one-line change to its README, `gm check` without a checks file lists them with `kind: command` drafts. `gm verify --plan` must add the pre-commit hooks on the changed files when the repository has them and no workflow runs them. Then the drafts are pasted into `.gittem/checks.yaml`: every one must parse, and the next plan must run each once (or CI already runs the same command), with the pre-commit hooks not run twice. Nothing is run: both are plans.
+
 **`references`.** Up to six functions or methods per repository, sampled as `breaks` samples them (defined once, at least 6 letters, not in a test), through `gm tool find_references` from the clone. For each, the lines it lists under "Named in strings" must equal the lines a scan of our own finds: lines of tracked code files where a string literal is the name, alone or ending a dotted path, leaving out lock, minified, map and SVG files, and generated files by the index's rule. The lines under "Named outside code" must equal the scan's lines in templates, config and SQL that name it as a word. It records the answer's time and the callers named through a nested function. Then: `why` with a wrong argument must be refused; `check_changes`, with no checks file in any of these repositories, must not answer `ok: true`, and lists the checks it found; and the files of the index's languages with a line over 2,000 characters (all left out as minified before) against those the index leaves out now.
 
 **`ready` (AS16).** The hub's own forge view lists open pull requests. For two that aren't drafts and one draft, it records `/api/ready`'s verdict next to GitHub's `mergeStateStatus` and `reviewDecision`. GitHub's merge state depends on who asks (`BLOCKED` often means only "you can't merge here"), so this is for reading side by side, not an oracle.
@@ -52,7 +54,7 @@ python3 bench/features/run.py --summarize results/A.json results/B.json   # one 
 
 ## Latest results
 
-Run on 2026-12-19 and 2026-12-20. `breaks` is from gm at `e50863b` (jellyfin at `d4184d1`), `effects` and `resources` from `7fbca3b`, `latency` and `routes` from `de73805`, `references` from `86184c3` and the commit after it, and `ready` and `failures` from the first run, at `9683864` (they read GitHub, and nothing they use has changed since). The tables are `results/latest.md`, made with `--summarize`, the later run winning.
+Run on 2026-12-19 and 2026-12-20. `breaks` is from gm at `e50863b` (jellyfin at `d4184d1`), `effects` and `resources` from `7fbca3b`, `latency` and `routes` from `de73805`, `own-checks` from `37e4036`, `references` from `86184c3` and the commit after it, and `ready` and `failures` from the first run, at `9683864` (they read GitHub, and nothing they use has changed since). The tables are `results/latest.md`, made with `--summarize`, the later run winning.
 
 ### Breaks (AS13)
 
@@ -162,6 +164,8 @@ Run on 2026-12-19 and 2026-12-20. `breaks` is from gm at `e50863b` (jellyfin at 
 | vscode | 3 (ts 3) | `extensions/copilot/src/extension/chatSessions/copilotcli/vscode-node/inProcHttpServer.ts` 3 | - | none | 807 ms |
 | kubernetes | 20 (go 20) | `staging/src/k8s.io/apiserver/pkg/server/routes/debugsocket.go` 6; `cmd/kube-proxy/app/server.go` 2 | `http:ANY /metrics`: yes | none | 591 ms |
 
+### Own checks (R11)
+
 ### References
 
 | repo | find_references p50 | string uses listed / scanned | answers with qualified callers | wrong argument refused | check_changes without config | long-line files / minified now |
@@ -233,6 +237,7 @@ Times are with gm at `86184c3` plus the fixed-word search: vue-core, docusaurus,
 - `effects` flagged 73 of 2,466 commands and none that only change the checkout. The 4 that look lasting and aren't flagged are right not to be: `git push --delete` undoes a push, `npm publish --dry-run`, an `echo`, and a `go install` of a whole package tree, which names no one binary.
 - `resources` read 17 of 2,466 commands as needing the container engine: `docker run`, `docker build`, `docker volume`, `docker buildx`, `docker exec` and `docker restart` from documentation and CI, on four repositories. No other command names an engine as the program it runs: the two other mentions are `echo`s of the word. The first one started the fake engine and was told so; that hook took 356–396 ms, most of it the engine's start. Once it ran, a command that needs it costs about the same as one that doesn't: 10–17 ms median.
 - `routes` found prometheus's API (58 routes from its own router), jellyfin's 375 ASP.NET routes and kubernetes' `/metrics` endpoints, and none from a test, a fixture or an example.
+- `own-checks` drafted a `kind: command` check for every check found, on 10 of 17 repositories, and every draft parsed. `gm verify --plan` added the pre-commit hooks on scikit-learn, caddy and django, whose workflows don't run them, and not on ruff, whose CI does. Pasted, every draft ran once, or was already a CI step.
 - `failures` matched GitHub on all five repositories: prometheus's red `main` gave `base` for the test its CI failed.
 - `ready` agreed with GitHub where GitHub's answer doesn't depend on the viewer: conflicts, drafts, required reviews, and the one `CLEAN` pull request.
 

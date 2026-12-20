@@ -11,6 +11,8 @@ Checks (see README.md for what each one asserts):
   breaks    work that removes a definition other work starts using (AS13)
   effects   real commands from each repository through the `did` hook (AS20)
   latency   index time and context answer times
+  own-checks  the repository's own checks (R11): drafted as `kind: command` checks that parse, and run by
+            `gm verify --plan`, with the pre-commit hooks when no workflow runs them
   references  find_references' string uses against a scan of our own, its time, a wrong argument
             refused, check_changes without a checks file, and files a long line used to drop
   ready     whether open pull requests are ready to merge (AS16; GitHub, read-only)
@@ -44,7 +46,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "references", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "references", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -948,6 +950,71 @@ def check_routes(gm, work, name, r):
     }
 
 
+HOOKS_RUN = re.compile(r"\b(pre-commit|prek) run\b")
+
+
+def check_own_checks(gm, work, name, r):
+    """The checks a repository already runs (R11): `gm check` without a checks file drafts a
+    `kind: command` check for each, the drafts parse, and after a one-line change `gm verify --plan`
+    runs the pre-commit hooks when no workflow does, then each pasted draft once."""
+    src = pristine(work, name, r)
+    run = work / "run" / STAMP / name / "own-checks"
+    if run.exists():
+        shutil.rmtree(run)
+    run.mkdir(parents=True)
+    env = dict(os.environ, GITTEM_HOME=str(run / "home"), GITTEM_HUB="http://127.0.0.1:9", GITTEM_FETCH="off",
+               GITTEM_DIAGNOSTICS="off", RUST_LOG="warn")
+    co = run / "co"
+    sh(["git", "clone", "-q", "--shared", str(src), str(co)])
+    files = git(co, "ls-files").splitlines()
+    changed = next((f for f in files if f.lower() == "readme.md"), None) or next(f for f in files if f.endswith((".md", ".txt")))
+    git(co, "checkout", "-q", "-b", "gm-own")
+    with open(co / changed, "a") as fh:
+        fh.write("\n")
+    git(co, "-c", "user.name=gm bench", "-c", "user.email=bench@example.invalid", "commit", "-q", "-am", "bench: a change")
+
+    def as_json(args):
+        out = sh([gm, *args], cwd=co, env=env, check=False)
+        return json.loads(out[out.index("{"):])
+
+    def plan():
+        t0 = time.time()
+        p = as_json(["verify", "--plan", "--json", "--base", "HEAD~1"])
+        return p, round((time.time() - t0) * 1000)
+
+    drafts = as_json(["check", "--json"]).get("existing") or []
+    p0, ms0 = plan()
+    has_hooks = any((co / f).is_file() for f in (".pre-commit-config.yaml", ".pre-commit-config.yml"))
+    hook_step = [s for s in p0["steps"] if s["workflow"].startswith(".pre-commit-config")]
+    ci_hooks = [s for s in p0["steps"] if not s["workflow"].startswith(".pre-commit-config")
+                and HOOKS_RUN.search(s.get("command") or "")]
+    (co / ".gittem").mkdir(exist_ok=True)
+    (co / ".gittem" / "checks.yaml").write_text(
+        "checks:\n" + "".join(f"  {l}\n" for d in drafts for l in d["yaml"].splitlines()))
+    rep = as_json(["check", "--json"])
+    parsed = [c for c in rep.get("checks", []) if c.get("kind") == "command"]
+    p1, ms1 = plan()
+    own = [s for s in p1["steps"] if s["workflow"] == ".gittem/checks.yaml"]
+    ci_cmds = {(s.get("command") or "").strip() for s in p1["steps"] if s["workflow"] != ".gittem/checks.yaml"}
+    ids = [d["yaml"].splitlines()[0].removeprefix("- id: ") for d in drafts]
+    not_run = [i for i, d in zip(ids, drafts) if i not in {s["job"] for s in own} and d["run"] not in ci_cmds]
+    twice = any(HOOKS_RUN.search(s.get("command") or "") for s in own) and any(
+        s["workflow"].startswith(".pre-commit-config") for s in p1["steps"])
+    hooks_ok = not has_hooks or bool(hook_step) or bool(ci_hooks)
+    return {
+        "repo": name,
+        "found": [d["name"] for d in drafts],
+        "parse_errors": len(rep.get("parse_errors") or []),
+        "parsed": len(parsed),
+        "run": len(own),
+        "not_run": not_run,
+        "pre_commit": None if not has_hooks else ("CI runs them" if ci_hooks else ("added" if hook_step else "missing")),
+        "hooks_twice": twice,
+        "plan_ms": [ms0, ms1],
+        "pass": not rep.get("parse_errors") and len(parsed) == len(drafts) and not not_run and hooks_ok and not twice,
+    }
+
+
 def forge_checkout(work, name, r):
     d = work / "forge" / name
     if not (d / ".git").exists():
@@ -1096,6 +1163,22 @@ def md_summary(results):
             known = "-" if x["known"] is None else (f"`{x['known']}`: " + ("yes" if x["known_found"] else "**no**"))
             L.append(f"| {x['repo']} | {x['routes']} ({langs}) | {top} | {known} | {len(x['misplaced']) or 'none'} | {x['build_ms']} ms |")
         L.append("")
+    oc = [x for x in results.get("own_checks", []) if x]
+    if oc:
+        L += ["### Own checks (R11)", "", "| repo | found | drafts parse | run by `gm verify` | pre-commit hooks | plan, before / after pasting | pass |",
+              "|---|---|---|---|---|---|---|"]
+        for x in oc:
+            found = ", ".join(f"`{f}`" for f in x["found"]) or "none"
+            in_ci = len(x["found"]) - x["run"] - len(x["not_run"])
+            run = f"{x['run']} of {len(x['found'])}" + (f", {in_ci} already a CI step" if in_ci else "") + (
+                f" (not: {', '.join(x['not_run'])})" if x["not_run"] else "")
+            hooks = x["pre_commit"] or "-"
+            if x["hooks_twice"]:
+                hooks += ", **twice**"
+            L.append(f"| {x['repo']} | {found} | {x['parsed']} of {len(x['found'])}"
+                     f"{'' if not x['parse_errors'] else ' (**' + str(x['parse_errors']) + ' errors**)'} | {run} | {hooks} | "
+                     f"{x['plan_ms'][0]} / {x['plan_ms'][1]} ms | {'yes' if x['pass'] else '**no**'} |")
+        L.append("")
     rf = [x for x in results.get("references", []) if x]
     if rf:
         L += ["### References", "", "| repo | find_references p50 | string uses listed / scanned | outside code listed / scanned | answers with qualified callers | wrong argument refused | check_changes without config | long-line files / minified now |",
@@ -1141,7 +1224,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "references", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "references", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -1164,7 +1247,7 @@ def main():
     feats = args.feature or FEATURES
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
-    results = {"stamp": STAMP, "gm_version": version, "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "references": [],
+    results = {"stamp": STAMP, "gm_version": version, "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "references": [],
                "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
@@ -1202,6 +1285,8 @@ def main():
             steps.append(("latency", lambda p: check_latency(gm, work, name, r, p, rng)))
         if "routes" in feats:
             steps.append(("routes", lambda p: check_routes(gm, work, name, r)))
+        if "own-checks" in feats:
+            steps.append(("own_checks", lambda p: check_own_checks(gm, work, name, r)))
         if "references" in feats:
             steps.append(("references", lambda p: check_references(gm, work, name, r, p, rng)))
         fz = [f for f in ("ready", "failures") if f in feats]
