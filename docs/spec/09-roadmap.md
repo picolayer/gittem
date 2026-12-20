@@ -177,13 +177,17 @@ Known gaps after the fixes, each planned:
 - The GUI doesn't yet show where a team message came from.
 - Claude Code already loads path-scoped `.claude/rules` itself; the rules hook should leave those to it.
 
-Found by running the new features on 17 public repositories in 11 languages ([bench/features](../../bench/features/README.md)), each planned:
+Found by running the new features on 17 public repositories in 11 languages ([bench/features](../../bench/features/README.md)). Fixed since:
+- HTTP routes are now read in Rust, JavaScript/TypeScript and Go too, and never from tests, fixtures or examples.
+- Breaks see most definitions each language writes its own way.
+- Hooks answer faster. On mid-size repositories a session start takes 0.1–0.3 s (it was 0.3–1.1 s) and a stop 0.07–0.25 s (it was 0.1–0.55 s).
 
-- HTTP routes are read only from Python and C#. A route added or removed in Rust (axum), JavaScript or TypeScript (Express), or Go doesn't count as a public-surface change for the changelog check or contracts.
+Still planned:
+
 - Java, Kotlin, Ruby, PHP and C aren't in the code index, so breaks, the after-edit check and symbol tools don't reach them.
-- Breaks still miss some definitions: Go names declared inside `const (`, `var (` and `type (` blocks, TypeScript class methods and type aliases below the top level, Rust `macro_rules!`, and Python module-level variables in lower case.
+- A route's prefix added where another file mounts its router isn't known: axum's `nest`, or Express's `app.use("/api", router)`. Routes declared as data aren't read either: kubernetes' API through go-restful, or caddy's admin API as `AdminRoute{Pattern: …}`.
 - On a repository with no required checks, `ready` blocks on any failing check, where GitHub calls the pull request mergeable (`UNSTABLE`). That's the documented default; whether to follow GitHub instead is open.
-- The session start takes 0.3–1.1 s on every repository whatever its size, and the first stop after edited, untested files about 1 s (1.7 s on the largest).
+- On the largest repositories, each session start and stop asks git for untracked files. On vscode (21,728 files) that's about 0.35 s once the hub has settled, and 1.3–1.5 s while its first passes still run. A list kept current by the hub's file watcher would take it to near zero.
 
 Not planned, on the same evidence: more prompt-time hints matched on words, and general code search as a headline feature.
 
