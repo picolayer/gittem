@@ -130,4 +130,35 @@ fn reads_what_public_repositories_ci_and_docs_do() {
     );
     assert_eq!(undo("go install ./cmd/promtool/.", ""), "rm \"$(go env GOPATH)/bin/promtool\"");
     assert!(recognize("go install ./...", "").is_empty());
+    assert!(recognize("GO111MODULE=on go install github.com/prometheus/prometheus/cmd/...", "").is_empty());
+    // The current module's package, by its path: no `@version`.
+    assert_eq!(undo("go install golang.org/x/tools/cmd/goimports", ""), "rm \"$(go env GOPATH)/bin/goimports\"");
+}
+
+#[test]
+fn reads_through_wrappers_and_case_arms() {
+    // The names come from a file.
+    let e = one("xargs -a .github/workflows/data/apt-packages.txt sudo apt install -y --no-install-recommends", "");
+    assert_eq!(e.what, "installed the packages `xargs` read from `.github/workflows/data/apt-packages.txt`");
+    assert_eq!(e.undo.as_deref(), Some("xargs -a .github/workflows/data/apt-packages.txt sudo apt-get remove"));
+    // From the input, with options.
+    let e = one("cat deps.txt | xargs -r -n 1 brew install", "");
+    assert_eq!(e.what, "installed the packages `xargs` read from its input");
+    assert_eq!(e.undo, None);
+    // Named on xargs's command line.
+    assert_eq!(undo("echo | xargs -I {} sudo apt-get install -y jq", ""), "sudo apt-get remove jq");
+    // A `case` arm.
+    let dnf = recognize("dnf)  dnf install -y git make ;;", "");
+    let undos: Vec<_> = dnf.iter().filter_map(|e| e.undo.as_deref()).collect();
+    assert_eq!(undos, ["sudo dnf remove git", "sudo dnf remove make"]);
+    // Retry scripts, timeout and nice run the command after their own options.
+    assert_eq!(
+        undo("./build/azure-pipelines/linux/apt-retry.sh sudo apt-get install -y rpm", ""),
+        "sudo apt-get remove rpm"
+    );
+    assert_eq!(undo("retry -t 3 -- npm install -g typescript", ""), "npm uninstall -g typescript");
+    assert_eq!(undo("timeout 300 sudo apt-get install -y jq", ""), "sudo apt-get remove jq");
+    assert_eq!(undo("nice -n 10 pipx install black", ""), "pipx uninstall black");
+    // A command that only looks like a case label isn't one.
+    assert!(recognize("echo done)", "").is_empty());
 }

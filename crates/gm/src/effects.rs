@@ -82,7 +82,11 @@ static CREATE_DB: LazyLock<Regex> =
 pub fn recognize(command: &str, output: &str) -> Vec<Effect> {
     let mut out = Vec::new();
     for c in crate::text::shell_commands(command) {
-        let words: Vec<&str> = c.words.iter().map(String::as_str).collect();
+        let mut words: Vec<&str> = c.words.iter().map(String::as_str).collect();
+        // A `case` arm's label: `dnf)  dnf install -y git ;;`.
+        if words.len() > 1 && words[0].ends_with(')') && !words[0].contains('(') {
+            words.remove(0);
+        }
         // `FOO=1 cmd`: assignments first; a flag that keeps test data is an effect of its own.
         let assigned = words.iter().take_while(|w| is_assignment(w)).count();
         for a in &words[..assigned] {
@@ -96,10 +100,36 @@ pub fn recognize(command: &str, output: &str) -> Vec<Effect> {
         let plain = without_redirects(&words[assigned..]);
         let mut rest = plain.as_slice();
         let mut background = c.background;
+        // Where `xargs` reads the arguments it adds from.
+        let mut fed: Option<String> = None;
         // Wrappers that run the command after them.
         while let Some((w, tail)) = rest.split_first() {
-            match *w {
+            match w.rsplit('/').next().unwrap_or(w) {
                 "sudo" | "time" | "exec" | "command" => rest = tail,
+                "xargs" => {
+                    let (skip, file) = xargs_options(tail);
+                    fed = Some(file.map_or("its input".into(), |f| format!("`{f}`")));
+                    rest = &tail[skip..];
+                }
+                // `timeout 300 cmd`, `nice -n 10 cmd`, `retry -t 3 cmd`, `./ci/apt-retry.sh cmd`.
+                n if matches!(n, "timeout" | "nice") || n.contains("retry") => {
+                    let valued: &[&str] = match n {
+                        "timeout" => &["-s", "--signal", "-k", "--kill-after"],
+                        "nice" => &["-n", "--adjustment"],
+                        _ => &["-t", "--times", "-n", "--tries", "-d", "--delay", "-s", "--sleep"],
+                    };
+                    let mut i = 0;
+                    while let Some(a) = tail.get(i) {
+                        if valued.contains(a) {
+                            i += 2;
+                        } else if a.starts_with('-') || a.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                            i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    rest = &tail[i.min(tail.len())..];
+                }
                 "nohup" | "setsid" => {
                     background = true;
                     rest = tail;
@@ -113,6 +143,17 @@ pub fn recognize(command: &str, output: &str) -> Vec<Effect> {
         let prog = prog.rsplit('/').next().unwrap_or(prog);
         let before = out.len();
         one(prog, args, output, &mut out);
+        // `xargs -a packages.txt sudo apt install -y`: the names come from the file.
+        if let Some(from) = &fed
+            && out.len() == before
+            && let Some(undo) = package_remover(prog, args.first().copied().unwrap_or(""))
+        {
+            let undo = from
+                .strip_prefix('`')
+                .and_then(|f| f.strip_suffix('`'))
+                .map(|f| format!("xargs -a {} {undo}", quote(f)));
+            out.push(effect("install", format!("installed the packages `xargs` read from {from}"), undo));
+        }
         // A long-running program sent to the background, unless it is one of the above.
         if background && out.len() == before && !matches!(prog, "gm" | "gittem" | "sleep" | "wait") {
             // `pkill -f` matches the command line as `ps` shows it (unquoted), as a regex.
@@ -532,13 +573,10 @@ fn one(prog: &str, a: &[&str], output: &str, out: &mut Vec<Effect>) {
             install(&positional(&a[2..], &["--with", "--python", "-p", "--from"]), "uv tool uninstall", out)
         }
         "go" if sub(0) == "install" => {
-            // A versioned module (`x/cmd/y@v1`) or a local package (`./cmd/promtool/.`); `./...`
-            // installs every command under it, with no one binary to name.
-            let local = |p: &&&str| p.starts_with('.') || p.starts_with('/');
-            for p in positional(&a[1..], &["-tags", "-ldflags", "-gcflags"])
-                .iter()
-                .filter(|p| p.contains('@') || local(p) && !p.ends_with("..."))
-            {
+            // One package, by module path (`x/cmd/y@v1`, or the current module's `x/cmd/y`) or
+            // local (`./cmd/promtool/.`). A tree (`./...`) names no one binary, and is often a
+            // build check.
+            for p in positional(&a[1..], &["-tags", "-ldflags", "-gcflags"]).iter().filter(|p| !p.ends_with("...")) {
                 let path = p.split('@').next().unwrap_or(p);
                 let Some(bin) = path.split('/').rev().find(|s| !s.is_empty() && *s != ".") else { continue };
                 if bin == ".." {
@@ -798,6 +836,43 @@ pub fn undoes(command: &str, undo: &str) -> bool {
                 })
             })
     })
+}
+
+/// How many words of `xargs`'s options come before its command, and the file `-a` reads.
+fn xargs_options<'a>(args: &[&'a str]) -> (usize, Option<&'a str>) {
+    let valued =
+        ["-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter", "--max-args", "--max-procs"];
+    let (mut i, mut file) = (0, None);
+    while let Some(a) = args.get(i) {
+        if *a == "--" {
+            return (i + 1, file);
+        }
+        if !a.starts_with('-') {
+            break;
+        }
+        if let Some(f) = a.strip_prefix("--arg-file=") {
+            file = Some(f);
+        }
+        if valued.contains(a) {
+            if matches!(*a, "-a" | "--arg-file") {
+                file = args.get(i + 1).copied();
+            }
+            i += 1;
+        }
+        i += 1;
+    }
+    (i.min(args.len()), file)
+}
+
+/// The command that removes what a system package manager's install added.
+fn package_remover(prog: &str, sub: &str) -> Option<&'static str> {
+    match (prog, sub) {
+        ("apt-get" | "apt", "install") => Some("sudo apt-get remove"),
+        ("dnf" | "yum" | "zypper", "install") => Some("sudo dnf remove"),
+        ("apk", "add") => Some("apk del"),
+        ("brew", "install") => Some("brew uninstall"),
+        _ => None,
+    }
 }
 
 fn install(names: &[&str], undo: &str, out: &mut Vec<Effect>) {
