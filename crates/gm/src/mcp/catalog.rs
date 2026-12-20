@@ -493,7 +493,7 @@ fn own_tools() -> Value {
                 "pr": { "type": "integer" },
                 "branch": { "type": "string" },
                 "worktree": { "type": "string", "description": "Absolute worktree path." },
-                "events": { "type": "array", "items": { "type": "string", "enum": ["merged", "closed", "reopened", "ci_failed", "ci_passed", "approved", "changes_requested", "conflict", "base_moved", "job_failed", "job_succeeded", "message", "board", "any"] }, "description": "Default: merged, closed, ci_failed, ci_passed, approved, changes_requested, conflict, message. message: a teammate or their agent wrote to you; board: a task was added, or your task was claimed or updated." },
+                "events": { "type": "array", "items": { "type": "string", "enum": crate::hub::watches::KINDS.iter().chain(&["any"]).collect::<Vec<_>>() }, "description": "Default: merged, closed, ci_failed, ci_passed, approved, changes_requested, conflict, message. message: a teammate or their agent wrote to you; board: a task was added, or your task was claimed or updated." },
                 "wake": { "type": "string" },
                 "resume": { "type": "boolean", "description": "Park: when it fires, gittem resumes this agent session headlessly in this worktree, so you can stop waiting and start on something else. Events default to ci_failed, changes_requested, conflict. Claude Code sessions." },
                 "hours": { "type": "integer", "description": "Expire after this many hours (default 24, max 168)." },

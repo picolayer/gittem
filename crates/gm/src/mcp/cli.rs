@@ -179,9 +179,10 @@ pub struct WaitFor {
     /// Branch (default: the one checked out here, when no --pr).
     #[arg(long)]
     branch: Option<String>,
-    /// What to wait for: ready, merged, closed, ci, ci_failed, ci_passed, review, approved,
-    /// changes_requested, conflict, base_moved, any. Comma-separated. `ready`: ready to merge as
-    /// the repository defines it, or something that needs you first.
+    /// What to wait for: ready, merged, closed, reopened, ci, ci_failed, ci_passed, review,
+    /// approved, changes_requested, conflict, base_moved, job_failed, job_succeeded, message,
+    /// board, diagnostics, any. Comma-separated. `ready`: ready to merge as the repository defines
+    /// it, or something that needs you first.
     #[arg(long, default_value = "merged,closed,ci,review,conflict")]
     until: String,
     #[arg(long)]
