@@ -137,6 +137,6 @@ The MCP tool [`changelog`](../reference/mcp.md#changelog) gives an agent the sam
 - Any changed signature can break callers as far as gittem knows, so it asks. It doesn't yet tell a new optional parameter from a new required one.
 - Rust methods are compared by name within their file, not by the type their `impl` is for.
 - An application's commands and flags (a CLI's surface) aren't compared yet.
-- A route's path is as its own file writes it. A prefix added where another file mounts the router (axum's `nest`, Express's `app.use("/api", router)`) isn't known, so a route that moves between routers counts as removed and added. Other frameworks' routes show up as their handler functions.
+- Routes declared in tests, fixtures and `examples/` or `samples/` folders don't count: they're mock servers and samples. A route's path is as its own file writes it. A prefix added where another file mounts the router (axum's `nest`, Express's `app.use("/api", router)`) isn't known, so a route that moves between routers counts as removed and added. Other frameworks' routes show up as their handler functions.
 - Dependency changes are listed by manifest, without the versions that changed. [Dependencies](codebase.md#dependencies) has those.
 - One `CHANGELOG.md` per repository. In a monorepo, `scope` groups entries by package; a changelog per package isn't there yet.

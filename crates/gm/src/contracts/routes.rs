@@ -23,7 +23,11 @@ fn line_at(text: &str, at: usize) -> usize {
 }
 
 /// The handler a route's arguments end with, when it's a name: `auth, users::list)` is `list`.
+/// None for a handler written in place: `(req, res) => this.handle(req, res))` isn't named `res`.
 fn last_name(args: &str) -> Option<String> {
+    if args.contains("=>") || args.contains("function") || args.contains("func(") {
+        return None;
+    }
     let last = args.rsplit(',').map(str::trim).find(|a| !a.is_empty())?;
     let last = last.trim_end_matches([')', ';', ' ']);
     let name = last.rsplit(['.', ':']).next()?;
@@ -240,16 +244,19 @@ pub(super) fn go(path: &str, text: &str, out: &mut Vec<Provider>) {
         let args = c[2].split(").Methods(").next().unwrap_or(&c[2]);
         push(out, path, &method, &under(receiver(text, at), &route), last_name(args), line_at(text, at));
     }
-    // Title-case verbs are chi's and fiber's; elsewhere `client.Get(url)` sends a request.
-    let title = text.contains("go-chi") || text.contains("gofiber");
+    // Title-case verbs are chi's, fiber's and most routers' (`r.Get("/query", h)`); a client's
+    // `Get(url)` takes no handler, and the pattern wants one.
     let verb =
         re(&VERB, r#"\.(GET|POST|PUT|PATCH|DELETE|Any|Get|Post|Put|Patch|Delete|All)\(\s*"(/[^"]*)"\s*,([^\n]*)"#);
     for c in verb.captures_iter(text) {
         let m = &c[1];
-        if !title && m.chars().nth(1).is_some_and(|ch| ch.is_ascii_lowercase()) {
+        let at = c.get(0).map_or(0, |m| m.start());
+        // A request's body or options (`c.Post("/x", "application/json", body)`, `c.Get("/x", nil)`),
+        // not a handler.
+        let arg = c[3].trim_start();
+        if CLIENTS.contains(&receiver(text, at)) || arg.starts_with(['"', '`']) || arg.starts_with("nil") {
             continue;
         }
-        let at = c.get(0).map_or(0, |m| m.start());
         let method = if matches!(m, "Any" | "All") { "ANY".to_string() } else { m.to_ascii_uppercase() };
         push(out, path, &method, &under(receiver(text, at), &c[2]), last_name(&c[3]), line_at(text, at));
     }
@@ -305,11 +312,16 @@ const express = require("express");
 const router = express.Router();
 router.get("/users/:id", auth, users.show);
 app.post('/users', createUser);
+app.delete('/mcp', (req, res) => this.handle(req, res));
 const r = await axios.get("/users/1");
 "#;
         assert_eq!(
             keys(javascript, "server/routes.js", express),
-            pairs(&[("http:GET /users/{}", "show"), ("http:POST /users", "createUser")])
+            pairs(&[
+                ("http:GET /users/{}", "show"),
+                ("http:POST /users", "createUser"),
+                ("http:DELETE /mcp", "DELETE /mcp")
+            ])
         );
         // Without a server framework, `api.get("/x")` is a client.
         assert!(keys(javascript, "web/src/api.ts", "api.get('/users/1')").is_empty());
@@ -337,6 +349,12 @@ const r = await axios.get("/users/1");
         assert_eq!(keys(go, "routes.go", gin), pairs(&[("http:GET /api/v1/users/{}", "getUser")]));
         // A client's `Get` isn't chi's.
         assert!(keys(go, "c.go", "import \"net/http\"\nresp, err := c.Get(\"/status\", nil)").is_empty());
+        assert!(keys(go, "c.go", "import \"net/http\"\nc.Post(\"/items\", \"application/json\", body)").is_empty());
+        // A router of its own, as prometheus's: Title-case verbs, a wrapped handler.
+        assert_eq!(
+            keys(go, "web/api/v1/api.go", "import \"net/http\"\nr.Get(\"/query\", wrapAgent(api.query))"),
+            vec![("http:GET /query".to_string(), "query".to_string())]
+        );
         assert_eq!(
             keys(go, "r.go", "import \"github.com/go-chi/chi/v5\"\nr.Get(\"/ping\", ping)"),
             pairs(&[("http:GET /ping", "ping")])

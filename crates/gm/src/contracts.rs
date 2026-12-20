@@ -440,10 +440,20 @@ fn generated_names(op: &str) -> Vec<String> {
     ]
 }
 
+/// Whether routes declared in `path` are what the code serves: not a test file's mock server, a
+/// fixture, or an example's.
+fn serves(path: &str) -> bool {
+    !crate::index::is_test_path(path)
+        && !path.split('/').any(|s| matches!(s, "example" | "examples" | "sample" | "samples"))
+}
+
 /// The HTTP routes and GraphQL root fields one file provides, from its text (for comparing two
-/// revisions of it without an index).
+/// revisions of it without an index). None from a test, fixture or example (see [`serves`]).
 pub fn providers_in(path: &str, text: &str) -> Vec<Provider> {
     let mut out = Vec::new();
+    if !serves(path) {
+        return out;
+    }
     match path.rsplit('.').next() {
         Some("py") => python_providers(path, text, &mut out),
         Some("cs") => csharp_providers(path, text, &mut out),
@@ -461,7 +471,7 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
 
     // 1. Providers, from indexed code.
     let mut providers = Vec::new();
-    for f in &idx.files {
+    for f in idx.files.iter().filter(|f| serves(&f.path)) {
         match f.lang.name() {
             "python" => python_providers(&f.path, &f.content, &mut providers),
             "csharp" => csharp_providers(&f.path, &f.content, &mut providers),
@@ -706,5 +716,16 @@ mod tests {
         assert_eq!(out[0].key, "http:POST /api/login/verify");
         assert_eq!(out[0].symbol, "Verify");
         assert_eq!(pascal("orderTotals"), "OrderTotals");
+    }
+
+    #[test]
+    fn a_test_files_routes_are_not_served() {
+        let go = "import \"net/http\"\nfunc main() {\n\thttp.HandleFunc(\"GET /items\", list)\n}\n";
+        assert_eq!(providers_in("cmd/api/main.go", go)[0].key, "http:GET /items");
+        assert!(providers_in("cmd/api/main_test.go", go).is_empty(), "a mock server in a test");
+        let fast = "app = FastAPI()\n@app.post(\"/items\")\ndef create_item(): ...\n";
+        assert!(!providers_in("api/items.py", fast).is_empty());
+        assert!(providers_in("resources/test/fixtures/fastapi/FAST001.py", fast).is_empty(), "a lint rule's fixture");
+        assert!(providers_in("documentation/examples/adapter/main.go", go).is_empty(), "an example's server");
     }
 }
