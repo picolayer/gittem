@@ -29,7 +29,7 @@ static DEF: LazyLock<Regex> = LazyLock::new(|| {
 /// `public async Task<Item> GetItem(`. A constructor has no return type, so it isn't one.
 static METHOD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^\s*(?:public|private|protected|internal)\s+(?:(?:static|virtual|override|abstract|sealed|async|extern|unsafe|new|partial|readonly|final|synchronized)\s+)*[A-Za-z_][\w.]*(?:<[^()=;]*?>)?(?:\[\])*\??\s+([A-Za-z_]\w*)\s*(?:<[^()=;]*>)?\s*\(",
+        r"^\s*(?:public|private|protected|internal)\s+(?:(?:static|virtual|override|abstract|sealed|async|extern|unsafe|new|partial|readonly|final|synchronized)\s+)*(?:[A-Za-z_][\w.]*(?:<[^()=;]*?>)?|\([^()]*\))(?:\[\])*\??\s+([A-Za-z_]\w*)\s*(?:<[^()=;]*>)?\s*\(",
     )
     .unwrap()
 });
@@ -59,6 +59,14 @@ static GO_BLOCK: LazyLock<Regex> = LazyLock::new(|| {
 static CS_PROPERTY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"^\s*(?:(?:public|private|protected|internal|static|virtual|override|abstract|sealed|new|readonly|required)\s+)*[A-Za-z_][\w.]*(?:<[^()=;]*?>)?(?:\[\])*\??\s+([A-Za-z_]\w*)\s*(?:\{\s*(?:get|set|init)\b|=>)",
+    )
+    .unwrap()
+});
+/// C#: a member of an interface, which takes no access modifier: `    Task<Item> GetItem(Guid id);`.
+/// The type is capitalised or a built-in one, so `return Load(x);` isn't one.
+static CS_INTERFACE_MEMBER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\s+(?:[A-Z][\w.]*|void|bool|int|long|string|float|double|decimal|object|byte|char|short|uint|ulong|dynamic)(?:<[^()=;]*>)?(?:\[\])*\??\s+([A-Za-z_]\w*)\s*(?:<[^()=;]*>)?\s*\([^)]*\)\s*;\s*$",
     )
     .unwrap()
 });
@@ -94,7 +102,7 @@ pub fn defines<'a>(path: &str, code: &'a str) -> Option<&'a str> {
     let lang: &[&LazyLock<Regex>] = match ext {
         "py" | "pyi" => &[&PY_VAR],
         "go" => &[&GO_BLOCK],
-        "cs" => &[&CS_PROPERTY],
+        "cs" => &[&CS_PROPERTY, &CS_INTERFACE_MEMBER],
         "rs" => &[&RUST_ASSOC],
         "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => &[&JS_METHOD, &JS_FIELD],
         _ => &[],
@@ -360,6 +368,17 @@ mod tests {
             ("src/types.ts", "  export type Row<T> = { id: T }", "Row"),
             ("src/macros.rs", "macro_rules! bail_out {", "bail_out"),
             ("Data/Context.cs", "    public DbSet<ApiKey> ApiKeys => Set<ApiKey>();", "ApiKeys"),
+            (
+                "Library/ILibraryManager.cs",
+                "    IEnumerable<string> GetExternalUrls(BaseItem item);",
+                "GetExternalUrls",
+            ),
+            ("Tasks/ITaskManager.cs", "    void ReloadTriggerEvents();", "ReloadTriggerEvents"),
+            (
+                "Library/Resolver.cs",
+                "    private static (List<Guid> Closure, List<Guid> Links) ResolveRoots(Guid id)",
+                "ResolveRoots",
+            ),
             ("src/task/state.rs", "    const CLOSED_BIT: usize = 1;", "CLOSED_BIT"),
             ("src/task/state.rs", "    pub(crate) const MAX_REFS: usize = usize::MAX;", "MAX_REFS"),
             ("src/app.jsx", "  restart = () => {", "restart"),
@@ -384,6 +403,10 @@ mod tests {
             ("app/x.py", "x == y"),
             // A call in a method's body, an object's property, an arrow kept in a local.
             ("Data/Context.cs", "        var keys = Set<ApiKey>();"),
+            ("Data/Context.cs", "        return Load(id);"),
+            ("Data/Context.cs", "        await SaveAsync(item);"),
+            ("Data/Context.cs", "        Console.WriteLine(item);"),
+            ("Data/Context.cs", "        throw new ArgumentException(nameof(id));"),
             ("src/app.jsx", "  onClick: () => {"),
             ("src/app.jsx", "  const retry = () => {"),
             ("src/app.jsx", "  this.handler = () => {"),
