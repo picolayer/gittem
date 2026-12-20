@@ -22,6 +22,17 @@ gm check                          # the rules in .gittem/checks.yaml, for your c
 
 What agents and the CLI can see, a person can see in the GUI. `pnpm lint` runs `web/scripts/gui-coverage.ts`, which fails when a hub route under `/api` has no caller in `web/src` and isn't in its `AGENT_ONLY` list. That list is for routes only agents need (an agent's edit primitive, a long-poll the GUI gets from its event stream), each with the reason.
 
+### Docs
+
+[`docs/`](docs/README.md) is the source of [gittem.com/docs](https://gittem.com/docs/). [`docs/SUMMARY.md`](docs/SUMMARY.md) sets the sidebar's order; `scripts/site/build.py` turns the pages into the site, plus a Markdown copy of each page and `llms.txt` for agents. A change that adds a command, an MCP tool or a hub route documents it in the reference, and a new feature gets a page or a section of one. Check the docs, then build the site to look at it:
+
+```sh
+python3 scripts/site/build.py --check --gm target/debug/gm  # links, anchors, and every command, tool and route documented
+python3 scripts/site/build.py /tmp/site && python3 -m http.server -d /tmp/site 8000
+```
+
+Links between pages are relative `.md` links, so they work on GitHub too. Pages outside the sidebar (`spec/`, `demo/`, `VISION.md`) link to GitHub from the site.
+
 ### Other repositories
 
 A feature that works on gittem's own repository may not work on others. [`bench/features/`](bench/features/README.md) runs the newer features on 17 pinned open-source repositories in 11 languages, without running their code. Add a check there with a new feature, and run it before calling the feature done:
@@ -103,7 +114,7 @@ Types are those of Keep a Changelog: `added`, `changed`, `deprecated`, `removed`
 |---|---|
 | Web GUI | `pnpm lint`, Prettier, `pnpm build` (which type-checks with `tsc -b`) |
 | gm (Linux, macOS) | `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` (Linux), `cargo test` |
-| gittem checks | `gm check` on the change (enforced rules and commit messages), the pull request title, `gm changelog check` |
+| gittem checks | `gm check` on the change (enforced rules and commit messages), the pull request title, the docs (`scripts/site/build.py --check`), `gm changelog check` |
 
 The Rust toolchain is pinned in [rust-toolchain.toml](rust-toolchain.toml), which rustup reads here and in CI, so everyone builds with the same compiler and a new clippy release can't fail CI by surprise. Raise it in its own commit.
 

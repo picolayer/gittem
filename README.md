@@ -78,7 +78,7 @@ claude mcp add gittem -- target/release/gm mcp --hub http://127.0.0.1:7420 --tok
 
 ## Documentation
 
-[docs/README.md](docs/README.md) is the index: the guide (one page per sidebar group), the reference (CLI, MCP, API, checks), the [demo](docs/demo/README.md), the [vision](docs/VISION.md) and the [specs](docs/spec/).
+Read it at [gittem.com/docs](https://gittem.com/docs/): an overview and concepts, walkthroughs of whole tasks, a page per feature, and the reference (CLI, MCP tools, HTTP API, configuration files, environment variables). Each page is also Markdown for agents ([llms.txt](https://gittem.com/llms.txt)). The source is [docs/](docs/README.md); [docs/SUMMARY.md](docs/SUMMARY.md) sets the order. Beyond the site: the [demo](docs/demo/README.md), the [vision](docs/VISION.md) and the [specs](docs/spec/).
 
 ## Contributing
 

@@ -129,6 +129,8 @@ jobs:
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: printf '%s\n' "$TITLE" | ./target/debug/gm check --message-file -
+      - name: Docs
+        run: python3 scripts/site/build.py --check --gm ./target/debug/gm
       - name: Changelog entry
         if: github.event_name == 'pull_request'
         run: ./target/debug/gm changelog check --base "$BASE"

@@ -110,6 +110,7 @@ Say, briefly:
 
 ## Using gittem from now on
 
-- The workflow, and which tool to use when: https://github.com/picolayer/gittem/blob/main/docs/guide/agents.md
-- Every MCP tool: https://github.com/picolayer/gittem/blob/main/docs/reference/mcp.md. Every MCP tool also runs as `gm tool NAME` from a shell.
-- Every command: https://github.com/picolayer/gittem/blob/main/docs/reference/cli.md
+- The workflow, and which tool to use when: https://gittem.com/docs/guide/agents.md
+- Every MCP tool: https://gittem.com/docs/reference/mcp.md. Every MCP tool also runs as `gm tool NAME` from a shell.
+- Every command: https://gittem.com/docs/reference/cli.md
+- Every docs page, as Markdown: https://gittem.com/llms.txt, with walkthroughs of whole tasks (fix a bug, change shared code, run agents in parallel, CI failed).
