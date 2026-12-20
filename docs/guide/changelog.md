@@ -2,6 +2,13 @@
 
 **Question:** what does this change do to the code's public surface, and what should the changelog say about it?
 
+| | |
+|---|---|
+| GUI | **Codebase → Changelog** |
+| CLI | [`gm changelog`](../reference/cli.md#gm-changelog) |
+| MCP | [`changelog`](../reference/mcp.md#changelog) |
+| API | `GET /api/changelog` ([HTTP API](../reference/api.md#routes)) |
+
 gittem works out the first part from the code, not from commit messages. The second part is written by a person or an agent, and gittem checks it against the first.
 
 ## What a change does

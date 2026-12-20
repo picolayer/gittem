@@ -27,7 +27,7 @@ Languages: Rust, Python, TypeScript and TSX, JavaScript, Go and C#, parsed with 
 
 **Agent and CLI:** MCP `explore`, `search_symbols`, `symbol_context`, `file_outline`, `code_summary`, `detect_changes`. CLI `gm explore "question"`, `gm index [path] [--find NAME]`, `gm test --affected`. API: `/api/code/*` ([reference](../reference/api.md#routes)).
 
-**Limits:** references are matched by name, not by type. Every use of an identifier counts, including same-named symbols elsewhere; for names with many definitions, impact counts only files that already depend on the changed file. Precise references from SCIP or LSP are planned.
+**Limits:** references are matched by name, not by type. Every use of an identifier counts, including same-named symbols elsewhere; for names with many definitions, impact counts only files that already depend on the changed file. An agent's `find_references` asks the language's own server first when one is installed ([code intelligence](code-intelligence.md#how-the-index-works)).
 
 Unused code has its own page: [Dead code](health.md#dead-code). The old `/code?tab=dead` link still works.
 

@@ -126,6 +126,8 @@ A watch names a target: a PR number, a branch or a worktree. With no target, it 
 | `job_failed`, `job_succeeded` | a job finishes |
 | `message` | a teammate or their agent writes to you, or to that branch ([Team](team.md#messages-people-and-agents-talk)) |
 | `board` | a task is added to the team board, or a task you created or hold is claimed or updated |
+| `diagnostics` | the hub's check after an edit finds more type or lint errors in a worktree than before ([diagnostics](checks.md#type-and-lint-errors-gm-diag-and-diagnostics)) |
+| `ready`, `not_ready` | the pull request is [ready to merge](ci.md#ready-to-merge), or something needs its author first |
 
 The default set is `merged, closed, ci_failed, ci_passed, approved, changes_requested, conflict, message`.
 
@@ -173,7 +175,7 @@ The base only moves here when someone fetches it, so the hub does: every 5 minut
    For example, to resume a Claude Code session when CI fails:
 
    ```
-   watch { "pr": 123, "events": ["ci_failed"], "wake": "claude -p 'CI on #$GITTEM_PR: $GITTEM_EVENT_KIND. Fix it.' --resume <session>" }
+   watch { "pr": 123, "events": ["ci_failed"], "wake": "claude -p \"CI on #$GITTEM_PR: $GITTEM_EVENT_KIND. Fix it.\" --resume <session>" }
    ```
 
    **Park** does this for the agent: `watch { "resume": true }` from the agent's worktree. The hub knows which Claude Code session works there from gittem's hooks, and fills in a wake command. That command resumes the session in its worktree, with a prompt naming the event kind and PR. The event's text stays in the environment. The events default to `ci_failed`, `changes_requested` and `conflict`. The agent can then stop waiting and start its next task in another worktree. The node that runs the wake job needs `claude` on its `PATH`. The resumed session runs headless (`claude -p`) with its usual permission settings, so anything they don't allow is refused rather than asked. Parking before the hooks have seen a session in that worktree is refused, and so are agents other than Claude Code; give `wake` for those.
@@ -217,7 +219,7 @@ Jobs run in the project selected in the top bar.
 
 **Question:** what did agents start, publish or hold that's still there?
 
-**What you see:** every lasting effect of an agent's commands, newest first: servers and containers still running, ports held, packages installed, branches pushed, pull requests opened, messages sent, and the hub's watches and jobs agents started. Each shows who did it, in which session and folder, and the command that undoes it; leftovers (still running or holding something) are marked and counted at the top. **Mark done**, **Remove watch** or **Cancel job** closes one. **Open** and **All** switch between what's still open and everything. The CLI shows the same with [`gm effects`](../reference/cli.md#gm-effects), and an agent is told at its stop what it left running.
+**What you see:** every lasting effect of an agent's commands, newest first: servers and containers still running, ports held, packages installed, branches pushed, pull requests opened, messages sent, and the hub's watches and jobs agents started. Each shows who did it, in which session and folder, and the command that undoes it; leftovers (still running or holding something) are marked and counted at the top. **Mark done**, **Remove watch** or **Cancel job** closes one. **Still there** and **With what was undone** switch between what's still open and everything. The CLI shows the same with [`gm effects`](../reference/cli.md#gm-effects), and an agent is told at its stop what it left running.
 
 ## CI wait
 

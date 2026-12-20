@@ -97,6 +97,7 @@ Tools in bold are listed by default.
 | [`base`](#tools-made-of-commands) | In flight | Is my branch far enough behind its base to rebase now? |
 | [`ci`](#tools-made-of-commands) | In flight | CI over time: run report, job times, flaky tests, quarantine, escapes. |
 | [`verified`](#tools-made-of-commands) | Rules | The signed result `gm verify --record` kept for a commit. |
+| [`failures`](#tools-made-of-commands) | Rules | Your tests fail: whether each failure is your change's, fails on the base too, is flaky, or comes from this machine's setup. |
 | [`project_tools`](#tools-made-of-commands) | Rules | Which type checker, linter, formatter and test runner the project uses. |
 | [`sbom`](#tools-made-of-commands) | Health | A software bill of materials. |
 | [`cache`](#tools-made-of-commands) | System | The shared build cache: what it saved; run a command through it. |
@@ -244,7 +245,7 @@ Once a session has edited files, every moment also carries the new type and lint
 | `pattern` | string | the search pattern, for `search` |
 | `command` | string | the test command, for `tests` |
 
-Selection is by rules and the code graph, no model. Each moment has a budget: 2,500 characters at session start, 3,000 for a prompt and before stopping, 1,000 to 1,500 around a file. What didn't fit is listed by name.
+Selection is by rules and the code graph, no model. Each moment has a budget in characters: 2,500 at session start and before an edit, 3,000 for a prompt and before stopping, 2,000 before a read and around a test run, 1,500 for a search and after an edit. What didn't fit is listed by name.
 
 ```
 gittem context (each item says why it's here):
@@ -459,9 +460,9 @@ Definitions in test files are skipped when the name is also defined outside test
 
 ```
 // read_symbol {"name":"Watches.add"}
-crates/gm/src/hub/watches.rs:134-168  method Watches.add
-134	    pub fn add(&self, project: &str, n: NewWatch) -> Result<Watch, String> {
-135	        let events: Vec<String> = match n.events {
+crates/gm/src/hub/watches.rs:219-263  method Watches.add
+219	    pub fn add(&self, project: &str, n: NewWatch) -> Result<Watch, String> {
+220	        let events: Vec<String> = match n.events {
 …
 ```
 
@@ -475,7 +476,7 @@ Who uses a symbol, grouped by file and by the function or method each use is in.
 - **The uses this checkout can't show**: other worktrees and open pull requests that start using the name, and the uses the target branch gained since the checkout branched. Removing or renaming the symbol breaks them when both merge.
 - A last line says what no answer covers: other repositories, deployed clients, and names built at run time.
 
-**Exact references first.** For TypeScript/JavaScript, Python, Rust and Go, the hub asks the language's own server (tsserver, `ty server`, rust-analyzer, gopls), kept running per checkout, which knows which definition each use refers to. gopls is found in the module's tools, on `PATH`, in `GOBIN`, or in `GOPATH/bin` (`go install golang.org/x/tools/gopls@latest` puts it there). On caddy, callers of 30 Go functions matched gopls' own call hierarchy with 0.92 precision and 1.00 recall, against 0.24 precision by name. The header says `exact, from <server>`. On the monorepo, for a method name shared by 11 classes, exact lookup returned 95 uses in 12 files; the name-based lookup returned 275, of which 180 were other classes' methods. A server's first query in a checkout loads the project, which can take 10–20 s; later ones take tens of milliseconds to 2 s. While a server is still loading, the answer starts with `Not exact: <server> is still loading this project, so these are name matches. Ask again in about 30 s for the exact uses.` When it isn't installed, and for other languages (C#), the name-based lookup below answers, and its header says so: `matched by name, not checked by a language server`, with the reason.
+**Exact references first.** For TypeScript/JavaScript, Python, Rust and Go, the hub asks the language's own server (tsserver, `ty server`, rust-analyzer, gopls), kept running per checkout, which knows which definition each use refers to. gopls is found in the module's tools, on `PATH`, in `GOBIN`, or in `GOPATH/bin` (`go install golang.org/x/tools/gopls@latest` puts it there). On caddy, callers of 30 Go functions matched gopls' own call hierarchy with 0.92 precision and 1.00 recall, against 0.24 precision by name. The header says `exact, from <server>`. On a 22,000-file monorepo, for a method name shared by 11 classes, exact lookup returned 95 uses in 12 files; the name-based lookup returned 275, of which 180 were other classes' methods. A server's first query in a checkout loads the project, which can take 10–20 s; later ones take tens of milliseconds to 2 s. While a server is still loading, the answer starts with `Not exact: <server> is still loading this project, so these are name matches. Ask again in about 30 s for the exact uses.` When it isn't installed, and for other languages (C#), the name-based lookup below answers, and its header says so: `matched by name, not checked by a language server`, with the reason.
 
 **A server's answer is checked against the imports.** Files that import the definition (directly, or through a Python package that re-exports it) and use the name, but that the server didn't list, follow under `Unconfirmed`, and the header says `not exact`. A server can miss these: ty doesn't follow a package's lazy PEP 562 `__getattr__`. `exact` is said only when nothing is left over. When the definition is an alias (`Reader = InvoiceService`), or another top-level name is bound to it, the header names the other name to look up.
 
@@ -775,7 +776,7 @@ Type and lint errors **your change introduced**, from the project's own tools (s
 
 | Parameter | Type | |
 |---|---|---|
-| `project` | string | optional |
+| `all` | boolean | also list warnings (default: errors only, plus a warning count) |
 
 ```
 // diagnostics {}
@@ -930,7 +931,7 @@ Ask gittem to tell you when something happens to your work. With no target it wa
 | `pr` | integer | a pull request number |
 | `branch` | string | a branch |
 | `worktree` | string | an absolute worktree path |
-| `events` | string[] | `merged`, `closed`, `reopened`, `ci_failed`, `ci_passed`, `approved`, `changes_requested`, `conflict`, `base_moved`, `job_failed`, `job_succeeded`, `message` (a teammate wrote to you), `board` (a task was added, or yours was claimed or updated), `ready` and `not_ready` (the pull request is [ready to merge](cli.md#ready-to-merge), or something needs you first), `any`. Default: `merged, closed, ci_failed, ci_passed, approved, changes_requested, conflict, message` |
+| `events` | string[] | `merged`, `closed`, `reopened`, `ci_failed`, `ci_passed`, `approved`, `changes_requested`, `conflict`, `base_moved`, `job_failed`, `job_succeeded`, `message` (a teammate wrote to you), `board` (a task was added, or yours was claimed or updated), `diagnostics` (an edit added type or lint errors in a worktree), `ready` and `not_ready` (the pull request is [ready to merge](cli.md#ready-to-merge), or something needs you first), `any`. Default: `merged, closed, ci_failed, ci_passed, approved, changes_requested, conflict, message` |
 | `wake` | string | a shell command the hub runs as a job when the watch fires |
 | `resume` | boolean | park: when it fires, the hub resumes the Claude Code session last seen in this worktree, headless, instead of a `wake` command. Events default to `ci_failed`, `changes_requested`, `conflict` |
 | `hours` | integer | expire after this many hours (default 24, max 168) |
@@ -943,7 +944,7 @@ Ask gittem to tell you when something happens to your work. With no target it wa
 The wake command gets the event in `$GITTEM_EVENT_KIND`, `$GITTEM_PR`, `$GITTEM_EVENT_SEQ` and `$GITTEM_EVENT_B64` (base64 JSON). Without `wake`, use `wait_for` or `gm wait` to block until it fires.
 
 ```json
-// watch {"pr":123,"events":["ci_failed"],"wake":"claude -p 'CI on #$GITTEM_PR: $GITTEM_EVENT_KIND. Fix it.' --resume <session>"}
+// watch {"pr":123,"events":["ci_failed"],"wake":"claude -p \"CI on #$GITTEM_PR: $GITTEM_EVENT_KIND. Fix it.\" --resume <session>"}
 {"id":"w-3f9a1c2e","project":"gittem","label":"agent (MCP)","pr":123,"branch":null,"worktree":null,"events":["ci_failed"],
  "wake":"claude -p …","node":null,"once":false,"created_at":…,"expires_at":…,"fired":0,"last_fired_at":null}
 ```

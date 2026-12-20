@@ -7,6 +7,13 @@ Each person runs their own hub on their own machine. Hubs that are paired:
 
 Code never leaves your machine. Only branch names, PR numbers, agent names and the paths your in-flight work changes are shared, and you can turn the paths off.
 
+| | |
+|---|---|
+| GUI | **In flight → Team** |
+| CLI | [`gm team`](../reference/cli.md#gm-team), [`gm send`](../reference/cli.md#gm-send), [`gm inbox`](../reference/cli.md#gm-inbox), [`gm cache`](../reference/cli.md#gm-cache) |
+| MCP | [`team`](../reference/mcp.md#team), [`board`](../reference/mcp.md#board), [`send_message`](../reference/mcp.md#send_message), [`inbox`](../reference/mcp.md#inbox), [`lease_paths`](../reference/mcp.md#lease_paths) |
+| API | [`/api/team`](../reference/api.md#team-apiteam-team) |
+
 Sidebar: **In flight → Team**. Its badge is your unread messages, or else how many teammates are online.
 
 - [Set up a team](#set-up-a-team)

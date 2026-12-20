@@ -1,6 +1,6 @@
 # Hub API reference
 
-The hub (`gm hub`) serves the web GUI and this API on `127.0.0.1:7420` by default. This is the contract the GUI, `gm mcp` and `gm wait` use. For what each feature is for, see the [guide](../README.md#guide). For the agent-facing tools built on top of this API, see [mcp.md](mcp.md).
+The hub (`gm hub`) serves the web GUI and this API on `127.0.0.1:7420` by default. This is the contract the GUI, `gm mcp` and `gm wait` use. For what each feature is for, see the [guide](../README.md#start-here). For the agent-facing tools built on top of this API, see [mcp.md](mcp.md).
 
 ## Auth
 
@@ -101,8 +101,8 @@ interface Symbol {
 | DELETE | `/api/projects/:id` | `Project`. Only forgets the project; never touches files. |
 | POST | `/api/projects/:id/reindex` | `Project` after reindexing |
 | GET | `/api/rules?project=` | `RulesReport`: agent instruction files, per-agent coverage, findings, unified rules (see below) |
-| GET | `/api/checks?project=&mode=tree\|change&base=` | `CheckReport`: runs the enforced rules in `.gittem/checks.yaml` (see below). `400` for another mode. |
-| POST | `/api/checks/run` | body `{ project?, mode?, base? }` → `CheckReport`, and sends a `checks` event |
+| GET | `/api/checks?project=&cwd=&mode=tree\|change&base=` | `CheckReport`: runs the enforced rules in `.gittem/checks.yaml` (see below). With `cwd`, in the checkout or worktree that holds that folder; `400` when no project of this hub holds it, or for another mode. |
+| POST | `/api/checks/run` | body `{ project?, cwd?, mode?, base? }` → `CheckReport`, and sends a `checks` event |
 | GET | `/api/mcp?project=` | `McpReport`: MCP servers configured per agent. Env and header **values are never returned**, only names. |
 | GET | `/api/nodes` | `Node[]` (online first) |
 | GET | `/api/jobs` | `Job[]` (newest first) |
@@ -131,7 +131,7 @@ interface Symbol {
 | GET | `/api/design/guide?app=&component=` | `{ markdown, checks, existing }`: DESIGN.md for agents and the checks that enforce it; with `component`, `{ components: [...] }` |
 | POST | `/api/design/guide` | Writes `DESIGN.md` at the project root (409 if a hand-written one exists) |
 | POST / DELETE | `/api/design/preview?app=` | Starts (`{ url, startup_ms }`) or stops the live component gallery of one app |
-| GET | `/api/code/changes?base=&rev=&depth=&sources_only=&mentions=` | `ImpactReport` (see below): changed symbols, impacted files, tests to run and commands |
+| GET | `/api/code/changes?base=&rev=&depth=&sources_only=&mentions=&cwd=` | `ImpactReport` (see below): changed symbols, impacted files, tests to run and commands. With `cwd`, for the change in the checkout or worktree that holds that folder |
 | GET | `/api/code/graph` | `{ nodes: { id, lang, symbols, fan_in }[], edges: { source, target, weight }[] }` (file-level dependency graph) |
 | POST | `/api/code/reindex` | summary |
 | GET | `/api/repo/snapshot?project=` | `.tar.gz` of the whole project (legacy; nodes use `/api/repo/sync`) |
@@ -663,7 +663,7 @@ Each rule in `files[].rules` and each entry in `unified` has `enforced_by`: the 
 The file format and the rule kinds are documented in [checks.md](checks.md). The same engine runs in `gm check`, `GET /api/checks` and the MCP tool `check_changes`.
 
 ```ts
-type CheckKind = "forbid_pattern" | "require_pattern" | "forbid_import" | "require_file" | "forbid_file" | "max_lines" | "immutable" | "command";
+type CheckKind = "forbid_pattern" | "require_pattern" | "forbid_import" | "require_file" | "forbid_file" | "max_lines" | "immutable" | "command" | "commit_message";
 interface CheckDef { id; description; kind: CheckKind; severity: "error" | "warn"; paths: string[]; except: string[];
                      source: string | null; enabled: boolean; line: number | null /* in the YAML */; params: object }
 interface CheckReport {
@@ -759,6 +759,8 @@ Event kinds:
 - `conflict`: a new high-risk overlap or rebase conflict for that work
 - `base_moved`: the default branch moved. A watch on a worktree with a change of its own gets that worktree's assessment instead: title and detail say whether the move reaches the change's tests, which test files to run again, and files changed on both sides. `involves` holds the worktree and branch. The move itself goes to the other watches; its `involves` lists the worktrees and branches that were assessed, as `assessed:<path>`.
 - `job_failed`, `job_succeeded`
+- `message`, `board`: a teammate wrote to you or that branch; a board task was added, or one you hold was claimed or updated
+- `diagnostics`: the hub's check after an edit found more type or lint errors in a worktree than before. `involves` holds the worktree
 - `ready`, `not_ready`: the pull request is [ready to merge](cli.md#ready-to-merge) as the repository defines it, or something needs its author first (the detail lists what, and the review threads). Each goes only to the watch that asked, `ready` once per commit and `not_ready` once for each new set of blockers.
 
 Where events come from:

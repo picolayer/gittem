@@ -77,7 +77,7 @@ The MCP servers configured per agent, from `.mcp.json` (Claude Code), `.cursor/m
 
 **Agent and CLI:** MCP `agent_rules {agent?}` (unified rules, inconsistencies and enforced checks) and `check_changes {base?, all?}`. CLI `gm check`. API: `/api/rules`, `/api/mcp`, `/api/checks`, `/api/context-quality` ([reference](../reference/api.md#agent-rules-and-mcp-configs-apirules-apimcp)).
 
-**Limits:** rules are found from bullet, numbered and short imperative lines outside code fences, and compared after normalizing wording. `command` checks are listed but not run yet.
+**Limits:** rules are found from bullet, numbered and short imperative lines outside code fences, and compared after normalizing wording. `command` checks run in [`gm verify`](../reference/cli.md#gm-verify), not in `gm check`.
 
 ### Docs
 

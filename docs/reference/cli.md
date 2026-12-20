@@ -37,18 +37,18 @@ gm <COMMAND>
 
 ## Environment
 
-| Variable | Used by | Meaning |
-|---|---|---|
-| `GITTEM_HUB` | `init`, `onboard`, `node`, `mcp`, `wait` | Hub URL (default `http://127.0.0.1:7420`) |
-| `GITTEM_TOKEN` | the same, and `hub` | Hub token |
-| `GITTEM_HOME` | all | gittem's data folder (default `~/.gittem`): token, projects, watches, caches |
-| `GITTEM_OFFLINE=1` | `hub` | Don't look up packages on public registries |
-| `GITTEM_DIAGNOSTICS=off` | `hub` | Don't type-check and lint worktrees automatically after edits (`diagnostics` and `check_changes` still check on request) |
-| `GITHUB_TOKEN`, `GH_TOKEN` | `hub` | GitHub access; otherwise the `gh` CLI's sign-in is used |
-| `GITTEM_FETCH=off` | `hub` | Don't fetch the important branches in the background (see [`gm base`](#gm-base)) |
-| `GITTEM_DEMO=1` | `hub` | This hub is a demo: it says so when it pairs, and teammates' hubs label its people and messages as made up |
+The ones you're most likely to set. [Environment variables](environment.md) has every variable gittem reads, and the ones it sets for the commands it runs.
 
-`gm hub`, `gm up`, `gm mcp` and `gm init` / `gm onboard` also read the token from `~/.gittem/hub.token`. The hub creates that file if no token is given.
+| Variable | Meaning |
+|---|---|
+| `GITTEM_HUB` | Hub URL for every command that talks to a hub (default `http://127.0.0.1:7420`) |
+| `GITTEM_TOKEN` | Hub token. Without it, commands read `$GITTEM_HOME/hub.token`, which the hub creates when no token is given; `gm node` needs it given |
+| `GITTEM_HOME` | gittem's data folder (default `~/.gittem`): token, projects, watches, caches |
+| `GITTEM_OFFLINE=1` | Don't look up packages on public registries |
+| `GITTEM_DIAGNOSTICS=off` | The hub doesn't type-check and lint worktrees after edits (`diagnostics` and `check_changes` still check on request) |
+| `GITHUB_TOKEN`, `GH_TOKEN` | GitHub access for the hub; otherwise the `gh` CLI's sign-in is used |
+| `GITTEM_FETCH=off` | The hub doesn't fetch the important branches in the background (`gm base --refresh` still fetches) |
+| `GITTEM_DEMO=1` | This hub is a demo: it says so when it pairs, and teammates' hubs label its people and messages as made up |
 
 ## Exit codes
 
@@ -404,7 +404,7 @@ gm wait [OPTIONS]
 | `--token <TOKEN>` | Hub token (env `GITTEM_TOKEN`; default: `~/.gittem/hub.token`) |
 | `--pr <N>` | Pull request number |
 | `--branch <BRANCH>` | Branch (default: the one checked out here, when no `--pr`) |
-| `--until <EVENTS>` | Comma-separated: `ready`, `merged`, `closed`, `ci`, `ci_failed`, `ci_passed`, `review`, `approved`, `changes_requested`, `conflict`, `base_moved`, `any`. `ci` means both CI events, `review` both review events, `ready` [ready to merge](#ready-to-merge) or what needs you first. Default `merged,closed,ci,review,conflict`. |
+| `--until <EVENTS>` | Comma-separated: `ready`, `merged`, `closed`, `reopened`, `ci`, `ci_failed`, `ci_passed`, `review`, `approved`, `changes_requested`, `conflict`, `base_moved`, `job_failed`, `job_succeeded`, `message`, `board`, `diagnostics`, `any` ([what each means](../guide/in-flight.md#watches)). `ci` means both CI events, `review` both review events, `ready` [ready to merge](#ready-to-merge) or what needs you first. Default `merged,closed,ci,review,conflict`. |
 | `--project <ID>` | Project id (default: the hub's default project) |
 | `--timeout <SECONDS>` | Give up after this long and exit 124 (default 3600; 0 waits until it happens) |
 | `--json` | Print the event as JSON |
@@ -531,7 +531,6 @@ Also supported when a project uses them: mypy, pyright, eslint, biome, prettier,
 
 ```
 $ gm tools
-language    job        tool          source     runs in                  status
 python      typecheck  ty            detected   .                        ok
 python      lint       ruff          detected   .                        ok
 typescript  lint       oxlint        detected   dashboard                missing: cd dashboard && pnpm install
@@ -548,13 +547,13 @@ gm diag [--repo <PATH>] [--base <REV>] [--jobs typecheck,lint] [--json]
 
 | Flag | Meaning |
 |---|---|
-| `--base <REV>` | Compare with this revision (default: the merge-base with [the base branch](#the-base-branch)) |
+| `--base <REV>` | Compare with this revision (default: the merge-base with [the base branch](#the-base-branch)); `none` shows every problem, new or not |
 | `--jobs <LIST>` | Which jobs to run (default `typecheck,lint`) |
 | `--json` | Print the full report |
 
 Exit code `1` when the change introduced an error.
 
-The base is checked once per commit, in a snapshot under `~/.gittem/base/`, and the result is cached. Teammates' hubs share these results through the [shared cache](#gm-cache), so a base one person checked isn't checked again by another. On the monorepo: 124 s for a cold base, 15 s with the base cached.
+The base is checked once per commit, in a snapshot under `~/.gittem/base/`, and the result is cached. Teammates' hubs share these results through the [shared cache](#gm-cache), so a base one person checked isn't checked again by another. On a 22,000-file monorepo: 124 s for a cold base, 15 s with the base cached.
 
 The hub does the same continuously for every worktree it watches, with type checkers kept running (`tsc --watch`, `ty --watch`). After an edit, the new report is ready in 2–3 s instead of minutes. Agents read it with the MCP tool [`diagnostics`](mcp.md#diagnostics).
 
@@ -627,7 +626,7 @@ It advises a rebase when the branch is behind and one of these holds: it is 30 c
 
 Below the answer are the important branches and where each stands against the remote: `current`, `behind`, `checked-out` (behind, but in use), `ahead` (commits not pushed), `diverged`, `no-local` or `not-on-remote`.
 
-`--refresh` fetches the important branches first and fast-forwards the local ones that are only behind and checked out nowhere. The hub does this for every project every 5 minutes: it fetches only those branches, with no tags and no prompt for credentials, updates only the remote's copies (`origin/main`), and moves a local branch only when it's checked out nowhere and has no commits of its own. A working tree is never touched. When the default branch moves, each worktree with a change of its own is told what the new commits mean for it ([base moves](../guide/in-flight.md#the-base-moved-does-it-matter)). `fetch: false` in `branches:`, or `GITTEM_FETCH=off`, turns the fetching off.
+`--refresh` fetches the important branches first and fast-forwards the local ones that are only behind and checked out nowhere. The hub does this for every project every 5 minutes: it fetches only those branches, with no tags and no prompt for credentials, updates only the remote's copies (`origin/main`), and moves a local branch only when it's checked out nowhere and has no commits of its own. A working tree is never touched. When the default branch moves, each worktree with a change of its own is told what the new commits mean for it ([base moves](../guide/in-flight.md#the-base-moved-does-it-matter)). `fetch: false` in `branches:`, or `GITTEM_FETCH=off`, turns the hub's fetching off; `--refresh` still fetches when asked.
 
 `--json` prints `{branch, important}`: `branch` has `base`, `behind`, `ahead`, `days`, `both_changed`, `instructions` (`[path, "added" | "changed" | "removed"]`), `rebase`, `why` and `command`.
 
@@ -732,6 +731,7 @@ The project's secrets, synced from its secret manager into an encrypted store on
 
 ```
 gm secrets sync [--stage <S>]... [--all]     fetch from the source (default: the default stage)
+gm secrets sync --dry-run                    only list the names each stage would get: reads no value, writes nothing
 gm secrets list [--stage <S>] [--json]       names per stage, never values
 gm secrets log [--last <N>]                  who used which secrets, when
 gm secrets get <NAME> [--stage <S>]          print one value (people only)
@@ -927,8 +927,8 @@ gm coverage [--repo <PATH>] [--affected [--base <REV>]] [--history] [--json]
 
 ```
 $ gm coverage --affected
-pytest-cov in .: ran (117869 ms, exit 0)
-6.2% of 346080 lines in 3024 files run by these tests
+pytest-cov in .: ran (8412 ms, exit 0)
+9.8% of 24517 lines in 186 files run by these tests
 
 Your change: 10 of 20 changed code lines run by tests (50%)
   not run: src/app/services/orders/refunds.py:62-63,67,70,74,77,80,83,86,89
@@ -1098,7 +1098,7 @@ gm context hook [--agent codex|gemini]   # what the hooks run
 | Command | What it does |
 |---|---|
 | `install` | Adds the hooks to the agent's settings: Claude Code's `~/.claude/settings.json`, Codex's `~/.codex/hooks.json` (`$CODEX_HOME`) or Gemini CLI's `~/.gemini/settings.json`; the repository's `.claude/settings.json`, `.codex/hooks.json` or `.gemini/settings.json` with `--project`. Moments: session start, prompt, before reading or editing a file, after an edit, before and after a test command, and before stopping. Running it again doesn't add them twice, and brings an older install up to date. `--remove` takes out only gittem's |
-| `show` | What an agent would be given at a moment: `session-start`, `prompt`, `read`, `edit`, `edited`, `stop`. Shows everything, even what a session was already given. `--prompt -` reads stdin |
+| `show` | What an agent would be given at a moment: `session-start`, `prompt`, `read`, `edit`, `edited`. Shows everything, even what a session was already given. `--prompt -` reads stdin. What's left before stopping depends on what a session edited, so `stop` has nothing to show; the ledger has the stops sessions were held at |
 | `ledger` | What agents were told, latest last: the moment, the items, their size and the hub's time |
 | `hook` | Reads the hook's JSON on stdin and prints the answer in the agent's format (Claude Code's unless `--agent`). It finds the symbols an edit touches in the agent's own copy of the file. With no hub, or a slow one, it prints nothing and exits 0, so it never stops the agent |
 
@@ -1217,7 +1217,7 @@ tools:                 # the tools per language and job (gm tools); `off` turns 
 diagnostics: off       # don't type-check and lint worktrees automatically after edits
 coverage: track        # run the full suite under coverage each time the default branch moves
 branches:              # the base of a change, gm base, and the hub keeping branches current
-  default: develop     # the default branch (default: the remote's HEAD, else main or master)
+  default: develop     # the default branch (default: the remote's HEAD, else main, master, develop or trunk)
   keep_current: [develop, release]   # besides the default branch (default: main, master, develop, dev, staging)
   fetch: true          # the hub fetches them (false: never)
   every: 300           # seconds between fetches
@@ -1241,6 +1241,9 @@ context:               # what the context engine tells agents (gm context)
                        # (.claude/rules with paths:, nested CLAUDE.md and AGENTS.md, ...)
 verify:                # gm verify
   undecided_jobs: run  # jobs whose condition only CI can work out (a script's outputs): run (default) or skip
+  side_effects:        # more commands with side effects (regular expressions), left out unless --allow-side-effects
+    - '\binternal-sync\b'
+  services: false      # true: run jobs with `services:` when each service's port is open here (off by default)
 ready:                 # gm wait --until ready: read from the base branch, not the working copy
   checks: required     # the checks branch protection requires (all when it requires none), or all
   approval: true       # the approval branch protection requires
@@ -1252,9 +1255,6 @@ ready:                 # gm wait --until ready: read from the base branch, not t
       drafts: false            # drafts too (default no)
       within: 15m              # how long it takes at most (default 30m); later, it isn't waited for
       every_push: false        # it reviews each new commit, not once per pull request
-  side_effects:        # more commands with side effects (regular expressions), left out unless --allow-side-effects
-    - '\binternal-sync\b'
-  services: false      # true: run jobs with `services:` when each service's port is open here (off by default)
 explore:               # gm explore and the explore tool
   apps: [apps/*, services/billing]     # folders that are apps of their own (default: package manifests' folders)
   test_infrastructure: [tests/support/**]   # test files that are machinery, not tests (conftest files and helpers are found on their own)

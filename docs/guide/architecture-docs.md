@@ -2,6 +2,13 @@
 
 **Question:** are the architecture docs still true, and which ones does my change make wrong?
 
+| | |
+|---|---|
+| GUI | **Health → Agent context → Docs** |
+| CLI | [`gm docs`](../reference/cli.md#gm-docs) |
+| MCP | [`architecture_docs`](../reference/mcp.md#architecture_docs) |
+| API | `GET /api/docs/check` ([HTTP API](../reference/api.md#routes)) |
+
 Architecture docs say:
 - which services exist;
 - where the code for each one lives;
@@ -20,7 +27,7 @@ By default the check covers:
 - ADR folders (`adr/`, `adrs/`, `decisions/`);
 - `docs/design/`.
 
-List others in `.gittem/docs.yaml`:
+To choose them yourself, list them in `.gittem/docs.yaml`. The list replaces the folders above, so name those too if you keep any:
 
 ```yaml
 docs: ["architecture/**/*.md", "services/*/README.md"]

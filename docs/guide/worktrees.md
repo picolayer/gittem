@@ -76,7 +76,7 @@ For Cargo, Go, Bundler and Gradle, only the topmost lockfile of each tool down a
 
 **Build caches.** A step's `warm` command runs only when the template is built, after the step itself. It fills the build cache that every copy inherits: a Rust worktree starts with the template's `target/`, so `cargo build` there should compile the workspace's own crates, not its dependencies. Go's caches are per user, so warming builds the dependencies once for every worktree. A worktree never runs `warm`, so `gm worktree new` stays as fast as a copy. When the template is first built for a `new`, warming is left for the hub to do in the background a few minutes later. A warm command that fails is noted, and copies get whatever it built.
 
-Steps run with the project's toolchain on `PATH` and `CI=true`, plus `GITTEM_WORKTREE`, `GITTEM_WORKTREE_NAME`, `GITTEM_MAIN_CHECKOUT` and `GITTEM_PORT_OFFSET`. A failed step doesn't stop the worktree from being made. `new` prints the step's last lines, and the next `new` tries the step again.
+Steps run with the project's toolchain on `PATH` and `CI=true`, plus `GITTEM_WORKTREE` (its path), `GITTEM_WORKTREE_NAME` (its folder name), `GITTEM_WORKTREE_ID` (8 hex characters, stable for that path: handy for a database or container name), `GITTEM_MAIN_CHECKOUT` and `GITTEM_PORT_OFFSET`. Every key of `.gittem/worktrees.yaml` is in the [configuration reference](../reference/config.md#worktreesyaml). A failed step doesn't stop the worktree from being made. `new` prints the step's last lines, and the next `new` tries the step again.
 
 To add steps, replace detected ones or change anything else, commit `.gittem/worktrees.yaml`:
 
@@ -92,6 +92,7 @@ steps:
     stage: development            # run with this secrets stage (through gm run)
   - name: restore
     run: dotnet restore
+    dir: services/billing         # folder it runs in (default: the worktree root)
     always: true                  # run in every worktree: its output holds the worktree's path
   - name: cargo                   # replaces the detected step of that name
     run: cargo fetch --locked

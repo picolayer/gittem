@@ -1,56 +1,105 @@
-# Getting started
+# Quick start
 
-This page takes you from a clone of gittem to a running hub, a project in it, the GUI open, and Claude Code connected over MCP.
+In about five minutes you'll have a hub running on your machine, your repository in it, your coding agent connected over MCP and hooks, and the GUI open. You need Linux or macOS and git. The `gh` CLI or a `GITHUB_TOKEN` is optional: it adds pull requests, CI and watches.
 
-gittem is one binary, `gm`. It runs as:
+## Let your agent do it
 
-| Role | Command | What it does |
-|---|---|---|
-| Hub | `gm hub` | Serves the web GUI and the [API](../reference/api.md), indexes your projects, watches their worktrees and GitHub, and coordinates nodes. |
-| Node | `gm node` | Connects a machine to the hub, reports its load and tools, and runs jobs. |
-| MCP server | `gm mcp` | Gives a coding agent the hub's tools over stdio. |
-| CLI | `gm check`, `gm test`, `gm wait`, ... | One-off commands for hooks, CI and agents. See the [CLI reference](../reference/cli.md). |
+Paste this into your coding agent (Claude Code, Codex, Cursor or any agent that speaks MCP), started in your repository:
 
-## Or let your agent do it
-
-Paste this into your coding agent, started in your repository:
-
-```text
+```prompt
 Set up gittem in this repository. Read https://gittem.com/setup.md and follow its steps: install the gm command, start the hub, add this repository, and connect yourself over MCP and hooks. Then try its tools on this repository and on the other projects I name, and tell me what they add and how they compare with what I use now. Ask me before installing anything, and when you're done, tell me what you set up and how to undo it.
 ```
 
-The steps it follows are in [site/setup.md](../../site/setup.md).
+The steps it follows are in [setup.md](../../site/setup.md). It asks before installing anything and ends by telling you how to undo what it did. To do the same by hand, read on.
 
-## One step: `gm up`
+## 1. Install
 
-In any repository, `gm up` starts a hub (or uses the running one), adds the project, picks and installs its type checker, linter, formatter, test runner and coverage tool, and connects your agents through `.mcp.json`. `gm up --yes` also adds the tools the project doesn't have yet, from gittem's fast defaults (ty, ruff, pytest for Python; tsc, oxlint, vitest for TypeScript; ...). See [`gm up`](../reference/cli.md#gm-up).
-
-The rest of this page shows the pieces one by one.
-
-## Install
-
-On Linux or macOS, install the latest release's `gm` and `gittem` into `~/.local/bin`:
+Install the latest release's `gm` and `gittem` (the same program under two names) into `~/.local/bin`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/picolayer/gittem/main/scripts/install.sh | sh
 ```
 
-`GITTEM_VERSION=0.2.0` picks a release, `GITTEM_INSTALL_DIR` another folder. The script checks each archive's SHA-256 before installing it. To build from source instead, read on.
+The script checks each archive's SHA-256 before installing it. `GITTEM_VERSION=0.2.0` picks a release and `GITTEM_INSTALL_DIR` another folder. To build from source instead, see [build from source](#build-from-source).
 
-## Build
+## 2. Set up your repository: `gm up`
 
-You need Rust (cargo), Node.js with pnpm, and git. Docker is optional (for the cloud node). The `gh` CLI or a `GITHUB_TOKEN` is optional (for the Pull requests page and GitHub watches).
-
-The hub embeds the GUI, so build the GUI first:
+In your repository:
 
 ```sh
-(cd web && pnpm install && pnpm build)
-cargo build --release          # produces target/release/gm
+gm up
 ```
 
-To put `gm` on your `PATH`, run `cargo install --path crates/gm`.
+`gm up` starts a hub in the background (or uses the one running), adds the repository as a project, works out its type checker, linter, formatter, test runner and coverage tool, installs what the project declares but hasn't installed, and adds gittem's MCP server to `.mcp.json`. Run it again any time: what's done is kept. `gm up --yes` also adds the tools the project doesn't have yet, from gittem's defaults; `--no-install` installs nothing. Every step is in [`gm up`](../reference/cli.md#gm-up).
 
-## The quickest start: `scripts/demo.sh`
+```text
+$ gm up
+✓ started a hub at http://127.0.0.1:7420 (log: ~/.gittem/hub.log)
+✓ project shop (settings written to .gittem/project.yaml): added to http://127.0.0.1:7420
+✓ toolchain recorded in .gittem/project.yaml (tools:), so teammates and agents use the same ones
+…
+✓ agents: gittem's MCP tools added to .mcp.json (Claude Code, Cursor and others read it)
+✓ warming up: type checkers and the code index start in the background
+```
+
+Commit `.gittem/project.yaml` and `.mcp.json` so teammates and their agents get the same setup.
+
+## 3. Connect your agent
+
+Claude Code and Cursor read `.mcp.json`, so they find gittem's tools the next time they start in the repository (Claude Code may ask you to approve the server in `/mcp`). Then add the hooks, which tell the agent what matters before it reads or edits a file:
+
+```sh
+gm context install claude    # or codex, or gemini
+```
+
+Or install gittem as a plugin, which brings the MCP server, the hooks and a skill with the workflow together. Use the plugin or `gm context install`, not both, or each hook runs twice:
+
+```sh
+# in Claude Code
+/plugin marketplace add picolayer/gittem
+/plugin install gittem@gittem
+```
+
+Other agents: run `gm mcp` as an MCP server over stdio; it finds the hub and its token by itself. [An agent's workflow](agents.md#setup) covers Codex and Gemini CLI, and the [MCP reference](../reference/mcp.md) every tool.
+
+Start the agent inside the checkout or worktree it works on: tools like `conflicts` and `watch` use that folder to find the agent's own branch.
+
+## 4. Try it
+
+Ask your agent about your code, for example "where do we retry failed payments?". It calls `explore` instead of grepping. You can call the same tools from a shell:
+
+```sh
+gm explore "where do we retry failed payments"            # files and functions for a question
+gm tool read_symbol name=retry_payment                    # one function's code
+gm tool find_references name=retry_payment                # who calls it, grouped by caller
+gm check                                                  # the repository's enforced rules
+```
+
+The [walkthroughs](../walkthroughs/fix-a-bug.md) show whole tasks done this way.
+
+## 5. Open the GUI
+
+The hub serves its GUI at http://127.0.0.1:7420. The first visit asks for the token, which is in `~/.gittem/hub.token`; `gm hub` also prints a URL with the token in it. The sidebar is grouped by what you're doing:
+
+| Group | Pages | Guide |
+|---|---|---|
+| Home | What needs attention, across everything below | |
+| In flight | Worktrees, Team, Pull requests, Conflicts, Watches, Jobs, Left behind, CI wait | [work in flight](in-flight.md) |
+| Codebase | Code, Services, Dependencies, Changelog, Design system | [codebase map](codebase.md) |
+| Health | Agent context, Coverage, Dead code, Comments | [health](health.md) |
+| System | Nodes, Secrets, Settings | [machines and jobs](system.md), [secrets](secrets.md) |
+
+Press ⌘K to search. Pages that show sample data (previews of planned features) are hidden unless you turn on **Settings → Show previews**.
+
+## Undo it
+
+`gm context install claude --remove` takes the hooks out (or uninstall the plugin). Delete the `gittem` entry from `.mcp.json` and the `.gittem/` folder. Stop the hub with `pkill -f "gm hub --listen 127.0.0.1:7420"`, remove `~/.local/bin/gm` and `~/.local/bin/gittem`, and `rm -r ~/.gittem` for the hub's data.
+
+## More ways to run it
+
+The rest of this page is for running the pieces one by one, adding machines, the desktop app, and building from source.
+
+## A demo from a clone: `scripts/demo.sh`
 
 ```sh
 scripts/demo.sh                 # hub + this machine + a cloud node (Docker container), indexes this repo
@@ -91,21 +140,7 @@ A hub can serve several projects (repositories). Add them in any of these ways:
 
 `gm init` on a folder that already has code onboards it instead. Projects are remembered in `~/.gittem/hub-projects.json`. Switch between them in the GUI's top bar.
 
-## Open the GUI
-
-The sidebar is grouped by what you are doing:
-
-| Group | Pages | Guide |
-|---|---|---|
-| Home | What needs attention, across everything below | |
-| In flight | Worktrees, Team, Pull requests, Conflicts, Watches, Jobs, Left behind, CI wait | [in-flight.md](in-flight.md) |
-| Codebase | Code, Services, Dependencies, Changelog, Design system | [codebase.md](codebase.md) |
-| Health | Agent context, Coverage, Dead code, Comments | [health.md](health.md) |
-| System | Nodes, Secrets, Settings | [system.md](system.md), [secrets.md](secrets.md) |
-
-Press ⌘K to search. Pages that show sample data (previews of planned features) are hidden unless you turn on **Settings → Show previews**. See [system.md](system.md#previews-and-the-roadmap).
-
-## Connect Claude Code (MCP)
+## Connect an agent by hand
 
 ```sh
 claude mcp add gittem -- gm mcp --hub http://127.0.0.1:7420 --token <token>
@@ -133,8 +168,21 @@ cd desktop && pnpm dist                    # builds dist/mac-arm64/gittem.app wi
 
 The app connects to a hub already running on `127.0.0.1:7420`, such as one started by `scripts/demo.sh`. If there isn't one, it asks for a repository, starts `gm hub` for it, and joins this machine as a node. It stays in the menu bar while windows are closed, so the machine keeps working as a node. It only stops processes it started itself. Logs are in `~/Library/Logs/gittem/`.
 
+## Build from source
+
+You need Rust (cargo), Node.js with pnpm, and git. Docker is optional (for the cloud node). The hub embeds the GUI, so build the GUI first:
+
+```sh
+git clone https://github.com/picolayer/gittem && cd gittem
+(cd web && pnpm install && pnpm build)
+cargo build --release          # produces target/release/gm
+cargo install --path crates/gm # puts gm and gittem on your PATH
+```
+
 ## Next
 
-- [agents.md](agents.md): the workflow for a coding agent.
-- [in-flight.md](in-flight.md): run several agents at once without collisions.
-- [../reference/checks.md](../reference/checks.md): turn prose rules into checks.
+- [Concepts](concepts.md): the words these docs use.
+- [An agent's workflow](agents.md): which tool to call at each step of a task.
+- [Fix a bug, issue to merge](../walkthroughs/fix-a-bug.md): a whole task, step by step.
+- [Run agents in parallel](../walkthroughs/parallel-agents.md): several agents at once without collisions.
+- [Checks file](../reference/checks.md): turn prose rules into checks.

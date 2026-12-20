@@ -10,7 +10,7 @@ Teams write rules in CLAUDE.md and AGENTS.md: "no `console.log` in src", "use pn
 
 ```yaml
 version: 1          # optional, must be 1
-base: main          # optional: default base for "the change" (else main, master, origin/main, HEAD)
+base: main          # optional: what "the change" is measured against (default: the base branch, see gm base; else HEAD)
 checks:
   - id: no-console-log                 # unique; letters, digits, - _ .
     description: No console.log in web/src   # the rule in words, ideally the prose rule

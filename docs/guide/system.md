@@ -67,7 +67,7 @@ What these are meant to become is described in [VISION.md](../VISION.md) and the
 
 ## Data on disk
 
-Everything the hub keeps lives in `~/.gittem` (or `$GITTEM_HOME`):
+Everything the hub keeps lives in `~/.gittem` (or `$GITTEM_HOME`). The main files:
 
 | File | Holds |
 |---|---|
@@ -77,3 +77,5 @@ Everything the hub keeps lives in `~/.gittem` (or `$GITTEM_HOME`):
 | `hub-context-history.json` | Daily agent-context quality snapshots |
 | `cache/deps/` | Registry lookups for dependencies (refreshed after 12 h) |
 | `node/<name>/snapshots/` | Project snapshots on a node |
+
+The [configuration reference](../reference/config.md#in-gittems-data-folder) lists every file and folder there, and which are safe to delete.
