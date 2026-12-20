@@ -692,7 +692,7 @@ mod tests {
         assert_eq!(ops[0].1, vec!["orderTotals", "currentUser"]);
         assert_eq!(ops[1].1, vec!["setOrder"]);
 
-        let py = "import strawberry\n@strawberry.type\nclass Query:\n    @strawberry.field\n    async def order_totals(self, info) -> int:\n        return 1\n    @strawberry.field(name=\"me\")\n    def current_user(self) -> int: ...\n    thing: int = strawberry.field(resolver=get_order)\n";
+        let py = "import strawberry\n@strawberry.type\nclass Query:\n    @strawberry.field\n    async def order_totals(self, info) -> int:\n        return 1\n    @strawberry.field(name=\"me\")\n    def current_user(self) -> int: ...\n    order: int = strawberry.field(resolver=get_order)\n";
         let mut out = Vec::new();
         python_providers("api/schema.py", py, &mut out);
         let keys: Vec<(&str, &str)> = out.iter().map(|p| (p.key.as_str(), p.symbol.as_str())).collect();
