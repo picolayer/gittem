@@ -294,6 +294,19 @@ pub struct Options<'a> {
     pub units: bool,
 }
 
+/// What a change breaks in the docs: their references to files it deletes or renames. Most
+/// changes delete and rename nothing, and then this is one `git diff` against the base, with no
+/// walk of the repository or its docs.
+pub fn breaks(root: &Path, idx: Option<&crate::index::CodeIndex>, base: Option<&str>) -> Result<Vec<Breaks>> {
+    let b = crate::checks::resolve_base(root, base, None);
+    let Some(sha) = b.base_sha else { return Ok(vec![]) };
+    let (deleted, renamed, _) = change(root, &sha);
+    if deleted.is_empty() && renamed.is_empty() {
+        return Ok(vec![]);
+    }
+    Ok(check(root, idx, &Options { change: true, base, fix: false, units: false })?.breaks)
+}
+
 pub fn check(root: &Path, idx: Option<&crate::index::CodeIndex>, o: &Options) -> Result<Report> {
     let all = files(root);
     let mut r = Report { docs: select(root, &all), ..Default::default() };
@@ -728,6 +741,15 @@ mod tests {
         assert!(!got.iter().any(|g| g.0.contains("gone")), "{got:?}");
         assert_eq!(r.problems(), 3);
         assert!(r.broken.iter().all(|b| b.line == 5), "broken once, as breaks: {r:?}");
+        // The stop's question, alone: the same breaks.
+        let alone: Vec<(String, usize)> =
+            breaks(&t, None, Some("main")).unwrap().into_iter().map(|b| (b.written, b.line)).collect();
+        assert_eq!(alone, r.breaks.iter().map(|b| (b.written.clone(), b.line)).collect::<Vec<_>>());
+        // Against itself the change deletes and renames nothing: nothing to read.
+        let head = crate::git::read_trimmed(&t, &["rev-parse", "HEAD"]).unwrap();
+        g(&t, &["stash", "-q", "-u"]);
+        assert!(breaks(&t, None, Some(&head)).unwrap().is_empty());
+        g(&t, &["stash", "pop", "-q"]);
 
         // --fix rewrites the renamed references in the doc's own style.
         let r = check(&t, None, &Options { change: true, base: Some("main"), fix: true, units: false }).unwrap();

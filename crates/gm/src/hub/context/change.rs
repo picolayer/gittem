@@ -169,17 +169,12 @@ pub(super) fn stop(
     });
     let r3 = root.to_path_buf();
     let i3 = idx.clone();
-    let docs = std::thread::spawn(move || {
-        within(limit, move || {
-            crate::docs::check(
-                &r3,
-                Some(&i3),
-                &crate::docs::Options { change: true, base: None, fix: false, units: false },
-            )
-            .ok()
-        })
-    });
-    // While those run: the checkers' verdict on the last edits, waiting a little for a check due.
+    let docs = std::thread::spawn(move || within(limit, move || crate::docs::breaks(&r3, Some(&i3), None).ok()));
+    // While those run: what the change holds (for notes and messages), and the checkers' verdict on
+    // the last edits, waiting a little for a check due.
+    let branch = git::read_trimmed(root, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD");
+    let base = crate::checks::resolve_base(root, None, None);
+    let changed = crate::checks::changed_files(root, &base).unwrap_or_default();
     // Its own key: being told after an edit doesn't take it off the list before stopping.
     items.extend(problems(hub, root, edited, Duration::from_secs(6)).into_iter().map(|mut i| {
         i.key = format!("stop-{}", i.key);
@@ -235,9 +230,8 @@ pub(super) fn stop(
                 .into(),
         });
     }
-    if let Ok(Some(Some(r))) = docs.join() {
-        let breaks: Vec<String> = r
-            .breaks
+    if let Ok(Some(Some(found))) = docs.join() {
+        let breaks: Vec<String> = found
             .iter()
             .filter(|b| !b.fixed)
             .map(|b| {
@@ -264,8 +258,6 @@ pub(super) fn stop(
     }
     let v = hub.context.notes(idx, root);
     if !v.notes.is_empty() {
-        let base = crate::checks::resolve_base(root, None, None);
-        let changed = crate::checks::changed_files(root, &base).unwrap_or_default();
         let stale = stale_notes(idx, root, &v, &changed, None);
         for (n, r) in stale.iter().filter(|(_, r)| r.state != State::Moved).take(5) {
             // Its own key: being told after the edit doesn't take it off the list before stopping.
@@ -290,9 +282,7 @@ pub(super) fn stop(
             });
         }
     }
-    if let Some(b) = git::read_trimmed(root, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD") {
-        let base = crate::checks::resolve_base(root, None, None);
-        let changed = crate::checks::changed_files(root, &base).unwrap_or_default();
+    if let Some(b) = branch {
         inbox(hub, p, root, &b, &changed, items);
     }
 }

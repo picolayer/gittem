@@ -85,7 +85,12 @@ fn allowed(lines: &[&str], i: usize, id: &str) -> bool {
 
 pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> CheckReport {
     let start = Instant::now();
-    let mut tree = Tree::walk(root);
+    // No checks, nothing to read: a repository without `.gittem/checks.yaml` costs no walk.
+    let mut tree = if cfg.checks.is_empty() {
+        Tree { root: root.to_path_buf(), files: vec![], dirs: vec![], content: HashMap::new() }
+    } else {
+        Tree::walk(root)
+    };
     let needs_git = mode == Mode::Change || cfg.checks.iter().any(|c| c.kind == Kind::Immutable && c.enabled);
     let base_info =
         if needs_git && cfg.found { resolve_base(root, base, cfg.base.as_deref()) } else { BaseInfo::default() };
