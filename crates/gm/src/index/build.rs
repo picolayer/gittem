@@ -18,6 +18,12 @@ use super::{
 /// name and header instead, so the cap only guards against data blobs.
 const MAX_FILE_BYTES: u64 = 8_000_000;
 
+/// Whether a file is generated code the index leaves out: by its name, or by a header in its
+/// first lines (`content` needs only those).
+pub fn is_generated(rel: &str, content: &str) -> bool {
+    is_generated_name(rel) || has_generated_header(content)
+}
+
 /// Generated sources by name: EF Core migrations and model snapshots, designer files, codegen output.
 fn is_generated_name(rel: &str) -> bool {
     let file = rel.rsplit('/').next().unwrap_or(rel);

@@ -13,9 +13,11 @@ use tree_sitter::{Language, Parser};
 
 mod build;
 mod explore;
+mod generated;
 mod graph;
 mod parse;
 mod search;
+pub use build::is_generated;
 pub use explore::Options as ExploreOptions;
 pub(crate) use parse::is_ident;
 use parse::parse_with;

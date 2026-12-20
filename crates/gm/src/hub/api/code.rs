@@ -129,6 +129,21 @@ pub(super) async fn code_symbols(State(hub): State<SharedHub>, Query(q): Query<S
             Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
         };
     }
+    // A name nothing indexed defines: generated code (`*.pb.go`), read now, marked as such.
+    if !found.iter().any(|s| s.name == q.q) {
+        let (ix, name) = (idx.clone(), q.q.clone());
+        if let Ok(made) = tokio::task::spawn_blocking(move || ix.generated_defs(&name, 20)).await
+            && !made.is_empty()
+        {
+            let mut out: Vec<serde_json::Value> = found.iter().map(|s| json!(s)).collect();
+            for s in made {
+                let mut v = json!(s);
+                v["generated"] = json!(true);
+                out.push(v);
+            }
+            return answered(&p, &idx, json!(out), None);
+        }
+    }
     answered(&p, &idx, json!(found), None)
 }
 

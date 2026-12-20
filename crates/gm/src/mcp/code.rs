@@ -74,6 +74,9 @@ pub(super) fn def_line(x: &Value) -> String {
         .map(String::from)
         .unwrap_or_else(|| format!("{} {}", x["kind"].as_str().unwrap_or(""), x["name"].as_str().unwrap_or("")));
     l.push_str(&format!("  {head}"));
+    if x["generated"] == true {
+        l.push_str("  (generated code: the index leaves it out, so this was read now; regenerate it rather than edit)");
+    }
     l
 }
 
@@ -135,6 +138,9 @@ async fn symbol_source(c: &Client, args: &Value, d: &Value, max_lines: usize) ->
             (content, s)
         }
     };
+    if d["generated"] == true {
+        origin = " (generated code, which the index leaves out: change what it's generated from)";
+    }
     let lines: Vec<&str> = content.lines().collect();
     let first = leading_lines(&lines, sym.line);
     let last = sym.end_line.min(lines.len());

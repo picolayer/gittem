@@ -217,9 +217,7 @@ A second agent checked gittem's answers on the same kind of monorepo against gre
 
 Consumers outside the repository (deployed firmware, old mobile builds, other repositories) are I10 above. Until it's built, `find_references` says it doesn't see them.
 
-Found by the read-by-symbol benchmark on five public repositories ([gittem.com/benchmarks](https://gittem.com/benchmarks/#read)), planned:
-
-- Generated code (`*.pb.go`) isn't indexed, so `read_symbol` can't show its functions. Indexing it on request, or for symbols only, would.
+The read-by-symbol benchmark on five public repositories ([gittem.com/benchmarks](https://gittem.com/benchmarks/#read)) found three gaps, fixed since: `ast_search` pages past its first matches with `offset`, code inside a Rust macro's braces is indexed, and functions only generated code defines are read on request.
 
 ---
 

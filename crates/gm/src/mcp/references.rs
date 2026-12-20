@@ -8,21 +8,42 @@ use super::code::{ambiguous, def_line, find_defs, local_parse};
 use super::{Client, proj, urlencode};
 
 pub(super) async fn find_references(c: &Client, args: &Value) -> anyhow::Result<Value> {
-    let v = here(c, args).await?;
+    let Here { v, precise, made, defs } = here(c, args).await?;
     let (Value::String(text), Some(root)) = (&v, local_root()) else { return Ok(v) };
     let name = args["name"].as_str().unwrap_or("");
     if name.is_empty() || text.contains(" definitions match; call find_references again") {
         return Ok(v);
     }
+    let bare = super::code::split_qualified(name).1;
+    let mut text = text.trim_end().to_string();
+    let mut words = by_word(&root, &bare);
+    words.generated.retain(|h| !defs.iter().any(|(p, l)| *p == h.0 && l.to_string() == h.1));
+    // Defined only in generated code: the index has no uses to give, so the lines naming it are
+    // the answer.
+    if made {
+        text.push_str(&if words.plain.is_empty() {
+            "\n\nNo line outside generated code names it (`git grep -w`).".to_string()
+        } else {
+            format!(
+                "\n\nUses by name (`git grep -w`; not checked by a language server or the index):\n{}",
+                listing(&words.plain, &format!("`git grep -nw {bare}`"))
+            )
+        });
+    }
     // Uses by name in a string: `patch.object(Cls, "name")`, `getattr(x, "name")`, a registry
     // of names. Not calls, so neither the index nor a language server lists them, but a rename
     // or a removal breaks them all the same.
-    let bare = super::code::split_qualified(name).1;
-    let mut text = text.trim_end().to_string();
-    let strings = in_strings(&root, &bare);
-    if !strings.is_empty() {
+    if !words.strings.is_empty() {
         text.push_str(&format!(
-            "\n\nNamed in strings, not calls (mocks, getattr, lists of names): a rename or removal misses these unless you change them too:\n{strings}"
+            "\n\nNamed in strings, not calls (mocks, getattr, lists of names): a rename or removal misses these unless you change them too:\n{}",
+            listing(&words.strings, &format!("`git grep -nw {bare}`, the quoted ones"))
+        ));
+    }
+    // A language server reads generated code; the index doesn't.
+    if !precise && !words.generated.is_empty() {
+        text.push_str(&format!(
+            "\n\nIn generated code, which the index leaves out (change what it's generated from, then regenerate):\n{}",
+            listing(&words.generated, &format!("`git grep -nw {bare}`, in generated files"))
         ));
     }
     text.push_str("\nNot covered: other repositories, deployed clients, and names built at run time.");
@@ -52,16 +73,31 @@ pub(super) async fn find_references(c: &Client, args: &Value) -> anyhow::Result<
     )))
 }
 
-/// Lines of the checkout where a string literal is the name, alone or at the end of a dotted path
-/// (`"name"`, `'Class.name'`, `"pkg.mod:Class.name"`), grouped by file; empty when there are none
-/// or git can't search. Tracked files through `git grep` for the bare word (a fixed string, so
-/// 0.1-0.5 s on 20,000 files), the checkout's new files read directly, then the pattern.
-fn in_strings(root: &std::path::Path, name: &str) -> String {
+/// A line of the checkout that names a symbol: path, line number, code.
+type Hit = (String, String, String);
+
+/// The lines of the checkout that name a symbol as a word, by what they are.
+#[derive(Default)]
+struct Words {
+    /// A string literal that is the name, alone or at the end of a dotted path (`"name"`,
+    /// `'Class.name'`, `"pkg.mod:Class.name"`).
+    strings: Vec<Hit>,
+    /// In generated code (`*.pb.go`, a `Code generated … DO NOT EDIT` header).
+    generated: Vec<Hit>,
+    /// Everything else.
+    plain: Vec<Hit>,
+}
+
+/// Every line naming `name` as a word: tracked files through `git grep` for the bare word (a
+/// fixed string, so 0.1-0.5 s on 20,000 files), and the checkout's new files read directly.
+/// Empty when git can't search.
+fn by_word(root: &std::path::Path, name: &str) -> Words {
+    let mut w = Words::default();
     if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$') {
-        return String::new();
+        return w;
     }
     let Ok(re) = regex::Regex::new(&format!(r#"["'`]([A-Za-z0-9_$]+[.:#/])*{}["'`]"#, regex::escape(name))) else {
-        return String::new();
+        return w;
     };
     let skip = |p: &str| [".lock", ".min.js", ".map", ".svg"].iter().any(|x| p.ends_with(x));
     let Ok(out) = std::process::Command::new("git")
@@ -71,15 +107,15 @@ fn in_strings(root: &std::path::Path, name: &str) -> String {
         .env("GIT_OPTIONAL_LOCKS", "0")
         .output()
     else {
-        return String::new();
+        return w;
     };
     let text = String::from_utf8_lossy(&out.stdout);
-    let mut hits: Vec<(String, String, String)> = text
+    let mut hits: Vec<Hit> = text
         .lines()
         .filter_map(|l| {
             let (path, rest) = l.split_once(':')?;
             let (line, code) = rest.split_once(':')?;
-            re.is_match(code).then(|| (path.to_string(), line.to_string(), code.trim().to_string()))
+            Some((path.to_string(), line.to_string(), code.trim().to_string()))
         })
         .collect();
     // Files git doesn't track yet (a new test that mocks the name).
@@ -92,20 +128,51 @@ fn in_strings(root: &std::path::Path, name: &str) -> String {
             crate::git::run(root, &a).unwrap_or_default().lines().map(str::to_string).collect();
         new.retain(|p| !tracked.contains(*p));
     }
+    let word = regex::Regex::new(&format!(r"(^|[^A-Za-z0-9_$]){}($|[^A-Za-z0-9_$])", regex::escape(name))).ok();
     for p in new {
         let Ok(content) = std::fs::read(root.join(p)) else { continue };
         if content.len() > 8 << 20 || content[..content.len().min(8000)].contains(&0) {
             continue;
         }
         for (i, l) in String::from_utf8_lossy(&content).lines().enumerate() {
-            if re.is_match(l) {
+            if word.as_ref().is_some_and(|r| r.is_match(l)) {
                 hits.push((p.to_string(), (i + 1).to_string(), l.trim().to_string()));
             }
         }
     }
-    // Tests last, as with the uses.
+    // Generated by its name or by a header in its first lines, read once per file (the headers
+    // of at most 2,000 files; past that, by name only).
+    let mut made: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+    for h in hits {
+        let n = made.len();
+        let is_made = *made.entry(h.0.clone()).or_insert_with(|| {
+            let head = if n < 2000 { head_lines(&root.join(&h.0)) } else { String::new() };
+            crate::index::is_generated(&h.0, &head)
+        });
+        if is_made {
+            w.generated.push(h);
+        } else if re.is_match(&h.2) {
+            w.strings.push(h);
+        } else {
+            w.plain.push(h);
+        }
+    }
+    w
+}
+
+/// A file's first lines, where a generated file says so.
+fn head_lines(path: &std::path::Path) -> String {
+    use std::io::Read;
+    let mut buf = vec![0u8; 2048];
+    let n = std::fs::File::open(path).and_then(|mut f| f.read(&mut buf)).unwrap_or(0);
+    String::from_utf8_lossy(&buf[..n]).into_owned()
+}
+
+/// Lines grouped by file, tests last; at most 20, and none when a common word (`"id"`, `get`)
+/// gives over 200: then a count and the command that lists them.
+fn listing(hits: &[Hit], how: &str) -> String {
+    let mut hits: Vec<&Hit> = hits.iter().collect();
     hits.sort_by_key(|h| crate::index::is_test_path(&h.0));
-    // A common word (`"id"`, `"get"`) names many things in strings: a count, not a page of noise.
     let shown = if hits.len() > 200 { 0 } else { hits.len().min(20) };
     let mut out = String::new();
     let mut last = "";
@@ -119,18 +186,31 @@ fn in_strings(root: &std::path::Path, name: &str) -> String {
     if hits.len() > shown {
         let more =
             if shown == 0 { format!("{} lines", hits.len()) } else { format!("… {} more lines", hits.len() - shown) };
-        out.push_str(&format!("{more} (`git grep -nw {name}`, the quoted ones)\n"));
+        out.push_str(&format!("{more} ({how})\n"));
     }
     out.trim_end().to_string()
 }
 
+/// What `here` found: its answer, whether a language server gave it, whether the definitions
+/// are all in generated code, and where they are (path, line).
+struct Here {
+    v: Value,
+    precise: bool,
+    made: bool,
+    defs: Vec<(String, u64)>,
+}
+
 /// The uses this checkout and the hub's index know.
-async fn here(c: &Client, args: &Value) -> anyhow::Result<Value> {
+async fn here(c: &Client, args: &Value) -> anyhow::Result<Here> {
     let defs = find_defs(c, args).await?;
+    let at: Vec<(String, u64)> =
+        defs.iter().map(|d| (d["path"].as_str().unwrap_or("").to_string(), d["line"].as_u64().unwrap_or(0))).collect();
+    let made = defs.iter().all(|d| d["generated"] == true);
+    let answer = |v: String, precise: bool| Here { v: Value::String(v), precise, made, defs: at.clone() };
     // An interface and its implementation, overloads, a declaration and its body: their uses
     // together are the answer. Many unrelated definitions need narrowing first.
     if defs.len() > 5 {
-        return Ok(Value::String(ambiguous(&defs, "find_references")));
+        return Ok(answer(ambiguous(&defs, "find_references"), false));
     }
     let d = &defs[0];
     let name = d["name"].as_str().unwrap_or("").to_string();
@@ -219,13 +299,26 @@ async fn here(c: &Client, args: &Value) -> anyhow::Result<Value> {
             let aliases = aliases(&name, found.iter().chain(&by_name));
             by_name.retain(|r| !confirmed.contains(&r.0));
             by_name.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
-            return Ok(Value::String(precise_view(&defs, found, by_name, &aliases, &server, limit as usize)));
+            return Ok(answer(precise_view(&defs, found, by_name, &aliases, &server, limit as usize), true));
         }
+    }
+    // Defined only in generated code, which the index doesn't read: it knows no uses.
+    if made {
+        let mut out = String::new();
+        for d in &defs {
+            out.push_str(&format!(
+                "{} {} — {}\n",
+                d["kind"].as_str().unwrap_or(""),
+                d["name"].as_str().unwrap_or(""),
+                def_line(d)
+            ));
+        }
+        return Ok(answer(out, false));
     }
     // (path, line, in, code)
     let mut refs: Vec<(String, u64, String, String)> = Vec::new();
     let (mut total, mut unlinked) = (0u64, 0u64);
-    for d in &defs {
+    for d in defs.iter().filter(|d| d["generated"] != true) {
         let r = c
             .get(&format!(
                 "/code/references/{}?limit={limit}&all={all}{}",
@@ -323,7 +416,7 @@ async fn here(c: &Client, args: &Value) -> anyhow::Result<Value> {
             }
         }
     }
-    Ok(Value::String(out.trim_end().to_string()))
+    Ok(answer(out.trim_end().to_string(), false))
 }
 
 /// Other names bound to this one at the top level (`Alias = Name`), from the uses found: their uses
