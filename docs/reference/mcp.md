@@ -376,13 +376,15 @@ These tools answer from the index's syntax trees instead of text, so an agent re
 - **The code comes from the agent's own checkout.** `gm mcp` reparses just the files involved, in a few milliseconds, so an agent in a worktree, or one that just edited a file, sees its own code.
 - **Code comes back as text with line numbers,** not as JSON.
 
-**Measured on a production monorepo** (22,497 files), against what an agent does without them (`perf/ast/bench.py`; tokens estimated at 4 bytes each):
+**Measured on five public repositories** (django, docusaurus, prometheus, tokio and jellyfin), against what an agent does without them. Questions are a seeded sample of functions defined once outside tests; tokens are estimated at 4 bytes each. Rerun with [`perf/ast/bench.py`](../../perf/ast/bench.py); per-repository numbers are on [gittem.com/benchmarks](https://gittem.com/benchmarks/#read).
 
-| Question | grep, then read | gittem |
+| Question | Without gittem | gittem |
 |---|---|---|
-| Show one function (7 questions) | 133,878 tokens, 14 calls | 3,831 tokens, 7 calls (97% fewer tokens) |
-| Who calls this (5 questions) | 31,245 tokens, 85 calls | 3,926 tokens, 5 calls (87% fewer) |
-| Find code by shape (4 questions) | 177,783 tokens | 6,851 tokens (96% fewer) |
+| Show one function (38 of 40 answered) | ripgrep, then the file: 327,934 tokens; then 120 lines around it: 33,144 | 10,189 tokens (97% fewer; 69% fewer than the window) |
+| Who calls it (29 of 30 answered) | `rg -n -w -C 10`: 184,710 tokens | 8,501 tokens (95% fewer) |
+| Find code by shape (8 of 10 compared) | a ripgrep regex: 33,521 tokens | 11,139 tokens, only the matches |
+
+The three unanswered questions were two functions in generated protobuf files, which the index skips, and one Rust function inside a `cfg_…! { }` macro block. On a private production repository of 22,497 files, the same three kinds of question took 97%, 87% and 96% fewer tokens.
 
 ### `repo_map`
 

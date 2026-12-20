@@ -137,7 +137,7 @@ file_outline {"path":"src/client/retry.py"}
     24-41   def delay(self, attempt: int) -> float
 ```
 
-Read code by symbol, not by file. Use `read_symbol` for one function's code, `find_references` for who calls it (grouped by the calling function), and `ast_search` for code by its shape. On the monorepo they put 87–97% fewer tokens in context than grep and reading files ([numbers](../reference/mcp.md#code-from-syntax-trees)).
+Read code by symbol, not by file. Use `read_symbol` for one function's code, `find_references` for who calls it (grouped by the calling function), and `ast_search` for code by its shape. On five public repositories they put 95–97% fewer tokens in context than ripgrep and reading files ([numbers](../reference/mcp.md#code-from-syntax-trees)).
 
 ```
 repo_map {"path":"src/client"}            → the folder's main files and signatures
