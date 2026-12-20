@@ -319,7 +319,8 @@ class Mcp:
         return json.loads(line), line, time.perf_counter() - t0
 
     def tool(self, name: str, args: dict) -> tuple[str, float, bool]:
-        """Returns (text the agent sees, latency s, is_error)."""
+        """Returns (text the agent sees, latency s, is_error). The text can be JSON followed by
+        notes, such as what the index may be missing: read the JSON with `answer`."""
         resp, _, lat = self.call_raw("tools/call", {"name": name, "arguments": args})
         res = resp.get("result", {})
         text = "".join(c.get("text", "") for c in res.get("content", []))
@@ -771,6 +772,11 @@ def read_windows(src: Path, hits: dict[str, list[int]], ctx: int) -> int:
     return total
 
 
+def answer(text: str):
+    """The JSON at the start of a tool's text, without the notes after it."""
+    return json.JSONDecoder().raw_decode(text)[0]
+
+
 def story_symbol_lookup(ws: Workspace, n: int) -> dict:
     hub, src, notes = ws.hub, ws.src, []
     if not rg_available():
@@ -791,7 +797,7 @@ def story_symbol_lookup(ws: Workspace, n: int) -> dict:
         full = sum((src / p).stat().st_size for p in hits if (src / p).exists())
         win = read_windows(src, hits, 20)
         text, lat, err = mcp.tool("symbol_context", {"name": name})
-        detail = {} if err else json.loads(text)
+        detail = {} if err else answer(text)
         calls, ambiguous, in_candidates = 1, bool(detail.get("ambiguous")), None
         if ambiguous:
             # The agent picks the intended definition from the candidates and asks again.
@@ -801,7 +807,7 @@ def story_symbol_lookup(ws: Workspace, n: int) -> dict:
             if cand:
                 t2, l2, e2 = mcp.tool("symbol_context", {"id": cand["id"]})
                 text, lat, calls = text + t2, lat + l2, 2
-                detail = {} if e2 else json.loads(t2)
+                detail = {} if e2 else answer(t2)
         resolved = detail.get("symbol", {})
         refs = detail.get("references", [])
         if isinstance(refs, dict):  # grouped by file
@@ -811,7 +817,7 @@ def story_symbol_lookup(ws: Workspace, n: int) -> dict:
             ref_paths = [x["path"] for x in refs]
             n_refs = len(refs)
         stext, slat, _ = mcp.tool("search_symbols", {"query": name, "limit": 5})
-        found = json.loads(stext) if stext.startswith("[") else []
+        found = answer(stext) if stext.startswith("[") else []
         sid = next((x["id"] for x in found if x["name"] == name), found[0]["id"] if found else None)
         ctext, clat, _ = mcp.tool("symbol_context", {"id": sid}) if sid else ("", 0.0, True)
         defs = sum(1 for x in hub.get(f"/code/symbols?q={urllib.parse.quote(name)}&limit=50") if x["name"] == name)
@@ -885,7 +891,7 @@ def story_dispatch(ws: Workspace, reps: int) -> dict:
     mcp.close()
     notes = ["`true` isolates gittem's fixed cost; local-sh is the floor (no second machine involved)",
              "hub, nodes and client are on one machine, so no network latency is included",
-             "MCP run_job polls the hub every 500 ms, so its latency has a ~0.5 s floor"]
+             "MCP run_job waits on the hub's events for the job to finish (no polling)"]
     return {"samples": s, "notes": notes}
 
 
