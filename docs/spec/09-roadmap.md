@@ -173,7 +173,6 @@ Known gaps after the fixes, each planned:
 - `gm test --affected` estimates the cost of a selection in test files and cases. A time estimate needs recorded durations.
 - An issue that names a deployable whose name several fit (six functions with the same word) gets a low-confidence answer listing them, the right one first, rather than its handler.
 - The prompt hook could stay silent when `explore` itself has low confidence.
-- A long hand-written module can be taken for minified code and left out of the index.
 - In a pnpm workspace, a prototype pinned only in the root lockfile counts as shipped.
 - The default `comments` answer is about 18 KB, and the human output of `gm changelog check` and `gm design` isn't paged yet.
 - The GUI doesn't yet show where a team message came from.
@@ -192,6 +191,37 @@ Still planned:
 - On the largest repositories, each session start and stop asks git for untracked files. On vscode (21,728 files) that's about 0.35 s once the hub has settled, and 1.3–1.5 s while its first passes still run. A list kept current by the hub's file watcher would take it to near zero.
 
 Not planned, on the same evidence: more prompt-time hints matched on words, and general code search as a headline feature.
+
+### Requests from field use: second report (December 2026)
+
+A second agent checked gittem's answers on the same kind of monorepo against grep, git and the source. It found the hooks' awareness of other work in flight the most useful part (how far behind the base is, which lock files will conflict and with which pull requests, which agent instructions changed upstream), then references and `why`. Fixed since, as the [changelog](../../CHANGELOG.md) records:
+
+- `find_references` lists the strings that name a symbol (`patch.object(Cls, "name")`, a list of names a guard test checks) apart from its calls, since a rename misses them, and no longer says its list is complete.
+- Callers nested in functions are named with their outer function (`make_parser._parse`), so many helpers sharing a name stay apart.
+- With a `limit`, the count of files is taken before the list is cut.
+- Every tool refuses an argument it doesn't take, or a missing required one, instead of answering for its defaults.
+- `symbol_context` takes `Class.method`, as `read_symbol` does.
+- `agent_rules` finds a rule written differently in another file (it shares the rule's rare words), and calls that drift, not a missing rule.
+- `why` skips the headings and comments a pull request template leaves in a squash commit's body.
+- `check_changes` without a checks file answers `ok: null`, not a pass, and lists the checks the repository already has: pre-commit, type checkers and linters, package scripts, its own check scripts.
+- `explore` splits a question's word that the code writes as two (`timezone` where the code says `localTime(at, zone)`).
+- A long line in hand-written Python or C# no longer makes the file count as minified and drop out of the index.
+
+| # | Request | What it does | Stage | Status |
+|---|---|---|---|---|
+| R10 | **Notes that start themselves** | The notes layer is empty until someone writes, so it gives nothing on day one. Draft notes from what the repository already says: the reason in the commits and pull requests that shaped a symbol, review threads that ended in a change, and an agent's own finding when it fixes something surprising. A person or the agent accepts each draft. | 1, 2 | planned |
+| R11 | **The repository's own checks, run** | From the checks it finds (pre-commit, type checkers, check scripts), draft `kind: command` entries for `.gittem/checks.yaml`, and have `gm verify` run pre-commit on the changed files. | 1 | planned: listed today, not drafted or run |
+| R12 | **Uses outside code** | Names used in templates (`{{ user.get_short_name }}`), config files and SQL, as uses of the symbol, with the language they're in. | 1 | planned |
+| R13 | **Data flow** | Where a value comes from and where it goes, within a function and across calls: from a request's input to a query or a response, from a setting to its uses. | 2 | planned |
+| R14 | **Explore without identifiers** | Plain-language questions find code that uses other words for the same thing (a report's time zone, where the code says `localTime(at, zone)`). Splitting compound words is the first step; matching by meaning needs a local model. | 2 | open |
+
+Consumers outside the repository (deployed firmware, old mobile builds, other repositories) are I10 above. Until it's built, `find_references` says it doesn't see them.
+
+Found by the read-by-symbol benchmark on five public repositories ([gittem.com/benchmarks](https://gittem.com/benchmarks/#read)), planned:
+
+- Generated code (`*.pb.go`) isn't indexed, so `read_symbol` can't show its functions. Indexing it on request, or for symbols only, would.
+- Code inside a Rust macro's braces (`cfg_rt_multi_thread! { … }`) isn't read, so its functions and their uses are missing.
+- `ast_search` stops at 500 matches without a way to page past them.
 
 ---
 
