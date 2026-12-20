@@ -760,7 +760,7 @@ def check_latency(gm, work, name, r, port, rng):
 
 
 INDEXED = {".py", ".rs", ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".cs"}
-SKIP_GLOBS = (".lock", ".min.js", ".map", ".svg")
+SKIP_GLOBS = (".lock", ".min.js", ".map", ".svg", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "go.sum")
 
 
 OUTSIDE = {**{e: "template" for e in "html htm jinja jinja2 j2 hbs handlebars mustache njk liquid erb twig tmpl tpl gotmpl ejs pug cshtml razor".split()},
@@ -786,6 +786,8 @@ def naming(src, name):
     `outside`, the name as a word in templates, config and SQL."""
     pat = re.compile(r"""["'`]([A-Za-z0-9_$]+[.:#/])*""" + re.escape(name) + r"""["'`]""")
     word = re.compile(r"(^|[^A-Za-z0-9_$])" + re.escape(name) + r"($|[^A-Za-z0-9_$])")
+    # Outside code a hyphen joins words into one name (`normalize-url`).
+    alone = re.compile(r"(^|[^A-Za-z0-9_$-])" + re.escape(name) + r"($|[^A-Za-z0-9_$-])")
     n = {"strings": 0, "outside": 0}
     for rel in git(src, "ls-files", "-z").split("\0"):
         if not rel or rel.endswith(SKIP_GLOBS):
@@ -804,7 +806,7 @@ def naming(src, name):
             continue
         lines = text.split("\n")
         if kind:
-            n["outside"] += sum(1 for line in lines if word.search(line))
+            n["outside"] += sum(1 for line in lines if alone.search(line))
         else:
             n["strings"] += sum(1 for line in lines if word.search(line) and pat.search(line))
     return n

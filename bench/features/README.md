@@ -46,7 +46,7 @@ python3 bench/features/run.py --summarize results/A.json results/B.json   # one 
 
 **`own-checks`.** The checks the repository already runs (R11). In a shared clone with a one-line change to its README, `gm check` without a checks file lists them with `kind: command` drafts. `gm verify --plan` must add the pre-commit hooks on the changed files when the repository has them and no workflow runs them. Then the drafts are pasted into `.gittem/checks.yaml`: every one must parse, and the next plan must run each once (or CI already runs the same command), with the pre-commit hooks not run twice. Nothing is run: both are plans.
 
-**`references`.** Up to six functions or methods per repository, sampled as `breaks` samples them (defined once, at least 6 letters, not in a test), through `gm tool find_references` from the clone. For each, the lines it lists under "Named in strings" must equal the lines a scan of our own finds: lines of tracked code files where a string literal is the name, alone or ending a dotted path, leaving out lock, minified, map and SVG files, and generated files by the index's rule. The lines under "Named outside code" must equal the scan's lines in templates, config and SQL that name it as a word. It records the answer's time and the callers named through a nested function. Then: `why` with a wrong argument must be refused; `check_changes`, with no checks file in any of these repositories, must not answer `ok: true`, and lists the checks it found; and the files of the index's languages with a line over 2,000 characters (all left out as minified before) against those the index leaves out now.
+**`references`.** Up to six functions or methods per repository, sampled as `breaks` samples them (defined once, at least 6 letters, not in a test), through `gm tool find_references` from the clone. For each, the lines it lists under "Named in strings" must equal the lines a scan of our own finds: lines of tracked code files where a string literal is the name, alone or ending a dotted path, leaving out lock files (`package-lock.json`, `pnpm-lock.yaml` and `go.sum` too), minified, map and SVG files, and generated files by the index's rule. The lines under "Named outside code" must equal the scan's lines in templates, config and SQL that name it as a word, not joined to another by a hyphen (`normalize-url` isn't `normalize`). It records the answer's time and the callers named through a nested function. Then: `why` with a wrong argument must be refused; `check_changes`, with no checks file in any of these repositories, must not answer `ok: true`, and lists the checks it found; and the files of the index's languages with a line over 2,000 characters (all left out as minified before) against those the index leaves out now.
 
 **`ready` (AS16).** The hub's own forge view lists open pull requests. For two that aren't drafts and one draft, it records `/api/ready`'s verdict next to GitHub's `mergeStateStatus` and `reviewDecision`. GitHub's merge state depends on who asks (`BLOCKED` often means only "you can't merge here"), so this is for reading side by side, not an oracle.
 
@@ -54,7 +54,7 @@ python3 bench/features/run.py --summarize results/A.json results/B.json   # one 
 
 ## Latest results
 
-Run on 2026-12-19 and 2026-12-20. `breaks` is from gm at `e50863b` (jellyfin at `d4184d1`), `effects` and `resources` from `7fbca3b`, `latency` and `routes` from `de73805`, `own-checks` from `37e4036`, `references` from `86184c3` and the commit after it, and `ready` and `failures` from the first run, at `9683864` (they read GitHub, and nothing they use has changed since). The tables are `results/latest.md`, made with `--summarize`, the later run winning.
+Run on 2026-12-19 and 2026-12-20. `breaks` is from gm at `e50863b` (jellyfin at `d4184d1`), `effects` and `resources` from `7fbca3b`, `latency` and `routes` from `de73805`, `own-checks` from `37e4036`, `references` from `c7e8c5f` and the commit after it, and `ready` and `failures` from the first run, at `9683864` (they read GitHub, and nothing they use has changed since). The tables are `results/latest.md`, made with `--summarize`, the later run winning.
 
 ### Breaks (AS13)
 
@@ -168,27 +168,27 @@ Run on 2026-12-19 and 2026-12-20. `breaks` is from gm at `e50863b` (jellyfin at 
 
 ### References
 
-| repo | find_references p50 | string uses listed / scanned | answers with qualified callers | wrong argument refused | check_changes without config | long-line files / minified now |
-|---|---|---|---|---|---|---|
-| scikit-learn | 0.55 s | 0 / 0 | 1 of 6 | yes | ok: None; pre-commit hooks | 2 / 0 |
-| caddy | 0.31 s | 0 / 0 | 4 of 6 | yes | ok: None; pre-commit hooks, golangci-lint | 1 / 1 |
-| prometheus | 0.43 s | 0 / 0 | 4 of 6 | yes | ok: None; golangci-lint, scripts/check-go-mod-version.sh | 1 / 0 |
-| django | 0.53 s | 3 / 3 | 3 of 6 | yes | ok: None; pre-commit hooks, scripts/check_migrations.py, scripts/verify_release.sh | 4 / 0 |
-| tokio | 0.52 s | 0 / 0 | 3 of 6 | yes | ok: None; clippy | 0 / 0 |
-| vue-core | 0.27 s | 4 / 4 | 2 of 6 | yes | ok: None; package.json `lint`, package.json `check`, scripts/verify-commit.js, scripts/verify-treeshaking.js | 0 / 0 |
-| preact | 0.31 s | 0 / 0 | 2 of 6 | yes | ok: None; package.json `lint`, package.json `format:check` | 0 / 0 |
-| docusaurus | 0.52 s | 3 / 3 | 1 of 6 | yes | ok: None; package.json `lint` | 3 / 0 |
-| gson | – | 0 / 0 | 0 of 0 | yes | ok: None; none found | 0 / 0 |
-| jellyfin | 0.28 s | 1 / 1 | 6 of 6 | yes | ok: None; none found | 0 / 0 |
-| okhttp | – | 0 / 0 | 0 of 0 | yes | ok: None; none found | 0 / 0 |
-| laravel | – | 0 / 0 | 0 of 0 | yes | ok: None; none found | 1 / 0 |
-| jekyll | 0.26 s | 0 / 0 | 0 of 6 | yes | ok: None; none found | 2 / 2 |
-| redis | 0.44 s | 0 / 0 | 5 of 6 | yes | ok: None; none found | 0 / 0 |
-| ruff | 0.92 s | 1 / 1 | 2 of 6 | yes | ok: None; pre-commit hooks, ruff, clippy, scripts/check_docs_formatted.py, scripts/check_ecosystem.py | 2 / 0 |
-| vscode | 2.11 s | 1 / 1 | 5 of 6 | yes | ok: None; none found | 49 / 5 |
-| kubernetes | 1.52 s | 0 / 0 | 2 of 6 | yes | ok: None; make lint | 20 / 0 |
+| repo | find_references p50 | string uses listed / scanned | outside code listed / scanned | answers with qualified callers | wrong argument refused | check_changes without config | long-line files / minified now |
+|---|---|---|---|---|---|---|---|
+| prometheus | 0.51 s | 0 / 0 | 0 / 0 | 4 of 6 | yes | ok: None; golangci-lint, scripts/check-go-mod-version.sh | 1 / 0 |
+| scikit-learn | 0.52 s | 0 / 0 | 0 / 0 | 1 of 6 | yes | ok: None; pre-commit hooks | 2 / 0 |
+| django | 0.44 s | 0 / 0 | 7 / 7 | 3 of 6 | yes | ok: None; pre-commit hooks, scripts/check_migrations.py, scripts/verify_release.sh | 4 / 0 |
+| caddy | 0.29 s | 0 / 0 | 1 / 1 | 4 of 6 | yes | ok: None; pre-commit hooks, golangci-lint | 1 / 1 |
+| tokio | 0.54 s | 4 / 4 | 0 / 0 | 3 of 6 | yes | ok: None; clippy | 0 / 0 |
+| vue-core | 0.24 s | 4 / 4 | 0 / 0 | 2 of 6 | yes | ok: None; package.json `lint`, package.json `check`, scripts/verify-commit.js, scripts/verify-treeshaking.js | 0 / 0 |
+| preact | 0.18 s | 0 / 0 | 0 / 0 | 2 of 6 | yes | ok: None; package.json `lint`, package.json `format:check` | 0 / 0 |
+| docusaurus | 0.48 s | 3 / 3 | 0 / 0 | 1 of 6 | yes | ok: None; package.json `lint` | 3 / 0 |
+| gson | – | 0 / 0 | 0 / 0 | 0 of 0 | yes | ok: None; none found | 0 / 0 |
+| jellyfin | 0.21 s | 1 / 1 | 0 / 0 | 6 of 6 | yes | ok: None; none found | 0 / 0 |
+| okhttp | – | 0 / 0 | 0 / 0 | 0 of 0 | yes | ok: None; none found | 0 / 0 |
+| laravel | – | 0 / 0 | 0 / 0 | 0 of 0 | yes | ok: None; none found | 1 / 0 |
+| ruff | 0.92 s | 1 / 1 | 0 / 0 | 2 of 6 | yes | ok: None; pre-commit hooks, ruff, clippy, scripts/check_docs_formatted.py, scripts/check_ecosystem.py | 2 / 0 |
+| jekyll | 0.87 s | 0 / 0 | 2 / 2 | 0 of 6 | yes | ok: None; none found | 2 / 2 |
+| redis | 0.34 s | 0 / 0 | 0 / 0 | 5 of 6 | yes | ok: None; none found | 0 / 0 |
+| vscode | 2.19 s | 1 / 1 | 0 / 0 | 5 of 6 | yes | ok: None; none found | 49 / 5 |
+| kubernetes | 1.54 s | 0 / 0 | 0 / 0 | 2 of 6 | yes | ok: None; make lint | 20 / 0 |
 
-Times are with gm at `86184c3` plus the fixed-word search: vue-core, docusaurus, django, prometheus, ruff, vscode and kubernetes ran with it, the rest the run before with a slower regular-expression search (counts are the same; times there are up to 0.3 s higher). The same binary without the string search took 1.72 s on vscode and 1.02 s on kubernetes, so the search costs 0.4–0.5 s on the largest repositories. gson and okhttp are Java, and laravel PHP, which the index doesn't read.
+Times are with gm at `c7e8c5f` plus the lock-file and hyphen fix that follows it. The string search costs 0.4–0.5 s on the largest repositories (vscode, kubernetes). gson and okhttp are Java, and laravel PHP, which the index doesn't read.
 
 ### Ready (AS16) and failures (AS12)
 
@@ -221,7 +221,7 @@ Times are with gm at `86184c3` plus the fixed-word search: vue-core, docusaurus,
 ## What these results say
 
 **References (from the second field report):**
-- The strings `find_references` lists matched a scan of our own on every repository: 13 lines over 84 symbols.
+- The strings `find_references` lists matched a scan of our own on every repository: 14 lines over 84 symbols. So did the lines it lists in templates, config and SQL: 10, from django's `{% spaceless %}` tag in its templates, caddy's `.OriginalReq` in a template and jekyll's docs config. A first run listed 107 for preact's `normalize`, 97 of them lines of `package-lock.json` naming `normalize-url`; lock files and hyphenated names are left out since.
 - A wrong argument was refused on all 17.
 - No repository has a checks file, and `check_changes` answered `ok: null` on each. It found the repository's own checks on 10: pre-commit hooks, golangci-lint, ruff, clippy, package lint scripts, `make lint` and check scripts such as django's `scripts/check_migrations.py`.
 - 85 files with a line over 2,000 characters were all left out of the index as minified before. 8 still are, in vscode, caddy and jekyll: JavaScript or TypeScript made mostly of long lines.
