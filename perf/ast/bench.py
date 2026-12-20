@@ -227,13 +227,18 @@ def main():
                              g_head=text[:300]))
         for q, pat, regex in shapes:
             out, t1 = rg(repo, ["-t", ftype, "-e", regex])
-            text, dt, err = mcp.tool("ast_search", {"pattern": pat, "lang": a.lang, "project": project, "limit": 1000})
+            # ast_search shows up to 500 matches a page: to get the whole answer, as grep does, page
+            # with the offset each answer names, and count every page.
+            args = {"pattern": pat, "lang": a.lang, "project": project, "limit": 500}
+            text, dt, err = mcp.tool("ast_search", args)
+            size, calls, head = len(text), 1, text[:300]
             mm = re.search(r"(\d+) match(?:es)? in (\d+) files?", text)
-            # ast_search shows at most 500 matches ("; first 500"): such a row isn't the same answer as grep's, so totals leave it out.
+            while not err and (nxt := re.search(r"pass offset=(\d+)", text.split("\n", 1)[0])):
+                text, d2, err = mcp.tool("ast_search", dict(args, offset=int(nxt.group(1))))
+                size, calls, dt = size + len(text), calls + 1, dt + d2
             rows.append(dict(kind="search", q=q, pattern=pat, regex=regex, grep_lines=len(out.splitlines()), ast_matches=int(mm.group(1)) if mm else None,
-                             capped="; first " in text.split("\n", 1)[0],
-                             base_bytes=len(out), base_ms=round(t1 * 1000), base_calls=1, g_bytes=len(text), g_ms=round(dt * 1000), g_calls=1, error=bool(err),
-                             g_head=text[:300]))
+                             base_bytes=len(out), base_ms=round(t1 * 1000), base_calls=1, g_bytes=size, g_ms=round(dt * 1000), g_calls=calls, error=bool(err),
+                             g_head=head))
     finally:
         mcp.close()
         if hub:
@@ -243,7 +248,7 @@ def main():
     for r in rows:
         win = tok(r["window_bytes"]) if "window_bytes" in r else ""
         note = f"{r['files']} files" if "files" in r else (f"grep {r['grep_lines']} lines, ast {r['ast_matches']} matches" if r["kind"] == "search" else "")
-        flag = " ERROR" if r["error"] else " CAPPED" if r.get("capped") else ""
+        flag = " ERROR" if r["error"] else f" {r['g_calls']} pages" if r.get("g_calls", 1) > 1 else ""
         print(f"{r['q'][:40]:<40} {tok(r['base_bytes']):>13} {win:>7} {tok(r['g_bytes']):>7} {r['g_ms']:>5}  {note}{flag}")
     # Totals compare like answers only: a question gittem got wrong, or answered in part, is counted but not summed.
     totals = {}
@@ -251,7 +256,7 @@ def main():
         rs = [r for r in rows if r["kind"] == kind]
         if not rs:
             continue
-        ok = [r for r in rs if not r["error"] and not r.get("capped")]
+        ok = [r for r in rs if not r["error"]]
         b, g = sum(r["base_bytes"] for r in ok), sum(r["g_bytes"] for r in ok)
         totals[kind] = dict(questions=len(rs), compared=len(ok), base_tokens=tok(b), g_tokens=tok(g), errors=sum(r["error"] for r in rs))
         if kind == "read":
