@@ -260,7 +260,7 @@ Answers from the index get a second text part when they may be missing something
 `src/app.py` has changed on disk since gittem indexed it: lines here may be off, so read it before editing. 2 other files changed since the last index and aren't in this answer yet: `src/batch.py`, `web/ok.js`. gittem is reindexing now.
 ```
 
-It names files the index couldn't read (over 8 MB, minified, not UTF-8, or not parsed) where they matter to the answer, each once per session. An agent working in another checkout than the indexed one, such as a worktree, is told once that search results and references come from the indexed checkout.
+It names files the index couldn't read (over 8 MB, minified JavaScript or TypeScript, not UTF-8, or not parsed) where they matter to the answer, each once per session. An agent working in another checkout than the indexed one, such as a worktree, is told once that search results and references come from the indexed checkout.
 
 ### `code_summary`
 
