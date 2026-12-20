@@ -54,15 +54,18 @@ pub(super) async fn find_references(c: &Client, args: &Value) -> anyhow::Result<
 
 /// Lines of the checkout where a string literal is the name, alone or at the end of a dotted path
 /// (`"name"`, `'Class.name'`, `"pkg.mod:Class.name"`), grouped by file; empty when there are none
-/// or git can't search.
+/// or git can't search. Tracked files through `git grep` for the bare word (a fixed string, so
+/// 0.1-0.5 s on 20,000 files), the checkout's new files read directly, then the pattern.
 fn in_strings(root: &std::path::Path, name: &str) -> String {
     if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$') {
         return String::new();
     }
-    let q = "[\"'`]";
-    let pattern = format!("{q}([A-Za-z0-9_$]+[.:#/])*{}{q}", name.replace('$', "\\$"));
+    let Ok(re) = regex::Regex::new(&format!(r#"["'`]([A-Za-z0-9_$]+[.:#/])*{}["'`]"#, regex::escape(name))) else {
+        return String::new();
+    };
+    let skip = |p: &str| [".lock", ".min.js", ".map", ".svg"].iter().any(|x| p.ends_with(x));
     let Ok(out) = std::process::Command::new("git")
-        .args(["-c", "core.fsmonitor=false", "grep", "-n", "-I", "-E", "--untracked", "-e", &pattern, "--"])
+        .args(["-c", "core.fsmonitor=false", "grep", "-n", "-I", "-F", "-w", "-e", name, "--"])
         .args([".", ":!*.lock", ":!*.min.js", ":!*.map", ":!*.svg"])
         .current_dir(root)
         .env("GIT_OPTIONAL_LOCKS", "0")
@@ -71,22 +74,43 @@ fn in_strings(root: &std::path::Path, name: &str) -> String {
         return String::new();
     };
     let text = String::from_utf8_lossy(&out.stdout);
-    let mut hits: Vec<(&str, &str, &str)> = text
+    let mut hits: Vec<(String, String, String)> = text
         .lines()
         .filter_map(|l| {
             let (path, rest) = l.split_once(':')?;
             let (line, code) = rest.split_once(':')?;
-            Some((path, line, code.trim()))
+            re.is_match(code).then(|| (path.to_string(), line.to_string(), code.trim().to_string()))
         })
         .collect();
+    // Files git doesn't track yet (a new test that mocks the name).
+    let changed = my_changed_paths();
+    let mut new: Vec<&str> = changed.split(',').filter(|p| !p.is_empty() && !p.ends_with('/') && !skip(p)).collect();
+    if !new.is_empty() {
+        let mut a = vec!["ls-files", "--"];
+        a.extend(new.iter().copied());
+        let tracked: std::collections::HashSet<String> =
+            crate::git::run(root, &a).unwrap_or_default().lines().map(str::to_string).collect();
+        new.retain(|p| !tracked.contains(*p));
+    }
+    for p in new {
+        let Ok(content) = std::fs::read(root.join(p)) else { continue };
+        if content.len() > 8 << 20 || content[..content.len().min(8000)].contains(&0) {
+            continue;
+        }
+        for (i, l) in String::from_utf8_lossy(&content).lines().enumerate() {
+            if re.is_match(l) {
+                hits.push((p.to_string(), (i + 1).to_string(), l.trim().to_string()));
+            }
+        }
+    }
     // Tests last, as with the uses.
-    hits.sort_by_key(|h| crate::index::is_test_path(h.0));
+    hits.sort_by_key(|h| crate::index::is_test_path(&h.0));
     // A common word (`"id"`, `"get"`) names many things in strings: a count, not a page of noise.
     let shown = if hits.len() > 200 { 0 } else { hits.len().min(20) };
     let mut out = String::new();
     let mut last = "";
     for (path, line, code) in &hits[..shown] {
-        if *path != last {
+        if path != last {
             out.push_str(&format!("{path}\n"));
             last = path;
         }
@@ -95,7 +119,7 @@ fn in_strings(root: &std::path::Path, name: &str) -> String {
     if hits.len() > shown {
         let more =
             if shown == 0 { format!("{} lines", hits.len()) } else { format!("… {} more lines", hits.len() - shown) };
-        out.push_str(&format!("{more} (`git grep -nE '{pattern}'`)\n"));
+        out.push_str(&format!("{more} (`git grep -nw {name}`, the quoted ones)\n"));
     }
     out.trim_end().to_string()
 }
