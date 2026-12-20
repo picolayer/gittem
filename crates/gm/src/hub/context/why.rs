@@ -112,24 +112,7 @@ pub fn why(hub: &Hub, q: &NotesRequest) -> Result<Value, String> {
             let f: Vec<&str> = b.trim_start_matches('\n').splitn(5, '\u{1f}').collect();
             let (hash, date, author, subject) = (f.first()?, f.get(1)?, f.get(2)?, f.get(3)?);
             // `-L` without a patch still prints the commit; the body runs to the next record.
-            let body: String = f
-                .get(4)
-                .unwrap_or(&"")
-                .split("\n\n")
-                .map(str::trim)
-                // Not trailers (`Signed-off-by: …`) or conversion stubs (`--HG--`, `git-svn-id: …`).
-                .find(|p| {
-                    !p.is_empty()
-                        && !p.starts_with("--HG--")
-                        && !p.lines().all(|l| {
-                            l.contains(": ")
-                                && l.split(':').next().is_some_and(|k| !k.trim().contains(' ') || k.ends_with("-by"))
-                        })
-                })
-                .unwrap_or("")
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
+            let body = reason(f.get(4).unwrap_or(&""));
             let body = if body.chars().count() > 300 {
                 format!("{}…", body.chars().take(299).collect::<String>())
             } else {
@@ -188,4 +171,52 @@ pub fn why(hub: &Hub, q: &NotesRequest) -> Result<Value, String> {
         "commits": commits,
         "docs": docs,
     }))
+}
+
+/// The reason in a commit message's body: its first paragraph of prose. Not trailers
+/// (`Signed-off-by: …`), conversion stubs (`--HG--`, `git-svn-id: …`), or the headings and comments
+/// of a pull request template (`## Summary`, `<!-- … -->`) that squash merges copy into the body.
+fn reason(body: &str) -> String {
+    let heading = regex::Regex::new(r"^#{1,6}(\s|$)").unwrap();
+    let mut in_comment = false;
+    let mut kept: Vec<&str> = Vec::new();
+    for l in body.lines() {
+        let t = l.trim();
+        if in_comment || t.starts_with("<!--") {
+            in_comment = !t.contains("-->");
+            kept.push("");
+            continue;
+        }
+        kept.push(if heading.is_match(t) { "" } else { l });
+    }
+    kept.join("\n")
+        .split("\n\n")
+        .map(str::trim)
+        .find(|p| {
+            !p.is_empty()
+                && !p.starts_with("--HG--")
+                && !p.lines().all(|l| {
+                    l.contains(": ")
+                        && l.split(':').next().is_some_and(|k| !k.trim().contains(' ') || k.ends_with("-by"))
+                })
+        })
+        .unwrap_or("")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn reason_skips_template_headings() {
+        let body = "## Summary\n\n<!-- What does this change? -->\nCache the parsed config so reloads are cheap.\n\n## Test plan\n- unit tests";
+        assert_eq!(super::reason(body), "Cache the parsed config so reloads are cheap.");
+        assert_eq!(
+            super::reason("### Why\nThe old timeout was too short.\n\nSigned-off-by: A <a@b>"),
+            "The old timeout was too short."
+        );
+        assert_eq!(super::reason("Signed-off-by: A <a@b>"), "");
+        assert_eq!(super::reason("Fix #3 in the parser."), "Fix #3 in the parser.");
+    }
 }

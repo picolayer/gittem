@@ -160,7 +160,7 @@ The team's [notes](../guide/agents.md#notes) on the code. Hooks already show the
 
 ### `why`
 
-Why code is like it is: the team's notes on it, inside it and around it (its class, file, folders, the repository); the commits that changed its lines, newest first, with the pull request their subject names and the first paragraph of their message; and the docs that name its file or its name. Each item says where it comes from. For a function or block, git follows its lines back through history (`git log -L`); for a file or folder, their history.
+Why code is like it is: the team's notes on it, inside it and around it (its class, file, folders, the repository); the commits that changed its lines, newest first, with the pull request their subject names and the first paragraph of their message (past the headings and comments a pull request template leaves in a squash commit); and the docs that name its file or its name. Each item says where it comes from. For a function or block, git follows its lines back through history (`git log -L`); for a file or folder, their history.
 
 | Parameter | Type | |
 |---|---|---|
