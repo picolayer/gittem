@@ -394,6 +394,10 @@ pub(super) fn notes_place(hub: &Hub, q: &NotesRequest) -> Result<(Arc<Project>, 
 
 /// Answer one moment. Blocking: git and file reads; call from `spawn_blocking`.
 pub fn answer(hub: &Hub, req: &Request) -> Answer {
+    crate::git::memoized(|| answer_now(hub, req))
+}
+
+fn answer_now(hub: &Hub, req: &Request) -> Answer {
     let t = Instant::now();
     let mut a = Answer { moment: req.moment.clone(), ..Default::default() };
     // A turn no person typed (a background task's notification) gets nothing.

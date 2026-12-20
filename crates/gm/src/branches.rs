@@ -190,13 +190,23 @@ pub fn important(root: &Path, s: &Settings) -> Vec<String> {
 
 fn important_from(root: &Path, s: &Settings, remote: Option<&str>, default: Option<String>) -> Vec<String> {
     let mut out: Vec<String> = default.into_iter().collect();
-    let extra: Vec<String> = match &s.keep_current {
-        Some(list) => list.clone(),
-        None => ["main", "master", "develop", "dev", "staging"]
-            .iter()
-            .filter(|b| remote.is_some_and(|r| sha(root, &format!("{r}/{b}")).is_some()))
-            .map(|b| b.to_string())
-            .collect(),
+    let extra: Vec<String> = match (&s.keep_current, remote) {
+        (Some(list), _) => list.clone(),
+        (None, None) => vec![],
+        // The usual long-lived names the remote has, in one call.
+        (None, Some(r)) => {
+            let refs: Vec<String> = ["main", "master", "develop", "dev", "staging"]
+                .iter()
+                .map(|b| format!("refs/remotes/{r}/{b}"))
+                .collect();
+            let mut args = vec!["for-each-ref", "--format=%(refname)"];
+            args.extend(refs.iter().map(String::as_str));
+            let have = git::read(root, &args).unwrap_or_default();
+            refs.iter()
+                .filter(|r| have.lines().any(|l| l == r.as_str()))
+                .filter_map(|r| r.rsplit('/').next().map(str::to_string))
+                .collect()
+        }
     };
     for b in extra {
         if !out.contains(&b) {
