@@ -266,8 +266,8 @@ function RepositoryChecks({ items }: { items: ExistingCheck[] }) {
       <p className="-mt-1 text-xs text-muted-foreground">
         Found in its config files and scripts. Nothing runs them for a change
         yet: pasted into <Mono>.gittem/checks.yaml</Mono> as{" "}
-        <Mono>kind: command</Mono> checks, <Mono>gm verify</Mono> runs them
-        with CI's steps.
+        <Mono>kind: command</Mono> checks, <Mono>gm verify</Mono> runs them with
+        CI's steps.
       </p>
       <ul className="flex flex-col divide-y rounded-xl border bg-card">
         {items.map((e) => (
@@ -277,9 +277,11 @@ function RepositoryChecks({ items }: { items: ExistingCheck[] }) {
           >
             <span className="text-sm font-medium">{e.name}</span>
             <Mono className="min-w-0 text-[12px] break-all">{e.run}</Mono>
-            <span className="ml-auto font-mono text-[11px] text-muted-foreground">
-              {e.from}
-            </span>
+            {e.from !== e.name && (
+              <span className="ml-auto font-mono text-[11px] text-muted-foreground">
+                {e.from}
+              </span>
+            )}
           </li>
         ))}
       </ul>
