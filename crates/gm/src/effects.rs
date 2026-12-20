@@ -84,14 +84,10 @@ static CREATE_DB: LazyLock<Regex> =
 pub fn recognize(command: &str, output: &str) -> Vec<Effect> {
     let mut out = Vec::new();
     for c in crate::text::shell_commands(command) {
-        let mut words: Vec<&str> = c.words.iter().map(String::as_str).collect();
-        // A `case` arm's label: `dnf)  dnf install -y git ;;`.
-        if words.len() > 1 && words[0].ends_with(')') && !words[0].contains('(') {
-            words.remove(0);
-        }
-        // `FOO=1 cmd`: assignments first; a flag that keeps test data is an effect of its own.
-        let assigned = words.iter().take_while(|w| is_assignment(w)).count();
-        for a in &words[..assigned] {
+        let words: Vec<&str> = c.words.iter().map(String::as_str).collect();
+        let peeled = crate::text::peel(&words, c.background);
+        // `FOO=1 cmd`: a flag that keeps test data is an effect of its own.
+        for a in &peeled.assigned {
             let (k, v) = a.split_once('=').unwrap_or((a, ""));
             if k.to_ascii_uppercase().contains("KEEP")
                 && matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes")
@@ -99,48 +95,10 @@ pub fn recognize(command: &str, output: &str) -> Vec<Effect> {
                 out.push(effect("kept_data", format!("kept what the run made (`{a}`): drop it when done"), None));
             }
         }
-        let plain = without_redirects(&words[assigned..]);
-        let mut rest = plain.as_slice();
-        let mut background = c.background;
+        let rest = peeled.rest.as_slice();
+        let background = peeled.background;
         // Where `xargs` reads the arguments it adds from.
-        let mut fed: Option<String> = None;
-        // Wrappers that run the command after them.
-        while let Some((w, tail)) = rest.split_first() {
-            match w.rsplit('/').next().unwrap_or(w) {
-                "sudo" | "time" | "exec" | "command" => rest = tail,
-                "xargs" => {
-                    let (skip, file) = xargs_options(tail);
-                    fed = Some(file.map_or("its input".into(), |f| format!("`{f}`")));
-                    rest = &tail[skip..];
-                }
-                // `timeout 300 cmd`, `nice -n 10 cmd`, `retry -t 3 cmd`, `./ci/apt-retry.sh cmd`.
-                n if matches!(n, "timeout" | "nice") || n.contains("retry") => {
-                    let valued: &[&str] = match n {
-                        "timeout" => &["-s", "--signal", "-k", "--kill-after"],
-                        "nice" => &["-n", "--adjustment"],
-                        _ => &["-t", "--times", "-n", "--tries", "-d", "--delay", "-s", "--sleep"],
-                    };
-                    let mut i = 0;
-                    while let Some(a) = tail.get(i) {
-                        if valued.contains(a) {
-                            i += 2;
-                        } else if a.starts_with('-') || a.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-                            i += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    rest = &tail[i.min(tail.len())..];
-                }
-                "nohup" | "setsid" => {
-                    background = true;
-                    rest = tail;
-                }
-                "env" => rest = &tail[tail.iter().take_while(|w| is_assignment(w)).count()..],
-                "npx" | "bunx" | "pnpx" => rest = &tail[tail.iter().take_while(|w| w.starts_with('-')).count()..],
-                _ => break,
-            }
-        }
+        let fed: Option<String> = peeled.fed.map(|f| f.map_or("its input".into(), |f| format!("`{f}`")));
         let Some((prog, args)) = rest.split_first() else { continue };
         let prog = prog.rsplit('/').next().unwrap_or(prog);
         let before = out.len();
@@ -175,26 +133,6 @@ pub fn recognize(command: &str, output: &str) -> Vec<Effect> {
         }
     }
     unique
-}
-
-/// The words without redirections (`> log`, `2>&1`, `<in`).
-fn without_redirects<'a>(words: &[&'a str]) -> Vec<&'a str> {
-    let mut out = Vec::new();
-    let mut it = words.iter();
-    while let Some(w) = it.next() {
-        let digits = w.trim_start_matches(|c: char| c.is_ascii_digit());
-        let redirect = digits.starts_with(['>', '<']) || w.starts_with("&>");
-        if !redirect {
-            out.push(*w);
-        } else if matches!(digits.trim_start_matches('&'), ">" | ">>" | "<" | "<<" | "<<<") {
-            it.next(); // its file is the next word
-        }
-    }
-    out
-}
-
-fn is_assignment(w: &str) -> bool {
-    w.split_once('=').is_some_and(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
 }
 
 /// The arguments that aren't options, skipping the values of the options listed in `valued`.
@@ -821,7 +759,7 @@ pub fn may_undo(command: &str) -> bool {
     ];
     crate::text::shell_commands(command).iter().any(|c| {
         let w: Vec<&str> =
-            c.words.iter().map(String::as_str).skip_while(|w| is_assignment(w) || *w == "sudo").collect();
+            c.words.iter().map(String::as_str).skip_while(|w| crate::text::is_assignment(w) || *w == "sudo").collect();
         let prog = w.first().map(|p| p.rsplit('/').next().unwrap_or(p)).unwrap_or("");
         matches!(prog, "pkill" | "kill" | "killall" | "dropdb")
             || (prog == "psql" && command.to_ascii_lowercase().contains("drop database"))
@@ -838,7 +776,7 @@ pub fn undoes(command: &str, undo: &str) -> bool {
     let Some((prog, rest)) = needed.split_first() else { return false };
     crate::text::shell_commands(command).iter().any(|c| {
         let w: Vec<&str> =
-            c.words.iter().map(String::as_str).skip_while(|w| is_assignment(w) || *w == "sudo").collect();
+            c.words.iter().map(String::as_str).skip_while(|w| crate::text::is_assignment(w) || *w == "sudo").collect();
         w.first().is_some_and(|p| p.rsplit('/').next() == Some(prog))
             && rest.iter().all(|n| {
                 w.iter().any(|x| {
@@ -848,32 +786,6 @@ pub fn undoes(command: &str, undo: &str) -> bool {
                 })
             })
     })
-}
-
-/// How many words of `xargs`'s options come before its command, and the file `-a` reads.
-fn xargs_options<'a>(args: &[&'a str]) -> (usize, Option<&'a str>) {
-    let valued =
-        ["-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter", "--max-args", "--max-procs"];
-    let (mut i, mut file) = (0, None);
-    while let Some(a) = args.get(i) {
-        if *a == "--" {
-            return (i + 1, file);
-        }
-        if !a.starts_with('-') {
-            break;
-        }
-        if let Some(f) = a.strip_prefix("--arg-file=") {
-            file = Some(f);
-        }
-        if valued.contains(a) {
-            if matches!(*a, "-a" | "--arg-file") {
-                file = args.get(i + 1).copied();
-            }
-            i += 1;
-        }
-        i += 1;
-    }
-    (i.min(args.len()), file)
 }
 
 /// The command that removes what a system package manager's install added.

@@ -151,6 +151,115 @@ pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
     out
 }
 
+/// A simple command with what runs it peeled off: a `case` arm's label, `FOO=1` assignments,
+/// redirections, and wrappers that run the command after them (`sudo`, `time`, `env A=1`,
+/// `timeout 60`, `nice -n 5`, retry scripts, `xargs`, `nohup`, `npx`).
+#[derive(Debug, Default, PartialEq)]
+pub struct Peeled<'a> {
+    pub assigned: Vec<&'a str>,
+    /// The program and its arguments.
+    pub rest: Vec<&'a str>,
+    /// Sent to the background: a lone `&`, `nohup` or `setsid`.
+    pub background: bool,
+    /// Run by `xargs`: the file it reads the arguments it adds from (`-a`), None for its input.
+    pub fed: Option<Option<&'a str>>,
+}
+
+pub fn peel<'a>(words: &[&'a str], background: bool) -> Peeled<'a> {
+    let mut words = words;
+    // A `case` arm's label: `dnf)  dnf install -y git ;;`.
+    if words.len() > 1 && words[0].ends_with(')') && !words[0].contains('(') {
+        words = &words[1..];
+    }
+    let assigned = words.iter().take_while(|w| is_assignment(w)).count();
+    let plain = without_redirects(&words[assigned..]);
+    let mut rest = plain.as_slice();
+    let (mut background, mut fed) = (background, None);
+    while let Some((w, tail)) = rest.split_first() {
+        match w.rsplit('/').next().unwrap_or(w) {
+            "sudo" | "time" | "exec" | "command" => rest = tail,
+            "xargs" => {
+                let (skip, file) = xargs_options(tail);
+                fed = Some(file);
+                rest = &tail[skip..];
+            }
+            // `timeout 300 cmd`, `nice -n 10 cmd`, `retry -t 3 cmd`, `./ci/apt-retry.sh cmd`.
+            n if matches!(n, "timeout" | "nice") || n.contains("retry") => {
+                let valued: &[&str] = match n {
+                    "timeout" => &["-s", "--signal", "-k", "--kill-after"],
+                    "nice" => &["-n", "--adjustment"],
+                    _ => &["-t", "--times", "-n", "--tries", "-d", "--delay", "-s", "--sleep"],
+                };
+                let mut i = 0;
+                while let Some(a) = tail.get(i) {
+                    if valued.contains(a) {
+                        i += 2;
+                    } else if a.starts_with('-') || a.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                        i += 1;
+                    } else {
+                        break;
+                    }
+                }
+                rest = &tail[i.min(tail.len())..];
+            }
+            "nohup" | "setsid" => {
+                background = true;
+                rest = tail;
+            }
+            "env" => rest = &tail[tail.iter().take_while(|w| is_assignment(w)).count()..],
+            "npx" | "bunx" | "pnpx" => rest = &tail[tail.iter().take_while(|w| w.starts_with('-')).count()..],
+            _ => break,
+        }
+    }
+    Peeled { assigned: words[..assigned].to_vec(), rest: rest.to_vec(), background, fed }
+}
+
+/// The words without redirections (`> log`, `2>&1`, `<in`).
+pub fn without_redirects<'a>(words: &[&'a str]) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    let mut it = words.iter();
+    while let Some(w) = it.next() {
+        let digits = w.trim_start_matches(|c: char| c.is_ascii_digit());
+        let redirect = digits.starts_with(['>', '<']) || w.starts_with("&>");
+        if !redirect {
+            out.push(*w);
+        } else if matches!(digits.trim_start_matches('&'), ">" | ">>" | "<" | "<<" | "<<<") {
+            it.next(); // its file is the next word
+        }
+    }
+    out
+}
+
+pub fn is_assignment(w: &str) -> bool {
+    w.split_once('=').is_some_and(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+}
+
+/// How many words of `xargs`'s options come before its command, and the file `-a` reads.
+pub fn xargs_options<'a>(args: &[&'a str]) -> (usize, Option<&'a str>) {
+    let valued =
+        ["-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter", "--max-args", "--max-procs"];
+    let (mut i, mut file) = (0, None);
+    while let Some(a) = args.get(i) {
+        if *a == "--" {
+            return (i + 1, file);
+        }
+        if !a.starts_with('-') {
+            break;
+        }
+        if let Some(f) = a.strip_prefix("--arg-file=") {
+            file = Some(f);
+        }
+        if valued.contains(a) {
+            if matches!(*a, "-a" | "--arg-file") {
+                file = args.get(i + 1).copied();
+            }
+            i += 1;
+        }
+        i += 1;
+    }
+    (i.min(args.len()), file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
