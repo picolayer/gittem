@@ -331,7 +331,8 @@ impl Engine {
         self.sessions.lock().unwrap().get(session).map(|s| s.started_at).filter(|t| *t > 0)
     }
 
-    /// The newest agent session the hooks saw working in `dir` (or a folder in it): (session, agent).
+    /// The newest agent session the hooks saw working in the checkout `dir` (there or in a folder
+    /// of it, but not in another checkout nested in it): (session, agent).
     pub fn session_in(&self, dir: &Path) -> Option<(String, String)> {
         let l = self.ledger.lock().unwrap();
         l.iter().rev().find_map(|e| {
@@ -339,8 +340,8 @@ impl Engine {
             let s = e["session"]
                 .as_str()
                 .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))?;
-            (cwd.starts_with(dir) || dir.starts_with(cwd))
-                .then(|| (s.to_string(), e["agent"].as_str().unwrap_or("").to_string()))
+            let nested = || cwd.ancestors().take_while(|a| *a != dir).any(|a| a.join(".git").exists());
+            (cwd.starts_with(dir) && !nested()).then(|| (s.to_string(), e["agent"].as_str().unwrap_or("").to_string()))
         })
     }
 
@@ -901,5 +902,25 @@ mod tests {
         let stop = ask("stop", None, vec![], Some("s1"));
         assert!(stop.block.as_deref().is_some_and(|b| b.contains("without running tests")), "{stop:?}");
         let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn a_checkouts_session_is_the_one_that_works_in_it() {
+        let main = std::env::temp_dir().join(format!("gm-sessin-{}", uuid::Uuid::new_v4()));
+        let wt = main.join(".claude/worktrees/fix");
+        std::fs::create_dir_all(wt.join("src")).unwrap();
+        std::fs::create_dir_all(main.join(".git")).unwrap();
+        std::fs::write(wt.join(".git"), "gitdir: elsewhere\n").unwrap();
+        let e = Engine::default();
+        let seen = |session: &str, cwd: &Path| {
+            e.ledger.lock().unwrap().push(json!({ "session": session, "agent": "Claude Code", "cwd": cwd }));
+        };
+        let of = |dir: &Path| e.session_in(dir).map(|(s, _)| s);
+        seen("in-main", &main);
+        assert_eq!(of(&wt), None, "a session in a parent folder isn't the worktree's");
+        seen("in-worktree", &wt.join("src"));
+        assert_eq!(of(&wt).as_deref(), Some("in-worktree"));
+        assert_eq!(of(&main).as_deref(), Some("in-main"), "nor is a nested worktree's session the main checkout's");
+        let _ = std::fs::remove_dir_all(&main);
     }
 }
