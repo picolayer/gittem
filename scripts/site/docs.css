@@ -46,7 +46,7 @@ a { color: inherit; }
 .brand svg { height: 24px; width: auto; display: block; }
 .docs-home { font: 25px/1 var(--pixel); text-decoration: none; color: var(--muted); margin-top: 2px; }
 .links { margin-left: auto; display: flex; gap: 24px; font: 12px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.links a { text-decoration: none; }
+.links a { text-decoration: none; padding: 6px 0; }
 .links a:hover, .links a[aria-current] { color: var(--ink); }
 
 /* Three columns: sidebar, page, this page's headings */

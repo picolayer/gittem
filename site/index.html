@@ -55,7 +55,7 @@
     .brand { display: block; text-decoration: none; }
     .brand svg { height: 24px; width: auto; display: block; }
     .links { display: flex; gap: 24px; font: 12px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-    .links a { text-decoration: none; }
+    .links a { text-decoration: none; padding: 6px 0; }
     .links a:hover { color: var(--ink); }
 
     header { padding: 96px 0 48px; }
@@ -88,6 +88,22 @@
     .d-line { stroke: var(--muted); stroke-width: 1.5; fill: none; }
     .d-label { fill: var(--muted); font: 11px var(--mono); }
     .d-arrow { fill: var(--muted); }
+
+    .flow { display: none; gap: 8px; }
+    .f-box { border: 1px solid var(--line); background: var(--surface); padding: 12px 16px; }
+    .f-box span { display: block; margin-bottom: 4px; font: 12px/1.4 var(--mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+    .f-box b { display: block; font-size: 15px; line-height: 1.4; }
+    .f-box p { margin: 2px 0 0; font-size: 14px; line-height: 1.4; color: var(--ink-2); }
+    .f-core { display: grid; gap: 8px; border-color: var(--ink); background: var(--surface-2); }
+    .f-core strong { font-size: 32px; line-height: 1; }
+    .f-core > p { margin: 0 0 4px; }
+    .f-link { padding: 4px 0; text-align: center; font: 12px/1.4 var(--mono); color: var(--muted); }
+    .f-link::before { content: "↕ "; }
+    @media (max-width: 700px) {
+      .diagram { padding: 16px; }
+      .diagram svg { display: none; }
+      .flow { display: grid; }
+    }
 
     section { padding: 96px 0 0; }
     h2 { margin: 16px 0 32px; font: 400 50px/1 var(--pixel); }
@@ -242,6 +258,25 @@
 
         <line class="d-line" x1="742" y1="268" x2="788" y2="268" marker-start="url(#arr)" marker-end="url(#arr)" />
       </svg>
+      <!-- The same, stacked: on a phone the drawing's text would be 4 to 9 px tall. -->
+      <div class="flow">
+        <div class="f-box"><span>Your agents &amp; tools</span><b>Claude Code · Codex · T3 Code · Orca · Rex · your own bots</b></div>
+        <div class="f-link">MCP · events · context</div>
+        <div class="f-box f-core">
+          <strong class="px">gittem</strong>
+          <p>the agentic codebase: one hub for code, memory, machines and guardrails</p>
+          <div class="f-box"><b>Code intelligence</b><p>syntax trees · graph · LSP · blast radius</p></div>
+          <div class="f-box"><b>Memory &amp; inbox</b><p>decisions · handoffs · event bots</p></div>
+          <div class="f-box"><b>Same env, smart cache</b><p>gm run anywhere · shared build cache</p></div>
+          <div class="f-box"><b>Review, security, benchmarks</b><p>gates agents can't skip · health ratchets</p></div>
+        </div>
+        <div class="f-link">jobs · sync · cache</div>
+        <div class="f-box"><span>Laptop</span><b>Where you work</b><p>interactive agents</p></div>
+        <div class="f-box"><span>Mac mini / server</span><b>Always on</b><p>agents keep going</p></div>
+        <div class="f-box"><span>Cloud</span><b>When you need more</b><p>runners · sandboxes</p></div>
+        <div class="f-link">connected to</div>
+        <div class="f-box"><span>Your stack</span><b>GitHub · Slack · Linear · Vercel · CF · Fly · Sentry · BetterStack · AWS Secrets · Vault</b><p>+ any integration</p></div>
+      </div>
     </div>
 
     <section id="features">
