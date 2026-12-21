@@ -833,7 +833,6 @@ pub fn spawn_conflicts(hub: SharedHub) {
         .name("gm-conflicts".into())
         .spawn(move || {
             let mut sigs: HashMap<String, String> = HashMap::new();
-            let mut bases: HashMap<String, Option<String>> = HashMap::new();
             std::thread::sleep(Duration::from_secs(5));
             loop {
                 for p in hub.projects() {
@@ -852,10 +851,14 @@ pub fn spawn_conflicts(hub: SharedHub) {
                         continue;
                     }
                     let pulls = hub.forge.peek(&p.id).map(|v| v.open_pulls).unwrap_or_default();
-                    let base =
-                        bases.entry(p.id.clone()).or_insert_with(|| super::worktrees::default_branch(&p.path)).clone();
+                    // Looked up each time: a remote can appear, and the default branch be renamed.
+                    let base = super::worktrees::default_branch(&p.path);
                     let base_head = base.as_deref().and_then(|b| super::worktrees::rev(&p.path, b)).unwrap_or_default();
-                    let sig = format!("{base_head}#{}", super::conflicts::signature(&wts, &pulls));
+                    let sig = format!(
+                        "{}@{base_head}#{}",
+                        base.as_deref().unwrap_or_default(),
+                        super::conflicts::signature(&wts, &pulls)
+                    );
                     if sigs.get(&p.id) == Some(&sig) {
                         continue;
                     }

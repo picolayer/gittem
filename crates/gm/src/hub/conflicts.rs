@@ -496,7 +496,7 @@ pub fn compute(
             dir: PathBuf::from(&w.path),
             from_head: None,
             pr_target: None,
-            sig: format!("{}|{}|{}", w.head, w.changed, w.last_activity.unwrap_or(0)),
+            sig: format!("{}|{}|{}|{}", w.head, w.changed, w.last_activity.unwrap_or(0), targets.join(" ")),
         });
     }
     for p in pulls.iter().filter(|p| p.state == "open" || p.state == "draft") {
@@ -531,9 +531,9 @@ pub fn compute(
                 behind: 0,
             },
             dir: root.to_path_buf(),
-            from_head: Some(sha.clone()),
+            sig: format!("{sha}|{pr_target}"),
+            from_head: Some(sha),
             pr_target: Some(pr_target),
-            sig: sha,
         });
     }
 
@@ -856,6 +856,55 @@ mod tests {
         assert_eq!(shift(10, &m), 12);
         assert_eq!(shift(21, &m), 22);
         assert_eq!(shift(30, &m), 31);
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let o = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@localhost"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+
+    #[test]
+    fn a_default_branch_that_appears_later_is_compared_with() {
+        let d = std::env::temp_dir().join(format!("gm-newbase-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&d).unwrap();
+        let write = |n: u32| std::fs::write(d.join("app.py"), format!("def rate():\n    return {n}\n")).unwrap();
+        git(&d, &["init", "-q", "-b", "main"]);
+        write(1);
+        git(&d, &["add", "-A"]);
+        git(&d, &["commit", "-qm", "init"]);
+        git(&d, &["checkout", "-qb", "feature"]);
+        write(2);
+        git(&d, &["commit", "-qam", "feature"]);
+        let report = || {
+            let base = crate::hub::worktrees::default_branch(&d);
+            let wts: Vec<Worktree> = crate::hub::worktrees::list(&d)
+                .iter()
+                .map(|l| crate::hub::worktrees::inspect(l, base.as_deref(), None))
+                .collect();
+            compute("gm-newbase", &d, base.as_deref(), &wts, &[], &|_| 0)
+        };
+        let before = report();
+        assert_eq!((before.base.as_deref(), before.work[0].base_conflicts.len()), (Some("main"), 0));
+
+        // A remote appears, and its main changed the same line.
+        git(&d, &["checkout", "-q", "main"]);
+        write(3);
+        git(&d, &["commit", "-qam", "theirs"]);
+        git(&d, &["remote", "add", "origin", "https://example.com/acme/app.git"]);
+        git(&d, &["update-ref", "refs/remotes/origin/main", "main"]);
+        git(&d, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+        git(&d, &["reset", "-q", "--hard", "HEAD~1"]);
+        git(&d, &["checkout", "-q", "feature"]);
+        let after = report();
+        assert_eq!(after.base.as_deref(), Some("origin/main"));
+        assert_eq!(after.work[0].base_conflicts, ["app.py"]);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
