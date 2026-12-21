@@ -85,9 +85,20 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
             notes: vec!["folder was already gone".into()],
         });
     }
-    let status = git::run(&path, &["status", "--porcelain"]).unwrap_or_default();
-    let changed = status.lines().filter(|l| !l.is_empty()).count();
-    if changed > 0 && !o.force {
+    // None: git can't say, so there may be some.
+    let changed = match git::run(&path, &["status", "--porcelain"]) {
+        Ok(status) => Some(status.lines().filter(|l| !l.is_empty()).count()),
+        Err(e) if !o.force => bail!(
+            "{} may have uncommitted changes: git status fails there ({e:#}). --force removes it anyway: it goes to the trash as it is, and `gm worktree restore` brings it back",
+            path.display()
+        ),
+        Err(_) => None,
+    };
+    let has = match changed {
+        Some(n) => format!("its {n} uncommitted change(s)"),
+        None => "any uncommitted changes".into(),
+    };
+    if let Some(changed) = changed.filter(|n| *n > 0 && !o.force) {
         bail!(
             "{} has {changed} uncommitted change(s). --force removes it anyway: it goes to the trash with them, and `gm worktree restore` brings it back",
             path.display()
@@ -125,10 +136,10 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
                     trash = Some(id);
                     trash_image = Some(f);
                 }
-                Err(e) if changed > 0 => {
+                Err(e) if changed != Some(0) => {
                     let _ = std::fs::remove_dir_all(&tdir);
                     bail!(
-                        "can't move {}'s disk image to the trash ({e}); --purge deletes it with its {changed} uncommitted change(s)",
+                        "can't move {}'s disk image to the trash ({e}); --purge deletes it with {has}",
                         path.display()
                     );
                 }
@@ -156,12 +167,9 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
                 let _ = std::fs::rename(&admin, tdir.join("admin"));
                 trash = Some(id);
             }
-            Err(e) if changed > 0 => {
+            Err(e) if changed != Some(0) => {
                 let _ = std::fs::remove_dir_all(&tdir);
-                bail!(
-                    "can't move {} to the trash ({e}); --purge deletes it with its {changed} uncommitted change(s)",
-                    path.display()
-                );
+                bail!("can't move {} to the trash ({e}); --purge deletes it with {has}", path.display());
             }
             Err(_) => {
                 let _ = std::fs::remove_dir_all(&tdir);
@@ -197,7 +205,7 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
             branch,
             head,
             removed: now_ms(),
-            changed,
+            changed: changed.unwrap_or(0),
             admin: admin.file_name().unwrap_or_default().to_string_lossy().into_owned(),
             branch_deleted,
             by,

@@ -201,6 +201,23 @@ fn remove_restore_and_trash() {
 }
 
 #[test]
+fn remove_refuses_when_git_cannot_say_what_changed() {
+    let (base, repo) = fixture("rm-status");
+    let nolog = |_: &str| {};
+    let c = new(&repo, &NewOpts { branch: "work".into(), ..Default::default() }, &nolog).unwrap();
+    let p = PathBuf::from(&c.path);
+    std::fs::write(p.join("f1.txt"), "edited").unwrap();
+    let index = sh(&p, &["rev-parse", "--path-format=absolute", "--git-path", "index"]);
+    std::fs::write(index.trim(), "not an index").unwrap();
+    let err = remove(&repo, &p, &RemoveOpts { purge: true, ..Default::default() }, &nolog).unwrap_err().to_string();
+    assert!(err.contains("may have uncommitted changes: git status fails there"), "{err}");
+    assert_eq!(std::fs::read_to_string(p.join("f1.txt")).unwrap(), "edited");
+    remove(&repo, &p, &RemoveOpts { force: true, ..Default::default() }, &nolog).unwrap();
+    assert!(!p.exists() && trash(&repo).len() == 1);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn setup_adopts_a_plain_worktree() {
     let (base, repo) = fixture("adopt");
     if !copies_work(&base) {
