@@ -1,19 +1,28 @@
 import { lazy, Suspense, useEffect, useState, type ComponentType } from "react"
 import {
   BrowserRouter,
+  Link,
   Navigate,
   Route,
   Routes,
   useLocation,
 } from "react-router"
+import { SearchIcon } from "lucide-react"
 
 import { currentProjectId, useHub } from "@/api/store"
 import { AppSidebar } from "@/components/app/app-sidebar"
 import { CommandPalette } from "@/components/app/command-palette"
+import { WordmarkSvg } from "@/components/app/logo"
 import { OfflineBanner } from "@/components/app/offline-banner"
 import { TokenScreen } from "@/components/app/token-screen"
 import { Panel, PanelGroup } from "@/components/app/panels"
-import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
+import {
+  SidebarInset,
+  SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar"
+import { Button } from "@/components/ui/button"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { OverviewPage } from "@/pages/overview"
@@ -123,6 +132,30 @@ function CodeRoute() {
   return <CodePage />
 }
 
+/** On a phone the sidebar is a sheet: this bar opens it, and closes it once a page is picked. */
+function MobileBar({ onOpenPalette }: { onOpenPalette: () => void }) {
+  const { pathname } = useLocation()
+  const { setOpenMobile } = useSidebar()
+  useEffect(() => setOpenMobile(false), [pathname, setOpenMobile])
+  return (
+    <header className="flex h-11 shrink-0 items-center gap-2 pb-2 md:hidden">
+      <SidebarTrigger aria-label="Open menu" className="size-9" />
+      <Link to="/" aria-label="gittem home" className="flex items-center">
+        <WordmarkSvg className="h-5" />
+      </Link>
+      <Button
+        size="icon"
+        variant="ghost"
+        aria-label="Search"
+        className="ml-auto size-9"
+        onClick={onOpenPalette}
+      >
+        <SearchIcon />
+      </Button>
+    </header>
+  )
+}
+
 /** `Conflicts · shop · gittem`: tells tabs, history entries and bookmarks apart. */
 function useDocumentTitle() {
   const { pathname } = useLocation()
@@ -159,6 +192,7 @@ function Shell() {
     <SidebarProvider className="min-h-svh">
       <AppSidebar onOpenPalette={() => setPaletteOpen(true)} />
       <SidebarInset className="h-svh min-w-0 bg-transparent p-2 md:pl-0">
+        <MobileBar onOpenPalette={() => setPaletteOpen(true)} />
         <PanelGroup>
           <Panel className="min-w-0 flex-1">
             <OfflineBanner />

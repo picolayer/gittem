@@ -280,7 +280,7 @@ function WorktreeRow({
           ) : null}
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2 max-md:flex-wrap">
             <Mono className="truncate text-[13px] font-medium">
               {w.branch ?? `detached at ${w.head.slice(0, 8)}`}
             </Mono>
@@ -289,9 +289,9 @@ function WorktreeRow({
             {w.pr && <PrBadge pr={w.pr} />}
             <ConflictBadge risk={risk} />
           </div>
-          <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+          <div className="flex min-w-0 items-center gap-x-2 text-xs text-muted-foreground max-md:flex-wrap">
             <span className="truncate">{w.head_subject || "—"}</span>
-            <span className="shrink-0">· {home(w.path)}</span>
+            <span className="break-all md:shrink-0">· {home(w.path)}</span>
           </div>
         </div>
         <div className="hidden shrink-0 items-center gap-3 text-xs text-muted-foreground tabular-nums md:flex">
