@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 mod hooks;
 mod mcp_here;
 mod needs;
+mod patience;
 mod setup;
 mod shell;
 
@@ -80,14 +81,31 @@ async fn ask(hub: &str, token: &str, body: &Value, limit: Duration) -> Option<Va
     post(hub, token, "/api/context", body, limit).await
 }
 
-/// POST to the hub; None on any failure, as a hook must never fail or hold up the agent.
+/// POST to the hub; None on any failure, as a hook must never fail or hold up the agent. A hub that
+/// keeps taking calls without answering them isn't asked again for a while.
 async fn post(hub: &str, token: &str, path: &str, body: &Value, limit: Duration) -> Option<Value> {
-    let c = reqwest::Client::builder().connect_timeout(Duration::from_millis(300)).timeout(limit).build().ok()?;
-    let r = c.post(format!("{}{path}", hub.trim_end_matches('/'))).bearer_auth(token).json(body).send().await.ok()?;
-    if !r.status().is_success() {
+    let patience = patience::Patience::with(&crate::sysdetect::gittem_dir(), hub);
+    if patience.spent() {
         return None;
     }
-    r.json().await.ok()
+    let c = reqwest::Client::builder().connect_timeout(Duration::from_millis(300)).timeout(limit).build().ok()?;
+    let sent = c.post(format!("{}{path}", hub.trim_end_matches('/'))).bearer_auth(token).json(body).send();
+    let answer = async {
+        let r = sent.await?;
+        if r.status().is_success() { r.json().await.map(Some) } else { Ok(None) }
+    };
+    match answer.await {
+        Ok(v) => {
+            patience.answered();
+            v
+        }
+        Err(e) => {
+            if e.is_timeout() && !e.is_connect() {
+                patience.timed_out();
+            }
+            None
+        }
+    }
 }
 
 fn moment_name(m: &str) -> String {

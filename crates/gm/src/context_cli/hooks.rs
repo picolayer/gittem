@@ -314,7 +314,13 @@ async fn answer(
         let root = crate::git::read_trimmed(&cwd, &["rev-parse", "--show-toplevel"]).map(PathBuf::from).unwrap_or(cwd);
         super::mcp_here::gittem_mcp(d, &root)
     });
+    // The limit is for the whole call, however many files a patch touches.
+    let until = std::time::Instant::now() + Duration::from_secs(a.limit);
     for f in files {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            break;
+        }
         let symbols = match f {
             Some((file, needles)) if matches!(a.moment, "edit" | "edited") => {
                 touched(file, &needles.iter().map(String::as_str).collect::<Vec<_>>())
@@ -336,7 +342,7 @@ async fn answer(
             "mcp": mcp,
             "effects": a.effects,
         });
-        let Some(r) = ask(hub, token, &body, Duration::from_secs(a.limit)).await else { continue };
+        let Some(r) = ask(hub, token, &body, left).await else { continue };
         any = true;
         if deny.is_none() {
             deny = r["deny"].as_str().map(String::from);
