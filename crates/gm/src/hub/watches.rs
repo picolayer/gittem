@@ -692,55 +692,16 @@ fn tick(hub: &SharedHub, rt: &tokio::runtime::Handle, last_fetch: &mut HashMap<S
 
         // Conflicts: new overlapping lines between two pieces of work, or with the base.
         if let Some(rep) = hub.conflicts_for(&id) {
-            let mut now: HashMap<String, (Vec<String>, String, String)> = HashMap::new();
-            let label: HashMap<&str, (&str, Option<&str>)> =
-                rep.work.iter().map(|w| (w.id.as_str(), (w.label.as_str(), w.branch.as_deref()))).collect();
-            for o in rep.overlaps.iter().filter(|o| o.risk == "high") {
-                let files: Vec<&str> = o.files.iter().filter(|f| f.kind != "file").map(|f| f.path.as_str()).collect();
-                let key = format!("{}|{}|{}", o.a, o.b, files.join(","));
-                let mut involves = vec![o.a.clone(), o.b.clone()];
-                for id in [&o.a, &o.b] {
-                    if let Some((_, Some(b))) = label.get(id.as_str()) {
-                        involves.push(b.to_string());
-                    }
-                }
-                let (la, lb) = (
-                    label.get(o.a.as_str()).map(|l| l.0).unwrap_or(&o.a),
-                    label.get(o.b.as_str()).map(|l| l.0).unwrap_or(&o.b),
-                );
-                now.insert(
-                    key,
-                    (
-                        involves,
-                        format!("{la} and {lb} change the same lines"),
-                        files.iter().take(5).copied().collect::<Vec<_>>().join(", "),
-                    ),
-                );
-            }
-            for w in rep.work.iter().filter(|w| !w.base_conflicts.is_empty()) {
-                let key = format!("base|{}|{}", w.id, w.base_conflicts.join(","));
-                let mut involves = vec![w.id.clone()];
-                involves.extend(w.branch.clone());
-                now.insert(
-                    key,
-                    (
-                        involves,
-                        format!("{} conflicts with {}", w.label, rep.base.as_deref().unwrap_or("the base")),
-                        w.base_conflicts.iter().take(5).cloned().collect::<Vec<_>>().join(", "),
-                    ),
-                );
-            }
-            now.extend(super::conflicts::breaks::events(&rep));
-            let prev = hub.watches.inner.lock().unwrap().conflicts.insert(id.clone(), now.keys().cloned().collect());
+            let now = found(&rep);
+            let keys = now.iter().flat_map(Found::keys).collect();
+            let prev = hub.watches.inner.lock().unwrap().conflicts.insert(id.clone(), keys);
             if let Some(prev) = prev {
-                for (k, (involves, title, files)) in now {
-                    if !prev.contains(&k) {
-                        let mut e = event(&id, "conflict", title, files);
-                        e.branch = involves.iter().find(|i| !i.starts_with('/') && !i.starts_with("pr:")).cloned();
-                        e.pr = involves.iter().find_map(|i| i.strip_prefix("pr:").and_then(|n| n.parse().ok()));
-                        e.involves = involves;
-                        fire(hub, e);
-                    }
+                for (involves, title, detail) in now.into_iter().filter_map(|f| f.since(&prev)) {
+                    let mut e = event(&id, "conflict", title, detail);
+                    e.branch = involves.iter().find(|i| !i.starts_with('/') && !i.starts_with("pr:")).cloned();
+                    e.pr = involves.iter().find_map(|i| i.strip_prefix("pr:").and_then(|n| n.parse().ok()));
+                    e.involves = involves;
+                    fire(hub, e);
                 }
             }
         }
@@ -764,6 +725,75 @@ fn tick(hub: &SharedHub, rt: &tokio::runtime::Handle, last_fetch: &mut HashMap<S
             }
         }
     }
+}
+
+/// A conflict as watches hear about it: who it is between, and the files it is in.
+struct Found {
+    /// The two pieces of work, or one and the base.
+    between: String,
+    /// Empty for one that isn't about files (a removed definition still used): it is one thing.
+    files: Vec<String>,
+    conflict: super::conflicts::breaks::Conflict,
+}
+
+impl Found {
+    /// One key per file, so a conflict that loses a file isn't a new one.
+    fn keys(&self) -> Vec<String> {
+        if self.files.is_empty() {
+            return vec![self.between.clone()];
+        }
+        self.files.iter().map(|f| format!("{}|{f}", self.between)).collect()
+    }
+
+    /// What is new since the conflicts in `prev`: None when nothing is, else the conflict with
+    /// only its new files named.
+    fn since(self, prev: &HashSet<String>) -> Option<super::conflicts::breaks::Conflict> {
+        let keys = self.keys();
+        if keys.iter().all(|k| prev.contains(k)) {
+            return None;
+        }
+        let (involves, title, detail) = self.conflict;
+        let new: Vec<&str> =
+            self.files.iter().zip(&keys).filter(|(_, k)| !prev.contains(*k)).map(|(f, _)| f.as_str()).collect();
+        let detail = if new.is_empty() { detail } else { new[..new.len().min(5)].join(", ") };
+        Some((involves, title, detail))
+    }
+}
+
+/// The conflicts of a report that watches hear about: overlapping lines between two pieces of
+/// work or with the base, and definitions one removes and another uses.
+fn found(rep: &super::conflicts::ConflictReport) -> Vec<Found> {
+    let work = |id: &str| rep.work.iter().find(|w| w.id == id);
+    let label = |id: &str| work(id).map_or_else(|| id.to_string(), |w| w.label.clone());
+    let mut out = Vec::new();
+    for o in rep.overlaps.iter().filter(|o| o.risk == "high") {
+        let mut involves = vec![o.a.clone(), o.b.clone()];
+        involves.extend([&o.a, &o.b].into_iter().filter_map(|id| work(id)?.branch.clone()));
+        out.push(Found {
+            between: format!("{}|{}", o.a, o.b),
+            files: o.files.iter().filter(|f| f.kind != "file").map(|f| f.path.clone()).collect(),
+            conflict: (involves, format!("{} and {} change the same lines", label(&o.a), label(&o.b)), String::new()),
+        });
+    }
+    for w in rep.work.iter().filter(|w| !w.base_conflicts.is_empty()) {
+        let mut involves = vec![w.id.clone()];
+        involves.extend(w.branch.clone());
+        out.push(Found {
+            between: format!("base|{}", w.id),
+            files: w.base_conflicts.clone(),
+            conflict: (
+                involves,
+                format!("{} conflicts with {}", w.label, rep.base.as_deref().unwrap_or("the base")),
+                String::new(),
+            ),
+        });
+    }
+    out.extend(super::conflicts::breaks::events(rep).into_iter().map(|(between, conflict)| Found {
+        between,
+        files: vec![],
+        conflict,
+    }));
+    out
 }
 
 /// The default branch moved to `head`: one event per worktree that has a change (does the move
@@ -928,6 +958,22 @@ mod tests {
         assert_eq!(hub.watches.events(0, Some(&a.id), None, 10).0.len(), 1);
         assert!(hub.watches.events(0, Some(&b.id), None, 10).0.is_empty());
         assert_eq!((expiry(&a.id), expiry(&b.id).is_some()), (None, true), "a fired wait is done");
+    }
+
+    #[test]
+    fn a_conflict_that_loses_a_file_is_not_a_new_one() {
+        let conflict = |files: &[&str]| Found {
+            between: "/wt/a|/wt/b".into(),
+            files: files.iter().map(|f| f.to_string()).collect(),
+            conflict: (vec!["/wt/a".into()], "a and b change the same lines".into(), String::new()),
+        };
+        let both: HashSet<String> = conflict(&["app.py", "test_app.py"]).keys().into_iter().collect();
+        assert!(conflict(&["app.py"]).since(&both).is_none());
+        let (_, _, detail) = conflict(&["app.py", "db.py"]).since(&both).unwrap();
+        assert_eq!(detail, "db.py", "only what is new is named");
+        let gone = Found { files: vec![], ..conflict(&[]) };
+        let known: HashSet<String> = gone.keys().into_iter().collect();
+        assert!(conflict(&[]).since(&known).is_none() && gone.since(&HashSet::new()).is_some());
     }
 
     #[test]
