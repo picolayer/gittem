@@ -176,13 +176,13 @@ Found by running the new features on 17 public repositories in 11 languages ([be
 - HTTP routes are now read in Rust, JavaScript/TypeScript and Go too, and never from tests, fixtures or examples.
 - Breaks see most definitions each language writes its own way.
 - Hooks answer faster. On mid-size repositories a session start takes 0.1–0.3 s (it was 0.3–1.1 s) and a stop 0.07–0.25 s (it was 0.1–0.55 s).
+- A session start and stop reuse the checkout's list of untracked files while the hub's watcher sees nothing that changes it: about 0.3 s less on kubernetes (32,120 files).
 
 Still planned:
 
 - Java, Kotlin, Ruby, PHP and C aren't in the code index, so breaks, the after-edit check and symbol tools don't reach them.
 - A route's prefix added where another file mounts its router is now known (axum's `nest`, Express's `app.use("/api", router)`); one added in the router's own file (`app.use("/api", r)` with `r` made there) isn't yet, and the changelog's route diff, which reads one file at a time, doesn't use either. Routes declared as data aren't read: kubernetes' API through go-restful, or caddy's admin API as `AdminRoute{Pattern: …}`.
 - On a repository with no required checks, `ready` blocks on any failing check, where GitHub calls the pull request mergeable (`UNSTABLE`). That's the documented default; whether to follow GitHub instead is open.
-- On the largest repositories, each session start and stop asks git for untracked files. On vscode (21,728 files) that's about 0.35 s once the hub has settled, and 1.3–1.5 s while its first passes still run. A list kept current by the hub's file watcher would take it to near zero.
 
 Not planned, on the same evidence: more prompt-time hints matched on words, and general code search as a headline feature.
 

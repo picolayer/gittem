@@ -292,6 +292,7 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             for w in &p.wts {
                 if !new_paths.contains(&w.path) && watched.remove(&w.path) {
                     let _ = watcher.unwatch(&w.path);
+                    crate::untracked::unwatched(&w.path);
                 }
             }
             if p.wts.iter().any(|w| !new_paths.contains(&w.path)) {
@@ -300,6 +301,7 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             if !watched.contains(&p.root) {
                 if watcher.watch(&p.root, RecursiveMode::Recursive).is_ok() {
                     watched.insert(p.root.clone());
+                    crate::untracked::watching(&p.root);
                     p.handle.watched_at.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
                     // An index whose walk began before the watch may have missed edits made in
                     // between: catch up with an incremental build (one not begun yet will see them).
@@ -322,6 +324,7 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
                     && watcher.watch(&w.path, RecursiveMode::Recursive).is_ok()
                 {
                     watched.insert(w.path.clone());
+                    crate::untracked::watching(&w.path);
                 }
                 let changed = old.get(&w.path).is_none_or(|(h, b)| *h != w.head || *b != w.branch);
                 if changed || !hub.has_worktree(&id, &w.path) {
@@ -359,6 +362,7 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             if matches!(ev.kind, EventKind::Access(_)) {
                 continue;
             }
+            untracked_change(&ev, &projects);
             let now = Instant::now();
             for path in &ev.paths {
                 classify(path, &projects, now, &mut pending_src, &mut pending_wt, &mut relist, &mut activity);
@@ -452,6 +456,43 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
         if last_active_sweep.elapsed() >= Duration::from_secs(15) {
             last_active_sweep = Instant::now();
             hub.sweep_active(ACTIVE_MS);
+        }
+    }
+}
+
+/// Tell the kept lists of untracked files what an event may have changed (see
+/// [`crate::untracked`]): a file created, removed or renamed that git doesn't ignore, a
+/// `.gitignore` written, or git's index or excludes written.
+fn untracked_change(ev: &notify::Event, projects: &HashMap<String, Proj>) {
+    use notify::event::ModifyKind;
+    if ev.need_rescan() {
+        crate::untracked::touched_all();
+        return;
+    }
+    let content_only = matches!(ev.kind, EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Metadata(_)));
+    for path in &ev.paths {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if path.components().any(|c| c.as_os_str() == ".git") {
+            // A file added to or removed from git's index (any worktree's), or new excludes.
+            if name == "index" || name == "exclude" {
+                crate::untracked::touched_all();
+            }
+            continue;
+        }
+        if content_only && name != ".gitignore" {
+            continue;
+        }
+        let ignored = projects.values().any(|p| {
+            let rel = p
+                .wts
+                .iter()
+                .filter(|w| !w.main)
+                .find_map(|w| path.strip_prefix(&w.path).ok())
+                .or_else(|| path.strip_prefix(&p.root).ok());
+            rel.is_some_and(|r| !r.as_os_str().is_empty() && name != ".gitignore" && p.ignore.ignored(r))
+        });
+        if !ignored {
+            crate::untracked::touched(path);
         }
     }
 }
