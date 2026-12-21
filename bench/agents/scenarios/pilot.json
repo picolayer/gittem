@@ -1,0 +1,314 @@
+{
+ "scenarios": [
+  {
+   "id": "gin-collide-3963-4080",
+   "repo": "gin-gonic/gin",
+   "kind": "collide",
+   "base": "ea53388e6ee4a6a0a1647b390c56eeed780e7e56",
+   "test": "go test ./...",
+   "agents": [
+    {
+     "name": "a",
+     "pr": 3963,
+     "branch": "agent/a-3963",
+     "merge_commit": "41d8591eb16bf23732de9ae2b699d6cae54c2ae8",
+     "task": "refactor(context): refactor `Keys` type to `map[any]any`\n\n- \u26a0\ufe0f Destructive adjustments require evaluation.\r\n- Enable `Keys` to support more types.\r\n\r\n```go\r\npackage main\r\n\r\nimport \"github.com/gin-gonic/gin\"\r\n\r\nfunc main() {\r\n\tvar ctx *gin.Context\r\n\ttype key struct{}\r\n\t\r\n\t\r\n\tctx.Set(111, \"111\")\r\n\tctx.Get(111)\r\n\tctx.Get(key{})\r\n\tctx.Get(\"111\")\r\n\t// \u2026\u2026\r\n}\r\n```\r\n\r\nThe first step in solving https://github.com/gin-gonic/gin/issues/1123#issuecomment-876642837"
+    },
+    {
+     "name": "b",
+     "pr": 4080,
+     "branch": "agent/b-4080",
+     "merge_commit": "c8a3adc65703d8958265c07689662e54f037038c",
+     "task": "refactor(context): simplify \"GetType()\" functions\n\nThis PR introduces a generic function, getTyped[T any], to simplify value retrieval in the Context struct. It replaces repetitive type assertions in the GetString and GetBool methods and adds comments to previously uncommented functions.\r\n\r\nBenefits:\r\nReduces Code Duplication: Centralizes type assertions.\r\nEnhances Readability: Simplifies method implementations and improves documentation."
+    }
+   ],
+   "upstream": {
+    "a": 3963,
+    "b": 4080,
+    "meets": [
+     {
+      "path": "context.go",
+      "a": [
+       271,
+       272
+      ],
+      "b": [
+       294,
+       296
+      ]
+     },
+     {
+      "path": "context.go",
+      "a": [
+       271,
+       272
+      ],
+      "b": [
+       297,
+       298
+      ]
+     },
+     {
+      "path": "context.go",
+      "a": [
+       279,
+       280
+      ],
+      "b": [
+       294,
+       296
+      ]
+     },
+     {
+      "path": "context.go",
+      "a": [
+       279,
+       280
+      ],
+      "b": [
+       297,
+       298
+      ]
+     },
+     {
+      "path": "context.go",
+      "a": [
+       279,
+       280
+      ],
+      "b": [
+       301,
+       302
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "gin-correlate-4258-4142",
+   "repo": "gin-gonic/gin",
+   "kind": "correlate",
+   "base": "17d0b553eac2a32fe82b06e3b4fa0d0cac3bff57",
+   "test": "go test ./...",
+   "agents": [
+    {
+     "name": "a",
+     "pr": 4258,
+     "branch": "agent/a-4258",
+     "merge_commit": "45b805f6d59ba0b4f315adffe81ed4a82a51a591",
+     "task": "perf(recovery): optimize the log output of CustomRecoveryWithWriter\n\n- Moved the generation of `stack` and `secureRequestDump` into conditional blocks so they only execute when needed.\r\n- Improved the performance of masking the `Authorization` header .\r\n- Updated the logic for handling and masking the Authorization header in `secureRequestDump`, accounting for the fact that `httputil.DumpRequest` normalizes all header keys (e.g., \"authorization\" or \"AUTHORIZATION\", and so on) to \"Authorization\"."
+    },
+    {
+     "name": "b",
+     "pr": 4142,
+     "branch": "agent/b-4142",
+     "merge_commit": "3ab698dc5110af1977d57226e4995c57dd34c233",
+     "task": "refactor(recovery): smart error comparison\n\nHi :)\r\n\r\nWhile casually looking through the `recover.go` code, I noticed some logic that identifies errors by matching strings within the error message. Switching to direct error comparisons can improve the maintainability of the code."
+    }
+   ],
+   "upstream": {
+    "provides": 4258,
+    "uses": 4142,
+    "names": [
+     "secureRequestDump",
+     "stackSkip"
+    ]
+   }
+  },
+  {
+   "id": "hono-collide-5236-5243",
+   "repo": "honojs/hono",
+   "kind": "collide",
+   "base": "ef0739d5f6e83242ba2b64c1365c9f96738933a1",
+   "test": "npm ci --ignore-scripts && npx vitest run",
+   "agents": [
+    {
+     "name": "a",
+     "pr": 5236,
+     "branch": "agent/a-5236",
+     "merge_commit": "63bbcf508c74d9fe7a3e20f4dfe7ffacc566dcce",
+     "task": "fix(trie-router): match suffix wildcard routes\n\nFixes #5219\r\n\r\nThis PR makes TrieRouter recognize a terminal segment ending in `*` as a suffix wildcard. The prefix is matched literally, so regular expression characters have no special meaning.\r\n\r\nThere are already two PRs addressing this issue (#5220 and #5230), but they either have a larger implementation footprint or do not cover all relevant cases. This approach is more compact and keeps the fix narrowly scoped to TrieRouter.\r\n\r\nIt slightly increases the bundle size, but planned follow-up PRs should more than offset that increase.\r\n\r\n### The author should do the following, if applicable\r\n\r\n- [x] Add tests\r\n- [x] Run tests\r\n- [x] `bun run format:fix && bun run lint:fix` to format the code"
+    },
+    {
+     "name": "b",
+     "pr": 5243,
+     "branch": "agent/b-5243",
+     "merge_commit": "466f77952fd90babf72c7143fe48fa53d4958e6b",
+     "task": "fix(router): support a wildcard in the middle of a path\n\nRebased onto `main` now that #5236 and #5252 have landed. This was stacked on two earlier PRs of mine covering the trailing-wildcard cases; those are superseded and closed, so this is a single commit against current `main` and only covers the mid-path form.\n\nSitting on top of the refactored trie made it much smaller \u2014 six lines of source instead of the twenty-five it took before.\n\n## The gap\n\nRegExpRouter supports a wildcard in the middle of a path. The other three do not, each differently:\n\n| route | path | RegExp | Trie | Linear | Pattern |\n| --- | --- | --- | --- | --- | --- |\n| `/x*/y` | `/xz/y` | match | \u2014 | match | \u2014 |\n| `/x*/y` | `/x/y` | \u2014 | \u2014 | **match** | \u2014 |\n| `/a/b*/c` | `/a/bz/c` | match | \u2014 | match | \u2014 |\n\nTaking RegExpRouter as the reference, a mid-path `*` takes **one or more** characters and stays inside its own part. `/x/y` does not match because the wildcard would take nothing, and `/x/z/y` does not because it would cross a `/`. That is different from a trailing `*`, which takes anything including `/` and may be empty.\n\n## The change\n\n- **TrieRouter** registered the `prefix*` form only when it was the last part (`nextP === undefined`). Registering it everywhere, and continuing the walk when the part is longer than the prefix, is enough \u2014 the existing per-part matching already prevents it crossing a `/`.\n- **PatternRouter** escaped the `*` into the compiled regex, so it looked for a literal asterisk. A `prefix*` part now compiles to the escaped prefix followed by `[^/]+`.\n- **LinearRouter** searched for the next `/` from the current position, which let the wildcard take zero characters. It now rejects a zero-length take.\n\n## Verification\n\nCross-router matrix over 13 route shapes \u00d7 25 paths, covering mid-path, trailing, bare `*`, params and static routes:\n\n- **before:** 7 of 325 divergent\n- **after:** **0 of 325** \u2014 all four routers agree everywhere\n\n`Mid-path wildcard` added to the shared router cases, covering the rest-of-part match, the at-least-one-character rule, that it does not run past its part, and the same below the root. All four routers pass with no `skip` entries.\n\n`pnpm vitest --project main`: 123 files, 3880 passed, 28 skipped, 0 failed. `tsc -p tsconfig.spec.json`, ESLint and Prettier clean.\n\nEarlier, before the rebase, I measured the trie hot path since this adds a condition inside `search`: 1.32\u20131.35 M matches/sec against 1.34\u20131.36 without it, within run-to-run noise. The condition here is a comparison on a value already loaded, so the shape is the same."
+    }
+   ],
+   "upstream": {
+    "a": 5236,
+    "b": 5243,
+    "meets": [
+     {
+      "path": "src/router/trie-router/node.ts",
+      "a": [
+       17,
+       24
+      ],
+      "b": [
+       38,
+       41
+      ]
+     },
+     {
+      "path": "src/router/trie-router/node.ts",
+      "a": [
+       26,
+       27
+      ],
+      "b": [
+       38,
+       41
+      ]
+     },
+     {
+      "path": "src/router/trie-router/node.ts",
+      "a": [
+       28,
+       31
+      ],
+      "b": [
+       38,
+       41
+      ]
+     },
+     {
+      "path": "src/router/trie-router/node.ts",
+      "a": [
+       33,
+       47
+      ],
+      "b": [
+       38,
+       41
+      ]
+     },
+     {
+      "path": "src/router/trie-router/node.ts",
+      "a": [
+       51,
+       65
+      ],
+      "b": [
+       38,
+       41
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "flask-collide-5270-5389",
+   "repo": "pallets/flask",
+   "kind": "collide",
+   "base": "3207af8827d4162ef5841249c46fbb9da043c551",
+   "test": "python3 -m pip install -q -e . pytest && python3 -m pytest -q",
+   "agents": [
+    {
+     "name": "a",
+     "pr": 5270,
+     "branch": "agent/a-5270",
+     "merge_commit": "5e22cc9eec0d1da2da706ccf724fde702b30d5f2",
+     "task": "Don't set the cli attribute in the sansio scaffold\n\nIt is (currently) Flask specific and hence cannot be shared in the sansio shared code.\r\n\r\nChecklist:\r\n\r\n- [x] Add tests that demonstrate the correct behavior of the change. Tests should fail without the change.\r\n- [x] Add or update relevant docs, in the docs folder and in code.\r\n- [x] Add an entry in `CHANGES.rst` summarizing the change and linking to the issue.\r\n- [x] Add `.. versionchanged::` entries in any relevant code docs.\r\n- [x] Run `pre-commit` hooks and fix any issues.\r\n- [x] Run `pytest` and `tox`, no tests failed."
+    },
+    {
+     "name": "b",
+     "pr": 5389,
+     "branch": "agent/b-5389",
+     "merge_commit": "3435d2ff1589eb0c1a85cc294a20985910a1a606",
+     "task": "Fix jinja_loader typehint\n\nmypy is complaining about\r\n```Python\r\nfrom jinja2 import ChoiceLoader\r\njinja_loader = jinja2.ChoiceLoader([FileSystemLoader(\r\n```\r\n\r\n<!--\r\nBefore opening a PR, open a ticket describing the issue or feature the\r\nPR will address. Follow the steps in CONTRIBUTING.rst.\r\n\r\nReplace this comment with a description of the change. Describe how it\r\naddresses the linked ticket.\r\n-->\r\nThis changes the type hint for jinja_loader to be BaseLoader which is the parent class of `ChoiceLoader` and `FileSystemLoader`.\r\n\r\n- fixes #5388\r\n\r\nChecklist:\r\n\r\n- [ ] Add tests that demonstrate the correct behavior of the change. Tests should fail without the change.\r\n- [ ] Add or update relevant docs, in the docs folder and in code.\r\n- [x] Add an entry in `CHANGES.rst` summarizing the change and linking to the issue.\r\n- [ ] Add `.. versionchanged::` entries in any relevant code docs.\r\n- [ ] Run `pre-commit` hooks and fix any issues.\r\n- [x] Run `pytest` and `tox`, no tests failed."
+    }
+   ],
+   "upstream": {
+    "a": 5270,
+    "b": 5389,
+    "meets": [
+     {
+      "path": "src/flask/sansio/scaffold.py",
+      "a": [
+       11,
+       12
+      ],
+      "b": [
+       11,
+       12
+      ]
+     },
+     {
+      "path": "src/flask/sansio/scaffold.py",
+      "a": [
+       19,
+       20
+      ],
+      "b": [
+       11,
+       12
+      ]
+     },
+     {
+      "path": "src/flask/sansio/scaffold.py",
+      "a": [
+       22,
+       23
+      ],
+      "b": [
+       11,
+       12
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "gin-moved-3963",
+   "repo": "gin-gonic/gin",
+   "kind": "base-moved",
+   "base": "4f339e6a35b163d31b30916b37f4176d385f41bd",
+   "test": "go test ./...",
+   "agents": [
+    {
+     "name": "a",
+     "pr": 3963,
+     "branch": "agent/a-3963",
+     "merge_commit": "41d8591eb16bf23732de9ae2b699d6cae54c2ae8",
+     "task": "refactor(context): refactor `Keys` type to `map[any]any`\n\n- \u26a0\ufe0f Destructive adjustments require evaluation.\r\n- Enable `Keys` to support more types.\r\n\r\n```go\r\npackage main\r\n\r\nimport \"github.com/gin-gonic/gin\"\r\n\r\nfunc main() {\r\n\tvar ctx *gin.Context\r\n\ttype key struct{}\r\n\t\r\n\t\r\n\tctx.Set(111, \"111\")\r\n\tctx.Get(111)\r\n\tctx.Get(key{})\r\n\tctx.Get(\"111\")\r\n\t// \u2026\u2026\r\n}\r\n```\r\n\r\nThe first step in solving https://github.com/gin-gonic/gin/issues/1123#issuecomment-876642837"
+    }
+   ],
+   "main_moves": [
+    {
+     "commit": "e0d46ded6cb6974d55a255ab122d1aa6ca0cd60e",
+     "pr": 3969,
+     "at_s": 600
+    }
+   ],
+   "upstream": {
+    "meets": [
+     {
+      "path": "context.go",
+      "a": [
+       452,
+       453
+      ],
+      "b": [
+       478,
+       479
+      ]
+     },
+     {
+      "path": "context.go",
+      "a": [
+       457,
+       458
+      ],
+      "b": [
+       478,
+       479
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

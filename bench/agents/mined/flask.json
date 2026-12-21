@@ -1,0 +1,677 @@
+{
+ "repo": "pallets/flask",
+ "mined": "2026-12-21",
+ "prs_read": 288,
+ "near_lines": 25,
+ "collide": [
+  {
+   "kind": "collide",
+   "a": 4579,
+   "b": 4580,
+   "meets": [
+    {
+     "path": "src/flask/app.py",
+     "a": [
+      1684,
+      1685
+     ],
+     "b": [
+      1663,
+      1664
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4579,
+   "b": 4603,
+   "meets": [
+    {
+     "path": "src/flask/blueprints.py",
+     "a": [
+      564,
+      565
+     ],
+     "b": [
+      542,
+      543
+     ]
+    },
+    {
+     "path": "src/flask/blueprints.py",
+     "a": [
+      564,
+      565
+     ],
+     "b": [
+      551,
+      552
+     ]
+    },
+    {
+     "path": "src/flask/blueprints.py",
+     "a": [
+      564,
+      565
+     ],
+     "b": [
+      562,
+      564
+     ]
+    },
+    {
+     "path": "src/flask/blueprints.py",
+     "a": [
+      564,
+      565
+     ],
+     "b": [
+      577,
+      578
+     ]
+    },
+    {
+     "path": "src/flask/blueprints.py",
+     "a": [
+      564,
+      565
+     ],
+     "b": [
+      584,
+      586
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4629,
+   "b": 4642,
+   "meets": [
+    {
+     "path": "src/flask/app.py",
+     "a": [
+      7,
+      8
+     ],
+     "b": [
+      12,
+      13
+     ]
+    },
+    {
+     "path": "src/flask/app.py",
+     "a": [
+      7,
+      8
+     ],
+     "b": [
+      25,
+      26
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 5127,
+   "b": 5223,
+   "meets": [
+    {
+     "path": "src/flask/app.py",
+     "a": [
+      549,
+      552
+     ],
+     "b": [
+      575,
+      594
+     ]
+    },
+    {
+     "path": "src/flask/app.py",
+     "a": [
+      553,
+      560
+     ],
+     "b": [
+      575,
+      594
+     ]
+    },
+    {
+     "path": "src/flask/app.py",
+     "a": [
+      561,
+      564
+     ],
+     "b": [
+      575,
+      594
+     ]
+    },
+    {
+     "path": "src/flask/app.py",
+     "a": [
+      565,
+      568
+     ],
+     "b": [
+      575,
+      594
+     ]
+    },
+    {
+     "path": "src/flask/app.py",
+     "a": [
+      569,
+      572
+     ],
+     "b": [
+      575,
+      594
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 5270,
+   "b": 5389,
+   "meets": [
+    {
+     "path": "src/flask/sansio/scaffold.py",
+     "a": [
+      11,
+      12
+     ],
+     "b": [
+      11,
+      12
+     ]
+    },
+    {
+     "path": "src/flask/sansio/scaffold.py",
+     "a": [
+      19,
+      20
+     ],
+     "b": [
+      11,
+      12
+     ]
+    },
+    {
+     "path": "src/flask/sansio/scaffold.py",
+     "a": [
+      22,
+      23
+     ],
+     "b": [
+      11,
+      12
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 5499,
+   "b": 5626,
+   "meets": [
+    {
+     "path": "src/flask/app.py",
+     "a": [
+      191,
+      192
+     ],
+     "b": [
+      194,
+      195
+     ]
+    }
+   ]
+  }
+ ],
+ "correlate": [],
+ "base_moved": [
+  {
+   "kind": "base-moved",
+   "pr": 4579,
+   "main_moves": [
+    {
+     "commit": "00e2aac9371d94011279a6340ec3e7ecc86f097e",
+     "pr": 4580,
+     "meets": [
+      {
+       "path": "src/flask/app.py",
+       "a": [
+        1684,
+        1685
+       ],
+       "b": [
+        1663,
+        1664
+       ]
+      }
+     ]
+    },
+    {
+     "commit": "83e96806492bd90c1f866617ec56b07f2a6691c0",
+     "pr": 4603,
+     "meets": [
+      {
+       "path": "src/flask/blueprints.py",
+       "a": [
+        564,
+        565
+       ],
+       "b": [
+        542,
+        543
+       ]
+      },
+      {
+       "path": "src/flask/blueprints.py",
+       "a": [
+        564,
+        565
+       ],
+       "b": [
+        551,
+        552
+       ]
+      },
+      {
+       "path": "src/flask/blueprints.py",
+       "a": [
+        564,
+        565
+       ],
+       "b": [
+        562,
+        564
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4629,
+   "main_moves": [
+    {
+     "commit": "fe4003b3c998fde4c9ad8b2340f773f50079ede1",
+     "pr": 4642,
+     "meets": [
+      {
+       "path": "src/flask/app.py",
+       "a": [
+        7,
+        8
+       ],
+       "b": [
+        12,
+        13
+       ]
+      },
+      {
+       "path": "src/flask/app.py",
+       "a": [
+        7,
+        8
+       ],
+       "b": [
+        25,
+        26
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 5127,
+   "main_moves": [
+    {
+     "commit": "0e0e8ddcdc2bd572cdecd371bc0f309ac62ee9c4",
+     "pr": 5223,
+     "meets": [
+      {
+       "path": "src/flask/app.py",
+       "a": [
+        549,
+        552
+       ],
+       "b": [
+        575,
+        594
+       ]
+      },
+      {
+       "path": "src/flask/app.py",
+       "a": [
+        553,
+        560
+       ],
+       "b": [
+        575,
+        594
+       ]
+      },
+      {
+       "path": "src/flask/app.py",
+       "a": [
+        561,
+        564
+       ],
+       "b": [
+        575,
+        594
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 5270,
+   "main_moves": [
+    {
+     "commit": "3435d2ff1589eb0c1a85cc294a20985910a1a606",
+     "pr": 5389,
+     "meets": [
+      {
+       "path": "src/flask/sansio/scaffold.py",
+       "a": [
+        11,
+        12
+       ],
+       "b": [
+        11,
+        12
+       ]
+      },
+      {
+       "path": "src/flask/sansio/scaffold.py",
+       "a": [
+        19,
+        20
+       ],
+       "b": [
+        11,
+        12
+       ]
+      },
+      {
+       "path": "src/flask/sansio/scaffold.py",
+       "a": [
+        22,
+        23
+       ],
+       "b": [
+        11,
+        12
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 5499,
+   "main_moves": [
+    {
+     "commit": "6f2014d353d514e404c1f40e8f0a24e2bf62b941",
+     "pr": 5626,
+     "meets": [
+      {
+       "path": "src/flask/app.py",
+       "a": [
+        191,
+        192
+       ],
+       "b": [
+        194,
+        195
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "prs": {
+  "4579": {
+   "number": 4579,
+   "title": "docs: adds typing to an example app",
+   "createdAt": "2022-05-02T18:28:37Z",
+   "mergedAt": "2022-06-05T22:54:08Z",
+   "baseRefName": "2.1.x",
+   "additions": 138,
+   "deletions": 31,
+   "changedFiles": 7,
+   "merge_commit": "fb89745408cc02515815c792355c7e883b2d08a4",
+   "files": [
+    "setup.cfg",
+    "src/flask/app.py",
+    "src/flask/blueprints.py",
+    "src/flask/scaffold.py",
+    "src/flask/typing.py",
+    "tests/typing/typing_error_handler.py",
+    "tests/typing/typing_route.py"
+   ],
+   "body": "Examples of typing for:\r\n- String view\r\n- JSON view\r\n- Error Handler\r\n- Before Request\r\n- Class Based View\r\n\r\nfixes #4574\r\n"
+  },
+  "4580": {
+   "number": 4580,
+   "title": "Move url_for to the Flask app object",
+   "createdAt": "2022-05-02T18:44:29Z",
+   "mergedAt": "2022-05-14T19:50:37Z",
+   "baseRefName": "main",
+   "additions": 204,
+   "deletions": 162,
+   "changedFiles": 3,
+   "merge_commit": "00e2aac9371d94011279a6340ec3e7ecc86f097e",
+   "files": [
+    "src/flask/app.py",
+    "src/flask/helpers.py",
+    "tests/test_helpers.py"
+   ],
+   "body": "fixes #4568 "
+  },
+  "4603": {
+   "number": 4603,
+   "title": "Fix type annotation for `after_request` callable type",
+   "createdAt": "2022-05-20T00:33:19Z",
+   "mergedAt": "2022-05-23T20:56:20Z",
+   "baseRefName": "2.1.x",
+   "additions": 85,
+   "deletions": 98,
+   "changedFiles": 7,
+   "merge_commit": "83e96806492bd90c1f866617ec56b07f2a6691c0",
+   "files": [
+    "CHANGES.rst",
+    "src/flask/app.py",
+    "src/flask/blueprints.py",
+    "src/flask/ctx.py",
+    "src/flask/scaffold.py",
+    "src/flask/typing.py",
+    "src/flask/views.py"
+   ],
+   "body": "Adds `ResponseType` typevar bound to Werkzeug's `Response` for `AfterRequestCallable`.\r\n\r\nFlask passes in its own `Response` subclass of Werkzeug's when running the after request callback. As a result, simply having the `AfterRequestCallable` expect werkzeug's Response is will fail typing. Note: `ResponseValue` for whatever reason is still content with the original Werkzeug type being used.\r\n\r\n- fixes #4600\r\n\r\n<!--\r\nBefore opening a PR, open a ticket describing the issue or feature the\r\nPR will address. Follow the steps in CONTRIBUTING.rst.\r\n\r\nReplace this comment with a description of the change. Describe how it\r\naddresses the linked ticket.\r\n-->\r\n\r\n<!--\r\nEnsure each step in CONTRIBUTING.rst is complete by adding an \"x\" to\r\neach box below.\r\n\r\nIf only docs were changed, these aren't relevant and can be removed.\r\n-->\r\n\r\nChecklist:\r\n\r\n- [ ] Add tests that demonstrate the correct behavior of the change. Tests should fail without the change.\r\n- [x] Add or update relevant docs, in the docs folder and in code.\r\n- [x] Add an entry in `CHANGES.rst` summarizing the change and linking to the issue.\r\n- [x] Add `.. versionchanged::` entries in any relevant code docs.\r\n- [x] Run `pre-commit` hooks and fix any issues.\r\n- [x] Run `pytest` and `tox`, no tests failed.\r\n"
+  },
+  "4629": {
+   "number": 4629,
+   "title": "allow view to return generator",
+   "createdAt": "2022-06-09T08:34:01Z",
+   "mergedAt": "2022-06-18T19:24:14Z",
+   "baseRefName": "main",
+   "additions": 190,
+   "deletions": 42,
+   "changedFiles": 11,
+   "merge_commit": "ab36542260c61f178b6e8f61312b706ac4c5f73e",
+   "files": [
+    "CHANGES.rst",
+    "docs/api.rst",
+    "docs/patterns/streaming.rst",
+    "docs/templating.rst",
+    "src/flask/__init__.py",
+    "src/flask/app.py",
+    "src/flask/templating.py",
+    "src/flask/typing.py",
+    "tests/test_basic.py",
+    "tests/test_templating.py",
+    "tests/typing/typing_route.py"
+   ],
+   "body": "### Directly accept iterators/generators as returned from view functions\r\n\r\nMy expectation was that this was already possible to stream responses\r\nand I can't think of a reason why this shouldn't be allowed. Quart\r\nalready does this without any issues I know of.\r\n\r\n### Add stream_template and stream_template_string functions\r\n\r\nThese helper functions make it easier to render a template piece by\r\npiece with the correct context. Much like render_template and\r\nrender_template_string make it easy to render the entire template.\r\n\r\nChecklist:\r\n\r\n- [x] Add tests that demonstrate the correct behavior of the change. Tests should fail without the change.\r\n- [x] Add or update relevant docs, in the docs folder and in code.\r\n- [x] Add an entry in `CHANGES.rst` summarizing the change and linking to the issue.\r\n- [x] Add `.. versionchanged::` entries in any relevant code docs.\r\n- [x] Run `pre-commit` hooks and fix any issues.\r\n- [x] Run `pytest` and `tox`, no tests failed.\r\n"
+  },
+  "4642": {
+   "number": 4642,
+   "title": "`FlaskGroup` can be nested",
+   "createdAt": "2022-06-15T21:14:32Z",
+   "mergedAt": "2022-06-15T21:17:45Z",
+   "baseRefName": "main",
+   "additions": 53,
+   "deletions": 39,
+   "changedFiles": 5,
+   "merge_commit": "fe4003b3c998fde4c9ad8b2340f773f50079ede1",
+   "files": [
+    "CHANGES.rst",
+    "src/flask/app.py",
+    "src/flask/cli.py",
+    "src/flask/debughelpers.py",
+    "tests/test_cli.py"
+   ],
+   "body": "Move custom behavior out of `FlaskGroup.main` into `__init__` or `make_context` instead. `main` isn't called when invoking subcommands, which would cause a `FlaskGroup` nested in a custom CLI to not get the passed in `create_app` function and other behavior. Now both the `flask.cli.cli`, as well as custom `FlaskGroup` instances, can be nested under a custom CLI.\r\n\r\nfixes #3263 "
+  },
+  "5127": {
+   "number": 5127,
+   "title": "Split the App and Blueprint into Sansio and IO parts",
+   "createdAt": "2023-05-15T19:24:37Z",
+   "mergedAt": "2023-08-20T16:32:09Z",
+   "baseRefName": "main",
+   "additions": 1820,
+   "deletions": 1537,
+   "changedFiles": 13,
+   "merge_commit": "1d8b53f782570b56296d7682cbbf104b6737e805",
+   "files": [
+    "CHANGES.rst",
+    "src/flask/__init__.py",
+    "src/flask/app.py",
+    "src/flask/blueprints.py",
+    "src/flask/debughelpers.py",
+    "src/flask/json/provider.py",
+    "src/flask/logging.py",
+    "src/flask/sansio/README.md",
+    "src/flask/sansio/app.py",
+    "src/flask/sansio/blueprints.py",
+    "src/flask/sansio/scaffold.py",
+    "src/flask/templating.py",
+    "src/flask/typing.py"
+   ],
+   "body": "This follows a similar structure in Werkzeug and allows for async based IO projects, specifically Quart, to base themselves on Flask.\r\n\r\nNote that the globals, and signals are specific to Flask and hence specific to Flask's IO. This means they cannot be moved to the sansio part of the codebase. (We may be able to change this in the future, but I think we should let this change settle first).\r\n\r\n\r\nChecklist:\r\n\r\n- [x] Add tests that demonstrate the correct behavior of the change. Tests should fail without the change.\r\n- [x] Add or update relevant docs, in the docs folder and in code.\r\n- [x] Add an entry in `CHANGES.rst` summarizing the change and linking to the issue.\r\n- [x] Add `.. versionchanged::` entries in any relevant code docs.\r\n- [x] Run `pre-commit` hooks and fix any issues.\r\n- [x] Run `pytest` and `tox`, no tests failed.\r\n"
+  },
+  "5223": {
+   "number": 5223,
+   "title": "remove deprecated code",
+   "createdAt": "2023-08-16T22:06:45Z",
+   "mergedAt": "2023-08-16T22:08:53Z",
+   "baseRefName": "main",
+   "additions": 3,
+   "deletions": 225,
+   "changedFiles": 7,
+   "merge_commit": "0e0e8ddcdc2bd572cdecd371bc0f309ac62ee9c4",
+   "files": [
+    "CHANGES.rst",
+    "docs/api.rst",
+    "src/flask/__init__.py",
+    "src/flask/app.py",
+    "src/flask/globals.py",
+    "src/flask/helpers.py",
+    "src/flask/signals.py"
+   ],
+   "body": "These uses showed a deprecation warning in 2.3, and are now removed for 3.0.\r\n\r\n- `_app_ctx_stack` and `_request_ctx_stack` are removed as places to store custom data in favor of `g`. The deprecation period was already extended from 2.3.\r\n- `signals_available` is removed, it's always true now that blinker is a dependency.\r\n- `escape` and `Markup` are no longer re-exported from markupsafe.\r\n- `locked_cached_property` is removed.\r\n- `is_ip` is removed."
+  },
+  "5270": {
+   "number": 5270,
+   "title": "Don't set the cli attribute in the sansio scaffold",
+   "createdAt": "2023-10-01T16:25:23Z",
+   "mergedAt": "2024-04-07T19:16:22Z",
+   "baseRefName": "3.0.x",
+   "additions": 54,
+   "deletions": 12,
+   "changedFiles": 5,
+   "merge_commit": "5e22cc9eec0d1da2da706ccf724fde702b30d5f2",
+   "files": [
+    "CHANGES.rst",
+    "src/flask/app.py",
+    "src/flask/blueprints.py",
+    "src/flask/sansio/app.py",
+    "src/flask/sansio/scaffold.py"
+   ],
+   "body": "It is (currently) Flask specific and hence cannot be shared in the sansio shared code.\r\n\r\nChecklist:\r\n\r\n- [x] Add tests that demonstrate the correct behavior of the change. Tests should fail without the change.\r\n- [x] Add or update relevant docs, in the docs folder and in code.\r\n- [x] Add an entry in `CHANGES.rst` summarizing the change and linking to the issue.\r\n- [x] Add `.. versionchanged::` entries in any relevant code docs.\r\n- [x] Run `pre-commit` hooks and fix any issues.\r\n- [x] Run `pytest` and `tox`, no tests failed.\r\n"
+  },
+  "5389": {
+   "number": 5389,
+   "title": "Fix jinja_loader typehint",
+   "createdAt": "2024-01-23T16:40:43Z",
+   "mergedAt": "2024-02-03T20:18:40Z",
+   "baseRefName": "3.0.x",
+   "additions": 4,
+   "deletions": 1,
+   "changedFiles": 2,
+   "merge_commit": "3435d2ff1589eb0c1a85cc294a20985910a1a606",
+   "files": [
+    "CHANGES.rst",
+    "src/flask/sansio/scaffold.py"
+   ],
+   "body": "mypy is complaining about\r\n```Python\r\nfrom jinja2 import ChoiceLoader\r\njinja_loader = jinja2.ChoiceLoader([FileSystemLoader(\r\n```\r\n\r\n<!--\r\nBefore opening a PR, open a ticket describing the issue or feature the\r\nPR will address. Follow the steps in CONTRIBUTING.rst.\r\n\r\nReplace this comment with a description of the change. Describe how it\r\naddresses the linked ticket.\r\n-->\r\nThis changes the type hint for jinja_loader to be BaseLoader which is the parent class of `ChoiceLoader` and `FileSystemLoader`.\r\n\r\n- fixes #5388\r\n\r\nChecklist:\r\n\r\n- [ ] Add tests that demonstrate the correct behavior of the change. Tests should fail without the change.\r\n- [ ] Add or update relevant docs, in the docs folder and in code.\r\n- [x] Add an entry in `CHANGES.rst` summarizing the change and linking to the issue.\r\n- [ ] Add `.. versionchanged::` entries in any relevant code docs.\r\n- [ ] Run `pre-commit` hooks and fix any issues.\r\n- [x] Run `pytest` and `tox`, no tests failed.\r\n"
+  },
+  "5499": {
+   "number": 5499,
+   "title": "add SESSION_COOKIE_PARTITIONED config",
+   "createdAt": "2024-06-10T02:23:45Z",
+   "mergedAt": "2024-11-01T23:26:38Z",
+   "baseRefName": "main",
+   "additions": 34,
+   "deletions": 0,
+   "changedFiles": 5,
+   "merge_commit": "ce08bc704e24c01582052f5c544fae181d08386f",
+   "files": [
+    "CHANGES.rst",
+    "docs/config.rst",
+    "src/flask/app.py",
+    "src/flask/sessions.py",
+    "tests/test_basic.py"
+   ],
+   "body": "**This pull request is related to Add support for partitioned session cookies** \r\n\r\nfixes #5472\r\n\r\nRegarding the commit [Adding code to handle SESSION_COOKIE_SECURE](https://github.com/pallets/flask/commit/1864dde5d9458ce3ebe7cc5cab8e9b3bccbf64b0) I see that in the test_basic.py in line 20 is using `import flask`, I believe this is the reason I got this error as it's using the package installed via `pip install flask` and not the code contained in /src/flask/\r\n\r\n```\r\nE       AssertionError: assert 'partitioned' in 'session=eyj0zxn0aw5nijo0mn0.zmzhyw.hgj68cffl4hz1avfswp08uya5ya; domain=example.com; secure; path=/; samesite=lax'\r\n```\r\n\r\nI'd like to learn if I'm doing something wrong with this to correct it and modify the PR\r\n\r\n- [x] Test case modified for the behavior of the change\r\n- [x] Updated relevant docs, based on the appearances of SESSION_COOKIE_SECURE\r\n- [x] Added entry to CHANGES.rst\r\n"
+  },
+  "5626": {
+   "number": 5626,
+   "title": "add config and docs for limits",
+   "createdAt": "2024-11-01T20:14:30Z",
+   "mergedAt": "2024-11-01T20:21:36Z",
+   "baseRefName": "main",
+   "additions": 231,
+   "deletions": 33,
+   "changedFiles": 7,
+   "merge_commit": "6f2014d353d514e404c1f40e8f0a24e2bf62b941",
+   "files": [
+    "CHANGES.rst",
+    "docs/config.rst",
+    "docs/web-security.rst",
+    "src/flask/app.py",
+    "src/flask/wrappers.py",
+    "tests/test_basic.py",
+    "tests/test_request.py"
+   ],
+   "body": "Add setter to each property to set per-request limit. If that is set, use it regardless of app context. Otherwise, use the Werkzeug default out of app context, or Flask config in app context.\r\n\r\nfixes #5625 "
+  }
+ }
+}

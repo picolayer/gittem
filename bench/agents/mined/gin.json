@@ -1,0 +1,2688 @@
+{
+ "repo": "gin-gonic/gin",
+ "mined": "2026-12-21",
+ "prs_read": 296,
+ "near_lines": 25,
+ "collide": [
+  {
+   "kind": "collide",
+   "a": 3904,
+   "b": 3911,
+   "meets": [
+    {
+     "path": "context.go",
+     "a": [
+      734,
+      735
+     ],
+     "b": [
+      742,
+      743
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 3963,
+   "b": 3969,
+   "meets": [
+    {
+     "path": "context.go",
+     "a": [
+      452,
+      453
+     ],
+     "b": [
+      478,
+      479
+     ]
+    },
+    {
+     "path": "context.go",
+     "a": [
+      457,
+      458
+     ],
+     "b": [
+      478,
+      479
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 3963,
+   "b": 4080,
+   "meets": [
+    {
+     "path": "context.go",
+     "a": [
+      271,
+      272
+     ],
+     "b": [
+      294,
+      296
+     ]
+    },
+    {
+     "path": "context.go",
+     "a": [
+      271,
+      272
+     ],
+     "b": [
+      297,
+      298
+     ]
+    },
+    {
+     "path": "context.go",
+     "a": [
+      279,
+      280
+     ],
+     "b": [
+      294,
+      296
+     ]
+    },
+    {
+     "path": "context.go",
+     "a": [
+      279,
+      280
+     ],
+     "b": [
+      297,
+      298
+     ]
+    },
+    {
+     "path": "context.go",
+     "a": [
+      279,
+      280
+     ],
+     "b": [
+      301,
+      302
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 3963,
+   "b": 4088,
+   "meets": [
+    {
+     "path": "context.go",
+     "a": [
+      8,
+      9
+     ],
+     "b": [
+      9,
+      10
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 3963,
+   "b": 4146,
+   "meets": [
+    {
+     "path": "logger.go",
+     "a": [
+      85,
+      86
+     ],
+     "b": [
+      105,
+      106
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4047,
+   "b": 4048,
+   "meets": [
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      263,
+      264
+     ],
+     "b": [
+      240,
+      241
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4103,
+   "b": 4190,
+   "meets": [
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      399,
+      400
+     ],
+     "b": [
+      401,
+      402
+     ]
+    },
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      399,
+      400
+     ],
+     "b": [
+      407,
+      410
+     ]
+    },
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      399,
+      400
+     ],
+     "b": [
+      412,
+      413
+     ]
+    },
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      423,
+      428
+     ],
+     "b": [
+      401,
+      402
+     ]
+    },
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      423,
+      428
+     ],
+     "b": [
+      407,
+      410
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4142,
+   "b": 4143,
+   "meets": [
+    {
+     "path": "recovery.go",
+     "a": [
+      60,
+      61
+     ],
+     "b": [
+      73,
+      79
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      63,
+      76
+     ],
+     "b": [
+      73,
+      79
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      78,
+      80
+     ],
+     "b": [
+      73,
+      79
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      82,
+      83
+     ],
+     "b": [
+      73,
+      79
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      85,
+      86
+     ],
+     "b": [
+      73,
+      79
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4142,
+   "b": 4239,
+   "meets": [
+    {
+     "path": "recovery.go",
+     "a": [
+      60,
+      61
+     ],
+     "b": [
+      77,
+      80
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      63,
+      76
+     ],
+     "b": [
+      77,
+      80
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      78,
+      80
+     ],
+     "b": [
+      77,
+      80
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      82,
+      83
+     ],
+     "b": [
+      77,
+      80
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      85,
+      86
+     ],
+     "b": [
+      77,
+      80
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4142,
+   "b": 4252,
+   "meets": [
+    {
+     "path": "recovery.go",
+     "a": [
+      15,
+      16
+     ],
+     "b": [
+      22,
+      28
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      20,
+      21
+     ],
+     "b": [
+      22,
+      28
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4142,
+   "b": 4258,
+   "meets": [
+    {
+     "path": "recovery.go",
+     "a": [
+      15,
+      16
+     ],
+     "b": [
+      19,
+      20
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      20,
+      21
+     ],
+     "b": [
+      19,
+      20
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      60,
+      61
+     ],
+     "b": [
+      70,
+      75
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      60,
+      61
+     ],
+     "b": [
+      76,
+      77
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      60,
+      61
+     ],
+     "b": [
+      79,
+      80
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4142,
+   "b": 4336,
+   "meets": [
+    {
+     "path": "recovery.go",
+     "a": [
+      60,
+      61
+     ],
+     "b": [
+      70,
+      71
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      63,
+      76
+     ],
+     "b": [
+      70,
+      71
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      78,
+      80
+     ],
+     "b": [
+      70,
+      71
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      82,
+      83
+     ],
+     "b": [
+      70,
+      71
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      85,
+      86
+     ],
+     "b": [
+      70,
+      71
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4142,
+   "b": 4466,
+   "meets": [
+    {
+     "path": "recovery.go",
+     "a": [
+      15,
+      16
+     ],
+     "b": [
+      7,
+      8
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      15,
+      16
+     ],
+     "b": [
+      8,
+      9
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      15,
+      16
+     ],
+     "b": [
+      24,
+      27
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      20,
+      21
+     ],
+     "b": [
+      7,
+      8
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      20,
+      21
+     ],
+     "b": [
+      8,
+      9
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4143,
+   "b": 4239,
+   "meets": [
+    {
+     "path": "recovery.go",
+     "a": [
+      73,
+      79
+     ],
+     "b": [
+      77,
+      80
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4143,
+   "b": 4252,
+   "meets": [
+    {
+     "path": "recovery.go",
+     "a": [
+      133,
+      134
+     ],
+     "b": [
+      141,
+      142
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      133,
+      134
+     ],
+     "b": [
+      147,
+      148
+     ]
+    },
+    {
+     "path": "recovery.go",
+     "a": [
+      133,
+      134
+     ],
+     "b": [
+      152,
+      153
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4145,
+   "b": 4423,
+   "meets": [
+    {
+     "path": "context.go",
+     "a": [
+      42,
+      43
+     ],
+     "b": [
+      41,
+      42
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4145,
+   "b": 4437,
+   "meets": [
+    {
+     "path": "context.go",
+     "a": [
+      42,
+      43
+     ],
+     "b": [
+      57,
+      58
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4145,
+   "b": 4467,
+   "meets": [
+    {
+     "path": "context.go",
+     "a": [
+      42,
+      43
+     ],
+     "b": [
+      58,
+      66
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4145,
+   "b": 4491,
+   "meets": [
+    {
+     "path": "context.go",
+     "a": [
+      1239,
+      1240
+     ],
+     "b": [
+      1226,
+      1227
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4203,
+   "b": 4301,
+   "meets": [
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      170,
+      171
+     ],
+     "b": [
+      178,
+      179
+     ]
+    },
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      193,
+      194
+     ],
+     "b": [
+      178,
+      179
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4203,
+   "b": 4352,
+   "meets": [
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      7,
+      8
+     ],
+     "b": [
+      9,
+      10
+     ]
+    },
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      472,
+      473
+     ],
+     "b": [
+      492,
+      495
+     ]
+    },
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      474,
+      475
+     ],
+     "b": [
+      492,
+      495
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4203,
+   "b": 4380,
+   "meets": [
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      211,
+      212
+     ],
+     "b": [
+      234,
+      236
+     ]
+    },
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      211,
+      212
+     ],
+     "b": [
+      236,
+      237
+     ]
+    },
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      247,
+      248
+     ],
+     "b": [
+      234,
+      236
+     ]
+    },
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      247,
+      248
+     ],
+     "b": [
+      236,
+      237
+     ]
+    },
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      247,
+      248
+     ],
+     "b": [
+      254,
+      256
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4203,
+   "b": 4392,
+   "meets": [
+    {
+     "path": "binding/form_mapping.go",
+     "a": [
+      139,
+      140
+     ],
+     "b": [
+      122,
+      123
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4227,
+   "b": 4234,
+   "meets": [
+    {
+     "path": "internal/json/sonic.go",
+     "a": [
+      23,
+      24
+     ],
+     "b": [
+      5,
+      6
+     ]
+    },
+    {
+     "path": "internal/json/json.go",
+     "a": [
+      22,
+      23
+     ],
+     "b": [
+      5,
+      6
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4392,
+   "b": 4467,
+   "meets": [
+    {
+     "path": "utils.go",
+     "a": [
+      165,
+      166
+     ],
+     "b": [
+      164,
+      165
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4395,
+   "b": 4398,
+   "meets": [
+    {
+     "path": "context.go",
+     "a": [
+      444,
+      445
+     ],
+     "b": [
+      467,
+      468
+     ]
+    },
+    {
+     "path": "context.go",
+     "a": [
+      449,
+      450
+     ],
+     "b": [
+      467,
+      468
+     ]
+    },
+    {
+     "path": "context.go",
+     "a": [
+      454,
+      455
+     ],
+     "b": [
+      467,
+      468
+     ]
+    },
+    {
+     "path": "context.go",
+     "a": [
+      459,
+      460
+     ],
+     "b": [
+      467,
+      468
+     ]
+    },
+    {
+     "path": "context.go",
+     "a": [
+      464,
+      465
+     ],
+     "b": [
+      467,
+      468
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4403,
+   "b": 4404,
+   "meets": [
+    {
+     "path": "debug.go",
+     "a": [
+      16,
+      17
+     ],
+     "b": [
+      17,
+      18
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4414,
+   "b": 4437,
+   "meets": [
+    {
+     "path": "gin.go",
+     "a": [
+      14,
+      15
+     ],
+     "b": [
+      26,
+      30
+     ]
+    },
+    {
+     "path": "gin.go",
+     "a": [
+      51,
+      56
+     ],
+     "b": [
+      26,
+      30
+     ]
+    },
+    {
+     "path": "gin.go",
+     "a": [
+      51,
+      56
+     ],
+     "b": [
+      49,
+      51
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4415,
+   "b": 4437,
+   "meets": [
+    {
+     "path": "gin.go",
+     "a": [
+      656,
+      657
+     ],
+     "b": [
+      633,
+      634
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "collide",
+   "a": 4806,
+   "b": 4830,
+   "meets": [
+    {
+     "path": "routergroup.go",
+     "a": [
+      148,
+      150
+     ],
+     "b": [
+      144,
+      145
+     ]
+    },
+    {
+     "path": "routergroup.go",
+     "a": [
+      151,
+      152
+     ],
+     "b": [
+      144,
+      145
+     ]
+    },
+    {
+     "path": "routergroup.go",
+     "a": [
+      155,
+      156
+     ],
+     "b": [
+      144,
+      145
+     ]
+    }
+   ]
+  }
+ ],
+ "correlate": [
+  {
+   "kind": "correlate",
+   "provides": 4080,
+   "uses": 3963,
+   "names": [
+    "getTyped"
+   ]
+  },
+  {
+   "kind": "correlate",
+   "provides": 4258,
+   "uses": 4142,
+   "names": [
+    "secureRequestDump",
+    "stackSkip"
+   ]
+  },
+  {
+   "kind": "correlate",
+   "provides": 4481,
+   "uses": 4472,
+   "names": [
+    "localhostIP"
+   ]
+  }
+ ],
+ "base_moved": [
+  {
+   "kind": "base-moved",
+   "pr": 3904,
+   "main_moves": [
+    {
+     "commit": "c964ad370bbe007f1b18a7570f058a66f05fbe1f",
+     "pr": 3911,
+     "meets": [
+      {
+       "path": "context.go",
+       "a": [
+        734,
+        735
+       ],
+       "b": [
+        742,
+        743
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 3963,
+   "main_moves": [
+    {
+     "commit": "e0d46ded6cb6974d55a255ab122d1aa6ca0cd60e",
+     "pr": 3969,
+     "meets": [
+      {
+       "path": "context.go",
+       "a": [
+        452,
+        453
+       ],
+       "b": [
+        478,
+        479
+       ]
+      },
+      {
+       "path": "context.go",
+       "a": [
+        457,
+        458
+       ],
+       "b": [
+        478,
+        479
+       ]
+      }
+     ]
+    },
+    {
+     "commit": "c8a3adc65703d8958265c07689662e54f037038c",
+     "pr": 4080,
+     "meets": [
+      {
+       "path": "context.go",
+       "a": [
+        271,
+        272
+       ],
+       "b": [
+        294,
+        296
+       ]
+      },
+      {
+       "path": "context.go",
+       "a": [
+        271,
+        272
+       ],
+       "b": [
+        297,
+        298
+       ]
+      },
+      {
+       "path": "context.go",
+       "a": [
+        279,
+        280
+       ],
+       "b": [
+        294,
+        296
+       ]
+      }
+     ]
+    },
+    {
+     "commit": "e46bd521859fdfc83c508f1d42c92cb7f91e9fcb",
+     "pr": 4088,
+     "meets": [
+      {
+       "path": "context.go",
+       "a": [
+        8,
+        9
+       ],
+       "b": [
+        9,
+        10
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4048,
+   "main_moves": [
+    {
+     "commit": "28e57f58b184b2305ace192e02496bb89f6fd8cb",
+     "pr": 4047,
+     "meets": [
+      {
+       "path": "binding/form_mapping.go",
+       "a": [
+        240,
+        241
+       ],
+       "b": [
+        263,
+        264
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4103,
+   "main_moves": [
+    {
+     "commit": "4ccfa7c275c449990818e46759d5974a953cc1c1",
+     "pr": 4190,
+     "meets": [
+      {
+       "path": "binding/form_mapping.go",
+       "a": [
+        399,
+        400
+       ],
+       "b": [
+        401,
+        402
+       ]
+      },
+      {
+       "path": "binding/form_mapping.go",
+       "a": [
+        399,
+        400
+       ],
+       "b": [
+        407,
+        410
+       ]
+      },
+      {
+       "path": "binding/form_mapping.go",
+       "a": [
+        399,
+        400
+       ],
+       "b": [
+        412,
+        413
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4142,
+   "main_moves": [
+    {
+     "commit": "e30123ad7314411664a693f23ed0ade498ccdaf0",
+     "pr": 4143,
+     "meets": [
+      {
+       "path": "recovery.go",
+       "a": [
+        60,
+        61
+       ],
+       "b": [
+        73,
+        79
+       ]
+      },
+      {
+       "path": "recovery.go",
+       "a": [
+        63,
+        76
+       ],
+       "b": [
+        73,
+        79
+       ]
+      },
+      {
+       "path": "recovery.go",
+       "a": [
+        78,
+        80
+       ],
+       "b": [
+        73,
+        79
+       ]
+      }
+     ]
+    },
+    {
+     "commit": "3d8e288c64aa3d3064df6264ab1b5445a28b709d",
+     "pr": 4239,
+     "meets": [
+      {
+       "path": "recovery.go",
+       "a": [
+        60,
+        61
+       ],
+       "b": [
+        77,
+        80
+       ]
+      },
+      {
+       "path": "recovery.go",
+       "a": [
+        63,
+        76
+       ],
+       "b": [
+        77,
+        80
+       ]
+      },
+      {
+       "path": "recovery.go",
+       "a": [
+        78,
+        80
+       ],
+       "b": [
+        77,
+        80
+       ]
+      }
+     ]
+    },
+    {
+     "commit": "3c12d2a80e40930632fc4a4a4e1a45140f33fb12",
+     "pr": 4252,
+     "meets": [
+      {
+       "path": "recovery.go",
+       "a": [
+        15,
+        16
+       ],
+       "b": [
+        22,
+        28
+       ]
+      },
+      {
+       "path": "recovery.go",
+       "a": [
+        20,
+        21
+       ],
+       "b": [
+        22,
+        28
+       ]
+      }
+     ]
+    },
+    {
+     "commit": "45b805f6d59ba0b4f315adffe81ed4a82a51a591",
+     "pr": 4258,
+     "meets": [
+      {
+       "path": "recovery.go",
+       "a": [
+        15,
+        16
+       ],
+       "b": [
+        19,
+        20
+       ]
+      },
+      {
+       "path": "recovery.go",
+       "a": [
+        20,
+        21
+       ],
+       "b": [
+        19,
+        20
+       ]
+      },
+      {
+       "path": "recovery.go",
+       "a": [
+        60,
+        61
+       ],
+       "b": [
+        70,
+        75
+       ]
+      }
+     ]
+    },
+    {
+     "commit": "63dd3e60cab89c27fb66bce1423bd268d52abad1",
+     "pr": 4336,
+     "meets": [
+      {
+       "path": "recovery.go",
+       "a": [
+        60,
+        61
+       ],
+       "b": [
+        70,
+        71
+       ]
+      },
+      {
+       "path": "recovery.go",
+       "a": [
+        63,
+        76
+       ],
+       "b": [
+        70,
+        71
+       ]
+      },
+      {
+       "path": "recovery.go",
+       "a": [
+        78,
+        80
+       ],
+       "b": [
+        70,
+        71
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4143,
+   "main_moves": [
+    {
+     "commit": "3d8e288c64aa3d3064df6264ab1b5445a28b709d",
+     "pr": 4239,
+     "meets": [
+      {
+       "path": "recovery.go",
+       "a": [
+        73,
+        79
+       ],
+       "b": [
+        77,
+        80
+       ]
+      }
+     ]
+    },
+    {
+     "commit": "3c12d2a80e40930632fc4a4a4e1a45140f33fb12",
+     "pr": 4252,
+     "meets": [
+      {
+       "path": "recovery.go",
+       "a": [
+        133,
+        134
+       ],
+       "b": [
+        141,
+        142
+       ]
+      },
+      {
+       "path": "recovery.go",
+       "a": [
+        133,
+        134
+       ],
+       "b": [
+        147,
+        148
+       ]
+      },
+      {
+       "path": "recovery.go",
+       "a": [
+        133,
+        134
+       ],
+       "b": [
+        152,
+        153
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4145,
+   "main_moves": [
+    {
+     "commit": "acc55e049e33b401e810dbd8c0d6dcb6b3ba2b05",
+     "pr": 4423,
+     "meets": [
+      {
+       "path": "context.go",
+       "a": [
+        42,
+        43
+       ],
+       "b": [
+        41,
+        42
+       ]
+      }
+     ]
+    },
+    {
+     "commit": "93ff771e6dbf10e432864b30f3719ac5c84a4d4a",
+     "pr": 4437,
+     "meets": [
+      {
+       "path": "context.go",
+       "a": [
+        42,
+        43
+       ],
+       "b": [
+        57,
+        58
+       ]
+      }
+     ]
+    },
+    {
+     "commit": "d1a15347b1e45a8ee816193d3578a93bfd73b70f",
+     "pr": 4467,
+     "meets": [
+      {
+       "path": "context.go",
+       "a": [
+        42,
+        43
+       ],
+       "b": [
+        58,
+        66
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4146,
+   "main_moves": [
+    {
+     "commit": "41d8591eb16bf23732de9ae2b699d6cae54c2ae8",
+     "pr": 3963,
+     "meets": [
+      {
+       "path": "logger.go",
+       "a": [
+        105,
+        106
+       ],
+       "b": [
+        85,
+        86
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4203,
+   "main_moves": [
+    {
+     "commit": "ad4f436ae9823ec577b746d0560201557f8c9691",
+     "pr": 4301,
+     "meets": [
+      {
+       "path": "binding/form_mapping.go",
+       "a": [
+        170,
+        171
+       ],
+       "b": [
+        178,
+        179
+       ]
+      },
+      {
+       "path": "binding/form_mapping.go",
+       "a": [
+        193,
+        194
+       ],
+       "b": [
+        178,
+        179
+       ]
+      }
+     ]
+    },
+    {
+     "commit": "39858a0859c914bd26948fa950477e11bd8d3823",
+     "pr": 4352,
+     "meets": [
+      {
+       "path": "binding/form_mapping.go",
+       "a": [
+        7,
+        8
+       ],
+       "b": [
+        9,
+        10
+       ]
+      },
+      {
+       "path": "binding/form_mapping.go",
+       "a": [
+        472,
+        473
+       ],
+       "b": [
+        492,
+        495
+       ]
+      },
+      {
+       "path": "binding/form_mapping.go",
+       "a": [
+        474,
+        475
+       ],
+       "b": [
+        492,
+        495
+       ]
+      }
+     ]
+    },
+    {
+     "commit": "c3d1092b3b48addf6f9cd00fe274ec3bd14650eb",
+     "pr": 4380,
+     "meets": [
+      {
+       "path": "binding/form_mapping.go",
+       "a": [
+        211,
+        212
+       ],
+       "b": [
+        234,
+        236
+       ]
+      },
+      {
+       "path": "binding/form_mapping.go",
+       "a": [
+        211,
+        212
+       ],
+       "b": [
+        236,
+        237
+       ]
+      },
+      {
+       "path": "binding/form_mapping.go",
+       "a": [
+        247,
+        248
+       ],
+       "b": [
+        234,
+        236
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4227,
+   "main_moves": [
+    {
+     "commit": "7a1b655074c313f9491c83bb8ea164cdc4a9afe9",
+     "pr": 4234,
+     "meets": [
+      {
+       "path": "internal/json/sonic.go",
+       "a": [
+        23,
+        24
+       ],
+       "b": [
+        5,
+        6
+       ]
+      },
+      {
+       "path": "internal/json/json.go",
+       "a": [
+        22,
+        23
+       ],
+       "b": [
+        5,
+        6
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4392,
+   "main_moves": [
+    {
+     "commit": "192ac89eefc1c30f7c97ae48a9ffb1c6f1c8c8bc",
+     "pr": 4203,
+     "meets": [
+      {
+       "path": "binding/form_mapping.go",
+       "a": [
+        122,
+        123
+       ],
+       "b": [
+        139,
+        140
+       ]
+      }
+     ]
+    },
+    {
+     "commit": "d1a15347b1e45a8ee816193d3578a93bfd73b70f",
+     "pr": 4467,
+     "meets": [
+      {
+       "path": "utils.go",
+       "a": [
+        165,
+        166
+       ],
+       "b": [
+        164,
+        165
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4395,
+   "main_moves": [
+    {
+     "commit": "38e765119241d990705169bedb5002a29ae0cbd1",
+     "pr": 4398,
+     "meets": [
+      {
+       "path": "context.go",
+       "a": [
+        444,
+        445
+       ],
+       "b": [
+        467,
+        468
+       ]
+      },
+      {
+       "path": "context.go",
+       "a": [
+        449,
+        450
+       ],
+       "b": [
+        467,
+        468
+       ]
+      },
+      {
+       "path": "context.go",
+       "a": [
+        454,
+        455
+       ],
+       "b": [
+        467,
+        468
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4404,
+   "main_moves": [
+    {
+     "commit": "2a794cd0b0faa7d829291375b27a3467ea972b0d",
+     "pr": 4403,
+     "meets": [
+      {
+       "path": "debug.go",
+       "a": [
+        17,
+        18
+       ],
+       "b": [
+        16,
+        17
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4414,
+   "main_moves": [
+    {
+     "commit": "93ff771e6dbf10e432864b30f3719ac5c84a4d4a",
+     "pr": 4437,
+     "meets": [
+      {
+       "path": "gin.go",
+       "a": [
+        14,
+        15
+       ],
+       "b": [
+        26,
+        30
+       ]
+      },
+      {
+       "path": "gin.go",
+       "a": [
+        51,
+        56
+       ],
+       "b": [
+        26,
+        30
+       ]
+      },
+      {
+       "path": "gin.go",
+       "a": [
+        51,
+        56
+       ],
+       "b": [
+        49,
+        51
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4415,
+   "main_moves": [
+    {
+     "commit": "93ff771e6dbf10e432864b30f3719ac5c84a4d4a",
+     "pr": 4437,
+     "meets": [
+      {
+       "path": "gin.go",
+       "a": [
+        656,
+        657
+       ],
+       "b": [
+        633,
+        634
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4491,
+   "main_moves": [
+    {
+     "commit": "d7776de7d444935ea4385999711bd6331a98fecb",
+     "pr": 4145,
+     "meets": [
+      {
+       "path": "context.go",
+       "a": [
+        1226,
+        1227
+       ],
+       "b": [
+        1239,
+        1240
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "base-moved",
+   "pr": 4806,
+   "main_moves": [
+    {
+     "commit": "2a1a14ff37a26ca6a76763ecc33727c23d9284e9",
+     "pr": 4830,
+     "meets": [
+      {
+       "path": "routergroup.go",
+       "a": [
+        148,
+        150
+       ],
+       "b": [
+        144,
+        145
+       ]
+      },
+      {
+       "path": "routergroup.go",
+       "a": [
+        151,
+        152
+       ],
+       "b": [
+        144,
+        145
+       ]
+      },
+      {
+       "path": "routergroup.go",
+       "a": [
+        155,
+        156
+       ],
+       "b": [
+        144,
+        145
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "prs": {
+  "3904": {
+   "number": 3904,
+   "title": "feat(binding): add BindPlain",
+   "createdAt": "2024-03-25T14:13:11Z",
+   "mergedAt": "2024-05-13T03:11:56Z",
+   "baseRefName": "master",
+   "additions": 238,
+   "deletions": 1,
+   "changedFiles": 6,
+   "merge_commit": "6ca8ddb1aed78d9ffaf984e5489111838242fedb",
+   "files": [
+    "binding/binding.go",
+    "binding/binding_nomsgpack.go",
+    "binding/binding_test.go",
+    "binding/plain.go",
+    "context.go",
+    "context_test.go"
+   ],
+   "body": "https://github.com/gin-gonic/gin/pull/2037\r\n\r\n```go\r\npackage main\r\n\r\nimport (\r\n\t\"github.com/gin-gonic/gin\"\r\n)\r\n\r\nfunc main() {\r\n\trouter := gin.Default()\r\n\trouter.POST(\"/\", func(c *gin.Context) {\r\n\t\tvar s string\r\n\t\tc.BindPlain(&s)\r\n\t\tc.String(200, s)\r\n\t})\r\n\r\n\trouter.Run()\r\n}\r\n\r\n// client\r\n// curl -d \"test string\" 127.0.0.1:8080\r\n// output\r\n// test string\r\n```\r\n\r\n\r\n"
+  },
+  "3911": {
+   "number": 3911,
+   "title": "chore(optimize): the ShouldBindUri method of the Context struct",
+   "createdAt": "2024-03-29T10:38:48Z",
+   "mergedAt": "2024-04-01T04:58:01Z",
+   "baseRefName": "master",
+   "additions": 1,
+   "deletions": 1,
+   "changedFiles": 1,
+   "merge_commit": "c964ad370bbe007f1b18a7570f058a66f05fbe1f",
+   "files": [
+    "context.go"
+   ],
+   "body": "Initialize the m map with a length of len(c.Params)\r\n\r\n"
+  },
+  "3963": {
+   "number": 3963,
+   "title": "refactor(context): refactor `Keys` type to `map[any]any`",
+   "createdAt": "2024-05-10T13:18:10Z",
+   "mergedAt": "2025-05-26T15:15:14Z",
+   "baseRefName": "master",
+   "additions": 83,
+   "deletions": 43,
+   "changedFiles": 4,
+   "merge_commit": "41d8591eb16bf23732de9ae2b699d6cae54c2ae8",
+   "files": [
+    "context.go",
+    "context_test.go",
+    "logger.go",
+    "logger_test.go"
+   ],
+   "body": "- \u26a0\ufe0f Destructive adjustments require evaluation.\r\n- Enable `Keys` to support more types.\r\n\r\n```go\r\npackage main\r\n\r\nimport \"github.com/gin-gonic/gin\"\r\n\r\nfunc main() {\r\n\tvar ctx *gin.Context\r\n\ttype key struct{}\r\n\t\r\n\t\r\n\tctx.Set(111, \"111\")\r\n\tctx.Get(111)\r\n\tctx.Get(key{})\r\n\tctx.Get(\"111\")\r\n\t// \u2026\u2026\r\n}\r\n```\r\n\r\nThe first step in solving https://github.com/gin-gonic/gin/issues/1123#issuecomment-876642837"
+  },
+  "3969": {
+   "number": 3969,
+   "title": "fix(context): verify URL is Non-nil in initQueryCache()",
+   "createdAt": "2024-05-15T19:30:13Z",
+   "mergedAt": "2024-05-19T02:48:07Z",
+   "baseRefName": "master",
+   "additions": 44,
+   "deletions": 1,
+   "changedFiles": 2,
+   "merge_commit": "e0d46ded6cb6974d55a255ab122d1aa6ca0cd60e",
+   "files": [
+    "context.go",
+    "context_test.go"
+   ],
+   "body": "## Verify URL is Non-nil in initQueryCache()\r\n\r\nWhen using a test context (as returned by `gin.CreateTestContext(w)`) it is possible that not only the Request object is nil, but also the URL object may be nil.\r\n\r\nRan into this in the wild in unit tests. Stack trace:\r\n\r\n```\r\n1. --- FAIL: Test_ListOrgs (1.09s)\r\n2. panic: runtime error: invalid memory address or nil pointer dereference [recovered]\r\n3. \u00a0 \u00a0 panic: runtime error: invalid memory address or nil pointer dereference\r\n4. [signal SIGSEGV: segmentation violation code=0x1 addr=0x60 pc=0x6e51ce]\r\n5. \u00a0\r\n6. goroutine 124 [running]:\r\n7. testing.tRunner.func1.2({0x206ad60, 0x3dd8c30})\r\n8. \u00a0 \u00a0 /opt/hostedtoolcache/go/1.22.2/x64/src/testing/testing.go:1631 +0x24a\r\n9. testing.tRunner.func1()\r\n10. \u00a0 \u00a0 /opt/hostedtoolcache/go/1.22.2/x64/src/testing/testing.go:1634 +0x377\r\n11. panic({0x206ad60?, 0x3dd8c30?})\r\n12. \u00a0 \u00a0 /opt/hostedtoolcache/go/1.22.2/x64/src/runtime/panic.go:770 +0x132\r\n13. net/url.(*URL).Query(0x1000?)\r\n14. \u00a0 \u00a0 /opt/hostedtoolcache/go/1.22.2/x64/src/net/url/url.go:1122 +0xe\r\n15. github.com/gin-gonic/gin.(*Context).initQueryCache(...)\r\n16. \u00a0 \u00a0 /home/runner/go/pkg/mod/github.com/gin-gonic/gin@v1.9.1/context.go:461\r\n17. github.com/gin-gonic/gin.(*Context).GetQueryArray(0xc000126a00, {0x2392c3d, 0xf})\r\n18. \u00a0 \u00a0 /home/runner/go/pkg/mod/github.com/gin-gonic/gin@v1.9.1/context.go:471 +0x47\r\n19. github.com/gin-gonic/gin.(*Context).GetQuery(...)\r\n20. \u00a0 \u00a0 /home/runner/go/pkg/mod/github.com/gin-gonic/gin@v1.9.1/context.go:445\r\n21. github.com/gin-gonic/gin.(*Context).Query(0x2b5c688?, {0x2392c3d?, 0x2b6f428?})\r\n22. \u00a0 \u00a0 /home/runner/go/pkg/mod/github.com/gin-gonic/gin@v1.9.1/context.go:416 +0x18\r\n23. github.com/HIDDEN_GH_ORG_NAME/api/internal/app/api/handlers/v1.OrganizationAPI.ListOrgsHandler({{0x2b5b880, 0xc0002b6150}, {{0x2b5c688, 0xc000cde910}, {0x2b6f428, 0xc000cde920}, {0x2b565b0, 0xc000cde930}, {0x2b666e0, 0xc000cde940}, ...}, ...}, ...)\r\n24. \u00a0 \u00a0 /home/runner/work/api/api/internal/app/api/handlers/v1/organizations.go:217 +0x2fe\r\n25. github.com/HIDDEN_GH_ORG_NAME/api/internal/app/api/handlers/v1.Test_ListOrgs(0xc00101ab60)\r\n26. \u00a0 \u00a0 /home/runner/work/api/api/internal/app/api/handlers/v1/organizations_test.go:88 +0x95b\r\n27. testing.tRunner(0xc00101ab60, 0x24f1320)\r\n28. \u00a0 \u00a0 /opt/hostedtoolcache/go/1.22.2/x64/src/testing/testing.go:1689 +0xfb\r\n29. created by testing.(*T).Run in goroutine 1\r\n30. \u00a0 \u00a0 /opt/hostedtoolcache/go/1.22.2/x64/src/testing/testing.go:1742 +0x390\r\n31. FAIL\u00a0 \u00a0 github.com/HIDDEN_GH_ORG_NAME/api/internal/app/api/handlers/v1\u00a0 10.886s\r\n```\r\n"
+  },
+  "4047": {
+   "number": 4047,
+   "title": "fix: Set default value for form fields",
+   "createdAt": "2024-09-03T01:14:45Z",
+   "mergedAt": "2024-09-06T05:21:19Z",
+   "baseRefName": "master",
+   "additions": 23,
+   "deletions": 0,
+   "changedFiles": 2,
+   "merge_commit": "28e57f58b184b2305ace192e02496bb89f6fd8cb",
+   "files": [
+    "binding/form_mapping.go",
+    "binding/form_mapping_test.go"
+   ],
+   "body": "- Use provided default value in struct tags when binding a request input to struct for validation.\r\n\r\nFixes: How to apply default value if empty value provided by client during model binding? #4042, #13042df, #a41721a\r\n\r\n- With pull requests:\r\n  - Open your pull request against `master`\r\n  - Your pull request should have no more than two commits, if not you should squash them.\r\n  - It should pass all tests in the available continuous integration systems such as GitHub Actions.\r\n  - You should add/modify tests to cover your proposed code changes.\r\n  - If your pull request contains a new feature, please document it on the README.\r\n\r\n"
+  },
+  "4048": {
+   "number": 4048,
+   "title": "feat(form): Support default values for collections in form binding",
+   "createdAt": "2024-09-03T03:52:19Z",
+   "mergedAt": "2024-09-21T15:24:18Z",
+   "baseRefName": "master",
+   "additions": 134,
+   "deletions": 0,
+   "changedFiles": 3,
+   "merge_commit": "f05f966a0824b1d302ee556183e2579c91954266",
+   "files": [
+    "binding/form_mapping.go",
+    "binding/form_mapping_test.go",
+    "docs/doc.md"
+   ],
+   "body": "- With pull requests:\r\n  - Open your pull request against `master`\r\n  - Your pull request should have no more than two commits, if not you should squash them.\r\n  - It should pass all tests in the available continuous integration systems such as GitHub Actions.\r\n  - You should add/modify tests to cover your proposed code changes.\r\n  - If your pull request contains a new feature, please document it on the README.\r\n\r\n---\r\nThis PR adds support for default values for the \"multi\" and \"csv\" collection_format binding types introduced in PR #3986. \r\n- To circumvent the issue of parsing commas or needing to use regex, I set semicolon as the delimiter for \"multi\" and \"csv\"\r\n- By merging this PR, we can also close PR #2744 from 2021 that was adding the same functionality to an older version of Gin\r\n\r\ncloses #2744 "
+  },
+  "4080": {
+   "number": 4080,
+   "title": "refactor(context): simplify \"GetType()\" functions",
+   "createdAt": "2024-10-21T10:52:54Z",
+   "mergedAt": "2024-10-29T15:24:53Z",
+   "baseRefName": "master",
+   "additions": 50,
+   "deletions": 127,
+   "changedFiles": 1,
+   "merge_commit": "c8a3adc65703d8958265c07689662e54f037038c",
+   "files": [
+    "context.go"
+   ],
+   "body": "This PR introduces a generic function, getTyped[T any], to simplify value retrieval in the Context struct. It replaces repetitive type assertions in the GetString and GetBool methods and adds comments to previously uncommented functions.\r\n\r\nBenefits:\r\nReduces Code Duplication: Centralizes type assertions.\r\nEnhances Readability: Simplifies method implementations and improves documentation.\r\n"
+  },
+  "4088": {
+   "number": 4088,
+   "title": "refactor(context): add an optional permission parameter to the SaveUploadedFile method (#4068)",
+   "createdAt": "2024-11-07T06:32:16Z",
+   "mergedAt": "2024-11-15T15:54:06Z",
+   "baseRefName": "master",
+   "additions": 52,
+   "deletions": 2,
+   "changedFiles": 2,
+   "merge_commit": "e46bd521859fdfc83c508f1d42c92cb7f91e9fcb",
+   "files": [
+    "context.go",
+    "context_test.go"
+   ],
+   "body": "The SaveUploadedFile method previously set folder permissions to 0o750 by default when creating directories. A third parameter, ...fs.FileMode, has been added to allow customizable permissions. This update enables users to optionally set folder permissions when creating directories and files with the SaveUploadedFile method.\r\n\r\n``` go\r\n// example\r\nfunc SaveFile(ctx *gin.Context) error {\r\n\tfile, err := ctx.FormFile(\"file\")\r\n\tif err != nil {\r\n\t\treturn err\r\n\t}\r\n\r\n\tvar perm fs.FileMode = 0o755\r\n\treturn ctx.SaveUploadedFile(file, \"/asset/file\", perm)\r\n}\r\n```"
+  },
+  "4103": {
+   "number": 4103,
+   "title": "fix(time): binding time with empty value",
+   "createdAt": "2024-11-21T15:40:08Z",
+   "mergedAt": "2025-05-21T11:21:46Z",
+   "baseRefName": "master",
+   "additions": 21,
+   "deletions": 15,
+   "changedFiles": 2,
+   "merge_commit": "674522db91d637d179c16c372d87756ea26fa089",
+   "files": [
+    "binding/form_mapping.go",
+    "binding/form_mapping_test.go"
+   ],
+   "body": "Fixes: #4098 \r\nIn `setTimeField`, when the string `val` is empty and the `timeFormat` is `unix` or `unixnano`, an error occurs due to `strconv.ParseInt` handling empty values. We can handle this by filling it with a zero value before parsing.\r\n\r\n- With pull requests:\r\n  - Open your pull request against `master`\r\n  - Your pull request should have no more than two commits, if not you should squash them.\r\n  - It should pass all tests in the available continuous integration systems such as GitHub Actions.\r\n  - You should add/modify tests to cover your proposed code changes.\r\n  - If your pull request contains a new feature, please document it on the README.\r\n\r\n"
+  },
+  "4142": {
+   "number": 4142,
+   "title": "refactor(recovery): smart error comparison",
+   "createdAt": "2025-01-18T16:43:23Z",
+   "mergedAt": "2026-01-17T08:40:43Z",
+   "baseRefName": "master",
+   "additions": 22,
+   "deletions": 28,
+   "changedFiles": 2,
+   "merge_commit": "3ab698dc5110af1977d57226e4995c57dd34c233",
+   "files": [
+    "recovery.go",
+    "recovery_test.go"
+   ],
+   "body": "Hi :)\r\n\r\nWhile casually looking through the `recover.go` code, I noticed some logic that identifies errors by matching strings within the error message. Switching to direct error comparisons can improve the maintainability of the code."
+  },
+  "4143": {
+   "number": 4143,
+   "title": "refactor(recovery): extract Authorization header masking into maskAuthorization func",
+   "createdAt": "2025-01-19T09:11:05Z",
+   "mergedAt": "2025-06-02T04:38:19Z",
+   "baseRefName": "master",
+   "additions": 29,
+   "deletions": 6,
+   "changedFiles": 2,
+   "merge_commit": "e30123ad7314411664a693f23ed0ade498ccdaf0",
+   "files": [
+    "recovery.go",
+    "recovery_test.go"
+   ],
+   "body": "Hi :)\r\n\r\nExtract Authorization header masking into maskAuthorization func for better readability."
+  },
+  "4145": {
+   "number": 4145,
+   "title": "feat(render): add bson protocol",
+   "createdAt": "2025-01-22T15:43:11Z",
+   "mergedAt": "2026-01-27T02:09:01Z",
+   "baseRefName": "master",
+   "additions": 162,
+   "deletions": 11,
+   "changedFiles": 10,
+   "merge_commit": "d7776de7d444935ea4385999711bd6331a98fecb",
+   "files": [
+    "binding/binding.go",
+    "binding/binding_nomsgpack.go",
+    "binding/binding_test.go",
+    "binding/bson.go",
+    "context.go",
+    "context_test.go",
+    "go.mod",
+    "go.sum",
+    "render/bson.go",
+    "render/render_test.go"
+   ],
+   "body": "Add bson protocol for body encoding/decoding\r\n\r\n"
+  },
+  "4146": {
+   "number": 4146,
+   "title": "feat(logger):color latency",
+   "createdAt": "2025-01-23T07:49:49Z",
+   "mergedAt": "2025-10-05T03:23:57Z",
+   "baseRefName": "master",
+   "additions": 54,
+   "deletions": 9,
+   "changedFiles": 2,
+   "merge_commit": "4dec17afdff48e8018c83618fbbe69fceeb2b41d",
+   "files": [
+    "logger.go",
+    "logger_test.go"
+   ],
+   "body": "add colored latency to log output based on latency thresholds\r\n## Summary\r\n\r\nThis PR introduces a new function `LatencyColor` in the logger middleware of the Gin framework. This function assigns colors to log output based on the request latency, improving the readability and visual identification of performance bottlenecks.\r\n\r\n## Motivation\r\n\r\nThe current logging system outputs latency as plain text, making it difficult to quickly identify performance issues at a glance. By adding color-coded latency information, developers can more easily distinguish between different latency levels, aiding in faster debugging and performance monitoring.\r\n\r\n## Changes\r\n\r\n1. **Add LatencyColor Function**: Implement a function that returns a color string based on the request latency.\r\n\r\n\r\n![image](https://github.com/user-attachments/assets/10589e6b-ff8b-4397-b283-91312c71ce41)\r\n\r\n"
+  },
+  "4190": {
+   "number": 4190,
+   "title": "feat(binding): add support for unixMilli and unixMicro (see #2634)",
+   "createdAt": "2025-03-18T21:26:07Z",
+   "mergedAt": "2025-03-20T15:33:11Z",
+   "baseRefName": "master",
+   "additions": 32,
+   "deletions": 16,
+   "changedFiles": 3,
+   "merge_commit": "4ccfa7c275c449990818e46759d5974a953cc1c1",
+   "files": [
+    "binding/binding_test.go",
+    "binding/form_mapping.go",
+    "docs/doc.md"
+   ],
+   "body": "This PR is copied from PR #3257 with minor changes. The original PR was never merged so I am raising this to actually merge the changes and add support for unixmilli and unixmicro time formats.\r\n\r\nThe original issue regarding this change is #2634 (which was closed for some reason even though no fix was ever merged)"
+  },
+  "4203": {
+   "number": 4203,
+   "title": "feat(binding): add support for encoding.UnmarshalText in uri/query binding",
+   "createdAt": "2025-03-27T18:01:02Z",
+   "mergedAt": "2026-01-24T07:20:25Z",
+   "baseRefName": "master",
+   "additions": 508,
+   "deletions": 26,
+   "changedFiles": 3,
+   "merge_commit": "192ac89eefc1c30f7c97ae48a9ffb1c6f1c8c8bc",
+   "files": [
+    "binding/form_mapping.go",
+    "binding/form_mapping_test.go",
+    "docs/doc.md"
+   ],
+   "body": "With this PR, users can now specify `parser=encoding.TextUnmarshaler` in their form/uri tag to enable automatic binding using the `encoding.TextUnmarshaler` interface from the Golang standard library. Since this new parser tag is 100% opt-in only, this is fully backwards-compatible with previous versions of gin.\r\n\r\nMerging this PR will resolve a number of tickets regarding this functionality:\r\n- https://github.com/gin-gonic/gin/issues/4177\r\n- https://github.com/gin-gonic/gin/pull/3933#issuecomment-2692206957\r\n- https://github.com/gin-gonic/gin/pull/3045\r\n\r\ncloses #4177\r\ncloses #4312 (please correct me if I'm wrong)\r\n\r\n---\r\n\r\nSample code to run:\r\n```go\r\npackage main\r\n\r\nimport (\r\n  \"encoding\"\r\n  \"strings\"\r\n\r\n  \"github.com/gin-gonic/gin\"\r\n)\r\n\r\ntype Birthday string\r\n\r\nfunc (b *Birthday) UnmarshalText(text []byte) error {\r\n  *b = Birthday(strings.Replace(string(text), \"-\", \"/\", -1))\r\n  return nil\r\n}\r\n\r\nvar _ encoding.TextUnmarshaler = (*Birthday)(nil) //assert Birthday implements encoding.TextUnmarshaler\r\n\r\nfunc main() {\r\n  route := gin.Default()\r\n  var request struct {\r\n    Birthday         Birthday   `form:\"birthday,parser=encoding.TextUnmarshaler\"`\r\n    Birthdays        []Birthday `form:\"birthdays,parser=encoding.TextUnmarshaler\" collection_format:\"csv\"`\r\n    BirthdaysDefault []Birthday `form:\"birthdaysDef,default=2020-09-01;2020-09-02,parser=encoding.TextUnmarshaler\" collection_format:\"csv\"`\r\n  }\r\n  route.GET(\"/test\", func(ctx *gin.Context) {\r\n    _ = ctx.BindQuery(&request)\r\n    ctx.JSON(200, request)\r\n  })\r\n  _ = route.Run(\":8088\")\r\n}\r\n```\r\n\r\nTest it with:\r\n\r\n```sh\r\ncurl 'localhost:8088/test?birthday=2000-01-01&birthdays=2000-01-01,2000-01-02'\r\n```\r\nResult\r\n```sh\r\n{\"Birthday\":\"2000/01/01\",\"Birthdays\":[\"2000/01/01\",\"2000/01/02\"],\"BirthdaysDefault\":[\"2020/09/01\",\"2020/09/02\"]\r\n```"
+  },
+  "4227": {
+   "number": 4227,
+   "title": "chore(bind): return 413 status code when error is `http.MaxBytesError`",
+   "createdAt": "2025-04-26T05:15:58Z",
+   "mergedAt": "2025-05-25T12:36:33Z",
+   "baseRefName": "master",
+   "additions": 80,
+   "deletions": 24,
+   "changedFiles": 6,
+   "merge_commit": "40725d85badd647870df6f9fa7a75ac76341f804",
+   "files": [
+    "context.go",
+    "context_test.go",
+    "internal/json/go_json.go",
+    "internal/json/json.go",
+    "internal/json/jsoniter.go",
+    "internal/json/sonic.go"
+   ],
+   "body": "> Re-do of #3841 which had ended up in a bad state\r\n\r\nThe Go standard library includes a method http.MaxBytesReader that allows limiting the request body. For example, users can create a middleware like:\r\n\r\n```go\r\nfunc MiddlewareMaxBodySize(c *gin.Context) {\r\n\t// Limit request body to 100 bytes\r\n\tc.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 100)\r\n\tc.Next()\r\n}\r\n```\r\n\r\nWhen the body exceeds the limit, reading from the request body returns an error of type `http.MaxBytesError`.\r\n\r\nThis PR makes sure that when the error is of kind `http.MaxBytesError`, Gin returns the correct status code 413 (Request Entity Too Large) instead of a generic 400 (Bad Request)."
+  },
+  "4234": {
+   "number": 4234,
+   "title": "fix: sonic on arm64",
+   "createdAt": "2025-05-11T03:56:53Z",
+   "mergedAt": "2025-05-11T14:34:10Z",
+   "baseRefName": "master",
+   "additions": 8,
+   "deletions": 8,
+   "changedFiles": 6,
+   "merge_commit": "7a1b655074c313f9491c83bb8ea164cdc4a9afe9",
+   "files": [
+    ".github/workflows/gin.yml",
+    "docs/doc.md",
+    "go.mod",
+    "go.sum",
+    "internal/json/json.go",
+    "internal/json/sonic.go"
+   ],
+   "body": "Closes #4233\r\n\r\n- Drop `amd64` build constraint\r\n- Drop redundant `avx` build tag\r\n"
+  },
+  "4239": {
+   "number": 4239,
+   "title": "perf(all): use strings.Cut to replace strings.SplitN",
+   "createdAt": "2025-05-13T14:04:39Z",
+   "mergedAt": "2025-05-20T14:58:35Z",
+   "baseRefName": "master",
+   "additions": 5,
+   "deletions": 5,
+   "changedFiles": 2,
+   "merge_commit": "3d8e288c64aa3d3064df6264ab1b5445a28b709d",
+   "files": [
+    "recovery.go",
+    "tree.go"
+   ],
+   "body": "Replaced `strings.SplitN` with `strings.Cut` to reduce memory allocations and improve performance.   \r\n`strings.Cut` also simplifies the code, making it more readable and maintainable.  \r\n\r\nBelow is my local test code.  \r\n\r\nrecovery_test.go\r\n```go\r\npackage gin\r\n\r\nimport (\r\n\t\"strings\"\r\n\t\"testing\"\r\n)\r\n\r\nfunc headersStr(s string) string {\r\n\theaders := strings.Split(s, \"\\r\\n\")\r\n\tfor idx, header := range headers {\r\n\t\tcurrent := strings.Split(header, \":\")\r\n\t\tif current[0] == \"Authorization\" {\r\n\t\t\theaders[idx] = current[0] + \": *\"\r\n\t\t}\r\n\t}\r\n\theadersToStr := strings.Join(headers, \"\\r\\n\")\r\n\treturn headersToStr\r\n}\r\n\r\nfunc headersStrOptimized(s string) string {\r\n\theaders := strings.Split(s, \"\\r\\n\")\r\n\tfor idx, header := range headers {\r\n\t\tkey, _, _ := strings.Cut(header, \":\")\r\n\t\tif key == \"Authorization\" {\r\n\t\t\theaders[idx] = key + \": *\"\r\n\t\t}\r\n\t}\r\n\theadersToStr := strings.Join(headers, \"\\r\\n\")\r\n\treturn headersToStr\r\n}\r\n\r\nvar h string\r\n\r\nfunc Benchmark_headersStr(b *testing.B) {\r\n\ts := \"Authorization: jwt\\r\\nCookie: k=v\"\r\n\r\n\tb.Run(\"original\", func(b *testing.B) {\r\n\t\tb.ReportAllocs()\r\n\t\tvar r string\r\n\t\tfor i := 0; i < b.N; i++ {\r\n\t\t\tr = headersStr(s)\r\n\t\t}\r\n\t\th = r\r\n\t})\r\n\r\n\tb.Run(\"optimized\", func(b *testing.B) {\r\n\t\tb.ReportAllocs()\r\n\t\tvar r string\r\n\t\tfor i := 0; i < b.N; i++ {\r\n\t\t\tr = headersStrOptimized(s)\r\n\t\t}\r\n\t\th = r\r\n\t})\r\n}\r\n```\r\n\r\nbenchmark output  \r\n```text\r\ngoos: darwin\r\ngoarch: amd64\r\npkg: testgolang/gin\r\ncpu: Intel(R) Core(TM) i7-8569U CPU @ 2.80GHz\r\nBenchmark_headersStr\r\nBenchmark_headersStr/original\r\nBenchmark_headersStr/original-8         \t 4339076\t       278.2 ns/op\t     144 B/op\t       5 allocs/op\r\nBenchmark_headersStr/optimized\r\nBenchmark_headersStr/optimized-8        \t 6661995\t       187.9 ns/op\t      80 B/op\t       3 allocs/op\r\nPASS\r\n\r\nProcess finished with the exit code 0\r\n```\r\n\r\ntree_test.go\r\n```go\r\npackage gin\r\n\r\nimport (\r\n\t\"strings\"\r\n\t\"testing\"\r\n)\r\n\r\nfunc path(p string) string {\r\n\treturn strings.SplitN(p, \"/\", 2)[0]\r\n}\r\n\r\nfunc pathOptimized(p string) string {\r\n\tpathSeg, _, _ := strings.Cut(p, \"/\")\r\n\treturn pathSeg\r\n}\r\n\r\nvar seg string\r\n\r\nfunc Benchmark_path(b *testing.B) {\r\n\tp := \"a/b/c\"\r\n\r\n\tb.Run(\"original\", func(b *testing.B) {\r\n\t\tb.ReportAllocs()\r\n\t\tvar r string\r\n\t\tfor i := 0; i < b.N; i++ {\r\n\t\t\tr = path(p)\r\n\t\t}\r\n\t\tseg = r\r\n\t})\r\n\r\n\tb.Run(\"optimized\", func(b *testing.B) {\r\n\t\tb.ReportAllocs()\r\n\t\tvar r string\r\n\t\tfor i := 0; i < b.N; i++ {\r\n\t\t\tr = pathOptimized(p)\r\n\t\t}\r\n\t\tseg = r\r\n\t})\r\n}\r\n```\r\n\r\nbenchmark output  \r\n```text\r\ngoos: darwin\r\ngoarch: amd64\r\npkg: testgolang/gin\r\ncpu: Intel(R) Core(TM) i7-8569U CPU @ 2.80GHz\r\nBenchmark_path\r\nBenchmark_path/original\r\nBenchmark_path/original-8         \t30028994\t        38.97 ns/op\t      32 B/op\t       1 allocs/op\r\nBenchmark_path/optimized\r\nBenchmark_path/optimized-8        \t158330317\t         7.403 ns/op\t       0 B/op\t       0 allocs/op\r\nPASS\r\n\r\nProcess finished with the exit code 0\r\n```"
+  },
+  "4252": {
+   "number": 4252,
+   "title": "perf(recover): replace bytes with strings in function for better performance",
+   "createdAt": "2025-05-28T13:58:15Z",
+   "mergedAt": "2025-05-31T00:41:14Z",
+   "baseRefName": "master",
+   "additions": 11,
+   "deletions": 14,
+   "changedFiles": 2,
+   "merge_commit": "3c12d2a80e40930632fc4a4a4e1a45140f33fb12",
+   "files": [
+    "recovery.go",
+    "recovery_test.go"
+   ],
+   "body": "Below is my local test code.  \r\n\r\nrecover/original.go\r\n```go\r\npackage recover\r\n\r\nimport (\r\n    \"bytes\"\r\n    \"fmt\"\r\n    \"os\"\r\n    \"runtime\"\r\n)\r\n\r\nvar (\r\n    dunno     = []byte(\"???\")\r\n    centerDot = []byte(\"\u00b7\")\r\n    dot       = []byte(\".\")\r\n    slash     = []byte(\"/\")\r\n)\r\n\r\n// stack returns a nicely formatted stack frame, skipping skip frames.\r\nfunc stack(skip int) []byte {\r\n    buf := new(bytes.Buffer) // the returned data\r\n    // As we loop, we open files and read them. These variables record the currently\r\n    // loaded file.\r\n    var lines [][]byte\r\n    var lastFile string\r\n    for i := skip; ; i++ { // Skip the expected number of frames\r\n        pc, file, line, ok := runtime.Caller(i)\r\n        if !ok {\r\n            break\r\n        }\r\n        // Print this much at least.  If we can't find the source, it won't show.\r\n        fmt.Fprintf(buf, \"%s:%d (0x%x)\\n\", file, line, pc)\r\n        if file != lastFile {\r\n            data, err := os.ReadFile(file)\r\n            if err != nil {\r\n                continue\r\n            }\r\n            lines = bytes.Split(data, []byte{'\\n'})\r\n            lastFile = file\r\n        }\r\n        fmt.Fprintf(buf, \"\\t%s: %s\\n\", function(pc), source(lines, line))\r\n    }\r\n    return buf.Bytes()\r\n}\r\n\r\n// source returns a space-trimmed slice of the n'th line.\r\nfunc source(lines [][]byte, n int) []byte {\r\n    n-- // in stack trace, lines are 1-indexed but our array is 0-indexed\r\n    if n < 0 || n >= len(lines) {\r\n        return dunno\r\n    }\r\n    return bytes.TrimSpace(lines[n])\r\n}\r\n\r\n// function returns, if possible, the name of the function containing the PC.\r\nfunc function(pc uintptr) []byte {\r\n    fn := runtime.FuncForPC(pc)\r\n    if fn == nil {\r\n        return dunno\r\n    }\r\n    name := []byte(fn.Name())\r\n    // The name includes the path name to the package, which is unnecessary\r\n    // since the file name is already included.  Plus, it has center dots.\r\n    // That is, we see\r\n    //    runtime/debug.*T\u00b7ptrmethod\r\n    // and want\r\n    //    *T.ptrmethod\r\n    // Also the package path might contain dot (e.g. code.google.com/...),\r\n    // so first eliminate the path prefix\r\n    if lastSlash := bytes.LastIndex(name, slash); lastSlash >= 0 {\r\n        name = name[lastSlash+1:]\r\n    }\r\n    if period := bytes.Index(name, dot); period >= 0 {\r\n        name = name[period+1:]\r\n    }\r\n    name = bytes.ReplaceAll(name, centerDot, dot)\r\n    return name\r\n}\r\n```\r\n\r\nrecover/optimized.go\r\n```go\r\npackage recover\r\n\r\nimport (\r\n    \"bytes\"\r\n    \"fmt\"\r\n    \"os\"\r\n    \"runtime\"\r\n    \"strings\"\r\n)\r\n\r\nconst dunno1 = \"???\"\r\n\r\n// stack returns a nicely formatted stack frame, skipping skip frames.\r\nfunc stack1(skip int) []byte {\r\n    buf := new(bytes.Buffer) // the returned data\r\n    // As we loop, we open files and read them. These variables record the currently\r\n    // loaded file.\r\n    var lines [][]byte\r\n    var lastFile string\r\n    for i := skip; ; i++ { // Skip the expected number of frames\r\n        pc, file, line, ok := runtime.Caller(i)\r\n        if !ok {\r\n            break\r\n        }\r\n        // Print this much at least.  If we can't find the source, it won't show.\r\n        fmt.Fprintf(buf, \"%s:%d (0x%x)\\n\", file, line, pc)\r\n        if file != lastFile {\r\n            data, err := os.ReadFile(file)\r\n            if err != nil {\r\n                continue\r\n            }\r\n            lines = bytes.Split(data, []byte{'\\n'})\r\n            lastFile = file\r\n        }\r\n        fmt.Fprintf(buf, \"\\t%s: %s\\n\", function1(pc), source(lines, line))\r\n    }\r\n    return buf.Bytes()\r\n}\r\n\r\n// function returns, if possible, the name of the function containing the PC.\r\nfunc function1(pc uintptr) string {\r\n    fn := runtime.FuncForPC(pc)\r\n    if fn == nil {\r\n        return dunno1\r\n    }\r\n    name := fn.Name()\r\n    // The name includes the path name to the package, which is unnecessary\r\n    // since the file name is already included.  Plus, it has center dots.\r\n    // That is, we see\r\n    //    runtime/debug.*T\u00b7ptrmethod\r\n    // and want\r\n    //    *T.ptr"
+  },
+  "4258": {
+   "number": 4258,
+   "title": "perf(recovery): optimize the log output of CustomRecoveryWithWriter",
+   "createdAt": "2025-06-04T14:28:21Z",
+   "mergedAt": "2025-08-02T04:30:14Z",
+   "baseRefName": "master",
+   "additions": 83,
+   "deletions": 36,
+   "changedFiles": 2,
+   "merge_commit": "45b805f6d59ba0b4f315adffe81ed4a82a51a591",
+   "files": [
+    "recovery.go",
+    "recovery_test.go"
+   ],
+   "body": "- Moved the generation of `stack` and `secureRequestDump` into conditional blocks so they only execute when needed.\r\n- Improved the performance of masking the `Authorization` header .\r\n- Updated the logic for handling and masking the Authorization header in `secureRequestDump`, accounting for the fact that `httputil.DumpRequest` normalizes all header keys (e.g., \"authorization\" or \"AUTHORIZATION\", and so on) to \"Authorization\".\r\n\r\n"
+  },
+  "4301": {
+   "number": 4301,
+   "title": "fix: correct article usage in comments",
+   "createdAt": "2025-07-18T07:37:13Z",
+   "mergedAt": "2025-07-19T06:58:13Z",
+   "baseRefName": "master",
+   "additions": 2,
+   "deletions": 2,
+   "changedFiles": 2,
+   "merge_commit": "ad4f436ae9823ec577b746d0560201557f8c9691",
+   "files": [
+    "binding/form_mapping.go",
+    "logger.go"
+   ],
+   "body": "# Fix: Correct Article Usage in Comments\r\n\r\n## Summary\r\n\r\nThis PR fixes grammatical errors in code comments by correcting improper article usage. The changes improve the overall quality and professionalism of the codebase documentation.\r\n\r\n## Changes Made\r\n\r\n### 1. `logger.go` (Line 47)\r\n- **Before**: `// SkipPaths is an url path array which logs are not written.`\r\n- **After**: `// SkipPaths is a URL path array which logs are not written.`\r\n- **Reason**: \"URL\" is pronounced with a consonant sound (/ju\u02d0/), so it should use the article \"a\" instead of \"an\". Also standardized \"url\" to \"URL\" for consistency.\r\n\r\n### 2. `binding/form_mapping.go` (Line 178)\r\n- **Before**: `// UnmarshalParam decodes and assigns a value from an form or query param.`\r\n- **After**: `// UnmarshalParam decodes and assigns a value from a form or query param.`\r\n- **Reason**: \"form\" starts with a consonant sound, so it should use the article \"a\" instead of \"an\".\r\n\r\n## Impact\r\n\r\n- **No functional changes**: These are purely documentation improvements\r\n- **Improved code quality**: Better grammar enhances readability and professionalism\r\n- **Consistency**: Aligns with proper English grammar rules\r\n\r\n## Testing\r\n\r\n- [x] No functional code changes, so existing tests remain valid\r\n- [x] Documentation changes do not affect runtime behavior\r\n- [x] Code compiles successfully\r\n\r\n## Type of Change\r\n\r\n- [ ] Bug fix (non-breaking change which fixes an issue)\r\n- [ ] New feature (non-breaking change which adds functionality)\r\n- [x] Documentation update (changes to comments, README, etc.)\r\n- [ ] Breaking change (fix or feature that would cause existing functionality to not work as expected)\r\n\r\n## Checklist\r\n\r\n- [x] My code follows the style guidelines of this project\r\n- [x] I have performed a self-review of my own code\r\n- [x] I have commented my code, particularly in hard-to-understand areas\r\n- [x] My changes generate no new warnings\r\n- [x] Any dependent changes have been merged and published\r\n\r\n---\r\n\r\n**Note**: This is a minor documentation improvement that enhances code quality without affecting functionality."
+  },
+  "4336": {
+   "number": 4336,
+   "title": "fix(recover): suppress http.ErrAbortHandler",
+   "createdAt": "2025-08-21T11:54:47Z",
+   "mergedAt": "2025-11-27T15:20:53Z",
+   "baseRefName": "master",
+   "additions": 27,
+   "deletions": 0,
+   "changedFiles": 2,
+   "merge_commit": "63dd3e60cab89c27fb66bce1423bd268d52abad1",
+   "files": [
+    "recovery.go",
+    "recovery_test.go"
+   ],
+   "body": "This PR resolves an issue where `http.ErrAbortHandler` panics are incorrectly logged as errors by the `gin.Recovery` middleware.\r\n\r\nThe current `gin.Recovery` middleware only handles \"broken pipe\" errors, causing it to log unnecessary stack traces when a client prematurely closes a connection. This behavior is misleading, as `http.ErrAbortHandler` is intentionally used by `httputil.ReverseProxy` to abort requests and is not a true application error.\r\n\r\nThis change modifies the `Recovery` middleware to explicitly check for `http.ErrAbortHandler` and suppress the logging of stack traces for this specific panic. This aligns the middleware with the intended behavior of the Go standard library and improves log clarity by filtering out expected panics.\r\n\r\n### Related Issue\r\n\r\n* closed [https://github.com/gin-gonic/gin/issues/1714](https://github.com/gin-gonic/gin/issues/1714)\r\n\r\n### References\r\n\r\n* **golang/go#28239:** The Go issue discussing the intended use of `http.ErrAbortHandler`.\r\n* **go-chi/chi#449:** A similar implementation in the go-chi/chi library.\r\n\r\n### Similar PRs\r\n\r\n* closed [https://github.com/gin-gonic/gin/pull/2590](https://github.com/gin-gonic/gin/pull/2590) (lacks tests)\r\n* closed [https://github.com/gin-gonic/gin/pull/3487](https://github.com/gin-gonic/gin/pull/3487) (lacks tests)"
+  },
+  "4352": {
+   "number": 4352,
+   "title": "refactor(binding): use maps.Copy for cleaner map handling",
+   "createdAt": "2025-09-14T01:26:05Z",
+   "mergedAt": "2025-09-27T03:03:59Z",
+   "baseRefName": "master",
+   "additions": 2,
+   "deletions": 3,
+   "changedFiles": 1,
+   "merge_commit": "39858a0859c914bd26948fa950477e11bd8d3823",
+   "files": [
+    "binding/form_mapping.go"
+   ],
+   "body": "There is a [new function](https://pkg.go.dev/maps@go1.21.1#Copy) added in the go1.21 standard library, which can make the code more concise and easy to read.\r\n\r\n"
+  },
+  "4380": {
+   "number": 4380,
+   "title": "fix(binding): improve empty slice/array handling in form binding",
+   "createdAt": "2025-09-26T01:57:31Z",
+   "mergedAt": "2025-10-11T11:20:41Z",
+   "baseRefName": "master",
+   "additions": 90,
+   "deletions": 4,
+   "changedFiles": 2,
+   "merge_commit": "c3d1092b3b48addf6f9cd00fe274ec3bd14650eb",
+   "files": [
+    "binding/form_mapping.go",
+    "binding/form_mapping_test.go"
+   ],
+   "body": "This ensures that empty slices/arrays properly use default values when available,\r\n and prevents index out of bounds errors when no defaults exist.\r\nFixes #4377\r\n"
+  },
+  "4392": {
+   "number": 4392,
+   "title": "refactor: for loop can be modernized using range over int",
+   "createdAt": "2025-10-09T02:32:37Z",
+   "mergedAt": "2026-01-24T16:51:11Z",
+   "baseRefName": "master",
+   "additions": 13,
+   "deletions": 13,
+   "changedFiles": 7,
+   "merge_commit": "e3118cc378d263454098924ebbde7e8d1dd2e904",
+   "files": [
+    "benchmarks_test.go",
+    "binding/default_validator.go",
+    "binding/form_mapping.go",
+    "context_test.go",
+    "gin_integration_test.go",
+    "internal/bytesconv/bytesconv_test.go",
+    "utils.go"
+   ],
+   "body": "optimize:  for loop can be modernized using range over int\r\n"
+  },
+  "4395": {
+   "number": 4395,
+   "title": "refactor(context): omit the return value names",
+   "createdAt": "2025-10-14T02:58:30Z",
+   "mergedAt": "2025-10-17T03:39:49Z",
+   "baseRefName": "master",
+   "additions": 32,
+   "deletions": 32,
+   "changedFiles": 1,
+   "merge_commit": "c0048f645ee945c4db30593afdea10123e2c30a6",
+   "files": [
+    "context.go"
+   ],
+   "body": "When dealing with a single return value, omit the return value name.\r\n"
+  },
+  "4398": {
+   "number": 4398,
+   "title": "feat(context): implemented Delete method",
+   "createdAt": "2025-10-14T19:23:09Z",
+   "mergedAt": "2025-10-17T03:21:34Z",
+   "baseRefName": "master",
+   "additions": 23,
+   "deletions": 0,
+   "changedFiles": 2,
+   "merge_commit": "38e765119241d990705169bedb5002a29ae0cbd1",
+   "files": [
+    "context.go",
+    "context_test.go"
+   ],
+   "body": "\r\n### Feature\r\n\r\nThis pull request introduces a Delete method to the Metadata-management part of Gin Context struct. The method allows safely removing a key from the context's internal Keys map. It ensures thread safety by locking the mutex before deleting the key, mirroring the approach used in existing Set and Get methods.\r\n\r\nWhat Changed\r\n - Added Delete(key any) method to Context.\r\n - The method checks if Keys map is initialized, then removes the key if present.\r\n -  Protects access with sync.RWMutex to avoid data races.\r\n -  Added unit tests to verify Set, Get, and Delete behavior.\r\n\r\n### Testing\r\n\r\n Added TestSetGetDelete function to cover:\r\n - Setting a key-value pair.\r\n -  Retrieving the value.\r\n - Deleting the key.\r\n - Confirming deletion by verifying the key no longer exists.\r\n \r\n Related Issues\r\n Closes #4397"
+  },
+  "4403": {
+   "number": 4403,
+   "title": "fix(debug): version mismatch",
+   "createdAt": "2025-10-22T13:05:31Z",
+   "mergedAt": "2025-12-04T02:49:37Z",
+   "baseRefName": "master",
+   "additions": 1,
+   "deletions": 1,
+   "changedFiles": 1,
+   "merge_commit": "2a794cd0b0faa7d829291375b27a3467ea972b0d",
+   "files": [
+    "debug.go"
+   ],
+   "body": "# Related\r\n\r\n- Missed fix from #4388\r\n- Same fix as #4299"
+  },
+  "4404": {
+   "number": 4404,
+   "title": "test(debug): improve the test coverage of debug.go to 100%",
+   "createdAt": "2025-10-22T13:42:52Z",
+   "mergedAt": "2025-12-05T03:18:09Z",
+   "baseRefName": "master",
+   "additions": 26,
+   "deletions": 12,
+   "changedFiles": 2,
+   "merge_commit": "19b877fa50cbbb9282763099fb177a1e5cc5c850",
+   "files": [
+    "debug.go",
+    "debug_test.go"
+   ],
+   "body": "This PR \r\n\r\n- Make the side effects caused by the Go runtime version mockable\r\n- Improve the test coverage of debug to 100%\r\n\r\n# Pull Request Checklist\r\n\r\nPlease ensure your pull request meets the following requirements:\r\n\r\n- [x] Open your pull request against the `master` branch.\r\n- [x] All tests pass in available continuous integration systems (e.g., GitHub Actions).\r\n- [x] Tests are added or modified as needed to cover code changes.\r\n- [x] If the pull request introduces a new feature, the feature is documented in the `docs/doc.md`.\r\n\r\nThank you for contributing!\r\n"
+  },
+  "4414": {
+   "number": 4414,
+   "title": "perf(path): replace regex with custom functions in redirectTrailingSlash",
+   "createdAt": "2025-10-30T14:44:03Z",
+   "mergedAt": "2025-11-26T15:32:18Z",
+   "baseRefName": "master",
+   "additions": 114,
+   "deletions": 9,
+   "changedFiles": 3,
+   "merge_commit": "440eb14ab8ed503d4a31dfecc9946a90cd73b955",
+   "files": [
+    "gin.go",
+    "path.go",
+    "path_test.go"
+   ],
+   "body": "Replace regex operations with custom functions (sanitizePathChars and removeRepeatedChar) to improve performance."
+  },
+  "4415": {
+   "number": 4415,
+   "title": "fix(gin): literal colon routes not working with engine.Handler()",
+   "createdAt": "2025-10-31T20:32:57Z",
+   "mergedAt": "2025-11-16T01:22:07Z",
+   "baseRefName": "master",
+   "additions": 117,
+   "deletions": 6,
+   "changedFiles": 2,
+   "merge_commit": "5fad976b372e381312f8de69f0969f1284d229d3",
+   "files": [
+    "gin.go",
+    "gin_test.go"
+   ],
+   "body": "#  Problem\r\nLiteral colon routes (e.g., `/api:v1`) currently fail when using:\r\n- `engine.Handler()`\r\n- Direct `http.Handler` usage (e.g., `&http.Server{Handler: engine}`)\r\n\r\nThey only work when using engine.Run()\r\n\r\n# Related\r\n- Fixes #4413\r\n- Related to PR #2857 (original literal colon implementation)\r\n\r\n# Reproduction\r\n```go\r\npackage main\r\n\r\nimport (\r\n\t\"log\"\r\n\t\"net/http\"\r\n\r\n\t\"github.com/gin-gonic/gin\"\r\n)\r\n\r\nfunc main() {\r\n\tr := gin.Default()\r\n\r\n\tr.GET(`/api\\:v1`, func(c *gin.Context) {\r\n\t\tc.JSON(http.StatusOK, gin.H{\"message\": \"literal colon works!\"})\r\n\t})\r\n\r\n\tr.GET(\"/api/:version\", func(c *gin.Context) {\r\n\t\tc.JSON(http.StatusOK, gin.H{\"version\": c.Param(\"version\")})\r\n\t})\r\n\r\n\tserver := &http.Server{\r\n\t\tAddr:    \":8080\",\r\n\t\tHandler: r,\r\n\t}\r\n\r\n\tlog.Println(\"Server starting on :8080\")\r\n\tlog.Println(\"Test literal colon: curl http://localhost:8080/api:v1\")\r\n\tlog.Println(\"Test param route: curl http://localhost:8080/api/v2\")\r\n\r\n\tif err := server.ListenAndServe(); err != nil {\r\n\t\tlog.Fatal(err)\r\n\t}\r\n}\r\n```\r\n\r\n# Output Before Fix\r\n<img width=\"1512\" height=\"574\" alt=\"Screenshot 2025-11-01 at 1 31 40\u202fAM\" src=\"https://github.com/user-attachments/assets/16eeb0e3-c75f-4564-8514-9eef9e29c125\" />\r\n\r\n\r\n# Root Cause\r\nThe `updateRouteTrees()` method converts escaped paths (`/api\\:v1`) to actual colon paths (`/api:v1`), but it's only called inside `engine.Run()`. Other usage patterns never trigger this conversion.\r\n\r\nFixes #4413\r\n\r\n# Solution\r\nAdd a `sync.Once` mechanism in `ServeHTTP()` to ensure `updateRouteTrees()` is called exactly once before processing the first request, regardless of how the engine is used.\r\n\r\n# Changes\r\n**Modified Files:**\r\n- `gin.go`: Added `routeTreesUpdated sync.Once` field to Engine struct.\r\n- `gin.go`: Updated `ServeHTTP()` to call `updateRouteTrees()` once on first request.\r\n\r\n# Testing\r\n1. Literal colon routes with `engine.Run()`\r\n1. Literal colon routes with `engine.Handler()`\r\n2. Literal colon routes with direct `ServeHTTP()` usage\r\n3. Mixed routes (static, param, and literal colon) work together\r\n4. `updateRouteTrees()` is called only once across multiple requests\r\n\r\n# Output after the Fix:\r\n<img width=\"1512\" height=\"558\" alt=\"Screenshot 2025-11-01 at 1 32 35\u202fAM\" src=\"https://github.com/user-attachments/assets/caa7e183-c4c8-484e-a5ad-e0a37ade03ca\" />\r\n\r\n**Result**: Request to `/api:v1` now returns 200 OK with the correct response!\r\n\r\n# Breaking Changes\r\nNone. This is a pure bug fix with no API changes.\r\n\r\n# Pull Request Checklist\r\n\r\nPlease ensure your pull request meets the following requirements:\r\n\r\n- [x] Open your pull request against the `master` branch.\r\n- [x] All tests pass in available continuous integration systems (e.g., GitHub Actions).\r\n- [x] Tests are added or modified as needed to cover code changes.\r\n\r\nThank you for contributing!\r\n"
+  },
+  "4423": {
+   "number": 4423,
+   "title": "feat(context): add Protocol Buffers support to content negotiation",
+   "createdAt": "2025-11-06T12:09:37Z",
+   "mergedAt": "2025-11-07T03:59:58Z",
+   "baseRefName": "master",
+   "additions": 40,
+   "deletions": 8,
+   "changedFiles": 2,
+   "merge_commit": "acc55e049e33b401e810dbd8c0d6dcb6b3ba2b05",
+   "files": [
+    "context.go",
+    "context_test.go"
+   ],
+   "body": "This change allows API clients to receive Protocol Buffers encoded responses,\r\nvia standard content negotiation when using the Context.Negotiate method."
+  },
+  "4437": {
+   "number": 4437,
+   "title": "ci(lint): prevent integer overflows and improve code safety",
+   "createdAt": "2025-11-15T12:00:58Z",
+   "mergedAt": "2025-11-15T15:03:33Z",
+   "baseRefName": "master",
+   "additions": 50,
+   "deletions": 22,
+   "changedFiles": 4,
+   "merge_commit": "93ff771e6dbf10e432864b30f3719ac5c84a4d4a",
+   "files": [
+    ".golangci.yml",
+    "context.go",
+    "gin.go",
+    "tree.go"
+   ],
+   "body": "- Change gosec linter to exclude G115 instead of including specific rules\r\n- Add safeInt8 function and use it in Context.Next to prevent int8 overflow\r\n- Group const and var declarations in gin.go for improved readability\r\n- Refactor server start methods to instantiate http.Server explicitly\r\n- Add safeUint16 function and use it in tree parameter/section counting functions to prevent uint16 overflow\r\n\r\n# Pull Request Checklist\r\n\r\nPlease ensure your pull request meets the following requirements:\r\n\r\n- [x] Open your pull request against the `master` branch.\r\n- [x] All tests pass in available continuous integration systems (e.g., GitHub Actions).\r\n- [ ] Tests are added or modified as needed to cover code changes.\r\n- [ ] If the pull request introduces a new feature, the feature is documented in the `docs/doc.md`.\r\n\r\nThank you for contributing!\r\n"
+  },
+  "4466": {
+   "number": 4466,
+   "title": "perf(recovery): optimize line reading in stack function",
+   "createdAt": "2025-12-09T14:32:24Z",
+   "mergedAt": "2025-12-12T05:42:03Z",
+   "baseRefName": "master",
+   "additions": 89,
+   "deletions": 30,
+   "changedFiles": 2,
+   "merge_commit": "64a6ed9a41ab72076506bd590dc4b916ca4b66a5",
+   "files": [
+    "recovery.go",
+    "recovery_test.go"
+   ],
+   "body": "Optimize stack function to avoid reading entire files when generating stack traces\r\n- Introduce readNthLine function that reads only the specified line from a file\r\n- Significantly improve performance based on micro-benchmarks:\r\n  - ~33% faster execution (115,994 ns/op \u2192 78,139 ns/op)\r\n  - ~94% reduction in memory usage (178,962 B/op \u2192 10,526 B/op)\r\n  - ~47% increase in throughput (10,278 \u2192 15,106 iterations)\r\n  - ~7% reduction in allocations (30 \u2192 28 allocs/op)\r\n- Demonstrate real-world improvements with hey tool (100,000 panic requests, 100 concurrent connections):\r\n  - ~31% faster total execution time (25.44s \u2192 17.51s)\r\n  - ~45% increase in requests/sec (3,930 \u2192 5,711)\r\n  - ~31% faster average response time (0.0247s \u2192 0.0170s)\r\n  - Improved latency distribution across all percentiles\r\n- Improves efficiency by minimizing I/O operations, especially for large source files\r\n- Maintains the same functionality while reducing resource consumption"
+  },
+  "4467": {
+   "number": 4467,
+   "title": "refactor(utils): move util functions to utils.go",
+   "createdAt": "2025-12-10T15:22:25Z",
+   "mergedAt": "2025-12-12T05:43:25Z",
+   "baseRefName": "master",
+   "additions": 28,
+   "deletions": 17,
+   "changedFiles": 4,
+   "merge_commit": "d1a15347b1e45a8ee816193d3578a93bfd73b70f",
+   "files": [
+    "context.go",
+    "tree.go",
+    "utils.go",
+    "utils_test.go"
+   ],
+   "body": "- move util functions to utils.go\r\n- add tests\r\n- improve test coverag\r\n  - master: 98.6%\r\n  - This PR: 98.7%\r\n\r\n```\r\n$ go test -cover ./... -coverprofile=cover.out && go tool cover -func=cover.out | grep total\r\n```\r\n\r\n# Pull Request Checklist\r\n\r\nPlease ensure your pull request meets the following requirements:\r\n\r\n- [x] Open your pull request against the `master` branch.\r\n- [x] All tests pass in available continuous integration systems (e.g., GitHub Actions).\r\n- [x] Tests are added or modified as needed to cover code changes.\r\n- [x] If the pull request introduces a new feature, the feature is documented in the `docs/doc.md`.\r\n\r\nThank you for contributing!\r\n"
+  },
+  "4472": {
+   "number": 4472,
+   "title": "fix(context): ClientIP handling for multiple X-Forwarded-For header values",
+   "createdAt": "2025-12-13T11:12:31Z",
+   "mergedAt": "2026-01-02T02:15:27Z",
+   "baseRefName": "master",
+   "additions": 33,
+   "deletions": 1,
+   "changedFiles": 2,
+   "merge_commit": "9914178584e42458ff7d23891463a880f58c9d86",
+   "files": [
+    "context.go",
+    "context_test.go"
+   ],
+   "body": "**Description:**\r\n\r\nThis PR addresses the behavior described in issue #4468 by updating how `ClientIP` processes headers listed in `RemoteIPHeaders`.\r\n\r\nWhen multiple headers with the same name (e.g. `X-Forwarded-For`) are present, Gin previously only considered the first header value via `Header.Get`. Per the HTTP specification, such headers must be treated as a single, ordered, comma-separated list.\r\n\r\nThis change joins all header values using `Request.Header.Values(headerName)` before validation, ensuring correct client IP resolution in multi-proxy scenarios.\r\n\r\n**Changes:**\r\n\r\n* Combine all values of headers in `RemoteIPHeaders` before passing them to `validateHeader`.\r\n* Add tests covering multiple header values to ensure correct behavior.\r\n\r\n**Checklist:**\r\n\r\n* [x] PR opened against `master`\r\n* [x] All CI tests pass\r\n* [x] Tests added to cover the updated behavior\r\n* [ ] Documentation update not required (bug fix, not a new feature)\r\n\r\n**References:**\r\n\r\n* Fixes #4468 \r\n"
+  },
+  "4481": {
+   "number": 4481,
+   "title": "refactor(context): replace hardcoded localhost IPs with constants",
+   "createdAt": "2025-12-26T14:05:45Z",
+   "mergedAt": "2025-12-27T11:25:17Z",
+   "baseRefName": "master",
+   "additions": 9,
+   "deletions": 3,
+   "changedFiles": 3,
+   "merge_commit": "915e4c90d28ec4cffc6eb146e208ab5a65eac772",
+   "files": [
+    "context_test.go",
+    "gin_test.go",
+    "utils.go"
+   ],
+   "body": "## Description\r\nFollowing the suggestion in #4473, this PR replaces hardcoded \"127.0.0.1\" and \"::1\" strings with package-level constants `localhostIP` and `localhostIPv6` in `utils.go`.\r\n\r\n## Motivation\r\n- **Single Source of Truth:** Centralizes loopback addresses, avoiding \"magic strings\" across test files.\r\n- **Maintainability:** Simplifies future changes if the default testing loopback needs to be updated or configured.\r\n- **Consistency:** Aligns with Gin's existing pattern of defining internal keys and defaults as constants.\r\n\r\n## Changes\r\n- Added `localhostIP` and `localhostIPv6` constants to `utils.go`.\r\n- Updated `context_test.go` and `gin_test.go` to use these constants.\r\n- Verified that all tests pass (`go test -v .`).\r\n\r\nCloses #4473\r\n---\r\n## Pull Request Checklist\r\n- [x] Open your pull request against the `master` branch.\r\n- [x] All tests pass in available continuous integration systems (e.g., GitHub Actions).\r\n- [x] Tests are added or modified as needed to cover code changes.\r\n- [ ] If the pull request introduces a new feature, the feature is documented in the `docs/doc.md`."
+  },
+  "4491": {
+   "number": 4491,
+   "title": "render: add PDF renderer and tests",
+   "createdAt": "2026-01-04T14:08:41Z",
+   "mergedAt": "2026-02-28T13:04:54Z",
+   "baseRefName": "master",
+   "additions": 76,
+   "deletions": 0,
+   "changedFiles": 5,
+   "merge_commit": "052d1a79aafe3f04078a2716f8e77d4340308383",
+   "files": [
+    "context.go",
+    "context_test.go",
+    "render/pdf.go",
+    "render/render.go",
+    "render/render_test.go"
+   ],
+   "body": "This PR adds a PDF renderer to the render package, allowing Gin to write\r\nraw PDF bytes with the correct Content-Type.\r\n\r\nIncludes unit tests to verify header and body behavior.\r\n\r\nFixes #4456 "
+  },
+  "4806": {
+   "number": 4806,
+   "title": "feat: add support for the HTTP QUERY method (RFC 10008)",
+   "createdAt": "2026-08-14T16:41:31Z",
+   "mergedAt": "2026-09-19T06:20:37Z",
+   "baseRefName": "master",
+   "additions": 152,
+   "deletions": 4,
+   "changedFiles": 6,
+   "merge_commit": "b1f77cf536154f67e3332fc5d0965b891be86606",
+   "files": [
+    "docs/doc.md",
+    "ginS/gins.go",
+    "ginS/gins_test.go",
+    "routergroup.go",
+    "routergroup_test.go",
+    "routes_test.go"
+   ],
+   "body": "Ref #4721\n\n## Pull Request Checklist\n\n- [x] Open your pull request against the `master` branch.\n- [x] All tests pass in available continuous integration systems (e.g., GitHub Actions).\n- [x] Tests are added or modified as needed to cover code changes.\n- [x] If the pull request introduces a new feature, the feature is documented in the `docs/doc.md`.\n\n## What this adds\n\n- `gin.MethodQuery` constant (`\"QUERY\"`).\n- `RouterGroup.QUERY(path, handlers...)`, so `router.QUERY(...)` and `group.QUERY(...)` work like every other method shortcut.\n- `ginS.QUERY(...)` for the package-level API.\n- `gin.IQueryRoutes`, a one-method interface for callers that only hold an `IRoutes` value.\n\n## Relation to #4732\n\n#4732 proposes the same feature and stalled on the review question raised there: how to add `QUERY` without degenerating the interfaces. This PR is an alternative that answers that question, so the discussion has something concrete to compare against. Happy to close this in favour of #4732 if the maintainers prefer that route, or to fold this design into it.\n\n## Design notes\n\n**`QUERY` is not added to `IRoutes`.**\n`IRoutes` is exported, so adding a method to it breaks every type outside of Gin that implements it: mocks, test doubles, wrappers, instrumentation layers. Those all fail to compile on upgrade, which makes a small feature a breaking release. Instead `QUERY` lives on the concrete `*RouterGroup` (and therefore on `*Engine`), and a separate interface is exported for the erased case:\n\n```go\nif q, ok := routes.(gin.IQueryRoutes); ok {\n    q.QUERY(\"/search\", searching)\n}\n```\n\n`var _ IQueryRoutes = (*RouterGroup)(nil)` keeps that assertion honest at compile time. If the maintainers later decide a breaking change is acceptable, folding `IQueryRoutes` into `IRoutes` is a one-line change and the assertion above keeps compiling.\n\n**`Any` is left alone.**\nAdding `QUERY` to `anyMethods` silently registers an extra route for every existing `Any` call and changes what those handlers receive. Users who want it can be explicit:\n\n```go\nrouter.QUERY(\"/search\", searching)\nrouter.Match([]string{gin.MethodQuery, http.MethodPost}, \"/search\", searching)\n```\n\n**Why Gin declares the constant.**\n`net/http` has no `http.MethodQuery` (golang/go#80058 is still open, verified against Go 1.25 and 1.26). `gin.MethodQuery` fills the gap and keeps the same value once the standard library catches up, so switching over later is mechanical and non-breaking.\n\n**Binding works with no changes.**\n`binding.Default` only special-cases `GET`, so a `QUERY` request with `Content-Type: application/json` resolves to the JSON binding and `c.ShouldBindJSON` reads the body as expected. Covered by a test.\n\n## Tests\n\n- `TestRouteQuery` \u2014 a `QUERY` route is invoked and binds its JSON body.\n- `TestRouteQueryNotRegisteredByAny` \u2014 pins the documented `Any` behaviour.\n- `TestQueryRoutesInterface` \u2014 registering through the `IQueryRoutes` assertion.\n- `TestRouterGroupBasicHandle` \u2014 extended with `QUERY`, so groups and nested groups are covered like the other methods.\n- `ginS.TestQUERY` \u2014 the package-level shortcut.\n\n`go test ./...`, `go vet ./...` and `gofmt -l` are clean.\n"
+  },
+  "4830": {
+   "number": 4830,
+   "title": "feat(router): add QUERY method shortcut for RFC 10008",
+   "createdAt": "2026-09-14T15:34:22Z",
+   "mergedAt": "2026-09-16T13:24:34Z",
+   "baseRefName": "master",
+   "additions": 26,
+   "deletions": 0,
+   "changedFiles": 2,
+   "merge_commit": "2a1a14ff37a26ca6a76763ecc33727c23d9284e9",
+   "files": [
+    "gin_test.go",
+    "routergroup.go"
+   ],
+   "body": "## Description\n\nAdd a `QUERY()` router method as a shortcut for `Handle(\"QUERY\", path, handlers)`, following the same pattern as `GET`, `POST`, `HEAD`, and other HTTP method shortcuts.\n\nThe `QUERY` method is defined by [RFC 10008](https://www.rfc-editor.org/info/rfc10008/) and allows sending a query in the request body, similar to `GET` but with a body. This is useful for complex queries that exceed URL length limits or need structured request bodies.\n\nGo's `net/http` does not yet expose an `http.MethodQuery` constant (tracked in [golang/go#80058](https://github.com/golang/go/issues/80058)), so the literal string `\"QUERY\"` is used. Gin already routes based on `Request.Method`, and Go does not restrict HTTP methods to a predefined set, so this works without waiting for standard library support.\n\n## Changes\n\n- `routergroup.go`: Add `QUERY()` method on `*RouterGroup`\n- `gin_test.go`: Add `TestRouterQueryMethod` test verifying routing and that other methods don't match\n\n## Usage\n\n```go\nrouter := gin.Default()\nrouter.QUERY(\"/search\", func(c *gin.Context) {\n    // Query body is in c.Request.Body\n    c.JSON(200, gin.H{\"result\": \"ok\"})\n})\n```\n\nCloses #4721\n"
+  }
+ }
+}
