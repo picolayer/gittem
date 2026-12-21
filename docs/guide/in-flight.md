@@ -110,6 +110,8 @@ Each pass is cached per piece of work and per target diff, and reruns only when 
 
 **Two agents writing the same helper:** when two pieces of work aimed at the same branch each add a definition of one new name in the same folder (two agents each writing `parseRows` next to each other), whichever merges second defines it twice, or keeps a second copy. The Conflicts page lists the pair under **Breaks**, each agent is told after the edit that adds it (and at session start), with where the other one's is, and a watch's `conflict` event fires.
 
+**While the agent works:** after each edit, by an edit tool or a shell command, the agent is told when other work in flight changes the same file and whether it's the same lines. Before it stops, it's told when the branch it merges into moved and changed the same lines as its change, with the rebase command, so the conflict is resolved now, by the agent that made the change.
+
 **Limits:** conflicts are textual, from diffs. Breaks are found by name, for definitions written on one line: a removal that changes behavior without changing a name isn't detected. A PR is only compared if its branch has been fetched.
 
 ## Watches
