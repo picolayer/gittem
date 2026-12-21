@@ -281,8 +281,11 @@ pub struct Team {
     pub notify: tokio::sync::Notify,
     /// Peers to pull from now (nudged), by id.
     pull_now: tokio::sync::Notify,
-    /// Per reader (`me` or a branch): the newest local event index it has acknowledged.
-    read: Mutex<HashMap<String, u64>>,
+    /// Per reader (`me` or a branch): what it has acknowledged.
+    read: Mutex<HashMap<String, ReadUpTo>>,
+    /// Each event's number in the order this hub first showed them, which is what `next` and
+    /// `since` count. An event that syncs late sorts among older ones but gets a new number.
+    shown: Mutex<HashMap<(String, u64), u64>>,
     /// Per reader: messages acknowledged one by one, by id. `acks.jsonl` records each
     /// acknowledgement: when, which reader, which messages, and who (agent, branch).
     acked: Mutex<HashMap<String, HashSet<String>>>,
@@ -290,6 +293,41 @@ pub struct Team {
     repos: Mutex<HashMap<String, KnownRepo>>,
     dir: PathBuf,
     pub http: reqwest::Client,
+}
+
+/// Per author, the newest event of theirs a reader has read (its `seq`). Authors' events arrive in
+/// the order they were written, whenever that is.
+type ReadUpTo = HashMap<String, u64>;
+
+/// What each reader has read, from `read.json`. Earlier versions kept a position in the sorted
+/// list of all events, there and in `acks.jsonl`: it is read as the events up to it now.
+fn read_state(saved: &[u8], acks: &str, sorted: &[TeamEvent]) -> HashMap<String, ReadUpTo> {
+    if let Ok(now) = serde_json::from_slice::<HashMap<String, ReadUpTo>>(saved)
+        && !now.is_empty()
+    {
+        return now;
+    }
+    let mut upto: HashMap<String, u64> = serde_json::from_slice(saved).unwrap_or_default();
+    for a in acks.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()) {
+        if let (Some(reader), Some(n)) = (a["reader"].as_str(), a["upto"].as_u64()) {
+            let r = upto.entry(reader.to_string()).or_default();
+            *r = (*r).max(n);
+        }
+    }
+    let up_to = |n: u64| {
+        let mut read = ReadUpTo::new();
+        for e in sorted.iter().take(n as usize) {
+            let r = read.entry(e.author.clone()).or_default();
+            *r = (*r).max(e.seq);
+        }
+        read
+    };
+    upto.into_iter().map(|(reader, n)| (reader, up_to(n))).collect()
+}
+
+/// The order every hub shows events in.
+fn sort_events(v: &mut [TeamEvent]) {
+    v.sort_by(|a, b| (a.lamport, &a.author, a.seq).cmp(&(b.lamport, &b.author, b.seq)));
 }
 
 fn team_dir() -> PathBuf {
@@ -308,16 +346,11 @@ impl Team {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or(Settings { share_paths: true, private_repos: vec![] });
-        let mut read: HashMap<String, u64> =
-            std::fs::read(dir.join("read.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let acks = std::fs::read_to_string(dir.join("acks.jsonl")).unwrap_or_default();
         let mut acked: HashMap<String, HashSet<String>> = HashMap::new();
-        for line in std::fs::read_to_string(dir.join("acks.jsonl")).unwrap_or_default().lines() {
+        for line in acks.lines() {
             let Ok(a) = serde_json::from_str::<serde_json::Value>(line) else { continue };
             let Some(reader) = a["reader"].as_str() else { continue };
-            if let Some(upto) = a["upto"].as_u64() {
-                let r = read.entry(reader.to_string()).or_default();
-                *r = (*r).max(upto);
-            }
             let ids = a["ids"].as_array().into_iter().flatten().filter_map(|i| i.as_str().map(String::from));
             acked.entry(reader.to_string()).or_default().extend(ids);
         }
@@ -342,6 +375,9 @@ impl Team {
             v.sort_by_key(|e| e.seq);
             v.dedup_by_key(|e| e.seq);
         }
+        let mut sorted: Vec<TeamEvent> = logs.values().flatten().cloned().collect();
+        sort_events(&mut sorted);
+        let read = read_state(&std::fs::read(dir.join("read.json")).unwrap_or_default(), &acks, &sorted);
         Team {
             me,
             demo: std::env::var("GITTEM_DEMO").is_ok_and(|v| !v.is_empty() && v != "0"),
@@ -356,6 +392,7 @@ impl Team {
             notify: Default::default(),
             pull_now: Default::default(),
             read: Mutex::new(read),
+            shown: Default::default(),
             acked: Mutex::new(acked),
             repos: Default::default(),
             dir,
@@ -521,8 +558,19 @@ impl Team {
     /// All events, ordered the same way on every hub.
     pub fn all_events(&self) -> Vec<TeamEvent> {
         let mut v: Vec<TeamEvent> = self.logs.lock().unwrap().values().flatten().cloned().collect();
-        v.sort_by(|a, b| (a.lamport, &a.author, a.seq).cmp(&(b.lamport, &b.author, b.seq)));
+        sort_events(&mut v);
         v
+    }
+
+    /// The number of each of `all` (every event, sorted), giving the new ones the next numbers.
+    fn numbers(&self, all: &[TeamEvent]) -> Vec<u64> {
+        let mut shown = self.shown.lock().unwrap();
+        all.iter()
+            .map(|e| {
+                let next = shown.len() as u64 + 1;
+                *shown.entry((e.author.clone(), e.seq)).or_insert(next)
+            })
+            .collect()
     }
 
     /// A teammate's event, as if pulled from their hub.

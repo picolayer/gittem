@@ -121,6 +121,45 @@ fn reading_messages_leaves_them_unread_until_acknowledged() {
 }
 
 #[test]
+fn a_message_that_syncs_late_is_unread() {
+    let hub = crate::hub::Hub::new("t".into(), "tok".into(), None);
+    let (ann, bob) = ("a".repeat(64), "b".repeat(64));
+    let reader = format!("branch:late-{}", uuid::Uuid::new_v4());
+    let arrives = |author: &str, lamport: u64, id: &str| {
+        let mut e = ev(author, lamport, "msg", id, None, "x");
+        e.to = Some("all".into());
+        hub.team.receive_for_test(e);
+    };
+    let view = |since: Option<u64>| views::messages(&hub, None, Some(&reader), since, 50);
+    arrives(&ann, 20, "ann-20");
+    let next = view(None)["next"].as_u64().unwrap();
+    // Written before ann's while bob's hub was out of reach; here before the acknowledgement of
+    // what was on screen arrives.
+    arrives(&bob, 5, "bob-5");
+    let late = view(Some(next));
+    assert_eq!(late["messages"][0]["id"], "bob-5", "it is new since the last look");
+    ack(&hub, &reader, Some(next), &[], &json!({}));
+    let v = view(None);
+    assert_eq!(v["unread"], 1);
+    assert_eq!((&v["messages"][0]["id"], &v["messages"][0]["unread"]), (&json!("bob-5"), &json!(true)));
+    ack(&hub, &reader, v["next"].as_u64(), &[], &json!({}));
+    assert_eq!(view(None)["unread"], 0);
+}
+
+#[test]
+fn reads_what_earlier_versions_recorded_as_read() {
+    let mut sorted = vec![ev("aaaa", 1, "msg", "a-1", None, "ann"), ev("bbbb", 2, "msg", "b-2", None, "bob")];
+    sorted.push(ev("aaaa", 3, "msg", "a-3", None, "ann"));
+    let acks = "{\"reader\":\"branch:x\",\"upto\":1,\"ids\":[]}\n{\"reader\":\"me\",\"upto\":1}\n";
+    let old = read_state(br#"{"me":2}"#, acks, &sorted);
+    assert_eq!(old["me"], HashMap::from([("aaaa".to_string(), 1), ("bbbb".to_string(), 2)]));
+    assert_eq!(old["branch:x"], HashMap::from([("aaaa".to_string(), 1)]));
+    // Once saved in today's form, the old positions no longer count.
+    let now = read_state(br#"{"me":{"bbbb":2}}"#, acks, &sorted);
+    assert_eq!(now, HashMap::from([("me".to_string(), HashMap::from([("bbbb".to_string(), 2)]))]));
+}
+
+#[test]
 fn knows_a_hub_on_this_machine() {
     for u in ["http://127.0.0.1:7431", "http://localhost:7421/team", "http://[::1]:7421", "http://0.0.0.0:7421"] {
         assert!(views::on_this_machine(u), "{u}");

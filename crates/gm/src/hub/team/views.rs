@@ -95,26 +95,29 @@ pub fn messages(hub: &Hub, repo: Option<&str>, reader: Option<&str>, since: Opti
     let branches: Vec<String> =
         reader.and_then(|r| r.strip_prefix("branch:")).map(|b| vec![b.to_string()]).unwrap_or_default();
     let all = t.all_events();
-    let msgs: Vec<(usize, &TeamEvent)> = all
+    let numbers = t.numbers(&all);
+    let msgs: Vec<(u64, &TeamEvent)> = numbers
         .iter()
-        .enumerate()
+        .copied()
+        .zip(&all)
         .filter(|(_, e)| e.kind == "msg")
         .filter(|(_, e)| in_view(t, repo, e.repo.as_deref(), &e.author))
         .filter(|(_, e)| reader.is_none() || addressed(e, &t.me, &branches))
         .collect();
     let read_key = reader.unwrap_or("me").to_string();
-    let read_upto = t.read.lock().unwrap().get(&read_key).copied().unwrap_or(0);
+    let read = t.read.lock().unwrap().get(&read_key).cloned().unwrap_or_default();
     let acked = t.acked.lock().unwrap().get(&read_key).cloned().unwrap_or_default();
-    let is_unread = |i: usize, e: &TeamEvent| i as u64 + 1 > read_upto && e.author != t.me.id && !acked.contains(&e.id);
-    let unread = msgs.iter().filter(|(i, e)| is_unread(*i, e)).count();
-    let after: Vec<&(usize, &TeamEvent)> =
-        msgs.iter().filter(|(i, _)| since.is_none_or(|s| *i as u64 + 1 > s)).collect();
+    let is_unread = |e: &TeamEvent| {
+        read.get(&e.author).is_none_or(|seq| e.seq > *seq) && e.author != t.me.id && !acked.contains(&e.id)
+    };
+    let unread = msgs.iter().filter(|(_, e)| is_unread(e)).count();
+    let after: Vec<&(u64, &TeamEvent)> = msgs.iter().filter(|(n, _)| since.is_none_or(|s| *n > s)).collect();
     let shown: Vec<Value> = after[after.len().saturating_sub(limit)..]
         .iter()
-        .map(|(i, e)| {
+        .map(|(n, e)| {
             let mut v = event_view(t, e);
-            v["n"] = json!(*i as u64 + 1);
-            v["unread"] = json!(is_unread(*i, e));
+            v["n"] = json!(n);
+            v["unread"] = json!(is_unread(e));
             v
         })
         .collect();
@@ -153,11 +156,16 @@ pub fn ack(hub: &Hub, reader: &str, upto: Option<u64>, ids: &[String], by: &Valu
     known
 }
 
-/// Every message up to `upto` is read, for this reader.
+/// Every event numbered up to `upto` is read, for this reader.
 fn mark_read(t: &Team, reader: &str, upto: u64) {
+    let all = t.all_events();
+    let numbers = t.numbers(&all);
     let mut r = t.read.lock().unwrap();
-    let e = r.entry(reader.to_string()).or_default();
-    *e = (*e).max(upto);
+    let read = r.entry(reader.to_string()).or_default();
+    for e in numbers.iter().zip(&all).filter(|(n, _)| **n <= upto).map(|(_, e)| e) {
+        let seq = read.entry(e.author.clone()).or_default();
+        *seq = (*seq).max(e.seq);
+    }
     write_private(&t.dir.join("read.json"), &serde_json::to_vec(&*r).unwrap_or_default());
 }
 
