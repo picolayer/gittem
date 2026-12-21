@@ -58,6 +58,8 @@ pub(super) enum TeamCmd {
         #[arg(long)]
         off: bool,
     },
+    /// Unpair from a teammate's hub: by name, or by key when two share a name.
+    Remove { user: String },
 }
 
 #[derive(clap::Subcommand)]

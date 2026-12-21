@@ -465,6 +465,7 @@ async fn run() -> anyhow::Result<()> {
                 TeamCmd::Status => team_cli::status(&h).await?,
                 TeamCmd::Invite => team_cli::invite(&h).await?,
                 TeamCmd::Join { invite } => team_cli::join(&h, &invite).await?,
+                TeamCmd::Remove { user } => team_cli::remove(&h, &user).await?,
                 TeamCmd::Trust { user, off } => team_cli::trust(&h, &user, !off).await?,
             }
             Ok(())

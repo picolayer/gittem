@@ -211,7 +211,7 @@ $ gm tool conflicts paths=src/api
 $ gm tool ci action=flaky flags='["--days", "14"]'
 ```
 
-The command line and the MCP server offer the same things. Every MCP tool runs from here, and every command is an MCP tool or an action of one; the server runs a command it has no code of its own for (the `ci` tool's `flaky` action is `gm ci flaky`). The exceptions are commands for a person, not an agent: starting the hub, a node or the MCP server, `gm up`, secret values (`gm secrets get`, `set`, `unset`, `export`, `sync`), trust (`gm secrets trust`, `gm team invite`, `join`, `trust`), and changing other tools' settings (`gm context install`, `gm worktree integrate`). A test keeps the two sides matched.
+The command line and the MCP server offer the same things. Every MCP tool runs from here, and every command is an MCP tool or an action of one; the server runs a command it has no code of its own for (the `ci` tool's `flaky` action is `gm ci flaky`). The exceptions are commands for a person, not an agent: starting the hub, a node or the MCP server, `gm up`, secret values (`gm secrets get`, `set`, `unset`, `export`, `sync`), trust (`gm secrets trust`, `gm team invite`, `join`, `trust`, `remove`), and changing other tools' settings (`gm context install`, `gm worktree integrate`). A test keeps the two sides matched.
 
 ## `gm mcp`
 
@@ -1052,6 +1052,7 @@ Your team of hubs ([guide](../guide/team.md)). `--hub` and `--token` work as for
 | `gm team invite` | A one-time invite, valid for 24 hours. Needs `--team-listen` on the hub |
 | `gm team join <invite>` | Pair with the inviter's hub, then get introduced to the rest of the team |
 | `gm team trust <name> [--off]` | Use (or stop using) a teammate's build outputs from the shared cache |
+| `gm team remove <name>` | Unpair this hub from a teammate's. When two share a name, use the key `gm team status` and the error show |
 
 ```sh
 gm team invite

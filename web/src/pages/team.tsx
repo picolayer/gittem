@@ -41,6 +41,13 @@ import {
 } from "@/components/app/page"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -125,7 +132,9 @@ export function TeamPage() {
           </TabsList>
         </Tabs>
       )}
-      {t && hasPeers && tab === "people" && <People t={t} />}
+      {t && hasPeers && tab === "people" && (
+        <People t={t} reload={team.reload} />
+      )}
       {t && hasPeers && tab === "board" && board.error && !board.data && (
         <LoadError
           what="the board"
@@ -275,7 +284,71 @@ function Setup({ t, first }: { t: TeamOverview; first: boolean }) {
 
 // ---------- people ----------
 
-function People({ t }: { t: TeamOverview }) {
+function RemovePeer({
+  peer,
+  onRemoved,
+}: {
+  peer: TeamOverview["peers"][number]
+  onRemoved: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const remove = async () => {
+    setBusy(true)
+    try {
+      await api.teamRemove(peer.id)
+      setOpen(false)
+      toast.success(`Removed ${peer.user}`)
+      onRemoved()
+    } catch (e) {
+      showError(`Couldn't remove ${peer.user}`, e)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <Button
+        size="xs"
+        variant="ghost"
+        className="ml-auto"
+        onClick={() => setOpen(true)}
+      >
+        Remove
+      </Button>
+      <Dialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Remove {peer.user}?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            This hub unpairs from <Mono>{peer.hub_name}</Mono>. They keep yours
+            in their list until they remove it there, and your other teammates'
+            hubs keep theirs. Pairing again takes a new invite.
+          </p>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => setOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={busy}
+              onClick={() => void remove()}
+            >
+              Remove
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
+function People({ t, reload }: { t: TeamOverview; reload: () => void }) {
   const now = useNow(5000)
   const [share, setShare] = useState(t.settings.share_paths)
   const people = [
@@ -329,21 +402,24 @@ function People({ t }: { t: TeamOverview }) {
             )}
             <WorkList work={p.work} now={now} />
             {p.peer && (
-              <label className="flex items-center gap-2 border-t pt-3 text-xs text-muted-foreground">
-                <Switch
-                  size="sm"
-                  checked={p.peer.trust_builds}
-                  onCheckedChange={async (v) => {
-                    if (!p.peer) return
-                    try {
-                      await api.teamTrust(p.peer.id, v)
-                    } catch (e) {
-                      showError("Couldn't change the setting", e)
-                    }
-                  }}
-                />
-                Use build outputs {p.peer.user} caches
-              </label>
+              <div className="flex items-center gap-2 border-t pt-3 text-xs text-muted-foreground">
+                <label className="flex items-center gap-2">
+                  <Switch
+                    size="sm"
+                    checked={p.peer.trust_builds}
+                    onCheckedChange={async (v) => {
+                      if (!p.peer) return
+                      try {
+                        await api.teamTrust(p.peer.id, v)
+                      } catch (e) {
+                        showError("Couldn't change the setting", e)
+                      }
+                    }}
+                  />
+                  Use build outputs {p.peer.user} caches
+                </label>
+                <RemovePeer peer={p.peer} onRemoved={reload} />
+              </div>
             )}
           </div>
         ))}

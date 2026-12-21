@@ -122,16 +122,43 @@ pub async fn join(h: &Hub, invite: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The teammate `who` names: by name, or by key when two have the same one.
+fn find_peer(peers: &Value, who: &str) -> anyhow::Result<Value> {
+    let all = peers.as_array().cloned().unwrap_or_default();
+    let is = |p: &Value| p["user"].as_str().is_some_and(|u| u.eq_ignore_ascii_case(who)) || p["short"] == json!(who);
+    let mut found: Vec<Value> = all.into_iter().filter(is).collect();
+    match found.len() {
+        0 => anyhow::bail!("no teammate named {who}: `gm team status` lists them"),
+        1 => Ok(found.remove(0)),
+        _ => {
+            let keys: Vec<String> = found
+                .iter()
+                .map(|p| {
+                    format!(
+                        "{} (hub \"{}\")",
+                        p["short"].as_str().unwrap_or("?"),
+                        p["hub_name"].as_str().unwrap_or("?")
+                    )
+                })
+                .collect();
+            anyhow::bail!("{} teammates are named {who}: name one by key: {}", found.len(), keys.join(", "))
+        }
+    }
+}
+
+pub async fn remove(h: &Hub, user: &str) -> anyhow::Result<()> {
+    let p = find_peer(&h.get("/team").await?["peers"], user)?;
+    let url = format!("{}/api/team/peers/{}", h.url, p["id"].as_str().unwrap_or(""));
+    let v: Value = h.send(h.http.delete(url)).await?.json().await?;
+    let name = p["user"].as_str().unwrap_or(user);
+    anyhow::ensure!(v["removed"] == true, "{name} was already removed");
+    println!("Removed {name} (hub \"{}\") from this hub.", p["hub_name"].as_str().unwrap_or(""));
+    println!("They keep this hub in their list until they remove it there, and so do your other teammates' hubs.");
+    Ok(())
+}
+
 pub async fn trust(h: &Hub, user: &str, on: bool) -> anyhow::Result<()> {
-    let t = h.get("/team").await?;
-    let p = t["peers"]
-        .as_array()
-        .and_then(|a| {
-            a.iter()
-                .find(|p| p["user"].as_str().is_some_and(|u| u.eq_ignore_ascii_case(user)) || p["short"] == json!(user))
-                .cloned()
-        })
-        .ok_or_else(|| anyhow::anyhow!("no teammate named {user}"))?;
+    let p = find_peer(&h.get("/team").await?["peers"], user)?;
     let r = h
         .http
         .patch(format!("{}/api/team/peers/{}", h.url, p["id"].as_str().unwrap_or("")))
@@ -459,4 +486,23 @@ pub async fn stats(h: &Hub) -> anyhow::Result<()> {
     let s = h.get("/cache/stats").await?;
     println!("{}", serde_json::to_string_pretty(&s)?);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shared_name_needs_the_key() {
+        let peers = json!([
+            { "id": "1", "user": "Maya", "short": "aa11", "hub_name": "mbp" },
+            { "id": "2", "user": "maya", "short": "bb22", "hub_name": "studio" },
+            { "id": "3", "user": "Sam", "short": "cc33", "hub_name": "sam" },
+        ]);
+        assert_eq!(find_peer(&peers, "sam").unwrap()["id"], "3");
+        assert_eq!(find_peer(&peers, "bb22").unwrap()["id"], "2");
+        let e = find_peer(&peers, "Maya").unwrap_err().to_string();
+        assert!(e.contains("aa11") && e.contains("bb22"), "{e}");
+        assert!(find_peer(&peers, "Ann").is_err());
+    }
 }

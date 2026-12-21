@@ -187,7 +187,7 @@ sccache (WebDAV backend), Bazel's and Gradle's HTTP caches can use the same endp
 - **What is shared.** Branch names, PR numbers, agent names and changed paths of in-flight work, only in repos with an origin remote. Never file contents, diffs, job output or secrets. Turn paths off in People. `private_repos` in `~/.gittem/team/settings.json` shares nothing from a repo.
 - **Messages carry no authority.** They are signed, so you know who sent one, but they never run a job or approve anything, and agents are told to treat them as requests from other people.
 - **Build outputs need trust.** A forged build entry would be code you run, so entries are only used from hubs you switched on. Blobs and parse packs are checked by hash, or carry no code.
-- **Removing someone.** `DELETE /api/team/peers/<id>`, or remove them from `~/.gittem/team/peers.json`, and your hub stops talking to them. Each teammate removes them on their own hub.
+- **Removing someone.** Remove on their card in Team → People, or `gm team remove <name>` (`DELETE /api/team/peers/<id>`), takes them out of your hub's list. Each teammate removes them on their own hub.
 
 ## Limits
 
