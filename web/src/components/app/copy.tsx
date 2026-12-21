@@ -1,7 +1,7 @@
-import { useState } from "react"
 import { CheckIcon, CopyIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { useCopy } from "@/lib/copy"
 import { cn } from "@/lib/utils"
 
 export function CopyBlock({
@@ -13,7 +13,7 @@ export function CopyBlock({
   className?: string
   label?: string
 }) {
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopy()
   return (
     <div
       className={cn("group relative rounded-lg border bg-muted/40", className)}
@@ -30,11 +30,7 @@ export function CopyBlock({
         size="icon-xs"
         variant="ghost"
         className="absolute right-2 bottom-2"
-        onClick={() => {
-          void navigator.clipboard?.writeText(text)
-          setCopied(true)
-          window.setTimeout(() => setCopied(false), 1200)
-        }}
+        onClick={() => void copy(text)}
         aria-label="Copy"
       >
         {copied ? <CheckIcon className="text-success" /> : <CopyIcon />}

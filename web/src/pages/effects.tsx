@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { errorText } from "@/lib/errors"
 import { num, timeAgo } from "@/lib/format"
+import { useCopy } from "@/lib/copy"
 import { cn } from "@/lib/utils"
 import { Ticks } from "@/components/app/ticks"
 
@@ -85,16 +86,12 @@ function tail(path: string): string {
 }
 
 function CopyCommand({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopy()
   return (
     <button
       type="button"
       title="Copy the command that undoes it"
-      onClick={() => {
-        void navigator.clipboard?.writeText(text)
-        setCopied(true)
-        window.setTimeout(() => setCopied(false), 1200)
-      }}
+      onClick={() => void copy(text)}
       className="group flex max-w-full min-w-0 items-center gap-1.5 rounded-md bg-muted/50 px-1.5 py-0.5 text-left font-mono text-[11.5px] text-muted-foreground hover:text-foreground"
     >
       <span className="min-w-0 truncate">{text}</span>

@@ -6,6 +6,7 @@ import {
   CircleAlertIcon,
   CircleDashedIcon,
   ClockIcon,
+  CheckIcon,
   CopyIcon,
   FileWarningIcon,
   GitBranchIcon,
@@ -33,6 +34,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { duration, num } from "@/lib/format"
+import { useCopy } from "@/lib/copy"
 import { cn } from "@/lib/utils"
 
 const KIND_LABEL: Record<CheckResult["kind"], string> = {
@@ -244,6 +246,7 @@ function Scope({ r }: { r: CheckReport }) {
 
 /** The checks the repository runs without gittem, each as a `kind: command` draft. */
 function RepositoryChecks({ items }: { items: ExistingCheck[] }) {
+  const { copied, copy } = useCopy()
   const all = `checks:\n${items
     .flatMap((e) => e.yaml.trimEnd().split("\n"))
     .map((l) => `  ${l}`)
@@ -252,12 +255,8 @@ function RepositoryChecks({ items }: { items: ExistingCheck[] }) {
     <div data-slot="repository-checks" className="flex flex-col gap-3">
       <SectionTitle
         right={
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => void navigator.clipboard?.writeText(all)}
-          >
-            <CopyIcon /> Copy as checks.yaml
+          <Button size="xs" variant="outline" onClick={() => void copy(all)}>
+            {copied ? <CheckIcon /> : <CopyIcon />} Copy as checks.yaml
           </Button>
         }
       >
@@ -296,18 +295,15 @@ function Suggestions({
   items: SuggestedCheck[]
   hasFile: boolean
 }) {
+  const { copied, copy } = useCopy()
   const all = items.map((s) => s.yaml).join("\n")
   return (
     <div className="flex flex-col gap-3">
       <SectionTitle
         right={
           items.length > 1 ? (
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => void navigator.clipboard?.writeText(all)}
-            >
-              <CopyIcon /> Copy all
+            <Button size="xs" variant="outline" onClick={() => void copy(all)}>
+              {copied ? <CheckIcon /> : <CopyIcon />} Copy all
             </Button>
           ) : undefined
         }

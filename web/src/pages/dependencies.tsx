@@ -68,6 +68,7 @@ import {
 } from "@/components/ui/tooltip"
 import { duration, num, timeAgo } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
+import { copyText } from "@/lib/copy"
 import { cn } from "@/lib/utils"
 import { oneOf } from "@/lib/params"
 import { showError } from "@/lib/errors"
@@ -889,9 +890,9 @@ function PackageSheet({
                     <button
                       className="shrink-0 text-muted-foreground hover:text-foreground"
                       onClick={() =>
-                        void navigator.clipboard
-                          .writeText(c.purl)
-                          .then(() => toast("Copied"))
+                        void copyText(c.purl).then(
+                          (ok) => ok && toast("Copied")
+                        )
                       }
                       aria-label="Copy package URL"
                     >
