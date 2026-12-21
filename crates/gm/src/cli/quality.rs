@@ -127,7 +127,13 @@ pub(crate) fn coverage(
             (None, Some(crate::diagnostics::merge_base(&root, base.as_deref())?))
         } else {
             if run.is_empty() {
-                println!("No tests are affected by this change, so none of its lines are run by tests.");
+                let note = "No tests are affected by this change, so none of its lines are run by tests.";
+                if json {
+                    let v = serde_json::json!({ "run": null, "patch": null, "note": note });
+                    println!("{}", serde_json::to_string_pretty(&v)?);
+                } else {
+                    println!("{note}");
+                }
             }
             (Some(run), Some(crate::diagnostics::merge_base(&root, base.as_deref())?))
         }
