@@ -70,7 +70,7 @@ What each moment can contain, in brief:
 | Moment | What it can say |
 |---|---|
 | `session_start` | the project, branch and files changed against the base; how far behind the base it is; other agents' work on the same files; the branch's pull request and its CI; unread messages for the branch |
-| `prompt` | where the files and functions the prompt names are, and the notes on them; if the best match is exact, other files that match |
+| `prompt` | where the files and functions the prompt names are, and the notes on them; if the best match is exact and leads the rest, other files that match |
 | `read` | the notes on the file, inside it, on its folders and on code it uses; the architecture docs that name it; that it's generated; the repository's own agent rules for its path |
 | `search` | for a search for a name the index defines: where it's defined, who uses it, the notes on it |
 | `edit` | the notes on what's changing; who uses it; a revert that changed the same function; a flaky test in the file; the files that usually change with it; the enforced rules for the path. An edit to a generated file is refused |
@@ -89,7 +89,7 @@ gittem context (each item says why it's here):
 - `purge_trash` function at crates/gm/src/worktree/remove.rs:232 `pub fn purge_trash(repo: &Repo, days: u64) -> usize`; used in 1 other file that imports it: `crates/gm/src/worktree/mod.rs` [the prompt names `purge_trash`]
 - …
 - A decision note on `crates/gm/src/worktree/remove.rs#purge_trash`: The hub's upkeep and `gm worktree rm` both purge the trash. Both read `trash_days` with the same default (3): change them together. [on `purge_trash`, which the prompt names; proposed by an agent, not reviewed yet]
-- Files that match the prompt, best first: `crates/gm/src/worktree/mod.rs` (TrashEntry, Repo.root), `crates/gm/src/hub/lifecycle.rs` (status, spawn_auto_setup), … [the best match is exact (defines purge_trash); the rest rank by text and the dependency graph, not by a model, and may be off. The `explore` tool shows their code]
+- Files that match the prompt, best first: `crates/gm/src/worktree/mod.rs` (TrashEntry, Repo.root), `crates/gm/src/hub/lifecycle.rs` (status, spawn_auto_setup), … [the best match is exact (defines purge_trash) and leads the rest; the others rank by text and the dependency graph, not by a model, and may be off. The `explore` tool shows their code]
 ```
 
 Before it edits `remove.rs`, the notes it already has aren't repeated:

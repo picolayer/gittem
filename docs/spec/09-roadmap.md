@@ -172,7 +172,6 @@ Known gaps after the fixes, each planned:
 - `gm verify` can't decide a job gated on outputs a CI script computes. It marks the job "CI may skip it", and `verify: undecided_jobs: skip` leaves such jobs out.
 - `gm test --affected` estimates the cost of a selection in test files and cases. A time estimate needs recorded durations.
 - An issue that names a deployable whose name several fit (six functions with the same word) gets a low-confidence answer listing them, the right one first, rather than its handler.
-- The prompt hook could stay silent when `explore` itself has low confidence.
 - In a pnpm workspace, a prototype pinned only in the root lockfile counts as shipped.
 - The default `comments` answer is about 18 KB, and the human output of `gm changelog check` and `gm design` isn't paged yet.
 - The GUI doesn't yet show where a team message came from.

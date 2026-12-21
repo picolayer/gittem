@@ -219,7 +219,8 @@ pub(super) fn prompt(idx: &CodeIndex, notes: &NotesView, text: &str, hints: Hint
     // module or a definition the prompt names. A prompt that only shares words with the code gets
     // nothing (tuned on round 2's B3 dev issues and 30 vague prompts: none of those got files).
     // A definition only counts as exact when its name would be a hint itself: rare and not a
-    // common word. A long pasted text (a log, a transcript) gets no files.
+    // common word. A long pasted text (a log, a transcript) gets no files, and nor does a prompt
+    // whose best match `explore` isn't sure of.
     if (6..=150).contains(&words) && hints == Hints::Default {
         let r = idx.explore(text, &crate::index::ExploreOptions { limit: 6, budget: 0, tests: false });
         let specific = |w: &&str| match w.strip_prefix("defines ") {
@@ -234,7 +235,8 @@ pub(super) fn prompt(idx: &CodeIndex, notes: &NotesView, text: &str, hints: Hint
             .first()
             .map(|f| f.why.iter().map(String::as_str).filter(specific).take(2).collect())
             .unwrap_or_default();
-        let lines: Vec<String> = if exact.is_empty() {
+        // An exact match that doesn't lead the rest is one among equals: explore itself isn't sure.
+        let lines: Vec<String> = if exact.is_empty() || r.confidence.level != "high" {
             Vec::new()
         } else {
             r.files
@@ -263,7 +265,7 @@ pub(super) fn prompt(idx: &CodeIndex, notes: &NotesView, text: &str, hints: Hint
                 key: format!("explore:{:x}", hash(text)),
                 kind: "explore",
                 text: format!("Files that match the prompt, best first: {}", lines.join(", ")),
-                reason: format!("the best match is exact ({}); the rest rank by text and the dependency graph, not by a model, and may be off. The `explore` tool shows their code", exact.join(", ")),
+                reason: format!("the best match is exact ({}) and leads the rest; the others rank by text and the dependency graph, not by a model, and may be off. The `explore` tool shows their code", exact.join(", ")),
             });
         }
     }
