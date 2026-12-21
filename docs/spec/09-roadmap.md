@@ -173,7 +173,6 @@ Known gaps after the fixes, each planned:
 - `gm test --affected` estimates the cost of a selection in test files and cases. A time estimate needs recorded durations.
 - An issue that names a deployable whose name several fit (six functions with the same word) gets a low-confidence answer listing them, the right one first, rather than its handler.
 - The default `comments` answer is about 18 KB, and the human output of `gm changelog check` and `gm design` isn't paged yet.
-- The GUI doesn't yet show where a team message came from.
 
 Found by running the new features on 17 public repositories in 11 languages ([bench/features](../../bench/features/README.md)). Fixed since:
 - HTTP routes are now read in Rust, JavaScript/TypeScript and Go too, and never from tests, fixtures or examples.

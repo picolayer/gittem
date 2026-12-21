@@ -68,6 +68,13 @@ export interface TeamActor {
   branch: string | null
 }
 
+/** Where a message, task or lease came from: a teammate's hub on another machine (`team`), a hub on this machine (`local`: a test or a demo), a demo hub, this hub (`me`), or a hub this one doesn't know. */
+export interface TeamSource {
+  kind: "team" | "local" | "demo" | "me" | "unknown"
+  hub?: string | null
+  hub_name?: string | null
+}
+
 export interface TeamMessage {
   id: string
   n: number
@@ -81,6 +88,7 @@ export interface TeamMessage {
   text: string
   unread: boolean
   repo: string | null
+  source?: TeamSource
 }
 
 export interface TeamTask {
@@ -99,6 +107,7 @@ export interface TeamTask {
   updated_at: number
   notes: { by: TeamActor; at: number; text: string; status: string | null }[]
   mine: boolean
+  source?: TeamSource
 }
 
 export interface TeamLease {
@@ -110,4 +119,5 @@ export interface TeamLease {
   text: string
   at: number
   expires_at: number
+  source?: TeamSource
 }

@@ -22,6 +22,7 @@ import type {
   TeamActor,
   TeamLease,
   TeamMessage,
+  TeamSource,
   TeamOverview,
   TeamTask,
   TeamWork,
@@ -541,7 +542,8 @@ function Board({
                       </>
                     ) : (
                       <>
-                        by {x.by_user} · {timeAgo(x.at, now)}
+                        by {x.by_user} · {timeAgo(x.at, now)}{" "}
+                        <SourceTag s={x.source} />
                       </>
                     )}
                   </div>
@@ -608,6 +610,7 @@ function Board({
                 {who(l.by)}
                 {l.text ? ` · ${l.text}` : ""}
               </span>
+              <SourceTag s={l.source} />
               <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                 until {new Date(l.expires_at).toLocaleTimeString()}
               </span>
@@ -706,6 +709,7 @@ function Messages({
                 </span>
               )}
               {m.from.branch && <Mono>{m.from.branch}</Mono>}
+              <SourceTag s={m.source} />
               <span>→ {toLabel(m.to)}</span>
               <span className="ml-auto">{timeAgo(m.at, now)}</span>
             </div>
@@ -846,5 +850,28 @@ function Cache({ t }: { t: TeamOverview }) {
         .
       </div>
     </div>
+  )
+}
+
+/** Where something came from, said only when it isn't a teammate's hub elsewhere or this one. */
+function SourceTag({ s }: { s?: TeamSource }) {
+  if (!s || s.kind === "team" || s.kind === "me") return null
+  const at = s.hub_name || s.hub
+  const label =
+    s.kind === "local"
+      ? "hub on this machine"
+      : s.kind === "demo"
+        ? "demo hub"
+        : "unknown hub"
+  const title =
+    s.kind === "local"
+      ? `From a hub on this machine${at ? ` (${at})` : ""}: a test or a demo, not a colleague`
+      : s.kind === "demo"
+        ? `From a demo hub${at ? ` (${at})` : ""}: made up, not a colleague`
+        : "From a hub this one doesn't know"
+  return (
+    <Badge variant="outline" className="text-warning" title={title}>
+      {label}
+    </Badge>
   )
 }
