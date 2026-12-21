@@ -215,6 +215,10 @@ pub(crate) fn is_test_command(cmd: &str) -> bool {
 /// `git diff`, `ls`) and none redirects into a file. Anything else may change the checkout
 /// (`sed -i`, `perl -pi`, a script, a formatter), so the hub looks at what it changed.
 pub(crate) fn only_reads(cmd: &str) -> bool {
+    // A command run inside another one could do anything.
+    if ["$(", "`", "<(", ">("].iter().any(|s| cmd.contains(s)) {
+        return false;
+    }
     let cmds = crate::text::shell_commands(cmd);
     !cmds.is_empty()
         && cmds.iter().all(|c| {
@@ -225,21 +229,33 @@ pub(crate) fn only_reads(cmd: &str) -> bool {
             let p = crate::text::peel(&words, c.background);
             let Some((prog, args)) = p.rest.split_first() else { return true };
             let flag = |f: &str| args.iter().any(|a| *a == f || a.starts_with(&format!("{f}=")));
+            // `-o out`, `-oout`, `-ro out`; `--output=out` and the shortenings GNU tools take.
+            let out = || args.iter().any(|a| a.starts_with("--o") || (is_short(a) && a.contains('o')));
+            let files = || args.iter().filter(|a| !a.starts_with('-')).count();
             match prog.rsplit('/').next().unwrap_or(prog) {
                 "cd" | "pwd" | "ls" | "cat" | "head" | "tail" | "less" | "more" | "wc" | "grep" | "egrep" | "fgrep"
-                | "rg" | "ag" | "ack" | "fd" | "bat" | "echo" | "printf" | "which" | "type" | "file" | "stat"
-                | "du" | "df" | "tree" | "diff" | "cmp" | "comm" | "cut" | "tr" | "uniq" | "nl" | "column"
-                | "paste" | "jq" | "basename" | "dirname" | "realpath" | "readlink" | "date" | "printenv" | "true"
-                | "false" | "test" | "[" | "[[" | "whoami" | "uname" | "id" | "ps" | "pgrep" | "lsof" | "sleep"
-                | "xxd" | "od" | "hexdump" | "md5sum" | "sha1sum" | "sha256sum" | "shasum" | "seq" | "expr" => true,
+                | "rg" | "ag" | "ack" | "bat" | "echo" | "printf" | "which" | "type" | "file" | "stat" | "du"
+                | "df" | "diff" | "cmp" | "comm" | "cut" | "tr" | "nl" | "column" | "paste" | "jq" | "basename"
+                | "dirname" | "realpath" | "readlink" | "date" | "printenv" | "true" | "false" | "test" | "["
+                | "[[" | "whoami" | "uname" | "id" | "ps" | "pgrep" | "lsof" | "sleep" | "od" | "hexdump"
+                | "md5sum" | "sha1sum" | "sha256sum" | "shasum" | "seq" | "expr" => true,
                 // `sed -i`, `sed -Ei.bak`, `--in-place` edit; `sed -n 1,9p` reads.
                 "sed" => !args.iter().any(|a| {
-                    *a == "--in-place"
-                        || a.starts_with("--in-place=")
-                        || (a.starts_with('-') && !a.starts_with("--") && a.contains('i'))
+                    a.starts_with("--i")
+                        || a.starts_with("--f")
+                        || (is_short(a) && a.contains(['i', 'f']))
+                        || sed_writes(a)
                 }),
-                "awk" | "gawk" => !flag("-i"),
-                "sort" => !flag("-o") && !flag("--output"),
+                // A program can write files and run commands.
+                "awk" | "gawk" | "mawk" => {
+                    !flag("-i")
+                        && !args.iter().any(|a| a.starts_with("-f") || a.contains(['>', '|']) || a.contains("system"))
+                }
+                "sort" | "tree" => !out(),
+                "fd" => !args.iter().any(|a| a.starts_with("--exec") || (is_short(a) && a.contains(['x', 'X']))),
+                // A second file is written to.
+                "uniq" => files() < 2,
+                "xxd" => files() < 2 && !args.iter().any(|a| a.starts_with("-r")),
                 "find" => !args.iter().any(|a| {
                     matches!(
                         *a,
@@ -254,7 +270,7 @@ pub(crate) fn only_reads(cmd: &str) -> bool {
                             | "-fls"
                     )
                 }),
-                "git" => git_reads(args),
+                "git" => !args.iter().any(|a| a.starts_with("--output")) && git_reads(args),
                 _ => false,
             }
         })
@@ -271,6 +287,16 @@ fn writes_to(w: &str) -> bool {
 }
 
 /// A git command that leaves the checkout's files as they are: it reads, or moves only refs.
+fn is_short(arg: &str) -> bool {
+    arg.starts_with('-') && !arg.starts_with("--")
+}
+
+/// Whether a sed script may write a file (`w out`, `s/a/b/w out`) or run a command (`e`).
+fn sed_writes(script: &str) -> bool {
+    static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    R.get_or_init(|| regex::Regex::new(r"(?:^|[^A-Za-z])[gpIiMm0-9]*(?:[wW]\s*\S|e(?:\s|$))").unwrap()).is_match(script)
+}
+
 fn git_reads(args: &[&str]) -> bool {
     let mut i = 0;
     while let Some(a) = args.get(i) {
@@ -355,6 +381,10 @@ mod tests {
             "find . -name '*.go' -newer go.mod",
             "cd src && ls -la",
             "timeout 30 rg -n Handler",
+            "sort -u names.txt | uniq -c",
+            "sed -n '/fn new/,/^}/p' src/lib.rs",
+            "awk '{print $2}' in.txt",
+            "xxd main.o | head",
         ] {
             assert!(only_reads(yes), "{yes}");
         }
@@ -371,6 +401,20 @@ mod tests {
             "gofmt -w .",
             "find . -name '*.orig' -delete",
             "sort -o out.txt in.txt",
+            "sort -oout.txt in.txt",
+            "sort --output=out.txt in.txt",
+            "uniq in.txt out.txt",
+            "xxd -r dump.hex main.rs",
+            "tree -o listing.txt",
+            "fd '\\.orig$' -x rm",
+            "awk '{print > \"out.txt\"}' in.txt",
+            "awk 'BEGIN{system(\"rm -rf src\")}'",
+            "sed -n 'w out.txt' in.txt",
+            "sed 's/a/b/w out.txt' in.txt",
+            "git diff --output=patch.diff",
+            "echo \"$(rm -rf src)\"",
+            "echo `rm main.rs`",
+            "cat <(rm main.rs)",
             "go test ./...",
             "npm install",
         ] {
