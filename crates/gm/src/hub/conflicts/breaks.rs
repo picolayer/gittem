@@ -88,19 +88,30 @@ static JS_FIELD: LazyLock<Regex> = LazyLock::new(|| {
 /// Rust: a constant in an `impl` or a trait, `    const MAX_RETRIES: u32 = 3;`, named in capitals.
 static RUST_ASSOC: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s+(?:pub(?:\([^)]*\))?\s+)?const\s+([A-Z][A-Z0-9_]*)\s*:").unwrap());
-/// Java: a method without an access modifier, on one line that opens its body:
-/// `    static Item parse(String raw) throws IOException {`. A call (`return load(a,`) never ends
-/// in `{` after its parameters.
+/// Java: a method on one line that opens its body, with any modifiers:
+/// `    static Item parse(String raw) throws IOException {`, `    public <T> T read(Type t) {`,
+/// with type annotations (`<S extends @Nullable T> Ordering<S> reverse() {`). A call
+/// (`return load(a,`) never ends in `{` after its parameters.
 static JAVA_METHOD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^\s+(?:(?:static|final|abstract|synchronized|native|default)\s+)*(?:<[^>]*>\s+)?[A-Za-z_][\w.]*(?:<[^()=;]*?>)?(?:\[\])*\s+([A-Za-z_]\w*)\s*\([^;{]*\)\s*(?:throws\s+[\w.,\s]+)?\{\s*$",
+        r"^\s+(?:(?:public|private|protected|static|final|abstract|synchronized|native|default|strictfp)\s+)*(?:<[^(){};=]*>\s+)?[A-Za-z_][\w.]*(?:<[^()=;{]*>)?(?:\[\])*\s+([A-Za-z_]\w*)\s*\([^;{]*\)\s*(?:throws\s+[\w.,\s]+)?\{\s*$",
     )
     .unwrap()
 });
-/// Java: a constant, `    public static final int MAX_SIZE = 10;`.
+/// Java: a method an interface or abstract class declares without a body,
+/// `    String translateName(Field f);`. Its type starts with a capital or is a primitive, so a
+/// statement (`return parse(raw);`) isn't one.
+static JAVA_ABSTRACT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\s+(?:(?:public|protected|abstract|default|static)\s+)*(?:<[^(){};=]*>\s+)?(?:[A-Z][\w.]*|void|boolean|int|long|double|float|char|byte|short)(?:<[^()=;{]*>)?(?:\[\])*\s+([A-Za-z_]\w*)\s*\([^;{]*\)\s*(?:throws\s+[\w.,\s]+)?;\s*$",
+    )
+    .unwrap()
+});
+/// Java: a constant or other `static final` field, `    public static final int MAX_SIZE = 10;`,
+/// also when its value starts on the next line; and an annotation type, `public @interface Expose {`.
 static JAVA_CONST: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^\s*(?:(?:public|private|protected)\s+)?(?:static\s+final|final\s+static)\s+[\w.<>\[\], ]+?\s+([A-Z][A-Z0-9_]*)\s*=",
+        r"^\s*(?:(?:public|private|protected)\s+)?(?:static\s+final|final\s+static)\s+[\w.<>\[\], ?@]+?\s+([A-Za-z_]\w*)\s*(?:=|;|$)|^\s*(?:(?:public|private|protected|static|abstract)\s+)*@interface\s+([A-Za-z_]\w*)",
     )
     .unwrap()
 });
@@ -112,10 +123,13 @@ static KOTLIN_DEF: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
-/// Kotlin: a value at the top of a file, or a `const val` in an object.
+/// Kotlin: a property at the top of a file, with its modifiers and a receiver
+/// (`internal val Response.exchangeAccessor: Exchange?`), or a `const val` in an object.
 static KOTLIN_VAL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:\s*(?:(?:public|private|internal)\s+)?const\s+val|(?:(?:public|private|internal)\s+)?val)\s+([A-Za-z_]\w*)")
-        .unwrap()
+    Regex::new(
+        r"^(?:\s*(?:(?:public|private|internal)\s+)?const\s+val|(?:(?:public|private|internal|protected|actual|expect|override|open|lateinit|inline)\s+)*(?:val|var))\s+(?:[\w<>?, ]+\.)?([A-Za-z_]\w*)",
+    )
+    .unwrap()
 });
 /// Ruby: `def self.build`, `module Billing`, and a constant in a class, `  MAX_ITEMS = 10`.
 static RUBY_DEF: LazyLock<Regex> =
@@ -149,16 +163,37 @@ const NOT_NAMES: &[&str] = &["class", "self", "object", "interface", "fun", "val
 const NOT_METHODS: &[&str] = &["if", "for", "while", "switch", "catch", "with", "function", "return", "constructor"];
 static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z_][A-Za-z0-9_]{2,}").unwrap());
 
+/// Annotations a JVM declaration line can start with: `@Override public int size() {`.
+static ANNOTATIONS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*(?:@[A-Za-z_][\w.]*(?:\([^)]*\))?\s+)+").unwrap());
+
 /// The name a line of `path` defines, if any.
 pub fn defines<'a>(path: &str, code: &'a str) -> Option<&'a str> {
     let ext = path.rsplit_once('.').map_or("", |(_, e)| e);
+    // Java and Kotlin put annotations before a declaration on its own line: read the line
+    // without them, at the same indentation.
+    if matches!(ext, "java" | "kt" | "kts")
+        && let Some(m) = ANNOTATIONS.find(code)
+        && m.end() < code.len()
+    {
+        let indent = &code[..code.len() - code.trim_start().len()];
+        let bare = format!("{indent}{}", &code[m.end()..]);
+        let r = defines_at(ext, &bare)?;
+        let shift = m.end() - indent.len();
+        return Some(&code[r.start + shift..r.end + shift]);
+    }
+    defines_at(ext, code).map(|r| &code[r])
+}
+
+/// Where in `code` (a line of a file with extension `ext`) the name it defines is.
+fn defines_at(ext: &str, code: &str) -> Option<std::ops::Range<usize>> {
     // C declares variables the way other languages define types (`struct conn *c;`): only its
     // own patterns read it.
     if !matches!(ext, "c" | "h") {
         let any = [&DEF, &METHOD, &TOP, &CONST, &NESTED_TYPE, &MACRO];
         if let Some(n) = any.iter().find_map(|r| r.captures(code)?.get(1)).filter(|n| !NOT_NAMES.contains(&n.as_str()))
         {
-            return Some(n.as_str());
+            return Some(n.range());
         }
     }
     let lang: &[&LazyLock<Regex>] = match ext {
@@ -167,7 +202,7 @@ pub fn defines<'a>(path: &str, code: &'a str) -> Option<&'a str> {
         "cs" => &[&CS_PROPERTY, &CS_INTERFACE_MEMBER],
         "rs" => &[&RUST_ASSOC],
         "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => &[&JS_METHOD, &JS_FIELD],
-        "java" => &[&JAVA_METHOD, &JAVA_CONST],
+        "java" => &[&JAVA_METHOD, &JAVA_ABSTRACT, &JAVA_CONST],
         "kt" | "kts" => &[&KOTLIN_DEF, &KOTLIN_VAL],
         "rb" | "rake" => &[&RUBY_DEF, &RUBY_CONST],
         "php" => &[&PHP_CONST],
@@ -177,8 +212,8 @@ pub fn defines<'a>(path: &str, code: &'a str) -> Option<&'a str> {
     // The first group that took part: C_TYPE has one per shape.
     lang.iter()
         .find_map(|r| r.captures(code).and_then(|c| c.iter().skip(1).flatten().next()))
-        .map(|m| m.as_str())
-        .filter(|n| !NOT_METHODS.contains(n) && !NOT_NAMES.contains(n))
+        .filter(|m| !NOT_METHODS.contains(&m.as_str()) && !NOT_NAMES.contains(&m.as_str()))
+        .map(|m| m.range())
 }
 
 /// What one piece of work does to names.
@@ -459,6 +494,19 @@ mod tests {
             ("src/main/Cart.java", "    static Item parse(String raw) throws IOException {", "parse"),
             ("src/main/Cart.java", "    <T> List<T> copyOf(List<T> xs) {", "copyOf"),
             ("src/main/Cart.java", "    public static final int MAX_SIZE = 10;", "MAX_SIZE"),
+            ("src/main/Cart.java", "  @Override public int size() {", "size"),
+            (
+                "src/main/Cart.java",
+                "  @Beta @Deprecated(since = \"2\") private static final long RETRY_LIMIT = 3;",
+                "RETRY_LIMIT",
+            ),
+            ("src/main/Cart.kt", "    @JvmStatic fun totalOf(items: List<Item>): Int {", "totalOf"),
+            ("src/main/Cart.java", "  public <T extends @Nullable Item> Basket<@Nullable T> emptied() {", "emptied"),
+            ("src/main/Cart.java", "  Price priceOf(Item item);", "priceOf"),
+            ("src/main/Cart.java", "public @interface Discounted {", "Discounted"),
+            ("src/main/Cart.java", "  private static final Map<Class<?>, Item> itemsByType =", "itemsByType"),
+            ("src/main/Cart.kt", "internal val Basket.lineCount: Int", "lineCount"),
+            ("src/main/Cart.kt", "actual var checkoutTimeout: Long = 30", "checkoutTimeout"),
             ("Cart.kt", "    private suspend fun refresh(id: Long): Cart {", "refresh"),
             ("Cart.kt", "fun <T> Flow<T>.retrying(times: Int): Flow<T> = this", "retrying"),
             ("Cart.kt", "enum class Status { OPEN }", "Status"),
@@ -507,6 +555,10 @@ mod tests {
             // A call or a local in Java, a nested Kotlin local, C uses and prototypes.
             ("src/main/Cart.java", "        return load(a,"),
             ("src/main/Cart.java", "        Item item = parse(raw);"),
+            ("src/main/Cart.java", "    @Override"),
+            ("src/main/Cart.java", "    return priceOf(item);"),
+            ("src/main/Cart.java", "    total = Prices.sum(items);"),
+            ("src/main/Cart.kt", "    val lines = basket.lines"),
             ("Cart.kt", "    val total = lines.sum()"),
             ("Cart.kt", "    companion object {"),
             ("lib/cart.rb", "  class << self"),
