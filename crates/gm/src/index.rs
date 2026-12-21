@@ -398,6 +398,65 @@ pub struct CodeIndex {
 }
 
 /// Test code: test folders and the usual test file names across languages.
+/// Languages gittem doesn't parse, by extension: said, so their files aren't missed in silence.
+fn unparsed_language(ext: &str) -> Option<&'static str> {
+    Some(match ext {
+        "swift" => "swift",
+        "cpp" | "cc" | "cxx" | "hpp" | "hh" => "cpp",
+        "m" | "mm" => "objective-c",
+        "scala" | "sc" => "scala",
+        "dart" => "dart",
+        "ex" | "exs" => "elixir",
+        "erl" => "erlang",
+        "hs" => "haskell",
+        "lua" => "lua",
+        "zig" => "zig",
+        "clj" | "cljs" => "clojure",
+        "vb" => "visual basic",
+        "fs" | "fsx" => "f#",
+        "jl" => "julia",
+        "pl" | "pm" => "perl",
+        "groovy" => "groovy",
+        "vue" => "vue",
+        "svelte" => "svelte",
+        _ => return None,
+    })
+}
+
+/// Files in languages gittem doesn't parse, per language.
+pub fn unparsed_languages(root: &Path) -> std::collections::BTreeMap<&'static str, usize> {
+    let mut out = std::collections::BTreeMap::new();
+    let walker = ignore::WalkBuilder::new(root).filter_entry(|e| !e.file_name().to_str().is_some_and(skip_dir)).build();
+    for e in walker.flatten().filter(|e| e.file_type().is_some_and(|t| t.is_file())) {
+        if let Some(l) = e.path().extension().and_then(|x| x.to_str()).and_then(unparsed_language) {
+            *out.entry(l).or_default() += 1;
+        }
+    }
+    out
+}
+
+/// `12 files in languages gittem doesn't parse: swift 8, cpp 4`; None when there are none.
+pub fn unparsed_note(langs: &std::collections::BTreeMap<&'static str, usize>) -> Option<String> {
+    let mut by: Vec<_> = langs.iter().collect();
+    by.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    let n: usize = langs.values().sum();
+    let list = by.iter().map(|(l, n)| format!("{l} {n}")).collect::<Vec<_>>().join(", ");
+    let (files, languages) =
+        (if n == 1 { "file" } else { "files" }, if by.len() == 1 { "a language" } else { "languages" });
+    (n > 0).then(|| format!("{n} {files} in {languages} gittem doesn't parse: {list}"))
+}
+
+/// Why `path` has no entry in the index.
+pub fn why_not_indexed(root: &Path, path: &str) -> String {
+    let lang = Path::new(path).extension().and_then(|x| x.to_str()).and_then(unparsed_language);
+    match lang {
+        Some(l) if root.join(path).is_file() => {
+            format!("`{path}` isn't in the index: gittem doesn't parse {l}. Read the file itself.")
+        }
+        _ => format!("`{path}` isn't in the index"),
+    }
+}
+
 pub fn is_test_path(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     let file = lower.rsplit('/').next().unwrap_or(&lower);

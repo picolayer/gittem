@@ -746,6 +746,15 @@ fn project_install(root: &Path, unit: &str, lang: &str) -> String {
     }
 }
 
+/// How this project adds a development dependency from npm, by its lockfile; npm without one.
+fn adder(root: &Path, unit: &str, lang: &str) -> &'static str {
+    let install = project_install(root, unit, lang);
+    [("pnpm install", "pnpm add -D"), ("bun install", "bun add -d"), ("yarn install", "yarn add -D")]
+        .iter()
+        .find(|(i, _)| install.ends_with(i))
+        .map_or("npm install -D", |(_, add)| add)
+}
+
 pub fn resolve(root: &Path, languages: &BTreeMap<String, usize>) -> Toolchain {
     let configured: ProjectFile = std::fs::read_to_string(root.join(crate::onboard::PROJECT_FILE))
         .ok()
@@ -846,9 +855,15 @@ pub fn resolve(root: &Path, languages: &BTreeMap<String, usize>) -> Toolchain {
                 .find_map(|u| locate(root, u, def.bin))
                 .filter(|_| plugin.is_none_or(|p| locate(root, "", p).is_some()))
                 .map(|p| p.to_string_lossy().to_string());
-            let install = match units.iter().find(|u| path.is_none() && source != "default" && declares(root, u, def)) {
+            let install = match units.iter().find(|u| path.is_none() && declares(root, u, def)) {
                 Some(u) => project_install(root, u, lang),
-                None => def.install.to_string(),
+                None => match def.install.strip_prefix("pnpm add -D ") {
+                    Some(package) => {
+                        let unit = units.first().map(String::as_str).unwrap_or("");
+                        format!("{} {package}", adder(root, unit, lang))
+                    }
+                    None => def.install.to_string(),
+                },
             };
             tools.push(Resolved {
                 lang: lang.clone(),

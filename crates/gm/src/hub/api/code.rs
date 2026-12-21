@@ -89,7 +89,7 @@ pub(super) async fn code_file(State(hub): State<SharedHub>, Query(q): Query<File
             let v = json!({ "path": f.path, "lang": f.lang.name(), "content": &*f.content, "symbols": syms });
             answered(&p, &idx, v, None)
         }
-        None => err(StatusCode::NOT_FOUND, "file not in index"),
+        None => err(StatusCode::NOT_FOUND, crate::index::why_not_indexed(&idx.root, &q.path)),
     }
 }
 

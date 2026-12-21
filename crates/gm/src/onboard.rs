@@ -24,6 +24,8 @@ pub struct Report {
     pub files: usize,
     pub symbols: usize,
     pub languages: BTreeMap<String, usize>,
+    /// Files in languages gittem doesn't parse, per language.
+    pub unparsed_languages: BTreeMap<&'static str, usize>,
     pub index_ms: u64,
     pub test_files: usize,
     pub test_frameworks: Vec<String>,
@@ -181,6 +183,7 @@ pub async fn onboard(path: &Path, name: Option<String>, dry_run: bool, hub: &Hub
         files: summary.files,
         symbols: summary.symbols,
         languages: summary.languages.into_iter().collect(),
+        unparsed_languages: crate::index::unparsed_languages(&root),
         index_ms,
         test_files,
         test_frameworks: frameworks,
@@ -412,7 +415,7 @@ pub enum Init {
     AlreadyProject,
 }
 
-pub fn render(r: &Report, created: Option<Init>) -> String {
+pub fn render(r: &Report, created: Option<Init>, dry_run: bool) -> String {
     use std::fmt::Write;
     let mut s = String::new();
     match created {
@@ -421,6 +424,9 @@ pub fn render(r: &Report, created: Option<Init>) -> String {
             writeln!(s, "{} already has code: onboarded it instead of creating a new project.", r.path).ok()
         }
         Some(Init::AlreadyProject) => writeln!(s, "{} is already a gittem project.", r.path).ok(),
+        None if dry_run => {
+            writeln!(s, "What onboarding {} ({}) finds. A dry run: nothing was written.", r.name, r.path).ok()
+        }
         None => writeln!(s, "Onboarded {} ({})", r.name, r.path).ok(),
     };
     let mut langs: Vec<_> = r.languages.iter().collect();
@@ -461,6 +467,9 @@ pub fn render(r: &Report, created: Option<Init>) -> String {
         "code",
         format!("{} files, {} symbols ({langs}) · indexed in {:.1}s", r.files, r.symbols, r.index_ms as f64 / 1000.0),
     );
+    if let Some(n) = crate::index::unparsed_note(&r.unparsed_languages) {
+        row(&mut s, "not parsed", n);
+    }
     row(
         &mut s,
         "tests",

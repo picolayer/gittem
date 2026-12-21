@@ -131,6 +131,10 @@ pub async fn run(a: UpArgs) -> anyhow::Result<()> {
         }
         None => step(true, "agents: gittem's MCP tools already in .mcp.json"),
     }
+    // This machine's folder stays out of a file that is committed.
+    if std::env::var_os("GITTEM_HOME").is_some_and(|h| !h.is_empty()) {
+        println!("  GITTEM_HOME is set here: start your agents with it set too, so they find this hub's token");
+    }
 
     // 5. Warm-up: the hub starts the resident checkers for this checkout.
     let client = reqwest::Client::new();
@@ -416,9 +420,6 @@ fn write_mcp(root: &Path, hub: &str) -> anyhow::Result<Option<String>> {
     let mut env = serde_json::Map::new();
     if hub != "http://127.0.0.1:7420" {
         env.insert("GITTEM_HUB".into(), hub.into());
-    }
-    if let Some(h) = std::env::var_os("GITTEM_HOME").filter(|h| !h.is_empty()) {
-        env.insert("GITTEM_HOME".into(), h.to_string_lossy().to_string().into());
     }
     if !env.is_empty() {
         server["env"] = env.into();

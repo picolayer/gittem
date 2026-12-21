@@ -138,7 +138,7 @@ pub async fn run_tool(
     mut args: Value,
 ) -> anyhow::Result<(Value, Option<String>)> {
     if name == "help" {
-        return Ok((help(args["name"].as_str().unwrap_or("")), None));
+        return Ok((help(args["name"].as_str().unwrap_or(""))?, None));
     }
     let agent = crate::secrets::detect_agent();
     let client = Client {
@@ -151,7 +151,12 @@ pub async fn run_tool(
         home: Default::default(),
     };
     let note = client.scope(name, &mut args).await;
-    Ok((call(&client, name, &args).await?, note))
+    match (call(&client, name, &args).await, note) {
+        (Ok(v), note) => Ok((v, note)),
+        // A miss in another project isn't a miss in this one.
+        (Err(e), Some(note)) => Err(anyhow::anyhow!("{e}\n{note}")),
+        (Err(e), None) => Err(e),
+    }
 }
 
 /// `?project=` / `&project=` suffix for the optional project argument.
@@ -310,7 +315,7 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
                 let other_project = client.scope(&name, &mut args).await;
                 *client.index.lock().unwrap() = None;
                 let res = if name == "help" {
-                    Ok(help(args["name"].as_str().unwrap_or("")))
+                    help(args["name"].as_str().unwrap_or(""))
                 } else {
                     call(&client, &name, &args).await
                 };

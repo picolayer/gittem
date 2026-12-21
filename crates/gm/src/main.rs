@@ -99,7 +99,7 @@ async fn run() -> anyhow::Result<()> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
-                print!("{}", onboard::render(&report, Some(created)));
+                print!("{}", onboard::render(&report, Some(created), false));
             }
             Ok(())
         }
@@ -108,7 +108,7 @@ async fn run() -> anyhow::Result<()> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
-                print!("{}", onboard::render(&report, None));
+                print!("{}", onboard::render(&report, None, dry_run));
             }
             Ok(())
         }
@@ -555,6 +555,9 @@ async fn run() -> anyhow::Result<()> {
         Cmd::Index { path, find, contracts, services } => {
             let idx = index::CodeIndex::build(&path)?;
             println!("{}", serde_json::to_string_pretty(&idx.summary())?);
+            if let Some(n) = index::unparsed_note(&index::unparsed_languages(&path)) {
+                eprintln!("{n}");
+            }
             if contracts {
                 println!("{}", serde_json::to_string_pretty(idx.contracts())?);
             }

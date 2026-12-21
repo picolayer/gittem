@@ -121,14 +121,15 @@ pub(super) fn listed(only: &Option<Vec<String>>) -> Value {
 }
 
 /// A tool's description and parameters, or the list of tools.
-pub(super) fn help(name: &str) -> Value {
+pub(super) fn help(name: &str) -> anyhow::Result<Value> {
     let all = tools();
-    match all.as_array().into_iter().flatten().find(|t| t["name"] == name) {
+    Ok(match all.as_array().into_iter().flatten().find(|t| t["name"] == name) {
         Some(t) => t.clone(),
+        None if !name.is_empty() => anyhow::bail!("no tool named `{name}`: help without a name lists them"),
         None => {
             json!({ "tools": all.as_array().into_iter().flatten().map(|t| t["name"].clone()).collect::<Vec<_>>(), "hint": "pass args.name for one tool's parameters" })
         }
-    }
+    })
 }
 
 /// An argument the tool doesn't take, or a required one missing: an error saying what it takes.
@@ -162,6 +163,15 @@ pub(super) fn check_args(name: &str, args: &Value) -> anyhow::Result<()> {
             list(&unknown),
             if takes.is_empty() { "no arguments".to_string() } else { list(&takes) }
         );
+    }
+    // A number the tool can't read would be dropped, and the default answer for it.
+    for (k, v) in given.into_iter().flatten().filter(|(_, v)| !v.is_null()) {
+        let ok = match schema["properties"][k]["type"].as_str() {
+            Some("integer") => v.as_u64().is_some(),
+            Some("number") => v.as_f64().is_some_and(|n| n >= 0.0),
+            _ => true,
+        };
+        anyhow::ensure!(ok, "{name}: `{k}` is a number, 0 or more, not `{v}`. Nothing was run.");
     }
     for k in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
         let v = given.and_then(|o| o.get(k));

@@ -13,6 +13,12 @@ pub(super) mod failures;
 pub(super) mod packages;
 pub(super) mod quality;
 
+/// A folder that exists, named in the error when it doesn't.
+fn folder(s: &str) -> Result<PathBuf, String> {
+    let p = PathBuf::from(s);
+    if p.is_dir() { Ok(p) } else { Err(if p.exists() { "not a folder" } else { "no such folder" }.into()) }
+}
+
 #[derive(Parser)]
 #[command(name = "gm", version, about = "gittem: Agentic Codebase (https://gittem.com)")]
 pub(super) struct Cli {
@@ -125,7 +131,7 @@ pub(super) enum CiWhat {
         base: Option<String>,
         #[arg(long, default_value = "origin")]
         remote: String,
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
     },
     /// Tests that failed and then passed on a re-run of the same commit in CI: flaky, not fixed.
@@ -197,7 +203,7 @@ pub(super) enum Cmd {
     /// rules, services, its GitHub origin), write .gittem/project.yaml and add it to the hub.
     /// Existing files are never changed.
     Onboard {
-        #[arg(default_value = ".")]
+        #[arg(default_value = ".", value_parser = folder)]
         path: PathBuf,
         #[arg(long)]
         name: Option<String>,
@@ -326,7 +332,7 @@ pub(super) enum Cmd {
     /// tests the change reaches. Setup and CI-only steps are left out, each with its reason.
     /// Exits 1 when a step fails.
     Verify {
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
         /// Base revision (default: the merge base with main or master).
         #[arg(long)]
@@ -389,7 +395,7 @@ pub(super) enum Cmd {
         /// out nowhere (what the hub does every few minutes).
         #[arg(long)]
         refresh: bool,
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
         #[arg(long)]
         json: bool,
@@ -403,7 +409,7 @@ pub(super) enum Cmd {
         /// trust its results (`gm ci verified`).
         #[arg(long)]
         key: bool,
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
         #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420")]
         hub: String,
@@ -416,7 +422,7 @@ pub(super) enum Cmd {
     /// 2 on an invalid checks file. By default only files changed vs the base are checked.
     Check {
         /// Repository to check.
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
         /// Base revision for the change (default: `base:` in the file, else the base branch: see `gm base`).
         #[arg(long)]
@@ -435,7 +441,7 @@ pub(super) enum Cmd {
     /// The project's tools, per language: type checker, linter, formatter, tests, coverage. From
     /// `tools:` in .gittem/project.yaml, else what the repository uses, else gittem's defaults.
     Tools {
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
         #[arg(long)]
         json: bool,
@@ -443,7 +449,7 @@ pub(super) enum Cmd {
     /// Type-check and lint the change with the project's own tools, and show only the problems it
     /// introduced (vs the base commit, checked the same way and cached). Exits 1 when it added errors.
     Diag {
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
         /// Base revision (default: merge-base with the default branch); `none` shows every problem.
         #[arg(long)]
@@ -458,7 +464,7 @@ pub(super) enum Cmd {
     /// project, record its toolchain in .gittem/project.yaml, install its dependencies, give
     /// agents gittem's tools (.mcp.json), and warm up the checkers. Safe to run again.
     Up {
-        #[arg(default_value = ".")]
+        #[arg(default_value = ".", value_parser = folder)]
         path: PathBuf,
         #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420")]
         hub: String,
@@ -475,7 +481,7 @@ pub(super) enum Cmd {
     Secrets {
         #[command(subcommand)]
         cmd: secrets::Cmd,
-        #[arg(long, default_value = ".", global = true)]
+        #[arg(long, default_value = ".", global = true, value_parser = folder)]
         repo: PathBuf,
     },
     /// A semantic changelog: what a change does to the public surface (from the code, not commit
@@ -483,7 +489,7 @@ pub(super) enum Cmd {
     Changelog {
         #[command(subcommand)]
         cmd: Option<changelog::Cmd>,
-        #[arg(long, default_value = ".", global = true)]
+        #[arg(long, default_value = ".", global = true, value_parser = folder)]
         repo: PathBuf,
     },
     /// Architecture docs checked against the code: references to files, functions and commands
@@ -491,7 +497,7 @@ pub(super) enum Cmd {
     Docs {
         #[command(subcommand)]
         cmd: Option<docs::Cmd>,
-        #[arg(long, default_value = ".", global = true)]
+        #[arg(long, default_value = ".", global = true, value_parser = folder)]
         repo: PathBuf,
     },
     /// Notes anchored anywhere in the code: the repository, a folder, a file, a function, or a
@@ -499,7 +505,7 @@ pub(super) enum Cmd {
     Notes {
         #[command(subcommand)]
         cmd: notes::Cmd,
-        #[arg(long, default_value = ".", global = true)]
+        #[arg(long, default_value = ".", global = true, value_parser = folder)]
         repo: PathBuf,
     },
     /// Make, set up, remove and restore worktrees: ready to work in in about a second, with
@@ -536,7 +542,7 @@ pub(super) enum Cmd {
     /// the change affects and show which changed lines no test runs. Without: the whole suite,
     /// added to the history (--history shows it).
     Coverage {
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
         #[arg(long)]
         affected: bool,
@@ -556,7 +562,7 @@ pub(super) enum Cmd {
         #[arg(long)]
         affected: bool,
         /// Repository to test.
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
         /// Base revision (default: the merge-base with the base branch: see `gm base`).
         #[arg(long)]
@@ -590,7 +596,7 @@ pub(super) enum Cmd {
         /// The deployables the change affects (the only mode).
         #[arg(long)]
         affected: bool,
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
         /// Base revision (default: the merge-base with the base branch: see `gm base`).
         #[arg(long)]
@@ -612,7 +618,7 @@ pub(super) enum Cmd {
     Failures {
         /// Test ids as the runner prints them (default: the newest run's failures on this code).
         tests: Vec<String>,
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
         /// First run the failing tests nothing labels yet on the base commit, in a snapshot
         /// outside this checkout (with its installed dependencies), and keep that run.
@@ -631,7 +637,7 @@ pub(super) enum Cmd {
     /// the project license and `.gittem/licenses.yaml`, and (online) release dates, latest
     /// versions and known vulnerabilities. Only public-registry packages are looked up.
     Deps {
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
         /// Don't look anything up online.
         #[arg(long)]
@@ -648,7 +654,7 @@ pub(super) enum Cmd {
     },
     /// Write a software bill of materials for the repository's dependencies.
     Sbom {
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
         /// cyclonedx (1.6 JSON) or spdx (2.3 JSON).
         #[arg(long, default_value = "cyclonedx")]
@@ -663,7 +669,7 @@ pub(super) enum Cmd {
     /// The project's design system: tokens, components and variants. Writes a DESIGN.md for agents
     /// and serves a live component gallery.
     Design {
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
         /// Write DESIGN.md (agent guidance) into the repo and print checks that enforce it.
         #[arg(long)]
@@ -787,7 +793,7 @@ pub(super) enum Cmd {
         /// The question or issue text; `-` reads it from stdin.
         text: String,
         /// The repository.
-        #[arg(long, default_value = ".")]
+        #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
         /// Files to show.
         #[arg(long, default_value_t = 10)]
@@ -803,7 +809,7 @@ pub(super) enum Cmd {
     },
     /// Index a repository locally and print a summary.
     Index {
-        #[arg(default_value = ".")]
+        #[arg(default_value = ".", value_parser = folder)]
         path: PathBuf,
         /// Also search for a symbol.
         #[arg(long)]
