@@ -523,11 +523,11 @@
             <tr><th scope="row">nest</th><td>TypeScript</td><td class="n">93%</td><td class="n">4 s</td></tr>
             <tr><th scope="row">vite</th><td>TypeScript</td><td class="n">93%</td><td class="n">6 s</td></tr>
             <tr><th scope="row">vue-core</th><td>TypeScript</td><td class="n">92%</td><td class="n">6 s</td></tr>
-            <tr><th scope="row">caddy</th><td>Go</td><td class="n">98%</td><td class="n">6 s</td></tr>
-            <tr><th scope="row">gin</th><td>Go</td><td class="n">99%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">caddy</th><td>Go</td><td class="n">99%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">gin</th><td>Go</td><td class="n">100%</td><td class="n">6 s</td></tr>
             <tr><th scope="row">gitea</th><td>Go</td><td class="n">94%</td><td class="n">6 s</td></tr>
-            <tr><th scope="row">hugo</th><td>Go</td><td class="n">72%</td><td class="n">4 s</td></tr>
-            <tr><th scope="row">microservices-demo</th><td>Go, C#, Python, Java</td><td class="n">93%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">hugo</th><td>Go, JavaScript</td><td class="n">76%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">microservices-demo</th><td>Go, C#, Python, Java</td><td class="n">94%</td><td class="n">6 s</td></tr>
             <tr><th scope="row">prometheus</th><td>Go</td><td class="n">98%</td><td class="n">6 s</td></tr>
             <tr><th scope="row">axum</th><td>Rust</td><td class="n">92%</td><td class="n">6 s</td></tr>
             <tr><th scope="row">helix</th><td>Rust</td><td class="n">95%</td><td class="n">6 s</td></tr>
@@ -553,7 +553,7 @@
       </div>
       <p>A use in an edited tracked file and one in a new file not yet added to git were both flagged on every repository, and an edit that kept every definition said nothing. On a private repository, likely conflicts between pull requests were scored against real merges: see <a href="#private">below</a>.</p>
       <div class="behind"><b>Where gittem is behind</b><ul>
-        <li>A Go constant continued in a <code>const (</code> block without a value reads like an embedded struct field, so it isn't counted (hugo). guava defines nearly every name twice (its <code>android/</code> mirror), so there was nothing defined once to remove.</li>
+        <li>hugo's misses are JavaScript it ships: minified bundles, where one line holds many functions, and the <code>#private</code> methods of a generated stemmer. Its Go is read in full, constants continued in a <code>const (</code> block included (they were 52%). guava defines nearly every name twice (its <code>android/</code> mirror), so there was nothing defined once to remove.</li>
         <li>Names shorter than 4 letters are never flagged, and neither are locals inside function bodies.</li>
       </ul></div>
       <p class="rerun">Rerun: <code>python3 bench/features/run.py --feature breaks</code>.</p>
@@ -586,7 +586,7 @@
           <tbody>
             <tr data-tip="caddy, django, docusaurus, gson, jekyll, jellyfin, laravel, okhttp, preact, prometheus, redis, ruff, scikit-learn, tokio, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-19</th><td><code>658ff9a, 1d1eb90</code></td><td class="n">15</td><td class="n">95.6%</td><td class="n">95.6%</td><td class="n">11 of 15</td><td class="n">11 of 15</td><td class="n">6.0 s</td></tr>
             <tr data-tip="caddy, django, docusaurus, gson, jekyll, jellyfin, laravel, okhttp, preact, prometheus, redis, ruff, scikit-learn, tokio, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-20</th><td><code>446d60f</code></td><td class="n">15</td><td class="n">94.4%</td><td class="n">94.4%</td><td class="n">15 of 15</td><td class="n">15 of 15</td><td class="n">6.0 s</td></tr>
-            <tr data-tip="axum, caddy, celery, curl, django, docusaurus, eshop, excalidraw, express, fastapi, flask, gin, gitea, gson, guava, helix, hono, hugo, jekyll, jellyfin, koel, ktor, laravel, mastodon, microservices-demo, nest, okhttp, preact, prometheus, pydantic, redis, ripgrep, ruff, scikit-learn, sinatra, spring-petclinic, tokio, vite, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-21</th><td><code>615f388+, 315b4a1</code></td><td class="n">39</td><td class="n">93.6%</td><td class="n">97.4%</td><td class="n">38 of 39</td><td class="n">38 of 39</td><td class="n">6.0 s</td></tr>
+            <tr data-tip="axum, caddy, celery, curl, django, docusaurus, eshop, excalidraw, express, fastapi, flask, gin, gitea, gson, guava, helix, hono, hugo, jekyll, jellyfin, koel, ktor, laravel, mastodon, microservices-demo, nest, okhttp, preact, prometheus, pydantic, redis, ripgrep, ruff, scikit-learn, sinatra, spring-petclinic, tokio, vite, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-21</th><td><code>315b4a1, 43a1033</code></td><td class="n">39</td><td class="n">93.9%</td><td class="n">97.4%</td><td class="n">38 of 39</td><td class="n">38 of 39</td><td class="n">6.0 s</td></tr>
           </tbody>
         </table>
       </div>
@@ -596,7 +596,7 @@
           <thead><tr><th scope="col">Repository</th><th scope="col" class="n">removals detected (median repo): first</th><th scope="col" class="n">latest</th><th scope="col">check</th></tr></thead>
           <tbody>
             <tr><th scope="row">axum</th><td class="n">92.4% <small>2026-12-21</small></td><td class="n">92.4% <small>2026-12-21</small></td><td>pass</td></tr>
-            <tr><th scope="row">caddy</th><td class="n">84.3% <small>2026-12-19</small></td><td class="n">98.2% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">caddy</th><td class="n">84.3% <small>2026-12-19</small></td><td class="n">98.6% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">celery</th><td class="n">99.4% <small>2026-12-21</small></td><td class="n">99.4% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">curl</th><td class="n">67.9% <small>2026-12-21</small></td><td class="n">98.0% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">django</th><td class="n">86.4% <small>2026-12-19</small></td><td class="n">99.2% <small>2026-12-21</small></td><td>pass</td></tr>
@@ -606,20 +606,20 @@
             <tr><th scope="row">express</th><td class="n">80.6% <small>2026-12-21</small></td><td class="n">93.6% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">fastapi</th><td class="n">98.6% <small>2026-12-21</small></td><td class="n">98.6% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">flask</th><td class="n">90.8% <small>2026-12-21</small></td><td class="n">90.8% <small>2026-12-21</small></td><td>pass</td></tr>
-            <tr><th scope="row">gin</th><td class="n">99.0% <small>2026-12-21</small></td><td class="n">99.0% <small>2026-12-21</small></td><td>pass</td></tr>
-            <tr><th scope="row">gitea</th><td class="n">93.6% <small>2026-12-21</small></td><td class="n">91.3% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gin</th><td class="n">99.0% <small>2026-12-21</small></td><td class="n">99.9% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gitea</th><td class="n">93.6% <small>2026-12-21</small></td><td class="n">93.7% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">gson</th><td class="n">– <small>2026-12-19</small></td><td class="n">98.1% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">guava</th><td class="n">75.8% <small>2026-12-21</small></td><td class="n">90.7% <small>2026-12-21</small></td><td>–</td></tr>
             <tr><th scope="row">helix</th><td class="n">95.0% <small>2026-12-21</small></td><td class="n">95.0% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">hono</th><td class="n">89.5% <small>2026-12-21</small></td><td class="n">92.1% <small>2026-12-21</small></td><td>pass</td></tr>
-            <tr><th scope="row">hugo</th><td class="n">71.5% <small>2026-12-21</small></td><td class="n">72.2% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">hugo</th><td class="n">71.5% <small>2026-12-21</small></td><td class="n">75.8% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">jekyll</th><td class="n">80.0% <small>2026-12-19</small></td><td class="n">87.1% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">jellyfin</th><td class="n">0.0% <small>2026-12-19</small></td><td class="n">97.8% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">koel</th><td class="n">93.9% <small>2026-12-21</small></td><td class="n">93.9% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">ktor</th><td class="n">96.7% <small>2026-12-21</small></td><td class="n">99.8% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">laravel</th><td class="n">50.0% <small>2026-12-19</small></td><td class="n">100.0% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">mastodon</th><td class="n">86.6% <small>2026-12-21</small></td><td class="n">86.6% <small>2026-12-21</small></td><td>pass</td></tr>
-            <tr><th scope="row">microservices-demo</th><td class="n">92.6% <small>2026-12-21</small></td><td class="n">92.6% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">microservices-demo</th><td class="n">92.6% <small>2026-12-21</small></td><td class="n">94.2% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">nest</th><td class="n">78.3% <small>2026-12-21</small></td><td class="n">92.6% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">okhttp</th><td class="n">– <small>2026-12-19</small></td><td class="n">100.0% <small>2026-12-21</small></td><td>pass</td></tr>
             <tr><th scope="row">preact</th><td class="n">74.0% <small>2026-12-19</small></td><td class="n">96.6% <small>2026-12-21</small></td><td>pass</td></tr>
