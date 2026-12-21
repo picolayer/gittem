@@ -231,6 +231,12 @@ fn is_entry_file(path: &str) -> bool {
             | "manage"
             | "setup"
             | "conftest"
+            // Django and Sphinx load these by name.
+            | "apps"
+            | "admin"
+            | "urls"
+            | "models"
+            | "conf"
             | "wsgi"
             | "asgi"
             | "server"
@@ -274,6 +280,42 @@ fn is_entry_file(path: &str) -> bool {
         })
 }
 
+/// A Python definition its framework finds without anything naming it: Sphinx's settings in
+/// `conf.py`, what Django reads from `apps.py`, `admin.py` and `urls.py`, and test classes.
+fn by_convention(s: &crate::index::Symbol, idx: &CodeIndex) -> bool {
+    if !s.path.ends_with(".py") {
+        return false;
+    }
+    let sig = s.sig.as_deref().unwrap_or("");
+    if s.kind == "class" && (sig.contains("TestCase") || s.name.ends_with("Test") || s.name.ends_with("Tests")) {
+        return true;
+    }
+    if s.container.is_some() {
+        return false;
+    }
+    match s.path.rsplit('/').next().unwrap_or("") {
+        "conf.py" => {
+            s.kind != "class"
+                && (s.path.split('/').any(|d| matches!(d, "docs" | "doc"))
+                    || idx.file_content(&s.path).is_some_and(|c| c.contains("sphinx") || c.contains("html_theme")))
+        }
+        "apps.py" => sig.contains("Config"),
+        "admin.py" => sig.contains("Admin") || sig.contains("Inline"),
+        "urls.py" => matches!(s.name.as_str(), "urlpatterns" | "app_name") || s.name.starts_with("handler"),
+        _ => false,
+    }
+}
+
+/// Whether the file builds names that start like `name` at run time:
+/// `getattr(view, "_get_next_%s" % period)` for `_get_next_month`.
+fn name_is_built(content: &str, name: &str) -> bool {
+    name.match_indices('_').map(|(i, _)| &name[..=i]).filter(|p| p.len() >= 4).any(|p| {
+        ['"', '\'']
+            .iter()
+            .any(|q| ["%", "{", &q.to_string()].iter().any(|end| content.contains(&format!("{q}{p}{end}"))))
+    })
+}
+
 pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
     let start = Instant::now();
     // Definitions per name across the repo.
@@ -297,6 +339,7 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
             || is_test_path(&s.path)
             || name.starts_with("test")
             || name.starts_with("Test")
+            || by_convention(s, idx)
             || name.starts_with("__")
         {
             continue;
@@ -367,7 +410,7 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
                     if !s.name.starts_with('_') {
                         continue;
                     }
-                    "high"
+                    if name_is_built(&f.content, &s.name) { "medium" } else { "high" }
                 } else if s.name.starts_with('_') {
                     "high"
                 } else {
@@ -605,6 +648,38 @@ mod tests {
         assert!(is_entry_file("dashboard/src/app/assets/page.tsx"));
         assert!(is_entry_file("src/x/__init__.py"));
         assert!(!is_entry_file("src/x/helpers.py"));
+    }
+
+    #[test]
+    fn what_python_frameworks_load_is_not_dead() {
+        let t = std::env::temp_dir().join(format!("gm-dead-{}", uuid::Uuid::new_v4()));
+        for (p, s) in [
+            ("docs/conf.py", "project = \"site\"\nhtml_theme = \"furo\"\nexclude_patterns = [\"_build\"]\n"),
+            (
+                "polls/apps.py",
+                "from django.apps import AppConfig\n\nclass PollsConfig(AppConfig):\n    name = \"polls\"\n\ndef left_over():\n    pass\n",
+            ),
+            ("polls/checks.py", "class QuestionTests(Base):\n    pass\n\ndef never_called():\n    pass\n"),
+            (
+                "polls/dates.py",
+                "class View:\n    def step(self, p):\n        return getattr(self, \"_get_next_%s\" % p)()\n\n    def _get_next_month(self):\n        pass\n\n    def _unused_helper(self):\n        pass\n",
+            ),
+            ("polls/use.py", "from polls import checks, dates\n\nprint(checks, dates.View().step(1))\n"),
+        ] {
+            std::fs::create_dir_all(t.join(p).parent().unwrap()).unwrap();
+            std::fs::write(t.join(p), s).unwrap();
+        }
+        let r = analyze(&CodeIndex::build(&t).unwrap());
+        std::fs::remove_dir_all(&t).unwrap();
+        let got: std::collections::BTreeMap<_, _> = r.symbols.iter().map(|s| (s.name.as_str(), s.confidence)).collect();
+        let want = [
+            ("_get_next_month", "medium"),
+            ("_unused_helper", "high"),
+            ("left_over", "medium"),
+            ("never_called", "medium"),
+        ];
+        assert_eq!(got.into_iter().collect::<Vec<_>>(), want, "{:?}", r.files);
+        assert!(!r.files.iter().any(|f| f.path == "docs/conf.py" || f.path == "polls/apps.py"), "{:?}", r.files);
     }
 
     #[test]
