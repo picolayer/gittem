@@ -270,7 +270,7 @@ def main():
     ap.add_argument("--gm", default=shutil.which("gm") or str(ROOT / "target/release/gm"))
     ap.add_argument("--port", type=int, default=7450)
     ap.add_argument("--hold", type=int, default=90, help="replay: seconds an applied change stays uncommitted")
-    ap.add_argument("--move-at", type=int, help="land every main move this many seconds in, instead of the scenario's time")
+    ap.add_argument("--move-at", type=int, help="land main's moves this many seconds after an agent first changes a file (default 30)")
     ap.add_argument("--work", default=os.environ.get("GM_AGENTS_DIR", "/tmp/gm-agents"))
     ap.add_argument("--seed", type=int, default=1, help="which repeat of this scenario and arm this is (a label)")
     ap.add_argument("--tests", action="store_true", help="run the scenario's test command on the result (runs the repository's code)")
@@ -328,9 +328,19 @@ def main():
             result["queue"].append(entry)
         log.close()
 
+    def started():
+        """Whether an agent has changed a file yet: main moves while the work is under way."""
+        return any(git(wt, "status", "--porcelain", "--untracked-files=normal", check=False).strip() for wt in wts.values())
+
     def mover():
         for m in scn.get("main_moves", []):
-            time.sleep(max(0, (args.move_at if args.move_at is not None else m["at_s"]) - (now() - t0)))
+            # When an agent first changes a file, `--move-at` seconds after that (default 30), or
+            # at the scenario's time at the latest.
+            latest = m["at_s"]
+            while now() - t0 < latest and not started():
+                time.sleep(2)
+            if now() - t0 < latest:
+                time.sleep(min(args.move_at if args.move_at is not None else 30, max(0, latest - (now() - t0))))
             with lock:
                 scratch = work / "scratch-move"
                 if scratch.exists():

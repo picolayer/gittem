@@ -29,7 +29,8 @@ sansio scaffold changes.
 2. **Work.** The agents run at the same time. Each gets its pull request's title and description as
    the task, told that other developers work on the repository too, and asked to commit when its
    change builds and passes its tests.
-3. **Main moves.** For base-moved scenarios, `main` gets the real upstream commit at a set time.
+3. **Main moves.** For base-moved scenarios, `main` gets the real upstream commit 30 s after an
+   agent first changes a file (`--move-at`), while the work is under way.
 4. **Merge queue.** When an agent finishes, its branch merges into `main`. The second to finish meets
    the first one's change, as on a real team. A conflict sends the agent back once, resumed in its
    own session, to bring its branch up to date.

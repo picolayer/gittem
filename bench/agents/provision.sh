@@ -20,6 +20,9 @@ fi
 [ -x ~/.local/bin/uv ] || curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null
 [ -x ~/.cargo/bin/cargo ] || curl -fsSL https://sh.rustup.rs | sh -s -- -y -q --profile minimal >/dev/null
 [ -x ~/.local/bin/claude ] || curl -fsSL https://claude.ai/install.sh | bash >/dev/null
+# The agents commit their work: give git an author.
+git config --global user.name >/dev/null || git config --global user.name "bench agent"
+git config --global user.email >/dev/null || git config --global user.email bench@example.invalid
 # Login shells (`bash -lc`, which the agents' commands run through) read ~/.profile.
 for rc in ~/.profile ~/.bashrc; do
   grep -q 'gm-agents path' "$rc" || cat >> "$rc" <<'RC'
