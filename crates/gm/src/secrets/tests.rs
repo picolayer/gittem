@@ -106,12 +106,36 @@ fn redacting() {
     items.insert("PORT".into(), it("5432"));
     items.insert("KEY".into(), it("-----BEGIN KEY-----\nAAAABBBBCCCCDDDD\n-----END KEY-----"));
     let r = Redactor::new(&items);
+    let redact = |s: &str| String::from_utf8(r.take(&mut s.as_bytes().to_vec(), true)).unwrap();
     assert_eq!(
-        r.redact("a tok_1234567890 b tok_1234567890_extra c 5432"),
+        redact("a tok_1234567890 b tok_1234567890_extra c 5432"),
         "a [secret:TOKEN] b [secret:TOKEN_LONG] c 5432"
     );
-    assert_eq!(r.redact("line AAAABBBBCCCCDDDD\n"), "line [secret:KEY]\n");
-    assert_eq!(r.redact("Basic dG9rXzEyMzQ1Njc4OTA="), "Basic [secret:TOKEN]=");
+    assert_eq!(redact("line AAAABBBBCCCCDDDD\n"), "line [secret:KEY]\n");
+    assert_eq!(redact("Basic dG9rXzEyMzQ1Njc4OTA="), "Basic [secret:TOKEN]=");
+
+    // Any bytes come through as they were, however the output is split into reads.
+    struct Reads(Vec<u8>, usize);
+    impl std::io::Read for Reads {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.1.min(self.0.len()).min(b.len());
+            b[..n].copy_from_slice(&self.0[..n]);
+            self.0.drain(..n);
+            Ok(n)
+        }
+    }
+    let mut raw = b"\xff\xfe\x80bin\0 tok_tok_1234567890_ex\r tok_1234567890_extra\n".to_vec();
+    raw.extend(b"-----BEGIN KEY-----\nAAAABBBBCCCCDDDD\n-----END KEY----- tok_12");
+    let mut want = b"\xff\xfe\x80bin\0 tok_[secret:TOKEN]_ex\r [secret:TOKEN_LONG]\n".to_vec();
+    want.extend(b"[secret:KEY] tok_12");
+    for size in 1..raw.len() + 1 {
+        let mut out = Vec::new();
+        r.pipe(Reads(raw.clone(), size), &mut out);
+        assert_eq!(out.escape_ascii().to_string(), want.escape_ascii().to_string(), "reads of {size}");
+    }
+    // What can't be the start of a value is written at once, newline or not.
+    let mut pending = b"50%\rtok_1".to_vec();
+    assert_eq!((r.take(&mut pending, false), pending), (b"50%\r".to_vec(), b"tok_1".to_vec()));
 }
 
 #[test]

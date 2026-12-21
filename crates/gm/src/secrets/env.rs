@@ -2,7 +2,7 @@
 //! to a command with what agents may not have left out and its output redacted.
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, Read, Write};
+use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -161,7 +161,8 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
 /// characters are left alone: they'd match ordinary text (ports, "true").
 pub struct Redactor {
     ac: Option<aho_corasick::AhoCorasick>,
-    names: Vec<String>,
+    /// (value, the secret's name), longest value first.
+    pats: Vec<(String, String)>,
 }
 
 impl Redactor {
@@ -212,33 +213,58 @@ impl Redactor {
                     .ok()
             })
             .flatten();
-        Redactor { ac, names: pats.into_iter().map(|p| p.1).collect() }
+        Redactor { ac, pats }
     }
 
-    pub fn redact(&self, s: &str) -> String {
-        let Some(ac) = &self.ac else { return s.to_string() };
-        let mut out = String::with_capacity(s.len());
+    /// Take what can be written from `pending`, values replaced and every other byte as it was. A
+    /// tail that could be the start of a value stays there, unless this is the `end`.
+    pub fn take(&self, pending: &mut Vec<u8>, end: bool) -> Vec<u8> {
+        let Some(ac) = &self.ac else { return std::mem::take(pending) };
+        let longest = self.pats.first().map_or(0, |p| p.0.len());
+        // Where the rest of `pending` is the start of a value, and more of it could come.
+        let mut open = (pending.len().saturating_sub(longest)..pending.len()).filter(|at| {
+            let rest = &pending[*at..];
+            !end && self.pats.iter().any(|(v, _)| v.len() > rest.len() && v.as_bytes().starts_with(rest))
+        });
+        let mut hold = open.next().unwrap_or(pending.len());
+        let mut out = Vec::with_capacity(pending.len());
         let mut last = 0;
-        for m in ac.find_iter(s) {
-            out.push_str(&s[last..m.start()]);
-            out.push_str(&format!("[secret:{}]", self.names[m.pattern().as_usize()]));
+        for m in ac.find_iter(pending.as_slice()) {
+            // One that starts at or after the hold could still turn out longer, or be another.
+            if m.start() >= hold {
+                break;
+            }
+            out.extend_from_slice(&pending[last..m.start()]);
+            out.extend_from_slice(format!("[secret:{}]", self.pats[m.pattern().as_usize()].1).as_bytes());
             last = m.end();
+            while hold < last {
+                hold = open.next().unwrap_or(pending.len());
+            }
         }
-        out.push_str(&s[last..]);
+        out.extend_from_slice(&pending[last..hold]);
+        pending.drain(..hold);
         out
     }
 
-    fn pipe<R: Read, W: Write>(&self, r: R, mut w: W) {
-        let mut br = std::io::BufReader::new(r);
-        let mut buf = Vec::new();
+    /// Copy `r` to `w` as it comes, redacted.
+    pub(super) fn pipe<R: Read, W: Write>(&self, mut r: R, mut w: W) {
+        let mut chunk = vec![0; 64 << 10];
+        let mut pending = Vec::new();
         loop {
-            buf.clear();
-            match br.read_until(b'\n', &mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {
-                    let _ = w.write_all(self.redact(&String::from_utf8_lossy(&buf)).as_bytes());
-                    let _ = w.flush();
-                }
+            let n = match r.read(&mut chunk) {
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => 0,
+            };
+            pending.extend_from_slice(&chunk[..n]);
+            let out = self.take(&mut pending, n == 0);
+            if !out.is_empty() {
+                // A reader that went away doesn't stop the command: keep draining its output.
+                let _ = w.write_all(&out);
+                let _ = w.flush();
+            }
+            if n == 0 {
+                break;
             }
         }
     }
