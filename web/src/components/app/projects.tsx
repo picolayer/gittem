@@ -85,7 +85,6 @@ export function SidebarProjectSwitcher() {
       <DropdownMenu>
         <DropdownMenuTrigger
           data-project-switcher
-          aria-label="Switch project"
           render={
             <SidebarMenuButton
               size="lg"
@@ -99,9 +98,10 @@ export function SidebarProjectSwitcher() {
           </span>
           <span className="flex min-w-0 flex-1 flex-col text-left leading-tight">
             <span className="truncate text-[13px] font-medium">
+              <span className="sr-only">Switch project: </span>
               {current?.name ?? "No project"}
             </span>
-            <span className="truncate text-[11px] text-sidebar-foreground/60">
+            <span className="truncate text-[11px] text-sidebar-foreground/75">
               {current ? projectMeta(current) : "Add one to start"}
             </span>
           </span>

@@ -67,7 +67,7 @@ function SidebarTop() {
             onClick={toggleSidebar}
             aria-label="Close sidebar"
             title="Close sidebar (⌘B)"
-            className="flex size-7 items-center justify-center rounded-md text-sidebar-foreground/60 outline-hidden hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+            className="flex size-7 items-center justify-center rounded-md text-sidebar-foreground/75 outline-hidden hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
             <PanelLeftCloseIcon className="size-4" />
           </button>
@@ -125,7 +125,7 @@ interface NavBadge {
 }
 
 const TONE: Record<Tone, string> = {
-  muted: "text-sidebar-foreground/60",
+  muted: "text-sidebar-foreground/75",
   warn: "text-amber-600 dark:text-amber-400",
   bad: "text-red-600 dark:text-red-400",
 }
@@ -255,7 +255,7 @@ export function AppSidebar({ onOpenPalette }: { onOpenPalette: () => void }) {
           <SidebarGroup key={group.label}>
             <SidebarGroupLabel
               title={group.hint}
-              className="text-[11px] font-medium text-sidebar-foreground/55"
+              className="text-[11px] font-medium text-sidebar-foreground/75"
             >
               {group.label}
             </SidebarGroupLabel>
@@ -292,9 +292,9 @@ export function AppSidebar({ onOpenPalette }: { onOpenPalette: () => void }) {
         {showPreviews &&
           ROADMAP.map((group) => (
             <SidebarGroup key={group.label}>
-              <SidebarGroupLabel className="text-[11px] font-medium text-sidebar-foreground/55">
+              <SidebarGroupLabel className="text-[11px] font-medium text-sidebar-foreground/75">
                 {group.label}
-                <span className="ml-auto rounded border border-sidebar-border px-1 py-px text-[9px] font-medium tracking-wider text-sidebar-foreground/50 uppercase">
+                <span className="ml-auto rounded border border-sidebar-border px-1 py-px text-[9px] font-medium tracking-wider text-sidebar-foreground/75 uppercase">
                   preview
                 </span>
               </SidebarGroupLabel>
