@@ -85,7 +85,8 @@ export interface CheckReport {
     skipped: number
     violations: number
   }
-  ok: boolean
+  /** null without a checks file: nothing was checked. */
+  ok: boolean | null
 }
 
 export interface SuggestedCheck {

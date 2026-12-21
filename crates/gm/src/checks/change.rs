@@ -11,11 +11,15 @@ fn nul_list(s: &str) -> Vec<String> {
     s.split('\0').filter(|x| !x.is_empty()).map(String::from).collect()
 }
 
+pub(super) fn in_git(root: &Path) -> bool {
+    git::read(root, &["rev-parse", "--is-inside-work-tree"]).is_some()
+}
+
 /// Pick the base revision: `requested`, else the checks file's `base:`, else the branch this
 /// checkout's change is measured against (see [`crate::branches::base`]), else HEAD. The
 /// result says which one and why.
 pub fn resolve_base(root: &Path, requested: Option<&str>, configured: Option<&str>) -> BaseInfo {
-    if git::read(root, &["rev-parse", "--is-inside-work-tree"]).is_none() {
+    if !in_git(root) {
         return BaseInfo { note: Some("not a git repository".into()), ..Default::default() };
     }
     let mut info = BaseInfo { git: true, ..Default::default() };

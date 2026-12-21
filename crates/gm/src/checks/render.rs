@@ -81,7 +81,7 @@ pub fn render(r: &CheckReport) -> String {
     let _ = writeln!(
         o,
         "{}: {} passed, {} failed ({} error, {} warn), {} skipped{}",
-        if r.ok { "ok" } else { "failed" },
+        if r.ok == Some(true) { "ok" } else { "failed" },
         s.passed,
         s.failed,
         s.errors,

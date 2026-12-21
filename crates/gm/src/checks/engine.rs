@@ -92,8 +92,11 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
         Tree::walk(root)
     };
     let needs_git = mode == Mode::Change || cfg.checks.iter().any(|c| c.kind == Kind::Immutable && c.enabled);
-    let base_info =
-        if needs_git && cfg.found { resolve_base(root, base, cfg.base.as_deref()) } else { BaseInfo::default() };
+    let base_info = if needs_git && cfg.found {
+        resolve_base(root, base, cfg.base.as_deref())
+    } else {
+        BaseInfo { git: super::change::in_git(root), ..Default::default() }
+    };
     let mut mode = mode;
     let mut base_info = base_info;
     let changed = if mode == Mode::Change && cfg.found {
@@ -416,7 +419,7 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
         files_scanned: tree.files.len(),
         checked_at: crate::sysdetect::now_ms(),
         duration_ms: (start.elapsed().as_secs_f64() * 1000.0 * 10.0).round() / 10.0,
-        ok: cfg.errors.is_empty() && s.errors == 0,
+        ok: cfg.found.then_some(cfg.errors.is_empty() && s.errors == 0),
         parse_errors: cfg.errors.clone(),
         checks: results,
         summary: s,

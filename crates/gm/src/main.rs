@@ -331,7 +331,7 @@ async fn run() -> anyhow::Result<()> {
             }
             let code = if !report.parse_errors.is_empty() {
                 2
-            } else if report.ok {
+            } else if report.ok != Some(false) {
                 0
             } else {
                 1

@@ -55,7 +55,7 @@ fn forbid_pattern_with_except_and_allow() {
     assert_eq!(c.violation_count, 1);
     assert_eq!((c.violations[0].path.as_str(), c.violations[0].line), ("src/a.ts", Some(2)));
     assert_eq!(c.violations[0].excerpt.as_deref(), Some("console.log(x)"));
-    assert!(!rep.ok);
+    assert_eq!(rep.ok, Some(false));
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn require_pattern_header() {
     let c = one(&rep, "header");
     assert_eq!(c.violation_count, 1, "{:?}", c.violations);
     assert_eq!(c.violations[0].path, "x/c.rs");
-    assert!(rep.ok, "warn severity does not fail");
+    assert_eq!(rep.ok, Some(true), "warn severity does not fail");
     assert_eq!(rep.summary.warnings, 1);
 }
 
@@ -246,7 +246,7 @@ fn change_mode_and_immutable() {
     let m = one(&rep, "migrations");
     let got: Vec<_> = m.violations.iter().map(|v| (v.path.as_str(), v.line)).collect();
     assert_eq!(got, vec![("migrations/001.sql", Some(1)), ("migrations/002.sql", None)]);
-    assert!(!rep.ok);
+    assert_eq!(rep.ok, Some(false));
 
     // Whole tree finds the old TODO too.
     let rep = r.run(Mode::Tree, None);
@@ -269,10 +269,13 @@ fn not_git_change_mode_falls_back() {
 }
 
 #[test]
-fn missing_config_is_ok() {
+fn missing_config_is_no_pass() {
     let r = Repo::new("none");
     let rep = r.run(Mode::Tree, None);
-    assert!(!rep.config_found && rep.ok && rep.checks.is_empty());
+    assert!(!rep.config_found && rep.ok.is_none() && rep.checks.is_empty());
+    assert!(!rep.base.git);
+    crate::git::run(&r.0, &["init", "-q"]).unwrap();
+    assert!(r.run(Mode::Change, None).base.git);
 }
 
 #[test]

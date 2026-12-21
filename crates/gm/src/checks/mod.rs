@@ -286,7 +286,8 @@ pub struct CheckReport {
     pub checks: Vec<CheckResult>,
     pub summary: Summary,
     /// No parse errors and no failing `error` checks.
-    pub ok: bool,
+    /// None without a checks file: nothing was checked, so it's no pass.
+    pub ok: Option<bool>,
     /// Without a config: the checks the repository already runs some other way, so "nothing
     /// configured" doesn't read as a pass.
     #[serde(skip_serializing_if = "Vec::is_empty")]

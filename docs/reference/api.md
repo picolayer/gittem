@@ -679,7 +679,7 @@ interface CheckReport {
            files_checked; violation_count; violations: { path; line: number | null; excerpt: string | null; message }[] /* max 200 */;
            duration_us })[];
   summary: { checks; passed; failed; errors; warnings; skipped; violations };
-  ok: boolean;                        // no parse errors and no failing `error` check
+  ok: boolean | null;                 // no parse errors and no failing `error` check; null without a checks file
 }
 ```
 
