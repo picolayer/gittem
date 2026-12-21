@@ -414,7 +414,7 @@ pub fn is_test_path(path: &str) -> bool {
         || file.ends_with("_spec.rb")
         || file.ends_with("_test.rb")
         || jvm_test_class(path)
-        || file == "conftest.py"
+        || matches!(file, "conftest.py" | "tests.py" | "test.py")
         || lower
             .split('/')
             .any(|seg| seg.ends_with(".tests") || seg.ends_with(".test") || seg.ends_with(".integrationtests"))

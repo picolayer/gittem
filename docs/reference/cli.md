@@ -1303,7 +1303,7 @@ test:                  # gm test --affected, detect_changes
   commands:            # a package's test command, by its folder (`.` for the root); {tests} = its selected test files, relative to that folder
     web: pnpm --filter web exec vitest run {tests}
     .: uv run pytest -q {tests}
-  python_files: [test_*.py, check_*.py]   # what pytest collects (default: pytest's own config, else test_*.py and *_test.py)
+  python_files: [test_*.py, check_*.py]   # what pytest collects (default: pytest's own config, else test_*.py, *_test.py and tests.py)
   infrastructure: [tests/support/**]      # test code that is never a test itself: it carries a change to the tests using it
   vendored: [ios/ThirdParty/**]           # not your code: a change there needs no suite of its own (build folders, .xcframework bundles and linguist-vendored/-generated files already count)
   shortlist: 5         # how many of the most relevant tests the plan names

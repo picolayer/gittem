@@ -337,7 +337,7 @@ How [`gm test --affected`](cli.md#gm-test) and `detect_changes` find and run tes
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `commands` | map of folder to command | gittem picks one per package | A package's test command, by its folder (`.` for the root). `{tests}` becomes that package's selected test files, relative to its folder. The command runs from the repository root |
-| `python_files` | list of file-name patterns | pytest's own `python_files`, else `test_*.py` and `*_test.py` | What pytest collects as tests |
+| `python_files` | list of file-name patterns | pytest's own `python_files`, else `test_*.py`, `*_test.py` and `tests.py` | What pytest collects as tests |
 | `infrastructure` | list of globs | none | Test code that is never a test itself (helpers, builders, fake servers). A change to it carries on to the tests that use it |
 | `vendored` | list of globs | none | Code that isn't the project's own, besides build folders, `.xcframework` bundles and files `.gitattributes` marks `linguist-vendored` or `linguist-generated`. A change there needs no tests of its own |
 | `shortlist` | integer | `5` | How many of the most relevant tests the plan names |

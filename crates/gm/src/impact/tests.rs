@@ -14,8 +14,9 @@ fn test_paths() {
         "src/__tests__/x.ts",
         "tests/conftest.py",
         "e2e/login.spec.ts",
+        "polls/tests.py",
     ] {
-        assert!(is_test_path(p), "{p}");
+        assert!(is_test_path(p) && crate::index::is_test_path(p), "{p}");
     }
     for p in ["src/api.py", "tests/fixtures/data.json", "README.md", "src/testing_utils.rs"] {
         assert!(!is_test_path(p), "{p}");
@@ -668,6 +669,21 @@ fn an_aliased_import_carries_the_change_on() {
     r.write("web/widget.ts", "export function makeWidget() {\n  return 3;\n}\n");
     let rep = r.analyze(None, false);
     assert_eq!(rep.tests, vec!["tests/test_defaults.py", "web/page.test.ts"], "{:?}", rep.reasons);
+}
+
+/// Django keeps an app's tests in `<app>/tests.py`.
+#[test]
+fn a_django_apps_tests_are_selected() {
+    let r = Repo::new("django");
+    r.write("polls/models.py", "def is_recent(days):\n    return days <= 1\n");
+    r.write(
+        "polls/tests.py",
+        "from django.test import TestCase\nfrom .models import is_recent\n\nclass QuestionTests(TestCase):\n    def test_recent(self):\n        self.assertTrue(is_recent(1))\n",
+    );
+    r.commit("base");
+    r.write("polls/models.py", "def is_recent(days):\n    return days < 1\n");
+    let rep = r.analyze(None, false);
+    assert_eq!(rep.tests, vec!["polls/tests.py"], "{:?}", rep.reasons);
 }
 
 /// A Rust package's tests live in its code: a change to it runs the package's tests.

@@ -15,7 +15,7 @@ pub struct Settings {
     /// test files of that package, relative to its folder; the command runs from the root.
     pub commands: BTreeMap<String, String>,
     /// File names pytest collects as tests. Default: pytest's own `python_files`, else
-    /// `test_*.py` and `*_test.py`.
+    /// `test_*.py`, `*_test.py` and Django's `tests.py`.
     pub python_files: Option<Vec<String>>,
     /// Test code that is never a test itself (helpers, builders, fake servers), as globs: it
     /// carries a change on to the tests that use it.
@@ -63,7 +63,7 @@ impl Rules {
             .python_files
             .clone()
             .or_else(|| super::commands::pytest_option(root, "python_files"))
-            .unwrap_or_else(|| vec!["test_*.py".into(), "*_test.py".into()]);
+            .unwrap_or_else(|| vec!["test_*.py".into(), "*_test.py".into(), "tests.py".into()]);
         Rules {
             python: globs(py.iter().map(String::as_str)),
             infrastructure: globs(s.infrastructure.iter().map(String::as_str)),

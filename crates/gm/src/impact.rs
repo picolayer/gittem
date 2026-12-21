@@ -214,7 +214,8 @@ pub fn is_test_path(p: &str) -> bool {
         || file.ends_with("_test.rb")
         || crate::index::jvm_test_class(p)
         || [".test.", ".spec.", ".e2e."].iter().any(|m| file.contains(m))
-        || file == "conftest.py";
+        // Django's `<app>/tests.py`.
+        || matches!(file, "conftest.py" | "tests.py" | "test.py");
     // C# test projects: `Foo.Tests/`, `Foo.IntegrationTests/`, `UnitTests/`.
     let cs_test_dir = file.ends_with(".cs")
         && lower

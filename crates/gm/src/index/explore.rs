@@ -900,6 +900,7 @@ fn is_test_case(path: &str) -> bool {
     let file = lower.rsplit('/').next().unwrap_or(&lower);
     file.starts_with("test_") && file != "test_utils.py" && file != "test_helpers.py"
         || file.ends_with("_test.py")
+        || file == "tests.py"
         || file.ends_with("_test.go")
         || file.ends_with("_test.rs")
         || file.ends_with("_spec.rb")
