@@ -181,6 +181,21 @@ pub(super) async fn attention(State(hub): State<SharedHub>, Query(q): Query<Proj
         tokio::time::timeout(wait, forge),
         tokio::time::timeout(wait, deps)
     );
+    // A part that is null for now, as against one there is nothing to say about: a repository that
+    // isn't on GitHub has no pull requests however often the GUI asks.
+    let indexing = p.index().is_none() && p.status() != "error";
+    let mut pending: Vec<&str> = Vec::new();
+    for (part, late) in [
+        ("dead_code", dead.is_err() || indexing),
+        ("comments", comments.is_err() || indexing),
+        ("pulls", forge.is_err()),
+        ("deps", deps.is_err()),
+        ("conflicts", hub.conflicts_for(&id).is_none()),
+    ] {
+        if late {
+            pending.push(part);
+        }
+    }
     let ok = |r: Result<Result<Option<Value>, tokio::task::JoinError>, tokio::time::error::Elapsed>| {
         r.ok().and_then(|r| r.ok()).flatten()
     };
@@ -271,6 +286,7 @@ pub(super) async fn attention(State(hub): State<SharedHub>, Query(q): Query<Proj
         "deps": deps,
         "dead_code": dead,
         "comments": comments,
+        "pending": pending,
     }))
     .into_response()
 }

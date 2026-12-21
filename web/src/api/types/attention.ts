@@ -5,6 +5,8 @@ import type { WatchEvent } from "./watches"
 /** Each part is null while it's still being computed (cold hub) or isn't available. */
 export interface Attention {
   project: string
+  /** Parts that are null because they are still being computed; older hubs don't send it. */
+  pending?: string[]
   conflicts: {
     high: number
     low: number

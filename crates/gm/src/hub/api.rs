@@ -302,6 +302,27 @@ mod tests {
         assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     }
 
+    /// A repository that isn't on GitHub has no pull requests, which isn't "still computing": the
+    /// GUI asked again every 4 s for as long as a tab was open.
+    #[tokio::test]
+    async fn attention_tells_unavailable_from_pending() {
+        let d = std::env::temp_dir().join(format!("gm-attention-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        git(&d, &["init", "-q"]);
+        std::fs::write(d.join("a.txt"), "a\n").unwrap();
+        git(&d, &["add", "."]);
+        git(&d, &["commit", "-qm", "init"]);
+        let hub = crate::hub::Hub::new("t".into(), "tok".into(), None);
+        let p = hub.add_project(d.to_str().unwrap(), Some("local".into()), false).unwrap();
+        let r = work::attention(State(hub), axum::extract::Query(ProjQ { project: Some(p.id.clone()) })).await;
+        let body = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let pending: Vec<&str> = v["pending"].as_array().unwrap().iter().filter_map(|x| x.as_str()).collect();
+        assert!(v["pulls"].is_null() && !pending.contains(&"pulls"), "{v}");
+        assert!(v["conflicts"].is_null() && pending.contains(&"conflicts"), "{v}");
+        std::fs::remove_dir_all(&d).ok();
+    }
+
     /// A question about "my change" from a linked worktree is answered for that worktree: the
     /// main checkout's change is someone else's, and answering for it gave agents a false pass.
     #[test]

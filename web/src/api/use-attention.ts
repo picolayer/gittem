@@ -14,6 +14,9 @@ interface AttentionState {
   load: (project: string | null) => void
 }
 
+/** How many times parts still being computed are asked for every 4 s, before once a minute. */
+const FAST_POLLS = 15
+
 /** One shared copy of `/api/attention`, so the sidebar and Home don't each fetch it. */
 const useAttentionStore = create<AttentionState>((set, get) => ({
   data: null,
@@ -61,17 +64,22 @@ export function useAttention(): Attention | null {
     load,
   ])
 
-  const pending =
-    !data ||
-    loadedFor !== project ||
-    data.conflicts === null ||
-    data.pulls === null ||
-    data.dead_code === null ||
-    data.comments === null ||
-    data.deps === null
+  const pending = !data || loadedFor !== project || !!data.pending?.length
   useEffect(() => {
-    const t = window.setInterval(() => load(project), pending ? 4000 : 60000)
-    return () => window.clearInterval(t)
+    // A part that stays pending (a repository with no commits, say) isn't asked for forever.
+    let soon = pending ? FAST_POLLS : 0
+    let t: number
+    const next = () => {
+      t = window.setTimeout(
+        () => {
+          load(project)
+          next()
+        },
+        soon-- > 0 ? 4000 : 60000
+      )
+    }
+    next()
+    return () => window.clearTimeout(t)
   }, [project, pending, load])
 
   return loadedFor === project ? data : null

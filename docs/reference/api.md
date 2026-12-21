@@ -687,7 +687,7 @@ interface CheckReport {
 
 ## Attention (`/api/attention`)
 
-Shown on **Home** (`/`) and as the sidebar's counts. One call returns a count per feature, each read from that feature's own cache, so the call is cheap (p95 0.3 ms warm). A part that isn't ready within 400 ms is `null` and keeps computing in the background; the GUI polls again every 4 s until no part is `null`, then once a minute.
+Shown on **Home** (`/`) and as the sidebar's counts. One call returns a count per feature, each read from that feature's own cache, so the call is cheap (p95 0.3 ms warm). A part that isn't ready within 400 ms is `null`, is named in `pending`, and keeps computing in the background; the GUI asks again every 4 s for a minute while something is pending, then once a minute. A part that is `null` and not in `pending` has nothing to show, like pull requests for a repository that isn't on GitHub.
 
 ```ts
 {
@@ -701,6 +701,7 @@ Shown on **Home** (`/`) and as the sidebar's counts. One call returns a count pe
   dead_code: { symbols, files, lines } | null
   comments: { todo, commented_out, suppressions, stale_refs } | null
   effects: { open, leftovers }  // open side-effect entries; leftovers: still running or holding something
+  pending: string[]  // the parts above still being computed
 }
 ```
 
