@@ -38,7 +38,7 @@ const MAX_UNTRACKED_BYTES: u64 = 256 * 1024;
 /// and conflicts on overlapping or touching ones.
 const NEAR: u32 = 1;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Default)]
 pub struct Work {
     /// Worktree path, or `pr:<number>`.
     pub id: String,
@@ -280,6 +280,56 @@ fn overlap_ranges(a: &[Range], b: &[Range]) -> Vec<[u32; 4]> {
         }
     }
     out
+}
+
+/// The base moved under a checkout's change: since the branch started, its base changed the same
+/// lines (or added the same new file differently).
+#[derive(Debug, Clone)]
+pub struct BaseMoved {
+    /// The ref, e.g. `origin/main`.
+    pub base: String,
+    pub base_sha: String,
+    /// Commits on the base the checkout doesn't have.
+    pub behind: u64,
+    /// Files where merging the base conflicts with the change, uncommitted edits included.
+    pub files: Vec<String>,
+}
+
+/// For one checkout, read now rather than from the last report: whether merging its base would
+/// conflict with the change, as the report's `base_conflicts` measures it. None when the checkout
+/// isn't behind, or nothing conflicts.
+pub fn base_moved(root: &Path) -> Option<BaseMoved> {
+    let base = crate::branches::base(root)?.name;
+    let head = git::read_trimmed(root, &["rev-parse", "HEAD"])?;
+    let base_sha = git::read_trimmed(root, &["rev-parse", &base])?;
+    let mb = git::read_trimmed(root, &["merge-base", &head, &base_sha])?;
+    if mb == base_sha {
+        return None;
+    }
+    // The change: committed and uncommitted, against where it started.
+    let ours = diff_range(root, &mb, None, &[]);
+    if ours.mass || ours.files.is_empty() {
+        return None;
+    }
+    let mut paths: Vec<String> = ours.files.keys().cloned().collect();
+    paths.sort();
+    let theirs = diff_range(root, &mb, Some(&base_sha), &paths);
+    let mut files: Vec<String> = paths
+        .into_iter()
+        .filter(|f| {
+            let (Some(a), Some(b)) = (ours.files.get(f), theirs.files.get(f)) else { return false };
+            let both_add = matches!((ours.added.get(f), theirs.added.get(f)), (Some(x), Some(y)) if x != y);
+            both_add || (!a.is_empty() && !b.is_empty() && !overlap_ranges(a, b).is_empty())
+        })
+        .collect();
+    if files.is_empty() {
+        return None;
+    }
+    files.sort();
+    let behind = git::read_trimmed(root, &["rev-list", "--count", &format!("{head}..{base_sha}")])
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+    Some(BaseMoved { base, base_sha, behind, files })
 }
 
 fn hotspot_kind(path: &str) -> (&'static str, String) {

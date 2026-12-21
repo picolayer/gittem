@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::shell::{elsewhere, is_test_command, read_target, shell_search};
+use super::shell::{elsewhere, is_test_command, only_reads, read_target, shell_search};
 use super::{Dialect, absolute, ask};
 
 /// The symbols around each piece of text in a file: the innermost one at its first and last
@@ -88,8 +88,9 @@ fn shell_before(cmd: &str, cwd: &Path, reads: bool) -> Option<Ask> {
     None
 }
 
-/// A shell command after it ran: a test run's output, and what it did outside the repository
-/// (a container started, a pull request opened) or undid.
+/// A shell command after it ran: a test run's output, what it did outside the repository (a
+/// container started, a pull request opened) or undid, and, unless it only read, which of the
+/// checkout's files it changed (the hub looks): agents edit through the shell too.
 fn shell_after(cmd: &str, response: &Value) -> Option<Ask> {
     let output = run_output(response);
     let effects = crate::effects::recognize(cmd, &output);
@@ -103,7 +104,7 @@ fn shell_after(cmd: &str, response: &Value) -> Option<Ask> {
             ..Default::default()
         });
     }
-    (!effects.is_empty() || crate::effects::may_undo(cmd)).then(|| Ask {
+    (!effects.is_empty() || crate::effects::may_undo(cmd) || !only_reads(cmd)).then(|| Ask {
         moment: "did",
         limit: 2,
         command: Some(cmd.into()),

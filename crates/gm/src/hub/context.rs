@@ -38,6 +38,7 @@ mod change;
 mod files;
 mod inbox;
 mod left;
+mod overlap;
 mod prompt;
 mod removed;
 mod search;
@@ -228,6 +229,8 @@ struct Session {
     turn_hints: usize,
     /// When the hub first heard of it, ms.
     started_at: u64,
+    /// The checkout as last looked at: to tell what a shell command changed.
+    look: Option<overlap::Look>,
 }
 
 const LEDGER_KEEP: usize = 2000;
@@ -408,8 +411,16 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
     }
     let located = locate(hub, req);
     left::record(hub, req, located.as_ref().map(|(p, _)| p.id.as_str()));
-    // A command that made or undid something outside the repository: recorded, nothing to say.
-    if req.moment == "did" {
+    // The files a shell command changed count as the session's edits, as an edit tool's do.
+    let ran = match (&located, req.moment.as_str()) {
+        (Some((_, root)), "session_start" | "did" | "tested" | "stop" | "edited") => {
+            overlap::shell_edits(hub, req, root)
+        }
+        _ => vec![],
+    };
+    // A command that made or undid something outside the repository and changed no file here:
+    // recorded, nothing to say.
+    if req.moment == "did" && ran.is_empty() {
         a.ms = t.elapsed().as_millis() as u64;
         return a;
     }
@@ -481,11 +492,22 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
             }
         }
         "tests" => flaky_before(&root, req, &mut items),
-        "tested" => tested(&p.path, &root, req, &mut items),
+        "tested" | "did" => {
+            if req.moment == "tested" {
+                tested(&p.path, &root, req, &mut items);
+            }
+            // What the command changed, as after an edit (no symbols: the whole file).
+            for rel in ran.iter().take(5) {
+                edited(hub, &idx, &root, rel, &[], &mut items);
+                removed::removed(hub, &p, &idx, &root, rel, &mut items);
+            }
+            overlap::in_flight(hub, &p, &root, &ran, &mut items);
+        }
         "edited" => {
             if let Some(rel) = &rel {
                 edited(hub, &idx, &root, rel, &req.symbols, &mut items);
                 removed::removed(hub, &p, &idx, &root, rel, &mut items);
+                overlap::in_flight(hub, &p, &root, std::slice::from_ref(rel), &mut items);
             }
         }
         "search" => search(hub, &idx, &root, req.pattern.as_deref().unwrap_or(""), settings(&root).hints, &mut items),
@@ -494,6 +516,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
         "stop" if !session_edits.is_empty() => {
             stop(hub, &p, &idx, &root, &session_edits, &mut items);
             untested(&idx, &root, &session_edits, tests_at, &mut items);
+            overlap::base_moved(&root, &mut items);
         }
         _ => {}
     }

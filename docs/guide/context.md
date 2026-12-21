@@ -59,11 +59,12 @@ The Claude Code plugin brings the same hooks. Use the plugin or `gm context inst
 | `search` | before `Grep`, or a shell `grep`, `rg`, `git grep`, `ag` or `ack` | before a shell search | `grep_search`, `search_file_content`, or a shell search | 1,500 |
 | `edit` | before `Edit`, `MultiEdit`, `Write` or `NotebookEdit` | before `apply_patch`, for each file it changes (three at most) | `write_file`, `replace` | 2,500 |
 | `edited` | after `Edit`, `MultiEdit` or `Write` | after `apply_patch` | after `write_file`, `replace` | 1,500 |
+| `did` | after a shell command that may write (anything but a plain read such as `cat`, `grep`, `sed -n` or `git diff`) | same | same | 2,000 |
 | `tests` | before a shell test command (`pytest`, `cargo test`, `go test`, `pnpm test`, `gm test` and the like) | same | same | 2,000 |
 | `tested` | after a shell test command, with its output | same | same | 2,000 |
 | `stop` | `Stop` | `Stop` | `AfterAgent` | 3,000 |
 
-Budgets are in characters. Gemini CLI can't be told anything before a tool runs, so what it would be told before a read, search or edit comes with that tool's result. A command that needs Docker gets one more check before it runs: when the engine isn't running, gittem starts it ([resources on demand](resources.md)).
+Budgets are in characters. Agents edit through the shell too (`sed -i`, `perl -pi`, a script, a formatter): after such a command the hub looks at which of the checkout's files it changed, a commit made in the same command included. It counts them as the session's edits, as it does with an edit tool's. Gemini CLI can't be told anything before a tool runs, so what it would be told before a read, search or edit comes with that tool's result. A command that needs Docker gets one more check before it runs: when the engine isn't running, gittem starts it ([resources on demand](resources.md)).
 
 What each moment can contain, in brief:
 
@@ -74,9 +75,9 @@ What each moment can contain, in brief:
 | `read` | the notes on the file, inside it, on its folders and on code it uses; the architecture docs that name it; that it's generated; the repository's own agent rules for its path |
 | `search` | for a search for a name the index defines: where it's defined, who uses it, the notes on it |
 | `edit` | the notes on what's changing; who uses it; a revert that changed the same function; a flaky test in the file; the files that usually change with it; the enforced rules for the path. An edit to a generated file is refused |
-| `edited` | notes whose code the edit changed; the tests that use what changed; new type and lint errors, with the next step, once the checkers have run |
+| `edited`, `did` | notes whose code the edit changed; the tests that use what changed; other agents' work on the same file, and whether it's the same lines; names the edit removes that other work still uses; new type and lint errors, with the next step, once the checkers have run |
 | `tests`, `tested` | tests known to be flaky; then whether each failure is the change's, fails on the base too, is flaky, or comes from this machine's setup |
-| `stop` | for a session that edited files: new type and lint errors, code edited since the last test run, failing rules, a changelog entry, broken doc references, notes that need a look; for any session, what it left outside the repository |
+| `stop` | for a session that edited files: the base moved and changed the same lines (with the rebase command), new type and lint errors, code edited since the last test run, failing rules, a changelog entry, broken doc references, notes that need a look; for any session, what it left outside the repository |
 
 Every item in full: [the agent's view](agents.md#context-without-asking) and the [`context` tool](../reference/mcp.md#context).
 

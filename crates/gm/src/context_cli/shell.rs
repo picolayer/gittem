@@ -211,6 +211,91 @@ pub(crate) fn is_test_command(cmd: &str) -> bool {
     })
 }
 
+/// Whether a command line only reads: each of its commands is a reader (`grep`, `cat`, `sed -n`,
+/// `git diff`, `ls`) and none redirects into a file. Anything else may change the checkout
+/// (`sed -i`, `perl -pi`, a script, a formatter), so the hub looks at what it changed.
+pub(crate) fn only_reads(cmd: &str) -> bool {
+    let cmds = crate::text::shell_commands(cmd);
+    !cmds.is_empty()
+        && cmds.iter().all(|c| {
+            let words: Vec<&str> = c.words.iter().map(String::as_str).collect();
+            if words.iter().any(|w| writes_to(w)) {
+                return false;
+            }
+            let p = crate::text::peel(&words, c.background);
+            let Some((prog, args)) = p.rest.split_first() else { return true };
+            let flag = |f: &str| args.iter().any(|a| *a == f || a.starts_with(&format!("{f}=")));
+            match prog.rsplit('/').next().unwrap_or(prog) {
+                "cd" | "pwd" | "ls" | "cat" | "head" | "tail" | "less" | "more" | "wc" | "grep" | "egrep" | "fgrep"
+                | "rg" | "ag" | "ack" | "fd" | "bat" | "echo" | "printf" | "which" | "type" | "file" | "stat"
+                | "du" | "df" | "tree" | "diff" | "cmp" | "comm" | "cut" | "tr" | "uniq" | "nl" | "column"
+                | "paste" | "jq" | "basename" | "dirname" | "realpath" | "readlink" | "date" | "printenv" | "true"
+                | "false" | "test" | "[" | "[[" | "whoami" | "uname" | "id" | "ps" | "pgrep" | "lsof" | "sleep"
+                | "xxd" | "od" | "hexdump" | "md5sum" | "sha1sum" | "sha256sum" | "shasum" | "seq" | "expr" => true,
+                // `sed -i`, `sed -Ei.bak`, `--in-place` edit; `sed -n 1,9p` reads.
+                "sed" => !args.iter().any(|a| {
+                    *a == "--in-place"
+                        || a.starts_with("--in-place=")
+                        || (a.starts_with('-') && !a.starts_with("--") && a.contains('i'))
+                }),
+                "awk" | "gawk" => !flag("-i"),
+                "sort" => !flag("-o") && !flag("--output"),
+                "find" => !args.iter().any(|a| {
+                    matches!(
+                        *a,
+                        "-delete"
+                            | "-exec"
+                            | "-execdir"
+                            | "-ok"
+                            | "-okdir"
+                            | "-fprint"
+                            | "-fprint0"
+                            | "-fprintf"
+                            | "-fls"
+                    )
+                }),
+                "git" => git_reads(args),
+                _ => false,
+            }
+        })
+}
+
+/// A redirection into a file: `> out`, `>>log`, `2>err`, `&>all`; not `2>&1`, `>&2` or `/dev/null`.
+fn writes_to(w: &str) -> bool {
+    let d = w.trim_start_matches(|c: char| c.is_ascii_digit());
+    let Some(target) = d.strip_prefix("&>").or_else(|| d.strip_prefix(">>")).or_else(|| d.strip_prefix('>')) else {
+        return false;
+    };
+    let target = target.trim_start_matches('>');
+    !(target.starts_with('&') || target.starts_with("/dev/null"))
+}
+
+/// A git command that leaves the checkout's files as they are: it reads, or moves only refs.
+fn git_reads(args: &[&str]) -> bool {
+    let mut i = 0;
+    while let Some(a) = args.get(i) {
+        match *a {
+            "-C" | "-c" | "--git-dir" | "--work-tree" => i += 2,
+            a if a.starts_with('-') => i += 1,
+            _ => break,
+        }
+    }
+    let rest = &args[i.min(args.len())..];
+    match rest.first().copied() {
+        None => true,
+        Some(
+            "status" | "diff" | "log" | "show" | "grep" | "blame" | "rev-parse" | "ls-files" | "ls-tree" | "cat-file"
+            | "merge-base" | "rev-list" | "describe" | "shortlog" | "show-ref" | "for-each-ref" | "whatchanged"
+            | "branch" | "fetch" | "remote" | "tag" | "reflog" | "help" | "version" | "check-ignore" | "name-rev"
+            | "range-diff" | "count-objects" | "fsck" | "var",
+        ) => true,
+        Some("config") => rest.iter().any(|a| matches!(*a, "--get" | "--get-all" | "--list" | "-l" | "--get-regexp")),
+        Some("stash") => matches!(rest.get(1).copied(), Some("list" | "show")),
+        Some("worktree") => rest.get(1) == Some(&"list"),
+        _ => false,
+    }
+}
+
 /// A command line's simple commands, as words: split at unquoted `|`, `;` and `&`; quotes and
 /// backslashes as a POSIX shell reads them. `$(…)` and redirections aren't interpreted.
 fn commands(line: &str) -> Vec<Vec<String>> {
@@ -255,6 +340,41 @@ mod tests {
             "python -m venv .venv",
         ] {
             assert!(!is_test_command(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn knows_a_command_that_only_reads() {
+        for yes in [
+            "git status --short && git log --oneline -1",
+            "sed -n 420,506p context.go",
+            "grep -rn \"a > b\" src | head -20",
+            "cat src/a.py 2>&1 | wc -l",
+            "wc -l a.go 2>/dev/null; git diff origin/main --stat",
+            "git branch --show-current && git fetch -q origin",
+            "find . -name '*.go' -newer go.mod",
+            "cd src && ls -la",
+            "timeout 30 rg -n Handler",
+        ] {
+            assert!(only_reads(yes), "{yes}");
+        }
+        for no in [
+            "perl -pi -e 's/a/b/' context.go && git diff context.go",
+            "sed -i '184s/x/y/' logger_test.go && gofmt -l .",
+            "sed -Ei.bak 's/x/y/' a.txt",
+            "cat > /tmp/x.ts <<'EOF'\nconst a = 1\nEOF",
+            "git diff > patch.txt",
+            "echo done >> notes.md",
+            "python3 - <<'EOF'\nopen('a','w').write('x')\nEOF",
+            "git checkout -- src/a.py",
+            "git stash pop",
+            "gofmt -w .",
+            "find . -name '*.orig' -delete",
+            "sort -o out.txt in.txt",
+            "go test ./...",
+            "npm install",
+        ] {
+            assert!(!only_reads(no), "{no}");
         }
     }
 
