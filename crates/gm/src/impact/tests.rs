@@ -620,3 +620,96 @@ fn a_rust_change_runs_its_packages_tests() {
     assert!(rep.tests.is_empty());
     assert_eq!(rep.test_command(&r.0, None).as_deref(), Some("cargo test -p pricing"));
 }
+
+/// Two services built from Dockerfiles and a library one of them imports: a change to the library
+/// ships in the service that uses it, and a change to the other's Dockerfile in that one; tests
+/// ship in nothing.
+#[test]
+fn lists_the_deployables_a_change_ships_in() {
+    let r = Repo::new("deploys");
+    r.write("services/orders/Dockerfile", "FROM python:3.13\nCOPY . /app\nCMD [\"python\", \"app.py\"]\n");
+    r.write(
+        "services/orders/app.py",
+        "from shared.pricing import order_total\n\n\ndef handle(items):\n    return order_total(items)\n",
+    );
+    r.write("services/mailer/Dockerfile", "FROM python:3.13\nCMD [\"python\", \"main.py\"]\n");
+    r.write("services/mailer/main.py", "def send(to):\n    return to\n");
+    r.write("shared/__init__.py", "");
+    r.write("shared/pricing.py", "def order_total(items):\n    return sum(items)\n");
+    r.write(
+        "tests/test_pricing.py",
+        "from shared.pricing import order_total\n\n\ndef test_total():\n    assert order_total([1]) == 1\n",
+    );
+    r.commit("base");
+
+    r.write("shared/pricing.py", "def order_total(items):\n    return sum(items) + 0\n");
+    r.write("services/mailer/Dockerfile", "FROM python:3.14\nCMD [\"python\", \"main.py\"]\n");
+    r.write(
+        "tests/test_pricing.py",
+        "from shared.pricing import order_total\n\n\ndef test_total():\n    assert order_total([2]) == 2\n",
+    );
+    let d = {
+        let idx = CodeIndex::build(&r.0).unwrap();
+        let req = Request {
+            base: Some("HEAD"),
+            configured_base: None,
+            rev: None,
+            depth: 2,
+            sources_only: false,
+            mentions: false,
+            exact_base: true,
+            tree_index: true,
+        };
+        deploys::of(&r.0, &idx, &analyze(&r.0, &idx, &req).unwrap())
+    };
+    let got: Vec<(&str, &str)> = d.iter().map(|x| (x.root.as_str(), x.why.as_str())).collect();
+    assert_eq!(got, [("services/mailer", "changed"), ("services/orders", "uses")], "{d:?}");
+    assert_eq!(d[0].files, ["services/mailer/Dockerfile"]);
+    assert_eq!(d[1].files, ["services/orders/app.py \u{2190} shared/pricing.py"]);
+    let text = deploys::render(&d);
+    assert!(text.starts_with("The change ships in 2 deployables:"), "{text}");
+}
+
+/// A deployable ships the local packages its build includes, even when no call reaches them by
+/// name: a .NET project reference, a workspace package.
+#[test]
+fn a_deployable_ships_the_local_packages_it_builds_in() {
+    let r = Repo::new("deploys-build");
+    r.write(
+        "Server/Server.csproj",
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup>\n    <ProjectReference Include=\"..\\Core\\Core.csproj\" />\n  </ItemGroup>\n</Project>\n",
+    );
+    r.write(
+        "Server/Program.cs",
+        "namespace Server;\npublic static class Program {\n    public static void Main() { }\n}\n",
+    );
+    r.write("Core/Core.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n</Project>\n");
+    r.write("Core/Hashing.cs", "namespace Core;\npublic static class Hashing {\n    public static int Digest(string s) { return s.Length; }\n}\n");
+    r.write("apps/shop/Dockerfile", "FROM node:24\n");
+    r.write("apps/shop/package.json", "{\"name\": \"shop\", \"dependencies\": {\"@acme/ui\": \"workspace:*\"}}\n");
+    r.write("apps/shop/index.ts", "export const shop = 1\n");
+    r.write("apps/blog/Dockerfile", "FROM node:24\n");
+    r.write("apps/blog/package.json", "{\"name\": \"blog\"}\n");
+    r.write("apps/blog/index.ts", "export const blog = 1\n");
+    r.write("packages/ui/package.json", "{\"name\": \"@acme/ui\"}\n");
+    r.write("packages/ui/button.ts", "export function button(label: string) {\n  return label\n}\n");
+    r.commit("base");
+    r.write("Core/Hashing.cs", "namespace Core;\npublic static class Hashing {\n    public static int Digest(string s) { return s.Length + 1; }\n}\n");
+    r.write("packages/ui/button.ts", "export function button(label: string) {\n  return label.trim()\n}\n");
+    let idx = CodeIndex::build(&r.0).unwrap();
+    let req = Request {
+        base: Some("HEAD"),
+        configured_base: None,
+        rev: None,
+        depth: 2,
+        sources_only: false,
+        mentions: false,
+        exact_base: true,
+        tree_index: true,
+    };
+    let d = deploys::of(&r.0, &idx, &analyze(&r.0, &idx, &req).unwrap());
+    let got: Vec<(&str, &str)> = d.iter().map(|x| (x.root.as_str(), x.why.as_str())).collect();
+    assert_eq!(got, [("Server", "includes"), ("apps/shop", "includes")], "{d:?}");
+    assert_eq!(d[0].files, ["Core/Hashing.cs (in Core)"]);
+    assert_eq!(d[1].files, ["packages/ui/button.ts (in packages/ui)"]);
+}

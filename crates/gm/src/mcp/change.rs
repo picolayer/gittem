@@ -150,6 +150,9 @@ pub(super) fn changes_view(r: &Value, page: ChangesPage) -> Value {
         if r["base_note"].is_string() {
             v["note"] = r["base_note"].clone();
         }
+        if let Ok(d) = serde_json::from_value::<Vec<crate::impact::deploys::Deploy>>(r["deploys"].clone()) {
+            v["deploys"] = json!(crate::impact::deploys::render(&d));
+        }
         if !omitted.is_empty() {
             v["omitted"] = json!(format!(
                 "Left out to stay within {} KB: {}. {}",

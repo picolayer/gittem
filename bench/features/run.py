@@ -46,7 +46,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "references", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "references", "deploys", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -918,6 +918,77 @@ KNOWN_ROUTES = {
 SAMPLE_DIRS = {"example", "examples", "sample", "samples"}
 
 
+def _json_docs(out):
+    """The JSON documents `gm index` prints one after another."""
+    dec, i, docs = json.JSONDecoder(), 0, []
+    while i < len(out):
+        while i < len(out) and out[i].isspace():
+            i += 1
+        if i < len(out):
+            o, i = dec.raw_decode(out, i)
+            docs.append(o)
+    return docs
+
+
+CODE_EXT = (".py", ".ts", ".tsx", ".js", ".go", ".rs", ".cs", ".java", ".kt", ".rb", ".php", ".c")
+
+
+def check_deploys(gm, work, name, r, rng):
+    """`gm deploy --affected` (I9): for up to four deployables, an edit to one of its own code
+    files lists it as changed and no other one as changed; what the edit reaches through calls
+    or the build is counted."""
+    src = pristine(work, name, r)
+    run = work / "run" / STAMP / name / "deploys"
+    if not run.exists():
+        sh(["git", "clone", "-q", "--shared", str(src), str(run)])
+        git(run, "update-ref", f"refs/remotes/origin/{r['branch']}", "HEAD")
+    home = work / "run" / STAMP / name / "deploys-home"
+    home.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, GITTEM_HOME=str(home), GITTEM_HUB="http://127.0.0.1:9", GITTEM_FETCH="off",
+               GITTEM_DIAGNOSTICS="off")
+    units = (_json_docs(sh([gm, "index", "--services", str(run)], env=env))[-1].get("units") or [])
+    tracked = git(run, "ls-files").split("\n")
+    cands = []
+    for u in units:
+        if u["kind"] in ("database", "cache", "queue", "container"):
+            continue
+        if u["kind"] == "lambda":
+            files = [u["root"]] if u["root"] in tracked else []
+        else:
+            pre = u["root"] + "/" if u["root"] else None
+            # A file in a deeper deployable's folder is that one's.
+            deeper = [x["root"] + "/" for x in units if x is not u and x["kind"] != "lambda" and pre
+                      and x["root"].startswith(pre)]
+            files = [f for f in tracked if pre and f.startswith(pre) and f.endswith(CODE_EXT) and not is_test_path(f)
+                     and not any(f.startswith(d) for d in deeper)]
+        if files:
+            cands.append((u, files))
+    rng.shuffle(cands)
+    rows = []
+    for u, files in cands[:4]:
+        f = rng.choice(files)
+        path = run / f
+        before = path.read_bytes()
+        try:
+            path.write_bytes(before + b"\n")
+            t0 = time.time()
+            out = sh([gm, "deploy", "--affected", "--json"], cwd=run, env=env)
+            secs = round(time.time() - t0, 2)
+        finally:
+            path.write_bytes(before)
+        d = json.loads(out)
+        changed = [x["id"] for x in d if x["why"] == "changed"]
+        rows.append({
+            "unit": u["name"], "kind": u["kind"], "file": f, "secs": secs,
+            "listed": u["id"] in changed, "others_changed": [c for c in changed if c != u["id"]],
+            "uses": sum(1 for x in d if x["why"] == "uses"), "includes": sum(1 for x in d if x["why"] == "includes"),
+        })
+    return {
+        "repo": name, "units": len(units), "rows": rows,
+        "pass": all(x["listed"] and not x["others_changed"] for x in rows),
+    }
+
+
 def check_routes(gm, work, name, r):
     """The HTTP routes the contracts pass reads: how many, from which files, and none from a test,
     fixture or example."""
@@ -1164,6 +1235,20 @@ def md_summary(results):
                      f"{x['session_start_ms']} ms | {x['edited_first_ms']['p50']} / {x['edited_first_ms']['max']} ms | "
                      f"{x['edited_again_ms']['p50']} / {x['edited_again_ms']['max']} ms | {x['stop_ms']} ms | {x['conflicts_first_s']} s |")
         L.append("")
+    dp = [x for x in results.get("deploys", []) if x]
+    if dp:
+        L += ["### What a change deploys (I9)", "", "| repo | deployables | edited | listed as changed | other ones changed | reached by calls / by the build | time | pass |",
+              "|---|---|---|---|---|---|---|---|"]
+        for x in dp:
+            for i, w in enumerate(x["rows"] or [None]):
+                head = f"| {x['repo']} | {x['units']} | " if i == 0 else "| | | "
+                if w is None:
+                    L.append(head + "no deployable with code of its own | - | - | - | - | " + ("yes" if x["pass"] else "**no**") + " |")
+                    continue
+                L.append(head + f"{w['unit']} ({w['kind']}): `{w['file']}` | {'yes' if w['listed'] else '**no**'} | "
+                         f"{', '.join(w['others_changed']) or 'none'} | {w['uses']} / {w['includes']} | {w['secs']} s | "
+                         + (("yes" if x["pass"] else "**no**") if i == 0 else "") + " |")
+        L.append("")
     rt = [x for x in results.get("routes", []) if x]
     if rt:
         L += ["### Routes", "", "| repo | routes (by language) | files with most | known route found | from a test or example | contracts pass |",
@@ -1235,7 +1320,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "references", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "references", "deploys", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -1259,7 +1344,7 @@ def main():
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
     results = {"stamp": STAMP, "gm_version": version, "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "references": [],
-               "forge": [], "errors": []}
+               "deploys": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
     free = list(ports)
@@ -1300,6 +1385,8 @@ def main():
             steps.append(("own_checks", lambda p: check_own_checks(gm, work, name, r)))
         if "references" in feats:
             steps.append(("references", lambda p: check_references(gm, work, name, r, p, rng)))
+        if "deploys" in feats:
+            steps.append(("deploys", lambda p: check_deploys(gm, work, name, r, rng)))
         fz = [f for f in ("ready", "failures") if f in feats]
         if fz and r.get("forge"):
             steps.append(("forge", lambda p: check_forge(gm, work, name, r, p, fz)))

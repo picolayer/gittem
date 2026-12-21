@@ -323,7 +323,8 @@ fn own_tools() -> Value {
                 "depth": { "type": "integer", "description": "How many dependency hops to follow (default 2, max 6)." },
                 "detail": { "type": "boolean", "description": "A longer answer (up to 40 KB instead of 8 KB): more files, symbols and tests." },
                 "offset": { "type": "integer", "description": "Page through the selected tests: skip this many." },
-                "limit": { "type": "integer", "description": "Selected tests to show (default 20, fewer when the answer is long)." }
+                "limit": { "type": "integer", "description": "Selected tests to show (default 20, fewer when the answer is long)." },
+                "deploys": { "type": "boolean", "description": "Also list the deployables the change ships in (services, apps, functions, jobs), as `gm deploy --affected` does." }
             } }
         },
         {

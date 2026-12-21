@@ -373,6 +373,12 @@ async fn main() -> anyhow::Result<()> {
                 json,
             )?);
         }
+        Cmd::Deploy { affected, repo, base, rev, depth, json } => {
+            if !affected {
+                anyhow::bail!("only `gm deploy --affected` is supported: gittem doesn't deploy");
+            }
+            quality::affected_deploys(&repo, base.as_deref(), rev.as_deref(), depth, json)
+        }
         Cmd::Failures { tests, repo, baseline, timeout, offline, json } => {
             std::process::exit(failures_cli::run(tests, repo, baseline, timeout, offline, json).await?)
         }

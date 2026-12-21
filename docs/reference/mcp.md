@@ -555,6 +555,7 @@ The answer stays under about 8 KB (40 KB with `detail`). When it leaves somethin
 | `depth` | integer | dependency hops to follow (default 2, max 6) |
 | `detail` | boolean | a longer answer: more files, symbols and tests |
 | `offset`, `limit` | integer | page through the selected tests |
+| `deploys` | boolean | also list the deployables the change ships in, as [`gm deploy --affected`](cli.md#gm-deploy) does (`deploys`, one line each) |
 | `project` | string | optional |
 
 ```json

@@ -80,6 +80,7 @@ pub const CLI: &[(&str, Agent)] = {
         ("run", Tool("run_job")),
         ("coverage", Tool("coverage")),
         ("test", Tool("run_job")),
+        ("deploy", Tool("detect_changes")),
         ("failures", Tool("failures")),
         ("deps", Tool("dependencies")),
         ("sbom", Tool("sbom")),

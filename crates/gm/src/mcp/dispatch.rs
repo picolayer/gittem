@@ -127,6 +127,9 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                     q.push_str(&format!("&{k}={}", urlencode(&s(k))));
                 }
             }
+            if args.get("deploys").and_then(|v| v.as_bool()).unwrap_or(false) {
+                q.push_str("&deploys=true");
+            }
             q.push_str(&proj(args, false));
             q.push_str(&own_checkout(c, args));
             let num = |k: &str| args.get(k).and_then(|v| v.as_u64()).map(|n| n as usize);

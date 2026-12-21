@@ -89,4 +89,18 @@ export interface ChangeImpact {
   }
   /** Set when the change can affect every test: run the full suite. */
   full_suite: string | null
+  /** With `deploys=true`: the deployables the change ships in, those it edits first. */
+  deploys?: {
+    id: string
+    name: string
+    /** service, web-app, lambda, job, … */
+    kind: string
+    /** How it ships: docker, lambda, vercel, … */
+    deploy: string[]
+    root: string
+    /** `changed`: the change edits it; `uses`: its code imports what the change edits. */
+    why: "changed" | "uses"
+    files: string[]
+    files_total: number
+  }[]
 }

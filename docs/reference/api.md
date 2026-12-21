@@ -131,7 +131,7 @@ interface Symbol {
 | GET | `/api/design/guide?app=&component=` | `{ markdown, checks, existing }`: DESIGN.md for agents and the checks that enforce it; with `component`, `{ components: [...] }` |
 | POST | `/api/design/guide` | Writes `DESIGN.md` at the project root (409 if a hand-written one exists) |
 | POST / DELETE | `/api/design/preview?app=` | Starts (`{ url, startup_ms }`) or stops the live component gallery of one app |
-| GET | `/api/code/changes?base=&rev=&depth=&sources_only=&mentions=&cwd=` | `ImpactReport` (see below): changed symbols, impacted files, tests to run and commands. With `cwd`, for the change in the checkout or worktree that holds that folder |
+| GET | `/api/code/changes?base=&rev=&depth=&sources_only=&mentions=&cwd=&deploys=` | `ImpactReport` (see below): changed symbols, impacted files, tests to run and commands. With `cwd`, for the change in the checkout or worktree that holds that folder. With `deploys=true`, also `deploys`: the deployables the change ships in ([`gm deploy`](cli.md#gm-deploy)) |
 | GET | `/api/code/graph` | `{ nodes: { id, lang, symbols, fan_in }[], edges: { source, target, weight }[] }` (file-level dependency graph) |
 | POST | `/api/code/reindex` | summary |
 | GET | `/api/repo/snapshot?project=` | `.tar.gz` of the whole project (legacy; nodes use `/api/repo/sync`) |
@@ -207,6 +207,8 @@ Diffs the working tree against the base (`base`, default the base branch as in [
 Each selected test has a **reason chain** in `reasons` (`api/schema.py:order_status → tests/ops.py:STATUS_QUERY → tests/test_status.py`), each command a `why`, and a full-suite decision names what reached it. `shortlist` names the 5 most relevant tests (changed tests, then the most directly reached, tests named after the change first) with commands that run just them, pytest by node id where only some of a file's tests use the change. `estimate` counts the test files and test cases selected against the suite's, and once gittem has recorded runs that print their time and test count (pytest, cargo test, vitest, jest), gives `seconds`: the selection's tests at the recorded time per test, with `seconds_from` saying what that rests on.
 
 With `rev`, a commit that isn't what's checked out (or with uncommitted changes) is traced through an index of the commit's own tree, read from git; `graph` says which tree the graph came from. Changed files in languages the index doesn't parse are listed in `uncovered`, except vendored and built files (build folders, `.xcframework` bundles, Carthage and CocoaPods checkouts, `.gitattributes` `linguist-vendored` or `linguist-generated`, `test.vendored`), which are in `vendored`.
+
+`deploys=true` adds `deploys`, the deployables the change ships in, those it edits first: `{ id, name, kind, deploy, root, why: "changed" | "uses" | "includes", files, files_total }` (see [`gm deploy`](cli.md#gm-deploy)). It reads the repository's deployables, so it is off by default.
 
 `sources_only=true` ignores changes to test files (used to evaluate selection on history: [`bench/impact_real.py`](../../bench/impact_real.py)).
 

@@ -131,6 +131,45 @@ pub fn units(root: &Path, idx: &CodeIndex) -> Vec<Unit> {
     find_units(root, idx).units
 }
 
+/// The deployable units, and for each indexed file (by index position) the unit that owns it: a
+/// lambda its handler, other units the files below their folder (the deepest one).
+pub fn owners(root: &Path, idx: &CodeIndex) -> (Vec<Unit>, Vec<Option<usize>>) {
+    let units = units(root, idx);
+    let owner = owner_of(idx, &units);
+    (units, owner)
+}
+
+/// Units with a folder of their own, deepest first: the first one a path is under owns it.
+fn dir_units(units: &[Unit]) -> Vec<(usize, &str)> {
+    let mut d: Vec<(usize, &str)> = units
+        .iter()
+        .enumerate()
+        .filter(|(_, u)| u.kind != "lambda" && !u.root.is_empty())
+        .map(|(i, u)| (i, u.root.as_str()))
+        .collect();
+    d.sort_by_key(|(_, r)| std::cmp::Reverse(r.len()));
+    d
+}
+
+fn owner_of(idx: &CodeIndex, units: &[Unit]) -> Vec<Option<usize>> {
+    let lambda_at: HashMap<&str, usize> = units
+        .iter()
+        .enumerate()
+        .filter(|(_, u)| u.kind == "lambda" && u.files == 1)
+        .map(|(i, u)| (u.root.as_str(), i))
+        .collect();
+    let dir_units = dir_units(units);
+    idx.files
+        .iter()
+        .map(|f| {
+            lambda_at
+                .get(f.path.as_str())
+                .copied()
+                .or_else(|| dir_units.iter().find(|(_, r)| under(&f.path, r)).map(|(u, _)| *u))
+        })
+        .collect()
+}
+
 fn find_units(root: &Path, idx: &CodeIndex) -> Found {
     let repo = root
         .canonicalize()
@@ -621,27 +660,7 @@ fn ownership_and_links(
     start: std::time::Instant,
 ) -> Topology {
     let n = idx.files.len();
-    let mut owner: Vec<Option<usize>> = vec![None; n];
-    let lambda_at: HashMap<String, usize> = units
-        .iter()
-        .enumerate()
-        .filter(|(_, u)| u.kind == "lambda" && u.files == 1)
-        .map(|(i, u)| (u.root.clone(), i))
-        .collect();
-    let mut dir_units: Vec<(usize, String)> = units
-        .iter()
-        .enumerate()
-        .filter(|(_, u)| u.kind != "lambda" && !u.root.is_empty())
-        .map(|(i, u)| (i, u.root.clone()))
-        .collect();
-    dir_units.sort_by_key(|(_, r)| std::cmp::Reverse(r.len()));
-    for (fi, f) in idx.files.iter().enumerate() {
-        if let Some(&u) = lambda_at.get(f.path.as_str()) {
-            owner[fi] = Some(u);
-            continue;
-        }
-        owner[fi] = dir_units.iter().find(|(_, r)| under(&f.path, r)).map(|(u, _)| *u);
-    }
+    let owner = owner_of(idx, &units);
     let mut owned: Vec<Vec<usize>> = vec![Vec::new(); units.len()];
     for (fi, o) in owner.iter().enumerate() {
         if let Some(u) = o {
@@ -743,6 +762,7 @@ fn ownership_and_links(
         }
     }
     // Operation documents (not indexed code) count for the unit that owns their folder.
+    let dir_units = dir_units(&units);
     for (doc, key) in doc_owner {
         let Some(u) = dir_units.iter().find(|(_, r)| under(doc, r)).map(|(u, _)| *u) else { continue };
         for &p in provider_units.get(key).into_iter().flatten() {

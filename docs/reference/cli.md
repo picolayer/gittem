@@ -688,6 +688,39 @@ The context hooks tell an agent the same in three places:
 
 To run the same selection on another machine, use the MCP tool `run_job` with `affected: true`, or `POST /api/jobs` with `affected`.
 
+## `gm deploy`
+
+What a change ships in: the services, web apps, functions and jobs (the [deployables](../guide/codebase.md) gittem finds) whose code the change touches. Reads only; it deploys nothing. Beside `gm test --affected`, it answers what to redeploy or watch after the merge. A deployable is listed when:
+
+- **changed**: the change edits a file it owns, such as its code, its Dockerfile or its manifest;
+- **uses**: one of its files uses a symbol the change edits, traced as `gm test --affected` traces it (to `--depth`);
+- **includes**: its build includes a local package the change edits, even when no call reaches it by name: a .NET `ProjectReference`, a `package.json` dependency on another package of the repository, or a Cargo `path` (or `workspace = true`) dependency.
+
+Each line names up to 5 files that show why: `a.py ← lib/b.py` (the file of the deployable, then the changed file it uses), or `lib/b.cs (in lib)` (a changed file, then its package).
+
+```
+gm deploy --affected [OPTIONS]
+```
+
+| Flag | Meaning |
+|---|---|
+| `--affected` | List the deployables the change affects. Required: it is the only mode. |
+| `--repo <PATH>` | Repository (default `.`) |
+| `--base <REV>` | Base revision (default: the merge-base with [the base branch](#the-base-branch)) |
+| `--rev <REV>` | For this one commit (against its parent), or a range `A..B`, instead of the working tree |
+| `--depth <N>` | How far to follow dependents (default 2) |
+| `--json` | Print the list as JSON: `id`, `name`, `kind`, `deploy`, `root`, `why`, `files`, `files_total` |
+
+```
+$ gm deploy --affected
+1 changed file(s) vs `origin/main`.
+The change ships in 2 deployables:
+- api (service) at `services/api`: its build includes changed packages: lib/core/hashing.cs (in lib/core)
+- worker (service) at `services/worker`: uses the changed code: services/worker/jobs.py ← lib/pricing.py
+```
+
+Also behind `GET /api/code/changes?deploys=true` and the MCP `detect_changes` tool's `deploys` flag.
+
 ## `gm failures`
 
 Whether failing tests are your change's, before you debug them. Each failing test gets one label, from the first evidence that holds:

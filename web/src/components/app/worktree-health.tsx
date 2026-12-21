@@ -201,6 +201,7 @@ function Failures({ path }: { path: string }) {
 /** What the project checkout's change reaches: the code graph is the checkout's own. */
 function Reaches() {
   const res = useApi(() => api.changeImpact(), [])
+  const deploys = useApi(() => api.changeDeploys(), []).data?.deploys
   const r = res.data
   if (!r)
     return res.error ? null : <Part title="What the change reaches">…</Part>
@@ -250,6 +251,32 @@ function Reaches() {
               {c}
             </code>
           ))}
+          {deploys && deploys.length > 0 && (
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                Ships in
+              </span>
+              <ul className="flex flex-col gap-0.5">
+                {deploys.map((d) => (
+                  <li
+                    key={d.id}
+                    className="flex min-w-0 items-baseline gap-2 text-[12px]"
+                    title={d.files.join("\n")}
+                  >
+                    <span className="shrink-0 font-medium">{d.name}</span>
+                    <span className="shrink-0 text-[11px] text-muted-foreground">
+                      {[d.kind, ...d.deploy].join(" · ")}
+                    </span>
+                    <span className="min-w-0 truncate text-[11px] text-muted-foreground">
+                      {d.why === "changed"
+                        ? "changed"
+                        : `uses the change: ${d.files[0] ?? ""}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
     </Part>

@@ -420,6 +420,9 @@ export const api = {
     request<WhyView>(scoped(`/api/why?anchor=${q(anchor)}`)),
   /** What the project checkout's uncommitted and branch change reaches, and its tests. */
   changeImpact: () => request<ChangeImpact>(scoped("/api/code/changes")),
+  /** The same, with the deployables it ships in: slower on a large repository, so asked apart. */
+  changeDeploys: () =>
+    request<ChangeImpact>(scoped("/api/code/changes?deploys=true")),
   docsCheck: () => request<DocsCheck>(scoped("/api/docs/check")),
   notes: () => request<NotesView>(scoped("/api/notes")),
   addNote: (body: { anchor: string; kind: string; text: string }) =>

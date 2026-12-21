@@ -583,6 +583,27 @@ pub(super) enum Cmd {
         #[arg(long)]
         flaky: bool,
     },
+    /// What a change ships in: the services, apps, functions and jobs whose code the change (vs
+    /// the base, working tree included) edits or reaches through the code index, beside
+    /// `gm test --affected`. Reads only; deploys nothing.
+    Deploy {
+        /// The deployables the change affects (the only mode).
+        #[arg(long)]
+        affected: bool,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        /// Base revision (default: the merge-base with the base branch: see `gm base`).
+        #[arg(long)]
+        base: Option<String>,
+        /// For this one commit (vs its parent), or a range `A..B`, instead of the working tree.
+        #[arg(long)]
+        rev: Option<String>,
+        /// How far to follow dependents.
+        #[arg(long, default_value_t = 2)]
+        depth: usize,
+        #[arg(long)]
+        json: bool,
+    },
     /// Whether failing tests are your change's: each labelled this change's, failing on the base
     /// too (with the run), flaky, or this machine (a service, program or port it needs), from the
     /// test runs gittem saw, the base branch's CI and the flaky and quarantine lists. Without

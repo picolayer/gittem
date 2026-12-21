@@ -194,6 +194,47 @@ pub(crate) fn coverage(
 }
 
 /// `gm test --affected`: run the tests the change reaches, and record which failed and passed.
+/// `gm deploy --affected`: the deployables the change ships in.
+pub(crate) fn affected_deploys(
+    repo: &std::path::Path,
+    base: Option<&str>,
+    rev: Option<&str>,
+    depth: usize,
+    json: bool,
+) -> anyhow::Result<()> {
+    let repo = crate::up::git_root(repo).unwrap_or(repo.to_path_buf());
+    let idx = match rev.and_then(|r| impact::rev_tree(&repo, r)) {
+        Some(sha) => index::CodeIndex::build_at(&repo, &sha)?,
+        None => index::CodeIndex::build(&repo)?,
+    };
+    let req = impact::Request {
+        base,
+        configured_base: None,
+        rev,
+        depth,
+        sources_only: false,
+        mentions: false,
+        exact_base: false,
+        tree_index: true,
+    };
+    let report = impact::analyze(&repo, &idx, &req)?;
+    let deploys = impact::deploys::of(&repo, &idx, &report);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&deploys)?);
+    } else {
+        let what = match &report.rev {
+            Some(r) => format!("`{r}`"),
+            None => format!(
+                "{} changed file(s) vs `{}`",
+                report.changed.len(),
+                report.base.base.as_deref().unwrap_or("the base")
+            ),
+        };
+        println!("{what}.\n{}", impact::deploys::render(&deploys));
+    }
+    Ok(())
+}
+
 pub(crate) fn affected_tests(
     repo: &std::path::Path,
     base: Option<&str>,

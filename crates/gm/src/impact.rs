@@ -19,6 +19,7 @@ use crate::git;
 use crate::index::{CodeIndex, Lang, STOP_NAMES};
 
 mod commands;
+pub mod deploys;
 mod hunks;
 mod mentions;
 mod names;
@@ -133,11 +134,14 @@ pub struct ImpactReport {
     /// Set when the change can affect every test (dependencies, root test setup or test
     /// config): a run should then be the full suite, whatever `tests` says.
     pub full_suite: Option<String>,
-    /// Changed code files in languages the index doesn't parse (e.g. Java, Kotlin): their tests
-    /// are not selected here and need their own suite. Vendored and built files are left out.
+    /// Changed code files in languages without test selection (e.g. Java, Kotlin, Swift): their
+    /// tests are not selected here and need their own suite. Vendored and built files are left out.
     pub uncovered: Vec<String>,
     /// Cross-language links the change crosses (API provider → consumer in another language).
     pub contract_links: Vec<ContractLink>,
+    /// The deployables the change ships in, when asked for (`deploys::of`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deploys: Option<Vec<deploys::Deploy>>,
     pub duration_ms: u64,
 }
 
@@ -965,6 +969,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         full_suite,
         uncovered,
         contract_links,
+        deploys: None,
         tests: tests.into_iter().collect(),
         tests_total,
         packages,

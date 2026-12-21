@@ -105,6 +105,21 @@ test:
 
 This answer came from the hub's checkout, which had no `test.commands` yet, so `commands` runs the `perf` package whole. `directly_impacted` is the blast radius. Here `duration` is used by nine files of the web GUI, and no test reaches any of them: the selected tests cover only the `scrollJank` half of the change. That is worth knowing before saying a change is safe.
 
+## What a change ships in: `gm deploy --affected`
+
+Beside the tests, `gm deploy --affected` lists the services, web apps, functions and jobs the change ships in: those it edits, those whose code uses what it edits, and those whose build includes a local package it edits (a .NET project reference, a workspace package, a Cargo path dependency). It deploys nothing; use it to know what to redeploy, or what to watch after the merge.
+
+```
+$ gm deploy --affected
+1 changed file(s) vs `origin/master`.
+The change ships in 3 deployables:
+- Emby.Server.Implementations.Fuzz (tool) at `fuzz/Emby.Server.Implementations.Fuzz`: its build includes changed packages: MediaBrowser.Common/Extensions/BaseExtensions.cs (in MediaBrowser.Common)
+- Jellyfin.Api.Fuzz (service) at `fuzz/Jellyfin.Api.Fuzz`: its build includes changed packages: MediaBrowser.Common/Extensions/BaseExtensions.cs (in MediaBrowser.Common)
+- Jellyfin.Server (service) at `Jellyfin.Server`: its build includes changed packages: MediaBrowser.Common/Extensions/BaseExtensions.cs (in MediaBrowser.Common)
+```
+
+That was one method changed in a shared library of jellyfin. No call reaches the servers by name within two hops, but each one builds the library in. Agents get the same with `detect_changes` and `deploys: true`. Reference: [`gm deploy`](../reference/cli.md#gm-deploy).
+
 ### On another machine: `run_job` with `affected`
 
 `run_job {"affected": true, "command": "uv run pytest -q {tests}"}` selects the tests the same way and runs them as a job on the best machine: an always-on box or a cloud node before a laptop. It waits up to 10 minutes and returns the job with the last 200 lines of output. Without `command`, the suggested commands run in turn. When nothing is affected, no job runs and the answer is `{"skipped": true, "reason": …, "selection": …}`. In the GUI, tick **Affected tests only** on **Jobs**. The job then says what it selected, such as "Affected tests · 3 of 4 test files. Traced from 2 changed files vs origin/main in 123 ms.", or "full suite." with the reason, and names changed files in languages gittem doesn't select tests for yet (Java, Kotlin, Ruby, PHP, C and others).
@@ -173,7 +188,7 @@ It advises a rebase when the branch is 30 commits behind or more, misses a commi
 
 ## In the GUI
 
-- **In flight → Worktrees**, an open row: **Failing tests**, the last failing run with each failure's label; **The base moved: does it matter?**; on the main checkout, **What the change reaches**: the files it touches and reaches, and the tests to run with why each runs.
+- **In flight → Worktrees**, an open row: **Failing tests**, the last failing run with each failure's label; **The base moved: does it matter?**; on the main checkout, **What the change reaches**: the files it touches and reaches, the tests to run with why each runs, and the deployables it ships in.
 - **Jobs**: **Affected tests only** runs the selection on a node, with the selection's size on the job.
 - **Health → Coverage**: the trend, the files with the most untested lines, and **Check** for each checkout with changes.
 

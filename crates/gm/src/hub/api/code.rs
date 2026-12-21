@@ -355,6 +355,9 @@ pub(super) struct ChangesQ {
     mentions: Option<bool>,
     /// The asker's checkout: a worktree's change is traced in that worktree.
     cwd: Option<String>,
+    /// Also the deployables the change ships in.
+    #[serde(default)]
+    deploys: bool,
 }
 
 /// Change impact: changed symbols, impacted files, tests and packages to run (see `crate::impact`).
@@ -378,7 +381,11 @@ pub(super) async fn code_changes(State(hub): State<SharedHub>, Query(q): Query<C
             exact_base: false,
             tree_index: true,
         };
-        crate::impact::analyze(&root, &idx, &req)
+        let mut rep = crate::impact::analyze(&root, &idx, &req)?;
+        if q.deploys {
+            rep.deploys = Some(crate::impact::deploys::of(&root, &idx, &rep));
+        }
+        anyhow::Ok(rep)
     })
     .await;
     match r {
