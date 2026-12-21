@@ -208,8 +208,20 @@ fn pnpm_key(k: &str) -> Option<(String, String)> {
     Some((k[..at].to_string(), k[at + 1..].to_string()))
 }
 
+/// The document of a pnpm lockfile that pins the project's packages. With config dependencies pnpm
+/// writes a document for those before it.
+fn pnpm_document(text: &str) -> anyhow::Result<serde_yaml_ng::Value> {
+    use serde::Deserialize;
+    let docs = serde_yaml_ng::Deserializer::from_str(text)
+        .map(serde_yaml_ng::Value::deserialize)
+        .collect::<Result<Vec<_>, _>>()?;
+    let pins = |d: &serde_yaml_ng::Value| d.get("packages").is_some() || d.get("snapshots").is_some();
+    let at = docs.iter().rposition(pins).or(docs.len().checked_sub(1));
+    Ok(at.and_then(|i| docs.into_iter().nth(i)).unwrap_or_default())
+}
+
 pub(super) fn read_pnpm(text: &str) -> anyhow::Result<Vec<Raw>> {
-    let v: serde_yaml_ng::Value = serde_yaml_ng::from_str(text)?;
+    let v = pnpm_document(text)?;
     let mut prod: BTreeSet<String> = BTreeSet::new();
     let mut dev: BTreeSet<String> = BTreeSet::new();
     let mut root_keys: Vec<(String, String, bool)> = Vec::new();
@@ -507,6 +519,10 @@ source = { registry = "https://pypi.org/simple" }
 
         let pnpm = "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      react:\n        specifier: ^18\n        version: 18.2.0\n    devDependencies:\n      '@types/react':\n        specifier: ^18\n        version: 18.2.1\npackages:\n  react@18.2.0:\n    resolution: {integrity: sha512-AAAA}\n  '@types/react@18.2.1':\n    resolution: {integrity: sha512-AAAA}\n  loose-envify@1.4.0:\n    resolution: {integrity: sha512-AAAA}\nsnapshots:\n  react@18.2.0:\n    dependencies:\n      loose-envify: 1.4.0\n  '@types/react@18.2.1': {}\n  loose-envify@1.4.0: {}\n";
         let r = read_pnpm(pnpm).unwrap();
+        // With config dependencies, the project's document is the second one.
+        let two = format!("---\nlockfileVersion: '9.0'\nimporters:\n  .:\n    configDependencies: {{}}\n---\n{pnpm}");
+        assert_eq!(read_pnpm(&two).unwrap().len(), r.len());
+        assert!(read_pnpm("a: [").is_err());
         let get = |n: &str| r.iter().find(|x| x.name == n).unwrap();
         assert!(get("react").direct && !get("react").dev && get("react").public);
         assert!(get("@types/react").direct && get("@types/react").dev);

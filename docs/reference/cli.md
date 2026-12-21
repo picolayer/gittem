@@ -63,7 +63,7 @@ Every command exits `0` on success and `1` on an error, except:
 | `gm diag` | `1` when the change introduced an error |
 | `gm docs check` | `1` when a reference is broken; with `--base`, only references the change breaks or broken ones in docs it edits |
 | `gm changelog check` | `1` when the change moves the public surface without an entry, or can break callers and no entry says whether it does |
-| `gm deps --check` | `1` on license errors, or with `--fail-on`, on vulnerabilities at or above that severity |
+| `gm deps --check` | `1` on license errors or a lockfile it can't read, or with `--fail-on`, on vulnerabilities at or above that severity |
 
 ---
 

@@ -26,7 +26,14 @@ pub(crate) async fn deps(
     let vuln_fail = fail_on.as_deref().is_some_and(|f| {
         inv.components.iter().flat_map(|c| &c.vulns).any(|v| rank(v.severity.as_deref().unwrap_or("")) <= rank(f))
     });
-    if check && (inv.summary.license_errors > 0 || vuln_fail) {
+    let mut unread = false;
+    if check {
+        for f in inv.unreadable() {
+            eprintln!("error: couldn't check {f}");
+            unread = true;
+        }
+    }
+    if check && (unread || inv.summary.license_errors > 0 || vuln_fail) {
         std::process::exit(1);
     }
     Ok(())
@@ -37,6 +44,9 @@ pub(crate) async fn sbom(repo: PathBuf, format: String, out: Option<PathBuf>, of
     let mut inv = deps::inventory(&repo, None)?;
     if !offline {
         deps::enrich(&mut inv, &repo).await?;
+    }
+    if !inv.unsupported.is_empty() {
+        eprintln!("warning: incomplete, not read: {}", inv.unsupported.join(", "));
     }
     let name = std::fs::canonicalize(&repo)?
         .file_name()

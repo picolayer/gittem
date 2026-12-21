@@ -182,6 +182,15 @@ pub struct Inventory {
     pub duration_ms: u64,
 }
 
+impl Inventory {
+    /// Lockfiles of a kind gittem reads that it couldn't: their packages are missing here.
+    pub fn unreadable(&self) -> impl Iterator<Item = &str> {
+        self.unsupported.iter().map(String::as_str).filter(|u| u.contains(UNREADABLE))
+    }
+}
+
+const UNREADABLE: &str = " (unreadable: ";
+
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Summary {
     pub total: usize,
@@ -295,7 +304,7 @@ pub fn inventory(root: &Path, prev: Option<&Inventory>) -> anyhow::Result<Invent
         let raws = match raws {
             Ok(r) => r,
             Err(e) => {
-                unsupported.push(format!("{rel} (unreadable: {e})"));
+                unsupported.push(format!("{rel}{UNREADABLE}{e})"));
                 continue;
             }
         };

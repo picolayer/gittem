@@ -87,6 +87,10 @@ pub fn cyclonedx(inv: &Inventory, project: &str) -> Value {
     if !vulns.is_empty() {
         bom["vulnerabilities"] = json!(vulns);
     }
+    if let Some(gap) = gap(inv) {
+        bom["compositions"] = json!([{ "aggregate": "incomplete", "assemblies": ["project"] }]);
+        bom["metadata"]["properties"] = json!([{ "name": "gittem:not-read", "value": gap }]);
+    }
     bom
 }
 
@@ -136,7 +140,7 @@ pub fn spdx(inv: &Inventory, project: &str) -> Value {
             r["relatedSpdxElement"] = a;
         }
     }
-    json!({
+    let mut doc = json!({
         "spdxVersion": "SPDX-2.3",
         "dataLicense": "CC0-1.0",
         "SPDXID": "SPDXRef-DOCUMENT",
@@ -145,13 +149,37 @@ pub fn spdx(inv: &Inventory, project: &str) -> Value {
         "creationInfo": { "created": now_rfc3339(), "creators": [format!("Tool: gittem-{}", env!("CARGO_PKG_VERSION"))] },
         "packages": pkgs,
         "relationships": rels,
-    })
+    });
+    if let Some(gap) = gap(inv) {
+        doc["comment"] = json!(format!("Incomplete: lockfiles not read: {gap}"));
+    }
+    doc
+}
+
+/// The lockfiles whose packages aren't in the document, which has to say so.
+fn gap(inv: &Inventory) -> Option<String> {
+    (!inv.unsupported.is_empty()).then(|| inv.unsupported.join(", "))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::deps::inventory;
+
+    #[test]
+    fn a_lockfile_that_is_not_read_is_in_the_documents() {
+        let t = std::env::temp_dir().join(format!("gm-deps-gap-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&t).unwrap();
+        std::fs::write(t.join("pnpm-lock.yaml"), "a: [").unwrap();
+        std::fs::write(t.join("yarn.lock"), "").unwrap();
+        let inv = inventory(&t, None).unwrap();
+        std::fs::remove_dir_all(&t).unwrap();
+        assert_eq!(inv.unreadable().count(), 1, "{:?}", inv.unsupported);
+        let cdx = cyclonedx(&inv, "x");
+        assert_eq!(cdx["compositions"][0]["aggregate"], "incomplete");
+        assert!(cdx["metadata"]["properties"][0]["value"].as_str().unwrap().contains("pnpm-lock.yaml"));
+        assert!(spdx(&inv, "x")["comment"].as_str().unwrap().contains("yarn.lock"));
+    }
 
     #[test]
     fn inventory_checks_licenses_and_writes_sboms() {
