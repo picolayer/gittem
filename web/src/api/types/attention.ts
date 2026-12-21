@@ -11,6 +11,8 @@ export interface Attention {
     rebase: number
     hotspots: number
     breaks?: number
+    /** Pairs of work adding a definition of the same new name; older hubs don't send it. */
+    twins?: number
     work: number
     computed_at: number
   } | null

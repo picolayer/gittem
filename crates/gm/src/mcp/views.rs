@@ -147,6 +147,10 @@ pub(super) fn conflicts_view(r: &Value, with_paths: bool) -> Value {
             } else {
                 json!({ "you_use": b["name"], "removed_by": who(b["removes"].as_str().unwrap_or("")), "at": b["used_at"] })
             }).collect::<Vec<_>>()),
+            "both_add": r["twins"].as_array().map(|a| a.iter().filter(|t| t["a"] == me || t["b"] == me).take(10).map(|t| {
+                let (mine, other, theirs) = if t["a"] == me { (&t["a_at"], &t["b"], &t["b_at"]) } else { (&t["b_at"], &t["a"], &t["a_at"]) };
+                json!({ "name": t["name"], "yours_at": mine, "with": who(other.as_str().unwrap_or("")), "theirs_at": theirs })
+            }).collect::<Vec<_>>()),
             "advice": if you["work"]["base_conflicts"].as_array().is_some_and(|a| !a.is_empty()) { "Your target changed the same lines: rebase onto it now, while the conflict is small." } else if overlaps.iter().any(|o| o["risk"] == "high") { "Other work changes the same lines. Coordinate: land the smaller change first, or keep your edits out of those ranges." } else { "No line conflicts with other in-flight work." },
         });
     }
@@ -156,6 +160,7 @@ pub(super) fn conflicts_view(r: &Value, with_paths: bool) -> Value {
         let high: Vec<Value> = r["overlaps"].as_array().map(|a| a.iter().filter(|o| o["risk"] == "high").take(15).map(|o| json!({ "a": who(o["a"].as_str().unwrap_or("")), "b": who(o["b"].as_str().unwrap_or("")), "files": o["files"].as_array().map(|f| f.iter().filter(|x| x["kind"] == "lines" || x["kind"] == "added").cloned().collect::<Vec<_>>()) })).collect()).unwrap_or_default();
         out["likely_conflicts"] = json!(high);
         out["breaks"] = json!(r["breaks"].as_array().map(|a| a.iter().take(15).map(|b| json!({ "removes": who(b["removes"].as_str().unwrap_or("")), "name": b["name"], "defined_in": b["defined_in"], "used_by": who(b["user"].as_str().unwrap_or("")), "at": b["used_at"] })).collect::<Vec<_>>()));
+        out["both_add"] = json!(r["twins"].as_array().map(|a| a.iter().take(15).map(|t| json!({ "name": t["name"], "a": who(t["a"].as_str().unwrap_or("")), "a_at": t["a_at"], "b": who(t["b"].as_str().unwrap_or("")), "b_at": t["b_at"] })).collect::<Vec<_>>()));
         out["hotspots"] = json!(r["hotspots"].as_array().map(|a| a.iter().take(10).map(|h| json!({ "path": h["path"], "pieces_of_work": h["work"].as_array().map(|w| w.len()), "kind": h["kind"], "advice": h["advice"] })).collect::<Vec<_>>()));
     }
     out

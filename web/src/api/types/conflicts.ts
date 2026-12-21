@@ -57,6 +57,20 @@ export interface Break {
   used_at: string
 }
 
+/**
+ * Two pieces of work each add a definition of the same new name in one folder: whichever merges
+ * second defines it twice, or keeps a second copy of one helper.
+ */
+export interface Twin {
+  /** The two pieces of work (work ids). */
+  a: string
+  b: string
+  name: string
+  /** `path:line` of each one's definition. */
+  a_at: string
+  b_at: string
+}
+
 export interface ConflictReport {
   project: string
   pending?: boolean
@@ -66,6 +80,8 @@ export interface ConflictReport {
   hotspots: Hotspot[]
   /** Removals other work starts using; older hubs don't send it. */
   breaks?: Break[]
+  /** Pairs adding the same new name; older hubs don't send it. */
+  twins?: Twin[]
   in_flight: Record<string, string[]>
   computed_at: number
   duration_ms: number
@@ -89,5 +105,7 @@ export interface ConflictSummary {
     rebase: number
     /** Breaks it is part of, removing or using. */
     breaks?: number
+    /** Pairs it is part of that add the same new name. */
+    twins?: number
   }[]
 }

@@ -109,11 +109,13 @@ function Attention() {
           label="Likely conflicts"
           icon={GitMergeIcon}
           value={c ? num(c.high) : null}
-          tone={c?.high || c?.breaks ? "warn" : "ok"}
+          tone={c?.high || c?.breaks || c?.twins ? "warn" : "ok"}
           hint={
             c
               ? [
-                  c.breaks ? plural(c.breaks, "break") : "",
+                  c.breaks || c.twins
+                    ? plural((c.breaks ?? 0) + (c.twins ?? 0), "break")
+                    : "",
                   `${plural(c.rebase, "needs", "need")} a rebase`,
                   plural(c.hotspots, "hotspot"),
                 ]

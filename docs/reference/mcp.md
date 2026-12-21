@@ -865,9 +865,11 @@ Without `paths`: your own work (found from the directory `gm mcp` runs in), the 
         "overlaps":[{"with":{"label":"PR #412","kind":"pull_request","pr":412,"branch":"fix/timeouts","agent":null,"active":false},
                      "risk":"high","files":[{"path":"src/client.ts","kind":"lines",…}]}],
         "breaks":[{"you_remove":"parse_v1","used_by":{"label":"PR #415",…},"at":"src/export.py:1"}],
+        "both_add":[{"name":"parse_rows","yours_at":"src/rows.py:12","with":{"label":"agent/rows",…},"theirs_at":"src/rows.py:30"}],
         "advice":"Other work changes the same lines. Coordinate: land the smaller change first, or keep your edits out of those ranges."},
  "likely_conflicts":[{"a":{…},"b":{…},"files":[…]}],
  "breaks":[{"removes":{"label":"rm-parse",…},"name":"parse_v1","defined_in":"src/parse.py","used_by":{"label":"PR #415",…},"at":"src/export.py:1"}],
+ "both_add":[{"name":"parse_rows","a":{"label":"agent/rows",…},"a_at":"src/rows.py:30","b":{"label":"feat/import",…},"b_at":"src/rows.py:12"}],
  "hotspots":[{"path":"pnpm-lock.yaml","pieces_of_work":5,"kind":"lockfile","advice":"Don't hand-merge lockfiles: …"}]}
 ```
 

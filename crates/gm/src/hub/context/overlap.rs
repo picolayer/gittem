@@ -198,6 +198,48 @@ pub(super) fn in_flight(hub: &Hub, p: &Project, root: &Path, rels: &[String], it
     }
 }
 
+/// Other work in flight that adds a definition of a name this checkout's change adds too, in the
+/// same folder: after an edit to one of `rels` (where this checkout's definition is), or, with
+/// None, any.
+pub(super) fn twins(hub: &Hub, p: &Project, root: &Path, rels: Option<&[String]>, items: &mut Vec<Item>) {
+    let Some(r) = hub.conflicts.lock().unwrap().get(&p.id).cloned() else { return };
+    let me = canon(root);
+    let is_me = |id: &str| canon(Path::new(id)) == me;
+    let label = |id: &str| {
+        r.work.iter().find(|w| w.id == id).map_or_else(
+            || format!("`{id}`"),
+            |w| match w.pr {
+                Some(n) => format!("`{}` (PR #{n})", w.label),
+                None if w.kind == "worktree" => format!("`{}` (in `{}`)", w.label, w.id),
+                None => format!("`{}`", w.label),
+            },
+        )
+    };
+    for t in r.twins.iter().take(20) {
+        let (mine, other, theirs) = if is_me(&t.a) {
+            (&t.a_at, &t.b, &t.b_at)
+        } else if is_me(&t.b) {
+            (&t.b_at, &t.a, &t.a_at)
+        } else {
+            continue;
+        };
+        let file = mine.rsplit_once(':').map_or(mine.as_str(), |(f, _)| f);
+        if rels.is_some_and(|rels| !rels.iter().any(|r| r == file)) {
+            continue;
+        }
+        items.push(Item {
+            key: format!("twin:{}:{other}", t.name),
+            kind: "overlap",
+            text: format!(
+                "{} also adds `{}`, at `{theirs}`; yours is at `{mine}`. Whichever merges second defines it twice: use one, and agree which.",
+                label(other),
+                t.name
+            ),
+            reason: "two definitions of one name don't build in one package, or leave two copies to drift apart; the `conflicts` tool lists them".into(),
+        });
+    }
+}
+
 fn span((a, b): (u32, u32)) -> String {
     if a == b { a.to_string() } else { format!("{a}–{b}") }
 }
@@ -406,6 +448,13 @@ mod tests {
                         ranges: vec![[5, 5, 4, 6]],
                     }],
                 }],
+                twins: vec![crate::hub::conflicts::breaks::Twin {
+                    a: "/elsewhere/other".into(),
+                    b: me.clone(),
+                    name: "parse_rows".into(),
+                    a_at: "app.py:9".into(),
+                    b_at: "app.py:5".into(),
+                }],
                 ..Default::default()
             },
         );
@@ -417,7 +466,15 @@ mod tests {
             "{}",
             ed.text
         );
-        assert!(!ask("edited", "s2", Some("app.py")).text.contains("Other work in flight"), "once");
+        assert!(
+            ed.text.contains(
+                "`other-agent` (in `/elsewhere/other`) also adds `parse_rows`, at `app.py:9`; yours is at `app.py:5`."
+            ),
+            "{}",
+            ed.text
+        );
+        let again = ask("edited", "s2", Some("app.py")).text;
+        assert!(!again.contains("Other work in flight") && !again.contains("also adds"), "once: {again}");
         std::fs::remove_dir_all(&t).ok();
     }
 }

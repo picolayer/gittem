@@ -62,12 +62,13 @@ pub(super) async fn conflicts_view(State(hub): State<SharedHub>, Query(q): Query
                 let mine: Vec<_> = rep.overlaps.iter().filter(|o| o.a == w.id || o.b == w.id).collect();
                 let high = mine.iter().filter(|o| o.risk == "high").count();
                 let breaks = rep.breaks.iter().filter(|b| b.removes == w.id || b.user == w.id).count();
-                if mine.is_empty() && w.base_conflicts.is_empty() && breaks == 0 {
+                let twins = rep.twins.iter().filter(|t| t.a == w.id || t.b == w.id).count();
+                if mine.is_empty() && w.base_conflicts.is_empty() && breaks == 0 && twins == 0 {
                     return None;
                 }
                 Some(json!({
                     "id": w.id, "kind": w.kind, "pr": w.pr, "branch": w.branch,
-                    "high": high, "low": mine.len() - high, "rebase": w.base_conflicts.len(), "breaks": breaks,
+                    "high": high, "low": mine.len() - high, "rebase": w.base_conflicts.len(), "breaks": breaks, "twins": twins,
                 }))
             })
             .collect();
@@ -193,6 +194,7 @@ pub(super) async fn attention(State(hub): State<SharedHub>, Query(q): Query<Proj
             "rebase": r.work.iter().filter(|w| !w.base_conflicts.is_empty()).count(),
             "hotspots": r.hotspots.len(),
             "breaks": r.breaks.len(),
+            "twins": r.twins.len(),
             "work": r.work.len(),
             "computed_at": r.computed_at,
         })

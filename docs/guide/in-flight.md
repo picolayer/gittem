@@ -108,6 +108,8 @@ Each pass is cached per piece of work and per target diff, and reruns only when 
 
 **Before removing something:** after an edit removes or renames a definition the branch started with, the agent is told who still uses it where its checkout can't show it: other worktrees and open pull requests that start using it, and the uses the target branch gained since the checkout branched. `find_references` ends with the same list. A watch with the `conflict` event fires for a new break, and an agent's session starts with the breaks its work is part of.
 
+**Two agents writing the same helper:** when two pieces of work aimed at the same branch each add a definition of one new name in the same folder (two agents each writing `parseRows` next to each other), whichever merges second defines it twice, or keeps a second copy. The Conflicts page lists the pair under **Breaks**, each agent is told after the edit that adds it (and at session start), with where the other one's is, and a watch's `conflict` event fires.
+
 **Limits:** conflicts are textual, from diffs. Breaks are found by name, for definitions written on one line: a removal that changes behavior without changing a name isn't detected. A PR is only compared if its branch has been fetched.
 
 ## Watches

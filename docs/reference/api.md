@@ -706,7 +706,7 @@ Shown on **Home** (`/`) and as the sidebar's counts. One call returns a count pe
 
 `conflicts.breaks` counts work that removes what other work starts using.
 
-`GET /api/conflicts?summary=true` gives `{ project, computed_at, work: [{ id, kind, pr, branch, high, low, rebase, breaks }] }`, only for work with some risk. Worktree and Pull request rows use it for their conflict badges.
+`GET /api/conflicts?summary=true` gives `{ project, computed_at, work: [{ id, kind, pr, branch, high, low, rebase, breaks, twins }] }`, only for work with some risk. Worktree and Pull request rows use it for their conflict badges.
 
 ## Conflicts before they happen (`/api/conflicts`)
 
@@ -734,6 +734,7 @@ What it reports:
 - `hotspots[]`: files three or more pieces of work change. Each comes with advice for its kind: lockfile, changelog, generated, registry, migration or plain file.
 - `in_flight`: path → work, used for "who else is editing this file".
 - `breaks[]`: `{ removes, user, name, defined_in, used_at }`: work (`removes`) that stops defining a name other work (`user`) starts using at `used_at`. Only names of four letters or more the project defines once. A watch's `conflict` event fires for each new one.
+- `twins[]`: `{ a, b, name, a_at, b_at }`: two pieces of work aimed at the same branch that each add a definition of one new name in the same folder, at `a_at` and `b_at` (`path:line`). Only names of four letters or more the project doesn't define, and not conventional ones (`init`, `setUp`, `constructor`, …). Whichever merges second defines it twice, or keeps a second copy of one helper. A watch's `conflict` event fires for each new one.
 
 Query parameters:
 

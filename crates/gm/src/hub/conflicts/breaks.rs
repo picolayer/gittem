@@ -246,6 +246,10 @@ pub struct Uses {
     pub removed: Vec<(String, String)>,
     /// Defined by its added lines.
     pub defines: HashSet<String>,
+    /// Defined by its removed lines, changed or not.
+    was: HashSet<String>,
+    /// Where its added lines first define each name: (file, line).
+    defined_at: HashMap<String, (Arc<str>, u32)>,
     /// Used by its added lines, at the first place: name → (file, line).
     pub at: HashMap<String, (Arc<str>, u32)>,
     /// The file being read, shared by its names.
@@ -258,20 +262,22 @@ impl Uses {
         let (sign, code) = diff_line.split_at(1);
         let def = defines(file, code);
         if sign == "-" {
-            if let Some(n) = def
-                && !self.removed.iter().any(|(r, _)| r == n)
-            {
-                self.removed.push((n.to_string(), file.to_string()));
+            if let Some(n) = def {
+                self.was.insert(n.to_string());
+                if !self.removed.iter().any(|(r, _)| r == n) {
+                    self.removed.push((n.to_string(), file.to_string()));
+                }
             }
             return;
-        }
-        if let Some(n) = def {
-            self.defines.insert(n.to_string());
         }
         if self.file.as_deref() != Some(file) {
             self.file = Some(Arc::from(file));
         }
         let Some(f) = self.file.clone() else { return };
+        if let Some(n) = def {
+            self.defines.insert(n.to_string());
+            self.defined_at.entry(n.to_string()).or_insert_with(|| (f.clone(), line));
+        }
         for w in WORD.find_iter(code).map(|m| m.as_str()) {
             if Some(w) != def && self.at.len() < MAX_NAMES && !self.at.contains_key(w) {
                 self.at.insert(w.to_string(), (f.clone(), line));
@@ -283,6 +289,11 @@ impl Uses {
     pub(super) fn settle(&mut self) {
         let again = &self.defines;
         self.removed.retain(|(n, _)| !again.contains(n));
+    }
+
+    /// Where its added lines define `name` anew: not a definition they change.
+    pub fn adds(&self, name: &str) -> Option<&(Arc<str>, u32)> {
+        self.defined_at.get(name).filter(|_| !self.was.contains(name))
     }
 
     /// Where its added lines use `name`, unless it defines `name` itself.
@@ -329,6 +340,78 @@ pub(super) fn find(ids: &[&str], diffs: &[Diff], defined: &dyn Fn(&str) -> usize
     out
 }
 
+/// Names many modules define by convention: two pieces of work adding one is no news.
+const CONVENTIONAL: &[&str] = &[
+    "init",
+    "main",
+    "setup",
+    "setUp",
+    "tearDown",
+    "teardown",
+    "constructor",
+    "__init__",
+    "__str__",
+    "__repr__",
+    "toString",
+    "String",
+    "Error",
+    "default",
+    "Default",
+    "render",
+    "handler",
+    "index",
+    "props",
+    "Meta",
+    "Config",
+];
+
+/// Two pieces of work that each add a definition of the same new name.
+#[derive(Debug, Clone, Serialize)]
+pub struct Twin {
+    pub a: String,
+    pub b: String,
+    pub name: String,
+    /// Where each one defines it: `path:line`.
+    pub a_at: String,
+    pub b_at: String,
+}
+
+/// Pairs of work aimed at the same branch that each add a definition of one new name (four letters
+/// or more, not one the project defines) in the same folder: whichever merges second defines it
+/// twice, or keeps a second copy of one helper.
+pub(super) fn twins(ids: &[&str], diffs: &[Diff], defined: &dyn Fn(&str) -> usize) -> Vec<Twin> {
+    let dir = |f: &str| f.rsplit_once('/').map_or("", |(d, _)| d).to_string();
+    let mut out = Vec::new();
+    for (i, a) in diffs.iter().enumerate().filter(|(_, d)| !d.mass) {
+        let mut names: Vec<(&String, &(Arc<str>, u32))> =
+            a.names.defined_at.iter().filter(|(n, _)| !a.names.was.contains(*n)).collect();
+        names.sort();
+        for (name, (fa, la)) in names {
+            if name.len() < 4 || CONVENTIONAL.contains(&name.as_str()) || defined(name) > 0 {
+                continue;
+            }
+            for (j, b) in diffs.iter().enumerate().skip(i + 1) {
+                if b.mass || a.target != b.target {
+                    continue;
+                }
+                if let Some((fb, lb)) = b.names.adds(name)
+                    && dir(fa) == dir(fb)
+                {
+                    out.push(Twin {
+                        a: ids[i].to_string(),
+                        b: ids[j].to_string(),
+                        name: name.clone(),
+                        a_at: format!("{fa}:{la}"),
+                        b_at: format!("{fb}:{lb}"),
+                    });
+                }
+            }
+        }
+    }
+    out.truncate(100);
+    out
+}
+
 /// A watch's conflict: the work and branches it involves, its title and detail.
 pub type Conflict = (Vec<String>, String, String);
 
@@ -336,20 +419,34 @@ pub type Conflict = (Vec<String>, String, String);
 pub fn events(rep: &ConflictReport) -> Vec<(String, Conflict)> {
     let work: HashMap<&str, &super::Work> = rep.work.iter().map(|w| (w.id.as_str(), w)).collect();
     let label = |id: &str| work.get(id).map(|w| w.label.clone()).unwrap_or_else(|| id.to_string());
+    let involves = |ids: [&String; 2]| {
+        let mut v: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
+        v.extend(ids.iter().filter_map(|id| work.get(id.as_str())?.branch.clone()));
+        v
+    };
+    let twins = rep.twins.iter().map(|t| {
+        (
+            format!("twin|{}|{}|{}", t.a, t.b, t.name),
+            (
+                involves([&t.a, &t.b]),
+                format!("{} and {} both add `{}`", label(&t.a), label(&t.b), t.name),
+                format!("at {} and {}", t.a_at, t.b_at),
+            ),
+        )
+    });
     rep.breaks
         .iter()
         .map(|b| {
-            let mut involves = vec![b.removes.clone(), b.user.clone()];
-            involves.extend([&b.removes, &b.user].iter().filter_map(|id| work.get(id.as_str())?.branch.clone()));
             (
                 format!("break|{}|{}|{}", b.removes, b.user, b.name),
                 (
-                    involves,
+                    involves([&b.removes, &b.user]),
                     format!("{} removes `{}`, which {} starts using", label(&b.removes), b.name, label(&b.user)),
                     format!("defined in {}, used at {}", b.defined_in, b.used_at),
                 ),
             )
         })
+        .chain(twins)
         .collect()
 }
 
@@ -453,6 +550,41 @@ mod tests {
         let mut elsewhere = uses;
         elsewhere.target = Some("origin/release".into());
         assert!(find(&ids[..2], &[removes, elsewhere], &|_| 1).is_empty());
+    }
+
+    /// Two agents each writing the same new helper next to each other: said, with both places.
+    /// The same name changed (not added), added in another folder, or one the project already
+    /// has isn't.
+    #[test]
+    fn flags_work_that_adds_the_same_new_name() {
+        let add = |file: &str, at: u32| {
+            diff(&format!(
+                "diff --git a/{file} b/{file}\n--- a/{file}\n+++ b/{file}\n@@ -{at},0 +{at},4 @@\n+// getTyped reads a key as T.\n+func getTyped[T any](c *Context, key any) (t T) {{\n+\treturn\n+}}\n"
+            ))
+        };
+        let a = add("context.go", 1196);
+        let b = add("context.go", 1210);
+        assert_eq!(a.names.adds("getTyped"), Some(&(Arc::from("context.go"), 1197)));
+        let changed = diff(
+            "diff --git a/context.go b/context.go\n--- a/context.go\n+++ b/context.go\n@@ -40 +40 @@\n-func getTyped(c *Context) {\n+func getTyped(c *Context, k any) {\n",
+        );
+        assert_eq!(changed.names.adds("getTyped"), None, "changed, not added");
+        let other_dir = add("binding/form.go", 10);
+
+        let ids = ["/w/a", "/w/b", "/w/changed", "/w/binding"];
+        let all = [a.clone(), b.clone(), changed, other_dir];
+        let t = twins(&ids, &all, &|_| 0);
+        assert_eq!(t.len(), 1, "{t:?}");
+        assert_eq!(
+            (t[0].a.as_str(), t[0].b.as_str(), t[0].name.as_str(), t[0].a_at.as_str(), t[0].b_at.as_str()),
+            ("/w/a", "/w/b", "getTyped", "context.go:1197", "context.go:1211")
+        );
+        // The project has it already: whichever is the copy, it isn't new.
+        assert!(twins(&ids, &all, &|_| 1).is_empty());
+        // Work aimed at another branch meets it later, if ever.
+        let mut elsewhere = b;
+        elsewhere.target = Some("origin/release".into());
+        assert!(twins(&ids[..2], &[a, elsewhere], &|_| 0).is_empty());
     }
 
     #[test]

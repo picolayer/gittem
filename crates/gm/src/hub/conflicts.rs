@@ -100,6 +100,8 @@ pub struct ConflictReport {
     pub in_flight: BTreeMap<String, Vec<String>>,
     /// Work that removes a definition other work starts using.
     pub breaks: Vec<Break>,
+    /// Pairs of work that each add a definition of the same new name.
+    pub twins: Vec<breaks::Twin>,
     /// Per piece of work, the names its added lines use and define.
     #[serde(skip)]
     pub uses: HashMap<String, std::sync::Arc<Uses>>,
@@ -801,6 +803,7 @@ pub fn compute(
 
     let ids: Vec<&str> = items.iter().map(|it| it.work.id.as_str()).collect();
     let breaks = breaks::find(&ids, &diffs, defined);
+    let twins = breaks::twins(&ids, &diffs, defined);
     let uses =
         items.iter().zip(&diffs).map(|(it, d)| (it.work.id.clone(), std::sync::Arc::new(d.names.clone()))).collect();
 
@@ -813,6 +816,7 @@ pub fn compute(
         hotspots,
         in_flight,
         breaks,
+        twins,
         uses,
         computed_at: crate::sysdetect::now_ms(),
         duration_ms: start.elapsed().as_millis() as u64,

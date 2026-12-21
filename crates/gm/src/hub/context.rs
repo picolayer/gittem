@@ -458,6 +458,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
     match req.moment.as_str() {
         "session_start" => {
             session_start(hub, &p, &root, &mut items);
+            overlap::twins(hub, &p, &root, None, &mut items);
             base_red(&p.path, &root, &mut items);
             if settings(&root).agent_rules {
                 // Read the rule files now, so the first file read only matches paths.
@@ -502,12 +503,14 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
                 removed::removed(hub, &p, &idx, &root, rel, &mut items);
             }
             overlap::in_flight(hub, &p, &root, &ran, &mut items);
+            overlap::twins(hub, &p, &root, Some(&ran), &mut items);
         }
         "edited" => {
             if let Some(rel) = &rel {
                 edited(hub, &idx, &root, rel, &req.symbols, &mut items);
                 removed::removed(hub, &p, &idx, &root, rel, &mut items);
                 overlap::in_flight(hub, &p, &root, std::slice::from_ref(rel), &mut items);
+                overlap::twins(hub, &p, &root, Some(std::slice::from_ref(rel)), &mut items);
             }
         }
         "search" => search(hub, &idx, &root, req.pattern.as_deref().unwrap_or(""), settings(&root).hints, &mut items),

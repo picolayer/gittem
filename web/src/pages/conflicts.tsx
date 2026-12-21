@@ -178,15 +178,52 @@ function Body({
     const items = (r.breaks ?? []).filter(
       (b) => !focus || b.removes === focus || b.user === focus
     )
-    if (!items.length)
+    const twins = (r.twins ?? []).filter(
+      (t) => !focus || t.a === focus || t.b === focus
+    )
+    if (!items.length && !twins.length)
       return (
         <Empty>
           No work removes a function, class or constant that other work starts
-          using.
+          using, or adds one that other work adds too.
         </Empty>
       )
     return (
       <ul className="flex flex-col divide-y rounded-xl border bg-card">
+        {twins.map((t) => (
+          <li
+            key={`twin|${t.a}|${t.b}|${t.name}`}
+            className="flex flex-col gap-2 px-4 py-3"
+          >
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+              <WorkChip w={byId.get(t.a)} />
+              <span className="text-muted-foreground">and</span>
+              <WorkChip w={byId.get(t.b)} />
+              <span className="text-muted-foreground">both add</span>
+              <Mono className="text-[12px]">{t.name}</Mono>
+            </div>
+            <div className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted-foreground">
+              {[t.a_at, t.b_at].map((at) => {
+                const [path, line] = splitAt(at)
+                return (
+                  <span key={at} className="min-w-0 truncate">
+                    at{" "}
+                    <Link
+                      to={fileHref(path, line)}
+                      className="font-mono hover:text-foreground"
+                    >
+                      {at}
+                    </Link>
+                  </span>
+                )
+              })}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Whichever merges second defines it twice, or keeps a second copy
+              of one helper. Use one, and agree which.
+            </p>
+          </li>
+        ))}
         {items.map((b) => {
           const [path, line] = splitAt(b.used_at)
           return (
@@ -395,7 +432,7 @@ export function ConflictsPage() {
   const high = r?.overlaps.filter((o) => o.risk === "high").length ?? 0
   const rebase = r?.work.filter((w) => w.base_conflicts.length).length ?? 0
   const prs = r?.work.filter((w) => w.kind === "pull_request").length ?? 0
-  const breaks = r?.breaks?.length ?? 0
+  const breaks = (r?.breaks?.length ?? 0) + (r?.twins?.length ?? 0)
 
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "likely", label: "Likely conflicts", count: r ? high : undefined },
@@ -436,7 +473,7 @@ export function ConflictsPage() {
           icon={UnlinkIcon}
           tone={breaks > 0 ? "warning" : "default"}
           value={r ? num(breaks) : "—"}
-          hint="removes what other work uses"
+          hint="removes what other work uses, or adds it too"
         />
         <Stat
           label="Needs a rebase"
@@ -502,9 +539,10 @@ export function ConflictsPage() {
             branch's current numbering. Two changes to the same or touching
             lines conflict; the same edit on both sides doesn't. A break is work
             that stops defining a name (four letters or more, defined once in
-            the project) that other work starts using. Agents ask through the
-            MCP tool <Mono>conflicts</Mono> before they edit, and can be woken
-            by a{" "}
+            the project) that other work starts using, or two pieces of work
+            that each add a definition of one new name in the same folder.
+            Agents are told after their edits; they can also ask through the MCP
+            tool <Mono>conflicts</Mono> before they edit, and be woken by a{" "}
             <Link to="/watches" className="underline">
               watch
             </Link>{" "}
