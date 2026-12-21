@@ -48,6 +48,10 @@ pub struct ShellCommand {
 pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
     let (mut out, mut cmd, mut word) = (Vec::<ShellCommand>::new(), Vec::new(), None::<String>);
     let (mut piped, mut prev) = (false, '\0');
+    // Open parentheses: a subshell's holds the number of its first command, `$(` and the like None.
+    let mut parens: Vec<Option<usize>> = Vec::new();
+    // The first command of the subshell that just closed: a `&` after it is for all of them.
+    let mut group: Option<usize> = None;
     // Here-documents opened on this line, read after its newline: (delimiter, tabs stripped).
     let mut heredocs: Vec<(String, bool)> = Vec::new();
     let mut it = line.chars().peekable();
@@ -113,14 +117,36 @@ pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
             }
             // `2>&1`, `>&2` and `&>log` redirect; they don't end a command.
             '&' if matches!(prev, '>' | '<') || it.peek() == Some(&'>') => word.get_or_insert_with(String::new).push(c),
+            '(' if word.is_none() && cmd.is_empty() => parens.push(Some(out.len())),
+            '(' => {
+                parens.push(None);
+                word.get_or_insert_with(String::new).push(c);
+            }
+            // The end of a subshell; any other `)` (`$(…)`, a `case` label) is part of its word.
+            ')' if parens.pop().flatten().is_some_and(|first| {
+                group = Some(first);
+                true
+            }) =>
+            {
+                cmd.extend(word.take());
+                if !cmd.is_empty() {
+                    out.push(ShellCommand { words: std::mem::take(&mut cmd), piped, background: false });
+                }
+            }
             '|' | ';' | '&' | '\n' => {
                 cmd.extend(word.take());
+                // What follows a subshell can only be its redirections: `(npm run dev) >log &`.
+                let group = group.take();
+                if group.is_some() {
+                    cmd.clear();
+                }
                 // A lone `&` ends a command that runs in the background; `&&` and `|&` don't.
                 let background = c == '&' && prev != '&' && prev != '|' && it.peek() != Some(&'&');
                 if !cmd.is_empty() {
                     out.push(ShellCommand { words: std::mem::take(&mut cmd), piped, background });
-                } else if background && let Some(last) = out.last_mut() {
-                    last.background = true;
+                } else if background {
+                    let first = group.unwrap_or(out.len().saturating_sub(1));
+                    out[first..].iter_mut().for_each(|c| c.background = true);
                 }
                 // A lone `|` (or `|&`) pipes; `||` runs the next command on its own.
                 if !(c == '&' && prev == '|') {
@@ -145,7 +171,7 @@ pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
         prev = c;
     }
     cmd.extend(word.take());
-    if !cmd.is_empty() {
+    if !cmd.is_empty() && group.is_none() {
         out.push(ShellCommand { words: cmd, piped, background: false });
     }
     out
@@ -316,6 +342,15 @@ mod tests {
         // here-string.
         assert_eq!(shell_commands("cat <<-END | wc -l\n\tx & y\n\tEND\nls").len(), 3);
         assert_eq!(shell_commands("cat <<EOF\na & b").len(), 1);
+        // A subshell's parentheses aren't its commands', and a `&` after it is for all of them.
+        let read = |l: &str| {
+            let cmds = shell_commands(l).into_iter();
+            cmds.map(|c| format!("{}{}", c.words.join(" "), if c.background { " &" } else { "" })).collect::<Vec<_>>()
+        };
+        assert_eq!(read("ls; (cd web && npm run dev) >log 2>&1 & wait"), ["ls", "cd web &", "npm run dev &", "wait"]);
+        assert_eq!(read("(make | tail -3)\nls &"), ["make", "tail -3", "ls &"]);
+        assert_eq!(read("echo $(date) a(b) & x"), ["echo $(date) a(b) &", "x"]);
+        assert_eq!(read("dnf) dnf install -y git ;;"), ["dnf) dnf install -y git"]);
         assert_eq!(shell_commands("grep x <<< \"a & b\"")[0].words, ["grep", "x", "a & b"]);
     }
 }

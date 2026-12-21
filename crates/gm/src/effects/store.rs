@@ -66,6 +66,10 @@ impl Store {
         // Earlier versions offered `pkill -f`, which stops every process with that command line.
         for e in entries.iter_mut().filter(|e| e.effect.kind == "background" && e.effect.pid.is_none()) {
             e.effect.undo = None;
+            // And didn't keep the command's words, which tell when it ended.
+            if e.effect.argv.is_empty() {
+                e.effect.argv = super::background::argv_of(&e.effect.what);
+            }
         }
         Store { file, entries: Mutex::new(entries) }
     }
@@ -147,14 +151,10 @@ impl Store {
 
     /// Close the background processes that have ended.
     pub fn close_exited(&self) {
-        let ended: Vec<String> = self
-            .list(|e| e.open() && e.effect.pid.is_some())
-            .into_iter()
-            .filter(|e| super::exited(&e.effect))
-            .map(|e| e.id)
-            .collect();
-        for id in ended {
-            self.close(&id, "exited");
+        let open = self.list(|e| e.open() && e.effect.kind == "background");
+        let effects: Vec<Effect> = open.iter().map(|e| e.effect.clone()).collect();
+        for (e, _) in open.iter().zip(super::exited(&effects)).filter(|(_, ended)| *ended) {
+            self.close(&e.id, "exited");
         }
     }
 

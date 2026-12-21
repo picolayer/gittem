@@ -53,12 +53,39 @@ pub fn locate(effects: Vec<Effect>, command: &str, cwd: &Path) -> Vec<Effect> {
     effects.into_iter().filter_map(of).collect()
 }
 
-/// Whether the process of a background effect has ended (its number may be another's by now).
-/// Says nothing of one whose process isn't known.
-pub fn exited(e: &Effect) -> bool {
-    let Some(pid) = e.pid.map(Pid::from_u32) else { return false };
-    let Some(sys) = processes(ProcessesToUpdate::Some(&[pid])) else { return false };
-    sys.process(pid).is_none_or(|p| !alive(p) || e.started.is_some_and(|s| s != p.start_time()))
+/// For each background effect, whether its process has ended (its number may be another's by
+/// now). One whose process isn't known has ended when nothing runs its command line.
+pub fn exited(effects: &[Effect]) -> Vec<bool> {
+    let pids: Vec<Pid> = effects.iter().filter_map(|e| e.pid.map(Pid::from_u32)).collect();
+    let by_command = effects.iter().any(|e| e.pid.is_none() && !e.argv.is_empty());
+    if pids.is_empty() && !by_command {
+        return vec![false; effects.len()];
+    }
+    let which = if by_command { ProcessesToUpdate::All } else { ProcessesToUpdate::Some(&pids) };
+    let Some(sys) = processes(which) else { return vec![false; effects.len()] };
+    let ended = |e: &Effect| match e.pid.map(Pid::from_u32) {
+        Some(pid) => sys.process(pid).is_none_or(|p| !alive(p) || e.started.is_some_and(|s| s != p.start_time())),
+        None => !e.argv.is_empty() && !sys.processes().values().any(|p| alive(p) && starts(&words(p), &e.argv)),
+    };
+    effects.iter().map(ended).collect()
+}
+
+/// The command of a background effect recorded before its words were kept, from its text. The
+/// text was cut at 120 characters, maybe in a word, and could hold a subshell's parentheses.
+pub(super) fn argv_of(what: &str) -> Vec<String> {
+    let Some((cmd, _)) = what.strip_prefix(super::LEFT_RUNNING).and_then(|w| w.rsplit_once('`')) else { return vec![] };
+    let mut words = crate::text::shell_commands(cmd).into_iter().next().map(|c| c.words).unwrap_or_default();
+    if cmd.chars().count() >= super::WHAT_CHARS {
+        words.pop();
+    }
+    if let Some(w) = words.first_mut() {
+        *w = w.trim_start_matches('(').to_string();
+    }
+    if let Some(w) = words.last_mut().filter(|w| !w.contains('(')) {
+        *w = w.trim_end_matches(')').to_string();
+    }
+    words.retain(|w| !w.is_empty());
+    words
 }
 
 fn processes(which: ProcessesToUpdate<'_>) -> Option<System> {
@@ -84,6 +111,15 @@ fn split<S: AsRef<str>>(args: impl Iterator<Item = S>) -> Vec<String> {
 /// Whether a process with the command line `have` is `argv` running: itself, by another name of
 /// its program (`python3` is `…/Python`), or as a script its interpreter runs (`node …/vite`).
 fn runs(have: &[String], argv: &[String]) -> bool {
+    matches(have, argv, |have, args| have == args)
+}
+
+/// [`runs`], with more arguments after `argv`'s allowed.
+fn starts(have: &[String], argv: &[String]) -> bool {
+    matches(have, argv, |have, args| have.starts_with(args))
+}
+
+fn matches(have: &[String], argv: &[String], same: fn(&[String], &[String]) -> bool) -> bool {
     let want = split(argv.iter());
     let base = |w: &str| w.rsplit('/').next().unwrap_or(w).to_lowercase();
     let (Some((prog, args)), Some(first)) = (want.split_first(), have.first()) else { return false };
@@ -94,8 +130,8 @@ fn runs(have: &[String], argv: &[String]) -> bool {
     }
     let at = have.iter().take(3).position(|w| base(w) == base(prog));
     match at {
-        Some(i) => have[i + 1..] == *args,
-        None => !args.is_empty() && have[1..] == *args,
+        Some(i) => same(&have[i + 1..], args),
+        None => !args.is_empty() && same(&have[1..], args),
     }
 }
 
@@ -118,6 +154,16 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_command_of_older_entries() {
+        let of = |cmd: &str| argv_of(&format!("{}{cmd}`", super::super::LEFT_RUNNING)).join(" ");
+        assert_eq!(of("tail '-12)'"), "tail -12");
+        assert_eq!(of("'(npm' run dev"), "npm run dev");
+        assert_eq!(of("grep -E '^ok|FAILED)'"), "grep -E ^ok|FAILED");
+        assert_eq!(of(&format!("serve {} --por", "x".repeat(108))), format!("serve {}", "x".repeat(108)));
+        assert!(argv_of("installed `jq`").is_empty());
+    }
+
+    #[test]
     fn a_background_process_is_named_by_its_pid_and_folder() {
         let base = std::env::temp_dir().join(format!("gm-bg-{}", uuid::Uuid::new_v4().simple()));
         let (mine, theirs) = (base.join("mine"), base.join("theirs"));
@@ -126,6 +172,7 @@ mod tests {
         // Made here, so no other command line holds it.
         let secs = format!("3{}.25", uuid::Uuid::new_v4().as_u128() % 1_000_000);
         let start = |d: &Path| std::process::Command::new("sleep").arg(&secs).current_dir(d).spawn().unwrap();
+        let exited = |e: &Effect| super::exited(std::slice::from_ref(e))[0];
         let effects = || {
             vec![Effect {
                 argv: vec!["sleep".into(), secs.clone()],
@@ -148,6 +195,7 @@ mod tests {
         assert!(exited(&found[0]) && !exited(&unsure[0]));
         other.kill().unwrap();
         other.wait().unwrap();
+        assert!(exited(&unsure[0]), "nothing runs that command line any more");
         std::fs::remove_dir_all(&base).unwrap();
     }
 }

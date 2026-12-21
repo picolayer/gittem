@@ -40,9 +40,13 @@ pub struct Effect {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started: Option<u64>,
     /// The command sent to the background, to find its process by.
-    #[serde(skip)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub argv: Vec<String>,
 }
+
+/// How a background effect's text starts, and how much of its command follows.
+const LEFT_RUNNING: &str = "left running in the background: `";
+const WHAT_CHARS: usize = 120;
 
 fn effect(kind: &str, what: String, undo: Option<String>) -> Effect {
     Effect { kind: kind.into(), what, undo, ..Default::default() }
@@ -115,8 +119,7 @@ pub fn recognize(command: &str, output: &str) -> Vec<Effect> {
         }
         // A long-running program sent to the background, unless it is one of the above.
         if background && out.len() == before && !matches!(prog, "gm" | "gittem" | "sleep" | "wait") {
-            let what =
-                format!("left running in the background: `{}`", line(rest).chars().take(120).collect::<String>());
+            let what = format!("{LEFT_RUNNING}{}`", line(rest).chars().take(WHAT_CHARS).collect::<String>());
             let argv = rest.iter().map(|w| w.to_string()).collect();
             out.push(Effect { argv, ..effect("background", what, None) });
         }

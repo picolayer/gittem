@@ -72,6 +72,7 @@ fn reads_what_a_command_leaves_outside_the_repository() {
     assert_eq!(one("python -m http.server 8000 &", "").kind, "background");
     assert!(recognize("gm wait --pr 4 --until ready &", "").is_empty(), "it ends on its own");
     assert!(recognize("make build && make test", "").is_empty());
+    assert_eq!(one("(npm run dev) >dev.log 2>&1 &", "").argv, ["npm", "run", "dev"]);
     assert_eq!(undo("tmux new -d -s api 'make run'", ""), "tmux kill-session -t api");
     assert_eq!(undo("git worktree add ../wt-fix -b fix", ""), "git worktree remove ../wt-fix");
 }
