@@ -1,41 +1,51 @@
 import { useCallback, useEffect, useEffectEvent, useState } from "react"
+
 import { errorText } from "@/lib/errors"
+import { currentProjectId, useHub } from "./store"
 
 interface Slot<T> {
   key: string | null
+  /** The project the data is of: another project's is never shown. */
+  project: string | null
   data: T | null
   error: string | null
 }
 
 /**
- * Tiny data hook for on-demand API reads. Re-runs when `deps` change.
- * Keeps the previous data while a new request is in flight.
+ * Tiny data hook for on-demand API reads. Re-runs when `deps` or the current project change.
+ * Keeps the previous data while a new request is in flight, or when it fails, but only within
+ * one project: after a switch, `data` is null until the new project answers.
  */
 export function useApi<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [nonce, setNonce] = useState(0)
-  const key = `${JSON.stringify(deps)}#${nonce}`
+  const project = useHub(currentProjectId)
+  const key = `${JSON.stringify([project, ...deps])}#${nonce}`
   const [slot, setSlot] = useState<Slot<T>>({
     key: null,
+    project: null,
     data: null,
     error: null,
   })
 
   // The latest `fn`, without re-running the request when only its closure changed.
   const load = useEffectEvent(fn)
+  const settle = useEffectEvent((data: T | null, error: string | null) =>
+    setSlot((s) => ({
+      key,
+      project,
+      data: error === null || s.project !== project ? data : s.data,
+      error,
+    }))
+  )
 
   useEffect(() => {
     let alive = true
     load().then(
       (data) => {
-        if (alive) setSlot({ key, data, error: null })
+        if (alive) settle(data, null)
       },
       (e: unknown) => {
-        if (alive)
-          setSlot((s) => ({
-            key,
-            data: s.data,
-            error: errorText(e),
-          }))
+        if (alive) settle(null, errorText(e))
       }
     )
     return () => {
@@ -46,7 +56,7 @@ export function useApi<T>(fn: () => Promise<T>, deps: unknown[]) {
   const reload = useCallback(() => setNonce((n) => n + 1), [])
   const current = slot.key === key
   return {
-    data: slot.data,
+    data: slot.project === project ? slot.data : null,
     error: current ? slot.error : null,
     loading: !current,
     reload,
