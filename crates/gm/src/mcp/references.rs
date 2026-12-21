@@ -488,9 +488,16 @@ fn aliases<'a>(name: &str, refs: impl Iterator<Item = &'a (String, u64, String, 
     else {
         return vec![];
     };
+    // `import { name as other }`, `from m import name as other`, `use m::name as other`.
+    let Ok(renamed) =
+        regex::Regex::new(&format!(r"^(?:import|from|use|pub use|export)\b.*\b{}\s+as\s+(\w+)", regex::escape(name)))
+    else {
+        return vec![];
+    };
     let mut out: Vec<String> = Vec::new();
     for r in refs {
-        if let Some(m) = re.captures(r.3.trim()).and_then(|c| c.get(1))
+        let line = r.3.trim();
+        if let Some(m) = re.captures(line).or_else(|| renamed.captures(line)).and_then(|c| c.get(1))
             && m.as_str() != name
         {
             let line = format!(

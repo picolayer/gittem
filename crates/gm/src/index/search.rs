@@ -121,6 +121,33 @@ impl CodeIndex {
         out
     }
 
+    /// The TypeScript and JavaScript files that hand on `name` from the file `def`, directly or
+    /// through one another: `export { name } from`, `export * from`, or an import and an
+    /// `export { name }`. A file importing one of these (a barrel) reaches the definition.
+    fn script_reexporters(&self, def: usize, name: &str) -> std::collections::HashSet<usize> {
+        let mut out = std::collections::HashSet::new();
+        let n = regex::escape(name);
+        let Ok(hands_on) = regex::Regex::new(&format!(
+            r"\bexport\s*(?:type\s*)?(?:\*\s*from\b|\{{[^{{}}]*(?:^|[^\w$]){n}(?:[^\w$][^{{}}]*)?\}})"
+        )) else {
+            return out;
+        };
+        let imports = self.imports();
+        let mut from = std::collections::HashSet::from([def]);
+        while !from.is_empty() {
+            let next: std::collections::HashSet<usize> = (0..self.files.len())
+                .filter(|i| *i != def && !out.contains(i))
+                .filter(|&i| {
+                    imports.get(i).and_then(Option::as_ref).is_some_and(|set| !set.is_disjoint(&from))
+                        && hands_on.is_match(&self.files[i].content)
+                })
+                .collect();
+            out.extend(&next);
+            from = next;
+        }
+        out
+    }
+
     /// Uses of a symbol's name, each with the symbol it sits in, files that import the
     /// definition's file first. Other definitions of the same name are left out.
     /// Returns (references, how many there are in all, how many of those are unlinked).
@@ -175,6 +202,12 @@ impl CodeIndex {
         let reexporters = match def_file {
             Some(d) if self.files[d].lang == Lang::Python && sym.container.is_none() => {
                 self.python_reexporters(d, &sym.name)
+            }
+            Some(d)
+                if matches!(self.files[d].lang, Lang::TypeScript | Lang::Tsx | Lang::JavaScript)
+                    && sym.container.is_none() =>
+            {
+                self.script_reexporters(d, &sym.name)
             }
             _ => Default::default(),
         };
@@ -264,4 +297,42 @@ impl CodeIndex {
 fn is_subsequence(q: &str, s: &str) -> bool {
     let mut it = s.chars();
     q.chars().all(|c| it.any(|x| x == c))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn references_follow_barrels() {
+        let t = std::env::temp_dir().join(format!("gm-barrel-{}", uuid::Uuid::new_v4()));
+        for (p, s) in [
+            ("src/lib/money.ts", "export function formatPrice(cents: number) {\n  return cents;\n}\n"),
+            (
+                "src/lib/index.ts",
+                "export {\n  formatPrice,\n} from \"./money\";\nexport { formatDate } from \"./dates\";\n",
+            ),
+            ("src/lib/dates.ts", "export function formatDate() {\n  return 1;\n}\n"),
+            ("src/all.ts", "export * from \"./lib\";\n"),
+            ("src/app/barrel.ts", "import { formatPrice } from \"../lib\";\nexport const a = formatPrice(1);\n"),
+            ("src/app/twice.ts", "import { formatPrice } from \"../all\";\nexport const b = formatPrice(2);\n"),
+            // Another module's function of the same name.
+            ("src/app/other.ts", "import { formatPrice } from \"./own\";\nexport const c = formatPrice(3);\n"),
+            ("src/app/own.ts", "export const formatPrice = (n: number) => n;\n"),
+        ] {
+            std::fs::create_dir_all(t.join(p).parent().unwrap()).unwrap();
+            std::fs::write(t.join(p), s).unwrap();
+        }
+        let idx = CodeIndex::build(&t).unwrap();
+        std::fs::remove_dir_all(&t).unwrap();
+        let id = idx.symbols_in("src/lib/money.ts")[0].id.clone();
+        let (refs, _, unlinked) = idx.references(idx.symbol_by_id(&id).unwrap(), 50, false);
+        let files: std::collections::BTreeSet<&str> = refs.iter().map(|r| r.path.as_str()).collect();
+        assert_eq!(
+            files.into_iter().collect::<Vec<_>>(),
+            ["src/app/barrel.ts", "src/app/twice.ts", "src/lib/index.ts"],
+            "{refs:?}"
+        );
+        assert_eq!(unlinked, 2);
+    }
 }
