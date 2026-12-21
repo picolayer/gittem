@@ -40,6 +40,20 @@ pub fn tag(s: &Settings, version: &str) -> String {
     s.tag.as_deref().unwrap_or("v{version}").replace("{version}", version)
 }
 
+/// The version a manifest (TOML or JSON) gives, where a release would set it.
+pub fn version_in(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    if path.extension().is_some_and(|e| e == "json") {
+        return serde_json::from_str::<serde_json::Value>(&text).ok()?["version"].as_str().map(String::from);
+    }
+    let doc: toml_edit::DocumentMut = text.parse().ok()?;
+    let tables: [&[&str]; 4] = [&["package"], &["workspace", "package"], &["project"], &["tool", "poetry"]];
+    tables.iter().find_map(|path| {
+        let table = path.iter().try_fold(doc.as_item(), |i, k| i.get(k))?;
+        table.get("version")?.as_str().map(String::from)
+    })
+}
+
 /// The newest release tag HEAD contains.
 pub fn last_tag(root: &Path, s: &Settings) -> Option<String> {
     let pattern = tag(s, "[0-9]*");

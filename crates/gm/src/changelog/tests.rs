@@ -27,6 +27,30 @@ fn g(dir: &Path, args: &[&str]) {
     assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
 }
 
+/// A project that has released before it had a changelog goes on from there.
+#[test]
+fn the_next_version_follows_the_tag_or_the_manifest() {
+    let t = std::env::temp_dir().join(format!("gm-version-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(t.join(".gittem/changes")).unwrap();
+    g(&t, &["init", "-q"]);
+    std::fs::write(t.join(".gittem/changes/x.md"), "---\ntype: changed\nbreaking: true\n---\nIt takes a rate.\n")
+        .unwrap();
+    let next = || release(&t, None, true).unwrap().version;
+    assert_eq!(next(), "0.1.0");
+    std::fs::write(t.join("package.json"), "{\"version\": \"2.3.4\"}\n").unwrap();
+    assert_eq!(next(), "3.0.0");
+    g(&t, &["add", "."]);
+    g(&t, &["commit", "-qm", "base"]);
+    g(&t, &["tag", "v1.0.0"]);
+    assert_eq!(next(), "2.0.0");
+    std::fs::write(t.join(".gittem/project.yaml"), "release:\n  tag: app@{version}\n").unwrap();
+    g(&t, &["tag", "app@4.1.0"]);
+    assert_eq!(next(), "5.0.0");
+    std::fs::write(t.join("CHANGELOG.md"), "# Changelog\n\n## [6.0.0] - 2026-01-01\n").unwrap();
+    assert_eq!(next(), "7.0.0");
+    std::fs::remove_dir_all(&t).unwrap();
+}
+
 #[test]
 fn diff_entries_check_and_release() {
     let t = std::env::temp_dir().join(format!("gm-changelog-{}", std::process::id()));

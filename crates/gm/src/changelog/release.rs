@@ -16,6 +16,34 @@ pub fn current_version(changelog: &str) -> Option<(u64, u64, u64)> {
     })
 }
 
+/// `x.y.z` in a tag or a manifest's version, without what surrounds it.
+fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
+    let v = v.trim().trim_start_matches('v').split(['-', '+']).next()?;
+    let mut p = v.split('.').map(|x| x.parse::<u64>().ok());
+    Some((p.next()??, p.next()??, p.next().flatten().unwrap_or(0)))
+}
+
+/// The version the project is at, and where it says so: the changelog's newest section, else the
+/// newest release tag, else its manifest.
+pub fn version_now(root: &Path, changelog: &str, s: &crate::release::Settings) -> Option<((u64, u64, u64), String)> {
+    if let Some(v) = current_version(changelog) {
+        return Some((v, FILE.into()));
+    }
+    if let Some(tag) = crate::release::last_tag(root, s) {
+        let shape = crate::release::tag(s, "\0");
+        let (before, after) = shape.split_once('\0').unwrap_or((&shape, ""));
+        let v = tag.strip_prefix(before).and_then(|t| t.strip_suffix(after)).and_then(parse_version);
+        if let Some(v) = v {
+            return Some((v, format!("the tag {tag}")));
+        }
+    }
+    let named = s.files.iter().map(String::as_str);
+    named.chain(["package.json", "Cargo.toml", "pyproject.toml"]).find_map(|f| {
+        let v = crate::release::version_in(&root.join(f))?;
+        Some((parse_version(&v)?, f.to_string()))
+    })
+}
+
 /// The next version for a bump. Before 1.0 a breaking change bumps the minor version.
 pub fn next_version((ma, mi, pa): (u64, u64, u64), bump: Bump) -> (u64, u64, u64) {
     match bump {
@@ -79,17 +107,18 @@ pub fn release(root: &Path, version: Option<&str>, dry_run: bool) -> Result<Rele
     let path = root.join(FILE);
     let existing = std::fs::read_to_string(&path).unwrap_or_default();
     let bump = es.iter().map(Entry::bump).max().unwrap_or(Bump::Patch);
+    let settings = crate::release::settings(root)?;
     let version = match version {
         Some(v) => v.trim_start_matches('v').to_string(),
         None => {
-            let (a, b, c) = next_version(current_version(&existing).unwrap_or((0, 0, 0)), bump);
+            let now = version_now(root, &existing, &settings).map_or((0, 0, 0), |(v, _)| v);
+            let (a, b, c) = next_version(now, bump);
             format!("{a}.{b}.{c}")
         }
     };
     if existing.contains(&format!("## [{version}]")) {
         bail!("{FILE} already has a section for {version}");
     }
-    let settings = crate::release::settings(root)?;
     let tag = crate::release::tag(&settings, &version);
     // Every version file must take the version before anything is written.
     let files = crate::release::set_versions(root, &settings.files, &version, true)?;

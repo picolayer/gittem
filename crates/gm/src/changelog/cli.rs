@@ -8,7 +8,7 @@ use crate::git;
 
 use super::diff::{diff, render_diff};
 use super::entries::{add, check, draft, entries};
-use super::release::{current_version, next_version, release};
+use super::release::{next_version, release, version_now};
 use super::{Bump, DIR, Entry, FILE};
 
 /// `gm changelog`.
@@ -164,15 +164,17 @@ pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
         Cmd::Pending { json } => {
             let (es, bad) = entries(&root);
             let bump = es.iter().map(Entry::bump).max().unwrap_or_default();
-            let cur = current_version(&std::fs::read_to_string(root.join(FILE)).unwrap_or_default());
+            let settings = crate::release::settings(&root)?;
+            let (cur, cur_from) =
+                version_now(&root, &std::fs::read_to_string(root.join(FILE)).unwrap_or_default(), &settings).unzip();
             let next = next_version(cur.unwrap_or((0, 0, 0)), bump);
-            let commits = crate::release::commits(&root, &crate::release::settings(&root)?);
+            let commits = crate::release::commits(&root, &settings);
             let notes = commits.as_ref().map(|c| crate::release::disagreements(c, bump)).unwrap_or_default();
             if json {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(
-                        &serde_json::json!({ "entries": es.iter().map(|e| serde_json::json!({ "id": e.id, "type": e.kind, "breaking": e.breaking, "scope": e.scope, "text": e.text })).collect::<Vec<_>>(), "invalid": bad, "bump": bump, "current": cur.map(|(a, b, c)| format!("{a}.{b}.{c}")), "next": format!("{}.{}.{}", next.0, next.1, next.2), "commits": commits, "notes": notes })
+                        &serde_json::json!({ "entries": es.iter().map(|e| serde_json::json!({ "id": e.id, "type": e.kind, "breaking": e.breaking, "scope": e.scope, "text": e.text })).collect::<Vec<_>>(), "invalid": bad, "bump": bump, "current": cur.map(|(a, b, c)| format!("{a}.{b}.{c}")), "current_from": cur_from, "next": format!("{}.{}.{}", next.0, next.1, next.2), "commits": commits, "notes": notes })
                     )?
                 );
             } else {
@@ -189,13 +191,17 @@ pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
                     println!("invalid: {b}");
                 }
                 println!(
-                    "{} entr{}; next version {}.{}.{} ({})",
+                    "{} entr{}; next version {}.{}.{} ({}{})",
                     es.len(),
                     if es.len() == 1 { "y" } else { "ies" },
                     next.0,
                     next.1,
                     next.2,
-                    bump.name()
+                    bump.name(),
+                    match (&cur, &cur_from) {
+                        (Some((a, b, c)), Some(from)) => format!(" from {a}.{b}.{c}, by {from}"),
+                        _ => String::new(),
+                    }
                 );
                 if let Some(c) = &commits {
                     println!(
