@@ -173,6 +173,7 @@
       <li><a href="#remote">Tests on another machine</a></li>
       <li><a href="#ci">CI</a></li>
       <li><a href="#conflicts">Conflicts</a></li>
+      <li><a href="#agents">Agents side by side</a></li>
       <li><a href="#session">Effects and resources</a></li>
       <li><a href="#private">A private repository</a></li>
       <li><a href="#gaps">Not compared yet</a></li>
@@ -201,7 +202,8 @@
             <tr><th scope="row"><a href="#ci">Why CI failed</a></th><td><code>ci_failure</code></td><td>the job's log</td><td>156 times smaller; 19 lines median</td><td>4 of 33 runs had no log to read</td></tr>
             <tr><th scope="row"><a href="#ci">Knowing when CI is done</a></th><td><code>gm wait</code></td><td>polling (<code>gh run watch</code>, every 3 s)</td><td>woke 0.21 s after a job failed</td><td>–</td></tr>
             <tr><th scope="row"><a href="#ci">Whether a pull request is ready</a></th><td><code>ready</code></td><td>GitHub's merge state</td><td>agreed wherever GitHub's answer doesn't depend on who asks</td><td>no required checks: any failing check means "not ready"</td></tr>
-            <tr><th scope="row"><a href="#conflicts">Work that breaks other work</a></th><td>conflicts</td><td>finding out at merge</td><td>flagged in 4–10 s on 38 repositories in 11 languages</td><td>a Go constant continued in a block isn't counted</td></tr>
+            <tr><th scope="row"><a href="#conflicts">Work that breaks other work</a></th><td>conflicts</td><td>finding out at merge</td><td>flagged in 4–10 s on 38 repositories in 11 languages</td><td>minified JavaScript: one definition a line at most</td></tr>
+            <tr><th scope="row"><a href="#agents">Two agents on overlapping changes</a></th><td>context hooks</td><td>Claude Code in worktrees, nothing else</td><td>27 of 27 merged first try, against 18 of 27; no conflicts at merge, against 9</td><td>15 runs a side, one model, three repositories; 6% more tokens</td></tr>
             <tr><th scope="row"><a href="#session">What a session left behind</a></th><td>effects</td><td>the agent's transcript</td><td>73 of 2,466 commands flagged, all lasting</td><td>a push or new PR needs the command's output</td></tr>
             <tr><th scope="row"><a href="#session">Docker only when it's needed</a></th><td>resources</td><td>leaving it running</td><td>17 of 2,466 commands needed it; 10–17 ms a command</td><td>Docker only, so far</td></tr>
           </tbody>
@@ -557,6 +559,43 @@
         <li>Names shorter than 4 letters are never flagged, and neither are locals inside function bodies.</li>
       </ul></div>
       <p class="rerun">Rerun: <code>python3 bench/features/run.py --feature breaks</code>.</p>
+    </section>
+
+    <section id="agents">
+      <div class="label">agents · side by side</div>
+      <h2>Agents that step on each other</h2>
+      <p class="what">Two Claude Code agents (Haiku 5.5) work at once on one repository, each in its own worktree, each on the task of a real pull request: two that changed the same lines upstream. A merge queue lands each branch when its agent stops, so whichever finishes second meets the other's change, and an agent whose merge conflicts gets one more session to resolve it. In one scenario <code>main</code> moves under a single agent instead. Both arms run the same model, prompt and repository at the same commit; the gittem arm also has gittem's hooks and tools. Five scenarios on gin, hono and flask, each three times per arm, in a VM of their own.</p>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Scenario</th><th scope="col">What happens</th><th scope="col" class="n">First try, without</th><th scope="col" class="n">with gittem</th><th scope="col" class="n">Conflicts, without</th><th scope="col" class="n">with gittem</th></tr></thead>
+          <tbody>
+            <tr><th scope="row" class="nowrap">gin-collide</th><td>two refactors of the context getters, in <code>context.go</code></td><td class="n">3 of 6</td><td class="n">6 of 6</td><td class="n">3</td><td class="n">0</td></tr>
+            <tr><th scope="row" class="nowrap">hono-collide</th><td>two fixes to the trie router's wildcards</td><td class="n">3 of 6</td><td class="n">6 of 6</td><td class="n">3</td><td class="n">0</td></tr>
+            <tr><th scope="row" class="nowrap">flask-collide</th><td>two changes to the sansio scaffold</td><td class="n">3 of 6</td><td class="n">6 of 6</td><td class="n">3</td><td class="n">0</td></tr>
+            <tr><th scope="row" class="nowrap">gin-correlate</th><td>one change uses a function the other adds</td><td class="n">6 of 6</td><td class="n">6 of 6</td><td class="n">0</td><td class="n">0</td></tr>
+            <tr><th scope="row" class="nowrap">gin-moved</th><td>one agent; <code>main</code> moves while it works</td><td class="n">3 of 3</td><td class="n">3 of 3</td><td class="n">0</td><td class="n">0</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The repository's own tests passed on the merged result in all 15 runs of each arm, and every branch merged in the end. Without gittem, the second agent in each collision learned of it from a failed merge and needed another session. With gittem, when the first branch landed on the lines the second agent had changed, that agent was held before it stopped: <code>main</code> moved and changed the same lines, rebase now. It rebased and resolved the conflict (and reran the tests, 8 times of 9), and its branch merged on the first try. That happened in all 9 collisions. Agents used 865,000 tokens on average with gittem, against 819,000 without (+6%); runs cost $0.01–0.08 either way.</p>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Run</th><th scope="col">Arm</th><th scope="col" class="n">Merged first try</th><th scope="col" class="n">Conflicts at merge</th><th scope="col" class="n">Tokens per agent</th></tr></thead>
+          <tbody>
+            <tr><th scope="row" rowspan="2">2026-12-21, first: gittem's hooks heard only the edit tools</th><td>without</td><td class="n">19 of 27</td><td class="n">8</td><td class="n">680,000</td></tr>
+            <tr><td class="nowrap">with gittem</td><td class="n">18 of 27</td><td class="n">9</td><td class="n">1,680,000</td></tr>
+            <tr><th scope="row" rowspan="2">2026-12-21, second: gm at <code>cccf386</code>, which hears shell edits and holds the stop when <code>main</code> moved</th><td>without</td><td class="n">18 of 27</td><td class="n">9</td><td class="n">819,000</td></tr>
+            <tr><td class="nowrap">with gittem</td><td class="n">27 of 27</td><td class="n">0</td><td class="n">865,000</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The first run showed no difference, for two reasons. Haiku made most of its edits with shell commands (<code>perl -pi</code>, <code>sed -i</code>, scripts), which gittem's edit hooks didn't see, so it was never told another agent was on the same lines. And the gittem arm had the account's own connectors loaded, which made its tokens 2.5 times the baseline's; both arms now run without them.</p>
+      <div class="behind"><b>Where gittem is behind</b><ul>
+        <li>A small sample: 15 runs a side, one model, three repositories, two agents at a time. Larger teams on the files most pull requests touch are next.</li>
+        <li>Being told after an edit that another agent was changing the same lines didn't keep the agents apart: all 9 collisions still reached the stop, and the hold there is what helped. The agents rarely called gittem's tools on their own (under one call per session).</li>
+        <li>In the correlate and moved scenarios both arms did equally well.</li>
+      </ul></div>
+      <p class="rerun">Rerun: <code>python3 bench/agents/batch.py --scenario bench/agents/scenarios/pilot.json --agent claude --model claude-haiku-5-5 --seeds 3 --tests</code> (in a VM of its own; see <a href="https://github.com/picolayer/gittem/tree/main/bench/agents">bench/agents</a>).</p>
     </section>
 
     <section id="session">

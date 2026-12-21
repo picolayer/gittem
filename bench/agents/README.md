@@ -62,6 +62,25 @@ the harness and gittem's detection on real collisions, at no cost.
 
 Each scenario runs 3 times per arm; results are per scenario, then summed.
 
+## Results
+
+Haiku 5.5, the five pilot scenarios, three runs of each per arm, `--tests` (published on
+[gittem.com/benchmarks](https://gittem.com/benchmarks/#agents)):
+
+| run | arm | merged first try | conflicts at merge | both wrote a new name | tests hold | tokens per agent | stops held: main moved |
+|---|---|---|---|---|---|---|---|
+| first | baseline | 19 of 27 | 8 | 1 | 14 of 15 | 680,000 | – |
+| first | gittem | 18 of 27 | 9 | 0 | 13 of 15 | 1,680,000 | 0 |
+| second (gm at `cccf386`) | baseline | 18 of 27 | 9 | 0 | 15 of 15 | 819,000 | – |
+| second (gm at `cccf386`) | gittem | 27 of 27 | 0 | 0 | 15 of 15 | 865,000 | 9 |
+
+The first run found two things. Haiku edits mostly through the shell, so gittem's edit hooks never
+heard those edits. And the gittem arm loaded the account's claude.ai connectors, which made its
+tokens 2.5 times the baseline's. With shell edits heard and the stop held when `main` moved under
+the change, each of the 9 collisions was resolved by the agent that made the second change,
+before it stopped; without gittem, each failed in the merge queue and took another session. No
+run had both agents keep a definition of the same new name.
+
 ## First results (replay)
 
 `gin-collide-3963-4080`, replay with the second change 30 s after the first, each held 90 s:
