@@ -1,8 +1,8 @@
 //! HTTP routes declared in Rust (axum, actix-web, Rocket), JavaScript and TypeScript (Express,
-//! Fastify, Hono, Koa, NestJS, Next.js) and Go (net/http, gin, echo, chi, gorilla, fiber), read
-//! from a file's text, under the prefixes the same file mounts them at (axum's `.nest`, Express's
-//! `app.use`, Hono's `app.route`, gin's and echo's `Group`); [`mount`] then adds the prefix another
-//! file mounts a router's file under.
+//! Fastify, Hono, Koa, NestJS, Next.js) and Go (net/http, gin, echo, chi, gorilla, fiber,
+//! go-restful, route tables), read from a file's text, under the prefixes the same file mounts
+//! them at (axum's `.nest`, Express's `app.use`, Hono's `app.route`, gin's and echo's `Group`);
+//! [`mount`] then adds the prefix another file mounts a router's file under.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -393,6 +393,70 @@ pub(super) fn go(path: &str, text: &str, out: &mut Vec<Provider>) {
         let method = if matches!(m, "Any" | "All") { "ANY".to_string() } else { m.to_ascii_uppercase() };
         push(out, path, &method, &under(receiver(text, at), &c[2]), last_name(&c[3]), line_at(text, at));
     }
+    go_data(path, text, out);
+}
+
+/// A Go string constant of this file: `podsPath = "/pods"` (in a `const` block or alone).
+fn go_const(text: &str, name: &str) -> Option<String> {
+    let def =
+        Regex::new(&format!(r#"(?m)^\s*(?:const\s+)?{}\s*(?:string\s*)?=\s*"([^"]*)""#, regex::escape(name))).ok()?;
+    def.captures(text).map(|c| c[1].to_string())
+}
+
+/// Routes Go declares as data: go-restful's `ws.Path("/run")` then
+/// `ws.Route(ws.POST("/{pod}").To(h))`, the receiver's path read in order since one variable is
+/// often reused for the next service; and route tables, `{Pattern: "/load", Handler: h}`, as
+/// caddy's admin API declares them. A path may be a string constant of the file.
+fn go_data(path: &str, text: &str, out: &mut Vec<Provider>) {
+    static WS_PATH: OnceLock<Regex> = OnceLock::new();
+    static WS_ROUTE: OnceLock<Regex> = OnceLock::new();
+    static TO: OnceLock<Regex> = OnceLock::new();
+    static TABLE: OnceLock<Regex> = OnceLock::new();
+    let value = |lit: Option<regex::Match>, name: Option<regex::Match>| match (lit, name) {
+        (Some(l), _) => Some(l.as_str().to_string()),
+        (None, Some(n)) => go_const(text, n.as_str()),
+        _ => None,
+    };
+    if text.contains("go-restful") {
+        // Any argument: one that isn't a literal or a constant (`Path(root())`) makes the path unknown.
+        let ws_path = re(&WS_PATH, r#"(\w+)\s*\.\s*Path\(\s*(?:"([^"]*)"\s*\)|(\w+)\s*\)|[^\n]*)"#);
+        let ws_route =
+            re(&WS_ROUTE, r#"\b(\w+)\.(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\(\s*(?:"([^"]*)"|(\w+))\s*\)"#);
+        let to = re(&TO, r"\.\s*To\(([^\n]*)");
+        let mut paths: Vec<(usize, String, Option<String>)> = ws_path
+            .captures_iter(text)
+            .map(|c| (c.get(0).map_or(0, |m| m.start()), c[1].to_string(), value(c.get(2), c.get(3))))
+            .collect();
+        paths.sort_by_key(|p| p.0);
+        for c in ws_route.captures_iter(text) {
+            let (at, end) = (c.get(0).map_or(0, |m| m.start()), c.get(0).map_or(0, |m| m.end()));
+            let Some(route) = value(c.get(3), c.get(4)) else { continue };
+            let base = paths.iter().rev().find(|p| p.0 < at && p.1 == c[1]).map(|p| p.2.clone());
+            // A service whose path isn't a literal or a constant of this file: its routes' full
+            // paths aren't known.
+            let Some(base) = base.unwrap_or(Some(String::new())) else { continue };
+            let full = format!("{}/{}", base.trim_end_matches('/'), route.trim_start_matches('/'));
+            let full = if full.len() > 1 { full.trim_end_matches('/').to_string() } else { full };
+            // The handler: `.To(h)` before the next route.
+            let window = &text[end..text.len().min(end + 300)];
+            let window = window.split(".Route(").next().unwrap_or(window);
+            let handler = to.captures(window).and_then(|t| {
+                let a = t[1].trim_end();
+                let a = a.strip_suffix(").").or_else(|| a.strip_suffix(')')).unwrap_or(a);
+                last_name(a)
+            });
+            push(out, path, &c[2], &full, handler, line_at(text, at));
+        }
+    }
+    if text.contains("Pattern:") && text.contains("Handler:") {
+        let table = re(&TABLE, r#"Pattern:\s*(?:"([^"]*)"|(\w+))\s*,\s*Handler:\s*([^\n]*)"#);
+        for c in table.captures_iter(text) {
+            let Some(route) = value(c.get(1), c.get(2)).filter(|r| r.starts_with('/')) else { continue };
+            let at = c.get(0).map_or(0, |m| m.start());
+            let h = c[3].trim_end().trim_end_matches([',', '}']);
+            push(out, path, "ANY", &route, last_name(h), line_at(text, at));
+        }
+    }
 }
 
 /// The file a JS module specifier names from `from`: `./routes/users` is `routes/users.ts`, or
@@ -732,6 +796,50 @@ const r = await axios.get("/users/1");
         assert_eq!(
             keys(go, "r.go", "import \"github.com/go-chi/chi/v5\"\nr.Get(\"/ping\", ping)"),
             pairs(&[("http:GET /ping", "ping")])
+        );
+    }
+
+    #[test]
+    fn reads_go_routes_declared_as_data() {
+        let restful = r#"import (
+	"net/http"
+	"github.com/emicklei/go-restful/v3"
+)
+const ordersPath = "/orders"
+func install() {
+	ws := new(restful.WebService)
+	ws.
+		Path("/run")
+	ws.Route(ws.POST("/{shop}/{id}").
+		To(s.runJob).
+		Operation("runJob"))
+	ws = new(restful.WebService)
+	ws.Path(ordersPath)
+	ws.Route(ws.GET("").To(s.listOrders))
+	other := new(restful.WebService)
+	other.Path(dynamicRoot())
+	other.Route(other.GET("/x").To(s.unknown))
+}
+"#;
+        assert_eq!(
+            keys(go, "pkg/server/server.go", restful),
+            pairs(&[("http:POST /run/{}/{}", "runJob"), ("http:GET /orders", "listOrders")])
+        );
+        let table = r#"import "net/http"
+const pkiBase = "/pki/"
+func (a adminAPI) Routes() []caddy.AdminRoute {
+	return []caddy.AdminRoute{
+		{
+			Pattern: "/load",
+			Handler: caddy.AdminHandlerFunc(a.handleLoad),
+		},
+		{Pattern: pkiBase, Handler: caddy.AdminHandlerFunc(a.handlePKI)},
+	}
+}
+"#;
+        assert_eq!(
+            keys(go, "admin/load.go", table),
+            pairs(&[("http:ANY /load", "handleLoad"), ("http:ANY /pki", "handlePKI")])
         );
     }
 }
