@@ -253,10 +253,48 @@ def failed_tests(out):
     return sorted(set(names))
 
 
+NEW_DEF = re.compile(r"^\+\s*(?:pub\s+)?(?:async\s+)?(?:def|class|fn|func(?:\s*\([^)]*\))?|function|struct|interface|type)\s+([A-Za-z_]\w{3,})")
+
+
 def new_names(src_repo, base, ref):
     out = sh(["git", "diff", "-U0", f"{base}...{ref}"], cwd=src_repo, check=False)
-    pat = re.compile(r"^\+\s*(?:pub\s+)?(?:async\s+)?(?:def|class|fn|func(?:\s*\([^)]*\))?|function|struct|interface|type)\s+([A-Za-z_]\w{3,})")
-    return {m.group(1) for l in out.splitlines() if (m := pat.match(l))}
+    return {m.group(1) for l in out.splitlines() if (m := NEW_DEF.match(l))}
+
+
+def first_tip(repo, branch):
+    """The branch as its agent first wrote it: its tip before its first rebase, reset or merge."""
+    log = sh(["git", "reflog", "show", "--format=%H %gs", branch], cwd=repo, check=False).splitlines()[::-1]
+    tip = None
+    for line in log:
+        h, _, what = line.partition(" ")
+        if tip and what.startswith(("rebase", "reset", "merge", "pull", "cherry-pick")):
+            break
+        tip = h
+    return tip
+
+
+def own_names(repo, ref, excludes):
+    """What the branch's own commits define anew: not the commits it got from the others' branches."""
+    out = sh(["git", "log", "-p", "-U0", "--no-merges", "--format=", ref, *[f"^{x}" for x in excludes]], cwd=repo, check=False)
+    return {m.group(1) for l in out.splitlines() if (m := NEW_DEF.match(l))}
+
+
+def twice(run, scn):
+    """Definitions two agents both added: `written` in their first pass (they did the same work),
+    and `kept` by both branches' own commits at merge (the result has two). Names the base has
+    already aren't counted. Needs the run's folder (its worktrees and `final` clone)."""
+    agents = scn["agents"]
+    if len(agents) < 2:
+        return {"written": [], "kept": []}
+    wt = {a["name"]: run / f"wt-{a['name']}" for a in agents}
+    first = [new_names(wt[a["name"]], scn["base"], first_tip(wt[a["name"]], a["branch"]) or a["branch"]) for a in agents]
+    kept = [own_names(run / "final", f"origin/{a['branch']}", [scn["base"]] + [f"origin/{o['branch']}" for o in agents if o is not a])
+            for a in agents]
+
+    def fresh(names):
+        return sorted(n for n in names if subprocess.run(["git", "grep", "-q", "-w", "-e", n, scn["base"]], cwd=run / "final",
+                                                          capture_output=True).returncode != 0)
+    return {"written": fresh(set.intersection(*first)), "kept": fresh(set.intersection(*kept))}
 
 
 def main():
@@ -379,6 +417,7 @@ def main():
     both = set.intersection(*names) if len(names) > 1 else set()
     result["duplicate_definitions"] = sorted(n for n in both if subprocess.run(
         ["git", "grep", "-q", "-w", "-e", n, scn["base"]], cwd=final, capture_output=True).returncode != 0)
+    result["defined_twice"] = twice(work, scn)
     result["merged"] = sum(1 for q in result["queue"] if q["merged"] or q.get("merged_after_retry"))
     result["conflicts"] = sum(1 for q in result["queue"] if "conflicts" in q["why"])
     if args.tests and scn.get("test"):
