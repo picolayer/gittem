@@ -111,6 +111,9 @@ struct Live {
     /// What keeps it running: things in it agents' commands didn't start.
     #[serde(skip)]
     kept: Vec<String>,
+    /// What else kept it running at the last idle pass, as the log says it.
+    #[serde(skip)]
+    held: Option<&'static str>,
     #[serde(skip)]
     stopping: bool,
 }
@@ -219,6 +222,24 @@ fn shell(cmd: &str) -> Command {
 
 /// Run a shell command: whether it succeeded, and what it printed. None when it didn't finish
 /// within `limit`; it's killed, with everything it started.
+/// Whether one of a resource's `commands` (`docker`) is building, pulling or pushing an image.
+fn building(commands: &[String]) -> bool {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+    let Ok(mut sys) = System::new() else { return false };
+    let read = ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always).without_tasks();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, read);
+    sys.processes().values().any(|p| {
+        let words: Vec<_> = p.cmd().iter().map(|w| w.to_string_lossy()).collect();
+        // `docker …`, or a script its interpreter runs (`python3 …/docker-compose …`).
+        let at = words.iter().take(2).position(|w| commands.iter().any(|c| w.rsplit('/').next() == Some(c)));
+        at.is_some_and(|i| {
+            words[i + 1..]
+                .iter()
+                .any(|w| matches!(w.as_ref(), "build" | "buildx" | "bake" | "pull" | "push" | "--build"))
+        })
+    })
+}
+
 fn sh(cmd: &str, limit: Duration) -> Option<(bool, String)> {
     let mut child = shell(cmd).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut out = child.stdout.take()?;
@@ -327,17 +348,26 @@ impl Manager {
         ok
     }
 
-    /// What runs in it: ids, with when each was created.
-    fn items(&self, d: &Def) -> Vec<(String, Option<u64>)> {
-        let Some(list) = &d.list else { return vec![] };
-        let Some((true, out)) = sh(list, Duration::from_secs(10)) else { return vec![] };
-        out.lines()
-            .filter_map(|l| {
-                let l = l.trim();
-                let (id, rest) = l.split_once(char::is_whitespace).unwrap_or((l, ""));
-                (!id.is_empty()).then(|| (id.to_string(), super::created_ms(rest)))
-            })
-            .collect()
+    /// What runs in it: ids, with when each was created. None when the listing failed or took too
+    /// long: something may run in it.
+    fn items(&self, d: &Def) -> Option<Vec<(String, Option<u64>)>> {
+        let Some(list) = &d.list else { return Some(vec![]) };
+        let (true, out) = sh(list, Duration::from_secs(10))? else { return None };
+        let items = out.lines().filter_map(|l| {
+            let l = l.trim();
+            let (id, rest) = l.split_once(char::is_whitespace).unwrap_or((l, ""));
+            (!id.is_empty()).then(|| (id.to_string(), super::created_ms(rest)))
+        });
+        Some(items.collect())
+    }
+
+    /// Why it can't be stopped although no session uses it, beyond the things listed in it.
+    fn holds(&self, d: &Def, listed: bool) -> Option<&'static str> {
+        if !listed {
+            return Some("kept running: couldn't list what runs in it");
+        }
+        // An image build or a pull isn't a container yet.
+        building(&d.commands).then_some("kept running: an image is being built or moved with it")
     }
 
     /// A start gittem began has finished: it's gittem's now, and what came back with it isn't the
@@ -345,7 +375,7 @@ impl Manager {
     fn mark_ready(&self, d: &Def) -> bool {
         let began = self.lock().get_mut(&d.name).and_then(|l| l.starting.take());
         let Some(began) = began else { return false };
-        let items = self.items(d);
+        let items = self.items(d).unwrap_or_default();
         let now = now_ms();
         let mut st = self.lock();
         let l = st.entry(d.name.clone()).or_default();
@@ -504,7 +534,7 @@ impl Manager {
         let asked = self.lock().get(name).and_then(|l| l.leases.get(session)).map(|x| x.asked);
         let Some(asked) = asked else { return };
         let since = asked.saturating_sub(2_000);
-        let items = self.items(&d);
+        let items = self.items(&d).unwrap_or_default();
         let mut st = self.lock();
         let l = st.entry(d.name.clone()).or_default();
         let before = l.agents.len();
@@ -582,8 +612,20 @@ impl Manager {
             }
             if d.manage == Manage::Auto && d.list.is_some() {
                 let items = self.items(&d);
+                let held = self.holds(&d, items.is_some());
                 let mut st = self.lock();
                 let l = st.entry(d.name.clone()).or_default();
+                if l.held != held {
+                    l.held = held;
+                    if let Some(why) = held {
+                        l.note(why.into());
+                        changed = true;
+                    }
+                }
+                if held.is_some() {
+                    continue;
+                }
+                let items = items.unwrap_or_default();
                 let others: Vec<String> =
                     items.into_iter().map(|(id, _)| id).filter(|id| !l.agents.contains(id)).collect();
                 if !others.is_empty() {

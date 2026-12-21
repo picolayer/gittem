@@ -195,6 +195,41 @@ fn keeps_running_what_holds_things_agents_did_not_start() {
 }
 
 #[test]
+fn keeps_running_while_it_cannot_tell_what_is_in_it() {
+    let dir = temp();
+    let def = Def {
+        list: Some(format!("test ! -f {}/broken", dir.display())),
+        // A name of its own: other tests' engines look for builds too.
+        commands: vec!["fakebuildctl".into()],
+        ..fake(&dir, 0, Manage::Auto, "touch {dir}/up")
+    };
+    let m = Manager::with_defs(dir.clone(), vec![def]);
+    assert!(m.need("fake", &agent("s-1"), Duration::from_secs(5), true).started);
+    std::fs::write(dir.join("broken"), "").unwrap();
+    m.tick();
+    m.tick();
+    assert!(dir.join("up").exists());
+    let log = m.view(false)[0].log.iter().filter(|l| l.what.contains("couldn't list")).count();
+    assert_eq!(log, 1, "said once");
+    std::fs::remove_file(dir.join("broken")).unwrap();
+
+    // An image being built isn't in the list.
+    std::fs::write(dir.join("fakebuildctl"), "read line\n").unwrap();
+    let mut build = std::process::Command::new("sh")
+        .arg(dir.join("fakebuildctl"))
+        .args(["build", "."])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    m.tick();
+    assert!(dir.join("up").exists());
+    build.kill().unwrap();
+    build.wait().unwrap();
+    m.tick();
+    assert!(!dir.join("up").exists(), "{:?}", m.view(false)[0].log);
+}
+
+#[test]
 fn a_slow_start_is_waited_for_by_the_next_request() {
     let dir = temp();
     let m = Manager::with_defs(dir.clone(), vec![fake(&dir, 60_000, Manage::Auto, "sleep 1; touch {dir}/up")]);

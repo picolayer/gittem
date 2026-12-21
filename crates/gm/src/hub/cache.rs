@@ -52,7 +52,7 @@ impl AcEntry {
     fn signing_bytes(&self) -> Vec<u8> {
         let mut e = self.clone();
         e.sig = String::new();
-        // In one order whoever wrote it: hubs before 0.2 sort the keys when they read it.
+        // In one order whoever wrote it: hubs up to 0.1.1 sort the keys when they read it.
         e.meta.sort_all_objects();
         serde_json::to_vec(&e).unwrap_or_default()
     }
