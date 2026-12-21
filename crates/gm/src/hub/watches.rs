@@ -287,7 +287,22 @@ impl Watches {
 
     /// Events after `since`, for a watch (the events it fired) or a project.
     pub fn events(&self, since: u64, watch: Option<&str>, project: Option<&str>, limit: usize) -> (Vec<Event>, u64) {
+        let (events, seq, _) = self.poll(since, watch, project, limit);
+        (events, seq)
+    }
+
+    /// The events since `since`, the newest event's number, and whether `watch` is still there
+    /// (true without one). Read together: a watch that fires once leaves as its event arrives.
+    pub fn poll(
+        &self,
+        since: u64,
+        watch: Option<&str>,
+        project: Option<&str>,
+        limit: usize,
+    ) -> (Vec<Event>, u64, bool) {
         let g = self.inner.lock().unwrap();
+        let now = now_ms();
+        let alive = watch.is_none_or(|id| g.watches.iter().any(|w| w.id == id && w.expires_at > now));
         let ev: Vec<Event> = g
             .events
             .iter()
@@ -297,7 +312,7 @@ impl Watches {
             .take(limit)
             .cloned()
             .collect();
-        (ev, g.seq)
+        (ev, g.seq, alive)
     }
 
     pub fn watched_projects(&self) -> HashSet<String> {
@@ -400,6 +415,11 @@ fn fire_inner(hub: &super::state::Hub, mut e: Event, only: Option<&str>) {
             let ws = g.watches.clone();
             hub.watches.save(&ws);
         }
+        // Recorded where the watches it ends are removed, so a wait sees both or neither.
+        g.events.push_back(e.clone());
+        while g.events.len() > KEEP_EVENTS {
+            g.events.pop_front();
+        }
         (e, wakes)
     };
     let mut event = event;
@@ -417,12 +437,10 @@ fn fire_inner(hub: &super::state::Hub, mut e: Event, only: Option<&str>) {
             Err(err) => tracing::warn!("watch wake job failed to start: {err}"),
         }
     }
+    if !event.jobs.is_empty()
+        && let Some(e) = hub.watches.inner.lock().unwrap().events.iter_mut().find(|e| e.seq == event.seq)
     {
-        let mut g = hub.watches.inner.lock().unwrap();
-        g.events.push_back(event.clone());
-        while g.events.len() > KEEP_EVENTS {
-            g.events.pop_front();
-        }
+        e.jobs.clone_from(&event.jobs);
     }
     tracing::info!("event {} in {}: {}", event.kind, event.project, event.title);
     hub.emit("watch_event", &event);
@@ -958,6 +976,29 @@ mod tests {
         assert_eq!(hub.watches.events(0, Some(&a.id), None, 10).0.len(), 1);
         assert!(hub.watches.events(0, Some(&b.id), None, 10).0.is_empty());
         assert_eq!((expiry(&a.id), expiry(&b.id).is_some()), (None, true), "a fired wait is done");
+        let (events, _, alive) = hub.watches.poll(0, Some(&a.id), None, 10);
+        assert_eq!((events.len(), alive), (1, false));
+
+        // Whoever polls while it fires sees the watch, or its event: never neither.
+        for n in 0..200 {
+            let w =
+                hub.watches.add("p", new(serde_json::json!({ "pr": 9, "events": ["merged"], "once": true }))).unwrap();
+            let since = hub.watches.poll(0, None, None, 1).1;
+            std::thread::scope(|s| {
+                s.spawn(|| {
+                    let mut e = event("p", "merged", "#9 merged".into(), String::new());
+                    e.pr = Some(9);
+                    fire(&hub, e);
+                });
+                loop {
+                    let (events, _, alive) = hub.watches.poll(since, Some(&w.id), None, 10);
+                    assert!(alive || !events.is_empty(), "round {n}");
+                    if !events.is_empty() {
+                        break;
+                    }
+                }
+            });
+        }
     }
 
     #[test]

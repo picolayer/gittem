@@ -102,8 +102,7 @@ pub(super) async fn watch_events(State(hub): State<SharedHub>, Query(q): Query<E
     loop {
         // Register interest before looking, so an event between the look and the wait isn't missed.
         let notified = hub.watches.notify.notified();
-        let (events, seq) = hub.watches.events(since, q.watch.as_deref(), q.project.as_deref(), 200);
-        let alive = q.watch.as_deref().is_none_or(|w| hub.watches.list(None).iter().any(|x| x.id == w));
+        let (events, seq, alive) = hub.watches.poll(since, q.watch.as_deref(), q.project.as_deref(), 200);
         if !events.is_empty() || tokio::time::Instant::now() >= deadline || !alive {
             let next = events.last().map(|e| e.seq).unwrap_or(seq.max(since));
             return Json(json!({ "events": events, "next": next, "watching": alive })).into_response();
