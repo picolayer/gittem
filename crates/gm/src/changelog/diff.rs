@@ -10,6 +10,7 @@ use serde::Deserialize;
 use crate::git;
 use crate::index::{Lang, Symbol};
 
+use super::members::{Members, members};
 use super::{Bump, Item, SemanticDiff};
 
 /// Items past this many are counted, not listed.
@@ -70,6 +71,35 @@ fn surface(path: &str, text: &str) -> BTreeMap<(String, String), BTreeSet<String
         out.entry((s.kind.clone(), s.qualified())).or_default().insert(norm(s.sig.as_deref().unwrap_or(&s.name)));
     }
     out
+}
+
+/// What changed in the members of the containers that are public before and after; a container that
+/// is itself added, removed or moved says it all.
+fn member_items(path: &str, a: &Members, b: &Members, both: impl Fn(&str) -> bool) -> Vec<Item> {
+    let mut items = Vec::new();
+    let keys: BTreeSet<_> = a.keys().chain(b.keys()).filter(|(container, _)| both(container)).collect();
+    for k in keys {
+        let (before, after) = (a.get(k), b.get(k));
+        let (change, bump) = match (before, after) {
+            (Some(x), Some(y)) if x.same(y) => continue,
+            (Some(_), Some(_)) => ("changed", Bump::Major),
+            (Some(_), None) => ("removed", Bump::Major),
+            (None, Some(y)) => ("added", if y.adding_breaks { Bump::Major } else { Bump::Minor }),
+            (None, None) => continue,
+        };
+        // A field on its own doesn't say whose it is.
+        let shown = |m: Option<&super::members::Member>| m.map(|m| format!("{}: {}", k.0, m.shown));
+        items.push(Item {
+            kind: "api",
+            change,
+            path: path.to_string(),
+            name: format!("{}.{}", k.0, k.1),
+            before: shown(before),
+            after: shown(after),
+            bump,
+        });
+    }
+    items
 }
 
 fn is_migration(path: &str) -> bool {
@@ -353,7 +383,8 @@ pub fn diff(root: &Path, base: Option<&str>, rev: Option<&str>) -> Result<Semant
                 }
             }
         }
-        let (a, b) = if libs.api(path, after.as_deref().or(before.as_deref()).unwrap_or("")) {
+        let api = libs.api(path, after.as_deref().or(before.as_deref()).unwrap_or(""));
+        let (a, b) = if api {
             (
                 before.as_deref().map(|t| surface(path, t)).unwrap_or_default(),
                 after.as_deref().map(|t| surface(path, t)).unwrap_or_default(),
@@ -361,6 +392,10 @@ pub fn diff(root: &Path, base: Option<&str>, rev: Option<&str>) -> Result<Semant
         } else {
             Default::default()
         };
+        if api && let (Some(old), Some(new), Some(lang)) = (&before, &after, Lang::from_path(Path::new(path))) {
+            let has = |s: &BTreeMap<(String, String), BTreeSet<String>>, c: &str| s.keys().any(|(_, n)| n == c);
+            items.extend(member_items(path, &members(lang, old), &members(lang, new), |c| has(&a, c) && has(&b, c)));
+        }
         for (k, sigs) in &a {
             match b.get(k) {
                 None => {

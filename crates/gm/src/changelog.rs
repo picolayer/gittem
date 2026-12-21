@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 mod cli;
 mod diff;
 mod entries;
+mod members;
 mod release;
 #[cfg(test)]
 mod tests;

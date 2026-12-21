@@ -157,3 +157,42 @@ fn versions() {
     let e = parse_entry("y", "---\ntype: changed\nbreaking: false\n---\nAn optional flag.\n").unwrap();
     assert_eq!((e.breaking, e.bump()), (Some(false), Bump::Minor));
 }
+
+/// Members of a public type are part of the surface: what the type's own line doesn't show.
+#[test]
+fn members_of_public_types_count() {
+    let t = std::env::temp_dir().join(format!("gm-members-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(t.join("src")).unwrap();
+    g(&t, &["init", "-q"]);
+    std::fs::write(t.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+    std::fs::write(t.join("package.json"), "{\"name\": \"x\"}\n").unwrap();
+    let lib = "pub trait Taxable {\n    fn tax(&self) -> u64;\n}\npub struct Item {\n    pub name: String,\n    pub price: u64,\n    id: u64,\n}\n";
+    std::fs::write(t.join("src/lib.rs"), lib).unwrap();
+    std::fs::write(t.join("src/cart.ts"), "export interface Cart {\n  id: string\n}\n").unwrap();
+    g(&t, &["add", "."]);
+    g(&t, &["commit", "-qm", "base"]);
+    g(&t, &["checkout", "-qb", "feat/x"]);
+    let found = || {
+        let d = diff(&t, Some("main"), None).unwrap();
+        d.items.iter().map(|i| format!("{} {} {}", i.bump.name(), i.change, i.name)).collect::<Vec<_>>()
+    };
+    std::fs::write(
+        t.join("src/lib.rs"),
+        lib.replace("&self)", "&self, rate: u64)").replace("    pub price: u64,\n", ""),
+    )
+    .unwrap();
+    std::fs::write(
+        t.join("src/cart.ts"),
+        "export interface Cart {\n  id: string\n  note?: string\n  total: number\n}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        found(),
+        ["major added Cart.total", "major removed Item.price", "major changed Taxable.tax", "minor added Cart.note"]
+    );
+    // The trait went: its methods aren't listed one by one.
+    std::fs::write(t.join("src/lib.rs"), &lib[lib.find("pub struct").unwrap()..]).unwrap();
+    std::fs::write(t.join("src/cart.ts"), "export interface Cart {\n  id: string\n}\n").unwrap();
+    assert_eq!(found(), ["major removed Taxable"]);
+    std::fs::remove_dir_all(&t).unwrap();
+}

@@ -19,6 +19,8 @@ gittem works out the first part from the code, not from commit messages. The sec
 |---|---|---|
 | A public declaration removed, moved to another file, or with a new signature | Parsed declarations, by each language's rules for what's public | major |
 | A public declaration added | the same | minor |
+| A member of a public Rust trait, struct or enum, or of an exported TypeScript interface, object type or enum, removed or changed | the same | major |
+| Such a member added | the same | major when code that worked stops compiling (a trait method without a default, a variant of an enum that isn't `#[non_exhaustive]`, a field of a struct whose fields are all public, a required interface member), otherwise minor |
 | An HTTP route or GraphQL root field removed | Routes in FastAPI, ASP.NET, axum, actix-web, Rocket, Express, Fastify, Hono, Koa, NestJS, Next.js, net/http, gin, echo, chi, gorilla, fiber, go-restful, Spring, ktor, Rails, Sinatra and Laravel; Strawberry fields (as in [Services](codebase.md#services)) | major |
 | A route or field added | the same | minor |
 | A database migration added | Files under `migrations/`, `alembic/versions/`, `db/migrate/` | minor |
