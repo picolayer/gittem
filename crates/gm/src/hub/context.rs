@@ -137,7 +137,8 @@ pub struct Request {
     /// Pull mode (MCP, CLI): include what this session was already given.
     #[serde(default)]
     pub repeat: bool,
-    /// The agent's context was compacted or cleared: forget what this session was given.
+    /// The agent's context was compacted or cleared: forget what this session was given, not what
+    /// it did.
     #[serde(default)]
     pub reset: bool,
     /// What the command did outside the repository, read by the hook, for `did` and `tested`.
@@ -540,8 +541,10 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
     {
         let mut sessions = hub.context.sessions.lock().unwrap();
         if let Some(s) = &session {
-            if req.reset {
-                sessions.remove(s);
+            if let (true, Some(ss)) = (req.reset, sessions.get_mut(s)) {
+                // What it was told is gone from its context; what it did still happened.
+                ss.given.clear();
+                ss.turn_hints = 0;
             }
             if sessions.len() > SESSIONS_KEEP && !sessions.contains_key(s) {
                 // Forget the session seen longest ago.
@@ -883,6 +886,20 @@ mod tests {
         let ed = ask("edited", Some("src/app.py"), vec![Touched { name: "handler".into(), container: None }], None);
         assert!(ed.text.contains("test_app.py"), "{}", ed.text);
         assert_eq!(hub.context.ledger(Some("s1"), 10).len(), 2);
+
+        // A compaction forgets what the session was told, not what it edited.
+        ask("edited", Some("src/app.py"), vec![], Some("s1"));
+        let compacted = Request {
+            moment: "session_start".into(),
+            session: Some("s1".into()),
+            cwd: Some(root.to_string_lossy().into()),
+            reset: true,
+            ..Default::default()
+        };
+        answer(&hub, &compacted);
+        assert!(!ask("read", Some("src/app.py"), vec![], Some("s1")).items.is_empty(), "told again");
+        let stop = ask("stop", None, vec![], Some("s1"));
+        assert!(stop.block.as_deref().is_some_and(|b| b.contains("without running tests")), "{stop:?}");
         let _ = std::fs::remove_dir_all(&t);
     }
 }
