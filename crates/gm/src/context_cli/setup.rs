@@ -49,9 +49,8 @@ fn is_ours(cmd: &str) -> bool {
     let commands = crate::text::shell_commands(cmd);
     let [c] = commands.as_slice() else { return false };
     let words: Vec<&str> = c.words.iter().map(String::as_str).collect();
-    let gm = match words.as_slice() {
-        [gm @ .., "context", "hook"] | [gm @ .., "context", "hook", "--agent", _] => gm,
-        _ => return false,
+    let ([gm @ .., "context", "hook"] | [gm @ .., "context", "hook", "--agent", _]) = words.as_slice() else {
+        return false;
     };
     // Earlier versions didn't quote a path with spaces: it reads as several words.
     let (Some(first), Some(last)) = (gm.first(), gm.last()) else { return false };
