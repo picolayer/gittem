@@ -464,13 +464,13 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
         "read" => {
             if let Some(rel) = &rel {
                 read(Here { hub, p: &p, idx: &idx, root: &root }, rel, &mut items);
-                agent_rules(&idx, &root, rel, &mut items);
+                agent_rules(&idx, &root, rel, req.agent.as_deref(), &mut items);
                 messages_on(hub, &p, &root, rel, &mut items);
             }
         }
         "edit" => {
             if let Some(rel) = &rel {
-                agent_rules(&idx, &root, rel, &mut items);
+                agent_rules(&idx, &root, rel, req.agent.as_deref(), &mut items);
                 messages_on(hub, &p, &root, rel, &mut items);
                 let here = Here { hub, p: &p, idx: &idx, root: &root };
                 a.deny = edit(here, rel, &req.symbols, history.as_deref(), &mut items);

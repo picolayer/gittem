@@ -87,14 +87,16 @@ pub(super) fn users_of(idx: &CodeIndex, rel: &str, t: &Touched) -> Option<Users>
 }
 
 /// The repository's own agent rules for a file about to be read or edited: rule files scoped to
-/// its path, and the instruction files of the folders holding it. Each once per session.
-pub(super) fn agent_rules(idx: &CodeIndex, root: &Path, rel: &str, items: &mut Vec<Item>) {
+/// its path, and the instruction files of the folders holding it. Each once per session. Files the
+/// agent loads on its own for that path are left to it.
+pub(super) fn agent_rules(idx: &CodeIndex, root: &Path, rel: &str, agent: Option<&str>, items: &mut Vec<Item>) {
     if !super::settings(root).agent_rules {
         return;
     }
     let files = || idx.file_paths().into_iter().map(|(p, _)| p).collect::<Vec<_>>();
     // The most specific first; broader ones come with a later file.
-    for r in crate::rules::applying_to(root, rel, &files).into_iter().take(3) {
+    let rules = crate::rules::applying_to(root, rel, &files).into_iter().filter(|r| !loads_itself(agent, &r.file));
+    for r in rules.take(3) {
         let first = r
             .rules
             .iter()
@@ -114,6 +116,16 @@ pub(super) fn agent_rules(idx: &CodeIndex, root: &Path, rel: &str, items: &mut V
             ),
             reason: format!("{}; agents that don't load it on their own miss it", r.why),
         });
+    }
+}
+
+/// Whether `agent` loads the rule file `file` on its own when it works on a file it covers: Claude
+/// Code reads path-scoped `.claude/rules` and the `CLAUDE.md` of the folders it reads in.
+fn loads_itself(agent: Option<&str>, file: &str) -> bool {
+    match agent {
+        Some("Claude Code") => file.starts_with(".claude/rules/") || file.ends_with("/CLAUDE.md"),
+        Some("Gemini CLI") => file.ends_with("/GEMINI.md"),
+        _ => false,
     }
 }
 
@@ -331,11 +343,12 @@ mod tests {
         )
         .unwrap();
         let idx = crate::index::CodeIndex::build(&d).unwrap();
-        let told = |rel: &str| {
+        let told_to = |rel: &str, agent: Option<&str>| {
             let mut items = Vec::new();
-            agent_rules(&idx, &d, rel, &mut items);
+            agent_rules(&idx, &d, rel, agent, &mut items);
             items
         };
+        let told = |rel: &str| told_to(rel, None);
         let items = told("services/payments/read.py");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].key, "agent-rules:.claude/rules/payments.md");
@@ -348,6 +361,8 @@ mod tests {
             "its paths (services/payments/**) match; agents that don't load it on their own miss it"
         );
         assert!(told("services/other/read.py").is_empty());
+        assert!(told_to("services/payments/read.py", Some("Claude Code")).is_empty(), "Claude Code loads it itself");
+        assert_eq!(told_to("services/payments/read.py", Some("Codex")).len(), 1);
         std::fs::create_dir_all(d.join(".gittem")).unwrap();
         std::fs::write(d.join(".gittem/project.yaml"), "context:\n  agent_rules: false\n").unwrap();
         assert!(told("services/payments/read.py").is_empty(), "turned off");

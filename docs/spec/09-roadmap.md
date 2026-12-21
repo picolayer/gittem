@@ -176,7 +176,6 @@ Known gaps after the fixes, each planned:
 - In a pnpm workspace, a prototype pinned only in the root lockfile counts as shipped.
 - The default `comments` answer is about 18 KB, and the human output of `gm changelog check` and `gm design` isn't paged yet.
 - The GUI doesn't yet show where a team message came from.
-- Claude Code already loads path-scoped `.claude/rules` itself; the rules hook should leave those to it.
 
 Found by running the new features on 17 public repositories in 11 languages ([bench/features](../../bench/features/README.md)). Fixed since:
 - HTTP routes are now read in Rust, JavaScript/TypeScript and Go too, and never from tests, fixtures or examples.
