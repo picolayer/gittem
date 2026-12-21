@@ -5,6 +5,7 @@
 //! report, and the hub adds its own watches, jobs and worktrees. The stop moment lists what's
 //! still there.
 
+mod background;
 mod store;
 
 use std::sync::LazyLock;
@@ -12,10 +13,11 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+pub use background::{exited, locate};
 pub use store::{Entry, Store, Who};
 
 /// Something done outside the repository.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Effect {
     /// pull_request, issue, release, tag, branch, container, compose, database, kept_data,
     /// install, deploy, cluster, cloud, github, background, schedule, worktree, watch or job.
@@ -31,10 +33,19 @@ pub struct Effect {
     /// The undo runs in the folder the command ran in.
     #[serde(default)]
     pub here: bool,
+    /// The process, for one left in the background: its number, and when it started (seconds
+    /// since 1970), which tells it from a later one with the same number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<u64>,
+    /// The command sent to the background, to find its process by.
+    #[serde(skip)]
+    pub argv: Vec<String>,
 }
 
 fn effect(kind: &str, what: String, undo: Option<String>) -> Effect {
-    Effect { kind: kind.into(), what, undo, url: None, here: false }
+    Effect { kind: kind.into(), what, undo, ..Default::default() }
 }
 
 /// A word as a shell would read it back.
@@ -44,18 +55,6 @@ fn quote(w: &str) -> String {
     } else {
         format!("'{}'", w.replace('\'', "'\\''"))
     }
-}
-
-/// `s` matched literally by an extended regular expression, as `pkill -f` and `pgrep -f` read it.
-fn ere_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        if "\\.[]()*+?{}|^$".contains(c) {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
 }
 
 fn line(words: &[&str]) -> String {
@@ -116,13 +115,10 @@ pub fn recognize(command: &str, output: &str) -> Vec<Effect> {
         }
         // A long-running program sent to the background, unless it is one of the above.
         if background && out.len() == before && !matches!(prog, "gm" | "gittem" | "sleep" | "wait") {
-            // `pkill -f` matches the command line as `ps` shows it (unquoted), as a regex.
-            let argv: String = rest.join(" ").chars().take(80).collect();
-            out.push(effect(
-                "background",
-                format!("left running in the background: `{}`", line(rest).chars().take(120).collect::<String>()),
-                Some(format!("pkill -f {}", quote(&ere_escape(&argv)))),
-            ));
+            let what =
+                format!("left running in the background: `{}`", line(rest).chars().take(120).collect::<String>());
+            let argv = rest.iter().map(|w| w.to_string()).collect();
+            out.push(Effect { argv, ..effect("background", what, None) });
         }
     }
     // A command line's output is all its commands': two pushes read the same new refs.

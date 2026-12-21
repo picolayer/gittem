@@ -26,6 +26,7 @@ pub(super) struct EffectsQ {
 pub(super) async fn effects(State(hub): State<SharedHub>, Query(q): Query<EffectsQ>) -> Response {
     let project = q.project.as_deref().filter(|p| !p.is_empty());
     let session = q.session.as_deref().filter(|s| !s.is_empty());
+    hub.effects.close_exited();
     let mut list = hub.effects.list(|e| {
         (q.all || e.open())
             && project.is_none_or(|p| e.project.as_deref() == Some(p))

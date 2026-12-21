@@ -91,9 +91,9 @@ fn shell_before(cmd: &str, cwd: &Path, reads: bool) -> Option<Ask> {
 /// A shell command after it ran: a test run's output, what it did outside the repository (a
 /// container started, a pull request opened) or undid, and, unless it only read, which of the
 /// checkout's files it changed (the hub looks): agents edit through the shell too.
-fn shell_after(cmd: &str, response: &Value) -> Option<Ask> {
+fn shell_after(cmd: &str, cwd: &Path, response: &Value) -> Option<Ask> {
     let output = run_output(response);
-    let effects = crate::effects::recognize(cmd, &output);
+    let effects = crate::effects::locate(crate::effects::recognize(cmd, &output), cmd, cwd);
     if is_test_command(cmd) {
         return Some(Ask {
             moment: "tested",
@@ -155,7 +155,7 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
                 ("PostToolUse", "Edit" | "MultiEdit" | "Write") => {
                     file_ask("edited", 3, file, edit_texts(tool, input, false))
                 }
-                ("PostToolUse", "Bash") => shell_after(&command()?, &v["tool_response"]),
+                ("PostToolUse", "Bash") => shell_after(&command()?, &cwd, &v["tool_response"]),
                 ("Stop", _) => lifecycle("stop", 25),
                 _ => None,
             }
@@ -173,7 +173,7 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
                     Some(Ask { moment: if before { "edit" } else { "edited" }, limit: 3, files, ..Default::default() })
                 }
                 ("PreToolUse", "Bash") => shell_before(&command()?, &cwd, true),
-                ("PostToolUse", "Bash") => shell_after(&command()?, &v["tool_response"]),
+                ("PostToolUse", "Bash") => shell_after(&command()?, &cwd, &v["tool_response"]),
                 ("Stop", _) => lifecycle("stop", 25),
                 _ => None,
             }
@@ -214,7 +214,7 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
                 path("file_path"),
                 input["new_string"].as_str().map(|s| vec![s.to_string()]).unwrap_or_default(),
             ),
-            ("AfterTool", "run_shell_command") => shell_after(&command()?, &v["tool_response"]),
+            ("AfterTool", "run_shell_command") => shell_after(&command()?, &cwd, &v["tool_response"]),
             ("AfterAgent", _) => lifecycle("stop", 25),
             _ => None,
         },

@@ -201,6 +201,7 @@ pub(super) async fn attention(State(hub): State<SharedHub>, Query(q): Query<Proj
     });
     // What agents left outside the repository: the ledger's open entries and their watches and jobs.
     let effects = {
+        hub.effects.close_exited();
         let mut open = hub.effects.list(|e| e.open() && e.project.as_deref() == Some(id.as_str()));
         open.extend(crate::hub::context::live_effects(&hub, Some(&id), 0));
         json!({

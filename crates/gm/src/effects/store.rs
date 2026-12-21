@@ -58,11 +58,15 @@ pub struct Store {
 
 impl Store {
     pub fn open(file: Option<PathBuf>) -> Store {
-        let entries = file
+        let mut entries: Vec<Entry> = file
             .as_ref()
             .and_then(|f| std::fs::read_to_string(f).ok())
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
+        // Earlier versions offered `pkill -f`, which stops every process with that command line.
+        for e in entries.iter_mut().filter(|e| e.effect.kind == "background" && e.effect.pid.is_none()) {
+            e.effect.undo = None;
+        }
         Store { file, entries: Mutex::new(entries) }
     }
 
@@ -139,6 +143,19 @@ impl Store {
         let out = e.clone();
         self.save(&g);
         Some(out)
+    }
+
+    /// Close the background processes that have ended.
+    pub fn close_exited(&self) {
+        let ended: Vec<String> = self
+            .list(|e| e.open() && e.effect.pid.is_some())
+            .into_iter()
+            .filter(|e| super::exited(&e.effect))
+            .map(|e| e.id)
+            .collect();
+        for id in ended {
+            self.close(&id, "exited");
+        }
     }
 
     /// The entries `keep` accepts, newest first.

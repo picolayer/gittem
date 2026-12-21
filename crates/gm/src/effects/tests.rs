@@ -65,9 +65,8 @@ fn reads_what_a_command_leaves_outside_the_repository() {
 
     let bg = one("nohup npm run dev > dev.log 2>&1 &", "");
     assert_eq!(bg.kind, "background");
-    assert_eq!(bg.undo.as_deref(), Some("pkill -f 'npm run dev'"));
-    // The pattern is the command line as `ps` shows it, as a regex `pkill` can read.
-    assert_eq!(undo("python3 -c 'serve(8000)' &", ""), "pkill -f 'python3 -c serve\\(8000\\)'");
+    // What stops it is found from its process (`locate`), never a pattern others match too.
+    assert_eq!((bg.undo, bg.argv.join(" ").as_str()), (None, "npm run dev"));
     // A here-document's body is text: its `&` doesn't send anything to the background.
     assert!(recognize("python3 - <<'EOF'\nlet v = to_value(&idx) & 1;\nEOF\n", "").is_empty());
     assert_eq!(one("python -m http.server 8000 &", "").kind, "background");
@@ -83,6 +82,7 @@ fn sees_when_a_command_undoes_one() {
     assert!(!undoes("gh pr merge 42", "gh pr close https://github.com/acme/app/pull/42"));
     assert!(undoes("docker stop pg; docker rm pg", "docker rm -f pg"));
     assert!(!undoes("docker rm other", "docker rm -f pg"));
+    assert!(undoes("kill -9 4312", "kill 4312") && !undoes("kill 431", "kill 4312"));
     assert!(undoes("cd infra && docker compose -f dev.yml down -v", "docker compose -f dev.yml down"));
     assert!(undoes("sudo dropdb -h localhost -U me scratch_db", "dropdb -h localhost -U me scratch_db"));
     assert!(!undoes("dropdb -U me scratch_db", "dropdb -h db.internal -U me scratch_db"), "maybe another server");
