@@ -36,8 +36,11 @@ export function NodeKindIcon({
 export function StatusDot({
   tone,
   pulse,
+  label,
   className,
 }: {
+  /** What the colour says, for screen readers and on hover; null when text beside it says it. */
+  label: string | null
   tone: "success" | "muted" | "warning" | "destructive" | "primary"
   pulse?: boolean
   className?: string
@@ -57,7 +60,10 @@ export function StatusDot({
         pulse && "gm-pulse",
         className
       )}
-    />
+      title={label ?? undefined}
+    >
+      {label && <span className="sr-only">{label}</span>}
+    </span>
   )
 }
 

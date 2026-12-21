@@ -111,6 +111,7 @@ export function Segmented<T extends string>({
 }) {
   return (
     <div
+      role="group"
       className={cn(
         "inline-flex h-7 items-center rounded-lg bg-muted p-[3px] text-xs",
         className
@@ -120,6 +121,7 @@ export function Segmented<T extends string>({
         <button
           key={o}
           type="button"
+          aria-pressed={o === value}
           onClick={() => onChange(o)}
           className={cn(
             "flex h-full items-center gap-1 rounded-md px-2.5 font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground",

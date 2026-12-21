@@ -607,6 +607,7 @@ export function JobsPage() {
               <button
                 key={x.id}
                 type="button"
+                aria-pressed={source === x.id}
                 onClick={() => setSource(x.id)}
                 className={cn(
                   "flex-1 rounded-md px-2 py-1 transition-colors",

@@ -50,6 +50,7 @@ function EnvChain() {
             <CardContent className="flex h-full flex-col gap-2.5">
               <div className="flex items-center gap-2">
                 <StatusDot
+                  label={e.health}
                   tone={
                     e.health === "healthy"
                       ? "success"

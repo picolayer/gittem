@@ -60,6 +60,7 @@ function AddNote({ onAdded }: { onAdded: () => void }) {
             <button
               key={k}
               type="button"
+              aria-pressed={kind === k}
               onClick={() => setKind(k)}
               className={cn(
                 "rounded-md border px-2 text-[11px]",

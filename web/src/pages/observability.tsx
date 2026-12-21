@@ -130,6 +130,7 @@ export function ObservabilityPage() {
               {UPTIME.map((u) => (
                 <div key={u.name} className="flex items-center gap-2 text-sm">
                   <StatusDot
+                    label={u.status}
                     tone={u.status === "up" ? "success" : "warning"}
                     pulse
                   />

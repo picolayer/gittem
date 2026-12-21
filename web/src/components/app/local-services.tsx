@@ -102,6 +102,7 @@ export function LocalServices() {
           <div key={name}>
             <div className="flex flex-wrap items-center gap-3 px-4 py-2.5">
               <StatusDot
+                label={null}
                 tone={TONE[s.state]}
                 pulse={s.state === "starting" || s.state === "restarting"}
               />

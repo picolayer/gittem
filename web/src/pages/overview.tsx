@@ -340,6 +340,7 @@ export function OverviewPage() {
                       <div className="flex items-center gap-2 font-medium">
                         {n.name}
                         <StatusDot
+                          label={n.status}
                           tone={n.status === "online" ? "success" : "muted"}
                           pulse={n.status === "online"}
                         />

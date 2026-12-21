@@ -58,7 +58,9 @@ function ProjectStatusDot({ p }: { p: Project }) {
       : p.status === "error"
         ? "destructive"
         : "warning"
-  return <StatusDot tone={tone} pulse={p.status === "indexing"} />
+  return (
+    <StatusDot label={p.status} tone={tone} pulse={p.status === "indexing"} />
+  )
 }
 
 export function projectMeta(p: Project): string {

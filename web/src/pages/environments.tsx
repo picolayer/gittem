@@ -43,6 +43,7 @@ export function EnvironmentsPage() {
             <CardContent className="flex flex-col gap-2.5">
               <div className="flex items-center gap-2">
                 <StatusDot
+                  label={null}
                   tone={
                     e.status === "live"
                       ? "success"

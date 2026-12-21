@@ -561,7 +561,17 @@ function UnitTable({
                   )}
                 >
                   <TableCell className="max-w-0 pl-4">
-                    <div className="truncate font-medium">{u.name}</div>
+                    <button
+                      type="button"
+                      aria-pressed={selected === u.id || selected === node}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onSelect(u.id)
+                      }}
+                      className="block max-w-full truncate rounded-sm text-left font-medium outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {u.name}
+                    </button>
                     <div className="truncate font-mono text-[11px] text-muted-foreground">
                       {u.root || u.entry}
                     </div>

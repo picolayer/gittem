@@ -212,7 +212,11 @@ function NodeCard({
                     : "bg-muted text-muted-foreground"
                 )}
               >
-                <StatusDot tone={online ? "success" : "muted"} pulse={online} />
+                <StatusDot
+                  label={null}
+                  tone={online ? "success" : "muted"}
+                  pulse={online}
+                />
                 {n.status}
               </span>
             </div>

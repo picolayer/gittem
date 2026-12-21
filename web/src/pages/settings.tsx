@@ -79,6 +79,7 @@ export function SettingsPage() {
                   <button
                     key={t}
                     type="button"
+                    aria-pressed={theme === t}
                     onClick={() => setTheme(t)}
                     className={cn(
                       "rounded-md px-2.5 py-1 text-xs capitalize",

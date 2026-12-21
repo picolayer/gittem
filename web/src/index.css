@@ -200,6 +200,24 @@
   animation: gm-pulse-ring 1.8s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
 }
 
+/* Someone who asked their system for less motion gets none here that isn't needed: spinners stay,
+   slower, because a still one looks stuck. */
+@media (prefers-reduced-motion: reduce) {
+  .gm-pulse::after {
+    animation: none;
+    opacity: 0;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-spin {
+    animation-duration: 3s;
+  }
+}
+
 .gm-grid-bg {
   background-image: radial-gradient(
     color-mix(in oklch, var(--foreground) 9%, transparent) 1px,

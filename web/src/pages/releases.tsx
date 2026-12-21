@@ -379,6 +379,7 @@ function Timeline() {
               <div className="absolute top-3 left-[3.5px] h-full w-px bg-border" />
             )}
             <StatusDot
+              label={e.kind}
               className="z-10 mt-1.5"
               tone={
                 e.kind === "error"
@@ -543,6 +544,7 @@ export function ReleasesPage() {
                   className="flex items-start gap-2.5 py-2 first:pt-0 last:pb-0"
                 >
                   <StatusDot
+                    label={null}
                     className="mt-1.5"
                     tone={t.status === "healthy" ? "success" : "warning"}
                   />

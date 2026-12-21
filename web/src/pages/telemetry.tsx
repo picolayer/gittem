@@ -112,6 +112,7 @@ function Sources() {
                 className="flex items-start gap-2.5 rounded-md px-1 py-1"
               >
                 <StatusDot
+                  label={null}
                   className="mt-1.5"
                   tone={s.status.startsWith("lagging") ? "warning" : "success"}
                 />

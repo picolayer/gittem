@@ -146,6 +146,7 @@ export function CommandPalette({
                   {n.name}
                   <CommandShortcut className="flex items-center gap-1.5">
                     <StatusDot
+                      label={null}
                       tone={n.status === "online" ? "success" : "muted"}
                     />
                     {n.status}

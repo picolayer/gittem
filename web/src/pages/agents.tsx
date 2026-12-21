@@ -121,6 +121,7 @@ export function AgentsPage() {
                               <div className="flex items-center gap-2 font-mono text-[13px] font-medium">
                                 {a.name}
                                 <StatusDot
+                                  label={a.status}
                                   tone={
                                     a.status === "active"
                                       ? "success"
@@ -198,7 +199,8 @@ export function AgentsPage() {
                             {s.node}
                           </Link>
                           <span className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
-                            <StatusDot tone="success" pulse /> {s.status}
+                            <StatusDot label={null} tone="success" pulse />{" "}
+                            {s.status}
                           </span>
                         </div>
                         <div className="text-sm">{s.task}</div>

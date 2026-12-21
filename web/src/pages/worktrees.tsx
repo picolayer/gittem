@@ -159,6 +159,7 @@ export function WorktreesPage() {
               <button
                 key={f.id}
                 type="button"
+                aria-pressed={filter === f.id}
                 onClick={() =>
                   setParams(
                     (p) => {
@@ -274,9 +275,9 @@ function WorktreeRow({
         />
         <span className="w-2 shrink-0">
           {w.active ? (
-            <StatusDot tone="success" pulse />
+            <StatusDot label={"Being edited now"} tone="success" pulse />
           ) : w.error ? (
-            <StatusDot tone="destructive" />
+            <StatusDot label={w.error ?? "Error"} tone="destructive" />
           ) : null}
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">

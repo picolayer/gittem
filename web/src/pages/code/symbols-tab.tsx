@@ -422,12 +422,23 @@ export function SymbolsTab({ active = true }: { active?: boolean }) {
                     )}
                   >
                     <TableCell className="pl-4 font-mono text-[13px]">
-                      {s.container && (
-                        <span className="text-muted-foreground">
-                          {s.container}::
-                        </span>
-                      )}
-                      <span className="font-medium">{s.name}</span>
+                      {/* The row's click for a mouse; this for the keyboard. */}
+                      <button
+                        type="button"
+                        aria-pressed={s.id === selected}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          update({ symbol: s.id })
+                        }}
+                        className="rounded-sm text-left outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {s.container && (
+                          <span className="text-muted-foreground">
+                            {s.container}::
+                          </span>
+                        )}
+                        <span className="font-medium">{s.name}</span>
+                      </button>
                     </TableCell>
                     <TableCell>
                       <KindBadge kind={s.kind} />

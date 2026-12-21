@@ -384,6 +384,7 @@ function WorkList({ work, now }: { work: TeamWork[]; now: number }) {
             <button
               type="button"
               className="flex min-w-0 items-center gap-2 text-left"
+              aria-expanded={open === k}
               onClick={() => setOpen(open === k ? null : k)}
             >
               {w.pr ? (
@@ -739,6 +740,7 @@ function Messages({
             <button
               key={x.v}
               type="button"
+              aria-pressed={to === x.v}
               onClick={() => setTo(x.v)}
               className={cn(
                 "rounded-md border px-2 py-1 text-xs",
