@@ -347,7 +347,8 @@ def sample_symbols(hub, rng, files_max=120):
         under = blocks(lines)
         for s in v["symbols"]:
             a, b = s["line"] - 1, max(s["end_line"], s["line"])
-            s["detected"] = any(defines_in(f["path"], l, u) == s["name"] for l, u in zip(lines[a:b], under[a:b]))
+            body = lines[a:b]
+            s["detected"] = any(defines_in(f["path"], l, u) == s["name"] for l, u in zip(body, under[a:b]))
             s["on_line"] = defines_in(f["path"], lines[a], under[a]) == s["name"] if s["line"] <= len(lines) else False
             # The declaration, not an annotation or a comment above it.
             decl = next((l for l in body if l.strip() and not l.strip().startswith(("@", "//", "/*", "*", "#["))), "")
