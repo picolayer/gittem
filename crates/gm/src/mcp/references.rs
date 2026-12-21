@@ -380,6 +380,8 @@ async fn here(c: &Client, args: &Value) -> anyhow::Result<Here> {
     // (path, line, in, code)
     let mut refs: Vec<(String, u64, String, String)> = Vec::new();
     let (mut total, mut unlinked) = (0u64, 0u64);
+    // Whether the list was cut at `limit`: two uses on one line count twice and show once.
+    let mut limited = false;
     for d in defs.iter().filter(|d| d["generated"] != true) {
         let r = c
             .get(&format!(
@@ -394,6 +396,7 @@ async fn here(c: &Client, args: &Value) -> anyhow::Result<Here> {
         } else {
             unlinked.min(r["unlinked"].as_u64().unwrap_or(0))
         };
+        limited |= r["references"].as_array().is_some_and(|a| a.len() as u64 >= limit);
         for x in r["references"].as_array().into_iter().flatten() {
             let item = (
                 x["path"].as_str().unwrap_or("").to_string(),
@@ -406,6 +409,7 @@ async fn here(c: &Client, args: &Value) -> anyhow::Result<Here> {
             }
         }
     }
+    limited |= refs.len() as u64 > limit;
     refs.truncate(limit as usize);
     // Files changed in this checkout: use their current content instead of the hub's.
     let changed: Vec<String> = my_changed_paths().split(',').filter(|p| !p.is_empty()).map(String::from).collect();
@@ -447,7 +451,7 @@ async fn here(c: &Client, args: &Value) -> anyhow::Result<Here> {
     if !all && unlinked > 0 {
         out.push_str(&format!("; {unlinked} more same-name matches in files that don't import its file are left out (all: true shows them)"));
     }
-    if total as usize > refs.len() + if all { 0 } else { unlinked as usize } {
+    if limited && total as usize > refs.len() + if all { 0 } else { unlinked as usize } {
         out.push_str(&format!("; {total} in all (raise limit)"));
     }
     if local_note > 0 {
@@ -515,6 +519,10 @@ fn aliases<'a>(name: &str, refs: impl Iterator<Item = &'a (String, u64, String, 
     out
 }
 
+/// Words that are values, not names of something else.
+const LITERALS: [&str; 11] =
+    ["True", "False", "None", "true", "false", "null", "nil", "undefined", "NaN", "Infinity", "iota"];
+
 /// The name a definition is an alias of (`Alias = Name`), from its signature.
 fn alias_of(defs: &[Value]) -> Vec<String> {
     defs.iter()
@@ -522,7 +530,8 @@ fn alias_of(defs: &[Value]) -> Vec<String> {
             let name = d["name"].as_str()?;
             let sig = d["sig"].as_str()?.trim();
             let target = sig.strip_prefix(name)?.trim_start().strip_prefix('=')?.trim();
-            (!target.is_empty()
+            (target.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                && !LITERALS.contains(&target)
                 && target != name
                 && target.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.'))
             .then(|| {
@@ -642,6 +651,15 @@ fn cut(s: &str, n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_is_not_another_name() {
+        let of = |name: &str, sig: &str| alias_of(&[serde_json::json!({ "name": name, "sig": sig })]).len();
+        assert_eq!(of("Alias", "Alias = shop.Item"), 1);
+        for sig in ["RATE = 0.2", "RATE = 50", "RATE = None", "RATE = true", "RATE = RATE", "RATE = f(x)"] {
+            assert_eq!(of("RATE", sig), 0, "{sig}");
+        }
+    }
 
     #[test]
     fn lines_naming_a_symbol_are_sorted_by_what_they_are() {
