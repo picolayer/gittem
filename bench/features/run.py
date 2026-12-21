@@ -97,8 +97,9 @@ def _rust_regex(name):
 # In the order `defines` in breaks.rs tries them, read from its source: the ones for every
 # language (`let any = [...]`), then the ones its `match ext` gives each extension.
 _src = (ROOT / "crates/gm/src/hub/conflicts/breaks.rs").read_text()
+# `defines` and the `defines_at` it calls, together.
 _fn = _src[_src.index("pub fn defines"):]
-_fn = _fn[:_fn.index("\n}\n")]
+_fn = _fn[:_fn.index("\n}\n", _fn.index("fn defines_at"))]
 _any = re.search(r"let any = \[(.*?)\];", _fn, re.S)
 if not _any:
     raise SystemExit("can't find `let any` in breaks.rs defines()")
@@ -122,8 +123,19 @@ _m = re.search(r'if !matches!\(ext, ((?:"\w+"\s*\|?\s*)+)\)', _fn)
 OWN_ONLY = set(re.findall(r'"(\w+)"', _m.group(1))) if _m else set()
 
 
+ANNOTATIONS = _rust_regex("ANNOTATIONS")
+# Extensions whose lines are read past their leading annotations.
+_m = re.search(r'if matches!\(ext, ((?:"\w+"\s*\|?\s*)+)\)\s*&& let Some\(m\) = ANNOTATIONS', _fn)
+ANNOTATED = set(re.findall(r'"(\w+)"', _m.group(1))) if _m else set()
+
+
 def defines(path, code):
     ext = path.rsplit(".", 1)[-1] if "." in path else ""
+    if ext in ANNOTATED:
+        m = ANNOTATIONS.match(code)
+        if m and m.end() < len(code):
+            indent = code[:len(code) - len(code.lstrip())]
+            code = indent + code[m.end():]
     if ext not in OWN_ONLY:
         for p in PATTERNS:
             m = p.search(code)
@@ -310,7 +322,12 @@ def sample_symbols(hub, rng, files_max=120):
             body = lines[s["line"] - 1: max(s["end_line"], s["line"])]
             s["detected"] = any(defines(f["path"], l) == s["name"] for l in body)
             s["on_line"] = defines(f["path"], lines[s["line"] - 1]) == s["name"] if s["line"] <= len(lines) else False
-            s["text"] = lines[s["line"] - 1].strip()[:120] if s["line"] <= len(lines) else ""
+            # The declaration, not an annotation or a comment above it.
+            decl = next((l for l in body if l.strip() and not l.strip().startswith(("@", "//", "/*", "*", "#["))), "")
+            s["text"] = decl.strip()[:120]
+            # A constructor is named by its class, whose removal is what breaks callers.
+            if s["kind"] == "constructor" or s["name"] == "constructor":
+                continue
             out.append(s)
     return files, out
 
@@ -416,8 +433,10 @@ def check_breaks(gm, work, name, r, port, rng):
         if not syms:
             res["e2e"] = {"skipped": "no indexed symbols: the language isn't in gittem's code index"}
             return res
-        once = pick(hub, syms, rng, "once")
-        once2 = once and pick(hub, syms, rng, "once", skip={once["name"]})
+        # More tries for these: a repository that mirrors its tree (guava's `android/`) defines
+        # most names twice.
+        once = pick(hub, syms, rng, "once", tries=300)
+        once2 = once and pick(hub, syms, rng, "once", tries=300, skip={once["name"]})
         common = pick(hub, syms, rng, "common", skip={once["name"]} if once else ())
         missed = pick(hub, syms, rng, "missed")
         res["picked"] = {k: (v and {kk: v[kk] for kk in ("name", "kind", "path", "line", "end_line", "text")})
@@ -798,8 +817,13 @@ def naming(src, name):
     # Outside code a hyphen joins words into one name (`normalize-url`).
     alone = re.compile(r"(^|[^A-Za-z0-9_$-])" + re.escape(name) + r"($|[^A-Za-z0-9_$-])")
     n = {"strings": 0, "outside": 0}
-    for rel in git(src, "ls-files", "-z").split("\0"):
-        if not rel or rel.endswith(SKIP_GLOBS):
+    files = [f for f in git(src, "ls-files", "-z").split("\0") if f and not f.endswith(SKIP_GLOBS)]
+    # Files `.gitattributes` marks `-diff` are binary to `git grep -I`, as they are to gm.
+    attrs = subprocess.run(["git", "check-attr", "-z", "--stdin", "diff"], cwd=src, input="\0".join(files),
+                           capture_output=True, text=True).stdout.split("\0")
+    nodiff = {attrs[i] for i in range(0, len(attrs) - 2, 3) if attrs[i + 2] == "unset"}
+    for rel in files:
+        if rel in nodiff:
             continue
         try:
             raw = (src / rel).read_bytes()
@@ -892,7 +916,8 @@ def check_references(gm, work, name, r, port, rng):
         res["long_line_files"] = len(long_line_files(src))
         times = [x["s"] for x in rows]
         res["p50_s"] = pct(times, .5) if times else None
-        res["pass"] = bool(rows) and all(x["ok"] and x["strings"] == x["strings_scan"] and x["outside"] == x["outside_scan"] for x in rows) \
+        # No function defined once to ask about (guava mirrors its tree): no verdict.
+        res["pass"] = None if not rows else all(x["ok"] and x["strings"] == x["strings_scan"] and x["outside"] == x["outside_scan"] for x in rows) \
             and res["wrong_argument_refused"] and res["check_changes"]["ok"] in (None, True, False) \
             and (res["check_changes"]["ok"] is not True)
     finally:
@@ -913,9 +938,21 @@ KNOWN_ROUTES = {
     "prometheus": "http:GET /query",
     "jellyfin": "http:GET /auth/keys",
     "kubernetes": "http:ANY /metrics",
+    "spring-petclinic": "http:GET /owners/new",
 }
 
 SAMPLE_DIRS = {"example", "examples", "sample", "samples"}
+
+
+def gm_commit(gm):
+    """The gittem commit the binary was built from, when it's this checkout's build: HEAD, with
+    `+` when the working tree had changes (`history.py` dates the rest)."""
+    if not str(gm).startswith(str(ROOT)):
+        return None
+    head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
+    dirty = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no"],
+                           capture_output=True, text=True).stdout.strip()
+    return (head + ("+" if dirty else "")) or None
 
 
 def _json_docs(out):
@@ -1014,8 +1051,9 @@ def check_routes(gm, work, name, r):
     for p in routes:
         ext = p["path"].rsplit(".", 1)[-1]
         by_lang[ext] = by_lang.get(ext, 0) + 1
+    # A JVM package path (`src/main/java/org/acme/samples/…`) names no folders of the project.
     misplaced = [p["path"] for p in routes
-                 if is_test_path(p["path"]) or SAMPLE_DIRS & set(p["path"].lower().split("/"))]
+                 if is_test_path(p["path"]) or SAMPLE_DIRS & set(p["path"].split("src/main/")[0].lower().split("/"))]
     keys = {p["key"] for p in routes}
     known = KNOWN_ROUTES.get(name)
     return {
@@ -1313,6 +1351,7 @@ def main():
     ap.add_argument("--repo", action="append", help="only this repository (repeatable)")
     ap.add_argument("--feature", action="append", choices=FEATURES, help="only this check (repeatable)")
     ap.add_argument("--gm", default=str(ROOT / "target/release/gm"))
+    ap.add_argument("--gm-commit", help="the gittem commit the binary was built from, when it's a copy outside this checkout")
     ap.add_argument("--work", default=os.environ.get("GM_FEATURES_DIR", str(Path(os.environ.get("TMPDIR", "/tmp")) / "gm-features")))
     ap.add_argument("--jobs", type=int, default=3, help="repositories at a time (one hub each)")
     ap.add_argument("--seed", type=int, default=7)
@@ -1343,7 +1382,7 @@ def main():
     feats = args.feature or FEATURES
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
-    results = {"stamp": STAMP, "gm_version": version, "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "references": [],
+    results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "references": [],
                "deploys": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))

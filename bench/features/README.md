@@ -1,10 +1,11 @@
 # bench/features: new features on public repositories
 
-Does a feature built and tested on one repository work on others? This harness runs gittem's newer features on 17 pinned public repositories in 11 languages, and records what works, what doesn't, and how fast it is. Run it before calling a feature done, and add a check here for each new feature.
+Does a feature built and tested on one repository work on others? This harness runs gittem's newer features on 41 pinned public repositories in 12 languages, and records what works, what doesn't, and how fast it is. Run it before calling a feature done, and add a check here for each new feature.
 
 - [`run.py`](run.py): the harness. Python 3 standard library only.
-- [`repos.json`](repos.json): the repositories, each pinned to a commit. Nine pins are the context benchmark's (`bench/context/data/r3/repos.json`); the rest were each default branch's tip on 2026-12-19.
+- [`repos.json`](repos.json): the repositories, each pinned to a commit. Nine pins are the context benchmark's (`bench/context/data/r3/repos.json`); the rest were each default branch's tip on 2026-12-19 (17) or 2026-12-21 (24 more: web frameworks in Python, JavaScript, Go, Rust, Java, Kotlin, Ruby and PHP, and services such as gitea, mastodon and eShop).
 - `results/` (generated locally, not committed): one JSON file per run and `latest.md`, the summary tables.
+- [`history.py`](history.py) folds every run into [`history.jsonl`](history.jsonl) (committed: one line per run, check and repository, with the `gm` commit it ran) and writes [`HISTORY.md`](HISTORY.md) and the "How each feature improved" tables on [gittem.com/benchmarks](https://gittem.com/benchmarks/#over-time). Run it after a run, and commit all three.
 
 ## Run it
 
@@ -14,12 +15,14 @@ python3 bench/features/run.py                       # every check on every repos
 python3 bench/features/run.py --repo django --feature breaks
 python3 bench/features/run.py --feature ready --feature failures   # reads GitHub; needs `gh auth login` or GITHUB_TOKEN
 python3 bench/features/run.py --summarize results/A.json results/B.json   # one summary from several runs
+python3 bench/features/history.py                   # add the new runs to the history and the site
 ```
 
 | option | what it does |
 |---|---|
 | `--repo NAME` | Only this repository. Repeatable. |
-| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `own-checks`, `references`, `ready`, `failures`. Repeatable. |
+| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `own-checks`, `references`, `deploys`, `ready`, `failures`. Repeatable. |
+| `--gm-commit SHA` | The commit `--gm` was built from, for the history. A binary inside this checkout is recorded as `HEAD`, with `+` when the tree has changes. |
 | `--gm PATH` | The `gm` binary to drive. |
 | `--work DIR` | Where clones and checkouts go (default `$GM_FEATURES_DIR`, else `$TMPDIR/gm-features`). Each run gets its own `run/<time>/` folder; clones under `src/` are reused. |
 | `--jobs N` | Repositories at a time, one hub each (default 3). |
@@ -260,11 +263,12 @@ Times are with gm at `c7e8c5f` plus the lock-file and hyphen fix that follows it
 
 **Still open** (in the [roadmap](../../docs/spec/09-roadmap.md)):
 
-1. **Java, Kotlin, Ruby, PHP and C aren't indexed**, so `breaks` and the after-edit check don't apply to them. Their repositories' few JavaScript or Python files are all that's checked.
-2. **Routes:** a prefix added where another file mounts a router isn't known, and routes declared as data aren't read (kubernetes' API through go-restful, caddy's admin API as `AdminRoute{Pattern: …}`).
-3. **ready:** on repositories with no required checks (vue-core), any failing check makes a pull request "not ready", where GitHub says `UNSTABLE` (mergeable). That is the documented default; a `ready:` block in `.gittem/project.yaml` changes it.
-4. **latency on the largest repositories:** each session start and stop asks git for untracked files. On vscode that's about 0.35 s once the hub has settled, and 1.3–1.5 s while its first passes still run (the table's numbers are from right after "ready").
-5. Without the output, `git push` and `gh pr create` aren't recorded (by design: the number and the branch come from the output).
+1. **guava's `breaks` end-to-end check is skipped:** its `android/` folder mirrors the main tree, so nearly every name is defined twice and the check finds none defined once to remove. Its per-line detection (91%) still counts.
+2. **Removals that need a block's context:** a Go constant continued in a `const (` block without a value (`\tCategoryMarkup`, after an `iota`) reads like an embedded struct field, so it isn't counted (hugo's constants: 52%). Functions kept in locals inside function bodies are left out by design.
+3. **Routes:** a prefix added where another file mounts a router is known only within the same file.
+4. **ready:** on repositories with no required checks (vue-core), any failing check makes a pull request "not ready", where GitHub says `UNSTABLE` (mergeable). That is the documented default; a `ready:` block in `.gittem/project.yaml` changes it.
+5. **latency on the largest repositories:** each session start and stop asks git for untracked files. On vscode that's about 0.35 s once the hub has settled, and 1.3–1.5 s while its first passes still run (the table's numbers are from right after "ready").
+6. Without the output, `git push` and `gh pr create` aren't recorded (by design: the number and the branch come from the output).
 
 ## Caveats
 

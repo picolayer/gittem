@@ -129,6 +129,7 @@
       .scroll table { min-width: 640px; }
       .scroll table.glance, .scroll table.wide { min-width: 820px; }
     }
+    .nowrap { white-space: nowrap; }
   </style>
 </head>
 <body>
@@ -200,7 +201,7 @@
             <tr><th scope="row"><a href="#ci">Why CI failed</a></th><td><code>ci_failure</code></td><td>the job's log</td><td>156 times smaller; 19 lines median</td><td>4 of 33 runs had no log to read</td></tr>
             <tr><th scope="row"><a href="#ci">Knowing when CI is done</a></th><td><code>gm wait</code></td><td>polling (<code>gh run watch</code>, every 3 s)</td><td>woke 0.21 s after a job failed</td><td>–</td></tr>
             <tr><th scope="row"><a href="#ci">Whether a pull request is ready</a></th><td><code>ready</code></td><td>GitHub's merge state</td><td>agreed wherever GitHub's answer doesn't depend on who asks</td><td>no required checks: any failing check means "not ready"</td></tr>
-            <tr><th scope="row"><a href="#conflicts">Work that breaks other work</a></th><td>conflicts</td><td>finding out at merge</td><td>flagged in 4–10 s on 11 repositories</td><td>Java, Kotlin, Ruby, PHP and C aren't indexed</td></tr>
+            <tr><th scope="row"><a href="#conflicts">Work that breaks other work</a></th><td>conflicts</td><td>finding out at merge</td><td>flagged in 4–10 s on 38 repositories in 11 languages</td><td>a Go constant continued in a block isn't counted</td></tr>
             <tr><th scope="row"><a href="#session">What a session left behind</a></th><td>effects</td><td>the agent's transcript</td><td>73 of 2,466 commands flagged, all lasting</td><td>a push or new PR needs the command's output</td></tr>
             <tr><th scope="row"><a href="#session">Docker only when it's needed</a></th><td>resources</td><td>leaving it running</td><td>17 of 2,466 commands needed it; 10–17 ms a command</td><td>Docker only, so far</td></tr>
           </tbody>
@@ -508,23 +509,51 @@
         <table>
           <thead><tr><th scope="col">Repository</th><th scope="col">Languages</th><th scope="col" class="n">Removals detected</th><th scope="col" class="n">Flagged after</th></tr></thead>
           <tbody>
-            <tr><th scope="row">prometheus</th><td>Go, TypeScript</td><td class="n">98%</td><td class="n">6 s</td></tr>
-            <tr><th scope="row">scikit-learn</th><td>Python</td><td class="n">94%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">celery</th><td>Python</td><td class="n">99%</td><td class="n">6 s</td></tr>
             <tr><th scope="row">django</th><td>Python</td><td class="n">99%</td><td class="n">6 s</td></tr>
-            <tr><th scope="row">tokio</th><td>Rust</td><td class="n">93%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">fastapi</th><td>Python</td><td class="n">99%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">flask</th><td>Python</td><td class="n">91%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">pydantic</th><td>Python</td><td class="n">89%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">scikit-learn</th><td>Python</td><td class="n">95%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">express</th><td>JavaScript</td><td class="n">94%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">preact</th><td>JavaScript</td><td class="n">97%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">docusaurus</th><td>TypeScript</td><td class="n">97%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">excalidraw</th><td>TypeScript</td><td class="n">91%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">hono</th><td>TypeScript</td><td class="n">92%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">nest</th><td>TypeScript</td><td class="n">93%</td><td class="n">4 s</td></tr>
+            <tr><th scope="row">vite</th><td>TypeScript</td><td class="n">93%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">vue-core</th><td>TypeScript</td><td class="n">92%</td><td class="n">6 s</td></tr>
             <tr><th scope="row">caddy</th><td>Go</td><td class="n">98%</td><td class="n">6 s</td></tr>
-            <tr><th scope="row">ruff</th><td>Rust</td><td class="n">86%</td><td class="n">10 s</td></tr>
-            <tr><th scope="row">vuejs/core</th><td>TypeScript</td><td class="n">91%</td><td class="n">6 s</td></tr>
-            <tr><th scope="row">docusaurus</th><td>TypeScript</td><td class="n">96%</td><td class="n">4 s</td></tr>
-            <tr><th scope="row">preact</th><td>JavaScript</td><td class="n">96%</td><td class="n">6 s</td></tr>
-            <tr><th scope="row">jellyfin</th><td>C#</td><td class="n">93%</td><td class="n">6 s</td></tr>
-            <tr><th scope="row">redis (its Python)</th><td>Python</td><td class="n">100%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">gin</th><td>Go</td><td class="n">99%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">gitea</th><td>Go</td><td class="n">94%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">hugo</th><td>Go</td><td class="n">72%</td><td class="n">4 s</td></tr>
+            <tr><th scope="row">microservices-demo</th><td>Go, C#, Python, Java</td><td class="n">93%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">prometheus</th><td>Go</td><td class="n">98%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">axum</th><td>Rust</td><td class="n">92%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">helix</th><td>Rust</td><td class="n">95%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">ripgrep</th><td>Rust</td><td class="n">96%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">ruff</th><td>Rust</td><td class="n">93%</td><td class="n">8 s</td></tr>
+            <tr><th scope="row">tokio</th><td>Rust</td><td class="n">92%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">eshop</th><td>C#</td><td class="n">94%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">jellyfin</th><td>C#</td><td class="n">98%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">gson</th><td>Java</td><td class="n">98%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">guava</th><td>Java</td><td class="n">91%</td><td class="n">–</td></tr>
+            <tr><th scope="row">spring-petclinic</th><td>Java</td><td class="n">99%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">ktor</th><td>Kotlin</td><td class="n">100%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">okhttp</th><td>Kotlin</td><td class="n">100%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">jekyll</th><td>Ruby</td><td class="n">87%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">mastodon</th><td>Ruby</td><td class="n">87%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">sinatra</th><td>Ruby</td><td class="n">83%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">koel</th><td>PHP</td><td class="n">94%</td><td class="n">8 s</td></tr>
+            <tr><th scope="row">laravel</th><td>PHP</td><td class="n">100%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">curl</th><td>C</td><td class="n">98%</td><td class="n">6 s</td></tr>
+            <tr><th scope="row">redis</th><td>C</td><td class="n">89%</td><td class="n">6 s</td></tr>
           </tbody>
         </table>
       </div>
       <p>A use in an edited tracked file and one in a new file not yet added to git were both flagged on every repository, and an edit that kept every definition said nothing. On a private repository, likely conflicts between pull requests were scored against real merges: see <a href="#private">below</a>.</p>
       <div class="behind"><b>Where gittem is behind</b><ul>
-        <li>Java, Kotlin, Ruby, PHP and C aren't indexed, so gson, okhttp, jekyll and laravel couldn't be checked.</li>
+        <li>A Go constant continued in a <code>const (</code> block without a value reads like an embedded struct field, so it isn't counted (hugo). guava defines nearly every name twice (its <code>android/</code> mirror), so there was nothing defined once to remove.</li>
         <li>Names shorter than 4 letters are never flagged, and neither are locals inside function bodies.</li>
       </ul></div>
       <p class="rerun">Rerun: <code>python3 bench/features/run.py --feature breaks</code>.</p>
@@ -544,6 +573,496 @@
       </ul></div>
       <p class="rerun">Rerun: <code>python3 bench/features/run.py --feature effects --feature resources</code>.</p>
     </section>
+
+<!-- feature-history:start -->
+    <section id="over-time">
+      <div class="label">over time</div>
+      <h2>How each feature improved</h2>
+      <p class="what">Every run of <a href="https://github.com/picolayer/gittem/tree/main/bench/features">bench/features</a> on pinned public repositories, by day: how fast each feature answers and how much it finds. A day carries each repository's latest result forward, and says how many repositories it covers. The raw rows are <a href="https://github.com/picolayer/gittem/blob/main/bench/features/history.jsonl">history.jsonl</a>.</p>
+      <h3>Work that breaks other work</h3>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">removals detected (median repo)</th><th scope="col" class="n">same 15 repos</th><th scope="col" class="n">flagged in both worktrees</th><th scope="col" class="n">untracked use flagged</th><th scope="col" class="n">flagged after</th></tr></thead>
+          <tbody>
+            <tr data-tip="caddy, django, docusaurus, gson, jekyll, jellyfin, laravel, okhttp, preact, prometheus, redis, ruff, scikit-learn, tokio, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-19</th><td><code>658ff9a, 1d1eb90</code></td><td class="n">15</td><td class="n">95.6%</td><td class="n">95.6%</td><td class="n">11 of 15</td><td class="n">11 of 15</td><td class="n">6.0 s</td></tr>
+            <tr data-tip="caddy, django, docusaurus, gson, jekyll, jellyfin, laravel, okhttp, preact, prometheus, redis, ruff, scikit-learn, tokio, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-20</th><td><code>446d60f</code></td><td class="n">15</td><td class="n">94.4%</td><td class="n">94.4%</td><td class="n">15 of 15</td><td class="n">15 of 15</td><td class="n">6.0 s</td></tr>
+            <tr data-tip="axum, caddy, celery, curl, django, docusaurus, eshop, excalidraw, express, fastapi, flask, gin, gitea, gson, guava, helix, hono, hugo, jekyll, jellyfin, koel, ktor, laravel, mastodon, microservices-demo, nest, okhttp, preact, prometheus, pydantic, redis, ripgrep, ruff, scikit-learn, sinatra, spring-petclinic, tokio, vite, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-21</th><td><code>615f388+, 315b4a1</code></td><td class="n">39</td><td class="n">93.6%</td><td class="n">97.4%</td><td class="n">38 of 39</td><td class="n">38 of 39</td><td class="n">6.0 s</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <details><summary>By repository</summary>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Repository</th><th scope="col" class="n">removals detected (median repo): first</th><th scope="col" class="n">latest</th><th scope="col">check</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">axum</th><td class="n">92.4% <small>2026-12-21</small></td><td class="n">92.4% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">caddy</th><td class="n">84.3% <small>2026-12-19</small></td><td class="n">98.2% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">celery</th><td class="n">99.4% <small>2026-12-21</small></td><td class="n">99.4% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">curl</th><td class="n">67.9% <small>2026-12-21</small></td><td class="n">98.0% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">django</th><td class="n">86.4% <small>2026-12-19</small></td><td class="n">99.2% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">docusaurus</th><td class="n">79.5% <small>2026-12-19</small></td><td class="n">97.4% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">eshop</th><td class="n">87.0% <small>2026-12-21</small></td><td class="n">93.6% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">excalidraw</th><td class="n">87.3% <small>2026-12-21</small></td><td class="n">91.2% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">express</th><td class="n">80.6% <small>2026-12-21</small></td><td class="n">93.6% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">fastapi</th><td class="n">98.6% <small>2026-12-21</small></td><td class="n">98.6% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">flask</th><td class="n">90.8% <small>2026-12-21</small></td><td class="n">90.8% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gin</th><td class="n">99.0% <small>2026-12-21</small></td><td class="n">99.0% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gitea</th><td class="n">93.6% <small>2026-12-21</small></td><td class="n">91.3% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gson</th><td class="n">– <small>2026-12-19</small></td><td class="n">98.1% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">guava</th><td class="n">75.8% <small>2026-12-21</small></td><td class="n">90.7% <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">helix</th><td class="n">95.0% <small>2026-12-21</small></td><td class="n">95.0% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">hono</th><td class="n">89.5% <small>2026-12-21</small></td><td class="n">92.1% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">hugo</th><td class="n">71.5% <small>2026-12-21</small></td><td class="n">72.2% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">jekyll</th><td class="n">80.0% <small>2026-12-19</small></td><td class="n">87.1% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">jellyfin</th><td class="n">0.0% <small>2026-12-19</small></td><td class="n">97.8% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">koel</th><td class="n">93.9% <small>2026-12-21</small></td><td class="n">93.9% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ktor</th><td class="n">96.7% <small>2026-12-21</small></td><td class="n">99.8% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">laravel</th><td class="n">50.0% <small>2026-12-19</small></td><td class="n">100.0% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">mastodon</th><td class="n">86.6% <small>2026-12-21</small></td><td class="n">86.6% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">microservices-demo</th><td class="n">92.6% <small>2026-12-21</small></td><td class="n">92.6% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">nest</th><td class="n">78.3% <small>2026-12-21</small></td><td class="n">92.6% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">okhttp</th><td class="n">– <small>2026-12-19</small></td><td class="n">100.0% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">preact</th><td class="n">74.0% <small>2026-12-19</small></td><td class="n">96.6% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">prometheus</th><td class="n">84.9% <small>2026-12-19</small></td><td class="n">97.8% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">pydantic</th><td class="n">89.3% <small>2026-12-21</small></td><td class="n">89.3% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">redis</th><td class="n">76.3% <small>2026-12-19</small></td><td class="n">89.4% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ripgrep</th><td class="n">96.5% <small>2026-12-21</small></td><td class="n">96.5% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ruff</th><td class="n">81.4% <small>2026-12-19</small></td><td class="n">93.3% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">scikit-learn</th><td class="n">50.4% <small>2026-12-19</small></td><td class="n">95.0% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">sinatra</th><td class="n">82.7% <small>2026-12-21</small></td><td class="n">82.7% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">spring-petclinic</th><td class="n">95.0% <small>2026-12-21</small></td><td class="n">99.1% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">tokio</th><td class="n">85.6% <small>2026-12-19</small></td><td class="n">91.6% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vite</th><td class="n">91.6% <small>2026-12-21</small></td><td class="n">92.9% <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vue-core</th><td class="n">75.9% <small>2026-12-19</small></td><td class="n">91.9% <small>2026-12-21</small></td><td>pass</td></tr>
+          </tbody>
+        </table>
+      </div>
+      </details>
+      <h3>Hooks and index speed</h3>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">after-edit answer (median p50)</th><th scope="col" class="n">same 17 repos</th><th scope="col" class="n">slowest after-edit</th><th scope="col" class="n">session start</th><th scope="col" class="n">cold index</th><th scope="col" class="n">within budget</th></tr></thead>
+          <tbody>
+            <tr data-tip="caddy, django, docusaurus, gson, jekyll, jellyfin, kubernetes, laravel, okhttp, preact, prometheus, redis, ruff, scikit-learn, tokio, vscode, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-19</th><td><code>9b8f018, 658ff9a</code></td><td class="n">17</td><td class="n">7 ms</td><td class="n">7 ms</td><td class="n">79 ms</td><td class="n">147 ms</td><td class="n">191 ms</td><td class="n">15 of 17</td></tr>
+            <tr data-tip="axum, caddy, celery, curl, django, docusaurus, eshop, excalidraw, express, fastapi, flask, gin, gitea, gson, guava, helix, hono, hugo, jekyll, jellyfin, koel, ktor, kubernetes, laravel, mastodon, microservices-demo, nest, okhttp, preact, prometheus, pydantic, redis, ripgrep, ruff, scikit-learn, sinatra, spring-petclinic, tokio, vite, vscode, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-21</th><td><code>033f864+, 615f388</code></td><td class="n">41</td><td class="n">7 ms</td><td class="n">7 ms</td><td class="n">66 ms</td><td class="n">149 ms</td><td class="n">221 ms</td><td class="n">41 of 41</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <details><summary>By repository</summary>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Repository</th><th scope="col" class="n">after-edit answer (median p50): first</th><th scope="col" class="n">latest</th><th scope="col">check</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">axum</th><td class="n">12 ms <small>2026-12-21</small></td><td class="n">8 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">caddy</th><td class="n">7 ms <small>2026-12-19</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">celery</th><td class="n">7 ms <small>2026-12-21</small></td><td class="n">5 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">curl</th><td class="n">7 ms <small>2026-12-21</small></td><td class="n">7 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">django</th><td class="n">6 ms <small>2026-12-19</small></td><td class="n">9 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">docusaurus</th><td class="n">8 ms <small>2026-12-19</small></td><td class="n">7 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">eshop</th><td class="n">6 ms <small>2026-12-21</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">excalidraw</th><td class="n">6 ms <small>2026-12-21</small></td><td class="n">29 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">express</th><td class="n">7 ms <small>2026-12-21</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">fastapi</th><td class="n">7 ms <small>2026-12-21</small></td><td class="n">7 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">flask</th><td class="n">6 ms <small>2026-12-21</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gin</th><td class="n">7 ms <small>2026-12-21</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gitea</th><td class="n">7 ms <small>2026-12-21</small></td><td class="n">12 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gson</th><td class="n">– <small>2026-12-19</small></td><td class="n">7 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">guava</th><td class="n">10 ms <small>2026-12-21</small></td><td class="n">13 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">helix</th><td class="n">8 ms <small>2026-12-21</small></td><td class="n">8 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">hono</th><td class="n">6 ms <small>2026-12-21</small></td><td class="n">5 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">hugo</th><td class="n">6 ms <small>2026-12-21</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">jekyll</th><td class="n">32 ms <small>2026-12-19</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">jellyfin</th><td class="n">6 ms <small>2026-12-19</small></td><td class="n">14 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">koel</th><td class="n">10 ms <small>2026-12-21</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ktor</th><td class="n">9 ms <small>2026-12-21</small></td><td class="n">9 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">kubernetes</th><td class="n">7 ms <small>2026-12-19</small></td><td class="n">7 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">laravel</th><td class="n">84 ms <small>2026-12-19</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">mastodon</th><td class="n">10 ms <small>2026-12-21</small></td><td class="n">11 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">microservices-demo</th><td class="n">7 ms <small>2026-12-21</small></td><td class="n">7 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">nest</th><td class="n">8 ms <small>2026-12-21</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">okhttp</th><td class="n">– <small>2026-12-19</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">preact</th><td class="n">6 ms <small>2026-12-19</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">prometheus</th><td class="n">7 ms <small>2026-12-19</small></td><td class="n">7 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">pydantic</th><td class="n">7 ms <small>2026-12-21</small></td><td class="n">7 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">redis</th><td class="n">6 ms <small>2026-12-19</small></td><td class="n">7 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ripgrep</th><td class="n">15 ms <small>2026-12-21</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ruff</th><td class="n">7 ms <small>2026-12-19</small></td><td class="n">8 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">scikit-learn</th><td class="n">7 ms <small>2026-12-19</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">sinatra</th><td class="n">8 ms <small>2026-12-21</small></td><td class="n">8 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">spring-petclinic</th><td class="n">11 ms <small>2026-12-21</small></td><td class="n">11 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">tokio</th><td class="n">7 ms <small>2026-12-19</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vite</th><td class="n">8 ms <small>2026-12-21</small></td><td class="n">6 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vscode</th><td class="n">7 ms <small>2026-12-19</small></td><td class="n">7 ms <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vue-core</th><td class="n">6 ms <small>2026-12-19</small></td><td class="n">7 ms <small>2026-12-21</small></td><td>pass</td></tr>
+          </tbody>
+        </table>
+      </div>
+      </details>
+      <h3>Every use of a name</h3>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">answers matching the scan</th><th scope="col" class="n">same 17 repos</th><th scope="col" class="n">answer time</th></tr></thead>
+          <tbody>
+            <tr data-tip="caddy, django, docusaurus, gson, jekyll, jellyfin, kubernetes, laravel, okhttp, preact, prometheus, redis, ruff, scikit-learn, tokio, vscode, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-20</th><td><code>0351637, 446d60f</code></td><td class="n">17</td><td class="n">102 of 102</td><td class="n">102 of 102</td><td class="n">0.46 s</td></tr>
+            <tr data-tip="axum, caddy, celery, curl, django, docusaurus, eshop, excalidraw, express, fastapi, flask, gin, gitea, gson, guava, helix, hono, hugo, jekyll, jellyfin, koel, ktor, kubernetes, laravel, mastodon, microservices-demo, nest, okhttp, preact, prometheus, pydantic, redis, ripgrep, ruff, scikit-learn, sinatra, spring-petclinic, tokio, vite, vscode, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-21</th><td><code>033f864+, 615f388</code></td><td class="n">41</td><td class="n">244 of 244</td><td class="n">102 of 102</td><td class="n">0.24 s</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <details><summary>By repository</summary>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Repository</th><th scope="col" class="n">answers matching the scan: first</th><th scope="col" class="n">latest</th><th scope="col">check</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">axum</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">caddy</th><td class="n">6 of 6 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">celery</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">curl</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">django</th><td class="n">6 of 6 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">docusaurus</th><td class="n">6 of 6 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">eshop</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">excalidraw</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">express</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">fastapi</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">flask</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gin</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gitea</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gson</th><td class="n">0 of 0 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">guava</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">4 of 4 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">helix</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">hono</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">hugo</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">jekyll</th><td class="n">6 of 6 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">jellyfin</th><td class="n">6 of 6 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">koel</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ktor</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">kubernetes</th><td class="n">6 of 6 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">laravel</th><td class="n">0 of 0 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">mastodon</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">microservices-demo</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">nest</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">okhttp</th><td class="n">0 of 0 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">preact</th><td class="n">6 of 6 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">prometheus</th><td class="n">6 of 6 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">pydantic</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">redis</th><td class="n">6 of 6 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ripgrep</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ruff</th><td class="n">6 of 6 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">scikit-learn</th><td class="n">6 of 6 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">sinatra</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">spring-petclinic</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">tokio</th><td class="n">6 of 6 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vite</th><td class="n">6 of 6 <small>2026-12-21</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vscode</th><td class="n">6 of 6 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vue-core</th><td class="n">6 of 6 <small>2026-12-20</small></td><td class="n">6 of 6 <small>2026-12-21</small></td><td>pass</td></tr>
+          </tbody>
+        </table>
+      </div>
+      </details>
+      <h3>HTTP routes read</h3>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">routes found</th><th scope="col" class="n">same 17 repos</th><th scope="col" class="n">known routes found</th><th scope="col" class="n">from tests or examples</th></tr></thead>
+          <tbody>
+            <tr data-tip="caddy, django, docusaurus, gson, jekyll, jellyfin, kubernetes, laravel, okhttp, preact, prometheus, redis, ruff, scikit-learn, tokio, vscode, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-19</th><td><code>658ff9a</code></td><td class="n">17</td><td class="n">456</td><td class="n">456</td><td class="n">3 of 3</td><td class="n">0</td></tr>
+            <tr data-tip="caddy, django, docusaurus, gson, jekyll, jellyfin, kubernetes, laravel, okhttp, preact, prometheus, redis, ruff, scikit-learn, tokio, vscode, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-20</th><td><code>969786a, 51097d3</code></td><td class="n">17</td><td class="n">488</td><td class="n">488</td><td class="n">3 of 3</td><td class="n">0</td></tr>
+            <tr data-tip="axum, caddy, celery, curl, django, docusaurus, eshop, excalidraw, express, fastapi, flask, gin, gitea, gson, guava, helix, hono, hugo, jekyll, jellyfin, koel, ktor, kubernetes, laravel, mastodon, microservices-demo, nest, okhttp, preact, prometheus, pydantic, redis, ripgrep, ruff, scikit-learn, sinatra, spring-petclinic, tokio, vite, vscode, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-21</th><td><code>033f864+, 615f388</code></td><td class="n">41</td><td class="n">3164</td><td class="n">488</td><td class="n">4 of 4</td><td class="n">0</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <details><summary>By repository</summary>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Repository</th><th scope="col" class="n">routes found: first</th><th scope="col" class="n">latest</th><th scope="col">check</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">axum</th><td class="n">4 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">caddy</th><td class="n">0 <small>2026-12-19</small></td><td class="n">5 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">celery</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">curl</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">django</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">docusaurus</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">eshop</th><td class="n">44 <small>2026-12-21</small></td><td class="n">44 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">excalidraw</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">express</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">fastapi</th><td class="n">483 <small>2026-12-21</small></td><td class="n">483 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">flask</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gin</th><td class="n">18 <small>2026-12-21</small></td><td class="n">18 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gitea</th><td class="n">631 <small>2026-12-21</small></td><td class="n">631 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gson</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">guava</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">helix</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">hono</th><td class="n">18 <small>2026-12-21</small></td><td class="n">18 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">hugo</th><td class="n">2 <small>2026-12-21</small></td><td class="n">2 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">jekyll</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">jellyfin</th><td class="n">375 <small>2026-12-19</small></td><td class="n">375 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">koel</th><td class="n">0 <small>2026-12-21</small></td><td class="n">238 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ktor</th><td class="n">0 <small>2026-12-21</small></td><td class="n">25 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">kubernetes</th><td class="n">20 <small>2026-12-19</small></td><td class="n">47 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">laravel</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">mastodon</th><td class="n">4 <small>2026-12-21</small></td><td class="n">778 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">microservices-demo</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">nest</th><td class="n">422 <small>2026-12-21</small></td><td class="n">419 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">okhttp</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">preact</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">prometheus</th><td class="n">58 <small>2026-12-19</small></td><td class="n">58 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">pydantic</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">redis</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ripgrep</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ruff</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">scikit-learn</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">sinatra</th><td class="n">0 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">spring-petclinic</th><td class="n">0 <small>2026-12-21</small></td><td class="n">17 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">tokio</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vite</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vscode</th><td class="n">3 <small>2026-12-19</small></td><td class="n">3 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vue-core</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+          </tbody>
+        </table>
+      </div>
+      </details>
+      <h3>What a change deploys</h3>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">edits listed right</th><th scope="col" class="n">same 9 repos</th><th scope="col" class="n">answer time</th></tr></thead>
+          <tbody>
+            <tr data-tip="caddy, django, docusaurus, jellyfin, kubernetes, laravel, okhttp, prometheus, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-20</th><td><code>8bbbbe3</code></td><td class="n">9</td><td class="n">15 of 15</td><td class="n">15 of 15</td><td class="n">0.99 s</td></tr>
+            <tr data-tip="axum, caddy, celery, curl, django, docusaurus, eshop, excalidraw, express, fastapi, flask, gin, gitea, gson, guava, helix, hono, hugo, jekyll, jellyfin, koel, ktor, kubernetes, laravel, mastodon, microservices-demo, nest, okhttp, preact, prometheus, pydantic, redis, ripgrep, ruff, scikit-learn, sinatra, spring-petclinic, tokio, vite, vscode, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-21</th><td><code>033f864, 615f388</code></td><td class="n">41</td><td class="n">41 of 41</td><td class="n">15 of 15</td><td class="n">0.51 s</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <details><summary>By repository</summary>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Repository</th><th scope="col" class="n">edits listed right: first</th><th scope="col" class="n">latest</th><th scope="col">check</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">axum</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">caddy</th><td class="n">0 of 0 <small>2026-12-20</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">celery</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">curl</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">django</th><td class="n">0 of 0 <small>2026-12-20</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">docusaurus</th><td class="n">4 of 4 <small>2026-12-20</small></td><td class="n">4 of 4 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">eshop</th><td class="n">4 of 4 <small>2026-12-21</small></td><td class="n">4 of 4 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">excalidraw</th><td class="n">1 of 1 <small>2026-12-21</small></td><td class="n">1 of 1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">express</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">fastapi</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">flask</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gin</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gitea</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gson</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">guava</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">helix</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">hono</th><td class="n">4 of 4 <small>2026-12-21</small></td><td class="n">4 of 4 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">hugo</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">jekyll</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">jellyfin</th><td class="n">3 of 3 <small>2026-12-20</small></td><td class="n">3 of 3 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">koel</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ktor</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">kubernetes</th><td class="n">2 of 2 <small>2026-12-20</small></td><td class="n">2 of 2 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">laravel</th><td class="n">1 of 1 <small>2026-12-20</small></td><td class="n">1 of 1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">mastodon</th><td class="n">1 of 1 <small>2026-12-21</small></td><td class="n">1 of 1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">microservices-demo</th><td class="n">4 of 4 <small>2026-12-21</small></td><td class="n">4 of 4 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">nest</th><td class="n">4 of 4 <small>2026-12-21</small></td><td class="n">4 of 4 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">okhttp</th><td class="n">0 of 0 <small>2026-12-20</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">preact</th><td class="n">1 of 1 <small>2026-12-21</small></td><td class="n">1 of 1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">prometheus</th><td class="n">2 of 2 <small>2026-12-20</small></td><td class="n">2 of 2 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">pydantic</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">redis</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ripgrep</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ruff</th><td class="n">1 of 1 <small>2026-12-21</small></td><td class="n">1 of 1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">scikit-learn</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">sinatra</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">spring-petclinic</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">tokio</th><td class="n">0 of 0 <small>2026-12-21</small></td><td class="n">0 of 0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vite</th><td class="n">4 of 4 <small>2026-12-21</small></td><td class="n">4 of 4 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vscode</th><td class="n">2 of 2 <small>2026-12-21</small></td><td class="n">2 of 2 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vue-core</th><td class="n">2 of 3 <small>2026-12-20</small></td><td class="n">3 of 3 <small>2026-12-21</small></td><td>pass</td></tr>
+          </tbody>
+        </table>
+      </div>
+      </details>
+      <h3>Effects outside the checkout</h3>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">flagged</th><th scope="col" class="n">same 17 repos</th><th scope="col" class="n">commands read</th><th scope="col" class="n">to review: unflagged that look lasting</th><th scope="col" class="n">to review: flagged that look local</th></tr></thead>
+          <tbody>
+            <tr data-tip="caddy, django, docusaurus, gson, jekyll, jellyfin, kubernetes, laravel, okhttp, preact, prometheus, redis, ruff, scikit-learn, tokio, vscode, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-19</th><td><code>9b8f018, 658ff9a</code></td><td class="n">17</td><td class="n">73</td><td class="n">73</td><td class="n">2466</td><td class="n">4</td><td class="n">0</td></tr>
+            <tr data-tip="caddy, django, docusaurus, gson, jekyll, jellyfin, kubernetes, laravel, okhttp, preact, prometheus, redis, ruff, scikit-learn, tokio, vscode, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-20</th><td><code>2103bf2</code></td><td class="n">17</td><td class="n">73</td><td class="n">73</td><td class="n">2466</td><td class="n">4</td><td class="n">0</td></tr>
+            <tr data-tip="axum, caddy, celery, curl, django, docusaurus, eshop, excalidraw, express, fastapi, flask, gin, gitea, gson, guava, helix, hono, hugo, jekyll, jellyfin, koel, ktor, kubernetes, laravel, mastodon, microservices-demo, nest, okhttp, preact, prometheus, pydantic, redis, ripgrep, ruff, scikit-learn, sinatra, spring-petclinic, tokio, vite, vscode, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-21</th><td><code>033f864, 615f388</code></td><td class="n">41</td><td class="n">159</td><td class="n">73</td><td class="n">5591</td><td class="n">13</td><td class="n">0</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <details><summary>By repository</summary>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Repository</th><th scope="col" class="n">flagged: first</th><th scope="col" class="n">latest</th><th scope="col">check</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">axum</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">caddy</th><td class="n">1 <small>2026-12-19</small></td><td class="n">2 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">celery</th><td class="n">3 <small>2026-12-21</small></td><td class="n">3 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">curl</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">django</th><td class="n">1 <small>2026-12-19</small></td><td class="n">3 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">docusaurus</th><td class="n">1 <small>2026-12-19</small></td><td class="n">1 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">eshop</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">excalidraw</th><td class="n">3 <small>2026-12-21</small></td><td class="n">3 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">express</th><td class="n">2 <small>2026-12-21</small></td><td class="n">2 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">fastapi</th><td class="n">6 <small>2026-12-21</small></td><td class="n">6 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">flask</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">gin</th><td class="n">3 <small>2026-12-21</small></td><td class="n">3 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">gitea</th><td class="n">11 <small>2026-12-21</small></td><td class="n">11 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">gson</th><td class="n">0 <small>2026-12-19</small></td><td class="n">1 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">guava</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">helix</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">hono</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">hugo</th><td class="n">10 <small>2026-12-21</small></td><td class="n">10 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">jekyll</th><td class="n">0 <small>2026-12-19</small></td><td class="n">1 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">jellyfin</th><td class="n">0 <small>2026-12-19</small></td><td class="n">1 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">koel</th><td class="n">3 <small>2026-12-21</small></td><td class="n">3 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">ktor</th><td class="n">4 <small>2026-12-21</small></td><td class="n">4 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">kubernetes</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">laravel</th><td class="n">1 <small>2026-12-19</small></td><td class="n">3 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">mastodon</th><td class="n">2 <small>2026-12-21</small></td><td class="n">2 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">microservices-demo</th><td class="n">11 <small>2026-12-21</small></td><td class="n">11 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">nest</th><td class="n">5 <small>2026-12-21</small></td><td class="n">5 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">okhttp</th><td class="n">0 <small>2026-12-19</small></td><td class="n">1 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">preact</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">prometheus</th><td class="n">6 <small>2026-12-19</small></td><td class="n">8 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">pydantic</th><td class="n">7 <small>2026-12-21</small></td><td class="n">7 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">redis</th><td class="n">1 <small>2026-12-19</small></td><td class="n">26 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">ripgrep</th><td class="n">7 <small>2026-12-21</small></td><td class="n">7 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">ruff</th><td class="n">12 <small>2026-12-19</small></td><td class="n">20 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">scikit-learn</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">sinatra</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">spring-petclinic</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">tokio</th><td class="n">1 <small>2026-12-19</small></td><td class="n">2 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">vite</th><td class="n">2 <small>2026-12-21</small></td><td class="n">2 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">vscode</th><td class="n">1 <small>2026-12-19</small></td><td class="n">4 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">vue-core</th><td class="n">0 <small>2026-12-19</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+          </tbody>
+        </table>
+      </div>
+      </details>
+      <h3>Resources on demand</h3>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">commands needing Docker</th><th scope="col" class="n">same 17 repos</th><th scope="col" class="n">to review: possible misses</th><th scope="col" class="n">to review: possible false alarms</th><th scope="col" class="n">hook time</th></tr></thead>
+          <tbody>
+            <tr data-tip="caddy, django, docusaurus, gson, jekyll, jellyfin, kubernetes, laravel, okhttp, preact, prometheus, redis, ruff, scikit-learn, tokio, vscode, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-20</th><td><code>199c9f8, 2103bf2</code></td><td class="n">17</td><td class="n">17</td><td class="n">17</td><td class="n">0</td><td class="n">0</td><td class="n">9 ms</td></tr>
+            <tr data-tip="axum, caddy, celery, curl, django, docusaurus, eshop, excalidraw, express, fastapi, flask, gin, gitea, gson, guava, helix, hono, hugo, jekyll, jellyfin, koel, ktor, kubernetes, laravel, mastodon, microservices-demo, nest, okhttp, preact, prometheus, pydantic, redis, ripgrep, ruff, scikit-learn, sinatra, spring-petclinic, tokio, vite, vscode, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-21</th><td><code>033f864, 615f388</code></td><td class="n">41</td><td class="n">61</td><td class="n">17</td><td class="n">7</td><td class="n">2</td><td class="n">9 ms</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <details><summary>By repository</summary>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Repository</th><th scope="col" class="n">commands needing Docker: first</th><th scope="col" class="n">latest</th><th scope="col">check</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">axum</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">caddy</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">celery</th><td class="n">15 <small>2026-12-21</small></td><td class="n">15 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">curl</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">django</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">docusaurus</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">eshop</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">excalidraw</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">express</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">fastapi</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">flask</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">gin</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">gitea</th><td class="n">4 <small>2026-12-21</small></td><td class="n">4 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">gson</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">guava</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">helix</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">hono</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">hugo</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">jekyll</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">jellyfin</th><td class="n">1 <small>2026-12-20</small></td><td class="n">1 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">koel</th><td class="n">2 <small>2026-12-21</small></td><td class="n">2 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">ktor</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">kubernetes</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">laravel</th><td class="n">3 <small>2026-12-20</small></td><td class="n">4 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">mastodon</th><td class="n">5 <small>2026-12-21</small></td><td class="n">5 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">microservices-demo</th><td class="n">4 <small>2026-12-21</small></td><td class="n">4 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">nest</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">okhttp</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">preact</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">prometheus</th><td class="n">7 <small>2026-12-20</small></td><td class="n">7 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">pydantic</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">redis</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">ripgrep</th><td class="n">7 <small>2026-12-21</small></td><td class="n">7 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">ruff</th><td class="n">5 <small>2026-12-20</small></td><td class="n">5 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">scikit-learn</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">sinatra</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">spring-petclinic</th><td class="n">6 <small>2026-12-21</small></td><td class="n">6 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">tokio</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">vite</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">vscode</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+            <tr><th scope="row">vue-core</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>–</td></tr>
+          </tbody>
+        </table>
+      </div>
+      </details>
+      <h3>The repository&#x27;s own checks</h3>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">checks found</th><th scope="col" class="n">same 17 repos</th><th scope="col" class="n">drafts parsed</th><th scope="col" class="n">parse errors</th></tr></thead>
+          <tbody>
+            <tr data-tip="caddy, django, docusaurus, gson, jekyll, jellyfin, kubernetes, laravel, okhttp, preact, prometheus, redis, ruff, scikit-learn, tokio, vscode, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-20</th><td><code>5db7b25</code></td><td class="n">17</td><td class="n">22</td><td class="n">22</td><td class="n">22</td><td class="n">0</td></tr>
+            <tr data-tip="axum, caddy, celery, curl, django, docusaurus, eshop, excalidraw, express, fastapi, flask, gin, gitea, gson, guava, helix, hono, hugo, jekyll, jellyfin, koel, ktor, kubernetes, laravel, mastodon, microservices-demo, nest, okhttp, preact, prometheus, pydantic, redis, ripgrep, ruff, scikit-learn, sinatra, spring-petclinic, tokio, vite, vscode, vue-core" tabindex="0"><th scope="row" class="nowrap">2026-12-21</th><td><code>033f864, 615f388</code></td><td class="n">41</td><td class="n">61</td><td class="n">22</td><td class="n">61</td><td class="n">0</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <details><summary>By repository</summary>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Repository</th><th scope="col" class="n">checks found: first</th><th scope="col" class="n">latest</th><th scope="col">check</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">axum</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">caddy</th><td class="n">2 <small>2026-12-20</small></td><td class="n">2 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">celery</th><td class="n">3 <small>2026-12-21</small></td><td class="n">3 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">curl</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">django</th><td class="n">3 <small>2026-12-20</small></td><td class="n">3 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">docusaurus</th><td class="n">1 <small>2026-12-20</small></td><td class="n">1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">eshop</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">excalidraw</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">express</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">fastapi</th><td class="n">4 <small>2026-12-21</small></td><td class="n">4 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">flask</th><td class="n">4 <small>2026-12-21</small></td><td class="n">4 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gin</th><td class="n">2 <small>2026-12-21</small></td><td class="n">2 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gitea</th><td class="n">4 <small>2026-12-21</small></td><td class="n">4 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">gson</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">guava</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">helix</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">hono</th><td class="n">2 <small>2026-12-21</small></td><td class="n">2 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">hugo</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">jekyll</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">jellyfin</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">koel</th><td class="n">2 <small>2026-12-21</small></td><td class="n">2 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ktor</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">kubernetes</th><td class="n">1 <small>2026-12-20</small></td><td class="n">1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">laravel</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">mastodon</th><td class="n">4 <small>2026-12-21</small></td><td class="n">4 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">microservices-demo</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">nest</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">okhttp</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">preact</th><td class="n">2 <small>2026-12-20</small></td><td class="n">2 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">prometheus</th><td class="n">2 <small>2026-12-20</small></td><td class="n">2 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">pydantic</th><td class="n">6 <small>2026-12-21</small></td><td class="n">6 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">redis</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ripgrep</th><td class="n">1 <small>2026-12-21</small></td><td class="n">1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">ruff</th><td class="n">5 <small>2026-12-20</small></td><td class="n">5 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">scikit-learn</th><td class="n">1 <small>2026-12-20</small></td><td class="n">1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">sinatra</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">spring-petclinic</th><td class="n">0 <small>2026-12-21</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">tokio</th><td class="n">1 <small>2026-12-20</small></td><td class="n">1 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vite</th><td class="n">2 <small>2026-12-21</small></td><td class="n">2 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vscode</th><td class="n">0 <small>2026-12-20</small></td><td class="n">0 <small>2026-12-21</small></td><td>pass</td></tr>
+            <tr><th scope="row">vue-core</th><td class="n">4 <small>2026-12-20</small></td><td class="n">4 <small>2026-12-21</small></td><td>pass</td></tr>
+          </tbody>
+        </table>
+      </div>
+      </details>
+      <p class="rerun">Rerun: <code>python3 bench/features/run.py</code>, then <code>python3 bench/features/history.py</code>.</p>
+    </section>
+<!-- feature-history:end -->
 
     <section id="private">
       <div class="label">Not reproducible</div>
