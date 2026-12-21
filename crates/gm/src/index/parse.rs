@@ -147,6 +147,15 @@ fn describe(lang: Lang, node: Node, src: &str) -> (Option<String>, Option<String
     // `const f = () => {}`: the body is the function's; `export`/declaration keywords come from parents.
     let mut outer = node;
     let mut body = node.child_by_field_name("body").or_else(|| node.child_by_field_name("accessors"));
+    if lang == Lang::Kotlin {
+        // Its grammar names no body: the braces, or a property's long value and accessors.
+        body = ["class_body", "enum_class_body", "function_body"].iter().find_map(|k| child_of_kind(node, k));
+        if node.kind() == "property_declaration" {
+            let long = node.end_byte() - node.start_byte() > 80 || text(node, src).contains('\n');
+            body = ["getter", "setter"].iter().find_map(|k| child_of_kind(node, k));
+            body = child_of_kind(node, "=").filter(|_| long).or(body);
+        }
+    }
     if node.kind() == "variable_declarator" || node.kind() == "assignment" || node.kind().ends_with("field_definition")
     {
         if let Some(v) = node.child_by_field_name("value").or_else(|| node.child_by_field_name("right")) {
@@ -486,13 +495,26 @@ fn extract(
             (Lang::Kotlin, "object_declaration" | "type_alias" | "function_declaration") => {
                 name_node = name_node.or_else(|| child_of_kind(node, "identifier"));
             }
-            // Top-level properties: `const val MAX = 3`, `val answer = 42`.
-            (Lang::Kotlin, "property_declaration") if node.parent().is_some_and(|p| p.kind() == "source_file") => {
+            // Properties, not a function's locals: `const val MAX = 3`, `val answer = 42`.
+            (Lang::Kotlin, "property_declaration")
+                if node
+                    .parent()
+                    .is_some_and(|p| matches!(p.kind(), "source_file" | "class_body" | "enum_class_body")) =>
+            {
                 let decl = child_of_kind(node, "variable_declaration").and_then(|v| child_of_kind(v, "identifier"));
                 if let Some(n) = decl {
                     let t = text(node, src);
                     let constant = t.starts_with("const ") || t.contains(" const ");
-                    sym_kind = Some(if constant || t.trim_start().starts_with("val ") { "const" } else { "variable" });
+                    let member = node.parent().is_some_and(|p| p.kind() != "source_file");
+                    sym_kind = Some(if constant {
+                        "const"
+                    } else if member {
+                        "property"
+                    } else if t.trim_start().starts_with("val ") {
+                        "const"
+                    } else {
+                        "variable"
+                    });
                     name_node = Some(n);
                 }
             }
@@ -691,6 +713,25 @@ mod tests {
         assert_eq!(p.syms.len(), 6, "a macro whose braces aren't items adds nothing: {syms:?}");
     }
 
+    #[test]
+    fn kotlin_signatures_are_headers() {
+        let src = "class Ledger(val n: Int) : Base() {\n    private val amounts = mutableListOf<Long>()\n    val total: Long\n        get() = amounts.sum()\n    fun record(amount: Long) { amounts.add(amount) }\n    fun balance(): Long = amounts.sum()\n}\n\nfun main() {\n    val l = Ledger(1)\n    println(l.balance())\n}\n";
+        let p = parse_source(Lang::Kotlin, "Ledger.kt", src).unwrap();
+        let sigs: Vec<(&str, &str)> =
+            p.syms.iter().map(|s| (s.name.as_str(), s.sig.as_deref().unwrap_or(""))).collect();
+        assert_eq!(
+            sigs,
+            [
+                ("Ledger", "class Ledger(val n: Int) : Base()"),
+                ("amounts", "private val amounts = mutableListOf<Long>()"),
+                ("total", "val total: Long"),
+                ("record", "fun record(amount: Long)"),
+                ("balance", "fun balance(): Long"),
+                ("main", "fun main()"),
+            ]
+        );
+    }
+
     /// Java, Kotlin, Ruby, PHP and C: their definitions, with containers, and nothing for a mere use.
     #[test]
     fn definitions_in_more_languages() {
@@ -745,6 +786,8 @@ mod tests {
             ("get", "method", Some("Registry")),
             ("topLevel", "function", None),
             ("answer", "const", None),
+            // Of a companion object, named as Kotlin code names it: `Shop.MAX`.
+            ("MAX", "const", Some("Shop")),
             ("Color", "enum", None),
             ("Pt", "class", None),
             ("Name", "type", None),
