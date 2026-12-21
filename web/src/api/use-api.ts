@@ -12,14 +12,16 @@ interface Slot<T> {
 }
 
 /**
- * Tiny data hook for on-demand API reads. Re-runs when `deps` or the current project change.
+ * Tiny data hook for on-demand API reads. Re-runs when `deps` or the current project change,
+ * and when the event stream reconnects, for what changed meanwhile.
  * Keeps the previous data while a new request is in flight, or when it fails, but only within
  * one project: after a switch, `data` is null until the new project answers.
  */
 export function useApi<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [nonce, setNonce] = useState(0)
   const project = useHub(currentProjectId)
-  const key = `${JSON.stringify([project, ...deps])}#${nonce}`
+  const reconnect = useHub((s) => s.reconnectVersion)
+  const key = `${JSON.stringify([project, reconnect, ...deps])}#${nonce}`
   const [slot, setSlot] = useState<Slot<T>>({
     key: null,
     project: null,

@@ -73,6 +73,8 @@ interface State {
   /** Bumped on watch events and watch changes in the current project. */
   watchVersion: number
   teamVersion: number
+  /** Bumped when the event stream opens again: events were missed, so pages reload. */
+  reconnectVersion: number
   /** Bumped when an agent leaves something outside a repository, or it's undone or handled. */
   effectsVersion: number
   /** Bumped when a local service starts, becomes ready, stops or exits. */
@@ -118,6 +120,7 @@ export const useHub = create<State & Actions>()((set, get) => {
   let es: EventSource | null = null
   let retryTimer: number | undefined
   let started = false
+  let opened = false
 
   const scheduleRetry = (ms = 3000) => {
     window.clearTimeout(retryTimer)
@@ -149,6 +152,8 @@ export const useHub = create<State & Actions>()((set, get) => {
       touch()
       // Resync after (re)connect so nothing missed while disconnected is lost.
       void get().refresh()
+      if (opened) set({ reconnectVersion: get().reconnectVersion + 1 })
+      opened = true
     }
     source.onerror = () => {
       if (es !== source) return
@@ -305,6 +310,7 @@ export const useHub = create<State & Actions>()((set, get) => {
     conflictsVersion: 0,
     watchVersion: 0,
     teamVersion: 0,
+    reconnectVersion: 0,
     effectsVersion: 0,
     localServicesVersion: 0,
     resourcesVersion: 0,

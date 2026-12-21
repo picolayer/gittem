@@ -46,11 +46,20 @@ export function useAttention(): Attention | null {
   const watchVersion = useHub((s) => s.watchVersion)
   const depsVersion = useHub((s) => s.depsVersion)
   const teamVersion = useHub((s) => s.teamVersion)
+  const reconnectVersion = useHub((s) => s.reconnectVersion)
   const { data, project: loadedFor, load } = useAttentionStore()
 
   useEffect(() => {
     load(project)
-  }, [project, conflictsVersion, watchVersion, depsVersion, teamVersion, load])
+  }, [
+    project,
+    conflictsVersion,
+    watchVersion,
+    depsVersion,
+    teamVersion,
+    reconnectVersion,
+    load,
+  ])
 
   const pending =
     !data ||
