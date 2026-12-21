@@ -19,7 +19,7 @@ gittem works out the first part from the code, not from commit messages. The sec
 |---|---|---|
 | A public declaration removed, moved to another file, or with a new signature | Parsed declarations, by each language's rules for what's public | major |
 | A public declaration added | the same | minor |
-| An HTTP route or GraphQL root field removed | Routes in FastAPI, ASP.NET, axum, actix-web, Rocket, Express, Fastify, Hono, Koa, NestJS, Next.js, net/http, gin, echo, chi, gorilla and fiber; Strawberry fields (as in [Services](codebase.md#services)) | major |
+| An HTTP route or GraphQL root field removed | Routes in FastAPI, ASP.NET, axum, actix-web, Rocket, Express, Fastify, Hono, Koa, NestJS, Next.js, net/http, gin, echo, chi, gorilla, fiber, go-restful, Spring, ktor, Rails, Sinatra and Laravel; Strawberry fields (as in [Services](codebase.md#services)) | major |
 | A route or field added | the same | minor |
 | A database migration added | Files under `migrations/`, `alembic/versions/`, `db/migrate/` | minor |
 | A dependency manifest changed | `package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`, `*.csproj` and the like | patch |

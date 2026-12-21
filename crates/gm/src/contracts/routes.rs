@@ -1,8 +1,18 @@
 //! HTTP routes declared in Rust (axum, actix-web, Rocket), JavaScript and TypeScript (Express,
-//! Fastify, Hono, Koa, NestJS, Next.js) and Go (net/http, gin, echo, chi, gorilla, fiber,
-//! go-restful, route tables), read from a file's text, under the prefixes the same file mounts
-//! them at (axum's `.nest`, Express's `app.use`, Hono's `app.route`, gin's and echo's `Group`);
-//! [`mount`] then adds the prefix another file mounts a router's file under.
+//! Fastify, Hono, Koa, NestJS, Next.js), Go (net/http, gin, echo, chi, gorilla, fiber,
+//! go-restful, route tables), Java and Kotlin (Spring, ktor), Ruby (Rails, Sinatra) and PHP
+//! (Laravel), read from a file's text, under the prefixes the same file mounts them at (axum's
+//! `.nest`, Express's `app.use`, Hono's `app.route`, gin's and echo's `Group`, Spring's class
+//! mapping, Rails' `namespace`, Laravel's `prefix` groups); [`mount`] then adds the prefix
+//! another file mounts a router's file under.
+
+mod jvm;
+mod php;
+mod ruby;
+
+pub(super) use jvm::jvm;
+pub(super) use php::php;
+pub(super) use ruby::ruby;
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -840,6 +850,119 @@ func (a adminAPI) Routes() []caddy.AdminRoute {
         assert_eq!(
             keys(go, "admin/load.go", table),
             pairs(&[("http:ANY /load", "handleLoad"), ("http:ANY /pki", "handlePKI")])
+        );
+    }
+
+    #[test]
+    fn reads_spring_and_ktor_routes() {
+        let java = r#"package shop.web;
+
+@Controller
+@RequestMapping("/baskets")
+class BasketController {
+
+    @GetMapping("/{basketId}")
+    public String showBasket(@PathVariable int basketId) { return "basket"; }
+
+    @PostMapping(value = "/{basketId}/items", produces = "application/json")
+    public Item addItem(@PathVariable int basketId) { return null; }
+
+    @RequestMapping(path = "/legacy", method = RequestMethod.DELETE)
+    public void dropLegacy() { }
+
+    @GetMapping
+    String listBaskets() { return "list"; }
+}
+"#;
+        assert_eq!(
+            keys(jvm, "src/main/java/shop/web/BasketController.java", java),
+            pairs(&[
+                ("http:GET /baskets/{}", "showBasket"),
+                ("http:POST /baskets/{}/items", "addItem"),
+                ("http:DELETE /baskets/legacy", "dropLegacy"),
+                ("http:GET /baskets", "listBaskets"),
+            ])
+        );
+        let kt = r#"import io.ktor.server.routing.*
+
+fun Application.routes() {
+    routing {
+        get("/health") { call.respondText("ok") }
+        route("/v2") {
+            route("/plans") {
+                get { call.respond(plans) }
+                post("/{id}/renew") { renew(call) }
+            }
+            delete("/cache") { clear() }
+        }
+    }
+}
+"#;
+        let got: Vec<String> = keys(jvm, "server/Routes.kt", kt).into_iter().map(|(k, _)| k).collect();
+        assert_eq!(
+            got,
+            ["http:GET /health", "http:GET /v2/plans", "http:POST /v2/plans/{}/renew", "http:DELETE /v2/cache"]
+        );
+    }
+
+    #[test]
+    fn reads_rails_sinatra_and_laravel_routes() {
+        let rails = r#"Rails.application.routes.draw do
+  root 'home#index'
+  get '/status', to: 'status#show'
+  namespace :api do
+    namespace :v1 do
+      resources :invoices, only: [:index, :show] do
+        member do
+          post :send_reminder
+        end
+        resources :lines, only: :create
+      end
+      resource :profile, only: [:show, :update]
+    end
+  end
+end
+"#;
+        let got: Vec<String> = keys(ruby, "config/routes.rb", rails).into_iter().map(|(k, _)| k).collect();
+        assert_eq!(
+            got,
+            [
+                "http:GET /status",
+                "http:GET /api/v1/invoices",
+                "http:GET /api/v1/invoices/{}",
+                "http:POST /api/v1/invoices/{}/send_reminder",
+                "http:POST /api/v1/invoices/{}/lines",
+                "http:GET /api/v1/profile",
+                "http:PATCH /api/v1/profile",
+                "http:PUT /api/v1/profile",
+            ]
+        );
+        let sinatra = "require 'sinatra/base'\n\nclass Board < Sinatra::Base\n  get '/notes/:id' do\n    note(params[:id])\n  end\n\n  post('/notes') { create }\nend\n";
+        let got: Vec<String> = keys(ruby, "lib/board.rb", sinatra).into_iter().map(|(k, _)| k).collect();
+        assert_eq!(got, ["http:GET /notes/{}", "http:POST /notes"]);
+        let laravel = r#"<?php
+use Illuminate\Support\Facades\Route;
+
+Route::get('/ping', [PingController::class, 'show']);
+Route::prefix('team')->middleware('auth')->group(function () {
+    Route::post('/invite', [TeamController::class, 'invite']);
+    Route::apiResource('members', MemberController::class);
+});
+"#;
+        let got: Vec<(String, String)> = keys(php, "routes/api.php", laravel);
+        assert_eq!(got[0], ("http:GET /api/ping".to_string(), "show".to_string()));
+        assert_eq!(got[1], ("http:POST /api/team/invite".to_string(), "invite".to_string()));
+        let rest: Vec<&str> = got[2..].iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(
+            rest,
+            [
+                "http:GET /api/team/members",
+                "http:POST /api/team/members",
+                "http:GET /api/team/members/{}",
+                "http:PUT /api/team/members/{}",
+                "http:PATCH /api/team/members/{}",
+                "http:DELETE /api/team/members/{}",
+            ]
         );
     }
 }

@@ -441,10 +441,25 @@ fn generated_names(op: &str) -> Vec<String> {
 }
 
 /// Whether routes declared in `path` are what the code serves: not a test file's mock server, a
-/// fixture, or an example's.
+/// fixture, an example's or a benchmark's.
 fn serves(path: &str) -> bool {
+    // A JVM package path names no folders of the project: `org/acme/samples/shop` is an app.
+    let dirs = path.split("src/main/").next().unwrap_or(path);
     !crate::index::is_test_path(path)
-        && !path.split('/').any(|s| matches!(s, "example" | "examples" | "sample" | "samples"))
+        && !dirs.split('/').any(|s| {
+            matches!(
+                s,
+                "example"
+                    | "examples"
+                    | "sample"
+                    | "samples"
+                    | "benches"
+                    | "benchmarks"
+                    | "testData"
+                    | "testdata"
+                    | "test-data"
+            )
+        })
 }
 
 /// The HTTP routes and GraphQL root fields one file provides, from its text (for comparing two
@@ -460,6 +475,9 @@ pub fn providers_in(path: &str, text: &str) -> Vec<Provider> {
         Some("rs") => routes::rust(path, text, &mut out),
         Some("go") => routes::go(path, text, &mut out),
         Some("js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts") => routes::javascript(path, text, &mut out),
+        Some("java" | "kt" | "kts") => routes::jvm(path, text, &mut out),
+        Some("rb") => routes::ruby(path, text, &mut out),
+        Some("php") => routes::php(path, text, &mut out),
         _ => {}
     }
     out
@@ -478,6 +496,9 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
             "rust" => routes::rust(&f.path, &f.content, &mut providers),
             "go" => routes::go(&f.path, &f.content, &mut providers),
             "javascript" | "typescript" | "tsx" => routes::javascript(&f.path, &f.content, &mut providers),
+            "java" | "kotlin" => routes::jvm(&f.path, &f.content, &mut providers),
+            "ruby" => routes::ruby(&f.path, &f.content, &mut providers),
+            "php" => routes::php(&f.path, &f.content, &mut providers),
             _ => {}
         }
     }
