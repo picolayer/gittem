@@ -31,6 +31,17 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     replace(&tmp, path, || std::fs::File::create(&tmp)?.write_all(bytes))
 }
 
+/// [`write_atomic`] for a file someone else keeps (an agent's settings): its permissions stay.
+pub fn write_keeping_mode(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let Ok(m) = std::fs::metadata(path) else { return write_atomic(path, bytes) };
+    let tmp = temp_for(path);
+    replace(&tmp, path, || {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.set_permissions(m.permissions())?;
+        f.write_all(bytes)
+    })
+}
+
 /// [`write_atomic`] for files only their owner may read (keys, tokens, peers): the temporary file
 /// is created owner-only before any byte is written, so the content is never readable by others.
 pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {

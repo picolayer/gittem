@@ -65,7 +65,7 @@ pub(crate) fn write_json_file(p: &Path, v: &Value) -> Result<()> {
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
     }
-    std::fs::write(p, serde_json::to_string_pretty(v)? + "\n")?;
+    crate::files::write_keeping_mode(p, (serde_json::to_string_pretty(v)? + "\n").as_bytes())?;
     Ok(())
 }
 
@@ -148,7 +148,7 @@ fn t3(root: &Path, remove: bool) -> Result<Done> {
     let mut v = read_json_file(&file)?;
     let o = v.as_object_mut().ok_or_else(|| anyhow!("t3.json isn't a JSON object"))?;
     if remove {
-        o.remove("worktreeLayout");
+        o.shift_remove("worktreeLayout");
     } else {
         if let Some(c) = o.get("worktreeLayout").and_then(|w| w["create"].as_str())
             && !c.contains("gm worktree")

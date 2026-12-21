@@ -43,8 +43,19 @@ fn hooks_for(d: Dialect) -> &'static [(&'static str, Option<&'static str>, u64)]
     }
 }
 
+/// Whether a hook's command is one gittem installed: gm (by name, by path, or a plugin's launcher)
+/// run with `context hook` and at most `--agent`, and nothing else.
 fn is_ours(cmd: &str) -> bool {
-    cmd.contains("context hook")
+    let commands = crate::text::shell_commands(cmd);
+    let [c] = commands.as_slice() else { return false };
+    let words: Vec<&str> = c.words.iter().map(String::as_str).collect();
+    let gm = match words.as_slice() {
+        [gm @ .., "context", "hook"] | [gm @ .., "context", "hook", "--agent", _] => gm,
+        _ => return false,
+    };
+    // Earlier versions didn't quote a path with spaces: it reads as several words.
+    let (Some(first), Some(last)) = (gm.first(), gm.last()) else { return false };
+    matches!(last.rsplit('/').next(), Some("gm" | "gittem")) && (gm.len() == 1 || first.starts_with('/'))
 }
 
 /// The file an agent reads its hooks from: the user's, or the repository's (`project`).
@@ -104,7 +115,7 @@ pub fn install(file: &Path, d: Dialect, gm: &str, remove: bool) -> anyhow::Resul
     if v["hooks"].as_object().is_some_and(|h| h.is_empty())
         && let Some(o) = v.as_object_mut()
     {
-        o.remove("hooks");
+        o.shift_remove("hooks");
     }
     write_json_file(file, &v)
 }
@@ -179,6 +190,51 @@ mod tests {
         install(&f, Dialect::Claude, "gm", false).unwrap();
         install(&f, Dialect::Claude, "gm", true).unwrap();
         assert_eq!(std::fs::read_to_string(&f).unwrap().trim(), "{}", "nothing left behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn knows_its_own_hooks_from_others() {
+        for ours in [
+            "gm context hook",
+            "/opt/bin/gm context hook --agent codex",
+            "'/opt/my tools/gm' context hook",
+            "/opt/my tools/gm context hook",
+            "\"${CLAUDE_PLUGIN_ROOT}/scripts/gm\" context hook",
+        ] {
+            assert!(is_ours(ours), "{ours}");
+        }
+        for theirs in [
+            "./scripts/audit.sh --context hook-log",
+            "notify-send 'tool context hook fired'",
+            "mytool context hook",
+            "gm context hook | tee hooks.log",
+            "gm inbox --pending --ack",
+        ] {
+            assert!(!is_ours(theirs), "{theirs}");
+        }
+    }
+
+    #[test]
+    fn leaves_the_rest_of_the_settings_as_they_were() {
+        let dir = std::env::temp_dir().join(format!("gm-ctx-o-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("settings.json");
+        let before = "{\n  \"permissions\": {\n    \"deny\": [],\n    \"allow\": []\n  },\n  \"model\": \"x\",\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"./audit.sh --context hook-log\"\n          }\n        ]\n      }\n    ]\n  },\n  \"env\": {}\n}\n";
+        std::fs::write(&f, before).unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&f, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+        install(&f, Dialect::Claude, "gm", false).unwrap();
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
+        assert_eq!(v.as_object().unwrap().keys().collect::<Vec<_>>(), ["permissions", "model", "hooks", "env"]);
+        assert_eq!(v["hooks"]["PostToolUse"].as_array().unwrap().len(), 2);
+        install(&f, Dialect::Claude, "gm", true).unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), before);
+        #[cfg(unix)]
+        assert_eq!(
+            std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&f).unwrap().permissions()) & 0o777,
+            0o600
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
