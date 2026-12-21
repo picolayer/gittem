@@ -8,7 +8,7 @@ import type { DiagnosticsState, FailureLabel } from "@/api/types"
 import { useApi } from "@/api/use-api"
 import { Mono } from "@/components/app/page"
 import { errorText } from "@/lib/errors"
-import { num, timeAgo } from "@/lib/format"
+import { duration, num, timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { fileHref } from "@/lib/links"
 import { ChangelogCheck } from "@/components/app/changelog-check"
@@ -220,7 +220,7 @@ function Reaches() {
             {r.impacted_total === 1 ? "" : "s"};{" "}
             {r.full_suite
               ? `run the full suite: ${r.full_suite}`
-              : `${r.tests.length} of ${r.tests_total} test files to run (${Math.round(r.estimate.percent)}% of the suite).`}
+              : `${r.tests.length} of ${r.tests_total} test files to run (${Math.round(r.estimate.percent)}% of the suite${r.estimate.seconds != null ? `, about ${duration(r.estimate.seconds * 1000)}` : ""}).`}
           </span>
           {r.shortlist.tests.length > 0 && (
             <ul className="flex flex-col gap-0.5">

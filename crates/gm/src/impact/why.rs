@@ -40,6 +40,13 @@ pub struct Estimate {
     pub suite_tests: usize,
     /// Share of the suite's test cases, in percent.
     pub percent: f64,
+    /// About how long the selection takes, in seconds: its tests at the time per test of the runs
+    /// gittem recorded here. None before any run said how long it took.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<f64>,
+    /// What that rests on: `from 12 recorded runs, 40 ms per test`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seconds_from: Option<String>,
 }
 
 fn ident(s: &str) -> bool {

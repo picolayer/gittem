@@ -33,7 +33,7 @@ gm test: runs `pnpm exec playwright test tests/desktop.perf.ts tests/gui.perf.ts
 pnpm exec playwright test tests/desktop.perf.ts tests/gui.perf.ts tests/site.perf.ts
 ```
 
-Each test comes with its reason chain: the changed symbol, the code that uses it, the test. `lib.ts` and `flows.ts` aren't tests themselves, so the change travels through them to the tests that call them. The plan estimates the size against the whole suite and names the most relevant tests (5 by default), with a command that runs only those, so you can run them now and leave the rest to CI. `--json` adds every test's reason chain.
+Each test comes with its reason chain: the changed symbol, the code that uses it, the test. `lib.ts` and `flows.ts` aren't tests themselves, so the change travels through them to the tests that call them. The plan estimates the size against the whole suite, and how long it takes once gittem has seen runs here print their time (pytest, cargo test, vitest and jest summaries), and names the most relevant tests (5 by default), with a command that runs only those, so you can run them now and leave the rest to CI. `--json` adds every test's reason chain.
 
 Without the plan, `gm test --affected` runs the command and exits with the tests' own exit code, or `0` when nothing is affected. `--cmd` gives the command, with `{tests}` replaced by the selected paths.
 

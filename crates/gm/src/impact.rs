@@ -943,7 +943,14 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         .find(|c| global_change(&c.path))
         .map(|c| format!("`{}` changed: it can affect every test", c.path))
         .or(folder_wide);
-    let estimate = why::estimate(idx, &run, full_suite.is_some(), &runnable);
+    let mut estimate = why::estimate(idx, &run, full_suite.is_some(), &runnable);
+    if let Some((rate, n)) = crate::testruns::per_test_secs(root)
+        && estimate.tests > 0
+    {
+        estimate.seconds = Some((rate * estimate.tests as f64 * 10.0).round() / 10.0);
+        estimate.seconds_from =
+            Some(format!("from {n} recorded run{}, {:.0} ms per test", if n == 1 { "" } else { "s" }, rate * 1000.0));
+    }
     Ok(ImpactReport {
         base,
         rev: req.rev.map(String::from),

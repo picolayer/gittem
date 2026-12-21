@@ -45,7 +45,10 @@ pub(super) fn changes_view(r: &Value, page: ChangesPage) -> Value {
         tests.len(),
         r["tests_total"].as_u64().unwrap_or(0),
         match (e["tests"].as_u64(), e["percent"].as_f64()) {
-            (Some(n), Some(p)) if n > 0 => format!(" (about {n} tests, {p}% of the suite's)"),
+            (Some(n), Some(p)) if n > 0 => format!(
+                " (about {n} tests, {p}% of the suite's{})",
+                e["seconds"].as_f64().map(|s| format!(", about {} to run", crate::text::secs(s))).unwrap_or_default()
+            ),
             _ => String::new(),
         },
         r["full_suite"].as_str().map(|w| format!("; run the full suite: {w}")).unwrap_or_default(),

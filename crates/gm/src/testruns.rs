@@ -56,6 +56,11 @@ pub struct Run {
     /// port): what, with the line that says so.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub environment: BTreeMap<String, String>,
+    /// How long the tests took and how many ran, from the runner's summary, when it gives both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secs: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cases: Option<usize>,
 }
 
 /// What a run's output says.
@@ -602,6 +607,77 @@ pub fn tree_id(root: &Path) -> Option<(String, String)> {
     Some((h.finalize().to_hex()[..16].to_string(), head))
 }
 
+/// A number followed by a word, as summaries count tests: `5 passed`, `1 failed`.
+static COUNTED: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"(\d+) (passed|failed|errors?|xfailed|xpassed)\b").unwrap());
+/// A duration: `1.23s`, `1.234 s`, `850ms`, `0:01:02`.
+static SECS: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"(\d+(?:\.\d+)?)\s?(ms|s)\b").unwrap());
+
+fn secs_in(t: &str) -> Option<f64> {
+    let c = SECS.captures(t)?;
+    let n: f64 = c[1].parse().ok()?;
+    Some(if &c[2] == "ms" { n / 1000.0 } else { n })
+}
+
+fn counted(t: &str) -> usize {
+    COUNTED.captures_iter(t).filter_map(|c| c[1].parse::<usize>().ok()).sum()
+}
+
+/// How long a run's tests took and how many ran, from the summaries pytest, cargo test, vitest and
+/// jest print (cargo's binaries add up). None for what the output doesn't say.
+pub fn timing(output: &str) -> (Option<f64>, Option<usize>) {
+    let (mut secs, mut cases) = (None::<f64>, None::<usize>);
+    let mut add = |s: Option<f64>, n: Option<usize>| {
+        if let Some(s) = s {
+            secs = Some(secs.unwrap_or(0.0) + s);
+        }
+        if let Some(n) = n {
+            cases = Some(cases.unwrap_or(0) + n);
+        }
+    };
+    for raw in output.lines() {
+        let clean = ANSI.replace_all(raw, "");
+        let t = clean.trim();
+        if let Some(rest) = t.strip_prefix("test result: ") {
+            // cargo: `test result: ok. 6 passed; 0 failed; …; finished in 0.03s`
+            let n = counted(rest);
+            add(rest.rsplit_once("finished in ").and_then(|(_, x)| secs_in(x)), Some(n));
+        } else if pytest_summary(t) {
+            let s = t.trim_matches(|c| c == '=' || c == ' ');
+            if let Some((counts, time)) = s.rsplit_once(" in ") {
+                add(secs_in(time), Some(counted(counts)));
+            }
+        } else if let Some(rest) = t.strip_prefix("Tests:") {
+            // jest: `Tests:       1 failed, 5 passed, 6 total`
+            add(None, Some(counted(rest)));
+        } else if let Some(rest) = t.strip_prefix("Time:") {
+            add(secs_in(rest), None);
+        } else if let Some(rest) = t.strip_prefix("Tests ").filter(|r| r.contains(" passed") || r.contains(" failed")) {
+            // vitest: `Tests  5 passed (5)`
+            add(None, Some(counted(rest.split(" (").next().unwrap_or(rest))));
+        } else if let Some(rest) = t.strip_prefix("Duration ") {
+            add(secs_in(rest), None);
+        }
+    }
+    (secs, cases)
+}
+
+/// Seconds per test, from the recorded runs that said both how long they took and how many tests
+/// ran (the newest 30): their total time over their total tests, so long runs weigh most. With how
+/// many runs that is.
+pub fn per_test_secs(root: &Path) -> Option<(f64, usize)> {
+    let timed: Vec<(f64, usize)> = runs(root)
+        .into_iter()
+        .rev()
+        .filter_map(|r| r.secs.zip(r.cases))
+        .filter(|(s, n)| *n > 0 && *s >= 0.0)
+        .take(30)
+        .collect();
+    let (s, n) = timed.iter().fold((0.0, 0), |(s, n), (a, b)| (s + a, n + b));
+    (n > 0).then(|| (s / n as f64, timed.len()))
+}
+
 // ---- keeping runs ----
 
 fn dir(root: &Path) -> PathBuf {
@@ -714,7 +790,11 @@ fn keep(at: Ran, cwd: &Path, cmd: &str, output: &str, p: Parsed, source: &str) -
         selected,
         cwd: cwd_rel,
         environment,
+        secs: None,
+        cases: None,
     };
+    let (secs, cases) = timing(output);
+    let run = Run { secs: secs.filter(|_| cases.is_some()), cases: cases.filter(|_| secs.is_some()), ..run };
     let d = dir(at.store);
     let _ = std::fs::create_dir_all(&d);
     let file = d.join("runs.jsonl");
@@ -812,6 +892,20 @@ pub fn flaky(root: &Path) -> Vec<Flaky> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// How long a run took and how many tests ran, from each runner's summary.
+    #[test]
+    fn reads_how_long_a_run_took() {
+        assert_eq!(timing("=========== 5 passed, 1 failed, 2 skipped in 1.50s ==========="), (Some(1.5), Some(6)));
+        let cargo = "test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.25s\n\
+                     test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s";
+        assert_eq!(timing(cargo), (Some(1.0), Some(10)));
+        let jest = "Tests:       1 failed, 5 passed, 6 total\nSnapshots:   0 total\nTime:        2.5 s";
+        assert_eq!(timing(jest), (Some(2.5), Some(6)));
+        let vitest = " Test Files  2 passed (2)\n      Tests  12 passed (12)\n   Start at  10:00:01\n   Duration  850ms (transform 20ms)";
+        assert_eq!(timing(vitest), (Some(0.85), Some(12)));
+        assert_eq!(timing("ok  \texample.com/pkg\t0.123s"), (None, None), "go says no count");
+    }
 
     #[test]
     fn reads_vitest_and_jest_output() {

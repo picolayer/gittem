@@ -244,8 +244,15 @@ pub(crate) fn affected_tests(
             format!("no test files selected; {} affected package(s) run their own tests", report.plan.len())
         }
         (None, true) => format!(
-            "{} of {} test files, about {} tests ({}% of the suite's)",
-            sel.tests, sel.tests_total, e.tests, e.percent
+            "{} of {} test files, about {} tests ({}% of the suite's){}",
+            sel.tests,
+            sel.tests_total,
+            e.tests,
+            e.percent,
+            match (e.seconds, &e.seconds_from) {
+                (Some(s), Some(from)) => format!(", about {} to run ({from})", crate::text::secs(s)),
+                _ => String::new(),
+            }
         ),
         (None, false) => format!("no tests affected by {} changed file(s)", sel.changed_files),
     };

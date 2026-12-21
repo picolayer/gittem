@@ -79,7 +79,14 @@ export interface ChangeImpact {
   /** Why each selected test file runs, from the changed symbol to the test. */
   reasons: Record<string, string>
   shortlist: { tests: { path: string }[]; commands: string[]; more: number }
-  estimate: { files: number; suite_files: number; percent: number }
+  estimate: {
+    files: number
+    suite_files: number
+    percent: number
+    /** About how long the selection takes, from the runs gittem recorded here. */
+    seconds?: number
+    seconds_from?: string
+  }
   /** Set when the change can affect every test: run the full suite. */
   full_suite: string | null
 }

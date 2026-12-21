@@ -150,7 +150,7 @@ Two lessons shape all of them. Most of an agent's cost is before the work (dupli
 | R2 | **Consumers across work in flight** | Before a symbol, route or field is removed or renamed: who still uses it on the target branch's tip, in open PRs and in other worktrees. Two green PRs can merge into a red base when one removes what the other just started using. | 1 | planned |
 | R3 | **Agent rules by path** | The repository's own rules (`.claude/rules` with `paths:` globs, nested `CLAUDE.md` and `AGENTS.md`) that apply to the file being read or edited. | 1 | built |
 | R4, I12 | **Ready to merge, as the repo defines it** | `gm wait --until ready`: CI plus the review bot's comments answered, returning at once when already reached, knowing when no review will come, listing unresolved threads. | 1 | built: `gm wait --until ready`, `wait_for` and watches; reviewers declared under `ready:`, not inferred from history yet |
-| R5 | **Symbol-level test selection with a cost** | Tests of the changed symbols, run with the runner's own narrowing (`vitest related`, `--findRelatedTests`, pytest node ids), with an estimated runtime and a shortlist of five to run now. | 1 | built, without a time estimate yet |
+| R5 | **Symbol-level test selection with a cost** | Tests of the changed symbols, run with the runner's own narrowing (`vitest related`, `--findRelatedTests`, pytest node ids), with an estimated runtime and a shortlist of five to run now. | 1 | built; the time estimate comes from recorded runs' time per test |
 | R6 | **Deployables to code** | `explore` resolves a Lambda, service or job name from CDK, serverless, compose or config to its handler. | 1 | built |
 | R7 | **Explore confidence** | `explore` says when nothing stands out, instead of ranking noise. | 1 | built |
 | R8 | **Team messages from the CLI** | `gm send` and `gm inbox --ack`, so agents without MCP take part. | 1 | built |
@@ -170,7 +170,6 @@ Two lessons shape all of them. Most of an agent's cost is before the work (dupli
 Known gaps after the fixes, each planned:
 
 - `gm verify` can't decide a job gated on outputs a CI script computes. It marks the job "CI may skip it", and `verify: undecided_jobs: skip` leaves such jobs out.
-- `gm test --affected` estimates the cost of a selection in test files and cases. A time estimate needs recorded durations.
 - An issue that names a deployable whose name several fit (six functions with the same word) gets a low-confidence answer listing them, the right one first, rather than its handler.
 
 Found by running the new features on 17 public repositories in 11 languages ([bench/features](../../bench/features/README.md)). Fixed since:
