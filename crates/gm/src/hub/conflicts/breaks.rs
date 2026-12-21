@@ -50,10 +50,13 @@ static MACRO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*macro_rules!\s
 /// Python: a variable at the top of a module, which other modules import by name.
 static PY_VAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([a-z_][a-z0-9_]*)\s*(?::[^=]*)?=[^=]").unwrap());
 /// Go: a name one tab in, as `const (`, `var (` and `type (` blocks declare them:
-/// `\tmaxEntries = 100`, `\tTimeout time.Duration = 5`, `\tlexer struct {`. In a function body
+/// `\tmaxEntries = 100`, `\tTimeout time.Duration = 5`, `\tlexer struct {`, `\tSet[T any] struct {`. In a function body
 /// the first shape assigns, which only counts when the name is a definition the project has once.
 static GO_BLOCK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\t([A-Za-z_][A-Za-z0-9_]*)(?:(?:\s+[\w.*\[\]]+)?\s*=[^=]|\s+(?:struct|interface)\s*\{)").unwrap()
+    Regex::new(
+        r"^\t([A-Za-z_][A-Za-z0-9_]*)(?:(?:\s+[\w.*\[\]]+)?\s*=[^=]|(?:\[[^\]]*\])?\s+(?:struct|interface)\s*\{)",
+    )
+    .unwrap()
 });
 /// C#: a property, `public string Name { get; set; }` or `int Count => items.Count;`.
 static CS_PROPERTY: LazyLock<Regex> = LazyLock::new(|| {
@@ -74,6 +77,23 @@ static CS_INTERFACE_MEMBER: LazyLock<Regex> = LazyLock::new(|| {
 static JS_METHOD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"^\s+(?:(?:public|private|protected|static|async|readonly|override|abstract|get|set)\s+)*\*?\s*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?::\s*[^{=;]+)?\{\s*$",
+    )
+    .unwrap()
+});
+/// JavaScript and TypeScript: a class member whose signature goes on the next lines, with a
+/// modifier first, since a bare `  load(` is as often a call: `  private matchMonth(`,
+/// `  public on<`, `  get layout(): (`, `  private decrypt = async (`, `  save = async (`.
+static JS_METHOD_OPEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\s+(?:(?:public|private|protected|static|async|override|abstract|readonly|get|set)\s+)+\*?\s*#?([A-Za-z_$][\w$]*)\s*(?:[<(][^;=]*|(?::[^=]+)?=\s*(?:async\s*)?\([^)]*)$|^\s+#?([A-Za-z_$][\w$]*)\s*=\s*async\s*\([^)]*$",
+    )
+    .unwrap()
+});
+/// JavaScript: a function assigned to a property, `app.init = function init() {`,
+/// `exports.parse = async function (`, or the value of one, `  get: function getRouter() {`.
+static JS_ASSIGNED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\s*(?:[\w$]+\.)+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?function\b|^\s+[\w$]+\s*:\s*(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(",
     )
     .unwrap()
 });
@@ -140,20 +160,21 @@ static PHP_CONST: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^\s*(?:(?:public|private|protected|final)\s+)*const\s+(?:[A-Za-z_?\\]\w*\s+)?([A-Za-z_]\w*)\s*=")
         .unwrap()
 });
-/// C: a function at the start of a line whose header ends there, `static int resize(dict *d) {`;
-/// a prototype ends in `;`.
+/// C: a function at the start of a line, `static int resize(dict *d) {`, or whose parameters go on
+/// the next lines, `int open_conn(const char *host,`. A prototype on one line ends in `;`.
 static C_FN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^(?:(?:static|inline|extern|const|unsigned|signed|long|short|struct|enum|union|volatile|_Noreturn|__inline__)\s+)*[A-Za-z_]\w*[\s*]+([A-Za-z_]\w*)\s*\([^;{]*\)\s*\{?\s*$",
+        r"^(?:(?:static|inline|extern|const|unsigned|signed|long|short|struct|enum|union|volatile|_Noreturn|__inline__)\s+)*[A-Za-z_]\w*[\s*]+([A-Za-z_]\w*)\s*\((?:[^;{]*\)\s*\{?|(?:[^;{()]|\([^()]*\))*,|\s*)\s*$",
     )
     .unwrap()
 });
 /// C: a macro, `#define MAX_CLIENTS 1024`.
 static C_DEFINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*#\s*define\s+([A-Za-z_]\w*)").unwrap());
-/// C: a struct, union or enum with its body (`struct conn *c;` only uses one), and a typedef's
-/// name: `typedef struct conn conn_t;`, `} conn_t;`.
+/// C: a struct, union or enum with its body (`struct conn *c;` only uses one), a typedef's name
+/// (`typedef struct conn conn_t;`, `} conn_t;`), and a function type's: `typedef void handler_fn(int);`,
+/// `typedef int (*compare_fn)(const void *,`.
 static C_TYPE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:typedef\s+)?(?:struct|union|enum)\s+([A-Za-z_]\w*)\s*\{|^typedef\s+[^;(]*?\b([A-Za-z_]\w*)\s*;|^\}\s*([A-Za-z_]\w*)\s*;")
+    Regex::new(r"^\s*(?:(?:static|const)\s+)*(?:typedef\s+)?(?:struct|union|enum)\s+([A-Za-z_]\w*)\s*\{|^typedef\s+[^;(]*?\b([A-Za-z_]\w*)\s*;|^\}\s*([A-Za-z_]\w*)\s*;|^typedef\s+[^;(]*\(\s*\*\s*([A-Za-z_]\w*)\s*\)|^typedef\s+[^;(]*?\b([A-Za-z_]\w*)\s*\(")
         .unwrap()
 });
 /// Words the patterns for every language can catch after a keyword, and aren't names:
@@ -201,7 +222,9 @@ fn defines_at(ext: &str, code: &str) -> Option<std::ops::Range<usize>> {
         "go" => &[&GO_BLOCK],
         "cs" => &[&CS_PROPERTY, &CS_INTERFACE_MEMBER],
         "rs" => &[&RUST_ASSOC],
-        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => &[&JS_METHOD, &JS_FIELD],
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => {
+            &[&JS_METHOD, &JS_FIELD, &JS_METHOD_OPEN, &JS_ASSIGNED]
+        }
         "java" => &[&JAVA_METHOD, &JAVA_ABSTRACT, &JAVA_CONST],
         "kt" | "kts" => &[&KOTLIN_DEF, &KOTLIN_VAL],
         "rb" | "rake" => &[&RUBY_DEF, &RUBY_CONST],
@@ -525,6 +548,23 @@ mod tests {
             ("src/dict.h", "typedef struct dictEntry {", "dictEntry"),
             ("src/dict.h", "} dictType;", "dictType"),
             ("src/dict.h", "typedef struct dict dict_t;", "dict_t"),
+            ("src/conn.c", "int open_conn(const char *host,", "open_conn"),
+            ("src/conn.c", "static struct peer *peer_find(struct pool *p, int (*match)(int),", "peer_find"),
+            ("src/conn.c", "static void conn_close(", "conn_close"),
+            ("src/conn.h", "typedef void conn_done_cb(struct conn *c, int status);", "conn_done_cb"),
+            ("src/conn.h", "typedef int (*conn_cmp)(const void *a,", "conn_cmp"),
+            ("src/conn.c", "static const struct codec_table {", "codec_table"),
+            ("src/conn.c", "  union peer_addr {", "peer_addr"),
+            ("lib/app.js", "app.listen = function listen() {", "listen"),
+            ("lib/app.js", "exports.parseRange = async function (header) {", "parseRange"),
+            ("lib/app.js", "  get: function getRouter() {", "getRouter"),
+            ("src/dates.ts", "  private matchMonthDay(", "matchMonthDay"),
+            ("src/dates.ts", "  static async loadAll<T>(", "loadAll"),
+            ("src/dates.ts", "  public on<", "on"),
+            ("src/dates.ts", "  get layout(): (", "layout"),
+            ("src/dates.ts", "  private decrypt = async (opts: {", "decrypt"),
+            ("src/dates.ts", "  save = async (", "save"),
+            ("set.go", "\tSet[T comparable] struct {", "Set"),
         ] {
             assert_eq!(defines(path, code), Some(name), "{path}: {code}");
         }
@@ -565,6 +605,17 @@ mod tests {
             ("src/dict.c", "    struct dictEntry *de = d->table[0];"),
             ("src/dict.c", "int resize(dict *d, unsigned long size);"),
             ("src/dict.c", "    if (dictSize(d) == 0) {"),
+            ("src/dict.c", "    rc = conn_open(host,"),
+            ("src/dict.c", "int open_conn(const char *host, int port);"),
+            // A call whose arguments go on the next lines, and an object's arrow value.
+            ("src/dates.ts", "    this.load("),
+            ("src/dates.ts", "  loadAll("),
+            ("src/dates.ts", "  return render("),
+            ("src/dates.ts", "  result = await load("),
+            ("src/dates.ts", "  static count = 0;"),
+            ("src/dates.ts", "  get(key);"),
+            ("lib/app.js", "  var fn = function () {"),
+            ("set.go", "\tsync.Mutex"),
         ] {
             assert_eq!(defines(path, code), None, "{path}: {code}");
         }
