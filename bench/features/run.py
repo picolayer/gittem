@@ -129,6 +129,32 @@ _m = re.search(r'if matches!\(ext, ((?:"\w+"\s*\|?\s*)+)\)\s*&& let Some\(m\) = 
 ANNOTATED = set(re.findall(r'"(\w+)"', _m.group(1))) if _m else set()
 
 
+GO_CONST_NEXT = _rust_regex("GO_CONST_NEXT")
+
+
+def top_level(code):
+    return bool(code) and (code[0].isalpha() or code[0] in "_$")
+
+
+def defines_in(path, code, block):
+    """`defines_in` in breaks.rs: a line read with the top-level line it's under (`const (`)."""
+    name = defines(path, code)
+    if name is None and path.endswith(".go") and block.startswith("const"):
+        m = GO_CONST_NEXT.search(code)
+        name = m and m.group(1)
+    return name
+
+
+def blocks(lines):
+    """For each line, the last top-level line before it."""
+    out, cur = [], ""
+    for l in lines:
+        out.append(cur)
+        if top_level(l):
+            cur = l
+    return out
+
+
 def defines(path, code):
     ext = path.rsplit(".", 1)[-1] if "." in path else ""
     if ext in ANNOTATED:
@@ -318,10 +344,11 @@ def sample_symbols(hub, rng, files_max=120):
         except urllib.error.HTTPError:
             continue
         lines = v["content"].split("\n")
+        under = blocks(lines)
         for s in v["symbols"]:
-            body = lines[s["line"] - 1: max(s["end_line"], s["line"])]
-            s["detected"] = any(defines(f["path"], l) == s["name"] for l in body)
-            s["on_line"] = defines(f["path"], lines[s["line"] - 1]) == s["name"] if s["line"] <= len(lines) else False
+            a, b = s["line"] - 1, max(s["end_line"], s["line"])
+            s["detected"] = any(defines_in(f["path"], l, u) == s["name"] for l, u in zip(lines[a:b], under[a:b]))
+            s["on_line"] = defines_in(f["path"], lines[a], under[a]) == s["name"] if s["line"] <= len(lines) else False
             # The declaration, not an annotation or a comment above it.
             decl = next((l for l in body if l.strip() and not l.strip().startswith(("@", "//", "/*", "*", "#["))), "")
             s["text"] = decl.strip()[:120]

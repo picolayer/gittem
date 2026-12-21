@@ -58,6 +58,10 @@ static GO_BLOCK: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+/// Go: a constant continued in a `const (` block without a value, as after an `iota`:
+/// `\tCategoryMarkup`. Read only inside such a block: elsewhere the same line embeds a type.
+static GO_CONST_NEXT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\t([A-Za-z_][A-Za-z0-9_]*)\s*(?://.*)?$").unwrap());
 /// C#: a property, `public string Name { get; set; }` or `int Count => items.Count;`.
 static CS_PROPERTY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -206,6 +210,24 @@ pub fn defines<'a>(path: &str, code: &'a str) -> Option<&'a str> {
     defines_at(ext, code).map(|r| &code[r])
 }
 
+/// The name a line of `path` defines, given the top-level line it's under (`block`, such as
+/// `const (`): what a line can't say by itself.
+pub fn defines_in<'a>(path: &str, code: &'a str, block: &str) -> Option<&'a str> {
+    defines(path, code).or_else(|| {
+        if path.ends_with(".go") && block.starts_with("const") {
+            GO_CONST_NEXT.captures(code)?.get(1).map(|m| m.as_str())
+        } else {
+            None
+        }
+    })
+}
+
+/// Whether a line starts at the left margin: the kind of line a block is under, and the kind git's
+/// hunk headers name.
+pub fn top_level(code: &str) -> bool {
+    code.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '$')
+}
+
 /// Where in `code` (a line of a file with extension `ext`) the name it defines is.
 fn defines_at(ext: &str, code: &str) -> Option<std::ops::Range<usize>> {
     // C declares variables the way other languages define types (`struct conn *c;`): only its
@@ -257,10 +279,11 @@ pub struct Uses {
 }
 
 impl Uses {
-    /// One `+` or `-` line of `file`'s diff; `line` is an added line's number.
-    pub(super) fn read(&mut self, file: &str, diff_line: &str, line: u32) {
+    /// One `+` or `-` line of `file`'s diff, under the top-level line `block`; `line` is an added
+    /// line's number.
+    pub(super) fn read(&mut self, file: &str, diff_line: &str, line: u32, block: &str) {
         let (sign, code) = diff_line.split_at(1);
-        let def = defines(file, code);
+        let def = defines_in(file, code, block);
         if sign == "-" {
             if let Some(n) = def {
                 self.was.insert(n.to_string());
@@ -585,6 +608,30 @@ mod tests {
         let mut elsewhere = b;
         elsewhere.target = Some("origin/release".into());
         assert!(twins(&ids[..2], &[a, elsewhere], &|_| 0).is_empty());
+    }
+
+    /// A Go constant after an `iota` has no value of its own: inside a `const (` block it's a
+    /// definition, inside a struct it embeds a type.
+    #[test]
+    fn reads_go_constants_continued_in_a_block() {
+        let consts = diff(
+            "diff --git a/kinds.go b/kinds.go\n--- a/kinds.go\n+++ b/kinds.go\n@@ -14 +13,0 @@ const (\n-\tCategoryMarkup // markup files\n",
+        );
+        assert_eq!(consts.names.removed, [("CategoryMarkup".to_string(), "kinds.go".to_string())]);
+        let embedded = diff(
+            "diff --git a/page.go b/page.go\n--- a/page.go\n+++ b/page.go\n@@ -6 +5,0 @@ type Page struct {\n-\tBase\n",
+        );
+        assert!(embedded.names.removed.is_empty(), "{:?}", embedded.names.removed);
+        // The block opened inside the hunk.
+        let whole = diff(
+            "diff --git a/kinds.go b/kinds.go\n--- a/kinds.go\n+++ b/kinds.go\n@@ -3,4 +2,0 @@ import \"fmt\"\n-const (\n-\tKindPage Kind = iota\n-\tKindSection\n-)\n",
+        );
+        let mut names: Vec<&str> = whole.names.removed.iter().map(|(n, _)| n.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["KindPage", "KindSection"]);
+        assert_eq!(defines_in("kinds.go", "\tKindSection", "const ("), Some("KindSection"));
+        assert_eq!(defines_in("kinds.go", "\tKindSection", "func main() {"), None);
+        assert_eq!(defines_in("kinds.go", "\tKindSection,", "const ("), None);
     }
 
     #[test]

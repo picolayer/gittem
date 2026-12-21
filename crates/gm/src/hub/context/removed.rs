@@ -29,7 +29,18 @@ fn start(root: &Path) -> Option<String> {
 
 /// The names a file's lines define, as the conflict report reads them.
 fn names(rel: &str, content: &str) -> HashSet<String> {
-    content.lines().filter_map(|l| crate::hub::conflicts::breaks::defines(rel, l)).map(String::from).collect()
+    use crate::hub::conflicts::breaks::{defines_in, top_level};
+    let mut block = "";
+    let mut out = HashSet::new();
+    for l in content.lines() {
+        if let Some(n) = defines_in(rel, l, block) {
+            out.insert(n.to_string());
+        }
+        if top_level(l) {
+            block = l;
+        }
+    }
+    out
 }
 
 /// By (commit, file): the names the file defines there.

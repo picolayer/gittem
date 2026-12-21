@@ -158,6 +158,8 @@ fn parse_hunks(diff: &str, into: &mut Diff) {
     let mut cur: Option<(u32, u32)> = None;
     // The new side's line of the next added line.
     let mut line = 0u32;
+    // The top-level line the hunk is under (`@@ … @@ const (`), then the last one it changes.
+    let mut block = String::new();
     let flush =
         |into: &mut Diff, file: &Option<String>, new_file: bool, cur: &mut Option<(u32, u32)>, body: &mut String| {
             if let Some(f) = file {
@@ -197,12 +199,16 @@ fn parse_hunks(diff: &str, into: &mut Diff) {
                 into.moves.entry(f.clone()).or_default().push((start, count, ns, nc));
             }
             line = ns;
+            block = rest.split_once("@@").map_or("", |(_, ctx)| ctx.trim_start()).to_string();
             cur = Some(if count == 0 { (start, start) } else { (start, start + count - 1) });
         } else if (l.starts_with('+') || l.starts_with('-')) && !l.starts_with("+++ ") && !l.starts_with("--- ") {
             body.push_str(l);
             body.push('\n');
             if let Some(f) = &file {
-                into.names.read(f, l, line);
+                into.names.read(f, l, line, &block);
+            }
+            if breaks::top_level(&l[1..]) {
+                block = l[1..].to_string();
             }
             if l.starts_with('+') {
                 line += 1;
@@ -222,8 +228,12 @@ fn read_new_file(path: &Path, rel: &str, names: &mut breaks::Uses) {
     if text.contains('\0') {
         return;
     }
+    let mut block = "";
     for (n, l) in text.lines().enumerate() {
-        names.read(rel, &format!("+{l}"), n as u32 + 1);
+        names.read(rel, &format!("+{l}"), n as u32 + 1, block);
+        if breaks::top_level(l) {
+            block = l;
+        }
     }
 }
 
