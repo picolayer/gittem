@@ -146,3 +146,30 @@ fn a_remote_added_later_is_seen() {
     assert_eq!(now.repo, "github.com/acme/app");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn peer(id: &str, user: &str, introduced_by: Option<&str>) -> Peer {
+    Peer {
+        id: id.into(),
+        user: user.into(),
+        hub_name: format!("{user}'s laptop"),
+        url: "http://203.0.113.7:7421".into(),
+        added_at: 0,
+        trust_builds: false,
+        introduced_by: introduced_by.map(String::from),
+        last_seen: None,
+        last_error: None,
+        demo: false,
+    }
+}
+
+#[test]
+fn a_team_of_three_hubs_can_be_listed() {
+    let hub = crate::hub::Hub::new("t".into(), "tok".into(), None);
+    let (ann, bob) = ("a".repeat(64), "b".repeat(64));
+    *hub.team.peers.lock().unwrap() = vec![peer(&ann, "ann", None), peer(&bob, "bob", Some(&ann))];
+    // On a thread: naming who introduced bob while holding the peers' lock never returned.
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(overview(&hub)));
+    let v = rx.recv_timeout(std::time::Duration::from_secs(20)).expect("the overview answers");
+    assert_eq!(v["peers"][1]["introduced_by"], "ann");
+}

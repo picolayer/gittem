@@ -15,10 +15,9 @@ pub fn overview(hub: &Hub) -> Value {
     let t = &hub.team;
     let now = now_ms();
     let presence = t.presence.lock().unwrap().clone();
-    let peers: Vec<Value> = t
-        .peers
-        .lock()
-        .unwrap()
+    // A copy: naming who introduced a peer takes the same lock again.
+    let known = t.peers.lock().unwrap().clone();
+    let peers: Vec<Value> = known
         .iter()
         .map(|p| {
             let online = p.last_seen.is_some_and(|s| now - s < 15_000) && p.last_error.is_none();
