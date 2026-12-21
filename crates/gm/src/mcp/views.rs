@@ -329,8 +329,10 @@ pub(super) fn services_view(t: &Value, unit: &str) -> Value {
 
 /// Where a package is pinned and what each pin exposes (runtime, dev, prototype), and who requires it.
 fn pins(inv: &Value, c: &Value) -> (Value, Value) {
-    let prototype =
-        |l: &str| inv["lockfiles"].as_array().into_iter().flatten().any(|x| x["path"] == l && x["prototype"] == true);
+    let prototype = |l: &str| {
+        inv["lockfiles"].as_array().into_iter().flatten().any(|x| x["path"] == l && x["prototype"] == true)
+            || c["prototype_in"].as_array().into_iter().flatten().any(|x| x == l)
+    };
     let dev_in: Vec<&str> = c["dev_in"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect();
     let pinned: Vec<Value> = c["lockfiles"]
         .as_array()

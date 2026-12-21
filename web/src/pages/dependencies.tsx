@@ -653,6 +653,8 @@ function DepRow({
             <SeverityBadge s={worst} />
             <span className="text-xs text-muted-foreground tabular-nums">
               {vulns.length} advisor{vulns.length === 1 ? "y" : "ies"}
+              {c.used_as !== "runtime" &&
+                ` · ${c.used_as === "dev" ? "dev only" : "prototypes only"}`}
             </span>
           </div>
         ) : (
@@ -706,6 +708,11 @@ function PackageSheet({
                   <Badge variant="secondary">transitive</Badge>
                 )}
                 {c.dev && <Badge variant="secondary">dev only</Badge>}
+                {c.used_as === "prototype" && (
+                  <Badge variant="secondary">
+                    prototypes only: doesn&apos;t ship
+                  </Badge>
+                )}
                 {!c.public && (
                   <Badge variant="secondary">
                     private source: not looked up

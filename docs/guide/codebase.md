@@ -83,7 +83,7 @@ Errors include strong copyleft in a non-GPL project that ships, network copyleft
 
 ### Vulnerabilities and freshness
 
-For public-registry packages only (never your private ones), the hub looks up release date, latest version, deprecation and source repo on [deps.dev](https://deps.dev), and known vulnerabilities on [OSV](https://osv.dev), matched to the exact version, with the version that fixes it. Each vulnerable package says which lockfiles pin it, who requires it, and what it exposes: `runtime` (it ships), `dev` (development only) or `prototype` (only pinned in prototype, example or demo folders; set which folders those are with `deps.prototypes` in `.gittem/project.yaml`). Results are cached under `~/.gittem/cache/deps/` and refreshed after 12 hours. The inventory appears at once from the lockfiles; registry facts fill in in the background. `GITTEM_OFFLINE=1` turns lookups off.
+For public-registry packages only (never your private ones), the hub looks up release date, latest version, deprecation and source repo on [deps.dev](https://deps.dev), and known vulnerabilities on [OSV](https://osv.dev), matched to the exact version, with the version that fixes it. Each vulnerable package says which lockfiles pin it, who requires it, and what it exposes: `runtime` (it ships), `dev` (development only) or `prototype` (only pinned in prototype, example or demo folders, or in a pnpm workspace only for its packages there; set which folders those are with `deps.prototypes` in `.gittem/project.yaml`). Results are cached under `~/.gittem/cache/deps/` and refreshed after 12 hours. The inventory appears at once from the lockfiles; registry facts fill in in the background. `GITTEM_OFFLINE=1` turns lookups off.
 
 ### SBOM
 

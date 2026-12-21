@@ -61,6 +61,10 @@ pub struct Component {
     /// Lockfiles where it is only a development dependency, when another lockfile uses it at runtime.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub dev_in: Vec<String>,
+    /// Workspace lockfiles outside the prototype folders that pin it only for their prototype
+    /// packages.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub prototype_in: Vec<String>,
     /// Names of packages that depend on it (the project's own packages included).
     pub required_by: Vec<String>,
     /// Hash from the lockfile: (algorithm, hex), e.g. ("SHA-256", "ab12…").
@@ -335,6 +339,7 @@ pub fn inventory(root: &Path, prev: Option<&Inventory>) -> anyhow::Result<Invent
                 lockfiles: vec![],
                 used_as: "prototype",
                 dev_in: vec![],
+                prototype_in: vec![],
                 required_by: vec![],
                 hash: r.hash.clone(),
                 license: None,
@@ -355,7 +360,22 @@ pub fn inventory(root: &Path, prev: Option<&Inventory>) -> anyhow::Result<Invent
             if r.dev {
                 c.dev_in.push(rel.clone());
             }
-            if !prototype {
+            // A workspace lockfile at the root also pins what only its prototype packages use.
+            let lock_dir = rel.rsplit_once('/').map_or("", |(d, _)| d);
+            let only_prototypes = !r.importers.is_empty()
+                && r.importers.iter().all(|i| {
+                    let folder = [lock_dir, i.trim_start_matches("./")]
+                        .iter()
+                        .filter(|p| !p.is_empty() && **p != ".")
+                        .copied()
+                        .collect::<Vec<_>>()
+                        .join("/");
+                    !folder.is_empty() && is_prototype(&format!("{folder}/package.json"), prototype_globs.as_ref())
+                });
+            if only_prototypes && !prototype {
+                c.prototype_in.push(rel.clone());
+            }
+            if !prototype && !only_prototypes {
                 c.used_as = match (c.used_as, r.dev) {
                     ("runtime", _) | (_, false) => "runtime",
                     _ => "dev",
@@ -598,6 +618,25 @@ mod tests {
         w(".gittem/project.yaml", "deps:\n  prototypes: [labs/*, POC]\n");
         let inv = inventory(&t, None).unwrap();
         assert_eq!(inv.components.iter().find(|c| c.name == "chart-y").unwrap().used_as, "prototype");
+        std::fs::remove_dir_all(&t).ok();
+    }
+
+    /// A pnpm workspace pins every package's dependencies in the root lockfile: what only its
+    /// prototype packages use, directly or not, doesn't ship.
+    #[test]
+    fn a_workspace_root_lockfile_knows_its_prototype_packages() {
+        let t = std::env::temp_dir().join(format!("gm-deps-ws-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&t).unwrap();
+        let lock = "lockfileVersion: '9.0'\nimporters:\n  .:\n    devDependencies:\n      lint-q:\n        specifier: ^1\n        version: 1.0.0\n  apps/shop:\n    dependencies:\n      left-pad:\n        specifier: ^1\n        version: 1.0.0\n  examples/demo:\n    dependencies:\n      chart-y:\n        specifier: ^2\n        version: 2.0.0(left-pad@1.0.0)\n      left-pad:\n        specifier: ^1\n        version: 1.0.0\npackages:\n  lint-q@1.0.0:\n    resolution: {integrity: sha512-AAAA}\n  left-pad@1.0.0:\n    resolution: {integrity: sha512-AAAA}\n  chart-y@2.0.0:\n    resolution: {integrity: sha512-AAAA}\n  color-z@3.0.0:\n    resolution: {integrity: sha512-AAAA}\nsnapshots:\n  lint-q@1.0.0: {}\n  left-pad@1.0.0: {}\n  chart-y@2.0.0(left-pad@1.0.0):\n    dependencies:\n      color-z: 3.0.0\n  color-z@3.0.0: {}\n";
+        std::fs::write(t.join("pnpm-lock.yaml"), lock).unwrap();
+        let inv = inventory(&t, None).unwrap();
+        let used = |n: &str| inv.components.iter().find(|c| c.name == n).unwrap().used_as;
+        assert_eq!(used("left-pad"), "runtime", "a shipping package uses it too");
+        assert_eq!(used("chart-y"), "prototype");
+        assert_eq!(used("color-z"), "prototype", "only through a prototype's dependency");
+        let chart = inv.components.iter().find(|c| c.name == "chart-y").unwrap();
+        assert_eq!(chart.prototype_in, ["pnpm-lock.yaml"]);
+        assert_eq!(used("lint-q"), "dev");
         std::fs::remove_dir_all(&t).ok();
     }
 }

@@ -32,6 +32,12 @@ export interface DepComponent {
   dev: boolean
   public: boolean
   lockfiles: string[]
+  /** What a vulnerability in it exposes: it ships, it's for development, or only prototypes, examples and demos use it. */
+  used_as: "runtime" | "dev" | "prototype"
+  /** Lockfiles where it is dev-only while others use it at runtime. */
+  dev_in?: string[]
+  /** Workspace lockfiles that pin it only for their prototype packages. */
+  prototype_in?: string[]
   required_by: string[]
   hash?: [string, string]
   license?: string

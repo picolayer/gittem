@@ -15,6 +15,9 @@ pub(super) struct Raw {
     pub(super) hash: Option<(String, String)>,
     pub(super) license: Option<String>,
     pub(super) deps: Vec<String>,
+    /// In a workspace lockfile, the workspace packages (folders from the lockfile's) that depend
+    /// on it, directly or not. Empty when the lockfile has one package.
+    pub(super) importers: Vec<String>,
 }
 
 /// PEP 503 name normalization.
@@ -130,6 +133,7 @@ pub(super) fn read_uv(text: &str) -> anyhow::Result<Vec<Raw>> {
             hash,
             license: None,
             deps,
+            importers: vec![],
         });
     }
     // Dev-only: reachable from dev roots but not from production roots.
@@ -190,6 +194,7 @@ pub(super) fn read_cargo(text: &str) -> anyhow::Result<Vec<Raw>> {
             hash,
             license: None,
             deps: dep_names(p),
+            importers: vec![],
         });
     }
     Ok(out)
@@ -209,11 +214,14 @@ pub(super) fn read_pnpm(text: &str) -> anyhow::Result<Vec<Raw>> {
     let mut dev: BTreeSet<String> = BTreeSet::new();
     let mut root_keys: Vec<(String, String, bool)> = Vec::new();
     let importers = v.get("importers").and_then(|i| i.as_mapping()).cloned();
-    let roots: Vec<serde_yaml_ng::Value> = match importers {
-        Some(m) => m.values().cloned().collect(),
-        None => vec![v.clone()],
+    let roots: Vec<(String, serde_yaml_ng::Value)> = match importers {
+        Some(m) => m.iter().map(|(k, v)| (k.as_str().unwrap_or(".").to_string(), v.clone())).collect(),
+        None => vec![(".".into(), v.clone())],
     };
-    for imp in roots {
+    // Each workspace package's own pins, as `name@version`.
+    let mut pins: Vec<(String, Vec<String>)> = Vec::new();
+    for (folder, imp) in &roots {
+        let mut own = Vec::new();
         for (field, is_dev) in [("dependencies", false), ("optionalDependencies", false), ("devDependencies", true)] {
             if let Some(m) = imp.get(field).and_then(|d| d.as_mapping()) {
                 for (name, spec) in m {
@@ -228,14 +236,17 @@ pub(super) fn read_pnpm(text: &str) -> anyhow::Result<Vec<Raw>> {
                     } else {
                         prod.insert(name.clone())
                     };
+                    own.push(format!("{name}@{ver}"));
                     root_keys.push((name, ver, is_dev));
                 }
             }
         }
+        pins.push((folder.clone(), own));
     }
     let graph =
         v.get("snapshots").or_else(|| v.get("packages")).and_then(|p| p.as_mapping()).cloned().unwrap_or_default();
     let mut deps_of: HashMap<String, Vec<String>> = HashMap::new();
+    let mut keys_of: HashMap<String, Vec<String>> = HashMap::new();
     for (k, body) in &graph {
         let Some((n, ver)) = k.as_str().and_then(pnpm_key) else { continue };
         let mut ds = Vec::new();
@@ -245,6 +256,37 @@ pub(super) fn read_pnpm(text: &str) -> anyhow::Result<Vec<Raw>> {
             }
         }
         deps_of.entry(format!("{n}@{ver}")).or_default().extend(ds);
+        let mut keys = Vec::new();
+        for field in ["dependencies", "optionalDependencies"] {
+            if let Some(m) = body.get(field).and_then(|d| d.as_mapping()) {
+                for (d, spec) in m {
+                    let (Some(d), Some(spec)) = (d.as_str(), spec.as_str()) else { continue };
+                    // `1.4.0`, `1.4.0(react@18.2.0)`, or an alias `npm:other@1.0.0`.
+                    let spec = spec.split('(').next().unwrap_or(spec);
+                    keys.push(match spec.strip_prefix("npm:") {
+                        Some(aliased) => aliased.to_string(),
+                        None => format!("{d}@{spec}"),
+                    });
+                }
+            }
+        }
+        keys_of.entry(format!("{n}@{ver}")).or_default().extend(keys);
+    }
+    // In a workspace, which packages reach each pin. One package (or none listed) says nothing.
+    let mut reached: HashMap<String, Vec<String>> = HashMap::new();
+    if pins.len() > 1 {
+        for (folder, own) in &pins {
+            let mut seen: BTreeSet<&str> = BTreeSet::new();
+            let mut stack: Vec<&str> = own.iter().map(String::as_str).collect();
+            while let Some(k) = stack.pop() {
+                if seen.insert(k) {
+                    stack.extend(keys_of.get(k).into_iter().flatten().map(String::as_str));
+                }
+            }
+            for k in seen {
+                reached.entry(k.to_string()).or_default().push(folder.clone());
+            }
+        }
     }
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
@@ -258,6 +300,7 @@ pub(super) fn read_pnpm(text: &str) -> anyhow::Result<Vec<Raw>> {
             let integrity = res.and_then(|r| r.get("integrity")).and_then(|i| i.as_str());
             let public = integrity.is_some() && res.and_then(|r| r.get("tarball")).is_none();
             let deps = deps_of.get(&format!("{name}@{version}")).cloned().unwrap_or_default();
+            let importers = reached.get(&format!("{name}@{version}")).cloned().unwrap_or_default();
             out.push(Raw {
                 eco: "npm",
                 direct: root_keys.iter().any(|(n, v, _)| *n == name && *v == version),
@@ -268,6 +311,7 @@ pub(super) fn read_pnpm(text: &str) -> anyhow::Result<Vec<Raw>> {
                 hash: integrity.and_then(sri_hash),
                 license: None,
                 deps,
+                importers,
             });
         }
     }
@@ -300,6 +344,7 @@ pub(super) fn read_npm(text: &str) -> anyhow::Result<Vec<Raw>> {
             hash: p["integrity"].as_str().and_then(sri_hash),
             license: p["license"].as_str().map(String::from),
             deps: names(&p["dependencies"]).into_iter().collect(),
+            importers: vec![],
             name,
             version: version.into(),
         });
@@ -327,6 +372,7 @@ pub(super) fn read_nuget(text: &str) -> anyhow::Result<Vec<Raw>> {
                 hash: p["contentHash"].as_str().and_then(b64_hex).map(|h| ("SHA-512".into(), h)),
                 license: None,
                 deps: p["dependencies"].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default(),
+                importers: vec![],
             });
             e.direct |= kind == "Direct";
         }
@@ -375,6 +421,7 @@ pub(super) fn read_go(sum: &str, gomod: Option<&str>) -> Vec<Raw> {
             hash: None,
             license: None,
             deps: vec![],
+            importers: vec![],
         });
     }
     out
@@ -402,6 +449,7 @@ pub(super) fn read_requirements(text: &str) -> Vec<Raw> {
                     hash: None,
                     license: None,
                     deps: vec![],
+                    importers: vec![],
                 });
             }
         }
