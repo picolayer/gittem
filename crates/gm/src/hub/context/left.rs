@@ -12,11 +12,7 @@ use crate::effects::{Effect, Entry, Who};
 pub(super) fn record(hub: &Hub, req: &Request, project: Option<&str>) {
     let session = req.session.clone().filter(|s| !s.is_empty());
     if let Some(s) = &session {
-        let mut sessions = hub.context.sessions.lock().unwrap();
-        let ss = sessions.entry(s.clone()).or_default();
-        if ss.started_at == 0 {
-            ss.started_at = crate::sysdetect::now_ms();
-        }
+        super::heard_of(&mut hub.context.sessions.lock().unwrap(), s);
     }
     if req.effects.is_empty() && req.command.is_none() {
         return;

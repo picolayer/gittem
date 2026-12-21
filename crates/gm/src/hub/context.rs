@@ -234,6 +234,22 @@ struct Session {
     look: Option<overlap::Look>,
 }
 
+/// The session `s`, noted when it is new. The ones seen longest ago make room for it.
+fn heard_of<'a>(sessions: &'a mut HashMap<String, Session>, s: &str) -> &'a mut Session {
+    if !sessions.contains_key(s) {
+        while sessions.len() >= SESSIONS_KEEP {
+            let oldest = sessions.iter().min_by_key(|(_, v)| v.seen_at.max(v.started_at)).map(|(k, _)| k.clone());
+            let Some(k) = oldest else { break };
+            sessions.remove(&k);
+        }
+    }
+    let ss = sessions.entry(s.to_string()).or_default();
+    if ss.started_at == 0 {
+        ss.started_at = crate::sysdetect::now_ms();
+    }
+    ss
+}
+
 const LEDGER_KEEP: usize = 2000;
 const SESSIONS_KEEP: usize = 500;
 /// Hints about the code a prompt or a search names, at most, from one prompt to the next.
@@ -546,12 +562,6 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
                 // What it was told is gone from its context; what it did still happened.
                 ss.given.clear();
                 ss.turn_hints = 0;
-            }
-            if sessions.len() > SESSIONS_KEEP && !sessions.contains_key(s) {
-                // Forget the session seen longest ago.
-                if let Some(old) = sessions.iter().min_by_key(|(_, v)| v.seen_at).map(|(k, _)| k.clone()) {
-                    sessions.remove(&old);
-                }
             }
             let ss = sessions.entry(s.clone()).or_default();
             ss.seen_at = crate::sysdetect::now_ms();
@@ -902,6 +912,19 @@ mod tests {
         let stop = ask("stop", None, vec![], Some("s1"));
         assert!(stop.block.as_deref().is_some_and(|b| b.contains("without running tests")), "{stop:?}");
         let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn sessions_seen_longest_ago_are_forgotten() {
+        let mut all = HashMap::new();
+        for n in 0..SESSIONS_KEEP as u64 + 20 {
+            let ss = heard_of(&mut all, &format!("s{n}"));
+            (ss.started_at, ss.seen_at) = (n + 1, n + 1);
+            // One session goes on working all along.
+            heard_of(&mut all, "s0").seen_at = n + 1;
+        }
+        assert_eq!(all.len(), SESSIONS_KEEP);
+        assert!(all.contains_key("s0") && !all.contains_key("s1") && all.contains_key("s25"));
     }
 
     #[test]
