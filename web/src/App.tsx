@@ -7,7 +7,7 @@ import {
   useLocation,
 } from "react-router"
 
-import { useHub } from "@/api/store"
+import { currentProjectId, useHub } from "@/api/store"
 import { AppSidebar } from "@/components/app/app-sidebar"
 import { CommandPalette } from "@/components/app/command-palette"
 import { OfflineBanner } from "@/components/app/offline-banner"
@@ -17,7 +17,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { OverviewPage } from "@/pages/overview"
-import { REDIRECTS } from "@/nav"
+import { pageTitle, REDIRECTS } from "@/nav"
 
 /**
  * Pages other than the Overview load as separate chunks, so the first screen downloads less.
@@ -123,7 +123,23 @@ function CodeRoute() {
   return <CodePage />
 }
 
+/** `Conflicts · shop · gittem`: tells tabs, history entries and bookmarks apart. */
+function useDocumentTitle() {
+  const { pathname } = useLocation()
+  const project = useHub((s) =>
+    Object.keys(s.projects).length > 1
+      ? s.projects[currentProjectId(s) ?? ""]?.name
+      : undefined
+  )
+  useEffect(() => {
+    document.title = [pageTitle(pathname) ?? "Not found", project, "gittem"]
+      .filter(Boolean)
+      .join(" · ")
+  }, [pathname, project])
+}
+
 function Shell() {
+  useDocumentTitle()
   const [paletteOpen, setPaletteOpen] = useState(false)
 
   useEffect(() => {

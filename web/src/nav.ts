@@ -668,6 +668,14 @@ export const ROADMAP: NavGroup[] = [
 export const ALL_NAV = [HOME, ...NAV.flatMap((g) => g.items)]
 export const ALL_ROADMAP = ROADMAP.flatMap((g) => g.items)
 
+/** What a page is called, for the browser's title: its entry above, by the longest path. */
+export function pageTitle(pathname: string): string | null {
+  const at = [...ALL_NAV, ...ALL_ROADMAP, { title: "Roadmap", to: "/roadmap" }]
+    .filter((n) => pathname === n.to || pathname.startsWith(`${n.to}/`))
+    .sort((a, b) => b.to.length - a.to.length)[0]
+  return at?.title ?? null
+}
+
 /** Old URLs that moved, so links and bookmarks keep working. */
 export const REDIRECTS: Record<string, string> = {
   "/forge": "/pulls",
