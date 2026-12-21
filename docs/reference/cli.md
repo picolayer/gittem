@@ -52,7 +52,7 @@ The ones you're most likely to set. [Environment variables](environment.md) has 
 
 ## Exit codes
 
-Every command exits `0` on success and `1` on an error, except:
+Every command exits `0` on success, `1` on an error, and `3` when it needs a hub and none answers (start one with `gm up`), except:
 
 | Command | Codes |
 |---|---|

@@ -87,7 +87,8 @@ pub async fn ci_report_cli(
     if let Some(p) = project {
         url.push_str(&format!("&project={}", urlencode(&p)));
     }
-    let r = c.http.get(url).bearer_auth(&c.token).timeout(Duration::from_secs(300)).send().await?;
+    let r = c.http.get(url).bearer_auth(&c.token).timeout(Duration::from_secs(300)).send().await;
+    let r = r.map_err(|e| crate::nohub::explain(&c.hub, e))?;
     let ok = r.status().is_success();
     let v: Value = r.json().await?;
     if !ok {
@@ -122,7 +123,8 @@ pub async fn verify_record_cli(hub: &str, token: &str, req: Value, as_json: bool
         .json(&req)
         .timeout(Duration::from_secs(4 * 3600))
         .send()
-        .await?;
+        .await
+        .map_err(|e| crate::nohub::explain(hub, e))?;
     let ok = r.status().is_success();
     let v: Value = r.json().await?;
     if !ok {
@@ -155,7 +157,8 @@ pub async fn verified_cli(
         urlencode(&root.to_string_lossy()),
         urlencode(rev)
     );
-    let r = http.get(url).bearer_auth(token).timeout(Duration::from_secs(30)).send().await?;
+    let r = http.get(url).bearer_auth(token).timeout(Duration::from_secs(30)).send().await;
+    let r = r.map_err(|e| crate::nohub::explain(hub, e))?;
     let found = r.status().is_success();
     let v: Value = r.json().await?;
     if !found {

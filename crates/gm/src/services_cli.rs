@@ -50,7 +50,7 @@ impl Hub {
             .bearer_auth(&self.token)
             .send()
             .await
-            .map_err(|e| anyhow!("can't reach the hub at {}: {e}. Start it with `gm up`", self.url))?;
+            .map_err(|e| crate::nohub::explain(&self.url, e))?;
         let ok = r.status().is_success();
         let v: Value = r.json().await?;
         if !ok {

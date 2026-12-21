@@ -74,7 +74,8 @@ impl Client {
         }
     }
     async fn get(&self, path: &str) -> anyhow::Result<Value> {
-        let r = self.http.get(format!("{}/api{path}", self.hub)).bearer_auth(&self.token).send().await?;
+        let r = self.http.get(format!("{}/api{path}", self.hub)).bearer_auth(&self.token).send().await;
+        let r = r.map_err(|e| crate::nohub::explain(&self.hub, e))?;
         self.keep_index(&r);
         let status = r.status();
         let v: Value = r.json().await?;
@@ -116,7 +117,8 @@ impl Client {
         ))
     }
     async fn post(&self, path: &str, body: Value) -> anyhow::Result<Value> {
-        let r = self.http.post(format!("{}/api{path}", self.hub)).bearer_auth(&self.token).json(&body).send().await?;
+        let r = self.http.post(format!("{}/api{path}", self.hub)).bearer_auth(&self.token).json(&body).send().await;
+        let r = r.map_err(|e| crate::nohub::explain(&self.hub, e))?;
         self.keep_index(&r);
         let status = r.status();
         let v: Value = r.json().await?;

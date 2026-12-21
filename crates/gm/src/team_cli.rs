@@ -26,11 +26,7 @@ impl Hub {
         })
     }
     async fn send(&self, rq: reqwest::RequestBuilder) -> anyhow::Result<reqwest::Response> {
-        let r = rq
-            .bearer_auth(&self.token)
-            .send()
-            .await
-            .map_err(|e| anyhow::anyhow!("can't reach the hub at {}: {e}", self.url))?;
+        let r = rq.bearer_auth(&self.token).send().await.map_err(|e| crate::nohub::explain(&self.url, e))?;
         if !r.status().is_success() && r.status() != reqwest::StatusCode::NOT_FOUND {
             let s = r.status();
             let v: Value = r.json().await.unwrap_or_default();
@@ -142,7 +138,8 @@ pub async fn trust(h: &Hub, user: &str, on: bool) -> anyhow::Result<()> {
         .bearer_auth(&h.token)
         .json(&json!({ "trust_builds": on }))
         .send()
-        .await?;
+        .await
+        .map_err(|e| crate::nohub::explain(&h.url, e))?;
     anyhow::ensure!(r.status().is_success(), "{}", r.status());
     println!(
         "{} {}'s build outputs.",
@@ -447,7 +444,8 @@ pub async fn run(h: &Hub, inputs: &[String], outputs: &[String], env: &[String],
         .bearer_auth(&h.token)
         .json(&json!({ "key": key, "outputs": outs, "meta": meta }))
         .send()
-        .await?;
+        .await
+        .map_err(|e| crate::nohub::explain(&h.url, e))?;
     anyhow::ensure!(r.status().is_success(), "storing the result failed: {}", r.text().await.unwrap_or_default());
     eprintln!(
         "gm cache: stored {} output file(s), {}; teammates who trust your builds can reuse them",

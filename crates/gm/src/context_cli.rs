@@ -183,7 +183,8 @@ pub async fn run(cmd: Cmd, hub: String, token_arg: Option<String>) -> anyhow::Re
             if let Some(s) = &session {
                 url.push_str(&format!("&session={s}"));
             }
-            let v: Value = c.get(url).bearer_auth(&t).send().await?.json().await?;
+            let r = c.get(url).bearer_auth(&t).send().await.map_err(|e| crate::nohub::explain(&hub, e))?;
+            let v: Value = r.json().await?;
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&v)?);
                 return Ok(0);

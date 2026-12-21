@@ -40,6 +40,7 @@ mod licenses;
 mod mcp;
 mod mcp_cli;
 mod node;
+mod nohub;
 mod notes;
 mod onboard;
 mod parse_cache;
@@ -72,7 +73,17 @@ use clap::Parser;
 use cli::{CacheCmd, Cli, Cmd, TeamCmd, ci, failures as failures_cli, packages, quality};
 
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn main() -> std::process::ExitCode {
+    match run().await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("Error: {e:?}");
+            nohub::exit_code(&e).into()
+        }
+    }
+}
+
+async fn run() -> anyhow::Result<()> {
     let cli = Cli::parse();
     // MCP speaks JSON-RPC on stdout, so logs go to stderr. Commands that print an answer and
     // exit keep to warnings, so the answer isn't buried.
