@@ -608,6 +608,68 @@ fn a_changed_hook_method_reaches_its_class_users() {
     assert!(r.analyze(None, false).tests.is_empty());
 }
 
+/// A method reaches the tests of the classes that inherit it, through other classes too.
+#[test]
+fn an_inherited_method_reaches_the_subclasses_tests() {
+    let r = Repo::new("inherited");
+    let py = |text: &str| {
+        format!(
+            "class Shape:\n    def area(self):\n        return 0.0\n\n    def describe(self):\n        return f\"{text} {{self.area()}}\"\n"
+        )
+    };
+    let ts = |text: &str| format!("export class Panel {{\n  caption(): string {{\n    return \"{text}\";\n  }}\n}}\n");
+    r.write("app/base.py", &py("area"));
+    r.write("app/shapes.py", "from app.base import Shape\n\nclass Square(Shape):\n    side = 1\n");
+    r.write("app/tiles.py", "from app.shapes import Square\n\nclass Tile(Square):\n    colour = 1\n");
+    r.write(
+        "tests/test_geometry.py",
+        "from app.tiles import Tile\n\ndef test_text():\n    assert Tile().describe() == \"area 0.0\"\n",
+    );
+    r.write(
+        "tests/test_people.py",
+        "from app.people import Person\n\ndef test_person():\n    assert Person().describe()\n",
+    );
+    r.write("web/panel.ts", &ts("a"));
+    r.write("web/side.ts", "import { Panel } from \"./panel\";\nexport class SideBar extends Panel {}\n");
+    r.write(
+        "web/layout.test.ts",
+        "import { SideBar } from \"./side\";\ntest(\"it\", () => new SideBar().caption());\n",
+    );
+    r.commit("base");
+    r.write("app/base.py", &py("an area of"));
+    r.write("web/panel.ts", &ts("b"));
+    let rep = r.analyze(None, false);
+    assert_eq!(rep.tests, vec!["tests/test_geometry.py", "web/layout.test.ts"], "{:?}", rep.reasons);
+}
+
+/// A function imported under another name is followed by that name, and by the name a barrel
+/// hands it on as.
+#[test]
+fn an_aliased_import_carries_the_change_on() {
+    let r = Repo::new("aliased");
+    r.write("app/widgets.py", "def make_widget(name):\n    return 1\n");
+    r.write(
+        "app/factory.py",
+        "from app.widgets import (\n    make_widget as build,\n)\n\ndef default_widget():\n    return build(\"default\")\n\ndef other_thing():\n    return 2\n",
+    );
+    r.write(
+        "tests/test_defaults.py",
+        "from app.factory import default_widget\n\ndef test_default():\n    assert default_widget()\n",
+    );
+    r.write(
+        "tests/test_others.py",
+        "from app.factory import other_thing\n\ndef test_other():\n    assert other_thing()\n",
+    );
+    r.write("web/widget.ts", "export function makeWidget() {\n  return 1;\n}\n");
+    r.write("web/index.ts", "export { makeWidget as buildWidget } from \"./widget\";\n");
+    r.write("web/page.test.ts", "import { buildWidget } from \"./index\";\ntest(\"it\", () => buildWidget());\n");
+    r.commit("base");
+    r.write("app/widgets.py", "def make_widget(name):\n    return 3\n");
+    r.write("web/widget.ts", "export function makeWidget() {\n  return 3;\n}\n");
+    let rep = r.analyze(None, false);
+    assert_eq!(rep.tests, vec!["tests/test_defaults.py", "web/page.test.ts"], "{:?}", rep.reasons);
+}
+
 /// A Rust package's tests live in its code: a change to it runs the package's tests.
 #[test]
 fn a_rust_change_runs_its_packages_tests() {

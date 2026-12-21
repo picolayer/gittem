@@ -2,7 +2,8 @@
 //! method's users name its class or module; a file that defines the name uses its own), which
 //! methods are a framework's hooks, and which files load a changed document by its file name.
 
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
 
 use super::reach::{Owner, owner_of};
 use crate::index::{CodeIndex, Symbol};
@@ -14,9 +15,9 @@ pub(super) fn defines_own(idx: &CodeIndex, user: &str, name: &str) -> bool {
 }
 
 /// A method is called on an object: another file that uses it names its class or its module
-/// (an import). Without either, the same name is another object's (`row.status` isn't
-/// `Query.status`). Names `path` defines at top level aren't methods.
-pub(super) fn knows_owner(idx: &CodeIndex, path: &str, user: &str, name: &str) -> bool {
+/// (an import), or a class that inherits the method. Without any, the same name is another
+/// object's (`row.status` isn't `Query.status`). Names `path` defines at top level aren't methods.
+pub(super) fn knows_owner(idx: &CodeIndex, kin: &Kin, path: &str, user: &str, name: &str) -> bool {
     let syms = idx.symbols_in(path);
     let named: Vec<_> = syms.iter().filter(|s| s.name == name).collect();
     if named.is_empty() || named.iter().any(|s| s.container.is_none()) {
@@ -24,8 +25,102 @@ pub(super) fn knows_owner(idx: &CodeIndex, path: &str, user: &str, name: &str) -
     }
     let stem = path.rsplit('/').next().and_then(|f| f.split('.').next()).unwrap_or("");
     let stem = if matches!(stem, "__init__" | "index" | "mod") { path.rsplit('/').nth(1).unwrap_or("") } else { stem };
-    named.iter().filter_map(|s| s.container.as_deref()).any(|c| !idx.occurrence_lines(user, c).is_empty())
-        || (stem.len() >= 3 && !idx.occurrence_lines(user, stem).is_empty())
+    let names = |c: &str| !idx.occurrence_lines(user, c).is_empty();
+    let owners = || named.iter().filter_map(|s| s.container.as_deref());
+    owners().any(names)
+        || (stem.len() >= 3 && names(stem))
+        || owners().any(|c| kin.heirs(idx, c, idx.family_of(path)).iter().any(|h| names(h)))
+}
+
+/// Most classes followed down from one: past it, a base everything extends says nothing about who
+/// uses the method.
+const MAX_HEIRS: usize = 500;
+
+/// The classes that extend a class, through others too, looked up once per analysis.
+#[derive(Default)]
+pub(super) struct Kin(RefCell<HashMap<String, std::rc::Rc<BTreeSet<String>>>>);
+
+impl Kin {
+    fn heirs(&self, idx: &CodeIndex, class: &str, family: Option<u8>) -> std::rc::Rc<BTreeSet<String>> {
+        if let Some(h) = self.0.borrow().get(class) {
+            return h.clone();
+        }
+        let mut found = BTreeSet::new();
+        let mut next = vec![class.to_string()];
+        while let Some(base) = next.pop() {
+            for (file, _) in idx.files_using(&base) {
+                if idx.family_of(file) != family {
+                    continue;
+                }
+                for s in idx.symbols_in(file) {
+                    if found.len() < MAX_HEIRS && s.name != class && extends(s, &base) && found.insert(s.name.clone()) {
+                        next.push(s.name.clone());
+                    }
+                }
+            }
+        }
+        let found = std::rc::Rc::new(found);
+        self.0.borrow_mut().insert(class.to_string(), found.clone());
+        found
+    }
+}
+
+/// Whether the declaration of `s` names `base` after its own name: `class Square(Shape)`,
+/// `class Square extends Shape`, `class Square : Shape`.
+fn extends(s: &Symbol, base: &str) -> bool {
+    matches!(s.kind.as_str(), "class" | "struct" | "interface" | "trait" | "record")
+        && s.sig.as_deref().and_then(|sig| sig.split_once(s.name.as_str())).is_some_and(|(_, rest)| {
+            rest.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '$').any(|w| w == base)
+        })
+}
+
+/// The first line of the import or re-export statement line `l` is in.
+fn import_head<'a>(text: &[&'a str], l: usize) -> Option<&'a str> {
+    for i in (l.saturating_sub(80)..l).rev() {
+        let t = text.get(i)?.trim();
+        let used = t.strip_prefix("pub").map_or(t, |r| r.strip_prefix("(crate)").unwrap_or(r).trim_start());
+        if ["import ", "import{", "from ", "use ", "export {", "export{", "export type {"]
+            .iter()
+            .any(|k| used.starts_with(k))
+        {
+            return Some(t);
+        }
+        if i + 1 < l && t.ends_with([';', ')', '}', ':']) {
+            return None;
+        }
+    }
+    None
+}
+
+/// What `path` calls `name` where it imports it under another name: `import name as other`,
+/// `{ name as other }`, `use a::name as other`; and whether others get it from here by that name
+/// (a barrel, `__init__.py`, `pub use`).
+pub(super) fn aliases(idx: &CodeIndex, path: &str, name: &str) -> Vec<(String, bool)> {
+    let lines = idx.occurrence_lines(path, name);
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let content = idx.file_content(path).unwrap_or_default();
+    let text: Vec<&str> = content.lines().collect();
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let mut out: Vec<(String, bool)> = Vec::new();
+    for l in lines {
+        let Some(line) = text.get(l.wrapping_sub(1)) else { continue };
+        let Some(head) = import_head(&text, l) else { continue };
+        for (at, _) in line.match_indices(name) {
+            if line[..at].ends_with(word) {
+                continue;
+            }
+            let Some(rest) = line[at + name.len()..].trim_start().strip_prefix("as ") else { continue };
+            let other: String = rest.trim_start().chars().take_while(|&c| word(c)).collect();
+            if other.is_empty() || other == name || out.iter().any(|(o, _)| *o == other) {
+                continue;
+            }
+            let shared = path.ends_with("__init__.py") || head.starts_with("export") || head.starts_with("pub");
+            out.push((other, shared));
+        }
+    }
+    out
 }
 
 /// Method `i` of `path` overrides a base class's (`override`, `@Override`, or in Python a

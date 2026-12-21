@@ -466,6 +466,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     // The names that reached each impacted file; `*` when a whole file did.
     let mut reached: HashMap<String, BTreeSet<String>> = HashMap::new();
     let usable = |n: &str| n.len() >= 3 && !STOP_NAMES.contains(&n);
+    let kin = names::Kin::default();
     for c in &changed {
         let deps: BTreeSet<&str> = idx.dependents(&c.path).into_iter().collect();
         let family = idx.family_of(&c.path);
@@ -478,7 +479,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
                 if changed_paths.contains(user)
                     || (common && !deps.contains(user))
                     || names::defines_own(idx, user, name)
-                    || !names::knows_owner(idx, &c.path, user, name)
+                    || !names::knows_owner(idx, &kin, &c.path, user, name)
                 {
                     continue;
                 }
@@ -726,7 +727,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
                     || (common && !deps.contains(user))
                     || (family.is_some() && idx.family_of(user) != family)
                     || names::defines_own(idx, user, name)
-                    || !names::knows_owner(idx, &p, user, name)
+                    || !names::knows_owner(idx, &kin, &p, user, name)
                 {
                     continue;
                 }
