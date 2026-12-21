@@ -152,6 +152,18 @@ fn starts_what_a_session_needs_and_stops_it_when_idle() {
 }
 
 #[test]
+fn says_who_stopped_it() {
+    let dir = temp();
+    let m = Manager::with_defs(dir.clone(), vec![fake(&dir, 60_000, Manage::Auto, "touch {dir}/up")]);
+    let who = |agent: Option<&str>| Who { owner: "cli".into(), agent: agent.map(String::from), ..Default::default() };
+    for (agent, want) in [(None, "stopped: stopped by you (CLI)"), (Some("Codex"), "stopped: stopped by Codex")] {
+        assert!(m.start_now("fake", &who(agent)).started);
+        m.stop_now("fake", &who(agent)).unwrap();
+        assert_eq!(m.view(false)[0].log[0].what, want);
+    }
+}
+
+#[test]
 fn never_stops_what_a_person_started() {
     let dir = temp();
     std::fs::write(dir.join("up"), "").unwrap();

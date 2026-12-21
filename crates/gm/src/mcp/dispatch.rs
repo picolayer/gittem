@@ -338,7 +338,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 }
                 a @ ("start" | "stop") => {
                     need()?;
-                    c.post(&format!("/resources/{name}/{a}"), json!({ "by": "cli" })).await?
+                    c.post(&format!("/resources/{name}/{a}"), json!({})).await?
                 }
                 a => anyhow::bail!("unknown action `{a}`: list, need, start or stop"),
             }
@@ -506,7 +506,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
             match v["events"].as_array().and_then(|a| a.first()) {
                 Some(e) => json!({ "event": e }),
                 None if v["watching"].as_bool() == Some(false) => {
-                    json!({ "error": "the watch is gone (expired or removed)" })
+                    anyhow::bail!("the watch is gone (expired or removed): call wait_for again without `watch`")
                 }
                 None => {
                     json!({ "timed_out": true, "watch": id, "since": v["next"], "hint": "call wait_for again with this watch and since to keep waiting; left alone, the watch expires in 10 minutes" })

@@ -38,6 +38,7 @@ pub struct Who {
 impl Who {
     fn describe(&self) -> String {
         match self.owner.as_str() {
+            "cli" if self.agent.is_some() => self.agent.clone().unwrap_or_default(),
             "cli" => "you (CLI)".into(),
             "gui" => "you (GUI)".into(),
             o => {

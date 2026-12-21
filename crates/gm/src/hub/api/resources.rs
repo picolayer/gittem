@@ -162,14 +162,16 @@ pub(super) struct ActionBody {
     by: Option<String>,
 }
 
-/// A person starts or stops a resource.
+/// A person, or an agent through its tools, starts or stops a resource.
 pub(super) async fn action(
     State(hub): State<SharedHub>,
+    headers: HeaderMap,
     Path((name, action)): Path<(String, String)>,
     body: Option<Json<ActionBody>>,
 ) -> Response {
     let by = body.and_then(|b| b.0.by).filter(|b| b == "cli").unwrap_or_else(|| "gui".into());
-    let who = Who { owner: by, ..Default::default() };
+    let agent = request_agent(&headers);
+    let who = Who { owner: if agent.is_some() { "cli".into() } else { by }, agent, ..Default::default() };
     let h = hub.clone();
     let res = tokio::task::spawn_blocking(move || match action.as_str() {
         "start" => {
