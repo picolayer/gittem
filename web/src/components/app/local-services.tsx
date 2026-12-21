@@ -7,7 +7,7 @@ import {
   SquareIcon,
 } from "lucide-react"
 
-import { api } from "@/api/client"
+import { api, withSignal } from "@/api/client"
 import { currentProjectId, useHub } from "@/api/store"
 import type {
   JobLogLine,
@@ -227,13 +227,17 @@ function Elsewhere({ v }: { v: LocalServicesView }) {
 function Output({ name, running }: { name: string; running: boolean }) {
   const [lines, setLines] = useState<JobLogLine[]>([])
   useEffect(() => {
-    let stop = false
+    const abort = new AbortController()
+    const { signal } = abort
     let since = 0
     const loop = async () => {
-      while (!stop) {
+      while (!signal.aborted) {
         try {
-          const r = await api.localServiceLogs(name, since, 25)
-          if (stop) return
+          // `wait` holds the connection: closing the output ends it.
+          const r = await withSignal(signal, () =>
+            api.localServiceLogs(name, since, 25)
+          )
+          if (signal.aborted) return
           if (r.lines.length) {
             const add = r.lines.map((l) => ({ ...l, ts: l.at }))
             setLines((prev) => [...prev, ...add].slice(-3000))
@@ -241,13 +245,14 @@ function Output({ name, running }: { name: string; running: boolean }) {
           since = Math.max(since, r.seq)
           if (!since) await new Promise((res) => setTimeout(res, 1000))
         } catch {
+          if (signal.aborted) return
           await new Promise((res) => setTimeout(res, 2000))
         }
       }
     }
     void loop()
     return () => {
-      stop = true
+      abort.abort()
     }
   }, [name])
   return (

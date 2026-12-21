@@ -34,6 +34,8 @@ type Version =
 export type Connection = "connecting" | "live" | "down"
 
 const MAX_LOG_LINES = 5000
+/** How long a tab is hidden before it closes its event stream. */
+const HIDDEN_MS = 10_000
 const PROJECT_KEY = "gittem.project"
 
 /** `?project=` on first load picks the project (and is removed from the URL), else the last one used. */
@@ -266,7 +268,34 @@ export const useHub = create<State & Actions>()((set, get) => {
     )
   }
 
+  /** Whether the stream was closed because nobody is looking at this tab. */
+  let paused = false
+
+  /**
+   * A browser allows six connections to a hub, and each tab's stream holds one, so a tab hidden
+   * for a while gives its own back. Shown again, it reconnects and reloads what it missed.
+   */
+  const pauseWhenHidden = () => {
+    let timer: number | undefined
+    document.addEventListener("visibilitychange", () => {
+      window.clearTimeout(timer)
+      if (document.hidden) {
+        timer = window.setTimeout(() => {
+          if (get().auth !== "ok") return
+          paused = true
+          window.clearTimeout(retryTimer)
+          es?.close()
+          es = null
+        }, HIDDEN_MS)
+      } else if (paused) {
+        paused = false
+        void connect()
+      }
+    })
+  }
+
   const connect = async () => {
+    if (paused) return
     window.clearTimeout(retryTimer)
     set({ connection: get().connection === "live" ? "live" : "connecting" })
     try {
@@ -281,7 +310,7 @@ export const useHub = create<State & Actions>()((set, get) => {
       return
     }
     await get().refresh()
-    openStream()
+    if (!paused) openStream()
   }
 
   setApiHandlers({
@@ -330,11 +359,12 @@ export const useHub = create<State & Actions>()((set, get) => {
       initToken()
       set({ selectedProject: initProject() })
       void connect()
+      pauseWhenHidden()
       // Watchdog: a proxied or half-open SSE stream can look alive after the hub dies.
       // When events go quiet, probe the hub and reconnect if it doesn't answer.
       window.setInterval(() => {
         const { connection, lastEventAt, auth } = get()
-        if (auth !== "ok" || connection !== "live") return
+        if (paused || auth !== "ok" || connection !== "live") return
         if (lastEventAt && Date.now() - lastEventAt < 10_000) return
         api.hub().then(
           () => set({ lastEventAt: Date.now() }),

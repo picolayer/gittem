@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useState } from "react"
 
 import { errorText } from "@/lib/errors"
+import { withSignal } from "./client"
 import { currentProjectId, useHub } from "./store"
 
 interface Slot<T> {
@@ -42,7 +43,9 @@ export function useApi<T>(fn: () => Promise<T>, deps: unknown[]) {
 
   useEffect(() => {
     let alive = true
-    load().then(
+    // Leaving the page or asking for something else frees the connection to the hub.
+    const abort = new AbortController()
+    withSignal(abort.signal, load).then(
       (data) => {
         if (alive) settle(data, null)
       },
@@ -52,6 +55,7 @@ export function useApi<T>(fn: () => Promise<T>, deps: unknown[]) {
     )
     return () => {
       alive = false
+      abort.abort()
     }
   }, [key])
 

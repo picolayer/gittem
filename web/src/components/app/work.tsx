@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { useEffect, useMemo } from "react"
 import { Link, useNavigate } from "react-router"
 import { create } from "zustand"
 import { BellIcon, BellRingIcon, GitMergeIcon } from "lucide-react"
@@ -80,17 +80,24 @@ export function ConflictBadge({ risk }: { risk: Risk | undefined }) {
 interface WatchStore {
   project: string | null
   watches: Watch[] | null
-  load: (project: string | null) => Promise<void>
+  /** What the newest request was for, so a page of bells asks once. */
+  asked: string | null
+  load: (project: string | null, version: string) => Promise<void>
 }
 
 /** One shared copy of the watch list, so every row's bell doesn't fetch it. */
-const useWatchStore = create<WatchStore>((set) => ({
+const useWatchStore = create<WatchStore>((set, get) => ({
   project: null,
   watches: null,
-  load: async (project) => {
+  asked: null,
+  load: async (project, version) => {
+    const asked = `${project}:${version}`
+    if (get().asked === asked) return
+    set({ asked })
     // The bells are a convenience: on failure they keep the list they had.
     const v = await api.watches(project).catch(() => null)
-    if (v) set({ project, watches: v.watches })
+    if (get().asked !== asked) return
+    set(v ? { project, watches: v.watches } : { asked: null })
   },
 }))
 
@@ -98,7 +105,12 @@ export function useWatchList() {
   const projectId = useHub(currentProjectId)
   const version = useHub((s) => s.watchVersion)
   const { project, watches, load } = useWatchStore()
-  useApi(() => load(projectId), [projectId, version])
+  const reconnect = useHub((s) => s.reconnectVersion)
+  // Not `useApi`: that ends its request with the component, and every bell shares this one.
+  useEffect(
+    () => void load(projectId, `${version}:${reconnect}`),
+    [projectId, version, reconnect, load]
+  )
   return project === projectId ? (watches ?? []) : []
 }
 
@@ -152,7 +164,7 @@ export function WatchButton({
           },
         })
       }
-      await useWatchStore.getState().load(projectId)
+      await useWatchStore.getState().load(projectId, `now:${Date.now()}`)
     } catch (err) {
       toast.error("Couldn't change the watch", { description: String(err) })
     }

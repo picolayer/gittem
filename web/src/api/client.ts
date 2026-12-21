@@ -85,7 +85,24 @@ export function setApiHandlers(h: {
   onNetworkError = h.networkError
 }
 
+/** Set while `withSignal` starts a read, for the requests it makes. */
+let readSignal: AbortSignal | undefined
+
+/** Start a read whose requests end when `signal` aborts, without each API method taking one. */
+export function withSignal<T>(
+  signal: AbortSignal,
+  read: () => Promise<T>
+): Promise<T> {
+  readSignal = signal
+  try {
+    return read()
+  } finally {
+    readSignal = undefined
+  }
+}
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const signal = init?.signal ?? readSignal
   const token = getToken()
   // The caller's headers win over these defaults.
   const headers = new Headers(init?.headers)
@@ -95,8 +112,10 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers.set("Content-Type", "application/json")
   let res: Response
   try {
-    res = await fetch(path, { ...init, headers })
-  } catch {
+    res = await fetch(path, { ...init, headers, signal })
+  } catch (e) {
+    // Nobody waits for it any more: not a sign that the hub is down.
+    if (signal?.aborted) throw e
     onNetworkError()
     throw new ApiError(0, "The hub is unreachable")
   }
