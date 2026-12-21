@@ -501,11 +501,11 @@ pub fn compute(
     }
     for p in pulls.iter().filter(|p| p.state == "open" || p.state == "draft") {
         let Some(branch) = Some(p.branch.as_str()).filter(|b| !checked_out.contains(b)) else { continue };
-        let r = format!("refs/remotes/origin/{branch}");
+        let r = format!("refs/remotes/{remote}/{branch}");
         let Some(sha) = git::read(root, &["rev-parse", "--verify", "--quiet", &r]).map(|s| s.trim().to_string()) else {
             continue;
         };
-        let pr_target = format!("origin/{}", p.base);
+        let pr_target = format!("{remote}/{}", p.base);
         let pr_target = if targets.contains(&pr_target)
             || git::read(root, &["rev-parse", "--verify", "--quiet", &pr_target]).is_some()
         {
@@ -904,6 +904,47 @@ mod tests {
         let after = report();
         assert_eq!(after.base.as_deref(), Some("origin/main"));
         assert_eq!(after.work[0].base_conflicts, ["app.py"]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn pull_requests_count_whatever_the_remote_is_called() {
+        let d = std::env::temp_dir().join(format!("gm-remote-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&d).unwrap();
+        git(&d, &["init", "-q", "-b", "main"]);
+        std::fs::write(d.join("app.py"), "a = 1\n").unwrap();
+        git(&d, &["add", "-A"]);
+        git(&d, &["commit", "-qm", "init"]);
+        git(&d, &["remote", "add", "upstream", "https://example.com/acme/app.git"]);
+        git(&d, &["update-ref", "refs/remotes/upstream/main", "main"]);
+        git(&d, &["checkout", "-qb", "fix"]);
+        std::fs::write(d.join("app.py"), "a = 2\n").unwrap();
+        git(&d, &["commit", "-qam", "fix"]);
+        git(&d, &["update-ref", "refs/remotes/upstream/fix", "fix"]);
+        git(&d, &["checkout", "-q", "main"]);
+        git(&d, &["branch", "-qD", "fix"]);
+        let pr = ChangeRequest {
+            number: 7,
+            title: "Fix".into(),
+            url: String::new(),
+            author: "ann".into(),
+            state: "open".into(),
+            branch: "fix".into(),
+            base: "main".into(),
+            created_at: String::new(),
+            updated_at: String::new(),
+            additions: 1,
+            deletions: 1,
+            review: "none".into(),
+            checks: "none".into(),
+            labels: vec![],
+            head_sha: String::new(),
+        };
+        let rep = compute("gm-remote", &d, Some("upstream/main"), &[], &[pr], &|_| 0);
+        assert_eq!(
+            rep.work.iter().map(|w| (w.id.as_str(), w.target.as_str())).collect::<Vec<_>>(),
+            [("pr:7", "upstream/main")]
+        );
         std::fs::remove_dir_all(&d).unwrap();
     }
 
