@@ -296,6 +296,9 @@ def main():
     hub = Hub(args.gm, repo, work / "home", args.port)
     env = dict(hub.env) if args.arm == "gittem" else {k: v for k, v in os.environ.items() if not k.startswith("GITTEM_")}
     env["PATH"] = f"{Path(args.gm).parent}{os.pathsep}{env.get('PATH', '')}"
+    # Neither arm gets the signed-in account's claude.ai connectors (mail, chat, drives, GitHub):
+    # they aren't under test, they cost every turn tokens, and the agents run without asking.
+    env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
     result = {"scenario": scn, "arm": args.arm, "agent": args.agent, "seed": args.seed, "model": args.model if args.agent == "claude" else None,
               "stamp": stamp, "gm": sh([args.gm, "--version"]).strip(), "agents": {}, "queue": [], "main_moves": [],
               "hub_saw": {}}
@@ -319,11 +322,14 @@ def main():
             result["agents"][a["name"]] = r
             finished.append(a["name"])
             ok, why = merge(origin, work / "scratch", a["branch"], wt)
+            # The checkout the hub serves sees main move, as a hub's fetch would.
+            git(repo, "fetch", "-q", "origin", check=False)
             entry = {"agent": a["name"], "at_s": r["finished_s"], "merged": ok, "why": why}
             if not ok and args.agent == "claude" and "conflicts" in why:
                 retry = claude_agent(a, wt, RETRY.format(branch=a["branch"], why=why), log, env, args.model,
                                      args.budget // 2, args.arm == "gittem", resume=r.get("session"))
                 ok2, why2 = merge(origin, work / "scratch", a["branch"], wt)
+                git(repo, "fetch", "-q", "origin", check=False)
                 entry.update({"retry": retry, "merged_after_retry": ok2, "why_after_retry": why2})
             result["queue"].append(entry)
         log.close()
@@ -370,7 +376,9 @@ def main():
     per = {a["name"]: new_names(final, scn["base"], f"origin/{a['branch']}") for a in scn["agents"]
            if git(final, "fetch", "-q", str(wts[a["name"]]), f"{a['branch']}:refs/remotes/origin/{a['branch']}", check=False) is not None}
     names = list(per.values())
-    result["duplicate_definitions"] = sorted(set.intersection(*names)) if len(names) > 1 else []
+    both = set.intersection(*names) if len(names) > 1 else set()
+    result["duplicate_definitions"] = sorted(n for n in both if subprocess.run(
+        ["git", "grep", "-q", "-w", "-e", n, scn["base"]], cwd=final, capture_output=True).returncode != 0)
     result["merged"] = sum(1 for q in result["queue"] if q["merged"] or q.get("merged_after_retry"))
     result["conflicts"] = sum(1 for q in result["queue"] if "conflicts" in q["why"])
     if args.tests and scn.get("test"):
@@ -391,8 +399,9 @@ def main():
                            "pass": runs["result"]["exit"] == 0 or (runs["base"]["exit"] != 0 and not new
                                                                    and bool(runs["result"]["failed"]))}
     try:
-        result["hub_context"] = hub.get("/api/context/history")
-    except Exception:  # noqa: BLE001 - older hubs have no history
+        # What gittem told each session, at which moment (item keys and sizes, not text).
+        result["hub_context"] = hub.get("/api/context/ledger?limit=2000").get("entries")
+    except Exception:  # noqa: BLE001 - the ledger is extra; a run without it still counts
         pass
     hub.stop()
     result["seconds"] = round(now() - t0, 1)

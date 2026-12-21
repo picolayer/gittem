@@ -95,7 +95,11 @@ python3 bench/agents/report.py --work $GM_AGENTS_DIR
 from the host mounted but a read-only folder holding gittem's source, and the host blocked from
 inside (`bench/context/harness/vm-secure.sh`, after every start). `provision.sh` installs the
 toolchains; gm is built in the VM from that source. Claude Code signs in there with its own
-`claude auth login`, so the agents never hold the host's credentials.
+`claude auth login`, so the agents never hold the host's credentials. Both arms run with
+`ENABLE_CLAUDEAI_MCP_SERVERS=false`: the account's claude.ai connectors (mail, chat, drives) aren't
+under test, they'd cost every turn tokens, and an agent that runs without asking has no business
+with them. The first batch ran without it, and its gittem arm had them loaded: that made its token
+counts 2.5× the baseline's, mostly from the connectors' tool lists, not gittem's.
 
 ## Limits
 
