@@ -1,5 +1,5 @@
 import { Link } from "react-router"
-import { ActivityIcon, BotIcon, Code2Icon, UndoIcon } from "lucide-react"
+import { BotIcon, Code2Icon, UndoIcon } from "lucide-react"
 
 import { Pill } from "@/components/app/mock-ui"
 import { Mono, Page, PageHeader } from "@/components/app/page"
@@ -25,10 +25,8 @@ export function ObservabilityPage() {
   return (
     <Page>
       <PageHeader
-        icon={ActivityIcon}
         title="Observability"
         badge={<PreviewBadge />}
-        description="Errors, logs, traces and metrics from Sentry, BetterStack, Datadog and others, linked to the symbol, the intent and the deploy that caused them, and visible to agents."
         actions={
           <SoonButton feature="Fix with agent">
             <BotIcon /> Fix with agent

@@ -6,7 +6,6 @@ import {
   CheckSquareIcon,
   FileTextIcon,
   HelpCircleIcon,
-  InboxIcon,
   MoveRightIcon,
   ScrollTextIcon,
   ShieldAlertIcon,
@@ -55,12 +54,7 @@ export function InboxPage() {
 
   return (
     <Page>
-      <PageHeader
-        icon={InboxIcon}
-        title="Inbox"
-        badge={<PreviewBadge />}
-        description="One prioritized queue for humans and agents: approvals, questions, findings, handoffs and digests. You see what needs a human; agents see what needs them."
-      />
+      <PageHeader title="Inbox" badge={<PreviewBadge />} />
       <PreviewBanner>
         Also delivered to Slack, the mobile app (stage 2) and Rex.
       </PreviewBanner>

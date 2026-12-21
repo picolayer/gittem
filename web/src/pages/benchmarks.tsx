@@ -155,10 +155,8 @@ export function BenchmarksPage() {
   return (
     <Page>
       <PageHeader
-        icon={TimerIcon}
         title="Benchmarks"
         badge={<PreviewBadge />}
-        description="Benchmarks as part of the dev loop, not a quarterly chore. Every intent runs the suites it touches on pinned hardware, compares against main, and blocks merges on real regressions."
         actions={
           <>
             <SoonButton feature="Benchmark suite setup">Add suite</SoonButton>

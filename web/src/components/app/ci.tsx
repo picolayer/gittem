@@ -17,6 +17,7 @@ import { EmptyState, Mono } from "@/components/app/page"
 import { GithubIcon } from "@/components/app/brand-icons"
 import { Button } from "@/components/ui/button"
 import { duration, timeAgo } from "@/lib/format"
+import { useRefresh } from "@/lib/use-refresh"
 import { cn } from "@/lib/utils"
 
 /**
@@ -29,7 +30,8 @@ export const ms = (iso: string) => Date.parse(iso) || 0
 /** Runs of the current project's forge, from the hub's cached mirror (refreshed every minute). */
 export function useCiRuns() {
   const projectId = useHub(currentProjectId)
-  const res = useApi(() => api.forge(), [projectId])
+  const tick = useRefresh()
+  const res = useApi(() => api.forge(), [projectId, tick])
   return {
     runs: res.data?.runs ?? [],
     repo: res.data?.repo ?? null,

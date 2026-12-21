@@ -204,10 +204,8 @@ export function AppsPage() {
   return (
     <Page>
       <PageHeader
-        icon={AppWindowIcon}
         title="Apps & Artifacts"
         badge={<PreviewBadge />}
-        description="Host and share the internal tools people and agents make along the way: dashboards, reports, small internal apps and one-off artifacts. Each one stays linked to the intent and repo it came from."
         actions={
           <>
             <SoonButton feature="Sharing apps and artifacts">

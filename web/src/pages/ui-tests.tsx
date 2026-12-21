@@ -4,7 +4,6 @@ import {
   BotIcon,
   CircleCheckIcon,
   CircleDotIcon,
-  MonitorPlayIcon,
   OctagonAlertIcon,
   PlayIcon,
   SparklesIcon,
@@ -453,10 +452,8 @@ export function UiTestsPage() {
   return (
     <Page>
       <PageHeader
-        icon={MonitorPlayIcon}
         title="UI tests & perf"
         badge={<PreviewBadge />}
-        description="Every merge runs the interaction perf suite and the Playwright tests in gittem's own browsers on your nodes. Agents write the tests from an intent's acceptance criteria; regressions over budget block the merge."
         actions={
           <>
             <SoonButton feature="Recording browser flows">

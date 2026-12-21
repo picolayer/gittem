@@ -308,10 +308,8 @@ export function PromotionPage() {
   return (
     <Page>
       <PageHeader
-        icon={GitMergeIcon}
         title="Promotion & Flags"
         badge={<PreviewBadge />}
-        description="Branch-per-environment as a first-class workflow: see what's in each environment, promote a chosen set of intents in one step, let hotfixes flow back, and reset develop on a schedule. Trunk-based teams get the same model with flags."
         actions={
           <SoonButton feature="Editing .gittem/environments.yaml">
             Edit environments.yaml

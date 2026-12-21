@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react"
 import { useSearchParams } from "react-router"
 import {
   BotIcon,
-  Code2Icon,
   FilesIcon,
   InfoIcon,
   NetworkIcon,
@@ -56,17 +55,14 @@ export function CodePage() {
   return (
     <Page className="min-h-0 max-w-none flex-1">
       <PageHeader
-        icon={Code2Icon}
         title="Code"
-        description={
-          code ? (
+        meta={
+          code && (
             <>
               <Mono>{code.repo}</Mono> · {num(code.files)} files ·{" "}
               {num(code.symbols)} symbols · {num(code.edges)} edges · indexed{" "}
               {timeAgo(code.indexed_at, now)} in {duration(code.duration_ms)}
             </>
-          ) : (
-            "A live code index: symbols, references and a dependency graph, built on the hub with tree-sitter."
           )
         }
         actions={

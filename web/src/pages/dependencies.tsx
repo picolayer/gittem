@@ -326,9 +326,7 @@ export function DependenciesPage() {
   return (
     <Page>
       <PageHeader
-        icon={BoxesIcon}
         title="Dependencies"
-        description="Every third-party package your lockfiles pin, in one place: what license it carries and whether that fits yours, how old it is, what's newer, and which known vulnerabilities affect the exact version you use."
         actions={
           <>
             <Button

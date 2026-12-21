@@ -1,4 +1,4 @@
-import { CheckIcon, PlugIcon } from "lucide-react"
+import { CheckIcon } from "lucide-react"
 
 import { Page, PageHeader, SectionTitle } from "@/components/app/page"
 import { PreviewBadge, PreviewBanner, soon } from "@/components/app/preview"
@@ -20,12 +20,7 @@ const CATEGORIES: Integration["category"][] = [
 export function IntegrationsPage() {
   return (
     <Page>
-      <PageHeader
-        icon={PlugIcon}
-        title="Integrations"
-        badge={<PreviewBadge />}
-        description="Integrations are the core. gittem holds the durable state (repos, intents, memory, indexes, cache) and everything a team already uses plugs in through the same typed events and SDK."
-      />
+      <PageHeader title="Integrations" badge={<PreviewBadge />} />
       <PreviewBanner>
         Anything we integrate with, anyone else can integrate the same way via
         the Integration SDK.

@@ -24,10 +24,8 @@ export function EnvironmentsPage() {
   return (
     <Page>
       <PageHeader
-        icon={RocketIcon}
         title="Environments & Deploys"
         badge={<PreviewBadge />}
-        description="Every intent and variant gets an ephemeral environment: a Neon database branch with masked prod data plus compute on Vercel, Cloudflare, Fly or your own nodes. Branches follow deploys and roll back on their own."
         actions={
           <SoonButton feature="Ephemeral environments" variant="default">
             <PlusIcon /> New environment

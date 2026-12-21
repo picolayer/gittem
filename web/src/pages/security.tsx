@@ -1,10 +1,5 @@
 import { Link } from "react-router"
-import {
-  CheckCircle2Icon,
-  CircleIcon,
-  ScanSearchIcon,
-  ShieldCheckIcon,
-} from "lucide-react"
+import { CheckCircle2Icon, CircleIcon, ScanSearchIcon } from "lucide-react"
 
 import { Pill } from "@/components/app/mock-ui"
 import { Mono, Page, PageHeader, Stat } from "@/components/app/page"
@@ -45,10 +40,8 @@ export function SecurityPage() {
   return (
     <Page>
       <PageHeader
-        icon={ShieldCheckIcon}
         title="Security"
         badge={<PreviewBadge />}
-        description="Static and dynamic analysis out of the box, zero config. Findings are unified, deduplicated, checked for reachability, and fixed by agents within SLAs."
         actions={
           <SoonButton feature="Run all scanners" variant="default">
             <ScanSearchIcon /> Scan now

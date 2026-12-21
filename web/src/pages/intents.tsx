@@ -383,10 +383,8 @@ export function IntentsPage() {
   return (
     <Page>
       <PageHeader
-        icon={TargetIcon}
         title="Intents"
         badge={<PreviewBadge />}
-        description="The unit of work that replaces the PR: goal, spec, stacked changes, variants, evidence and delivery in one object that agents and humans both work on."
         actions={
           <SoonButton feature="Creating intents" variant="default">
             <PlusIcon /> New intent

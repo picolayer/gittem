@@ -65,7 +65,6 @@ export function SecretsPage() {
   return (
     <Page>
       <PageHeader
-        icon={KeyRoundIcon}
         title="Secrets"
         actions={<DocsLink path="guide/secrets.md">Docs</DocsLink>}
       />

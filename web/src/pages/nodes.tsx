@@ -493,9 +493,7 @@ export function NodesPage() {
   return (
     <Page>
       <PageHeader
-        icon={CpuIcon}
         title="Nodes"
-        description="Laptop, home server and cloud acting as one pool. Live presence, capacity, tools and agents per machine."
         badge={
           <Badge variant="secondary" className="font-mono">
             {online}/{nodes.length} online

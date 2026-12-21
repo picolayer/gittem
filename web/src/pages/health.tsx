@@ -2,7 +2,6 @@ import { Link } from "react-router"
 import {
   CopyIcon,
   FlameIcon,
-  GaugeIcon,
   MailIcon,
   RssIcon,
   TrendingUpIcon,
@@ -72,10 +71,8 @@ export function HealthPage() {
   return (
     <Page>
       <PageHeader
-        icon={GaugeIcon}
         title="Review & Health"
         badge={<PreviewBadge />}
-        description="People review less line by line, so the platform guarantees more: health ratchets that changes can't regress, duplicate and complexity checks, and a feed of what's changing."
         actions={
           <SoonButton feature="Architecture diff">
             <TrendingUpIcon /> Architecture diff

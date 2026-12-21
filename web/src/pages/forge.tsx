@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { Link, Navigate, useSearchParams } from "react-router"
 import {
   ConflictBadge,
@@ -37,6 +37,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { num, timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useNow } from "@/lib/use-now"
+import { useRefresh } from "@/lib/use-refresh"
 import { oneOf } from "@/lib/params"
 import { Ticks } from "@/components/app/ticks"
 
@@ -49,10 +50,15 @@ export function ForgePage() {
   const [params, setParams] = useSearchParams()
   const tab = oneOf(params.get("tab"), TABS, "pulls")
   const [nonce, setNonce] = useState(0)
-  const { data, error, loading } = useApi(
-    () => api.forge(nonce > 0),
-    [projectId, nonce]
-  )
+  // The hub's mirror of GitHub sends no event: ask for its latest copy every minute.
+  const tick = useRefresh()
+  // Refresh reads GitHub itself; the minutely reload after it doesn't.
+  const asked = useRef(0)
+  const { data, error, loading } = useApi(() => {
+    const refresh = nonce !== asked.current
+    asked.current = nonce
+    return api.forge(refresh)
+  }, [projectId, nonce, tick])
   const now = useNow(30000)
 
   const repo = data?.repo
@@ -69,27 +75,16 @@ export function ForgePage() {
   return (
     <Page>
       <PageHeader
-        icon={GitPullRequestIcon}
         title="Pull requests"
-        description={
-          repo ? (
+        meta={
+          data &&
+          repo && (
             <>
-              <a
-                href={repo.web_url}
-                target="_blank"
-                rel="noreferrer"
-                className="hover:underline"
-              >
-                <Mono>
-                  {repo.owner}/{repo.name}
-                </Mono>
-              </a>{" "}
-              stays the origin: its pull requests, CI/CD runs, issues and
-              project boards, read live and shown next to the code. Updated{" "}
-              {data && timeAgo(data.fetched_at, now)}.
+              <Mono>
+                {repo.owner}/{repo.name}
+              </Mono>{" "}
+              · updated {timeAgo(data.fetched_at, now)}
             </>
-          ) : (
-            "Keep GitHub as the origin: gittem reads its pull requests, CI/CD runs, issues and boards and shows them next to the code."
           )
         }
         actions={

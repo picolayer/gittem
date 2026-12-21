@@ -408,10 +408,8 @@ export function ReleasesPage() {
   return (
     <Page>
       <PageHeader
-        icon={PackageIcon}
         title="Releases & Deploy"
         badge={<PreviewBadge />}
-        description="Releases are built from artifacts gittem already stores: firmware images, containers, binaries, ML models, apps. Signed, with an SBOM and a changelog from intents, and deployed to any target through integrations that report progress back."
         actions={
           <Button
             onClick={() => soon("Cutting a release from stored artifacts")}

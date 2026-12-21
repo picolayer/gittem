@@ -1,7 +1,6 @@
 import { Link, useSearchParams } from "react-router"
 import {
   AlertTriangleIcon,
-  BotIcon,
   FlaskConicalIcon,
   UsersIcon,
   MessagesSquareIcon,
@@ -45,10 +44,8 @@ export function AgentsPage() {
   return (
     <Page>
       <PageHeader
-        icon={BotIcon}
         title="Agents"
         badge={<PreviewBadge />}
-        description="Bring any agent or bot. Each has an identity, scoped credentials, an autonomy level per risk zone and a track record that tunes that autonomy."
         actions={
           <SoonButton feature="Registering agents" variant="default">
             <PlusIcon /> Register agent

@@ -63,7 +63,6 @@ export function CoveragePage() {
   return (
     <Page>
       <PageHeader
-        icon={ShieldCheckIcon}
         title="Coverage"
         actions={
           <>

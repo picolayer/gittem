@@ -87,12 +87,7 @@ export function DesignPage() {
 
   return (
     <Page>
-      <PageHeader
-        icon={PaletteIcon}
-        title="Design system"
-        description="What the UI is built from: tokens, components and their variants. Agents read it (MCP design_system, DESIGN.md) to reuse what exists instead of inventing new styles; live previews render the real components with the app's own build."
-        actions={<WriteGuide />}
-      />
+      <PageHeader title="Design system" actions={<WriteGuide />} />
       {error && !data && (
         <EmptyState
           icon={TriangleAlertIcon}

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Link } from "react-router"
-import { AnchorIcon, BrainIcon, CheckIcon, PlusIcon, XIcon } from "lucide-react"
+import { AnchorIcon, CheckIcon, PlusIcon, XIcon } from "lucide-react"
 
 import { Avatar, Pill } from "@/components/app/mock-ui"
 import { Mono, Page, PageHeader } from "@/components/app/page"
@@ -30,10 +30,8 @@ export function MemoryPage() {
   return (
     <Page>
       <PageHeader
-        icon={BrainIcon}
         title="Memory"
         badge={<PreviewBadge />}
-        description="Structured team memory instead of comments. Typed records anchored to symbols, proposed by agents or humans, accepted before they steer future work."
         actions={
           <SoonButton feature="Writing memory records" variant="default">
             <PlusIcon /> New record

@@ -27,16 +27,16 @@ export function Page({
   )
 }
 
-/** Page title row. `icon` and `description` are accepted for older call sites but not shown:
- * titles stay plain, and the page itself explains what it holds. */
+/** Page title row. Titles stay plain and the page itself explains what it holds; `meta` is for
+ * how much data it shows and how old that is. */
 export function PageHeader({
   title,
   badge,
+  meta,
   actions,
 }: {
-  icon?: LucideIcon
   title: string
-  description?: ReactNode
+  meta?: ReactNode
   badge?: ReactNode
   actions?: ReactNode
 }) {
@@ -51,6 +51,11 @@ export function PageHeader({
           {title}
         </h1>
         {badge}
+        {meta && (
+          <div className="min-w-0 truncate text-xs text-muted-foreground">
+            {meta}
+          </div>
+        )}
       </div>
       {actions && (
         <div className="flex flex-wrap items-center gap-2">{actions}</div>

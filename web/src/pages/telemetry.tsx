@@ -371,12 +371,7 @@ export function TelemetryPage() {
   const [cited, setCited] = useState<Set<string>>(() => new Set())
   return (
     <Page>
-      <PageHeader
-        icon={RadioTowerIcon}
-        title="Devices & Logs"
-        badge={<PreviewBadge />}
-        description="Agents read logs and metrics from deployed services and devices through integrations: scoped per agent, redacted, and every read audited. Debug a robot in the field the same way you debug a test."
-      />
+      <PageHeader title="Devices & Logs" badge={<PreviewBadge />} />
       <PreviewBanner stage={3}>
         Sources are integrations (fleet agent, Mender, Kubernetes, Datadog,
         Loki, CloudWatch, Sentry). Agents reach them through gittem's MCP tools

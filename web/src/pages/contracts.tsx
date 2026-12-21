@@ -363,10 +363,8 @@ export function ContractsPage() {
   return (
     <Page>
       <PageHeader
-        icon={FileJson2Icon}
         title="Contracts & APIs"
         badge={<PreviewBadge />}
-        description="Database schemas, OpenAPI, protobuf and Zod as first-class code: one source of truth, generated consumers in every language, breaking changes caught before merge, and API tests that live in the repo."
         actions={
           <>
             <SoonButton feature="Declaring contracts in .gittem/contracts.yaml">

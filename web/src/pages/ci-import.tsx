@@ -384,10 +384,8 @@ export function CiImportPage() {
   return (
     <Page>
       <PageHeader
-        icon={ImportIcon}
         title="Import CI/CD"
         badge={<PreviewBadge />}
-        description="Bring your pipelines from Jenkins, GitHub Actions or GitLab CI. gittem reads them, maps every step to env.yaml, proves the jobs run the same way, and switches over when you're ready."
         actions={
           <>
             <SoonButton feature="Re-scanning CI configuration">

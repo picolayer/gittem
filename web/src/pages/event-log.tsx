@@ -10,7 +10,6 @@ import {
   HistoryIcon,
   LinkIcon,
   RocketIcon,
-  ScrollTextIcon,
   ShieldCheckIcon,
   TargetIcon,
   type LucideIcon,
@@ -59,10 +58,8 @@ export function EventLogPage() {
   return (
     <Page>
       <PageHeader
-        icon={ScrollTextIcon}
         title="Event log & Backups"
         badge={<PreviewBadge />}
-        description="Everything is an append-only, signed and hash-chained event: pushes, intents, reviews, agent actions, deploys, flag changes and memory writes. It feeds the event bus and audit log, and makes any agent mistake undoable."
         actions={
           <SoonButton feature="Replaying events to integrations" stage={2}>
             <HistoryIcon /> Replay from…

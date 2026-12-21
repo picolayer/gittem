@@ -13,7 +13,7 @@ import {
 import { api } from "@/api/client"
 import { currentProjectId, useHub } from "@/api/store"
 import { useApi } from "@/api/use-api"
-import { EmptyState, Mono, Page, PageHeader, Stat } from "@/components/app/page"
+import { EmptyState, Page, PageHeader, Stat } from "@/components/app/page"
 import { Button } from "@/components/ui/button"
 import { QualityTab } from "./quality"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -34,9 +34,6 @@ export function AgentRulesPage() {
   const [params, setParams] = useSearchParams()
   const tab = params.get("tab") ?? "quality"
   const projectId = useHub(currentProjectId)
-  const projectName = useHub((s) =>
-    projectId ? s.projects[projectId]?.name : null
-  )
   const [nonce, setNonce] = useState(0)
   const codeVersion = useHub((s) => s.codeVersion)
   const rules = useApi(
@@ -68,27 +65,13 @@ export function AgentRulesPage() {
   return (
     <Page>
       <PageHeader
-        icon={BookCheckIcon}
         title="Agent context"
-        description={
-          <>
-            The instructions each coding agent reads
-            {projectName ? (
-              <>
-                {" "}
-                in <Mono>{projectName}</Mono>
-              </>
-            ) : null}
-            , compared rule by rule, and the MCP servers each one is configured
-            with.
-            {r && (
-              <>
-                {" "}
-                Scanned {timeAgo(r.scanned_at, now)} in{" "}
-                {duration(r.duration_ms)}.
-              </>
-            )}
-          </>
+        meta={
+          r && (
+            <>
+              Scanned {timeAgo(r.scanned_at, now)} in {duration(r.duration_ms)}
+            </>
+          )
         }
         actions={
           <Button

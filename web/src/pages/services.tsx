@@ -221,11 +221,7 @@ export function ServicesPage() {
     data ? data.units.filter((u) => kinds.includes(u.kind)).length : 0
   return (
     <Page>
-      <PageHeader
-        icon={WorkflowIcon}
-        title="Services"
-        description="Every app, service, lambda, job and piece of infrastructure in the codebase, and who calls whom. Found from Dockerfiles, compose, app manifests and handlers; links from the APIs each one calls."
-      />
+      <PageHeader title="Services" />
       {error && !data && (
         <EmptyState icon={WorkflowIcon} title="Couldn't map the services">
           {error}
