@@ -20,19 +20,21 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 
+use crate::impact::shell_quote;
+
 pub const TOOLS: &[&str] = &["claude", "t3", "orca", "conductor", "codex", "cursor"];
 
 /// How hooks in a project's files call gm: by name when it's on PATH, so the file can be shared,
-/// else by full path.
+/// else by full path, quoted for the shell that runs it.
 pub(crate) fn gm() -> String {
-    if gm_on_path().is_some() { "gm".into() } else { this_gm() }
+    if gm_on_path().is_some() { "gm".into() } else { shell_quote(&this_gm()) }
 }
 
 /// How hooks in a person's own settings call gm: always by full path. An app opened from the Dock
 /// or a launcher gets a short PATH without `~/.cargo/bin` or `~/.local/bin`, and a bare `gm`
-/// isn't found there.
+/// isn't found there. Quoted for the shell that runs it.
 pub(crate) fn gm_path() -> String {
-    gm_on_path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(this_gm)
+    shell_quote(&gm_on_path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(this_gm))
 }
 
 fn gm_on_path() -> Option<PathBuf> {
@@ -152,7 +154,7 @@ fn t3(root: &Path, remove: bool) -> Result<Done> {
     } else {
         if let Some(c) = o.get("worktreeLayout").and_then(|w| w["create"].as_str())
             && !c.contains("gm worktree")
-            && !c.contains("/gm worktree")
+            && !c.contains("gm' worktree")
         {
             bail!("t3.json already has a worktreeLayout of its own: remove it first");
         }

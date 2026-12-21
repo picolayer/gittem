@@ -215,6 +215,26 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn an_installed_command_runs_from_a_folder_with_a_space() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("gm ctx it's {}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (gm, f) = (dir.join("gm"), dir.join("settings.json"));
+        std::fs::write(&gm, "#!/bin/sh\necho \"ran $*\"\n").unwrap();
+        std::fs::set_permissions(&gm, PermissionsExt::from_mode(0o755)).unwrap();
+        let quoted = crate::impact::shell_quote(gm.to_str().unwrap());
+        install(&f, Dialect::Claude, &quoted, false).unwrap();
+        install(&f, Dialect::Claude, &quoted, false).unwrap();
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
+        assert_eq!(v["hooks"]["Stop"].as_array().unwrap().len(), 1, "known as its own");
+        let cmd = v["hooks"]["Stop"][0]["hooks"][0]["command"].as_str().unwrap();
+        let out = std::process::Command::new("sh").args(["-c", cmd]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "ran context hook\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn leaves_the_rest_of_the_settings_as_they_were() {
         let dir = std::env::temp_dir().join(format!("gm-ctx-o-{}", uuid::Uuid::new_v4()));
