@@ -102,6 +102,7 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
                     for n in &r.names {
                         println!("  {n}");
                     }
+                    print_look_alikes(&r);
                 }
                 return Ok(0);
             }
@@ -114,6 +115,7 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
                     r.ms as f64 / 1000.0,
                     if skipped.is_empty() { "none".into() } else { skipped.join(", ") }
                 );
+                print_look_alikes(&r);
                 if !r.failed.is_empty() {
                     println!(
                         "· {} couldn't be read (no access?): {}",
@@ -259,5 +261,17 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
             println!("✓ {} variables written to {} (0600)", items.len(), target.display());
             Ok(0)
         }
+    }
+}
+
+/// Shared secrets named after another stage: a person decides whether they belong here.
+fn print_look_alikes(r: &super::sync::SyncReport) {
+    let n = &r.look_like_other_stage;
+    if !n.is_empty() {
+        println!(
+            "· shared with every stage, though another stage's name is in the middle: {}{}",
+            n.iter().take(8).cloned().collect::<Vec<_>>().join(", "),
+            if n.len() > 8 { format!(" and {} more", n.len() - 8) } else { String::new() }
+        );
     }
 }

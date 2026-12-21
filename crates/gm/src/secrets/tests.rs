@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 
 use super::env::{Redactor, scope};
 use super::store::{Item, open, seal};
-use super::sync::{Place, place};
+use super::sync::{Place, names_other_stage, place};
 use super::*;
 
 /// Agents read the policy as merged on origin, whether or not the clone knows origin/HEAD
@@ -77,6 +77,12 @@ fn placing_names() {
     assert_eq!(keep("DEVELOPMENT_API_KEY"), "API_KEY|stage|");
     assert_eq!(keep("SENTRY_ORG"), "SENTRY_ORG|shared|");
     assert_eq!(keep("PRODUCTION_API_KEY"), "skip:other stage");
+    // Only a prefix makes a name a stage's.
+    assert_eq!(keep("STRIPE_PRODUCTION_KEY"), "STRIPE_PRODUCTION_KEY|shared|");
+    assert_eq!(keep("NONPRODUCTION_TOKEN"), "NONPRODUCTION_TOKEN|shared|");
+    let look = |n: &str| names_other_stage(&p, "development", n);
+    assert!(look("STRIPE_PRODUCTION_KEY") && look("DB_URL_PRODUCTION"));
+    assert!(!look("NONPRODUCTION_TOKEN") && !look("MY_DEVELOPMENT_KEY"));
     assert_eq!(keep("lambda/config"), "skip:name");
     assert_eq!(
         keep("DEVELOPMENT_DB_ADMIN_PASSWORD_ana_example_com"),

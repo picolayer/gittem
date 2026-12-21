@@ -48,7 +48,7 @@ pub(super) fn place(
     let st = stage.to_uppercase();
     let prefix = format!("{st}_");
     let ours = up.starts_with(&prefix);
-    let other_stage = p.stages.iter().any(|s| up.contains(&format!("{}_", s.to_uppercase())));
+    let other_stage = p.stages.iter().any(|s| up.starts_with(&format!("{}_", s.to_uppercase())));
     if !ours && (other_stage || !p.naming.shared) {
         return Place::Skip("other stage");
     }
@@ -78,10 +78,22 @@ pub(super) fn place(
     Place::Keep { name: env, kind, alias }
 }
 
+/// Whether a shared name has another stage's name inside it, as `STRIPE_TEST_KEY` has `test`'s:
+/// it goes to every stage, which is worth a look when it isn't meant to.
+pub(super) fn names_other_stage(p: &Policy, stage: &str, name: &str) -> bool {
+    let up = name.to_uppercase();
+    p.stages.iter().filter(|s| *s != stage).any(|s| {
+        let s = s.to_uppercase();
+        up.contains(&format!("_{s}_")) || up.ends_with(&format!("_{s}"))
+    })
+}
+
 // ---------------------------------------------------------------- sync
 
 pub struct SyncReport {
     pub stage: String,
+    /// Shared names with another stage's name inside them.
+    pub look_like_other_stage: Vec<String>,
     pub synced: usize,
     pub failed: Vec<String>,
     pub skipped: BTreeMap<&'static str, usize>,
@@ -197,6 +209,10 @@ pub async fn sync_opts(
         }
         plans.push(Plan { stage: stage.clone(), keep, skipped });
     }
+    let look_alikes = |stage: &str, keep: &[(String, String, &'static str, Option<String>)]| -> Vec<String> {
+        let shared = keep.iter().filter(|k| k.2 == "shared").map(|k| k.0.clone());
+        shared.filter(|n| names_other_stage(p, stage, n)).collect()
+    };
     if dry {
         return Ok(plans
             .into_iter()
@@ -207,6 +223,7 @@ pub async fn sync_opts(
                 names.sort();
                 names.dedup();
                 SyncReport {
+                    look_like_other_stage: look_alikes(&stage, &keep),
                     stage,
                     synced: names.len(),
                     failed: Vec::new(),
@@ -235,6 +252,7 @@ pub async fn sync_opts(
         let old = read_items(root, &stage).unwrap_or_default();
         let mut items: BTreeMap<String, Item> = old.into_iter().filter(|(_, i)| i.kind == "local").collect();
         let mut failed = Vec::new();
+        let look_like_other_stage = look_alikes(&stage, &keep);
         for (src, name, kind, alias) in keep {
             match values.get(&src).cloned().flatten() {
                 Some(v) => {
@@ -262,6 +280,7 @@ pub async fn sync_opts(
         audit(root, &who, "sync", &stage, &format!("{} from {}", n, p.source.kind), n, true);
         out.push(SyncReport {
             stage,
+            look_like_other_stage,
             synced: n,
             failed,
             skipped,
