@@ -481,6 +481,9 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
             _ => {}
         }
     }
+    let served: Vec<(&str, &str)> =
+        idx.files.iter().filter(|f| serves(&f.path)).map(|f| (f.path.as_str(), &*f.content)).collect();
+    routes::mount(&mut providers, &served);
     c.stats.graphql_resolvers = providers.iter().filter(|p| p.key.starts_with("graphql:")).count();
     c.stats.http_routes = providers.iter().filter(|p| p.key.starts_with("http:")).count();
     let provider_lang: HashMap<String, String> =

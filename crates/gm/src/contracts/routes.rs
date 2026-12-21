@@ -1,7 +1,7 @@
 //! HTTP routes declared in Rust (axum, actix-web, Rocket), JavaScript and TypeScript (Express,
 //! Fastify, Hono, Koa, NestJS, Next.js) and Go (net/http, gin, echo, chi, gorilla, fiber), read
-//! from a file's text. Paths are as the file writes them: a prefix added where another file mounts
-//! the router isn't known here.
+//! from a file's text. Paths are as the file writes them; [`mount`] then adds the prefix another
+//! file mounts a router's file under (axum's `.nest`, Express's `app.use`).
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -262,9 +262,194 @@ pub(super) fn go(path: &str, text: &str, out: &mut Vec<Provider>) {
     }
 }
 
+/// The file a JS module specifier names from `from`: `./routes/users` is `routes/users.ts`, or
+/// `routes/users/index.js`, whichever is in `known`.
+fn resolve_js(from: &str, spec: &str, known: &dyn Fn(&str) -> bool) -> Option<String> {
+    let mut parts: Vec<&str> = from.split('/').collect();
+    parts.pop();
+    for seg in spec.split('/') {
+        match seg {
+            "." | "" => {}
+            ".." => {
+                parts.pop()?;
+            }
+            s => parts.push(s),
+        }
+    }
+    let base = parts.join("/");
+    let exts = ["ts", "tsx", "js", "mjs", "cjs", "jsx", "mts", "cts"];
+    std::iter::once(base.clone())
+        .chain(exts.iter().map(|e| format!("{base}.{e}")))
+        .chain(exts.iter().map(|e| format!("{base}/index.{e}")))
+        .find(|c| known(c))
+}
+
+/// Where `name` comes from in a JS file: the specifier of its default or named import, or of the
+/// `require` it is assigned.
+fn import_of(text: &str, name: &str) -> Option<String> {
+    let n = regex::escape(name);
+    let pats = [
+        format!(r#"import\s+{n}\s*(?:,\s*\{{[^}}]*\}})?\s*from\s*['"]([^'"]+)['"]"#),
+        format!(r#"import\s*(?:\w+\s*,\s*)?\{{[^}}]*\b(?:\w+\s+as\s+)?{n}\b[^}}]*\}}\s*from\s*['"]([^'"]+)['"]"#),
+        format!(r#"(?:const|let|var)\s+{n}\s*=\s*require\(\s*['"]([^'"]+)['"]\s*\)"#),
+    ];
+    pats.iter().find_map(|p| Regex::new(p).ok()?.captures(text).map(|c| c[1].to_string()))
+}
+
+/// The files mounted under a prefix by `path`: `(prefix, file)`. `files` gives the files that
+/// declare routes, with their text.
+fn mounts_in(path: &str, text: &str, files: &HashMap<&str, &str>) -> Vec<(String, String)> {
+    static NEST: OnceLock<Regex> = OnceLock::new();
+    static USE: OnceLock<Regex> = OnceLock::new();
+    let mut out = Vec::new();
+    if path.ends_with(".rs") && text.contains(".nest(") {
+        // `.nest("/api", users::router())`: the file of the routes that defines `fn router`.
+        let nest = re(&NEST, r#"\.nest\(\s*"([^"]*)"\s*,\s*([\w:]+)\s*\("#);
+        for c in nest.captures_iter(&rust_code(text)) {
+            let callee = &c[2];
+            let name = callee.rsplit("::").next().unwrap_or(callee);
+            let module = callee.rsplit("::").nth(1);
+            let def = format!("fn {name}(");
+            let mut found: Vec<&str> = files
+                .iter()
+                .filter(|(p, t)| {
+                    p.ends_with(".rs") && (t.contains(".route(") || t.contains(".nest(")) && t.contains(&def)
+                })
+                .map(|(p, _)| *p)
+                .collect();
+            if found.len() > 1
+                && let Some(m) = module
+            {
+                found.retain(|p| p.split('/').any(|seg| seg == m || seg == format!("{m}.rs")));
+            }
+            if let [one] = found.as_slice() {
+                out.push((c[1].to_string(), one.to_string()));
+            }
+        }
+    }
+    let js = matches!(path.rsplit('.').next(), Some("js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts"));
+    if js && text.contains(".use(") {
+        // `app.use("/api", auth, usersRouter)`, `app.use("/v1", require("./v1"))`.
+        let usage = re(&USE, r#"\.use\(\s*['"`](/[^'"`]*)['"`]\s*,([^\n]*)"#);
+        let known = |c: &str| files.contains_key(c);
+        for c in usage.captures_iter(text) {
+            let args = c[2].trim().trim_end_matches([';', ' ']).trim_end_matches(')');
+            let last = args.rsplit(',').next().unwrap_or(args).trim();
+            let spec = match last.strip_prefix("require(") {
+                Some(r) => Some(r.trim_end_matches(')').trim_matches(['"', '\'', '`', ' ']).to_string()),
+                None if last.chars().all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '$') && !last.is_empty() => {
+                    import_of(text, last)
+                }
+                None => None,
+            };
+            if let Some(file) = spec.filter(|s| s.starts_with('.')).and_then(|s| resolve_js(path, &s, &known))
+                && file != path
+            {
+                out.push((c[1].to_string(), file));
+            }
+        }
+    }
+    out
+}
+
+/// Add to each route the prefixes its file is mounted under, through every file that mounts it
+/// (a router mounted under `/api` that is itself mounted under `/v1` serves `/v1/api/...`). A
+/// file mounted in several places serves its routes under each. `files`: every file that serves,
+/// with its text.
+pub(super) fn mount(providers: &mut Vec<Provider>, files: &[(&str, &str)]) {
+    if !providers.iter().any(|x| x.key.starts_with("http:")) {
+        return;
+    }
+    // Files that declare routes or mount others: a router may only gather routers.
+    let with_routes: std::collections::HashSet<&str> =
+        providers.iter().filter(|x| x.key.starts_with("http:")).map(|x| x.path.as_str()).collect();
+    let routed: HashMap<&str, &str> = files
+        .iter()
+        .filter(|(p, t)| with_routes.contains(p) || t.contains(".nest(") || t.contains(".use("))
+        .map(|(p, t)| (*p, *t))
+        .collect();
+    // Mounted file → (mounting file, prefix).
+    let mut parents: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    for (path, text) in files {
+        if !(text.contains(".nest(") || text.contains(".use(")) {
+            continue;
+        }
+        for (prefix, target) in mounts_in(path, text, &routed) {
+            parents.entry(target).or_default().push((path.to_string(), prefix));
+        }
+    }
+    if parents.is_empty() {
+        return;
+    }
+    fn prefixes(file: &str, parents: &HashMap<String, Vec<(String, String)>>, depth: usize) -> Vec<String> {
+        match parents.get(file) {
+            Some(ps) if depth < 6 => ps
+                .iter()
+                .flat_map(|(from, p)| {
+                    prefixes(from, parents, depth + 1)
+                        .into_iter()
+                        .map(move |above| format!("{}/{}", above.trim_end_matches('/'), p.trim_matches('/')))
+                })
+                .collect(),
+            _ => vec![String::new()],
+        }
+    }
+    let old = std::mem::take(providers);
+    for p in old {
+        let Some(route) = p.key.strip_prefix("http:").and_then(|r| r.split_once(' ')) else {
+            providers.push(p);
+            continue;
+        };
+        if !parents.contains_key(&p.path) {
+            providers.push(p);
+            continue;
+        }
+        let (method, path) = (route.0.to_string(), route.1.to_string());
+        for pre in prefixes(&p.path, &parents, 0) {
+            let full = format!("{}/{}", pre.trim_end_matches('/'), path.trim_start_matches('/'));
+            let key = format!("http:{method} {}", norm_path(&full));
+            if !providers.iter().any(|x| x.key == key && x.path == p.path) {
+                providers.push(Provider { key, ..p.clone() });
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adds_the_prefix_another_file_mounts_a_router_under() {
+        let files = [
+            ("src/main.rs", "fn app() -> Router {\n    Router::new().nest(\"/api\", users::router())\n}\n"),
+            ("src/users.rs", "pub fn router() -> Router {\n    Router::new().route(\"/users/{id}\", get(show))\n}\n"),
+            (
+                "server/app.ts",
+                "import express from 'express'\nimport v1 from './v1'\nconst app = express()\napp.use('/v1', v1)\n",
+            ),
+            (
+                "server/v1/index.ts",
+                "import { Router } from 'express'\nconst items = require('../routes/items')\nconst r = Router()\nr.use(\"/shop\", auth, items)\nexport default r\n",
+            ),
+            (
+                "server/routes/items.js",
+                "const express = require('express')\nconst router = express.Router()\nrouter.get('/items', list)\nmodule.exports = router\n",
+            ),
+        ];
+        let mut out = Vec::new();
+        for (p, t) in files {
+            if p.ends_with(".rs") {
+                rust(p, t, &mut out);
+            } else {
+                javascript(p, t, &mut out);
+            }
+        }
+        mount(&mut out, &files);
+        let keys: Vec<&str> = out.iter().map(|p| p.key.as_str()).collect();
+        assert_eq!(keys, ["http:GET /api/users/{}", "http:GET /v1/shop/items"], "{out:?}");
+        assert_eq!(out[1].path, "server/routes/items.js");
+    }
 
     fn keys(f: fn(&str, &str, &mut Vec<Provider>), path: &str, text: &str) -> Vec<(String, String)> {
         let mut out = Vec::new();

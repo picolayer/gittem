@@ -55,7 +55,7 @@ Pick a unit to see what it **Calls** and what it is **Called by**.
 
 **Agent and CLI:** MCP `services {unit?}`. CLI `gm index --services`, and `gm index --contracts` for the API contracts behind the links. API: `GET /api/services` ([reference](../reference/api.md#services-apiservices)).
 
-**Limits:** built once per index (about 1.5 s on a 22k-file monorepo). Calls through anything other than GraphQL and HTTP routes, such as queues, aren't traced as `api` links.
+**Limits:** built once per index (about 1.5 s on a 22k-file monorepo). Calls through anything other than GraphQL and HTTP routes, such as queues, aren't traced as `api` links. A route's path includes the prefixes other files mount its router under: axum's `.nest("/api", users::router())`, Express's `app.use("/api", usersRouter)` with `usersRouter` imported or required from another file, through any number of routers. A router mounted under a prefix in its own file, or routes declared as data, keep the path as written.
 
 ## Dependencies
 
