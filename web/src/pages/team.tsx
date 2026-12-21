@@ -29,6 +29,7 @@ import type {
 } from "@/api/types"
 import { useApi } from "@/api/use-api"
 import { CopyBlock } from "@/components/app/copy"
+import { LoadError } from "@/components/app/load-error"
 import {
   DocsLink,
   EmptyState,
@@ -125,14 +126,28 @@ export function TeamPage() {
         </Tabs>
       )}
       {t && hasPeers && tab === "people" && <People t={t} />}
-      {t && hasPeers && tab === "board" && (
+      {t && hasPeers && tab === "board" && board.error && !board.data && (
+        <LoadError
+          what="the board"
+          error={board.error}
+          onRetry={board.reload}
+        />
+      )}
+      {t && hasPeers && tab === "messages" && msgs.error && !msgs.data && (
+        <LoadError
+          what="the messages"
+          error={msgs.error}
+          onRetry={msgs.reload}
+        />
+      )}
+      {t && hasPeers && tab === "board" && (board.data || !board.error) && (
         <Board
           tasks={board.data?.tasks ?? []}
           leases={board.data?.leases ?? []}
           reload={board.reload}
         />
       )}
-      {t && hasPeers && tab === "messages" && (
+      {t && hasPeers && tab === "messages" && (msgs.data || !msgs.error) && (
         <Messages
           t={t}
           msgs={msgs.data?.messages ?? []}

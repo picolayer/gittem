@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { create } from "zustand"
 
+import { errorText } from "@/lib/errors"
 import { api } from "./client"
 import { currentProjectId, useHub } from "./store"
 import type { Attention } from "./types"
@@ -11,6 +12,8 @@ interface AttentionState {
   /** The project of the newest request; older answers are dropped. */
   wanted: string | null | undefined
   inflight: boolean
+  /** Why the newest request failed, until one succeeds. */
+  error: string | null
   load: (project: string | null) => void
 }
 
@@ -23,16 +26,23 @@ const useAttentionStore = create<AttentionState>((set, get) => ({
   project: null,
   wanted: undefined,
   inflight: false,
+  error: null,
   load: (project) => {
     // One request at a time per project; switching project starts a new one at once.
     if (get().inflight && get().wanted === project) return
-    set({ inflight: true, wanted: project })
+    set({
+      inflight: true,
+      wanted: project,
+      error: get().wanted === project ? get().error : null,
+    })
     api.attention(project).then(
       (data) => {
-        if (get().wanted === project) set({ data, project, inflight: false })
+        if (get().wanted === project)
+          set({ data, project, inflight: false, error: null })
       },
-      () => {
-        if (get().wanted === project) set({ inflight: false })
+      (e: unknown) => {
+        if (get().wanted === project)
+          set({ inflight: false, error: errorText(e) })
       }
     )
   },
@@ -83,4 +93,11 @@ export function useAttention(): Attention | null {
   }, [project, pending, load])
 
   return loadedFor === project ? data : null
+}
+
+/** Why the counts couldn't be loaded, and a way to ask again. */
+export function useAttentionError() {
+  const project = useHub(currentProjectId)
+  const { error, load } = useAttentionStore()
+  return { error, retry: () => load(project) }
 }

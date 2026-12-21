@@ -15,7 +15,8 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
-import { useAttention } from "@/api/use-attention"
+import { useAttention, useAttentionError } from "@/api/use-attention"
+import { LoadError } from "@/components/app/load-error"
 
 import { sortJobs, sortNodes, useHub } from "@/api/store"
 import { Mono, Page, PageHeader, SectionTitle } from "@/components/app/page"
@@ -52,6 +53,7 @@ function AttentionCard({
   value,
   tone,
   hint,
+  missing = "computing…",
 }: {
   to: string
   label: string
@@ -59,6 +61,8 @@ function AttentionCard({
   value: ReactNode | null
   tone: Tone
   hint: ReactNode
+  /** Said in place of the hint while there is no value. */
+  missing?: string
 }) {
   return (
     <Link
@@ -78,7 +82,7 @@ function AttentionCard({
         {value ?? "—"}
       </div>
       <div className="truncate text-xs text-muted-foreground">
-        {value === null ? "computing…" : hint}
+        {value === null ? missing : hint}
       </div>
     </Link>
   )
@@ -90,6 +94,16 @@ function plural(n: number, one: string, many = one + "s") {
 
 function Attention() {
   const a = useAttention()
+  const { error, retry } = useAttentionError()
+  /** Why a count isn't there: the request failed, it's being computed, or there is none. */
+  const missing = (part: string) =>
+    !a
+      ? error
+        ? "not loaded"
+        : "computing…"
+      : (a.pending?.includes(part) ?? true)
+        ? "computing…"
+        : "not available"
   const now = useNow(30000)
   const c = a?.conflicts
   const p = a?.pulls
@@ -102,11 +116,15 @@ function Attention() {
   const fx = a?.effects
   return (
     <div className="flex flex-col gap-3">
+      {error && !a && (
+        <LoadError what="the counts" error={error} onRetry={retry} />
+      )}
       <SectionTitle>In flight</SectionTitle>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <AttentionCard
           to="/conflicts"
           label="Likely conflicts"
+          missing={missing("conflicts")}
           icon={GitMergeIcon}
           value={c ? num(c.high) : null}
           tone={c?.high || c?.breaks || c?.twins ? "warn" : "ok"}
@@ -127,8 +145,11 @@ function Attention() {
         <AttentionCard
           to="/pulls"
           label="Failing PR checks"
+          missing={missing("pulls")}
           icon={GitPullRequestIcon}
-          value={p ? num(p.failing) : a && !p ? "—" : null}
+          value={
+            p ? num(p.failing) : a && !a.pending?.includes("pulls") ? "—" : null
+          }
           tone={p?.failing ? "bad" : "ok"}
           hint={
             p
@@ -139,6 +160,7 @@ function Attention() {
         <AttentionCard
           to={w?.merged ? "/worktrees?filter=merged" : "/worktrees"}
           label="Worktrees"
+          missing={missing("worktrees")}
           icon={GitBranchIcon}
           value={w ? num(w.total) : null}
           tone="info"
@@ -151,6 +173,7 @@ function Attention() {
         <AttentionCard
           to="/watches"
           label="Watches"
+          missing={missing("watches")}
           icon={BellRingIcon}
           value={a ? num(a.watches.active) : null}
           tone="info"
@@ -165,6 +188,7 @@ function Attention() {
         <AttentionCard
           to="/effects"
           label="Left behind"
+          missing={missing("effects")}
           icon={FootprintsIcon}
           value={fx ? num(fx.leftovers) : a ? "—" : null}
           tone={fx?.leftovers ? "warn" : "ok"}
@@ -182,6 +206,7 @@ function Attention() {
         <AttentionCard
           to="/context"
           label="Agent context"
+          missing={missing("context")}
           icon={BookCheckIcon}
           value={
             ctx ? (
@@ -214,6 +239,7 @@ function Attention() {
         <AttentionCard
           to="/dependencies?filter=vulnerable"
           label="Vulnerable packages"
+          missing={missing("deps")}
           icon={BoxesIcon}
           value={d ? num(d.vulnerable) : null}
           tone={d?.vulnerable ? "bad" : "ok"}
@@ -226,6 +252,7 @@ function Attention() {
         <AttentionCard
           to="/dead-code"
           label="Dead code"
+          missing={missing("dead_code")}
           icon={SkullIcon}
           value={dead ? num(dead.symbols + dead.files) : null}
           tone="info"
@@ -238,6 +265,7 @@ function Attention() {
         <AttentionCard
           to="/comments"
           label="TODO / FIXME"
+          missing={missing("comments")}
           icon={MessageSquareTextIcon}
           value={cm ? num(cm.todo) : null}
           tone="info"

@@ -16,6 +16,7 @@ import type {
 } from "@/api/types"
 import { useApi } from "@/api/use-api"
 import { DocsLink, Mono, SectionTitle } from "@/components/app/page"
+import { LoadError } from "@/components/app/load-error"
 import { StatusDot } from "@/components/app/status"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -49,11 +50,17 @@ const live = (s: LocalServiceStatus["state"]) =>
 export function LocalServices() {
   const project = useHub(currentProjectId)
   const version = useHub((s) => s.localServicesVersion)
-  const { data } = useApi(() => api.localServices(), [project, version])
+  const { data, error, reload } = useApi(
+    () => api.localServices(),
+    [project, version]
+  )
   const [open, setOpen] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
 
-  if (!data) return null
+  if (!data)
+    return error ? (
+      <LoadError what="local services" error={error} onRetry={reload} />
+    ) : null
   if (!data.configured && !data.error)
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">

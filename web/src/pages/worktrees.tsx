@@ -26,6 +26,7 @@ import {
   useLifecycle,
 } from "@/components/app/worktree-lifecycle"
 import { EmptyState, Mono, Page, PageHeader, Stat } from "@/components/app/page"
+import { LoadError } from "@/components/app/load-error"
 import { StatusDot } from "@/components/app/status"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
@@ -57,6 +58,9 @@ function home(path: string) {
 
 export function WorktreesPage() {
   const all = useHub((s) => s.worktrees)
+  const read = useHub((s) => s.worktreesRead)
+  const error = useHub((s) => s.worktreesError)
+  const reload = useHub((s) => s.loadWorktrees)
   const now = useNow(5000)
   const [params, setParams] = useSearchParams()
   const filter = oneOf(
@@ -114,10 +118,17 @@ export function WorktreesPage() {
         }
       />
       {list.length === 0 ? (
-        <EmptyState icon={GitBranchIcon} title="Reading worktrees…">
-          The hub lists the project's git worktrees and watches them for
-          changes.
-        </EmptyState>
+        error ? (
+          <LoadError what="the worktrees" error={error} onRetry={reload} />
+        ) : (
+          <EmptyState
+            icon={GitBranchIcon}
+            title={read ? "No worktrees" : "Reading worktrees…"}
+          >
+            The hub lists the project's git worktrees and watches them for
+            changes.
+          </EmptyState>
+        )
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

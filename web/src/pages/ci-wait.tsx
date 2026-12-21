@@ -15,6 +15,7 @@ import {
   SectionTitle,
   Stat,
 } from "@/components/app/page"
+import { LoadError } from "@/components/app/load-error"
 import { Badge } from "@/components/ui/badge"
 import {
   Table,
@@ -336,7 +337,14 @@ function RunTimes({
   const t = res.data?.times
   const [open, setOpen] = useState<number | null>(null)
   if (!t) {
-    return res.error ? null : (
+    return res.error ? (
+      <LoadError
+        className="mt-7"
+        what="the slowest runs"
+        error={res.error}
+        onRetry={res.reload}
+      />
+    ) : (
       <div className="mt-7 flex items-center gap-2 text-sm text-muted-foreground">
         <Loader2Icon className="size-4 animate-spin" /> Reading the slowest
         runs' jobs.
@@ -450,7 +458,14 @@ function Escapes({
   const res = useApi(() => api.ciEscapes(days, projectId), [projectId, days])
   const e = res.data?.escapes
   if (!e) {
-    return res.error ? null : (
+    return res.error ? (
+      <LoadError
+        className="mt-7"
+        what="failures on the default branch"
+        error={res.error}
+        onRetry={res.reload}
+      />
+    ) : (
       <div className="mt-7 flex items-center gap-2 text-sm text-muted-foreground">
         <Loader2Icon className="size-4 animate-spin" /> Reading failures on the
         default branch.

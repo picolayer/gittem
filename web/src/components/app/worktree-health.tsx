@@ -204,7 +204,11 @@ function Reaches() {
   const deploys = useApi(() => api.changeDeploys(), []).data?.deploys
   const r = res.data
   if (!r)
-    return res.error ? null : <Part title="What the change reaches">…</Part>
+    return (
+      <Part title="What the change reaches">
+        <span className="text-muted-foreground">{res.error ?? "…"}</span>
+      </Part>
+    )
   const files = r.changed.filter((f) => !f.test).length
   const symbols = r.changed.reduce((n, f) => n + f.symbols.length, 0)
   return (

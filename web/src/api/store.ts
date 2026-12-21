@@ -1,5 +1,7 @@
 import { create } from "zustand"
 
+import { errorText } from "@/lib/errors"
+
 import {
   api,
   ApiError,
@@ -92,6 +94,9 @@ interface State {
   selectedProject: string | null
   /** The current project's git worktrees by path, kept live by `worktree` events. */
   worktrees: Record<string, Worktree>
+  /** Whether the current project's have been read, and why not when that failed. */
+  worktreesRead: boolean
+  worktreesError: string | null
   /** How many of them something is writing to right now. */
   activeWorktrees: number
 }
@@ -101,6 +106,7 @@ interface Actions {
   submitToken: (token: string) => Promise<boolean>
   signOut: () => void
   refresh: () => Promise<void>
+  loadWorktrees: () => void
   loadJob: (id: string) => Promise<void>
   upsertJob: (job: Job) => void
   setCode: (s: CodeSummary) => void
@@ -243,11 +249,14 @@ export const useHub = create<State & Actions>()((set, get) => {
     const id = currentProjectId(get())
     api.worktrees().then(
       (r) => {
-        if (currentProjectId(get()) === id && r.project === id)
-          setWorktrees(Object.fromEntries(r.worktrees.map((w) => [w.path, w])))
+        if (currentProjectId(get()) !== id || r.project !== id) return
+        setWorktrees(Object.fromEntries(r.worktrees.map((w) => [w.path, w])))
+        set({ worktreesRead: true, worktreesError: null })
       },
-      // An unreachable hub shows in the connection state; the next worktree event reloads.
-      () => undefined
+      (e: unknown) => {
+        if (currentProjectId(get()) === id)
+          set({ worktreesError: errorText(e) })
+      }
     )
   }
 
@@ -256,6 +265,7 @@ export const useHub = create<State & Actions>()((set, get) => {
     const id = currentProjectId(get())
     setApiProject(id)
     setWorktrees({})
+    set({ worktreesRead: false, worktreesError: null })
     loadWorktrees()
     const p = id ? get().projects[id] : null
     set({ code: p?.summary ?? null, codeVersion: get().codeVersion + 1 })
@@ -346,7 +356,10 @@ export const useHub = create<State & Actions>()((set, get) => {
     worktreeLifecycleVersion: 0,
     checksVersion: 0,
     worktrees: {},
+    worktreesRead: false,
+    worktreesError: null,
     activeWorktrees: 0,
+    loadWorktrees,
     depsVersion: 0,
     lastEventAt: null,
     projects: {},
