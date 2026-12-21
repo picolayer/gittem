@@ -427,6 +427,7 @@ The definition is the `ready:` section of [`.gittem/project.yaml`](#project-sett
 - **Checks:** when branch protection requires some checks, only those count, and the others' failures are listed as not waited for. A cancelled check blocks only when it's required and didn't run again. Every check is read, up to 500; past that, GitHub's summary of them decides.
 - **Reviewers** (bots or people): each says when it reviews at all (base branches, paths, drafts) and how long it takes at most (`within`, default 30 minutes from when the pull request was marked ready for review). A review that won't come, or didn't come in time, isn't waited for, and the answer says so. `claude[bot]` and `claude` are the same login: GitHub's two APIs write bots' logins differently.
 - **Threads:** `answered` counts a thread once it's resolved, outdated, or someone other than whoever opened it replied last; `resolved` only once it's resolved. Threads the author opened don't count.
+- **What GitHub says:** the answer ends with GitHub's own merge state and what it means for this pull request, since its merge button can allow what `ready` doesn't. `CLEAN`: everything branch protection asks for holds. `UNSTABLE`: GitHub would merge it with checks failing or running, because they aren't required. On a base that requires no checks, `ready` still counts every check, and the blocker says so: ``CI failed on `8ee4b86`: `lint`. GitHub would still merge it (`UNSTABLE`): `develop` requires no checks, so ready counts every check``. `BLOCKED`: a required check (named), an approving review or something else branch protection asks for is missing. `BEHIND`: the base must be merged in first, which is a blocker too. `DIRTY`: it conflicts. `UNKNOWN`: GitHub is still working it out after a push. In `--json` it is `github: { merge_state, can_merge, meaning }`.
 
 ```
 $ gm wait --pr 18 --until ready
@@ -435,6 +436,7 @@ $ gm wait --pr 18 --until ready
 - CI passed on `8ee4b86` (4 required checks)
 - claude[bot] reviewed at 21:48 UTC
 - not waited for: checks branch protection doesn't require: CodeQL failed
+- GitHub says `UNSTABLE`: it would merge it: the required checks passed, and `CodeQL` failing or running aren't required
 Ready means CI passed on the last commit, the approval GitHub requires, claude[bot]'s review and every review thread answered: `ready:` in `.gittem/project.yaml` on `origin/develop`.
 ```
 

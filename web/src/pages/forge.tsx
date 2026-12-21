@@ -520,6 +520,31 @@ function ReadyPanel({ pr }: { pr: number }) {
       {list("Still coming", v.waiting)}
       {list("Holds", v.done, "text-muted-foreground")}
       {list("Not waited for", v.skipped, "text-muted-foreground")}
+      {v.github && (
+        <div className="flex flex-col gap-0.5">
+          <span className="text-[11px] font-medium text-muted-foreground">
+            GitHub says
+          </span>
+          <p className="flex items-baseline gap-2 text-xs">
+            <span
+              className={cn(
+                "shrink-0 rounded-md border px-1.5 py-px font-mono text-[11px]",
+                v.github.can_merge ? "text-foreground" : "text-muted-foreground"
+              )}
+              title={
+                v.github.can_merge
+                  ? "GitHub's merge button would merge it now"
+                  : "GitHub's merge button wouldn't merge it now"
+              }
+            >
+              {v.github.merge_state}
+            </span>
+            <span className="min-w-0">
+              <Ticks text={v.github.meaning} />
+            </span>
+          </p>
+        </div>
+      )}
       <p className="text-[11px] text-muted-foreground">
         Ready means {v.definition}. Agents wait for this with{" "}
         <Mono>gm wait --until ready</Mono>; a watch with the <Mono>ready</Mono>{" "}

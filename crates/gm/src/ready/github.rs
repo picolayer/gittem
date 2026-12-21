@@ -10,7 +10,7 @@ use super::{Check, Comment, Facts, Outcome, Review, Thread};
 use crate::cireport::epoch;
 
 const QUERY: &str = r#"query($o: String!, $n: String!, $num: Int!) { repository(owner: $o, name: $n) { pullRequest(number: $num) {
-  number url title state isDraft baseRefName headRefName headRefOid mergeable reviewDecision createdAt author { login }
+  number url title state isDraft baseRefName headRefName headRefOid mergeable mergeStateStatus reviewDecision createdAt author { login }
   commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state contexts(first: 100) { CONTEXTS } } } } }
   timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], last: 1) { nodes { ... on ReadyForReviewEvent { createdAt } } }
   reviews(last: 50) { nodes { author { login } state submittedAt commit { oid } } }
@@ -150,6 +150,7 @@ pub(super) fn parse(p: &Value) -> Facts {
         head_at: commit["committedDate"].as_str().and_then(epoch),
         ready_at,
         conflicting: p["mergeable"] == "CONFLICTING",
+        merge_state: s(&p["mergeStateStatus"]),
         review_decision: s(&p["reviewDecision"]),
         checks,
         checks_rollup: s(&commit["statusCheckRollup"]["state"]),

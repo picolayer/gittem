@@ -144,7 +144,7 @@ interface Symbol {
 | GET / POST | `/api/watches?project=` | List watches and recent events, or add one. See [Watches](#watches-wake-an-agent-when-something-happens-apiwatches) |
 | DELETE | `/api/watches/:id` | `{ removed: id }`, or `404` |
 | GET | `/api/watch/events?watch=&since=&wait=` | Long-poll for a watch's events (`wait` up to 600 s) |
-| GET | `/api/ready?pr=&branch=&project=` | Whether a pull request is [ready to merge](cli.md#ready-to-merge): `title`, `detail` and `verdict` (`state`: `ready`, `waiting`, `blocked`, `merged` or `closed`; `done`, `waiting`, `blockers`, `threads`, `skipped`, `definition`). `verdict` is null when the branch has no pull request |
+| GET | `/api/ready?pr=&branch=&project=` | Whether a pull request is [ready to merge](cli.md#ready-to-merge): `title`, `detail` and `verdict` (`state`: `ready`, `waiting`, `blocked`, `merged` or `closed`; `done`, `waiting`, `blockers`, `threads`, `skipped`, `definition`, and `github`: `{ merge_state, can_merge, meaning }`, GitHub's own merge state and what it means here, or null). `verdict` is null when the branch has no pull request |
 | GET | `/api/forge?project=&refresh=` | GitHub mirror, see [GitHub](#github-apiforge) |
 | GET | `/api/ci/failure?run=&branch=&pr=&project=&cwd=` | Why a CI run failed, see [Why CI failed](#why-ci-failed-apicifailure) |
 | GET | `/api/ci/report?days=&project=&cwd=` | Where the time goes between push and merge, see [CI wait report](#ci-wait-report-apicireport) |

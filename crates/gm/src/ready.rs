@@ -113,6 +113,8 @@ pub struct Facts {
     /// When it was last marked ready for review, else when it was opened.
     pub ready_at: Option<i64>,
     pub conflicting: bool,
+    /// GitHub's merge state: CLEAN, UNSTABLE, BLOCKED, BEHIND, DIRTY, HAS_HOOKS, DRAFT or UNKNOWN.
+    pub merge_state: String,
     /// APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or empty when GitHub requires none.
     pub review_decision: String,
     /// The last commit's checks.
@@ -179,6 +181,18 @@ pub struct OpenThread {
     pub url: String,
 }
 
+/// What GitHub itself says about merging the pull request, next to the verdict: its merge
+/// button can allow what the repository's definition of ready doesn't, and the other way round.
+#[derive(Debug, Clone, Serialize)]
+pub struct GitHubSays {
+    /// GitHub's merge state: CLEAN, UNSTABLE, BLOCKED, BEHIND, DIRTY, HAS_HOOKS, DRAFT or UNKNOWN.
+    pub merge_state: String,
+    /// Whether GitHub's merge button would merge it now.
+    pub can_merge: bool,
+    /// What the state means for this pull request.
+    pub meaning: String,
+}
+
 /// Whether a pull request is ready, and what's left.
 #[derive(Debug, Clone, Serialize)]
 pub struct Verdict {
@@ -200,6 +214,8 @@ pub struct Verdict {
     pub recheck_at: Option<i64>,
     /// Where the definition came from.
     pub definition: String,
+    /// GitHub's own merge state, and what it means here.
+    pub github: Option<GitHubSays>,
 }
 
 impl Verdict {
@@ -235,6 +251,9 @@ impl Verdict {
         }
         for s in &self.skipped {
             o.push(format!("- not waited for: {s}"));
+        }
+        if let Some(g) = &self.github {
+            o.push(format!("- GitHub says `{}`: {}", g.merge_state, g.meaning));
         }
         o.push(format!("Ready means {}.", self.definition));
         o.join("\n")
@@ -395,6 +414,7 @@ pub fn judge(d: &Definition, f: &Facts, definition: &str, now: i64) -> Verdict {
         skipped: Vec::new(),
         recheck_at: None,
         definition: definition.to_string(),
+        github: None,
     };
     match f.state.as_str() {
         "merged" => {
@@ -429,7 +449,18 @@ pub fn judge(d: &Definition, f: &Facts, definition: &str, now: i64) -> Verdict {
             .map(|c| c.name.as_str()),
     );
     if !failed.is_empty() {
-        v.blockers.push(format!("CI failed on `{}`: {failed}", v.head));
+        // GitHub would merge it anyway when branch protection requires no checks: say so, and
+        // why the verdict still counts them.
+        let why = if f.merge_state == "UNSTABLE" && !any_required {
+            format!(
+                ". GitHub would still merge it (`UNSTABLE`): `{}` requires no checks, so ready counts every check{}",
+                f.base,
+                if d.checks == Checks::All { " (`checks: all`)" } else { "" }
+            )
+        } else {
+            String::new()
+        };
+        v.blockers.push(format!("CI failed on `{}`: {failed}{why}", v.head));
     }
     if any_required && !cancelled.is_empty() && d.checks == Checks::Required {
         v.blockers.push(format!("required checks were cancelled on `{}`: {cancelled}: run them again", v.head));
@@ -470,7 +501,13 @@ pub fn judge(d: &Definition, f: &Facts, definition: &str, now: i64) -> Verdict {
 
     if f.conflicting {
         v.blockers.push(format!("it conflicts with `{}`: rebase or merge it", f.base));
+    } else if f.merge_state == "BEHIND" {
+        v.blockers.push(format!(
+            "it's behind `{}`, and branch protection requires it up to date: merge or rebase `{}` into it",
+            f.base, f.base
+        ));
     }
+    v.github = github_says(f, any_required);
     match f.review_decision.as_str() {
         "CHANGES_REQUESTED" => v.blockers.push("changes were requested".into()),
         "REVIEW_REQUIRED" if d.approval => v.waiting.push("the approving review GitHub requires".into()),
@@ -565,6 +602,66 @@ pub fn judge(d: &Definition, f: &Facts, definition: &str, now: i64) -> Verdict {
         State::Ready
     };
     v
+}
+
+/// GitHub's merge state in words, with the checks that make it what it is.
+fn github_says(f: &Facts, any_required: bool) -> Option<GitHubSays> {
+    let not_passing = |required: bool| {
+        names(
+            f.checks
+                .iter()
+                .filter(|c| c.required == required && matches!(c.outcome, Outcome::Failed | Outcome::Running))
+                .map(|c| c.name.as_str()),
+        )
+    };
+    let base = &f.base;
+    let (can_merge, meaning) = match f.merge_state.as_str() {
+        "" => return None,
+        "CLEAN" => (true, "it would merge it: everything branch protection asks for holds".to_string()),
+        "HAS_HOOKS" => (true, "it would merge it, once the repository's merge hooks pass".to_string()),
+        "UNSTABLE" => {
+            let others = not_passing(false);
+            let others = if others.is_empty() { "some checks".to_string() } else { others };
+            (
+                true,
+                if any_required {
+                    format!(
+                        "it would merge it: the required checks passed, and {others} failing or running aren't required"
+                    )
+                } else {
+                    format!(
+                        "it would merge it with {others} failing or running, because branch protection on `{base}` requires no checks"
+                    )
+                },
+            )
+        }
+        "BLOCKED" => {
+            let req = not_passing(true);
+            (
+                false,
+                if !req.is_empty() {
+                    format!("it won't merge it yet: required checks {req} haven't passed")
+                } else if f.review_decision == "REVIEW_REQUIRED" {
+                    "it won't merge it yet: branch protection requires an approving review".to_string()
+                } else if f.review_decision == "CHANGES_REQUESTED" {
+                    "it won't merge it yet: changes were requested".to_string()
+                } else {
+                    "it won't merge it yet: branch protection is missing something, such as a required check that hasn't reported or signed commits".to_string()
+                },
+            )
+        }
+        "BEHIND" => {
+            (false, format!("it won't merge it: it's behind `{base}`, and branch protection requires it up to date"))
+        }
+        "DIRTY" => (false, format!("it won't merge it: it conflicts with `{base}`")),
+        "DRAFT" => (false, "it won't merge a draft".to_string()),
+        "UNKNOWN" => (
+            false,
+            "it hasn't worked out yet whether it can merge it, as after a push: ask again in a moment".to_string(),
+        ),
+        other => (false, format!("`{other}`")),
+    };
+    Some(GitHubSays { merge_state: f.merge_state.clone(), can_merge, meaning })
 }
 
 /// Why a reviewer won't review this pull request, if it won't.

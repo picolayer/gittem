@@ -155,6 +155,58 @@ fn blocks_on_what_needs_the_author() {
 }
 
 #[test]
+fn says_what_github_says_and_why_the_verdict_differs() {
+    let d = Definition::default();
+    // No required checks: GitHub would merge with `lint` failing; ready doesn't, and says why.
+    let mut f = pr();
+    f.checks[0].outcome = Outcome::Failed;
+    f.merge_state = "UNSTABLE".into();
+    let v = judge(&d, &f, "", NOW);
+    assert_eq!(v.state, State::Blocked);
+    assert_eq!(
+        v.blockers[0],
+        "CI failed on `abcdef1`: `lint`. GitHub would still merge it (`UNSTABLE`): `develop` requires no checks, so ready counts every check"
+    );
+    let g = v.github.as_ref().unwrap();
+    assert!(g.can_merge, "{g:?}");
+    assert!(
+        g.meaning.contains("with `lint` failing or running, because branch protection on `develop` requires no checks"),
+        "{g:?}"
+    );
+    assert!(v.detail().contains("- GitHub says `UNSTABLE`: it would merge it with `lint`"), "{}", v.detail());
+
+    // With a required check that passed, the others don't count for either.
+    f.checks[1].required = true;
+    let v = judge(&d, &f, "", NOW);
+    assert_eq!(v.state, State::Ready, "{v:?}");
+    assert!(v.github.unwrap().meaning.contains("`lint` failing or running aren't required"));
+
+    // A required check failing: GitHub blocks too, and names it.
+    let mut f = pr();
+    f.checks[1].required = true;
+    f.checks[1].outcome = Outcome::Failed;
+    f.merge_state = "BLOCKED".into();
+    let v = judge(&d, &f, "", NOW);
+    assert_eq!(v.blockers, vec!["CI failed on `abcdef1`: `test`".to_string()]);
+    let g = v.github.unwrap();
+    assert!(!g.can_merge && g.meaning.contains("required checks `test` haven't passed"), "{g:?}");
+
+    f.checks[1].outcome = Outcome::Passed;
+    f.review_decision = "REVIEW_REQUIRED".into();
+    assert!(judge(&d, &f, "", NOW).github.unwrap().meaning.ends_with("requires an approving review"));
+
+    // Behind a base that must be up to date: a blocker of its own.
+    let mut f = pr();
+    f.merge_state = "BEHIND".into();
+    let v = judge(&d, &f, "", NOW);
+    assert_eq!(v.state, State::Blocked);
+    assert!(v.blockers[0].starts_with("it's behind `develop`"), "{v:?}");
+
+    // Nothing from GitHub (an older answer): no line.
+    assert!(judge(&d, &pr(), "", NOW).github.is_none());
+}
+
+#[test]
 fn reads_the_definition_and_says_what_is_wrong_with_it() {
     assert!(parse("branches:\n  default: main\n").unwrap().is_none());
     let e = parse("ready:\n  reviewers:\n    - login: x\n      within: soon\n").unwrap_err();

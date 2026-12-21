@@ -112,6 +112,13 @@ export interface ReadyVerdict {
   recheck_at: number | null
   /** Where the definition came from, in words. */
   definition: string
+  /** GitHub's own merge state, and what it means for this pull request. */
+  github: {
+    merge_state: string
+    /** Whether GitHub's merge button would merge it now. */
+    can_merge: boolean
+    meaning: string
+  } | null
 }
 
 export interface ReadyView {
