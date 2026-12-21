@@ -108,8 +108,9 @@ pub(super) fn agent_rules(idx: &CodeIndex, root: &Path, rel: &str, agent: Option
         items.push(Item {
             key: format!("agent-rules:{}", r.file),
             kind: "rules",
+            // Without the file's path: an item whose text changed is given again.
             text: format!(
-                "`{}` has this repository's rules for `{rel}`{}{}. Read it before changing the file",
+                "`{}` has this repository's rules for this file{}{}. Read it before changing the file",
                 r.file,
                 if about.is_empty() { String::new() } else { format!(" ({about})") },
                 if first.is_empty() { String::new() } else { format!(", among them: {first}") },
@@ -354,12 +355,13 @@ mod tests {
         assert_eq!(items[0].key, "agent-rules:.claude/rules/payments.md");
         assert_eq!(
             items[0].text,
-            "`.claude/rules/payments.md` has this repository's rules for `services/payments/read.py` (Payments), among them: \"Keep amounts in integer cents.\". Read it before changing the file"
+            "`.claude/rules/payments.md` has this repository's rules for this file (Payments), among them: \"Keep amounts in integer cents.\". Read it before changing the file"
         );
         assert_eq!(
             items[0].reason,
             "its paths (services/payments/**) match; agents that don't load it on their own miss it"
         );
+        assert_eq!(told("services/payments/write.py")[0].text, items[0].text, "the same item for every file it covers");
         assert!(told("services/other/read.py").is_empty());
         assert!(told_to("services/payments/read.py", Some("Claude Code")).is_empty(), "Claude Code loads it itself");
         assert_eq!(told_to("services/payments/read.py", Some("Codex")).len(), 1);
