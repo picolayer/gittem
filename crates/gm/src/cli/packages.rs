@@ -5,12 +5,35 @@ use std::path::PathBuf;
 
 use crate::deps;
 
+/// How bad an advisory is, worst first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, clap::ValueEnum)]
+pub(crate) enum Severity {
+    Critical,
+    High,
+    #[value(alias = "medium")]
+    Moderate,
+    Low,
+}
+
+impl Severity {
+    /// None: the advisory doesn't say, or says a word we don't know.
+    fn of(v: Option<&str>) -> Option<Severity> {
+        clap::ValueEnum::from_str(v?, true).ok()
+    }
+
+    /// Whether a gate at this severity stops an advisory of severity `v`. One that doesn't say how
+    /// bad it is could be anything.
+    fn stops(self, v: Option<&str>) -> bool {
+        Severity::of(v).is_none_or(|s| s <= self)
+    }
+}
+
 /// `gm deps`: the dependency report; with --check, exit 1 on license errors or vulnerabilities.
 pub(crate) async fn deps(
     repo: PathBuf,
     offline: bool,
     check: bool,
-    fail_on: Option<String>,
+    fail_on: Option<Severity>,
     json: bool,
 ) -> anyhow::Result<()> {
     let mut inv = deps::inventory(&repo, None)?;
@@ -22,10 +45,16 @@ pub(crate) async fn deps(
     } else {
         print!("{}", render_deps(&inv));
     }
-    let rank = |s: &str| ["critical", "high", "moderate", "low"].iter().position(|x| *x == s).unwrap_or(9);
-    let vuln_fail = fail_on.as_deref().is_some_and(|f| {
-        inv.components.iter().flat_map(|c| &c.vulns).any(|v| rank(v.severity.as_deref().unwrap_or("")) <= rank(f))
-    });
+    let check = check || fail_on.is_some();
+    let mut vuln_fail = false;
+    if let Some(at) = fail_on {
+        let severities = || inv.components.iter().flat_map(|c| &c.vulns).map(|v| v.severity.as_deref());
+        vuln_fail = severities().any(|v| at.stops(v));
+        let unknown = severities().filter(|v| Severity::of(*v).is_none()).count();
+        if unknown > 0 {
+            eprintln!("error: {unknown} advisories don't say how severe they are: they fail every --fail-on");
+        }
+    }
     let mut unread = false;
     if check {
         for f in inv.unreadable() {
@@ -193,4 +222,25 @@ fn render_deps(inv: &deps::Inventory) -> String {
         }
     }
     o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Severity::{self, *};
+    use clap::ValueEnum;
+
+    #[test]
+    fn a_severity_gate_stops_as_bad_or_worse_and_unknown() {
+        for (at, stopped, passed) in [
+            (Critical, vec!["critical"], vec!["high", "moderate", "low"]),
+            (Moderate, vec!["critical", "HIGH", "medium"], vec!["low"]),
+            (Low, vec!["critical", "low"], vec![]),
+        ] {
+            assert!(stopped.iter().all(|v| at.stops(Some(v))), "{at:?}");
+            assert!(!passed.iter().any(|v| at.stops(Some(v))), "{at:?}");
+            assert!(at.stops(None) && at.stops(Some("odd")), "{at:?}");
+        }
+        assert_eq!(<Severity as ValueEnum>::from_str("MEDIUM", true), Ok(Moderate));
+        assert!(<Severity as ValueEnum>::from_str("bogus", true).is_err());
+    }
 }

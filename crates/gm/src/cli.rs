@@ -639,9 +639,10 @@ pub(super) enum Cmd {
         /// Exit 1 on license errors (and with --fail-on, on vulnerabilities): for CI.
         #[arg(long)]
         check: bool,
-        /// With --check: also fail on vulnerabilities of this severity or worse (critical, high, moderate, low).
-        #[arg(long)]
-        fail_on: Option<String>,
+        /// Also exit 1 on vulnerabilities of this severity or worse, and on ones whose severity
+        /// isn't known. Implies --check.
+        #[arg(long, value_enum, ignore_case = true, value_name = "SEVERITY")]
+        fail_on: Option<packages::Severity>,
         #[arg(long)]
         json: bool,
     },

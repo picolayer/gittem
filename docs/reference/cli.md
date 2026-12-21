@@ -994,7 +994,7 @@ gm deps [OPTIONS]
 | `--repo <PATH>` | Repository (default `.`) |
 | `--offline` | Don't look anything up online |
 | `--check` | Exit 1 on license errors (and with `--fail-on`, on vulnerabilities): for CI |
-| `--fail-on <SEVERITY>` | With `--check`: also fail on vulnerabilities of this severity or worse (`critical`, `high`, `moderate`, `low`) |
+| `--fail-on <SEVERITY>` | Also exit 1 on vulnerabilities of this severity or worse (`critical`, `high`, `moderate` or `medium`, `low`), and on ones whose severity isn't known. Implies `--check`. |
 | `--json` | Print the inventory as JSON |
 
 ```sh
