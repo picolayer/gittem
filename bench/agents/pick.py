@@ -15,10 +15,12 @@ import json
 import subprocess
 from pathlib import Path
 
+# The repository's own tests on the result: its pinned toolchain's install, then its test runner.
+# `{base_date}` is the base commit's date, so packages resolve as they did then.
 TESTS = {
     "gin-gonic/gin": "go test ./...",
-    "honojs/hono": "npm ci --ignore-scripts && npx vitest run",
-    "pallets/flask": "python3 -m pip install -q -e . pytest && python3 -m pytest -q",
+    "honojs/hono": "bun install --frozen-lockfile && bunx vitest --run --project main",
+    "pallets/flask": "uv venv -q --python 3.12 && uv pip install -q --exclude-newer {base_date} -r requirements/tests.txt -e . && .venv/bin/python -m pytest -q -p no:cacheprovider",
 }
 
 

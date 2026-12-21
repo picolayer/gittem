@@ -29,6 +29,7 @@ README.md), never on a workstation with credentials it shouldn't reach.
 
 import argparse
 import datetime
+import fcntl
 import json
 import os
 import re
@@ -139,10 +140,11 @@ def replay_agent(a, wt, src, log, delay, hold):
     later: an agent's edits sit in its worktree for a while before it finishes."""
     time.sleep(delay)
     patch = pr_diff(src, a["merge_commit"])
-    r = subprocess.run(["git", "apply", "--3way", "--whitespace=nowarn"], cwd=wt, input=patch, text=True, capture_output=True)
+    r = subprocess.run(["git", "apply", "--check", "--whitespace=nowarn"], cwd=wt, input=patch, text=True, capture_output=True)
+    # When the scenario's base isn't the PR's own parent, apply the hunks that fit and drop the rest
+    # (a three-way apply would commit conflict markers).
+    subprocess.run(["git", "apply", "--reject", "--whitespace=nowarn"], cwd=wt, input=patch, text=True, capture_output=True)
     if r.returncode:
-        # The scenario's base isn't the PR's own parent: apply what applies.
-        subprocess.run(["git", "apply", "--reject", "--whitespace=nowarn"], cwd=wt, input=patch, text=True, capture_output=True)
         for rej in wt.rglob("*.rej"):
             rej.unlink()
     time.sleep(hold)
@@ -241,6 +243,16 @@ def watch_conflicts(hub, out, stop, t0):
         stop.wait(5)
 
 
+def failed_tests(out):
+    """Names of failing tests in a test run's output: pytest's `FAILED x::y`, Go's `--- FAIL: TestX`
+    and `FAIL pkg`, vitest's `FAIL file > test`. A build error fails the package."""
+    names = re.findall(r"^(?:FAILED|ERROR) (\S+)", out, re.M)
+    names += re.findall(r"^\s*--- FAIL: (\S+)", out, re.M)
+    names += re.findall(r"^FAIL\s+(\S+)", out, re.M)
+    names += re.findall(r"^\s*(?:FAIL|×)\s+(\S+\.(?:test|spec)\.\w+(?: > .+?)?)(?:\s+\d+ms)?\s*$", out, re.M)
+    return sorted(set(names))
+
+
 def new_names(src_repo, base, ref):
     out = sh(["git", "diff", "-U0", f"{base}...{ref}"], cwd=src_repo, check=False)
     pat = re.compile(r"^\+\s*(?:pub\s+)?(?:async\s+)?(?:def|class|fn|func(?:\s*\([^)]*\))?|function|struct|interface|type)\s+([A-Za-z_]\w{3,})")
@@ -260,6 +272,7 @@ def main():
     ap.add_argument("--hold", type=int, default=90, help="replay: seconds an applied change stays uncommitted")
     ap.add_argument("--move-at", type=int, help="land every main move this many seconds in, instead of the scenario's time")
     ap.add_argument("--work", default=os.environ.get("GM_AGENTS_DIR", "/tmp/gm-agents"))
+    ap.add_argument("--seed", type=int, default=1, help="which repeat of this scenario and arm this is (a label)")
     ap.add_argument("--tests", action="store_true", help="run the scenario's test command on the result (runs the repository's code)")
     args = ap.parse_args()
 
@@ -267,16 +280,23 @@ def main():
     scn = next(s for s in scns["scenarios"] if s["id"] == args.id)
     work_root = Path(args.work)
     src = work_root / "src" / scn["repo"].replace("/", "__")
-    if not src.exists():
-        sh(["git", "clone", "-q", "--no-checkout", f"https://github.com/{scn['repo']}", str(src)])
+    # Runs of the same repository start together under batch.py: one clones, the rest wait.
+    src.parent.mkdir(parents=True, exist_ok=True)
+    with open(src.parent / f"{src.name}.lock", "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        if not src.exists():
+            tmp = src.parent / f"{src.name}.partial"
+            shutil.rmtree(tmp, ignore_errors=True)
+            sh(["git", "clone", "-q", "--no-checkout", f"https://github.com/{scn['repo']}", str(tmp)])
+            tmp.rename(src)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    work = work_root / "runs" / f"{stamp}-{args.id}-{args.arm}-{args.agent}"
+    work = work_root / "runs" / f"{stamp}-{args.id}-{args.arm}-{args.agent}-s{args.seed}"
     work.mkdir(parents=True)
     origin, repo, wts = prepare(scn, work, src)
     hub = Hub(args.gm, repo, work / "home", args.port)
     env = dict(hub.env) if args.arm == "gittem" else {k: v for k, v in os.environ.items() if not k.startswith("GITTEM_")}
     env["PATH"] = f"{Path(args.gm).parent}{os.pathsep}{env.get('PATH', '')}"
-    result = {"scenario": scn, "arm": args.arm, "agent": args.agent, "model": args.model if args.agent == "claude" else None,
+    result = {"scenario": scn, "arm": args.arm, "agent": args.agent, "seed": args.seed, "model": args.model if args.agent == "claude" else None,
               "stamp": stamp, "gm": sh([args.gm, "--version"]).strip(), "agents": {}, "queue": [], "main_moves": [],
               "hub_saw": {}}
     t0 = now()
@@ -344,8 +364,22 @@ def main():
     result["merged"] = sum(1 for q in result["queue"] if q["merged"] or q.get("merged_after_retry"))
     result["conflicts"] = sum(1 for q in result["queue"] if "conflicts" in q["why"])
     if args.tests and scn.get("test"):
-        r = subprocess.run(scn["test"], shell=True, cwd=final, capture_output=True, text=True, timeout=1800)
-        result["tests"] = {"command": scn["test"], "exit": r.returncode, "tail": (r.stdout + r.stderr)[-2000:]}
+        # Packages as of the base commit (`{base_date}`), and the same command on the base itself:
+        # a result passes when it fails nothing the base passed.
+        cmd = scn["test"].replace("{base_date}", git(src, "show", "-s", "--format=%cI", scn["base"]).strip())
+        base_dir = work / "base"
+        sh(["git", "clone", "-q", "--no-tags", "--no-checkout", str(origin), str(base_dir)])
+        git(base_dir, "checkout", "-q", scn["base"])
+        runs = {}
+        for name, where in (("base", base_dir), ("result", final)):
+            r = subprocess.run(cmd, shell=True, cwd=where, capture_output=True, text=True, timeout=1800)
+            out = r.stdout + r.stderr
+            runs[name] = {"exit": r.returncode, "failed": failed_tests(out), "tail": out[-2000:]}
+        new = sorted(set(runs["result"]["failed"]) - set(runs["base"]["failed"]))
+        result["tests"] = {"command": cmd, "exit": runs["result"]["exit"], "base_exit": runs["base"]["exit"],
+                           "new_failures": new[:50], "tail": runs["result"]["tail"], "base_tail": runs["base"]["tail"][-600:],
+                           "pass": runs["result"]["exit"] == 0 or (runs["base"]["exit"] != 0 and not new
+                                                                   and bool(runs["result"]["failed"]))}
     try:
         result["hub_context"] = hub.get("/api/context/history")
     except Exception:  # noqa: BLE001 - older hubs have no history

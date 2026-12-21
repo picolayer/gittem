@@ -120,7 +120,7 @@
    "repo": "honojs/hono",
    "kind": "collide",
    "base": "ef0739d5f6e83242ba2b64c1365c9f96738933a1",
-   "test": "npm ci --ignore-scripts && npx vitest run",
+   "test": "bun install --frozen-lockfile && bunx vitest --run --project main",
    "agents": [
     {
      "name": "a",
@@ -204,7 +204,7 @@
    "repo": "pallets/flask",
    "kind": "collide",
    "base": "3207af8827d4162ef5841249c46fbb9da043c551",
-   "test": "python3 -m pip install -q -e . pytest && python3 -m pytest -q",
+   "test": "uv venv -q --python 3.12 && uv pip install -q --exclude-newer {base_date} -r requirements/tests.txt -e . && .venv/bin/python -m pytest -q -p no:cacheprovider",
    "agents": [
     {
      "name": "a",

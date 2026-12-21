@@ -84,12 +84,22 @@ python3 bench/agents/run.py --scenario bench/agents/scenarios/pilot.json --id gi
     --arm gittem --agent replay                      # free: no model
 python3 bench/agents/run.py ... --arm baseline --agent claude --tests
 python3 bench/agents/run.py ... --arm gittem --agent claude --tests
+# every scenario in both arms, 3 times each, 3 at a time; then the tables
+python3 bench/agents/batch.py --scenario bench/agents/scenarios/pilot.json --agent claude \
+    --model claude-haiku-5-5 --seeds 3 --parallel 3 --tests
+python3 bench/agents/report.py --work $GM_AGENTS_DIR
 ```
+
+**The machine.** A Lima VM of its own (Ubuntu, 6 CPUs, 12 GiB), with no port forwards, nothing
+from the host mounted but a read-only folder holding gittem's source, and the host blocked from
+inside (`bench/context/harness/vm-secure.sh`, after every start). `provision.sh` installs the
+toolchains; gm is built in the VM from that source. Claude Code signs in there with its own
+`claude auth login`, so the agents never hold the host's credentials.
 
 ## Limits
 
 - A scenario's base is the older of the two pull requests' parents, so the later one's task can
-  mention code that landed in between. Its upstream change still applies (replay uses `--3way`).
+  mention code that landed in between. Its upstream change mostly still applies: replay applies the hunks that fit and drops the rest.
 - The task is the pull request's description; some say little. The repository's own tests on the
   result say whether the work holds together, not whether it matches what upstream merged.
 - Two agents per scenario so far. Larger teams (4–8 agents on one repository) are next, from the
