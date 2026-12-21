@@ -181,7 +181,7 @@ Found by running the new features on 17 public repositories in 11 languages ([be
 Still planned:
 
 - Java, Kotlin, Ruby, PHP and C are now in the code index, so the symbol tools reach them, with uses matched by name. Their imports aren't resolved, and `gm test --affected` doesn't select their tests yet.
-- A route's prefix added where another file mounts its router is now known (axum's `nest`, Express's `app.use("/api", router)`); one added in the router's own file (`app.use("/api", r)` with `r` made there) isn't yet, and the changelog's route diff, which reads one file at a time, doesn't use either. Routes declared as data aren't read: kubernetes' API through go-restful, or caddy's admin API as `AdminRoute{Pattern: …}`.
+- A route's prefix is now known wherever its router is mounted: in another file (axum's `nest`, Express's `app.use("/api", router)`) or in its own (`app.use("/api", r)` with `r` made there, Hono's `app.route`, axum's `nest` of a local router). The changelog's route diff, which reads one file at a time, uses only the same-file ones. Routes declared as data aren't read: kubernetes' API through go-restful, or caddy's admin API as `AdminRoute{Pattern: …}`.
 - On a repository with no required checks, `ready` blocks on any failing check, where GitHub calls the pull request mergeable (`UNSTABLE`). The answer now says GitHub's merge state and why the two differ, so the agent knows exactly where it stands.
 
 Not planned, on the same evidence: more prompt-time hints matched on words, and general code search as a headline feature.

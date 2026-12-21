@@ -1,7 +1,8 @@
 //! HTTP routes declared in Rust (axum, actix-web, Rocket), JavaScript and TypeScript (Express,
 //! Fastify, Hono, Koa, NestJS, Next.js) and Go (net/http, gin, echo, chi, gorilla, fiber), read
-//! from a file's text. Paths are as the file writes them; [`mount`] then adds the prefix another
-//! file mounts a router's file under (axum's `.nest`, Express's `app.use`).
+//! from a file's text, under the prefixes the same file mounts them at (axum's `.nest`, Express's
+//! `app.use`, Hono's `app.route`, gin's and echo's `Group`); [`mount`] then adds the prefix another
+//! file mounts a router's file under.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -57,8 +58,91 @@ fn rust_code(text: &str) -> String {
     text[..end].lines().map(|l| if l.trim_start().starts_with("//") { "" } else { l }).collect::<Vec<_>>().join("\n")
 }
 
-/// axum's `.route("/items/{id}", get(show).delete(remove))`, and actix-web's and Rocket's
-/// `#[get("/items/{id}")]` on the handler.
+/// The byte just past the bracket that closes the one opening at `open` (`(`, `{` or `[`),
+/// skipping strings.
+fn closing(text: &str, open: usize) -> Option<usize> {
+    let b = text.as_bytes();
+    let mut depth = 0usize;
+    let mut i = open;
+    let mut in_str = false;
+    while i < b.len() {
+        let c = b[i];
+        if in_str {
+            if c == b'\\' {
+                i += 1;
+            } else if c == b'"' {
+                in_str = false;
+            }
+        } else {
+            match c {
+                b'"' => in_str = true,
+                b'(' | b'{' | b'[' => depth += 1,
+                b')' | b'}' | b']' => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        return Some(i + 1);
+                    }
+                }
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// What an axum `.nest("/api", x)` puts under its prefix in the same file: `x` written in place
+/// (`Router::new().route(…)`), a `let x = Router::new()…;` binding, or a function this file
+/// defines. Each is `(prefix, where the nest is, the span it covers)`.
+fn rust_nests(code: &str) -> Vec<(String, usize, std::ops::Range<usize>)> {
+    static NEST: OnceLock<Regex> = OnceLock::new();
+    let nest = re(&NEST, r#"\.nest\(\s*"([^"]*)"\s*,\s*"#);
+    let mut out = Vec::new();
+    for c in nest.captures_iter(code) {
+        let (at, arg) = (c.get(0).map_or(0, |m| m.start()), c.get(0).map_or(0, |m| m.end()));
+        let call_end = code[..arg].rfind('(').and_then(|o| closing(code, o)).unwrap_or(code.len());
+        let rest = &code[arg..call_end];
+        let ident: String = rest.chars().take_while(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == ':').collect();
+        let after = rest[ident.len()..].trim_start();
+        let span = if ident.is_empty() || ident.contains("::new") || rest.starts_with("Router::") {
+            Some(arg..call_end)
+        } else if after.starts_with('(') && !ident.contains("::") {
+            // A function of this file: its body.
+            let def = Regex::new(&format!(r"\bfn\s+{}\s*[(<]", regex::escape(&ident))).ok();
+            def.and_then(|d| d.find(code)).and_then(|m| {
+                let open = m.end() + code[m.end()..].find('{')?;
+                Some(m.start()..closing(code, open)?)
+            })
+        } else if !after.starts_with('(') {
+            // A binding made earlier: `let api = Router::new()…;`.
+            let def = Regex::new(&format!(r"\blet\s+(?:mut\s+)?{}\s*(?::[^=]+)?=", regex::escape(&ident))).ok();
+            def.and_then(|d| d.find_iter(&code[..at]).last()).map(|m| {
+                let end = code[m.end()..].find(';').map_or(at, |e| m.end() + e);
+                m.start()..end
+            })
+        } else {
+            None
+        };
+        if let Some(span) = span.filter(|s| !s.contains(&at)) {
+            out.push((c[1].to_string(), at, span));
+        }
+    }
+    out
+}
+
+/// The prefixes the nests in this file put a route at `at` under, outermost first.
+fn nested_prefix(nests: &[(String, usize, std::ops::Range<usize>)], mut at: usize) -> String {
+    let mut parts = Vec::new();
+    for _ in 0..6 {
+        let Some((p, site, _)) = nests.iter().filter(|n| n.2.contains(&at)).min_by_key(|n| n.2.len()) else { break };
+        parts.push(p.trim_matches('/'));
+        at = *site;
+    }
+    parts.iter().rev().filter(|p| !p.is_empty()).fold(String::new(), |acc, p| format!("{acc}/{p}"))
+}
+
+/// axum's `.route("/items/{id}", get(show).delete(remove))`, under the `.nest` prefixes of the
+/// same file, and actix-web's and Rocket's `#[get("/items/{id}")]` on the handler.
 pub(super) fn rust(path: &str, text: &str, out: &mut Vec<Provider>) {
     if !holds(&[".route(", "#[get(", "#[post(", "#[put(", "#[patch(", "#[delete(", "::get(\"", "::post(\""], text) {
         return;
@@ -73,12 +157,17 @@ pub(super) fn rust(path: &str, text: &str, out: &mut Vec<Provider>) {
         // The arguments, with parentheses nested two deep: `get(a).post(b)`, `get(h::list)`.
         let route = re(&ROUTE, r#"\.route\(\s*"([^"]+)"\s*,((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)"#);
         let verb = re(&VERB, r"\b(get|post|put|patch|delete|head|options|any)\(\s*([\w:]*)");
+        let nests = if text.contains(".nest(") { rust_nests(text) } else { Vec::new() };
         for c in route.captures_iter(text) {
-            let line = line_at(text, c.get(0).map_or(0, |m| m.start()));
+            let at = c.get(0).map_or(0, |m| m.start());
+            let line = line_at(text, at);
+            let pre = nested_prefix(&nests, at);
+            let full =
+                if pre.is_empty() { c[1].to_string() } else { format!("{pre}/{}", c[1].trim_start_matches('/')) };
             for v in verb.captures_iter(&c[2]) {
                 let method = if &v[1] == "any" { "ANY".to_string() } else { v[1].to_ascii_uppercase() };
                 let symbol = v[2].rsplit("::").next().filter(|s| !s.is_empty()).map(String::from);
-                push(out, path, &method, &c[1], symbol, line);
+                push(out, path, &method, &full, symbol, line);
             }
         }
     }
@@ -138,14 +227,23 @@ pub(super) fn javascript(path: &str, text: &str, out: &mut Vec<Provider>) {
     if holds(&server, text) {
         // From the `.`, which a search can jump to; the receiver is read backwards from there.
         let call = re(&CALL, r#"\.(get|post|put|patch|delete|all)\(\s*['"`](/[^'"`]*)['"`]\s*,([^\n]*)"#);
-        for c in call.captures_iter(text) {
-            let at = c.get(0).map_or(0, |m| m.start());
-            let recv = receiver(text, at);
-            if recv.is_empty() || CLIENTS.contains(&recv) {
-                continue;
-            }
+        let calls: Vec<_> = call
+            .captures_iter(text)
+            .map(|c| {
+                let at = c.get(0).map_or(0, |m| m.start());
+                (receiver(text, at).to_string(), c, at)
+            })
+            .filter(|(r, _, _)| !r.is_empty() && !CLIENTS.contains(&r.as_str()))
+            .collect();
+        let receivers: std::collections::HashSet<&str> = calls.iter().map(|(r, _, _)| r.as_str()).collect();
+        let prefix = js_local_mounts(text, &receivers);
+        for (recv, c, at) in &calls {
             let method = if &c[1] == "all" { "ANY".to_string() } else { c[1].to_ascii_uppercase() };
-            push(out, path, &method, &c[2], last_name(&c[3]), line_at(text, at));
+            let route = match prefix.get(recv.as_str()) {
+                Some(p) => format!("{}/{}", p.trim_end_matches('/'), c[2].trim_start_matches('/')),
+                None => c[2].to_string(),
+            };
+            push(out, path, &method, &route, last_name(&c[3]), line_at(text, *at));
         }
     }
     if text.contains("@Controller(") {
@@ -176,6 +274,41 @@ pub(super) fn javascript(path: &str, text: &str, out: &mut Vec<Provider>) {
             }
         }
     }
+}
+
+/// The prefix each router of a JS file is mounted under in the same file: `app.use("/api", v1)`
+/// or Hono's `app.route("/api", v1)`, where `v1` declares routes here and isn't imported. Through
+/// routers mounted on routers.
+fn js_local_mounts(text: &str, receivers: &std::collections::HashSet<&str>) -> HashMap<String, String> {
+    static MOUNT: OnceLock<Regex> = OnceLock::new();
+    let mut out = HashMap::new();
+    if !(text.contains(".use(") || text.contains(".route(")) {
+        return out;
+    }
+    let mount = re(&MOUNT, r#"\.(?:use|route)\(\s*['"`](/[^'"`]*)['"`]\s*,([^\n]*)"#);
+    // child → (parent, prefix)
+    let mut parent: HashMap<String, (String, String)> = HashMap::new();
+    for c in mount.captures_iter(text) {
+        let at = c.get(0).map_or(0, |m| m.start());
+        let args = c[2].trim().trim_end_matches([';', ' ']).trim_end_matches(')');
+        let last = args.rsplit(',').next().unwrap_or(args).trim();
+        if receivers.contains(last) && import_of(text, last).is_none() {
+            parent.insert(last.to_string(), (receiver(text, at).to_string(), c[1].to_string()));
+        }
+    }
+    for child in parent.keys() {
+        let (mut at, mut parts) = (child.as_str(), Vec::new());
+        while let Some((up, p)) = parent.get(at) {
+            if parts.len() == 6 {
+                break;
+            }
+            parts.push(p.trim_matches('/'));
+            at = up;
+        }
+        let full = parts.iter().rev().filter(|p| !p.is_empty()).fold(String::new(), |acc, p| format!("{acc}/{p}"));
+        out.insert(child.clone(), full);
+    }
+    out
 }
 
 /// A Next.js route from a file's path: `app/api/items/[id]/route.ts` is `/api/items/{id}` (a route
@@ -305,11 +438,16 @@ fn mounts_in(path: &str, text: &str, files: &HashMap<&str, &str>) -> Vec<(String
     if path.ends_with(".rs") && text.contains(".nest(") {
         // `.nest("/api", users::router())`: the file of the routes that defines `fn router`.
         let nest = re(&NEST, r#"\.nest\(\s*"([^"]*)"\s*,\s*([\w:]+)\s*\("#);
-        for c in nest.captures_iter(&rust_code(text)) {
+        let code = rust_code(text);
+        for c in nest.captures_iter(&code) {
             let callee = &c[2];
             let name = callee.rsplit("::").next().unwrap_or(callee);
             let module = callee.rsplit("::").nth(1);
             let def = format!("fn {name}(");
+            // A function of this file: `rust` already put its routes under the prefix.
+            if module.is_none() && code.contains(&def) {
+                continue;
+            }
             let mut found: Vec<&str> = files
                 .iter()
                 .filter(|(p, t)| {
@@ -322,7 +460,9 @@ fn mounts_in(path: &str, text: &str, files: &HashMap<&str, &str>) -> Vec<(String
             {
                 found.retain(|p| p.split('/').any(|seg| seg == m || seg == format!("{m}.rs")));
             }
-            if let [one] = found.as_slice() {
+            if let [one] = found.as_slice()
+                && *one != path
+            {
                 out.push((c[1].to_string(), one.to_string()));
             }
         }
@@ -449,6 +589,55 @@ mod tests {
         let keys: Vec<&str> = out.iter().map(|p| p.key.as_str()).collect();
         assert_eq!(keys, ["http:GET /api/users/{}", "http:GET /v1/shop/items"], "{out:?}");
         assert_eq!(out[1].path, "server/routes/items.js");
+    }
+
+    #[test]
+    fn adds_the_prefix_the_same_file_mounts_a_router_under() {
+        let axum = r#"
+pub fn app() -> Router {
+    let admin = Router::new()
+        .route("/stats", get(stats));
+    Router::new()
+        .route("/health", get(health))
+        .nest("/api", api())
+        .nest("/admin", admin)
+        .nest("/v2", Router::new().route("/ping", get(ping)))
+}
+
+fn api() -> Router {
+    Router::new().route("/users/{id}", get(show)).nest("/billing", Router::new().route("/plans", get(plans)))
+}
+"#;
+        let mut out = Vec::new();
+        rust("src/app.rs", axum, &mut out);
+        mount(&mut out, &[("src/app.rs", axum)]);
+        let mut got: Vec<&str> = out.iter().map(|p| p.key.as_str()).collect();
+        got.sort();
+        assert_eq!(
+            got,
+            [
+                "http:GET /admin/stats",
+                "http:GET /api/billing/plans",
+                "http:GET /api/users/{}",
+                "http:GET /health",
+                "http:GET /v2/ping"
+            ],
+            "{out:?}"
+        );
+
+        let express = "import express from 'express'\nimport users from './users'\nconst app = express()\nconst v1 = express.Router()\nconst admin = express.Router()\nadmin.get('/stats', stats)\nv1.get('/items/:id', show)\nv1.use('/admin', requireAdmin, admin)\napp.use('/api/v1', v1)\napp.use('/users', users)\napp.get('/health', health)\n";
+        let mut got: Vec<(String, String)> = keys(javascript, "server/app.ts", express);
+        got.sort();
+        assert_eq!(
+            got,
+            pairs(&[
+                ("http:GET /api/v1/admin/stats", "stats"),
+                ("http:GET /api/v1/items/{}", "show"),
+                ("http:GET /health", "health")
+            ])
+        );
+        let hono = "import { Hono } from 'hono'\nconst app = new Hono()\nconst books = new Hono()\nbooks.get('/', list)\napp.route('/books', books)\n";
+        assert_eq!(keys(javascript, "src/index.ts", hono), pairs(&[("http:GET /books", "list")]));
     }
 
     fn keys(f: fn(&str, &str, &mut Vec<Provider>), path: &str, text: &str) -> Vec<(String, String)> {
