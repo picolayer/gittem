@@ -324,7 +324,7 @@ function RemovePeer({
           <p className="text-sm text-muted-foreground">
             This hub unpairs from <Mono>{peer.hub_name}</Mono>. They keep yours
             in their list until they remove it there, and your other teammates'
-            hubs keep theirs. Pairing again takes a new invite.
+            hubs keep theirs.
           </p>
           <DialogFooter>
             <Button
