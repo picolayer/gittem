@@ -19,7 +19,7 @@ use std::time::Instant;
 use crate::index::Lang;
 
 /// Bump when symbol or occurrence extraction changes, so old packs are not reused.
-pub const EXTRACT_VERSION: u32 = 6;
+pub const EXTRACT_VERSION: u32 = 7;
 const MAGIC: &[u8; 4] = b"GMPC";
 
 pub type Key = [u8; 32];
@@ -177,8 +177,8 @@ fn put_str(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(s.as_bytes());
 }
 
-const LANGS: [Lang; 7] =
-    [Lang::Rust, Lang::Python, Lang::TypeScript, Lang::Tsx, Lang::JavaScript, Lang::Go, Lang::CSharp];
+/// Each language's number in the cache: new ones go at the end.
+const LANGS: [Lang; 12] = Lang::ALL;
 
 pub fn encode(pack: &Pack) -> Vec<u8> {
     let mut out = Vec::with_capacity(pack.len() * 2048);

@@ -20,7 +20,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 
 ## Code intelligence
 
-- [x] **Code index**: tree-sitter index of Rust, Python, TypeScript/TSX, JavaScript, Go and C#, with stable symbol ids, kept current by a file watcher ([codebase](guide/codebase.md#code)).
+- [x] **Code index**: tree-sitter index of Rust, Python, TypeScript/TSX, JavaScript, Go, C#, Java, Kotlin, Ruby, PHP and C, with stable symbol ids, kept current by a file watcher ([codebase](guide/codebase.md#code)).
 - [x] **Answers that say how fresh they are**: every answer from the index carries the commit it was built at, the files changed since and not yet reindexed, the files it cites that changed on disk, and the files it couldn't read; agents see a line only when something may be missing ([mcp](reference/mcp.md#code)).
 - [x] **Symbol search**: fuzzy search over functions, types, classes, traits, modules and module-level constants, including TypeScript functions behind a cast and named function expressions ([codebase](guide/codebase.md#code)).
 - [x] **Find code from a question**: `explore` ranks files for a question or a pasted issue by their text, by what it names exactly and by the dependency graph, and returns their best functions' code within a budget ([mcp](reference/mcp.md#explore)).

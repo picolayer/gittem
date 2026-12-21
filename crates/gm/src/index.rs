@@ -38,6 +38,11 @@ pub enum Lang {
     JavaScript,
     Go,
     CSharp,
+    Java,
+    Kotlin,
+    Ruby,
+    Php,
+    C,
 }
 
 impl Lang {
@@ -51,6 +56,11 @@ impl Lang {
             "js" | "jsx" | "mjs" | "cjs" => Lang::JavaScript,
             "go" => Lang::Go,
             "cs" => Lang::CSharp,
+            "java" => Lang::Java,
+            "kt" | "kts" => Lang::Kotlin,
+            "rb" | "rake" => Lang::Ruby,
+            "php" => Lang::Php,
+            "c" | "h" => Lang::C,
             _ => return None,
         })
     }
@@ -64,6 +74,10 @@ impl Lang {
             Lang::TypeScript | Lang::Tsx | Lang::JavaScript => 2,
             Lang::Go => 3,
             Lang::CSharp => 4,
+            Lang::Java | Lang::Kotlin => 5,
+            Lang::Ruby => 6,
+            Lang::Php => 7,
+            Lang::C => 8,
         }
     }
 
@@ -76,6 +90,11 @@ impl Lang {
             Lang::JavaScript => "javascript",
             Lang::Go => "go",
             Lang::CSharp => "csharp",
+            Lang::Java => "java",
+            Lang::Kotlin => "kotlin",
+            Lang::Ruby => "ruby",
+            Lang::Php => "php",
+            Lang::C => "c",
         }
     }
     pub fn from_name(name: &str) -> Option<Lang> {
@@ -87,11 +106,28 @@ impl Lang {
             "javascript" | "js" | "jsx" => Lang::JavaScript,
             "go" => Lang::Go,
             "csharp" | "c#" | "cs" => Lang::CSharp,
+            "java" => Lang::Java,
+            "kotlin" | "kt" => Lang::Kotlin,
+            "ruby" | "rb" => Lang::Ruby,
+            "php" => Lang::Php,
+            "c" => Lang::C,
             _ => return None,
         })
     }
-    pub const ALL: [Lang; 7] =
-        [Lang::Rust, Lang::Python, Lang::TypeScript, Lang::Tsx, Lang::JavaScript, Lang::Go, Lang::CSharp];
+    pub const ALL: [Lang; 12] = [
+        Lang::Rust,
+        Lang::Python,
+        Lang::TypeScript,
+        Lang::Tsx,
+        Lang::JavaScript,
+        Lang::Go,
+        Lang::CSharp,
+        Lang::Java,
+        Lang::Kotlin,
+        Lang::Ruby,
+        Lang::Php,
+        Lang::C,
+    ];
 
     pub fn language(self) -> Language {
         match self {
@@ -102,6 +138,11 @@ impl Lang {
             Lang::JavaScript => tree_sitter_javascript::LANGUAGE.into(),
             Lang::Go => tree_sitter_go::LANGUAGE.into(),
             Lang::CSharp => tree_sitter_c_sharp::LANGUAGE.into(),
+            Lang::Java => tree_sitter_java::LANGUAGE.into(),
+            Lang::Kotlin => tree_sitter_kotlin_ng::LANGUAGE.into(),
+            Lang::Ruby => tree_sitter_ruby::LANGUAGE.into(),
+            Lang::Php => tree_sitter_php::LANGUAGE_PHP.into(),
+            Lang::C => tree_sitter_c::LANGUAGE.into(),
         }
     }
 }
@@ -370,10 +411,23 @@ pub fn is_test_path(path: &str) -> bool {
         || file.ends_with("_test.go")
         || file.ends_with("tests.cs")
         || file.ends_with("test.cs")
+        || file.ends_with("_spec.rb")
+        || file.ends_with("_test.rb")
+        || jvm_test_class(path)
         || file == "conftest.py"
         || lower
             .split('/')
             .any(|seg| seg.ends_with(".tests") || seg.ends_with(".test") || seg.ends_with(".integrationtests"))
+}
+
+/// A Java, Kotlin or PHP test class by its name: `OrderTest.java`, `OrderTests.kt`, `OrderIT.java`
+/// (not `Latest.java`).
+pub fn jvm_test_class(path: &str) -> bool {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    let Some((stem, ext)) = file.rsplit_once('.') else { return false };
+    matches!(ext, "java" | "kt" | "php")
+        && ["Test", "Tests", "IT"].iter().any(|s| stem.len() > s.len() && stem.ends_with(s))
+        && !stem.ends_with("Latest")
 }
 
 /// Why a file of a language the index knows isn't in it.
@@ -729,5 +783,19 @@ impl CodeIndex {
         let &i = self.by_path.get(path)?;
         let f = &self.files[i];
         Some((f, f.symbols.iter().map(|&s| self.sym(s).clone()).collect()))
+    }
+}
+
+#[cfg(test)]
+mod test_names {
+    #[test]
+    fn test_classes_by_name() {
+        for t in ["src/test/x/OrderTest.java", "OrderTests.kt", "OrderIT.java", "tests/Unit/CartTest.php"] {
+            assert!(super::jvm_test_class(t), "{t}");
+        }
+        for t in ["src/Latest.java", "Contest.kt", "IT.java", "Test.java", "order_test.py"] {
+            assert!(!super::jvm_test_class(t), "{t}");
+        }
+        assert!(super::is_test_path("spec/models/cart_spec.rb") && super::is_test_path("lib/cart_test.rb"));
     }
 }

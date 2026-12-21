@@ -142,6 +142,7 @@ pub struct ImpactReport {
 }
 
 /// Source extensions the index doesn't parse: a change there can't be traced to tests.
+/// Languages without test selection: indexed or not, a change in them needs its own suite.
 const UNCOVERED_EXT: &[&str] = &[
     "fs", "java", "kt", "kts", "scala", "swift", "m", "mm", "c", "cc", "cpp", "cxx", "h", "hpp", "rb", "php", "dart",
     "ex", "exs", "erl", "hs", "lua", "clj", "vb", "r", "jl", "zig", "sol",
@@ -205,6 +206,9 @@ pub fn is_test_path(p: &str) -> bool {
         || file.ends_with("_test.rs")
         || file.ends_with("tests.cs")
         || file.ends_with("test.cs")
+        || file.ends_with("_spec.rb")
+        || file.ends_with("_test.rb")
+        || crate::index::jvm_test_class(p)
         || [".test.", ".spec.", ".e2e."].iter().any(|m| file.contains(m))
         || file == "conftest.py";
     // C# test projects: `Foo.Tests/`, `Foo.IntegrationTests/`, `UnitTests/`.

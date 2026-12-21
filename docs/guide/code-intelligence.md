@@ -185,7 +185,7 @@ gittem's index is of `~/src/gittem` (main at 4445cafb03), not of your checkout `
 | `N uses in M files (exact, from gopls)` | the server listed the uses, and no file that imports the definition and uses the name is missing |
 | `… confirmed by <server>, and N more … which <server> didn't confirm: not exact` | the server missed files that import it and use the name; they follow under `Unconfirmed` |
 | `Not exact: <server> is still loading this project, so these are name matches.` | the first query in a checkout loads the project; ask again in about 30 s |
-| `matched by name, not checked by a language server: <reason>` | no server answered (none installed, C#, or it failed); same-name matches in files that don't import the definition are left out, and `all: true` shows them |
+| `matched by name, not checked by a language server: <reason>` | no server answered (none installed, C#, Java, Kotlin, Ruby, PHP or C, or it failed); same-name matches in files that don't import the definition are left out, and `all: true` shows them |
 
 ## In the GUI
 
@@ -194,7 +194,7 @@ gittem's index is of `~/src/gittem` (main at 4445cafb03), not of your checkout `
 ## Limits
 
 - Six languages are parsed (above). Files in other languages have no symbols, and `explore` doesn't rank them; `find_references` still names them when they mention the name as a word in config, templates or SQL.
-- Without a language server, and always for C#, references are matched by name: a same-name symbol elsewhere can be counted, and a real use in a file the index doesn't link through its imports is left out, as in the example above. Read the header, and pass `all: true` before you remove or rename something.
+- Without a language server, and always for C#, Java, Kotlin, Ruby, PHP and C, references are matched by name: a same-name symbol elsewhere can be counted, and a real use in a file the index doesn't link through its imports is left out, as in the example above. Read the header, and pass `all: true` before you remove or rename something.
 - `symbol_context` counts every use of the name, including same-named symbols elsewhere.
 - In a worktree, search results and references come from the indexed checkout, plus the files you changed.
 - `find_references` can't see other repositories, deployed clients or names built at run time, and says so.

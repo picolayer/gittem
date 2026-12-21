@@ -107,7 +107,7 @@ This answer came from the hub's checkout, which had no `test.commands` yet, so `
 
 ### On another machine: `run_job` with `affected`
 
-`run_job {"affected": true, "command": "uv run pytest -q {tests}"}` selects the tests the same way and runs them as a job on the best machine: an always-on box or a cloud node before a laptop. It waits up to 10 minutes and returns the job with the last 200 lines of output. Without `command`, the suggested commands run in turn. When nothing is affected, no job runs and the answer is `{"skipped": true, "reason": …, "selection": …}`. In the GUI, tick **Affected tests only** on **Jobs**. The job then says what it selected, such as "Affected tests · 3 of 4 test files. Traced from 2 changed files vs origin/main in 123 ms.", or "full suite." with the reason, and names changed files in languages gittem doesn't index yet.
+`run_job {"affected": true, "command": "uv run pytest -q {tests}"}` selects the tests the same way and runs them as a job on the best machine: an always-on box or a cloud node before a laptop. It waits up to 10 minutes and returns the job with the last 200 lines of output. Without `command`, the suggested commands run in turn. When nothing is affected, no job runs and the answer is `{"skipped": true, "reason": …, "selection": …}`. In the GUI, tick **Affected tests only** on **Jobs**. The job then says what it selected, such as "Affected tests · 3 of 4 test files. Traced from 2 changed files vs origin/main in 123 ms.", or "full suite." with the reason, and names changed files in languages gittem doesn't select tests for yet (Java, Kotlin, Ruby, PHP, C and others).
 
 ## Flaky tests seen here
 

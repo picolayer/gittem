@@ -129,6 +129,9 @@ fn decorated(lines: &[&str], line: usize, lang: Lang) -> bool {
             Lang::Rust => t.starts_with("#["),
             Lang::CSharp => t.starts_with('['),
             Lang::Go => t.starts_with("//go:") || t.starts_with("//export"),
+            Lang::Java | Lang::Kotlin => t.starts_with('@'),
+            Lang::Php => t.starts_with("#["),
+            Lang::Ruby | Lang::C => false,
         };
         if is_attr {
             return true;
@@ -399,7 +402,7 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
                 }
                 if s.name.chars().next().is_some_and(|c| c.is_ascii_uppercase()) { "medium" } else { "high" }
             }
-            Lang::CSharp => {
+            Lang::CSharp | Lang::Java => {
                 if method {
                     if !def_line.starts_with("private ") {
                         continue;
@@ -409,6 +412,33 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
                     "medium"
                 } else {
                     "high"
+                }
+            }
+            Lang::Kotlin | Lang::Php => {
+                if method {
+                    if !def_line.contains("private ") {
+                        continue;
+                    }
+                    "high"
+                } else if def_line.contains("private ") {
+                    "high"
+                } else {
+                    // Public by default in Kotlin and PHP; frameworks find classes by reflection.
+                    "medium"
+                }
+            }
+            // Methods are called by name (`send`, `method_missing`, callbacks): only functions.
+            Lang::Ruby => {
+                if method {
+                    continue;
+                }
+                "medium"
+            }
+            Lang::C => {
+                if def_line.starts_with("static ") {
+                    "high"
+                } else {
+                    "medium"
                 }
             }
         };

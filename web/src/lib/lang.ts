@@ -8,6 +8,11 @@ export const LANG_COLORS: Record<string, string> = {
   jsx: "oklch(0.82 0.06 95)",
   go: "oklch(0.74 0.06 205)",
   csharp: "oklch(0.66 0.07 150)",
+  java: "oklch(0.7 0.07 25)",
+  kotlin: "oklch(0.66 0.07 300)",
+  ruby: "oklch(0.62 0.08 15)",
+  php: "oklch(0.64 0.05 275)",
+  c: "oklch(0.64 0.02 240)",
   toml: "oklch(0.66 0.02 300)",
   markdown: "oklch(0.66 0 0)",
 }
@@ -24,6 +29,11 @@ export const LANG_LABELS: Record<string, string> = {
   javascript: "JavaScript",
   go: "Go",
   csharp: "C#",
+  java: "Java",
+  kotlin: "Kotlin",
+  ruby: "Ruby",
+  php: "PHP",
+  c: "C",
 }
 
 export function langLabel(lang: string) {

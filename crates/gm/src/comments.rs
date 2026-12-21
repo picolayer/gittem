@@ -177,6 +177,8 @@ fn lex(src: &str, lang: Lang) -> Lexed {
     let b = src.as_bytes();
     let n = b.len();
     let py = lang == Lang::Python;
+    // Languages whose comments start with `#` and have no `//` or `/* */`.
+    let hash = matches!(lang, Lang::Python | Lang::Ruby);
     let mut comments = Vec::new();
     let mut code_line = vec![false; src.lines().count() + 2];
     let mut comment_line = vec![false; code_line.len()];
@@ -205,14 +207,14 @@ fn lex(src: &str, lang: Lang) -> Lexed {
             continue;
         }
         // Line comments.
-        let line_start = (!py && c == b'/' && i + 1 < n && b[i + 1] == b'/') || (py && c == b'#');
+        let line_start = (!hash && c == b'/' && i + 1 < n && b[i + 1] == b'/') || (hash && c == b'#');
         if line_start {
             let start = i;
             while i < n && b[i] != b'\n' {
                 i += 1;
             }
             let raw = &src[start..i];
-            let doc = !py && (raw.starts_with("///") && !raw.starts_with("////") || raw.starts_with("//!"));
+            let doc = !hash && (raw.starts_with("///") && !raw.starts_with("////") || raw.starts_with("//!"));
             let text = raw.trim_start_matches(['/', '!', '#']).trim().to_string();
             comments.push(Comment { line, end_line: line, text, doc, line_style: true, trailing: line_has_code });
             comment_line[line.min(last)] = true;
@@ -222,7 +224,7 @@ fn lex(src: &str, lang: Lang) -> Lexed {
             continue;
         }
         // Block comments.
-        if !py && c == b'/' && i + 1 < n && b[i + 1] == b'*' {
+        if !hash && c == b'/' && i + 1 < n && b[i + 1] == b'*' {
             let start = i;
             let l0 = line;
             i += 2;
@@ -482,6 +484,11 @@ fn is_public(lang: Lang, sym_line: &str, name: &str, container: bool) -> bool {
             t.starts_with("export ") || container && !t.starts_with("private ") && !t.starts_with('#')
         }
         Lang::CSharp => t.contains("public ") || t.contains("protected "),
+        Lang::Java => t.contains("public ") || t.contains("protected "),
+        // Kotlin and PHP members are public unless they say otherwise.
+        Lang::Kotlin | Lang::Php => !(t.contains("private ") || t.contains("internal ")),
+        Lang::Ruby => !name.starts_with('_'),
+        Lang::C => !t.starts_with("static "),
     }
 }
 

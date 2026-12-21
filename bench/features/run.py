@@ -113,18 +113,27 @@ _m = re.search(r"const NOT_METHODS: &\[&str\] = &\[(.*?)\];", (ROOT / "crates/gm
 if not _m:
     raise SystemExit("can't find NOT_METHODS in breaks.rs")
 NOT_METHODS = set(re.findall(r'"(\w+)"', _m.group(1)))
+_m = re.search(r"const NOT_NAMES: &\[&str\] = &\[(.*?)\];", _src, re.S)
+if not _m:
+    raise SystemExit("can't find NOT_NAMES in breaks.rs")
+NOT_NAMES = set(re.findall(r'"(\w+)"', _m.group(1)))
+# Extensions only their own patterns read: `if !matches!(ext, "c" | "h")` before `let any`.
+_m = re.search(r'if !matches!\(ext, ((?:"\w+"\s*\|?\s*)+)\)', _fn)
+OWN_ONLY = set(re.findall(r'"(\w+)"', _m.group(1))) if _m else set()
 
 
 def defines(path, code):
-    for p in PATTERNS:
-        m = p.search(code)
-        if m:
-            return m.group(1)
     ext = path.rsplit(".", 1)[-1] if "." in path else ""
+    if ext not in OWN_ONLY:
+        for p in PATTERNS:
+            m = p.search(code)
+            if m and m.group(1) not in NOT_NAMES:
+                return m.group(1)
     for p in BY_EXT.get(ext, []):
         m = p.search(code)
-        if m and m.group(1) not in NOT_METHODS:
-            return m.group(1)
+        name = m and next((g for g in m.groups() if g), None)
+        if name and name not in NOT_METHODS and name not in NOT_NAMES:
+            return name
     return None
 
 

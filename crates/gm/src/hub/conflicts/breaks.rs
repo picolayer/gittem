@@ -88,26 +88,97 @@ static JS_FIELD: LazyLock<Regex> = LazyLock::new(|| {
 /// Rust: a constant in an `impl` or a trait, `    const MAX_RETRIES: u32 = 3;`, named in capitals.
 static RUST_ASSOC: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s+(?:pub(?:\([^)]*\))?\s+)?const\s+([A-Z][A-Z0-9_]*)\s*:").unwrap());
+/// Java: a method without an access modifier, on one line that opens its body:
+/// `    static Item parse(String raw) throws IOException {`. A call (`return load(a,`) never ends
+/// in `{` after its parameters.
+static JAVA_METHOD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\s+(?:(?:static|final|abstract|synchronized|native|default)\s+)*(?:<[^>]*>\s+)?[A-Za-z_][\w.]*(?:<[^()=;]*?>)?(?:\[\])*\s+([A-Za-z_]\w*)\s*\([^;{]*\)\s*(?:throws\s+[\w.,\s]+)?\{\s*$",
+    )
+    .unwrap()
+});
+/// Java: a constant, `    public static final int MAX_SIZE = 10;`.
+static JAVA_CONST: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\s*(?:(?:public|private|protected)\s+)?(?:static\s+final|final\s+static)\s+[\w.<>\[\], ]+?\s+([A-Z][A-Z0-9_]*)\s*=",
+    )
+    .unwrap()
+});
+/// Kotlin: `fun`, with any modifiers and a receiver (`suspend fun <T> Flow<T>.retrying(`), and the
+/// classes Kotlin spells its own way: `data class`, `enum class`, `object`, `typealias`.
+static KOTLIN_DEF: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\s*(?:(?:public|private|protected|internal|override|open|abstract|final|suspend|inline|operator|infix|tailrec|external|actual|expect|data|sealed|enum|annotation|inner|value|fun)\s+)*(?:fun(?:\s*<[^>]*>)?\s+(?:[\w.<>?, ]+\.)?|class\s+|object\s+|interface\s+|typealias\s+)([A-Za-z_]\w*)",
+    )
+    .unwrap()
+});
+/// Kotlin: a value at the top of a file, or a `const val` in an object.
+static KOTLIN_VAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:\s*(?:(?:public|private|internal)\s+)?const\s+val|(?:(?:public|private|internal)\s+)?val)\s+([A-Za-z_]\w*)")
+        .unwrap()
+});
+/// Ruby: `def self.build`, `module Billing`, and a constant in a class, `  MAX_ITEMS = 10`.
+static RUBY_DEF: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*(?:def\s+(?:self\.)?|module\s+)([A-Za-z_]\w*)").unwrap());
+static RUBY_CONST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s+([A-Z][A-Z0-9_]*[A-Z0-9])\s*=[^=~]").unwrap());
+/// PHP: a class constant, `    public const string DRIVER = 'file';`.
+static PHP_CONST: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\s*(?:(?:public|private|protected|final)\s+)*const\s+(?:[A-Za-z_?\\]\w*\s+)?([A-Za-z_]\w*)\s*=")
+        .unwrap()
+});
+/// C: a function at the start of a line whose header ends there, `static int resize(dict *d) {`;
+/// a prototype ends in `;`.
+static C_FN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?:(?:static|inline|extern|const|unsigned|signed|long|short|struct|enum|union|volatile|_Noreturn|__inline__)\s+)*[A-Za-z_]\w*[\s*]+([A-Za-z_]\w*)\s*\([^;{]*\)\s*\{?\s*$",
+    )
+    .unwrap()
+});
+/// C: a macro, `#define MAX_CLIENTS 1024`.
+static C_DEFINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*#\s*define\s+([A-Za-z_]\w*)").unwrap());
+/// C: a struct, union or enum with its body (`struct conn *c;` only uses one), and a typedef's
+/// name: `typedef struct conn conn_t;`, `} conn_t;`.
+static C_TYPE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:typedef\s+)?(?:struct|union|enum)\s+([A-Za-z_]\w*)\s*\{|^typedef\s+[^;(]*?\b([A-Za-z_]\w*)\s*;|^\}\s*([A-Za-z_]\w*)\s*;")
+        .unwrap()
+});
+/// Words the patterns for every language can catch after a keyword, and aren't names:
+/// `enum class Color`, `def self.build`, `const val MAX`.
+const NOT_NAMES: &[&str] = &["class", "self", "object", "interface", "fun", "val"];
 /// Words that open a block with parentheses the way a method does, and aren't one.
 const NOT_METHODS: &[&str] = &["if", "for", "while", "switch", "catch", "with", "function", "return", "constructor"];
 static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z_][A-Za-z0-9_]{2,}").unwrap());
 
 /// The name a line of `path` defines, if any.
 pub fn defines<'a>(path: &str, code: &'a str) -> Option<&'a str> {
-    let any = [&DEF, &METHOD, &TOP, &CONST, &NESTED_TYPE, &MACRO];
-    if let Some(n) = any.iter().find_map(|r| r.captures(code)?.get(1)) {
-        return Some(n.as_str());
-    }
     let ext = path.rsplit_once('.').map_or("", |(_, e)| e);
+    // C declares variables the way other languages define types (`struct conn *c;`): only its
+    // own patterns read it.
+    if !matches!(ext, "c" | "h") {
+        let any = [&DEF, &METHOD, &TOP, &CONST, &NESTED_TYPE, &MACRO];
+        if let Some(n) = any.iter().find_map(|r| r.captures(code)?.get(1)).filter(|n| !NOT_NAMES.contains(&n.as_str()))
+        {
+            return Some(n.as_str());
+        }
+    }
     let lang: &[&LazyLock<Regex>] = match ext {
         "py" | "pyi" => &[&PY_VAR],
         "go" => &[&GO_BLOCK],
         "cs" => &[&CS_PROPERTY, &CS_INTERFACE_MEMBER],
         "rs" => &[&RUST_ASSOC],
         "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => &[&JS_METHOD, &JS_FIELD],
+        "java" => &[&JAVA_METHOD, &JAVA_CONST],
+        "kt" | "kts" => &[&KOTLIN_DEF, &KOTLIN_VAL],
+        "rb" | "rake" => &[&RUBY_DEF, &RUBY_CONST],
+        "php" => &[&PHP_CONST],
+        "c" | "h" => &[&C_FN, &C_DEFINE, &C_TYPE],
         _ => &[],
     };
-    lang.iter().find_map(|r| r.captures(code)?.get(1)).map(|m| m.as_str()).filter(|n| !NOT_METHODS.contains(n))
+    // The first group that took part: C_TYPE has one per shape.
+    lang.iter()
+        .find_map(|r| r.captures(code).and_then(|c| c.iter().skip(1).flatten().next()))
+        .map(|m| m.as_str())
+        .filter(|n| !NOT_METHODS.contains(n) && !NOT_NAMES.contains(n))
 }
 
 /// What one piece of work does to names.
@@ -385,6 +456,27 @@ mod tests {
             ("src/app.jsx", "  svgRef = c => {", "svgRef"),
             ("src/Explorer.tsx", "  handleMetricClick = (query: string): void => {", "handleMetricClick"),
             ("src/Explorer.tsx", "  private onScroll = async (e: Event) => {", "onScroll"),
+            ("src/main/Cart.java", "    static Item parse(String raw) throws IOException {", "parse"),
+            ("src/main/Cart.java", "    <T> List<T> copyOf(List<T> xs) {", "copyOf"),
+            ("src/main/Cart.java", "    public static final int MAX_SIZE = 10;", "MAX_SIZE"),
+            ("Cart.kt", "    private suspend fun refresh(id: Long): Cart {", "refresh"),
+            ("Cart.kt", "fun <T> Flow<T>.retrying(times: Int): Flow<T> = this", "retrying"),
+            ("Cart.kt", "enum class Status { OPEN }", "Status"),
+            ("Cart.kt", "data class Line(val qty: Int)", "Line"),
+            ("Cart.kt", "object Registry {", "Registry"),
+            ("Cart.kt", "const val MAX_LINES = 50", "MAX_LINES"),
+            ("lib/cart.rb", "  def self.build(attrs)", "build"),
+            ("lib/cart.rb", "  def total", "total"),
+            ("lib/cart.rb", "module Billing", "Billing"),
+            ("lib/cart.rb", "    MAX_ITEMS = 10", "MAX_ITEMS"),
+            ("src/Cart.php", "    public static function make(array $a): static", "make"),
+            ("src/Cart.php", "    public const string DRIVER = 'file';", "DRIVER"),
+            ("src/dict.c", "static int resize(dict *d, unsigned long size) {", "resize"),
+            ("src/dict.c", "void *zmalloc(size_t size) {", "zmalloc"),
+            ("src/dict.h", "#define DICT_OK 0", "DICT_OK"),
+            ("src/dict.h", "typedef struct dictEntry {", "dictEntry"),
+            ("src/dict.h", "} dictType;", "dictType"),
+            ("src/dict.h", "typedef struct dict dict_t;", "dict_t"),
         ] {
             assert_eq!(defines(path, code), Some(name), "{path}: {code}");
         }
@@ -412,6 +504,15 @@ mod tests {
             ("src/app.jsx", "  this.handler = () => {"),
             ("src/app.jsx", "  if (x == y) => {"),
             ("src/task/state.rs", "    let MAX: usize = 1;"),
+            // A call or a local in Java, a nested Kotlin local, C uses and prototypes.
+            ("src/main/Cart.java", "        return load(a,"),
+            ("src/main/Cart.java", "        Item item = parse(raw);"),
+            ("Cart.kt", "    val total = lines.sum()"),
+            ("Cart.kt", "    companion object {"),
+            ("lib/cart.rb", "  class << self"),
+            ("src/dict.c", "    struct dictEntry *de = d->table[0];"),
+            ("src/dict.c", "int resize(dict *d, unsigned long size);"),
+            ("src/dict.c", "    if (dictSize(d) == 0) {"),
         ] {
             assert_eq!(defines(path, code), None, "{path}: {code}");
         }

@@ -69,6 +69,31 @@ fn def_kind(lang: Lang, kind: &str) -> Option<&'static str> {
         (Lang::CSharp, "property_declaration") => "property",
         (Lang::CSharp, "delegate_declaration") => "type",
         (Lang::CSharp, "event_declaration") => "event",
+        (Lang::Java, "class_declaration") => "class",
+        (Lang::Java, "interface_declaration" | "annotation_type_declaration") => "interface",
+        (Lang::Java, "enum_declaration") => "enum",
+        (Lang::Java, "record_declaration") => "record",
+        (Lang::Java, "method_declaration") => "method",
+        (Lang::Java, "constructor_declaration") => "constructor",
+        (Lang::Kotlin, "function_declaration") => "function",
+        (Lang::Kotlin, "class_declaration" | "object_declaration") => "class",
+        (Lang::Kotlin, "type_alias") => "type",
+        (Lang::Ruby, "module") => "module",
+        (Lang::Ruby, "class") => "class",
+        (Lang::Ruby, "method") => "function",
+        (Lang::Ruby, "singleton_method") => "method",
+        (Lang::Php, "class_declaration") => "class",
+        (Lang::Php, "interface_declaration") => "interface",
+        (Lang::Php, "trait_declaration") => "trait",
+        (Lang::Php, "enum_declaration") => "enum",
+        (Lang::Php, "method_declaration") => "method",
+        (Lang::Php, "function_definition") => "function",
+        (Lang::C, "function_definition") => "function",
+        (Lang::C, "struct_specifier" | "union_specifier") => "struct",
+        (Lang::C, "enum_specifier") => "enum",
+        (Lang::C, "type_definition") => "type",
+        (Lang::C, "preproc_def") => "const",
+        (Lang::C, "preproc_function_def") => "macro",
         _ => return None,
     })
 }
@@ -82,7 +107,26 @@ pub(crate) fn is_ident(kind: &str) -> bool {
             | "property_identifier"
             | "shorthand_property_identifier"
             | "constant"
+            // PHP's names (`$` is outside them).
+            | "name"
     )
+}
+
+/// A C declarator's name, past pointers, arrays and parameter lists: `*make(int n)` is `make`.
+fn c_name(mut n: Node) -> Option<Node> {
+    for _ in 0..8 {
+        if matches!(n.kind(), "identifier" | "type_identifier" | "field_identifier") {
+            return Some(n);
+        }
+        n = n.child_by_field_name("declarator")?;
+    }
+    None
+}
+
+/// The first named child of `kind`.
+fn child_of_kind<'t>(n: Node<'t>, kind: &str) -> Option<Node<'t>> {
+    let mut c = n.walk();
+    n.named_children(&mut c).find(|x| x.kind() == kind)
 }
 
 /// Stable ids: same path, container, name and kind (plus ordinal for duplicates) → same id.
@@ -421,6 +465,61 @@ fn extract(
             sym_kind = None;
             name_node = None;
         }
+        match (lang, kind) {
+            // `static final` fields are constants.
+            (Lang::Java, "variable_declarator") => {
+                let field = node.parent().filter(|p| p.kind() == "field_declaration");
+                let mods = field.and_then(|f| child_of_kind(f, "modifiers")).map(|m| text(m, src)).unwrap_or("");
+                if mods.contains("static") && mods.contains("final") {
+                    sym_kind = Some("const");
+                }
+            }
+            (Lang::Kotlin, "class_declaration") => {
+                let mut c = node.walk();
+                if node.children(&mut c).any(|x| x.kind() == "interface") {
+                    sym_kind = Some("interface");
+                } else if child_of_kind(node, "modifiers").is_some_and(|m| text(m, src).contains("enum")) {
+                    sym_kind = Some("enum");
+                }
+                name_node = name_node.or_else(|| child_of_kind(node, "identifier"));
+            }
+            (Lang::Kotlin, "object_declaration" | "type_alias" | "function_declaration") => {
+                name_node = name_node.or_else(|| child_of_kind(node, "identifier"));
+            }
+            // Top-level properties: `const val MAX = 3`, `val answer = 42`.
+            (Lang::Kotlin, "property_declaration") if node.parent().is_some_and(|p| p.kind() == "source_file") => {
+                let decl = child_of_kind(node, "variable_declaration").and_then(|v| child_of_kind(v, "identifier"));
+                if let Some(n) = decl {
+                    let t = text(node, src);
+                    let constant = t.starts_with("const ") || t.contains(" const ");
+                    sym_kind = Some(if constant || t.trim_start().starts_with("val ") { "const" } else { "variable" });
+                    name_node = Some(n);
+                }
+            }
+            // `MAX = 3` in a class, a module or at the top.
+            (Lang::Ruby, "assignment") => {
+                let left = node.child_by_field_name("left").filter(|l| l.kind() == "constant");
+                let scope = node.parent().filter(|p| matches!(p.kind(), "program" | "body_statement"));
+                if let (Some(l), Some(_)) = (left, scope) {
+                    sym_kind = Some("const");
+                    name_node = Some(l);
+                }
+            }
+            (Lang::Php, "const_element") => {
+                sym_kind = Some("const");
+                name_node = child_of_kind(node, "name");
+            }
+            (Lang::C, "function_definition" | "type_definition") => {
+                name_node = node.child_by_field_name("declarator").and_then(c_name);
+            }
+            // A struct, union or enum with a body; `struct shop *s` only uses it.
+            (Lang::C, "struct_specifier" | "union_specifier" | "enum_specifier")
+                if node.child_by_field_name("body").is_none() =>
+            {
+                sym_kind = None;
+            }
+            _ => {}
+        }
 
         if let (Some(k), Some(nn)) = (sym_kind, name_node) {
             let name = text(nn, src).to_string();
@@ -448,7 +547,9 @@ fn extract(
                         container
                     },
                 });
-                if matches!(k, "class" | "struct" | "trait" | "interface" | "enum" | "record") {
+                if matches!(k, "class" | "struct" | "trait" | "interface" | "enum" | "record")
+                    || (lang == Lang::Ruby && k == "module")
+                {
                     child_container = Some(name);
                 }
             }
@@ -588,5 +689,107 @@ mod tests {
         let uses: Vec<(u32, u32)> = p.occ.iter().filter(|o| o.0 == h).map(|o| (o.1, o.2)).collect();
         assert_eq!(uses, vec![(4, 40), (12, 4)], "{uses:?}");
         assert_eq!(p.syms.len(), 6, "a macro whose braces aren't items adds nothing: {syms:?}");
+    }
+
+    /// Java, Kotlin, Ruby, PHP and C: their definitions, with containers, and nothing for a mere use.
+    #[test]
+    fn definitions_in_more_languages() {
+        let syms = |lang: Lang, src: &str| -> Vec<(String, String, Option<String>)> {
+            let p = parse_source(lang, "f", src).unwrap();
+            p.syms.into_iter().map(|s| (s.name, s.kind, s.container)).collect()
+        };
+        let has = |v: &[(String, String, Option<String>)], name: &str, kind: &str, container: Option<&str>| {
+            v.iter().any(|s| s.0 == name && s.1 == kind && s.2.as_deref() == container)
+        };
+        let samples = [
+            (
+                Lang::Java,
+                "package a;\n/** Docs. */\npublic class Shop extends Base implements Api {\n  public static final int MAX = 3;\n  private int count;\n  public Shop(int n) { this.count = n; }\n  @Override\n  public List<Item> list(String q) { return find(q); }\n  interface Inner { void go(); }\n  enum Color { RED }\n  record Pt(int x) {}\n}\n",
+            ),
+            (
+                Lang::Kotlin,
+                "package a\n\nclass Shop(val n: Int) : Base() {\n    fun list(q: String): List<Item> = find(q)\n    companion object {\n        const val MAX = 3\n    }\n}\n\ninterface Api {\n    fun go()\n}\n\nobject Registry {\n    fun get() = 1\n}\n\nfun topLevel(x: Int): Int {\n    return x\n}\n\nval answer = 42\n\nenum class Color { RED }\n\ndata class Pt(val x: Int)\n\ntypealias Name = String\n",
+            ),
+            (
+                Lang::Ruby,
+                "module Shop\n  # Docs.\n  class Cart < Base\n    MAX = 3\n    def total(items)\n      sum(items)\n    end\n    def self.build\n    end\n  end\nend\ndef helper; end\n",
+            ),
+            (
+                Lang::Php,
+                "<?php\nnamespace App;\n/** Docs. */\nclass Shop extends Base implements Api {\n  const MAX = 3;\n  public function list(string $q): array { return $this->find($q); }\n  public static function make() {}\n}\ninterface Api { public function go(); }\ntrait T { function t() {} }\nenum Color { case Red; }\nfunction helper($x) { return $x; }\n",
+            ),
+            (
+                Lang::C,
+                "#define MAX 3\n/* Docs. */\nstruct shop { int n; };\ntypedef struct shop shop_t;\nenum color { RED };\nstatic int helper(int x) { return x; }\nint total(const shop_t *s, int k) { return helper(s->n) + k; }\nint decl_only(int);\nunion u { int a; };\n",
+            ),
+        ];
+        let [java, kotlin, ruby, php, c] = samples.map(|(l, src)| syms(l, src));
+        for (n, k, ct) in [
+            ("Shop", "class", None),
+            ("MAX", "const", Some("Shop")),
+            ("Shop", "constructor", Some("Shop")),
+            ("list", "method", Some("Shop")),
+            ("Inner", "interface", Some("Shop")),
+            ("go", "method", Some("Inner")),
+            ("Color", "enum", Some("Shop")),
+            ("Pt", "record", Some("Shop")),
+        ] {
+            assert!(has(&java, n, k, ct), "{n} {k} in {java:?}");
+        }
+        assert!(!java.iter().any(|s| s.0 == "count"), "a plain field: {java:?}");
+        for (n, k, ct) in [
+            ("Shop", "class", None),
+            ("list", "method", Some("Shop")),
+            ("Api", "interface", None),
+            ("Registry", "class", None),
+            ("get", "method", Some("Registry")),
+            ("topLevel", "function", None),
+            ("answer", "const", None),
+            ("Color", "enum", None),
+            ("Pt", "class", None),
+            ("Name", "type", None),
+        ] {
+            assert!(has(&kotlin, n, k, ct), "{n} {k} in {kotlin:?}");
+        }
+        for (n, k, ct) in [
+            ("Shop", "module", None),
+            ("Cart", "class", Some("Shop")),
+            ("MAX", "const", Some("Cart")),
+            ("total", "method", Some("Cart")),
+            ("build", "method", Some("Cart")),
+            ("helper", "function", None),
+        ] {
+            assert!(has(&ruby, n, k, ct), "{n} {k} in {ruby:?}");
+        }
+        for (n, k, ct) in [
+            ("Shop", "class", None),
+            ("MAX", "const", Some("Shop")),
+            ("list", "method", Some("Shop")),
+            ("make", "method", Some("Shop")),
+            ("Api", "interface", None),
+            ("T", "trait", None),
+            ("Color", "enum", None),
+            ("helper", "function", None),
+        ] {
+            assert!(has(&php, n, k, ct), "{n} {k} in {php:?}");
+        }
+        for (n, k) in [
+            ("MAX", "const"),
+            ("shop", "struct"),
+            ("shop_t", "type"),
+            ("color", "enum"),
+            ("helper", "function"),
+            ("total", "function"),
+            ("u", "struct"),
+        ] {
+            assert!(has(&c, n, k, None), "{n} {k} in {c:?}");
+        }
+        assert_eq!(c.iter().filter(|s| s.0 == "shop").count(), 1, "`struct shop` in a typedef only uses it: {c:?}");
+        assert!(!c.iter().any(|s| s.0 == "decl_only"), "a prototype isn't the definition: {c:?}");
+        // Uses are read too: a C call, a PHP method call.
+        let p = parse_source(Lang::C, "f.c", "int a(void) { return helper(1); }\n").unwrap();
+        assert!(p.names.iter().any(|n| n == "helper"));
+        let p = parse_source(Lang::Php, "f.php", "<?php\nfunction a() { return $this->find(1); }\n").unwrap();
+        assert!(p.names.iter().any(|n| n == "find"));
     }
 }

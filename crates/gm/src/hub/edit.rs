@@ -128,7 +128,9 @@ fn preamble_start(text: &str, start: usize, lang: Lang) -> usize {
             || l.starts_with("/*")
             || l.starts_with("*")
             || (lang == Lang::Rust && l.starts_with("#["))
-            || (lang == Lang::Python && l.starts_with('#'))
+            || (matches!(lang, Lang::Python | Lang::Ruby) && l.starts_with('#'))
+            || (matches!(lang, Lang::Java | Lang::Kotlin) && l.starts_with('@'))
+            || (lang == Lang::Php && l.starts_with("#["))
             || (matches!(lang, Lang::TypeScript | Lang::Tsx | Lang::JavaScript) && l.starts_with('@'))
             || (lang == Lang::CSharp && l.starts_with('[') && l.ends_with(']'));
         if l.is_empty() || !attached {
@@ -191,7 +193,7 @@ fn splice(
                 || first.starts_with("#[")
                 || first.starts_with('@')
                 || first.starts_with('[')
-                || (lang == Lang::Python && first.starts_with('#'));
+                || (matches!(lang, Lang::Python | Lang::Ruby) && first.starts_with('#'));
             let from = if own { pre } else { span.start };
             (format!("{}{}{}", &text[..from], c, &text[span.end..]), from, c)
         }

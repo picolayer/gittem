@@ -21,7 +21,7 @@ Code, Services, Dependencies and Design system are computed from the code index,
 - **Files:** every indexed file with its language, symbol count, lines, and fan-in / fan-out (how many files depend on it, and how many it depends on).
 - **Graph:** the file-level dependency graph.
 
-Languages: Rust, Python, TypeScript and TSX, JavaScript, Go and C#, parsed with tree-sitter. Symbol ids are stable across reindexes.
+Languages: Rust, Python, TypeScript and TSX, JavaScript, Go, C#, Java, Kotlin, Ruby, PHP and C, parsed with tree-sitter. Symbol ids are stable across reindexes. For Java, Kotlin, Ruby, PHP and C, uses are matched by name (their imports aren't resolved yet) and tests aren't selected for a change.
 
 **How to act:** before changing a widely used function, open it and look at the impacted files. To see what your current change affects and which tests cover it, use `gm test --affected --plan` or the MCP tool `detect_changes`.
 

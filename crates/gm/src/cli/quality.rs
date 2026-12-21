@@ -260,7 +260,7 @@ pub(crate) fn affected_tests(
         what
     } else {
         format!(
-            "{what}; {} changed file(s) in languages gittem doesn't index (e.g. {}) need their own suite",
+            "{what}; {} changed file(s) in languages gittem doesn't select tests for (e.g. {}) need their own suite",
             report.uncovered.len(),
             report.uncovered[0]
         )
