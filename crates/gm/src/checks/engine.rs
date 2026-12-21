@@ -205,7 +205,7 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                             continue;
                         }
                         let lines: Vec<&str> = text.lines().collect();
-                        for imp in imps {
+                        let places = |imp: &super::imports::Import| {
                             let mut cands = vec![imp.spec.clone()];
                             cands.extend(imp.resolved.clone());
                             for (from, to) in aliases {
@@ -213,9 +213,18 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                                     cands.push(join_norm("", &format!("{}/{rest}", to.trim_end_matches('/'))));
                                 }
                             }
-                            if modules.iter().any(|m| cands.iter().any(|c| m.matches(c))) {
+                            cands
+                        };
+                        for whole in imps {
+                            // A statement is one violation, at the first name of it that is one.
+                            let found = std::iter::once(&whole)
+                                .chain(&whole.names)
+                                .map(|imp| (imp, places(imp)))
+                                .find(|(_, cands)| modules.iter().any(|m| cands.iter().any(|c| m.matches(c))));
+                            if let Some((imp, cands)) = found {
                                 let i = imp.line - 1;
-                                if lines.get(i).is_some() && allowed(&lines, i, &check.id) {
+                                let ok = |i: usize| lines.get(i).is_some() && allowed(&lines, i, &check.id);
+                                if ok(i) || ok(whole.line - 1) {
                                     continue;
                                 }
                                 let target = cands.last().cloned().unwrap_or_default();

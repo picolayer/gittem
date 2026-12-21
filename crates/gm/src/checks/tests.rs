@@ -118,6 +118,32 @@ fn import_extraction_per_language() {
 }
 
 #[test]
+fn forbid_import_sees_grouped_and_imported_names() {
+    let r = Repo::new("grouped");
+    r.write(
+        ".gittem/checks.yaml",
+        "checks:\n  - id: no-hub\n    kind: forbid_import\n    paths: 'core/**'\n    modules: ['crate::hub']\n  - id: no-db\n    kind: forbid_import\n    paths: 'api/app/views.py'\n    modules: ['app.db', 'api/app/db']\n",
+    )
+    .write("core/src/a.rs", "use crate::{\n    // the hub\n    hub::state,\n    util,\n};\n")
+    .write("core/src/b.rs", "use crate::{hub::{state, api}, util};\nuse crate::hubs;\n")
+    .write("core/src/c.rs", "use crate::{util, hub as h};\n#[cfg(test)] use crate::hub::*;\n")
+    .write("core/src/d.rs", "use crate::{\n    util::{self, hub},\n    // gittem-allow: no-hub\n    hub,\n};\nuse std::fmt;\n")
+    .write("api/app/db.py", "session = 1\n")
+    .write(
+        "api/app/views.py",
+        "from . import db\nfrom .db import (\n    session,\n    other,\n)\nfrom app import (\n    util,\n    db as database,\n)\nimport os as o, app.db\nfrom app import dbx\nfrom . import *\n",
+    );
+    let rep = r.run(Mode::Tree, None);
+    let at = |id: &str| {
+        one(&rep, id).violations.iter().map(|v| format!("{}:{}", v.path, v.line.unwrap())).collect::<Vec<_>>()
+    };
+    assert_eq!(at("no-hub"), ["core/src/a.rs:3", "core/src/b.rs:1", "core/src/c.rs:1", "core/src/c.rs:2"]);
+    let views: Vec<String> = [1, 2, 8, 10].iter().map(|l| format!("api/app/views.py:{l}")).collect();
+    assert_eq!(at("no-db"), views);
+    assert!(one(&rep, "no-hub").violations[0].message.contains("imports `crate::hub::state`"));
+}
+
+#[test]
 fn require_file_and_forbid_file() {
     let r = Repo::new("rf");
     r.write(".gittem/checks.yaml", "checks:\n  - id: readme\n    kind: require_file\n    dirs: 'packages/*'\n    file: [README.md, README]\n  - id: no-npm-lock\n    kind: forbid_file\n    paths: [package-lock.json, '.env']\n  - id: has-license\n    kind: require_file\n    dirs: '.'\n    file: 'LICENSE*'\n")

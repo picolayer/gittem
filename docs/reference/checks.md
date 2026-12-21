@@ -41,9 +41,9 @@ Globs are relative to the project root. `*` stays inside one directory. `**` cro
 | `commit_message` | `convention` (`conventional`, the default), `types` (list), `max_header` (default 100) | a commit of the change has a message that doesn't follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope)!: description`, a blank line before the body, `BREAKING CHANGE:` in capitals. `types` lists the types allowed (default: feat, fix, perf, refactor, docs, test, build, ci, chore, style, revert; an empty list allows any word). `paths` doesn't apply. Each bad commit is reported with its first line and what to change. Merge commits and `git revert`'s own messages aren't checked; `fixup!` commits fail, to be squashed before merging. |
 
 How `forbid_import` reads imports (line-based, no build needed):
-- Rust: `use` and `extern crate`, plus `include!`, `include_str!` and `include_bytes!`, and `#[path]`.
+- Rust: `use`, each path of a group (`use crate::{hub::state, util}`) on its own, and `extern crate`, plus `include!`, `include_str!` and `include_bytes!`, and `#[path]`.
 - TS/JS: `import ... from`, bare `import "x"`, `export ... from`, `require()` and `import()`.
-- Python: `import` and `from ... import`, relative imports included.
+- Python: `import` and `from ... import`, relative imports included; `from app import db` counts as `app` and as `app.db`.
 - Go: `import` lines and blocks.
 
 Each entry in `modules` matches whole segments: `lodash` matches `lodash/fp` but not `lodash-es`, and `crate::hub` matches `crate::hub::state`. Entries can also be globs. Relative imports are resolved to a repo path before matching, so `../pages/x` from `web/src/components` matches `web/src/pages`. `aliases: { '@/': 'web/src/' }` does the same for path aliases.
