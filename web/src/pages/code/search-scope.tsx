@@ -14,18 +14,16 @@ import {
 /** Preview of org-wide and history search (spec §5.6). Sample data, independent of the live index. */
 export function SearchScopeResults({
   scope,
-  query,
 }: {
   scope: Exclude<SearchScope, "This repo">
-  query: string
 }) {
-  const shownQuery = query.trim() || "retry"
   return (
     <div className="flex flex-col gap-3">
       <PreviewBanner>
-        Sample results for “{shownQuery}”. Search will cover text, regex,
-        symbols, structural patterns and semantic queries across every repo you
-        can read, and the same search is an MCP tool for agents.
+        Sample results, not from your code and not for what you typed. Search
+        will cover text, regex, symbols, structural patterns and semantic
+        queries across every repo you can read, and the same search is an MCP
+        tool for agents.
       </PreviewBanner>
       {scope === "All repos" ? (
         <Card className="gap-0 py-0">

@@ -2,7 +2,6 @@ import { WandSparklesIcon } from "lucide-react"
 import type { RulesReport } from "@/api/types"
 import { Mono } from "@/components/app/page"
 import { PreviewBadge, PreviewOnly, SoonButton } from "@/components/app/preview"
-import { useShowPreviews } from "@/lib/prefs"
 import {
   Table,
   TableBody,
@@ -13,22 +12,8 @@ import {
 } from "@/components/ui/table"
 import { AgentChip, EnforcedBadge } from "./shared"
 
-/** Deterministic sample numbers for the rule-effectiveness preview. */
-function sample(norm: string): [number, number] {
-  let h = 2166136261
-  for (let i = 0; i < norm.length; i++)
-    h = Math.imul(h ^ norm.charCodeAt(i), 16777619)
-  const applied = Math.abs(h) % 48
-  const useful =
-    applied === 0
-      ? 0
-      : Math.round(applied * (0.35 + ((Math.abs(h) >> 8) % 60) / 100))
-  return [applied, Math.min(useful, applied)]
-}
-
 export function Unified({ rules }: { rules: RulesReport }) {
   const total = rules.agents.filter((a) => a.has_instructions).length
-  const samples = useShowPreviews()
   return (
     <div className="flex flex-col gap-4">
       <PreviewOnly>
@@ -60,27 +45,13 @@ export function Unified({ rules }: { rules: RulesReport }) {
               <TableHead>Rule</TableHead>
               <TableHead>From</TableHead>
               <TableHead className="text-right">Agents</TableHead>
-              {samples && (
-                <>
-                  <TableHead className="text-right">
-                    <span className="inline-flex items-center gap-1.5">
-                      Applied <PreviewBadge label="sample" />
-                    </span>
-                  </TableHead>
-                  <TableHead className="text-right">
-                    <span className="inline-flex items-center gap-1.5">
-                      Useful <PreviewBadge label="sample" />
-                    </span>
-                  </TableHead>
-                </>
-              )}
             </TableRow>
           </TableHeader>
           <TableBody>
             {rules.unified.length === 0 && (
               <TableRow>
                 <TableCell
-                  colSpan={samples ? 5 : 3}
+                  colSpan={3}
                   className="py-8 text-center text-muted-foreground"
                 >
                   No rules found.
@@ -88,7 +59,6 @@ export function Unified({ rules }: { rules: RulesReport }) {
               </TableRow>
             )}
             {rules.unified.map((r, i) => {
-              const [applied, useful] = sample(r.norm)
               return (
                 <TableRow key={i}>
                   <TableCell className="max-w-[36rem] whitespace-normal">
@@ -121,29 +91,23 @@ export function Unified({ rules }: { rules: RulesReport }) {
                   <TableCell className="text-right align-top font-mono tabular-nums">
                     {r.agents.length}/{total}
                   </TableCell>
-                  {samples && (
-                    <>
-                      <TableCell className="text-right align-top font-mono text-muted-foreground tabular-nums">
-                        {applied}
-                      </TableCell>
-                      <TableCell className="text-right align-top font-mono text-muted-foreground tabular-nums">
-                        {useful}
-                      </TableCell>
-                    </>
-                  )}
                 </TableRow>
               )
             })}
           </TableBody>
         </Table>
       </div>
-      {samples && (
-        <p className="text-xs text-muted-foreground">
-          Applied / Useful are sample numbers. Planned: count how often each
-          rule shaped an agent's action in a session and whether the result was
-          kept, so stale rules can be pruned.
-        </p>
-      )}
+      <PreviewOnly>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-dashed px-4 py-3 text-xs text-muted-foreground">
+          <PreviewBadge label="sample" />
+          <span className="text-foreground">Use pnpm, not npm</span>
+          <span className="font-mono">applied 31 · useful 24</span>
+          <span>
+            An invented rule. Planned: count how often each of your rules shaped
+            what an agent did, and whether the result was kept.
+          </span>
+        </div>
+      </PreviewOnly>
     </div>
   )
 }

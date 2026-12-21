@@ -17,6 +17,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command"
 import { useTheme } from "@/components/theme-provider"
+import { useShowPreviews } from "@/lib/prefs"
 import { ALL_NAV, ALL_ROADMAP } from "@/nav"
 import { NodeKindIcon, StatusDot } from "./status"
 import { toast } from "sonner"
@@ -32,6 +33,7 @@ export function CommandPalette({
   const navigate = useNavigate()
   const nodes = useHub((s) => s.nodes)
   const { theme, setTheme } = useTheme()
+  const previews = useShowPreviews()
   const [query, setQuery] = useState("")
   const [symbols, setSymbols] = useState<CodeSymbol[]>([])
 
@@ -92,7 +94,7 @@ export function CommandPalette({
               </CommandItem>
             ))}
           </CommandGroup>
-          {query.trim() && (
+          {previews && query.trim() && (
             <CommandGroup heading="Roadmap (previews)">
               {ALL_ROADMAP.map((n) => (
                 <CommandItem

@@ -10,7 +10,7 @@ import {
 } from "lucide-react"
 
 import { api } from "@/api/client"
-import { usePrefs } from "@/lib/prefs"
+import { usePrefs, useShowPreviews } from "@/lib/prefs"
 import { currentProjectId, useHub } from "@/api/store"
 import type { CodeSymbol } from "@/api/types"
 import { useApi } from "@/api/use-api"
@@ -290,8 +290,11 @@ export function SymbolsTab({ active = true }: { active?: boolean }) {
   const debounced = useDeferredValue(q)
   const selected = params.get("symbol")
   const scopeParam = params.get("scope")
-  const scope: SearchScope =
-    scopeParam === "repos"
+  // The other scopes are planned and show samples: only with previews on.
+  const previews = useShowPreviews()
+  const scope: SearchScope = !previews
+    ? "This repo"
+    : scopeParam === "repos"
       ? "All repos"
       : scopeParam === "history"
         ? "History"
@@ -315,37 +318,39 @@ export function SymbolsTab({ active = true }: { active?: boolean }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-6">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Segmented
-            value={scope}
-            options={SEARCH_SCOPES}
-            onChange={(v) =>
-              update({
-                scope:
-                  v === "All repos"
-                    ? "repos"
-                    : v === "History"
-                      ? "history"
-                      : null,
-              })
-            }
-            render={(v) => (
-              <>
-                {v}
-                {v !== "This repo" && (
-                  <span className="rounded border px-1 text-[9px] tracking-wide text-muted-foreground uppercase">
-                    preview
-                  </span>
-                )}
-              </>
-            )}
-          />
-          <span className="text-xs text-muted-foreground">
-            {scope === "This repo"
-              ? "Live index on this hub"
-              : "Sample results: search across every repo, branch and commit is planned"}
-          </span>
-        </div>
+        {previews && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented
+              value={scope}
+              options={SEARCH_SCOPES}
+              onChange={(v) =>
+                update({
+                  scope:
+                    v === "All repos"
+                      ? "repos"
+                      : v === "History"
+                        ? "history"
+                        : null,
+                })
+              }
+              render={(v) => (
+                <>
+                  {v}
+                  {v !== "This repo" && (
+                    <span className="rounded border px-1 text-[9px] tracking-wide text-muted-foreground uppercase">
+                      preview
+                    </span>
+                  )}
+                </>
+              )}
+            />
+            <span className="text-xs text-muted-foreground">
+              {scope === "This repo"
+                ? "Live index on this hub"
+                : "Sample results: search across every repo, branch and commit is planned"}
+            </span>
+          </div>
+        )}
         <div className="relative">
           <SearchIcon className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -364,7 +369,7 @@ export function SymbolsTab({ active = true }: { active?: boolean }) {
           />
         </div>
         {scope !== "This repo" ? (
-          <SearchScopeResults scope={scope} query={debounced} />
+          <SearchScopeResults scope={scope} />
         ) : (
           <Card className="gm-scroll min-h-0 flex-1 overflow-auto py-0">
             <Table containerClassName="overflow-visible">
