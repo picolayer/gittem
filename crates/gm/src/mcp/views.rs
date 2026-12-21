@@ -175,7 +175,7 @@ pub(super) fn dead_view(r: &Value, path: &str, kind: &str) -> Value {
 }
 
 /// The comments analysis for an agent: totals, then up to 60 items per kind asked for.
-pub(super) fn comments_view(r: &Value, kind: &str, path: &str, tests: bool) -> Value {
+pub(super) fn comments_view(r: &Value, kind: &str, path: &str, tests: bool, args: &Value) -> Value {
     let keep = |it: &Value| {
         (tests || it["test"].as_bool() != Some(true))
             && (path.is_empty() || it["path"].as_str().is_some_and(|p| p.starts_with(path)))
@@ -186,7 +186,6 @@ pub(super) fn comments_view(r: &Value, kind: &str, path: &str, tests: bool) -> V
             .map(|a| {
                 a.iter()
                     .filter(|it| keep(it))
-                    .take(60)
                     .map(|it| {
                         let mut o = serde_json::Map::new();
                         o.insert("at".into(), json!(format!("{}:{}", it["path"].as_str().unwrap_or(""), it["line"])));
@@ -235,7 +234,9 @@ pub(super) fn comments_view(r: &Value, kind: &str, path: &str, tests: bool) -> V
         ));
     }
     let kinds: Vec<&str> = if kind.is_empty() { vec!["placeholders", "markers"] } else { vec![kind] };
-    for k in kinds {
+    // Each list gets its share of the answer's budget; `offset`, `limit` and `detail` page them.
+    let share = super::budget::BUDGET / kinds.len();
+    for k in kinds.iter().copied() {
         let v = match k {
             "markers" => list("markers", &["kind", "text", "owner", "issue"]),
             "placeholders" => list("placeholders", &["text"]),
@@ -245,7 +246,10 @@ pub(super) fn comments_view(r: &Value, kind: &str, path: &str, tests: bool) -> V
             "undocumented" => list("undocumented", &["name", "kind", "used_by"]),
             _ => continue,
         };
-        out[k] = v;
+        let items = v.as_array().cloned().unwrap_or_default();
+        let (shown, page) = super::budget::page(items, args, 500, share, &k.replace('_', " "));
+        out[k] = json!(shown);
+        out[format!("{k}_page")] = page;
     }
     out
 }

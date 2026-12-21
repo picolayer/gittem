@@ -427,7 +427,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
         }
         "comments" => {
             let q = format!("/comments?path={}{}", urlencode(&s("path")), proj(args, false));
-            comments_view(&c.get(&q).await?, &s("kind"), &s("path"), args["tests"].as_bool() == Some(true))
+            comments_view(&c.get(&q).await?, &s("kind"), &s("path"), args["tests"].as_bool() == Some(true), args)
         }
         "conflicts" => {
             let here = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();

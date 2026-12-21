@@ -23,6 +23,9 @@ pub enum Cmd {
         /// Compare this one commit with its parent instead of the working tree with the base.
         #[arg(long)]
         rev: Option<String>,
+        /// List every change, not only the first 40.
+        #[arg(long)]
+        all: bool,
         #[arg(long)]
         json: bool,
     },
@@ -31,6 +34,9 @@ pub enum Cmd {
     Check {
         #[arg(long)]
         base: Option<String>,
+        /// List every change, not only the first 40.
+        #[arg(long)]
+        all: bool,
         #[arg(long)]
         json: bool,
     },
@@ -79,17 +85,17 @@ pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
     let root = git::read(repo, &["rev-parse", "--show-toplevel"])
         .map(|s| PathBuf::from(s.trim()))
         .with_context(|| format!("{} is not in a git checkout", repo.display()))?;
-    match cmd.unwrap_or(Cmd::Diff { base: None, rev: None, json: false }) {
-        Cmd::Diff { base, rev, json } => {
+    match cmd.unwrap_or(Cmd::Diff { base: None, rev: None, all: false, json: false }) {
+        Cmd::Diff { base, rev, all, json } => {
             let d = diff(&root, base.as_deref(), rev.as_deref())?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&d)?);
             } else {
-                print!("{}", render_diff(&d));
+                print!("{}", render_diff(&d, all));
             }
             Ok(0)
         }
-        Cmd::Check { base, json } => {
+        Cmd::Check { base, all, json } => {
             let d = diff(&root, base.as_deref(), None)?;
             let c = check(&root, &d);
             if json {
@@ -103,7 +109,7 @@ pub fn run(repo: &Path, cmd: Option<Cmd>) -> Result<i32> {
                     println!("changelog: ok ({entries} for a {}-level change)", d.bump.name());
                 }
             } else {
-                print!("{}", render_diff(&d));
+                print!("{}", render_diff(&d, all));
                 for p in &c.problems {
                     println!("changelog: {p}");
                 }

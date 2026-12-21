@@ -45,7 +45,7 @@ Answering for the defaults instead (`why` without its `anchor` explains the whol
 
 ## Long answers come a page at a time
 
-Tools whose answers can run to hundreds of kilobytes on a large repository (`agent_rules`, `changelog`, `design_system` with `issues`, `file_outline`) answer with a summary with counts first, then as much of the list as fits in about 8 KB. The page says what it holds and, when there is more, the `next_offset` to pass as `offset` for the next one. `limit` sets the page's length instead; `detail: true` returns everything, unpaged. `list_nodes` gives each machine's CPU and memory history as min, average, max and last unless `detail: true`. From the command line: `gm tool agent_rules offset=25`.
+Tools whose answers can run to hundreds of kilobytes on a large repository (`agent_rules`, `changelog`, `comments`, `design_system` with `issues`, `file_outline`) answer with a summary with counts first, then as much of the list as fits in about 8 KB. The page says what it holds and, when there is more, the `next_offset` to pass as `offset` for the next one. `limit` sets the page's length instead; `detail: true` returns everything, unpaged. `list_nodes` gives each machine's CPU and memory history as min, average, max and last unless `detail: true`. From the command line: `gm tool agent_rules offset=25`.
 
 ## Tools at a glance
 
@@ -813,6 +813,7 @@ Suppressions are judged against the project's own checker for each file: one it 
 | `kind` | string | `markers`, `placeholders`, `commented_out`, `suppressions`, `stale` or `undocumented` (default: placeholders and markers) |
 | `path` | string | only this folder or file: totals and items count only what is under it |
 | `tests` | boolean | include test files |
+| `offset`, `limit`, `detail` | | each list comes in a page sharing about 8 KB (`markers_page`, `placeholders_page`, …); `detail: true` lists everything |
 | `project` | string | optional |
 
 ```json
@@ -822,10 +823,9 @@ Suppressions are judged against the project's own checker for each file: one it 
  "suppressions_judged_by":["python lint: ruff","python typecheck: ty"],
  "hint":"2 suppression comments (2 outside tests) do nothing under the project's own checkers (`inert` says why): …",
  "placeholders":[],
- "markers":[{"at":"crates/gm/src/comments.rs:32","kind":"TODO","text":"…"}]}
+ "placeholders_page":{"total":0,"offset":0,"shown":0},
+ "markers":[{"at":"crates/gm/src/comments.rs:32","kind":"TODO","text":"…"}],"markers_page":{"total":1,"offset":0,"shown":1}}
 ```
-
-Up to 60 items per kind.
 
 ### `dead_code`
 

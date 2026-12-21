@@ -896,8 +896,8 @@ gm changelog [diff|check|add|pending|release] [--repo <PATH>]
 
 | Subcommand | What it does |
 |---|---|
-| `diff` (default) | Public declarations, routes and migrations the change adds, removes or changes, and the version bump that asks for. `--base <REF>` (default: [the base branch](#the-base-branch)), `--rev <SHA>` for one commit against its parent, `--json`. |
-| `check` | Exit `1` when the change moves the public surface without an entry, or can break callers and no entry says whether it does; prints a draft entry. `--base`, `--json`. |
+| `diff` (default) | Public declarations, routes and migrations the change adds, removes or changes, and the version bump that asks for. `--base <REF>` (default: [the base branch](#the-base-branch)), `--rev <SHA>` for one commit against its parent, `--json`. Lists the first 40 changes, the biggest bumps first; `--all` lists every one. |
+| `check` | Exit `1` when the change moves the public surface without an entry, or can break callers and no entry says whether it does; prints a draft entry. `--base`, `--all`, `--json`. |
 | `add [TEXT]` | Write this branch's entry in `.gittem/changes/`. `-t/--type` (`added`, `changed`, `deprecated`, `removed`, `fixed`, `security`), `--breaking` or `--not-breaking`, `--scope`, `--id` (file name; default the branch). Without TEXT or `--type`, both come from the change. |
 | `pending` | The entries waiting for a release and the version they ask for, and what the commits since the last release tag ask for (read as Conventional Commits). `--json`. |
 | `release` | Fold the entries into `CHANGELOG.md` under the next version and delete them; set the version in the files under `release: files:` (and Cargo.lock); keep the compare links current; print the commands to commit, tag and push it. `--version` to set it, `--dry-run` to change nothing, `--json`. See [Releases](../guide/changelog.md#releases). |

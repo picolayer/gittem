@@ -456,7 +456,11 @@ pub fn diff(root: &Path, base: Option<&str>, rev: Option<&str>) -> Result<Semant
     Ok(d)
 }
 
-pub fn render_diff(d: &SemanticDiff) -> String {
+/// How many items the text output lists before it says how many more there are.
+pub const SHOWN: usize = 40;
+
+/// The diff as text: every item with `all`, else the first [`SHOWN`] (the biggest bumps first).
+pub fn render_diff(d: &SemanticDiff, all: bool) -> String {
     let mut s = format!(
         "{} against {}{}: {} files changed\n",
         d.head,
@@ -473,7 +477,8 @@ pub fn render_diff(d: &SemanticDiff) -> String {
             "No change to the public surface: no new, removed or changed public declarations, routes or migrations.\n",
         );
     }
-    for i in &d.items {
+    let shown = if all { d.items.len() } else { d.items.len().min(SHOWN) };
+    for i in &d.items[..shown] {
         let what = match (&i.before, &i.after) {
             (Some(b), Some(a)) => format!("{b}  ->  {a}"),
             (None, Some(a)) => a.clone(),
@@ -482,7 +487,14 @@ pub fn render_diff(d: &SemanticDiff) -> String {
         };
         s.push_str(&format!("  {:<5} {:<7} {:<10} {}  {}\n", i.bump.name(), i.change, i.kind, i.path, what));
     }
-    if d.more > 0 {
+    let left = d.items.len() - shown;
+    if left > 0 {
+        s.push_str(&format!(
+            "  ... and {} more: --all lists them{}\n",
+            left + d.more,
+            if d.more > 0 { format!(" (the first {})", d.items.len()) } else { String::new() }
+        ));
+    } else if d.more > 0 {
         s.push_str(&format!("  ... and {} more\n", d.more));
     }
     s.push_str(&format!("Version bump it asks for: {}\n", d.bump.name()));
@@ -495,6 +507,30 @@ pub fn render_diff(d: &SemanticDiff) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The text lists the first items and says how to see the rest; `--all` lists every one.
+    #[test]
+    fn text_output_lists_the_first_items() {
+        let item = |i: usize| Item {
+            kind: "api",
+            change: "added",
+            path: "src/lib.rs".into(),
+            name: format!("f{i}"),
+            before: None,
+            after: Some(format!("pub fn f{i}()")),
+            bump: Bump::Minor,
+        };
+        let d = SemanticDiff {
+            head: "working tree".into(),
+            items: (0..SHOWN + 5).map(item).collect(),
+            ..Default::default()
+        };
+        let short = render_diff(&d, false);
+        assert!(short.contains("pub fn f39()") && !short.contains("pub fn f40()"), "{short}");
+        assert!(short.contains("... and 5 more: --all lists them\n"), "{short}");
+        let all = render_diff(&d, true);
+        assert!(all.contains("pub fn f44()") && !all.contains("more"), "{all}");
+    }
 
     #[test]
     fn public_surface_per_language() {

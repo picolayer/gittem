@@ -473,8 +473,8 @@ fn own_tools() -> Value {
         },
         {
             "name": "comments",
-            "description": "Comments that need attention in the project: TODO/FIXME/HACK markers (with owner and issue), placeholders left instead of code (\"... rest of the code unchanged\"), commented-out code, lint and type-check suppressions (eslint-disable, noqa, ts-ignore, #[allow]) by rule, comments naming functions that no longer exist, and the most used public code without a doc comment. Call it before cleaning up a folder or to check you left no placeholder. kind narrows to markers | placeholders | commented_out | suppressions | stale | undocumented; path keeps items under that folder or file; tests: true includes test files.",
-            "inputSchema": { "type": "object", "properties": { "kind": { "type": "string", "enum": ["markers", "placeholders", "commented_out", "suppressions", "stale", "undocumented"] }, "path": { "type": "string" }, "tests": { "type": "boolean" }, "project": project } }
+            "description": "Comments that need attention in the project: TODO/FIXME/HACK markers (with owner and issue), placeholders left instead of code (\"... rest of the code unchanged\"), commented-out code, lint and type-check suppressions (eslint-disable, noqa, ts-ignore, #[allow]) by rule, comments naming functions that no longer exist, and the most used public code without a doc comment. Call it before cleaning up a folder or to check you left no placeholder. kind narrows to markers | placeholders | commented_out | suppressions | stale | undocumented; path keeps items under that folder or file; tests: true includes test files. Totals come first, then a page of each list; offset and limit page through them, detail: true returns them whole.",
+            "inputSchema": { "type": "object", "properties": { "kind": { "type": "string", "enum": ["markers", "placeholders", "commented_out", "suppressions", "stale", "undocumented"] }, "path": { "type": "string" }, "tests": { "type": "boolean" }, "offset": offset, "limit": limit, "detail": detail, "project": project } }
         },
         {
             "name": "conflicts",
