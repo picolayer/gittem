@@ -174,7 +174,7 @@ sccache (WebDAV backend), Bazel's and Gradle's HTTP caches can use the same endp
 
 ## How it works
 
-- **Identity:** one ed25519 key per hub. Every request between hubs is signed (method, path, time, and a hash of the body) and checked against the pinned key. Requests older than 5 minutes are refused. There is no shared team secret.
+- **Identity:** one ed25519 key per hub. Every request between hubs is signed (the hub it is for, method, path, time, a one-time number and a hash of the body) and checked against the pinned key. A request older than 5 minutes, sent to another hub or sent twice is refused. Paired hubs need versions that sign the same way: after 0.1.1, update them together. There is no shared team secret.
 - **The shared log:** messages, tasks, claims, updates, leases and releases are events in an append-only log per author. Each event is signed by its author.
 - **Sync:** hubs pull each other's logs every 3 seconds, and nudge each other right after writing, so delivery takes well under a second. A hub accepts from a teammate only that teammate's own events, in order, with valid signatures.
 - **State:** the board, inboxes and leases are folds over all logs in (Lamport clock, author) order, the same on every hub.
@@ -187,7 +187,7 @@ sccache (WebDAV backend), Bazel's and Gradle's HTTP caches can use the same endp
 - **What is shared.** Branch names, PR numbers, agent names and changed paths of in-flight work, only in repos with an origin remote. Never file contents, diffs, job output or secrets. Turn paths off in People. `private_repos` in `~/.gittem/team/settings.json` shares nothing from a repo.
 - **Messages carry no authority.** They are signed, so you know who sent one, but they never run a job or approve anything, and agents are told to treat them as requests from other people.
 - **Build outputs need trust.** A forged build entry would be code you run, so entries are only used from hubs you switched on. Blobs and parse packs are checked by hash, or carry no code.
-- **Removing someone.** Remove on their card in Team → People, or `gm team remove <name>` (`DELETE /api/team/peers/<id>`), takes them out of your hub's list. Each teammate removes them on their own hub.
+- **Removing someone.** Remove on their card in Team → People, or `gm team remove <name>` (`DELETE /api/team/peers/<id>`), takes them out of your hub's list, and your hub refuses them until you pair again with a new invite: neither an introduction from another teammate nor an invite you made earlier brings them back. Each teammate removes them on their own hub.
 
 ## Limits
 

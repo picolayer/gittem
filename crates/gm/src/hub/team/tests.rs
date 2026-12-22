@@ -186,7 +186,7 @@ fn a_remote_added_later_is_seen() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-fn peer(id: &str, user: &str, introduced_by: Option<&str>) -> Peer {
+pub(super) fn peer(id: &str, user: &str, introduced_by: Option<&str>) -> Peer {
     Peer {
         id: id.into(),
         user: user.into(),
@@ -211,4 +211,37 @@ fn a_team_of_three_hubs_can_be_listed() {
     std::thread::spawn(move || tx.send(overview(&hub)));
     let v = rx.recv_timeout(std::time::Duration::from_secs(20)).expect("the overview answers");
     assert_eq!(v["peers"][1]["introduced_by"], "ann");
+}
+
+/// Someone removed comes back with an invite made since, and with nothing they had before.
+#[test]
+fn a_removed_teammate_needs_a_new_invite() {
+    let hub = crate::hub::Hub::new("t".into(), "tok".into(), None);
+    let t = &hub.team;
+    *t.url.write().unwrap() = Some("http://203.0.113.9:7421".into());
+    let (ann, bob) = (Identity::for_test(51), Identity::for_test(52));
+    t.peers.lock().unwrap().push(peer(&ann.id, "ann", None));
+    let hello = serde_json::json!({
+        "id": bob.id, "user": "bob", "hub_name": "b", "url": "", "introduced_by": ann.id,
+        "intro": ann.sign(format!("introduce:{}", bob.id).as_bytes()),
+    });
+    let invite = || {
+        let v = create_invite(&hub).unwrap()["invite"].as_str().unwrap().to_string();
+        v.rsplit_once('#').unwrap().1.split_once('.').unwrap().0.to_string()
+    };
+    let pair = |code: String| {
+        let (id, user) = (bob.id.clone(), "bob".to_string());
+        accept_pair(&hub, &bob.id, PairReq { code, id, user, hub_name: "b".into(), url: "".into(), demo: false })
+    };
+    accept_hello(&hub, &bob.id, &hello).unwrap();
+    let old = invite();
+    assert!(t.remove_peer(&bob.id));
+    assert!(accept_hello(&hub, &bob.id, &hello).unwrap_err().contains("removed you"));
+    assert!(pair(old).is_err(), "an invite from before the removal");
+    assert!(!t.is_peer(&bob.id));
+    assert!(Team::load().removed_at(&bob.id).is_some(), "kept over a restart");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    pair(invite()).unwrap();
+    assert!(t.is_peer(&bob.id) && t.removed_at(&bob.id).is_none());
+    accept_hello(&hub, &bob.id, &hello).unwrap();
 }

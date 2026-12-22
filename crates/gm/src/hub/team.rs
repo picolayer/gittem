@@ -244,6 +244,7 @@ pub struct WorkItem {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Invite {
     code: String,
+    created_at: u64,
     expires_at: u64,
 }
 
@@ -270,6 +271,10 @@ pub struct Team {
     /// Advertised team URL (from `--team-url`, `--team-listen` or the identity file).
     pub url: RwLock<Option<String>>,
     pub peers: Mutex<Vec<Peer>>,
+    /// Hubs removed here, and when (ms): only an invite made since brings one back.
+    removed: Mutex<HashMap<String, u64>>,
+    /// Teammates' requests answered while their time still counts: (sender, nonce) → their time.
+    answered: Mutex<HashMap<(String, String), u64>>,
     /// Every author's log, by author id, in seq order.
     logs: Mutex<HashMap<String, Vec<TeamEvent>>>,
     lamport: AtomicU64,
@@ -342,6 +347,10 @@ impl Team {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        let removed: HashMap<String, u64> = std::fs::read(dir.join("removed.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         let settings: Settings = std::fs::read(dir.join("settings.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
@@ -383,6 +392,8 @@ impl Team {
             demo: std::env::var("GITTEM_DEMO").is_ok_and(|v| !v.is_empty() && v != "0"),
             url: RwLock::new(url),
             peers: Mutex::new(peers),
+            removed: Mutex::new(removed),
+            answered: Default::default(),
             logs: Mutex::new(logs),
             lamport: AtomicU64::new(lamport),
             presence: Default::default(),
@@ -446,6 +457,23 @@ impl Team {
         self.pull_now.notify_waiters();
     }
 
+    fn save_removed(&self, r: &HashMap<String, u64>) {
+        write_private(&self.dir.join("removed.json"), &serde_json::to_vec_pretty(r).unwrap_or_default());
+    }
+
+    /// When this hub removed `id`, if it did.
+    fn removed_at(&self, id: &str) -> Option<u64> {
+        self.removed.lock().unwrap().get(id).copied()
+    }
+
+    /// A person paired with `id` again: it counts as a teammate like any other.
+    fn forget_removal(&self, id: &str) {
+        let mut r = self.removed.lock().unwrap();
+        if r.remove(id).is_some() {
+            self.save_removed(&r);
+        }
+    }
+
     pub fn remove_peer(&self, id: &str) -> bool {
         let removed = {
             let mut ps = self.peers.lock().unwrap();
@@ -454,6 +482,11 @@ impl Team {
             ps.len() != n
         };
         if removed {
+            {
+                let mut r = self.removed.lock().unwrap();
+                r.insert(id.to_string(), now_ms());
+                self.save_removed(&r);
+            }
             self.presence.lock().unwrap().remove(id);
             self.save_peers();
             self.bump();

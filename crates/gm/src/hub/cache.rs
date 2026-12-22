@@ -181,7 +181,8 @@ pub async fn cas_get(hub: &SharedHub, h: &str) -> Option<Vec<u8>> {
     }
     let peers = hub.team.peers.lock().unwrap().clone();
     for p in peers.iter().filter(|p| p.last_error.is_none()) {
-        let Ok(r) = team::signed(&hub.team, reqwest::Method::GET, &p.url, &format!("/team/cas/{h}"), None).await else {
+        let Ok(r) = team::signed(&hub.team, reqwest::Method::GET, &p.id, &p.url, &format!("/team/cas/{h}"), None).await
+        else {
             continue;
         };
         let Ok(b) = r.bytes().await else { continue };
@@ -214,7 +215,8 @@ pub async fn ac_get(hub: &SharedHub, k: &str) -> Option<AcEntry> {
     }
     let peers = hub.team.peers.lock().unwrap().clone();
     for p in peers.iter().filter(|p| p.last_error.is_none()) {
-        let Ok(r) = team::signed(&hub.team, reqwest::Method::GET, &p.url, &format!("/team/ac/{k}"), None).await else {
+        let Ok(r) = team::signed(&hub.team, reqwest::Method::GET, &p.id, &p.url, &format!("/team/ac/{k}"), None).await
+        else {
             continue;
         };
         let Ok(e) = r.json::<AcEntry>().await else { continue };
@@ -283,9 +285,15 @@ pub async fn pull_parse_packs(hub: &SharedHub, timeout: std::time::Duration) {
             let name = file.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
             for peer in &peers {
                 let t = std::time::Instant::now();
-                let Ok(r) =
-                    team::signed(&hub.team, reqwest::Method::GET, &peer.url, &format!("/team/parse/{name}"), None)
-                        .await
+                let Ok(r) = team::signed(
+                    &hub.team,
+                    reqwest::Method::GET,
+                    &peer.id,
+                    &peer.url,
+                    &format!("/team/parse/{name}"),
+                    None,
+                )
+                .await
                 else {
                     continue;
                 };

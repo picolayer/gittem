@@ -58,7 +58,7 @@ pub fn feed(hub: &Hub, since: u64) -> Value {
 async fn pull_one(hub: &SharedHub, peer: &Peer) -> anyhow::Result<usize> {
     let t = &hub.team;
     let since = t.head(&peer.id);
-    let r = signed(t, reqwest::Method::GET, &peer.url, &format!("/team/feed?since={since}"), None).await?;
+    let r = signed(t, reqwest::Method::GET, &peer.id, &peer.url, &format!("/team/feed?since={since}"), None).await?;
     let v: Value = r.json().await?;
     let presence: Presence = serde_json::from_value(v["presence"].clone()).unwrap_or_default();
     anyhow::ensure!(presence.id == peer.id, "the hub at {} answered with another identity", peer.url);

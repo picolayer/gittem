@@ -87,7 +87,7 @@ pub fn post(hub: &SharedHub, p: Post) -> Result<TeamEvent, String> {
     for peer in peers {
         let hub = hub.clone();
         tokio::spawn(async move {
-            let _ = signed(&hub.team, reqwest::Method::POST, &peer.url, "/team/nudge", None).await;
+            let _ = signed(&hub.team, reqwest::Method::POST, &peer.id, &peer.url, "/team/nudge", None).await;
         });
     }
     Ok(e)

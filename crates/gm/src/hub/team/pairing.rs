@@ -20,7 +20,7 @@ pub fn create_invite(hub: &Hub) -> Result<Value, String> {
     {
         let mut inv = t.invites.lock().unwrap();
         inv.retain(|i| i.expires_at > now_ms());
-        inv.push(Invite { code: code.clone(), expires_at });
+        inv.push(Invite { code: code.clone(), created_at: now_ms(), expires_at });
     }
     Ok(json!({ "invite": format!("gittem-invite:{url}#{code}.{}", t.me.id), "expires_at": expires_at, "url": url }))
 }
@@ -81,13 +81,14 @@ pub async fn join(hub: &SharedHub, invite: &str) -> Result<Value, String> {
         demo: t.demo,
     };
     let body = serde_json::to_vec(&req).map_err(|e| e.to_string())?;
-    let r = signed(t, reqwest::Method::POST, &url, "/team/pair", Some(body))
+    let r = signed(t, reqwest::Method::POST, &inviter, &url, "/team/pair", Some(body))
         .await
         .map_err(|e| format!("Couldn't reach {url}: {e}"))?;
     let resp: PairResp = r.json().await.map_err(|e| e.to_string())?;
     if resp.id != inviter || !verify(&inviter, &pair_resp_bytes(&resp), &resp.sig) {
         return Err("The hub that answered isn't the one that made the invite.".into());
     }
+    t.forget_removal(&resp.id);
     t.add_peer(Peer {
         id: resp.id.clone(),
         user: resp.user.clone(),
@@ -101,11 +102,13 @@ pub async fn join(hub: &SharedHub, invite: &str) -> Result<Value, String> {
         demo: resp.demo,
     });
     let mut introduced = 0;
-    for p in resp.team.into_iter().filter(|p| p.id != t.me.id) {
+    // Someone removed here stays removed, whoever's team they are in.
+    for p in resp.team.into_iter().filter(|p| p.id != t.me.id && t.removed_at(&p.id).is_none()) {
         let hello = json!({ "id": t.me.id, "user": t.me.user, "hub_name": hub.name, "url": t.url.read().unwrap().clone().unwrap_or_default(), "introduced_by": inviter, "intro": resp.intro, "demo": t.demo });
         match signed(
             t,
             reqwest::Method::POST,
+            &p.id,
             &p.url,
             "/team/hello",
             Some(serde_json::to_vec(&hello).unwrap_or_default()),
@@ -139,8 +142,13 @@ pub fn accept_pair(hub: &Hub, signer: &str, req: PairReq) -> Result<PairResp, St
         let Some(i) = inv.iter().position(|i| i.code == req.code && i.expires_at > now) else {
             return Err("invite not found or expired".into());
         };
+        // An invite they were sent before they were removed doesn't bring them back.
+        if t.removed_at(signer).is_some_and(|at| inv[i].created_at <= at) {
+            return Err("this hub removed you since that invite was made: ask for a new one".into());
+        }
         inv.remove(i);
     }
+    t.forget_removal(signer);
     let team = t.peers.lock().unwrap().clone();
     t.add_peer(Peer {
         id: req.id.clone(),
@@ -174,6 +182,10 @@ pub fn accept_hello(hub: &Hub, signer: &str, v: &Value) -> Result<(), String> {
     let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
     if s("id") != signer {
         return Err("hello signed by another key".into());
+    }
+    // An introduction has no date, so one from before the removal would still be valid.
+    if t.removed_at(signer).is_some() {
+        return Err("this hub removed you: ask its owner for an invite".into());
     }
     let by = s("introduced_by");
     if !t.is_peer(&by) || !verify(&by, format!("introduce:{signer}").as_bytes(), &s("intro")) {
