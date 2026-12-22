@@ -745,7 +745,7 @@ fn tick(
                 super::cov::base_moved(hub, &id, &p.path, &head);
             }
             if prev.as_ref().is_some_and(|x| *x != head) {
-                // Each worktree with a change of its own is told what a rebase would bring
+                // Each watched worktree with a change of its own is told what a rebase would bring
                 // in; the move itself goes to the other watches. Tracing takes a moment.
                 let (hub, p, id) = (hub.clone(), p.clone(), id);
                 std::thread::spawn(move || base_moved(&hub, &id, &p.path, p.index().as_deref(), &base, &head));
@@ -823,8 +823,18 @@ fn found(rep: &super::conflicts::ConflictReport) -> Vec<Found> {
     out
 }
 
-/// The default branch moved to `head`: one event per worktree that has a change (does the move
-/// reach it?), then the move itself for every other watch that asked for `base_moved`.
+/// Whether a watch would hear what a base move means for the worktree at `path`. Tracing it takes
+/// seconds in a large repository, so a worktree no one watches is left out.
+fn asks_about(watches: &[Watch], project: &str, path: &str, branch: Option<&str>) -> bool {
+    let mut e = event(project, "base_moved", String::new(), String::new());
+    e.branch = branch.map(String::from);
+    e.involves.push(path.to_string());
+    e.involves.extend(branch.map(String::from));
+    watches.iter().any(|w| matches(w, &e))
+}
+
+/// The default branch moved to `head`: one event per watched worktree that has a change (does the
+/// move reach it?), then the move itself for every other watch that asked for `base_moved`.
 fn base_moved(
     hub: &SharedHub,
     id: &str,
@@ -836,11 +846,13 @@ fn base_moved(
     let short = base.rsplit('/').next().unwrap_or(base).to_string();
     let mut assessed = Vec::new();
     if let Some(idx) = idx {
-        for super::worktrees::Listed { path, branch, prunable, .. } in super::worktrees::list(repo).into_iter().take(16)
-        {
-            if prunable || branch.as_deref() == Some(short.as_str()) {
-                continue;
-            }
+        let watches = hub.watches.list(Some(id));
+        let watched = super::worktrees::list(repo).into_iter().filter(|w| {
+            !w.prunable
+                && w.branch.as_deref() != Some(short.as_str())
+                && asks_about(&watches, id, &w.path.to_string_lossy(), w.branch.as_deref())
+        });
+        for super::worktrees::Listed { path, .. } in watched.take(16) {
             let Some(b) = crate::basemove::assess(&path, idx, &short, head) else { continue };
             let (title, detail) = crate::basemove::describe(&b);
             let mut e = event(id, "base_moved", title, detail);

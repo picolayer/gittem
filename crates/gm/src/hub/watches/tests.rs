@@ -142,4 +142,8 @@ fn matching() {
     assert!(!matches(&on_b, &mine) && !matches(&any, &mine));
     assert!(!matches(&on_a, &moved) && !matches(&by_branch, &moved));
     assert!(matches(&on_b, &moved) && matches(&any, &moved));
+    // Only a worktree someone watches is worth tracing.
+    let ws = [on_b, any, by_branch];
+    assert!(asks_about(&ws, "p", "/wt/b", None) && asks_about(&ws, "p", "/wt/x", Some("fix-a")));
+    assert!(!asks_about(&ws, "p", "/wt/a", Some("other")) && !asks_about(&ws, "q", "/wt/b", None));
 }

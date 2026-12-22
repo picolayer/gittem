@@ -141,7 +141,7 @@ The default set is `merged, closed, ci_failed, ci_passed, approved, changes_requ
 
 ### The base moved: does it matter?
 
-When the default branch moves, the hub traces what it gained since each worktree branched off, and the worktree's own change, through the code index to the test files each reaches. A watch on that worktree (or its branch) gets one `base_moved` event that says which of these it is:
+When the default branch moves, the hub traces what it gained since each watched worktree branched off, and the worktree's own change, through the code index to the test files each reaches. A watch on that worktree (or its branch) gets one `base_moved` event that says which of these it is:
 
 | Verdict | Title | What to do |
 |---|---|---|
