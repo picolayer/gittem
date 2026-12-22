@@ -124,7 +124,7 @@ gm hub --repo ~/src/my-repo                     # hub on 127.0.0.1:7420
 gm node --token <token> --workdir ~/src/my-repo # this machine as a node
 ```
 
-The hub prints a URL like `http://127.0.0.1:7420/?token=<token>`. Open it once: the GUI stores the token and removes it from the address bar. If the token is ever rejected, the GUI asks you to paste it.
+The hub prints a URL like `http://127.0.0.1:7420/?token=<token>`. Open it once: the GUI stores the token and removes it from the address bar. When its output goes to a file, the hub leaves the token out and says where it is (`~/.gittem/hub.token`). If the token is ever rejected, the GUI asks you to paste it.
 
 The hub's token comes from `--token`, else `GITTEM_TOKEN`, else `~/.gittem/hub.token` (created if missing). The other commands read `GITTEM_HUB` and `GITTEM_TOKEN` from the environment, so you can export them once instead of passing `--hub` and `--token` each time.
 

@@ -66,18 +66,34 @@ pub fn load_or_create_token(explicit: Option<String>) -> anyhow::Result<String> 
             return Ok(t);
         }
     }
-    std::fs::create_dir_all(&dir)?;
     let t = format!("gt_{}", uuid::Uuid::new_v4().simple());
-    std::fs::write(&path, &t)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-    }
+    crate::files::write_private(&path, t.as_bytes())?;
     Ok(t)
 }
 
+/// `~/.gittem` holds keys, logs and what agents ran: only its owner reads it. A folder named by
+/// `GITTEM_HOME` keeps the permissions its owner gave it.
+fn close_home_to_others() {
+    #[cfg(unix)]
+    if std::env::var_os("GITTEM_HOME").is_none_or(|d| d.is_empty()) {
+        let dir = gittem_dir();
+        let closed = std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)));
+        if let Err(e) = closed {
+            tracing::warn!("couldn't make {} readable by you only: {e}", dir.display());
+        }
+    }
+}
+
+/// How the start-up lines show the token: in full on a terminal, and not in a log, which others
+/// may read and which outlives the session.
+fn shown_token(token: &str, terminal: bool) -> String {
+    if terminal { token.to_string() } else { "<token>".into() }
+}
+
 pub async fn run(args: HubArgs) -> anyhow::Result<()> {
+    close_home_to_others();
+    let from_file = args.token.is_none() && std::env::var_os("GITTEM_TOKEN").is_none();
     let token = load_or_create_token(args.token)?;
     let hub = Hub::new(args.name, token.clone(), Some(gittem_dir().join("hub-projects.json")));
     hub.load_projects();
@@ -173,8 +189,15 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     if others > 0 {
         println!("  also:   {others} more project(s) from {}", gittem_dir().join("hub-projects.json").display());
     }
-    println!("  GUI:    http://{host}:{}/?token={token}", addr.port());
-    println!("  join:   gm node --hub http://{host}:{} --token {token}", addr.port());
+    let terminal = std::io::IsTerminal::is_terminal(&std::io::stdout());
+    let shown = shown_token(&token, terminal);
+    println!("  GUI:    http://{host}:{}/?token={shown}", addr.port());
+    println!("  join:   gm node --hub http://{host}:{} --token {shown}", addr.port());
+    if !terminal && from_file {
+        println!("  token:  in {}", gittem_dir().join("hub.token").display());
+    } else if !terminal {
+        println!("  token:  the one it was started with (GITTEM_TOKEN or --token)");
+    }
     if !addr.ip().is_loopback() {
         println!("  note:   listening beyond localhost; anyone with the token can run jobs on your nodes");
     }

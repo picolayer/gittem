@@ -202,8 +202,7 @@ async fn ensure_hub(url: &str, token: &str, root: &Path) -> anyhow::Result<bool>
         return Ok(false);
     }
     let listen = url.trim_start_matches("http://").trim_end_matches('/').to_string();
-    let log =
-        std::fs::OpenOptions::new().create(true).append(true).open(crate::sysdetect::gittem_dir().join("hub.log"))?;
+    let log = crate::files::append_private(&crate::sysdetect::gittem_dir().join("hub.log"))?;
     Command::new(std::env::current_exe()?)
         .args(["hub", "--listen", &listen, "--repo"])
         .arg(root)

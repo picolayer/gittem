@@ -56,6 +56,22 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     replace(&tmp, path, || o.open(&tmp)?.write_all(bytes))
 }
 
+/// Open a file only its owner may read, to add to it: a log that can hold tokens or command lines.
+/// One an earlier version left readable by others is closed to them.
+pub fn append_private(path: &Path) -> std::io::Result<std::fs::File> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let mut o = std::fs::OpenOptions::new();
+    o.create(true).append(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    let f = o.open(path)?;
+    #[cfg(unix)]
+    f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    Ok(f)
+}
+
 /// [`write_private`], logging a failure instead of returning it.
 pub fn save_private(path: &Path, bytes: impl AsRef<[u8]>) {
     if let Err(e) = write_private(path, bytes.as_ref()) {
@@ -83,6 +99,19 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "[1]");
         assert_eq!(std::fs::read_dir(f.parent().unwrap()).unwrap().count(), 1, "no temporary file is left");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_log_is_its_owners() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = std::env::temp_dir().join(format!("gm-log-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&f, "a").unwrap();
+        std::fs::set_permissions(&f, PermissionsExt::from_mode(0o644)).unwrap();
+        std::io::Write::write_all(&mut super::append_private(&f).unwrap(), b"b").unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "ab");
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::remove_file(&f).unwrap();
     }
 
     #[test]

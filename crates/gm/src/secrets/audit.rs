@@ -36,11 +36,8 @@ pub(super) fn audit(
         names,
         allowed,
     };
-    let d = dir(root);
-    let wrote = std::fs::create_dir_all(&d).and_then(|()| {
-        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(d.join("audit.jsonl"))?;
-        writeln!(f, "{}", serde_json::to_string(&e).unwrap_or_default())
-    });
+    let wrote = crate::files::append_private(&dir(root).join("audit.jsonl"))
+        .and_then(|mut f| writeln!(f, "{}", serde_json::to_string(&e).unwrap_or_default()));
     if let Err(err) = wrote {
         tracing::warn!("couldn't record this in the secrets audit log: {err}");
     }

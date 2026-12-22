@@ -85,11 +85,13 @@ async function waitForHub(ms = 20000) {
   throw new Error(`hub did not come up on ${HUB}`);
 }
 
-function start(args, label) {
+function start(args, label, env = {}) {
   const logDir = path.join(app.getPath("logs"));
   fs.mkdirSync(logDir, { recursive: true });
-  const log = fs.openSync(path.join(logDir, `${label}.log`), "a");
-  const child = spawn(gmPath(), args, { stdio: ["ignore", log, log], env: { ...process.env } });
+  const file = path.join(logDir, `${label}.log`);
+  const log = fs.openSync(file, "a", 0o600);
+  fs.chmodSync(file, 0o600); // one an earlier version made is readable by others
+  const child = spawn(gmPath(), args, { stdio: ["ignore", log, log], env: { ...process.env, ...env } });
   child.on("exit", (code) => {
     const i = children.indexOf(child);
     if (i >= 0) children.splice(i, 1);
@@ -140,7 +142,8 @@ async function ensureHub({ forceRepo } = {}) {
   stopChildren();
   start(["hub", "--listen", `127.0.0.1:${PORT}`, "--repo", repo], "hub");
   const token = await waitForHub();
-  start(["node", "--hub", HUB, "--token", token, "--workdir", repo], "node");
+  // In the environment: a command line shows in `ps`.
+  start(["node", "--hub", HUB, "--workdir", repo], "node", { GITTEM_TOKEN: token });
   state = { owned: true, repo, error: null };
   return token;
 }

@@ -44,7 +44,7 @@ The data folder is `$GITTEM_HOME`, or `~/.gittem` when it isn't set (see [enviro
 |---|---|---|
 | [`resources.yaml`](#resourcesyaml) | Which resources (a container engine, a database) gittem may start for agents, and when it stops them | Yes |
 | `hub.token` | The hub token (mode 600). `gm hub` and `gm up` create it when no token is given | Only to change the token |
-| `hub.log` | Output of a hub that `gm up` started in the background | No |
+| `hub.log` | Output of a hub that `gm up` started in the background, without its token | No |
 | `hub-projects.json` | The projects the hub serves | No: `gm up` and `gm onboard` add projects |
 | `hub-state.json` | Nodes and recent jobs | No |
 | `hub-watches.json` | Watches | No |
