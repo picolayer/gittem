@@ -54,6 +54,7 @@ fn skip_component(name: &str) -> bool {
             | ".DS_Store"
             | ".idea"
             | ".gradle"
+            | ".dart_tool"
             | "bin"
             | "obj"
     )
