@@ -19,6 +19,7 @@ pub mod state;
 pub mod team;
 mod team_api;
 pub mod watch;
+mod watch_tree;
 pub mod watches;
 pub mod worktrees;
 

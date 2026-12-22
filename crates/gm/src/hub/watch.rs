@@ -16,10 +16,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
-use notify::{EventKind, RecursiveMode, Watcher};
+use notify::EventKind;
 
 use super::projects::Project;
 use super::state::SharedHub;
+use super::watch_tree::{Trees, keep_git};
 use super::worktrees::{self, ACTIVE_MS, Worktree};
 use crate::sysdetect::now_ms;
 
@@ -67,6 +68,15 @@ struct Ignores {
 }
 
 impl Ignores {
+    /// Whether changes in this folder of a checkout matter (see [`classify`]).
+    fn keep(&self, rel: &Path) -> bool {
+        if rel.starts_with(".git") {
+            return keep_git(rel);
+        }
+        let skipped = rel.file_name().and_then(|n| n.to_str()).is_some_and(skip_component);
+        !skipped && !self.ignored(rel)
+    }
+
     /// `rel`: relative to the project root (or to a worktree, which has the same layout).
     fn ignored(&self, rel: &Path) -> bool {
         // The changed path may be a folder, or already gone: try it both as a file and as a
@@ -212,7 +222,7 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
     super::diag::share_through_team_cache(&hub, rt.clone());
     super::diag::reap_leftovers();
     let (tx, rx) = channel::<notify::Event>();
-    let mut watcher = match notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+    let watcher = match notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if let Ok(e) = res {
             let _ = tx.send(e);
         }
@@ -223,6 +233,7 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             return;
         }
     };
+    let mut watcher = Trees::new(watcher);
     let mut watched: HashSet<PathBuf> = HashSet::new();
     let mut cant_watch: HashSet<PathBuf> = HashSet::new();
     let mut projects: HashMap<String, Proj> = HashMap::new();
@@ -250,7 +261,7 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
                 if !keep {
                     for w in &p.wts {
                         if watched.remove(&w.path) {
-                            let _ = watcher.unwatch(&w.path);
+                            watcher.unwatch(&w.path);
                         }
                     }
                 }
@@ -291,15 +302,16 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             let new_paths: HashSet<PathBuf> = fresh.iter().map(|w| w.path.clone()).collect();
             for w in &p.wts {
                 if !new_paths.contains(&w.path) && watched.remove(&w.path) {
-                    let _ = watcher.unwatch(&w.path);
+                    watcher.unwatch(&w.path);
                     crate::untracked::unwatched(&w.path);
+                    cant_watch.clear(); // there may be room for another now
                 }
             }
             if p.wts.iter().any(|w| !new_paths.contains(&w.path)) {
                 hub.retain_worktrees(&id, &new_paths);
             }
             if !watched.contains(&p.root) {
-                if watcher.watch(&p.root, RecursiveMode::Recursive).is_ok() {
+                if watcher.watch(&p.root, &|rel| p.ignore.keep(rel)).is_ok() {
                     watched.insert(p.root.clone());
                     crate::untracked::watching(&p.root);
                     p.handle.watched_at.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
@@ -317,15 +329,36 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
                 }
             }
             let mut targets = Vec::new();
-            for w in &fresh {
-                if !w.main
-                    && !watched.contains(&w.path)
-                    && w.path.is_dir()
-                    && watcher.watch(&w.path, RecursiveMode::Recursive).is_ok()
-                {
-                    watched.insert(w.path.clone());
-                    crate::untracked::watching(&w.path);
+            // The ones worked in last come first, in case they don't all fit.
+            let mut unwatched: Vec<&Wt> = fresh
+                .iter()
+                .filter(|w| !w.main && !watched.contains(&w.path) && !cant_watch.contains(&w.path) && w.path.is_dir())
+                .collect();
+            unwatched.sort_by_cached_key(|w| {
+                let index = w.admin.as_ref().map(|a| p.root.join(".git/worktrees").join(a).join("index"));
+                std::cmp::Reverse(index.and_then(|i| i.metadata().ok()).and_then(|m| m.modified().ok()))
+            });
+            let mut left_out = 0;
+            for w in unwatched {
+                match watcher.watch(&w.path, &|rel| p.ignore.keep(rel)) {
+                    Ok(()) => {
+                        watched.insert(w.path.clone());
+                        crate::untracked::watching(&w.path);
+                    }
+                    Err(e) if Trees::is_full(&e) => {
+                        cant_watch.insert(w.path.clone());
+                        left_out += 1;
+                    }
+                    Err(_) => {}
                 }
+            }
+            if left_out > 0 {
+                tracing::warn!(
+                    "{id}: {left_out} worktrees aren't watched for edits: together they need more than half of this \
+                     machine's file watches (raise fs.inotify.max_user_watches to watch them too)"
+                );
+            }
+            for w in &fresh {
                 let changed = old.get(&w.path).is_none_or(|(h, b)| *h != w.head || *b != w.branch);
                 if changed || !hub.has_worktree(&id, &w.path) {
                     targets.push(w.clone());
@@ -352,15 +385,25 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             d.min(Instant::now() + Duration::from_millis(250))
         });
         let mut lsp_changed: HashSet<PathBuf> = HashSet::new();
+        // Files found in folders that just appeared, as the events nobody sent.
+        let mut found: Vec<notify::Event> = Vec::new();
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
-            let ev = match rx.recv_timeout(left) {
+            let ev = match found.pop().map_or_else(|| rx.recv_timeout(left), Ok) {
                 Ok(e) => e,
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => return,
             };
             if matches!(ev.kind, EventKind::Access(_)) {
                 continue;
+            }
+            for p in projects.values() {
+                let linked = p.wts.iter().filter(|w| !w.main).map(|w| &w.path);
+                for root in linked.chain([&p.root]) {
+                    let files = watcher.follow(&ev, root, &|rel| p.ignore.keep(rel));
+                    let created = EventKind::Create(notify::event::CreateKind::File);
+                    found.extend(files.into_iter().map(|f| notify::Event::new(created).add_path(f)));
+                }
             }
             untracked_change(&ev, &projects);
             let now = Instant::now();
