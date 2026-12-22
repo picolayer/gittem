@@ -216,3 +216,40 @@ fn reads_the_definition_and_says_what_is_wrong_with_it() {
     assert_eq!(seconds("20"), Some(1200));
     assert!(same_login("Claude[bot]", "claude"));
 }
+
+/// The base branch's rules about what a change comes with are part of ready: an `error` holds it
+/// up, a `warn` is a note, and what can't be told for sure from here never blocks.
+#[test]
+fn what_the_rules_still_ask_for() {
+    use crate::checks::together::Touched;
+    let d = std::env::temp_dir().join(format!("gm-ready-owed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(d.join(".gittem")).unwrap();
+    let git = |a: &[&str]| crate::git::read(&d, &[&["-c", "user.name=t", "-c", "user.email=t@t"], a].concat()).unwrap();
+    git(&["init", "-q", "-b", "develop"]);
+    std::fs::write(
+        d.join(".gittem/checks.yaml"),
+        "checks:\n  - id: rollback\n    kind: change_together\n    when: { added: 'db/*.sql' }\n    require: 'db/undo/{name}'\n  - id: billing\n    kind: change_together\n    when: { any: 'db/**' }\n    require_section: Billing\n    severity: warn\n",
+    )
+    .unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "init"]);
+    let mut f = pr();
+    f.head = git(&["rev-parse", "HEAD"]).trim().to_string();
+    f.changes = vec![Touched { path: "db/1.sql".into(), old: None, how: 'A' }];
+    let judged = |mut f: Facts| {
+        obligations(&d, &mut f);
+        judge(&Definition::default(), &f, "", NOW)
+    };
+    let v = judged(f.clone());
+    assert_eq!((v.state, v.blockers.len(), v.notes.len()), (State::Blocked, 1, 1), "{v:?}");
+    assert!(v.blockers[0].starts_with("`rollback`: `db/1.sql`: added without a change to `db/undo/1.sql`"));
+    f.body = "## Billing\nNone.\n".into();
+    let far = Facts { head: "0123456789012345678901234567890123456789".into(), ..f.clone() };
+    let v = judged(far);
+    assert_eq!((v.state, v.notes.len()), (State::Ready, 1), "{v:?}");
+    f.changes.push(Touched { path: "db/undo/1.sql".into(), old: None, how: 'A' });
+    let v = judged(f);
+    assert_eq!((v.state, v.notes.len()), (State::Ready, 0), "{v:?}");
+    let _ = std::fs::remove_dir_all(&d);
+}

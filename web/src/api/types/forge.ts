@@ -109,6 +109,8 @@ export interface ReadyVerdict {
   }[]
   /** Reviews not waited for, and why. */
   skipped: string[]
+  /** Worth reading before merging, without holding it up. */
+  notes?: string[]
   recheck_at: number | null
   /** Where the definition came from, in words. */
   definition: string

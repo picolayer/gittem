@@ -12,6 +12,7 @@ export type CheckKind =
   | "immutable"
   | "command"
   | "commit_message"
+  | "change_together"
 
 export interface CheckDef {
   id: string
@@ -34,7 +35,8 @@ export interface CheckViolation {
   message: string
 }
 
-export type CheckStatus = "pass" | "fail" | "skipped" | "disabled" | "planned"
+export type CheckStatus =
+  "pass" | "fail" | "open" | "skipped" | "disabled" | "planned"
 
 export interface CheckResult extends CheckDef {
   status: CheckStatus

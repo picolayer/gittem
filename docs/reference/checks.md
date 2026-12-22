@@ -41,6 +41,7 @@ Globs are relative to the project root. `*` stays inside one directory. `**` cro
 | `immutable` | `paths` | a file that exists in the base commit was modified or deleted since then. Adding new files is fine, so `migrations/**` stays append-only. Needs git. |
 | `command` | `run` | runs in [`gm verify`](cli.md#gm-verify), after CI's steps, when the change touches `paths`. `gm check` and `check_changes` don't run commands: they list it as `planned`. |
 | `commit_message` | `convention` (`conventional`, the default), `types` (list), `max_header` (default 100) | a commit of the change has a message that doesn't follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope)!: description`, a blank line before the body, `BREAKING CHANGE:` in capitals. `types` lists the types allowed (default: feat, fix, perf, refactor, docs, test, build, ci, chore, style, revert; an empty list allows any word). `paths` doesn't apply. Each bad commit is reported with its first line and what to change. Merge commits and `git revert`'s own messages aren't checked; `fixup!` commits fail, to be squashed before merging. |
+| `change_together` | `when`, `require`, `require_section` | a change touches one thing and leaves out what must come with it: see [below](#what-a-change-brings-along). Needs git, and a change to look at. |
 
 How `forbid_import` reads imports (line-based, no build needed):
 - Rust: `use`, each path of a group (`use crate::{hub::state, util}`) on its own, and `extern crate`, plus `include!`, `include_str!` and `include_bytes!`, and `#[path]`.
@@ -51,6 +52,45 @@ How `forbid_import` reads imports (line-based, no build needed):
 Each entry in `modules` matches whole segments: `lodash` matches `lodash/fp` but not `lodash-es`, and `crate::hub` matches `crate::hub::state`. Entries can also be globs. Relative imports are resolved to a repo path before matching, so `../pages/x` from `web/src/components` matches `web/src/pages`. `aliases: { '@/': 'web/src/' }` does the same for path aliases.
 
 To allow one line on purpose, put `gittem-allow: <check id>` in a comment on that line or the line above. `gittem-allow: all` covers every check. The check ids come first, and a reason may follow: `gittem-allow: no-console-log, printed before the logger starts`.
+
+## What a change brings along
+
+Some rules are about the change, not the code: a new migration comes with its rollback, an edited schema with regenerated clients, a price change with a word in the pull request.
+
+```yaml
+- id: migration-has-rollback
+  description: Every new migration has a rollback script
+  kind: change_together
+  when: { added: 'migrations/*.sql' }
+  require: 'migrations/rollback/{name}'
+
+- id: schema-has-client
+  description: An edited schema comes with regenerated clients
+  kind: change_together
+  when: { any: schema.graphql }
+  require: 'clients/**'
+
+- id: billing-impact
+  description: Changes to pricing say what customers will see
+  kind: change_together
+  when: { any: 'src/pricing/**' }
+  require_section: Billing impact
+  severity: warn
+
+- id: command-has-page
+  description: A new command has a page, and a removed one loses it
+  kind: change_together
+  when: { added: 'commands/*.py', deleted: 'commands/*.py' }
+  require: 'docs/reference/{stem}.md'
+```
+
+- **`when`** says what happened to which files: `added`, `modified`, `deleted` or `any`, each with a glob or a list. A file renamed within the glob is `modified`; moved into it from elsewhere it's `added`, and moved out it's `deleted`. `except` leaves files out.
+- **`require`** is a path or glob, or a list where one is enough. With `{name}` (`003.sql`), `{stem}` (`003`) or `{dir}` (`migrations`) in it, each triggering file needs its own. Without, one changed file that matches is enough for the whole change. A deleted file counts only when the trigger was deleted too.
+- **`require_section`** is a heading in the pull request's description, of any level, with text under it. Until there is a description to read, the check is `open`: it doesn't fail, and says what to write. Give `gm check` the description with `--body-file FILE` (`-` for standard input); in CI: `printf '%s' "$BODY" | gm check --body-file -`.
+
+An exception is `gittem-allow: <check id> <reason>` in a comment in the triggering file. Without a reason it doesn't count.
+
+What is missing shows in `gm check` and `check_changes`; before an agent stops ("Still open for this change: …"), for files it edited; and in the [ready to merge](cli.md#ready-to-merge) answer, read from the base branch's rules: an `error` holds the pull request up, a `warn` is something to look at.
 
 ## Examples
 
@@ -132,6 +172,7 @@ exec gm check --message-file "$1"
 - files that must not be committed ("never commit .env files")
 - forbidden code ("no `console.log` in `src/`")
 - license headers
+- things that change together ("when you change `schema.graphql`, regenerate `clients/`"); in a rule file limited to `paths:`, "update `docs/api.md`" is drafted with those paths as its `when:`
 
 The hub runs each draft on the whole repository and gives what it found as `today`: `{ violations, files, advice }`. None: `severity: error` is safe. Up to 10: fix them with the rule. More: record them.
 

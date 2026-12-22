@@ -216,7 +216,7 @@ pub(super) fn check_view(r: &Value) -> Value {
         .as_array()
         .unwrap_or(&empty)
         .iter()
-        .filter(|c| matches!(c["status"].as_str(), Some("skipped" | "planned")))
+        .filter(|c| matches!(c["status"].as_str(), Some("skipped" | "planned" | "open")))
         .map(|c| json!({ "id": c["id"], "status": c["status"], "note": c["note"] }))
         .collect();
     // Rules that check nothing, exemptions nothing needs.

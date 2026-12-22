@@ -8,6 +8,7 @@ use regex::{Regex, RegexBuilder};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::together::{Together, When};
 use super::{Check, Config, KINDS, Kind, ModPat, ParseError, Spec};
 
 #[derive(Debug, Clone, Deserialize)]
@@ -65,6 +66,10 @@ struct RawCheck {
     convention: Option<String>,
     types: Option<StrList>,
     max_header: Option<usize>,
+    /// change_together: what triggers it, and what must come with it.
+    when: Option<BTreeMap<String, StrList>>,
+    require: Option<StrList>,
+    require_section: Option<String>,
 }
 
 /// A path glob: `*` stays within a directory, `**` crosses directories, `{a,b}` alternates.
@@ -225,6 +230,8 @@ pub fn parse(text: &str) -> Config {
                 .map_err(|e| format!("`{}`: bad pattern: {e}", rc.id))
         };
         let mut params = serde_json::Map::new();
+        // The paths of a change_together rule are those that trigger it.
+        let mut triggers: Vec<String> = vec![];
         let spec = match kind {
             Kind::ForbidPattern | Kind::RequirePattern => match regex(&rc.pattern) {
                 Ok(re) => {
@@ -326,6 +333,49 @@ pub fn parse(text: &str) -> Config {
                 params.insert("run".into(), json!(rc.run));
                 Spec::Command
             }
+            Kind::ChangeTogether => {
+                let raw = rc.when.clone().unwrap_or_default();
+                let mut when = Vec::new();
+                let mut bad =
+                    raw.is_empty().then(|| "needs `when`: { added | modified | deleted | any: paths }".into());
+                for (k, globs) in raw {
+                    let globs = globs.into_vec();
+                    match (When::parse(&k), glob_set(&globs)) {
+                        (Some(w), Ok(set)) => {
+                            when.push((w, set));
+                            triggers.extend(globs);
+                        }
+                        (None, _) => bad = Some(format!("`{k}` in `when` isn't added, modified, deleted or any")),
+                        (_, Err(e)) => bad = Some(e),
+                    }
+                }
+                if let Some(e) = bad {
+                    fail("when", format!("`{}`: change_together: {e}", rc.id));
+                    continue;
+                }
+                let require = rc.require.clone().map(StrList::into_vec).unwrap_or_default();
+                let section = rc.require_section.clone().filter(|s| !s.trim().is_empty());
+                if require.is_empty() && section.is_none() {
+                    fail("require", format!("`{}`: change_together needs `require` or `require_section`", rc.id));
+                    continue;
+                }
+                let plain: Vec<String> = require
+                    .iter()
+                    .map(|r| ["{name}", "{stem}", "{dir}"].iter().fold(r.clone(), |r, p| r.replace(p, "x")))
+                    .collect();
+                if let Err(e) = glob_set(&plain) {
+                    fail("require", format!("`{}`: {e}", rc.id));
+                    continue;
+                }
+                params.insert("when".into(), json!(rc.when.as_ref().map(|w| w.keys().collect::<Vec<_>>())));
+                if !require.is_empty() {
+                    params.insert("require".into(), json!(require));
+                }
+                if let Some(s) = &section {
+                    params.insert("require_section".into(), json!(s));
+                }
+                Spec::ChangeTogether(Together { when, require, section })
+            }
             Kind::CommitMessage => {
                 let convention = rc.convention.clone().unwrap_or_else(|| "conventional".into());
                 if convention != "conventional" {
@@ -355,6 +405,10 @@ pub fn parse(text: &str) -> Config {
                 params.insert("max_header".into(), json!(rules.max_header));
                 Spec::CommitMessage(rules)
             }
+        };
+        let (paths, include) = match (triggers.is_empty(), glob_set(&triggers)) {
+            (false, Ok(set)) => (triggers, set),
+            _ => (paths, include),
         };
         cfg.checks.push(Check {
             description: rc.description.clone().unwrap_or_else(|| rc.id.clone()),

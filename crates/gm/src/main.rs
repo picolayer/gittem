@@ -80,6 +80,14 @@ pub(crate) const VERSION: &str = env!("GM_VERSION");
 
 use cli::{CacheCmd, Cli, Cmd, TeamCmd, ci, failures as failures_cli, packages, quality};
 
+/// A file's text, or standard input for `-`.
+fn read_or_stdin(file: &std::path::Path) -> anyhow::Result<String> {
+    if file.as_os_str() == "-" {
+        return Ok(std::io::read_to_string(std::io::stdin())?);
+    }
+    std::fs::read_to_string(file).map_err(|e| anyhow::anyhow!("reading {}: {e}", file.display()))
+}
+
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
     match run().await {
@@ -304,11 +312,7 @@ async fn run() -> anyhow::Result<()> {
             std::process::exit(mcp::verified_cli(&hub, &token, &root, &rev, json).await?);
         }
         Cmd::Check { repo, message_file: Some(file), json, .. } => {
-            let text = if file.as_os_str() == "-" {
-                std::io::read_to_string(std::io::stdin())?
-            } else {
-                std::fs::read_to_string(&file).map_err(|e| anyhow::anyhow!("reading {}: {e}", file.display()))?
-            };
+            let text = read_or_stdin(&file)?;
             let cfg = checks::load(&repo);
             let problems = checks::check_message(&cfg, &text);
             let failed = problems.iter().any(|(_, sev, _)| sev == "error");
@@ -335,9 +339,10 @@ async fn run() -> anyhow::Result<()> {
             println!("{}", checks::known::record(&repo, &id, shrink)?);
             Ok(())
         }
-        Cmd::Check { repo, base, all, json, .. } => {
+        Cmd::Check { repo, base, all, body_file, json, .. } => {
             let mode = if all { checks::Mode::Tree } else { checks::Mode::Change };
-            let report = checks::run(&repo, mode, base.as_deref())?;
+            let body = body_file.map(|f| read_or_stdin(&f)).transpose()?;
+            let report = checks::run_with(&repo, mode, base.as_deref(), body.as_deref())?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {

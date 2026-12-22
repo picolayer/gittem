@@ -47,10 +47,15 @@ pub async fn verdict(path: &Path, pr: Option<u64>, branch: Option<&str>) -> Resu
         }
         (None, None) => return Err("say which pull request: pr or branch".into()),
     };
-    let f = crate::ready::facts(path, number).await?;
-    let (p, base) = (path.to_path_buf(), f.base.clone());
-    let (d, said) =
-        tokio::task::spawn_blocking(move || crate::ready::definition(&p, &base)).await.map_err(|e| e.to_string())?;
+    let mut f = crate::ready::facts(path, number).await?;
+    let p = path.to_path_buf();
+    let (f, (d, said)) = tokio::task::spawn_blocking(move || {
+        crate::ready::obligations(&p, &mut f);
+        let d = crate::ready::definition(&p, &f.base);
+        (f, d)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     let now = (crate::sysdetect::now_ms() / 1000) as i64;
     Ok(Some(crate::ready::judge(&d, &f, &said, now)))
 }

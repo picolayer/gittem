@@ -145,7 +145,7 @@ interface Symbol {
 | GET / POST | `/api/watches?project=` | List watches and recent events, or add one. See [Watches](#watches-wake-an-agent-when-something-happens-apiwatches) |
 | DELETE | `/api/watches/:id` | `{ removed: id }`, or `404` |
 | GET | `/api/watch/events?watch=&since=&wait=` | Long-poll for a watch's events (`wait` up to 600 s) |
-| GET | `/api/ready?pr=&branch=&project=` | Whether a pull request is [ready to merge](cli.md#ready-to-merge): `title`, `detail` and `verdict` (`state`: `ready`, `waiting`, `blocked`, `merged` or `closed`; `done`, `waiting`, `blockers`, `threads`, `skipped`, `definition`, and `github`: `{ merge_state, can_merge, meaning }`, GitHub's own merge state and what it means here, or null). `verdict` is null when the branch has no pull request |
+| GET | `/api/ready?pr=&branch=&project=` | Whether a pull request is [ready to merge](cli.md#ready-to-merge): `title`, `detail` and `verdict` (`state`: `ready`, `waiting`, `blocked`, `merged` or `closed`; `done`, `waiting`, `blockers`, `threads`, `skipped`, `notes` (worth a look, holding nothing up), `definition`, and `github`: `{ merge_state, can_merge, meaning }`, GitHub's own merge state and what it means here, or null). `verdict` is null when the branch has no pull request |
 | GET | `/api/forge?project=&refresh=` | GitHub mirror, see [GitHub](#github-apiforge) |
 | GET | `/api/ci/failure?run=&branch=&pr=&project=&cwd=` | Why a CI run failed, see [Why CI failed](#why-ci-failed-apicifailure) |
 | GET | `/api/ci/report?days=&project=&cwd=` | Where the time goes between push and merge, see [CI wait report](#ci-wait-report-apicireport) |
@@ -701,7 +701,7 @@ Each rule in `files[].rules` and each entry in `unified` has `enforced_by`: the 
 The file format and the rule kinds are documented in [checks.md](checks.md). The same engine runs in `gm check`, `GET /api/checks` and the MCP tool `check_changes`.
 
 ```ts
-type CheckKind = "forbid_pattern" | "require_pattern" | "forbid_import" | "require_file" | "forbid_file" | "max_lines" | "immutable" | "command" | "commit_message";
+type CheckKind = "forbid_pattern" | "require_pattern" | "forbid_import" | "require_file" | "forbid_file" | "max_lines" | "immutable" | "command" | "commit_message" | "change_together";
 interface CheckDef { id; description; kind: CheckKind; severity: "error" | "warn"; paths: string[]; except: string[];
                      source: string | null; enabled: boolean; line: number | null /* in the YAML */; params: object }
 interface CheckReport {
@@ -711,15 +711,18 @@ interface CheckReport {
   changed_files: string[] | null;     // change mode only
   files_scanned; checked_at; duration_ms;
   parse_errors: { line: number | null; column: number | null; check: string | null; message }[];
-  checks: (CheckDef & { status: "pass" | "fail" | "skipped" | "disabled" | "planned"; note: string | null;
+  checks: (CheckDef & { status: "pass" | "fail" | "open" | "skipped" | "disabled" | "planned"; note: string | null;
            files_checked; violation_count; violations: { path; line: number | null; excerpt: string | null; message }[] /* max 200 */;
+           known?: number;             // recorded in .gittem/known/<id>.txt and still there
+           idle?: string[];            // parts of the rule that do nothing
            duration_us })[];
+  notes?: string[];                   // about the setup, not one check
   summary: { checks; passed; failed; errors; warnings; skipped; violations };
   ok: boolean | null;                 // no parse errors and no failing `error` check; null without a checks file
 }
 ```
 
-`command` checks are listed with the status `planned`. The hub never runs a command on request.
+`open` is a rule that needs the pull request's description, with what it asks for in `note`. `command` checks are listed with the status `planned`. The hub never runs a command on request.
 
 ## Attention (`/api/attention`)
 

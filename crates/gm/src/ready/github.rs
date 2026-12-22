@@ -6,17 +6,18 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::{Check, Comment, Facts, Outcome, Review, Thread};
+use crate::checks::together::Touched;
 use crate::cireport::epoch;
 use crate::github::{GitHub, Need};
 
 const QUERY: &str = r#"query($o: String!, $n: String!, $num: Int!) { repository(owner: $o, name: $n) { pullRequest(number: $num) {
-  number url title state isDraft baseRefName headRefName headRefOid mergeable mergeStateStatus reviewDecision createdAt author { login }
+  number url title body state isDraft baseRefName headRefName headRefOid mergeable mergeStateStatus reviewDecision createdAt author { login }
   commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state contexts(first: 100) { CONTEXTS } } } } }
   timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], last: 1) { nodes { ... on ReadyForReviewEvent { createdAt } } }
   reviews(last: 50) { nodes { author { login } state submittedAt commit { oid } } }
   comments(last: 50) { nodes { author { login } createdAt } }
   reviewThreads(first: 100) { nodes { isResolved isOutdated path line comments(first: 30) { nodes { author { login } body createdAt url } } } }
-  files(first: 100) { nodes { path } pageInfo { hasNextPage } }
+  files(first: 100) { nodes { path changeType } pageInfo { hasNextPage } }
 } } }"#;
 
 /// A page of a commit's checks.
@@ -131,6 +132,21 @@ pub(super) fn parse(p: &Value) -> Facts {
         checks_rollup: s(&commit["statusCheckRollup"]["state"]),
         checks_complete: commit["statusCheckRollup"]["contexts"]["pageInfo"]["hasNextPage"] != true,
         files: nodes(&p["files"]).iter().map(|f| s(&f["path"])).collect(),
+        body: s(&p["body"]),
+        changes: nodes(&p["files"])
+            .iter()
+            .map(|f| Touched {
+                path: s(&f["path"]),
+                old: None,
+                how: match f["changeType"].as_str() {
+                    Some("ADDED" | "COPIED") => 'A',
+                    Some("DELETED") => 'D',
+                    _ => 'M',
+                },
+            })
+            .collect(),
+        notes: Vec::new(),
+        owed: Vec::new(),
         files_complete: p["files"]["pageInfo"]["hasNextPage"] != true,
         reviews: nodes(&p["reviews"])
             .iter()

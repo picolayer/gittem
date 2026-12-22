@@ -13,6 +13,8 @@ use std::path::Path;
 use globset::{Glob, GlobSetBuilder};
 use serde::{Deserialize, Serialize};
 
+use crate::checks::together::Touched;
+
 pub use github::facts;
 
 /// The `ready:` section of `.gittem/project.yaml`.
@@ -130,6 +132,16 @@ pub struct Facts {
     /// Comments on the pull request itself (not on code): who and when.
     pub comments: Vec<(String, i64)>,
     pub threads: Vec<Thread>,
+    /// The pull request's description.
+    #[serde(skip)]
+    pub body: String,
+    /// `files`, with what happened to each.
+    #[serde(skip)]
+    pub changes: Vec<Touched>,
+    /// What the base branch's `error` rules still ask of this change (see [`obligations`]).
+    pub owed: Vec<String>,
+    /// Worth reading before merging, without holding it up.
+    pub notes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -210,6 +222,8 @@ pub struct Verdict {
     pub threads: Vec<OpenThread>,
     /// Reviews not waited for, and why.
     pub skipped: Vec<String>,
+    /// Worth reading before merging, without holding it up.
+    pub notes: Vec<String>,
     /// When to look again even if nothing else changes: the next review's deadline.
     pub recheck_at: Option<i64>,
     /// Where the definition came from.
@@ -248,6 +262,9 @@ impl Verdict {
         }
         for d in &self.done {
             o.push(format!("- {d}"));
+        }
+        for n in &self.notes {
+            o.push(format!("- look at: {n}"));
         }
         for s in &self.skipped {
             o.push(format!("- not waited for: {s}"));
@@ -295,6 +312,35 @@ pub fn seconds(s: &str) -> Option<i64> {
 const WITHIN: i64 = 30 * 60;
 /// CI that hasn't shown up this long after the last commit isn't coming.
 const CI_SHOWS_UP: i64 = 120;
+
+/// The copy of `base` to read rules from: the remote's first, then the local branch.
+fn base_ref(root: &Path, base: &str) -> Option<String> {
+    let remote = crate::branches::remote(root);
+    remote.iter().map(|r| format!("{r}/{base}")).chain([base.to_string()]).find(|r| {
+        crate::git::read_trimmed(root, &["rev-parse", "--verify", "--quiet", &format!("{r}^{{commit}}")]).is_some()
+    })
+}
+
+/// Fill in what the rules of the base branch ask of the change and it doesn't have yet (`kind:
+/// change_together` in `.gittem/checks.yaml`). An `error` rule holds the merge up; a `warn` rule,
+/// or one that can't be told for sure from here, is a note.
+pub fn obligations(root: &Path, f: &mut Facts) {
+    let Some(r) = base_ref(root, &f.base) else { return };
+    let Some(yaml) = crate::git::read(root, &["show", &format!("{r}:{}", crate::checks::CONFIG_PATH)]) else { return };
+    let here = crate::git::read(root, &["cat-file", "-e", &format!("{}^{{commit}}", f.head)]).is_some();
+    let text = |p: &str| crate::git::read(root, &["show", &format!("{}:{p}", f.head)]);
+    for (severity, what) in crate::checks::together::owed(&yaml, &f.changes, &f.body, text) {
+        if severity == "error" && here && f.files_complete {
+            f.owed.push(what);
+        } else if !here {
+            f.notes.push(format!("{what} (the last commit isn't fetched here, so an exception in it can't be seen)"));
+        } else if !f.files_complete {
+            f.notes.push(format!("{what} (judged on the first {} files)", f.files.len()));
+        } else {
+            f.notes.push(what);
+        }
+    }
+}
 
 /// The repository's definition, from `.gittem/project.yaml` on the base branch (the remote's copy
 /// first), and a sentence saying what it asks for. A definition that doesn't parse gives the
@@ -412,6 +458,7 @@ pub fn judge(d: &Definition, f: &Facts, definition: &str, now: i64) -> Verdict {
         blockers: Vec::new(),
         threads: Vec::new(),
         skipped: Vec::new(),
+        notes: Vec::new(),
         recheck_at: None,
         definition: definition.to_string(),
         github: None,
@@ -561,6 +608,9 @@ pub fn judge(d: &Definition, f: &Facts, definition: &str, now: i64) -> Verdict {
             }
         }
     }
+
+    v.blockers.extend(f.owed.iter().cloned());
+    v.notes = f.notes.clone();
 
     // Review threads.
     for t in &f.threads {

@@ -193,6 +193,7 @@ pub(super) fn stop(
             .checks
             .iter()
             .filter(|c| c.status == "fail" && c.def.severity == "error")
+            .filter(|c| c.def.kind != crate::checks::Kind::ChangeTogether)
             .filter_map(|c| {
                 let here: Vec<_> = c.violations.iter().filter(|v| mine.contains(&v.path)).collect();
                 let v = here.first()?;
@@ -205,6 +206,29 @@ pub(super) fn stop(
                 ))
             })
             .collect();
+        // What the change must bring along, for the files this session touched.
+        let owed: Vec<String> = r
+            .checks
+            .iter()
+            .filter(|c| c.def.kind == crate::checks::Kind::ChangeTogether)
+            .flat_map(|c| {
+                let missing = c.violations.iter().filter(|v| mine.contains(&v.path));
+                let missing = missing.map(|v| format!("`{}`: `{}`: {}", c.def.id, v.path, v.message));
+                let open =
+                    c.note.iter().filter(|n| c.status == "open" && mine.iter().any(|m| n.contains(&format!("`{m}`"))));
+                missing.take(3).chain(open.map(|n| format!("`{}`: {n}", c.def.id))).collect::<Vec<_>>()
+            })
+            .collect();
+        if !owed.is_empty() {
+            items.push(Item {
+                key: format!("owed:{:x}", hash(&owed.join("|"))),
+                kind: "checks",
+                text: format!("Still open for this change: {}", owed.join("; ")),
+                reason: "rules in .gittem/checks.yaml about what a change comes with; for an exception, \
+                         `gittem-allow: <id> <reason>` in the file named"
+                    .into(),
+            });
+        }
         if !failing.is_empty() {
             items.push(Item {
                 key: format!("checks:{:x}", hash(&failing.join("|"))),

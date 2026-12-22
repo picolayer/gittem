@@ -11,7 +11,7 @@ use super::change::{first_changed_line, modified_since};
 use super::files::truncate;
 use super::{
     BaseInfo, CONFIG_PATH, Check, CheckReport, CheckResult, Config, Kind, MAX_FILE_BYTES, MAX_VIOLATIONS, Mode, Spec,
-    Summary, Violation, changed_files, files, known, resolve_base,
+    Summary, Violation, changed_files, files, known, resolve_base, together,
 };
 use crate::index::skip_dir;
 
@@ -69,7 +69,7 @@ impl Tree {
 // ---------------------------------------------------------------------------------------------
 // Running
 
-pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> CheckReport {
+pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, body: Option<&str>) -> CheckReport {
     let start = Instant::now();
     // No checks, nothing to read: a repository without `.gittem/checks.yaml` costs no walk.
     let mut tree = if cfg.checks.is_empty() {
@@ -111,6 +111,16 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
         _ => vec![],
     };
 
+    let touched = match (&base_info.base_sha, &changed) {
+        (Some(sha), Some(ch)) if cfg.checks.iter().any(|c| c.kind == Kind::ChangeTogether && c.enabled) => {
+            let tracked = crate::git::read(root, &["ls-files", "-z"]).unwrap_or_default();
+            let tracked: HashSet<&str> = tracked.split('\0').collect();
+            let new: Vec<String> =
+                ch.iter().filter(|f| !tracked.contains(f.as_str()) && file_set.contains(*f)).cloned().collect();
+            Some(together::changes(root, sha, &new))
+        }
+        _ => None,
+    };
     let ids: HashSet<&str> = cfg.checks.iter().map(|c| c.id.as_str()).collect();
     let mut results = Vec::new();
     for check in &cfg.checks {
@@ -240,6 +250,23 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                         "`gm verify` runs command checks, with CI's steps; `gm check` doesn't run commands".into(),
                     );
                 }
+                Spec::ChangeTogether(_) => match &touched {
+                    Some(t) => {
+                        let read = |p: &str| std::fs::read_to_string(root.join(p)).ok();
+                        let j = together::judge(check, t, read, body);
+                        res.files_checked = j.triggered;
+                        j.missing.into_iter().for_each(|v| add(&mut res, v));
+                        if let Some(o) = j.open {
+                            res.status = "open".into();
+                            res.note = Some(o);
+                        }
+                    }
+                    None => {
+                        res.status = "skipped".into();
+                        let why = base_info.note.clone().filter(|_| mode == Mode::Change);
+                        res.note = Some(why.unwrap_or_else(|| "looks at a change, against a base".into()));
+                    }
+                },
                 Spec::CommitMessage(rules) => match (&base_info.base_sha, mode) {
                     (Some(sha), Mode::Change) => match crate::commits::log(root, &format!("{sha}..HEAD"), rules) {
                         Ok(commits) => {
@@ -310,7 +337,7 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
             if changed.as_ref().is_none_or(|ch| ch.iter().any(|f| f == CONFIG_PATH)) {
                 res.idle.extend(idle_paths(check, &tree));
             }
-            if res.status == "pass" && res.violation_count > 0 {
+            if matches!(res.status.as_str(), "pass" | "open") && res.violation_count > 0 {
                 res.status = "fail".into();
             }
         }
@@ -382,6 +409,8 @@ fn idle_paths(c: &Check, tree: &Tree) -> Vec<String> {
     match &c.spec {
         // Matching no file is what a forbidden file does, and a message has no paths.
         Spec::ForbidFile | Spec::CommitMessage(_) => return vec![],
+        // A rule about new files can come before the first one.
+        Spec::ChangeTogether(t) if t.when.iter().all(|(w, _)| *w == together::When::Added) => return vec![],
         Spec::RequireFile { dirs, root, .. } => {
             let none = !root && !tree.dirs.iter().any(|d| dirs.is_match(d));
             return if none { vec!["no folder matches its `dirs`: it checks nothing".into()] } else { vec![] };

@@ -432,3 +432,140 @@ fn drafts_say_what_breaks_them_today() {
     assert!(found.iter().any(|(n, a)| *n == 1 && a.starts_with("Few enough")), "{found:?}");
     assert!(found.iter().any(|(n, a)| *n == 0 && a.contains("is safe")), "{found:?}");
 }
+
+const TOGETHER: &str = "checks:
+  - id: rollback
+    kind: change_together
+    when: { added: 'migrations/*.sql' }
+    require: 'migrations/rollback/{name}'
+  - id: client
+    kind: change_together
+    when: { any: schema.graphql }
+    require: 'clients/**'
+  - id: billing
+    kind: change_together
+    when: { any: 'src/pricing/**' }
+    require_section: Billing impact
+    severity: warn
+  - id: command-page
+    kind: change_together
+    when: { added: 'commands/*.py', deleted: 'commands/*.py' }
+    require: 'docs/reference/{stem}.md'
+";
+
+/// What a change comes with: the rule fires on what happened to a file, and only then.
+#[test]
+fn a_change_brings_along_what_its_rules_ask() {
+    let r = Repo::new("together");
+    r.write(".gittem/checks.yaml", TOGETHER)
+        .write("migrations/001.sql", "create table a (id int);\n-- one\n-- two\n")
+        .write("schema.graphql", "type Query { a: Int }\n")
+        .write("src/pricing/plan.py", "price = 1\n")
+        .write("commands/old.py", "def run(): pass\n")
+        .write("docs/reference/old.md", "# old\n")
+        .write("drafts/002.sql", "create table b (id int);\n-- three\n-- four\n");
+    r.git(&["init", "-q", "-b", "main"]);
+    r.git(&["add", "-A"]);
+    r.git(&["commit", "-q", "-m", "init"]);
+    r.git(&["checkout", "-q", "-b", "work"]);
+    let states = |body: Option<&str>| {
+        let rep = run_with(&r.0, Mode::Change, None, body).unwrap();
+        rep.checks.iter().map(|c| c.status.clone()).collect::<Vec<_>>()
+    };
+    let quiet = vec!["pass"; 4];
+    r.write("README.md", "hello\n");
+    assert_eq!(states(None), quiet, "nothing triggers");
+    // Edited or renamed in place, a migration isn't new; moved in from elsewhere, it is.
+    r.write("migrations/001.sql", "create table a (id int);\n-- one\n-- two\n-- three\n");
+    r.git(&["mv", "migrations/001.sql", "migrations/001_a.sql"]);
+    assert_eq!(states(None), quiet);
+    r.git(&["mv", "drafts/002.sql", "migrations/002.sql"]);
+    let rep = r.run(Mode::Change, None);
+    let v = &one(&rep, "rollback").violations;
+    assert_eq!(v.len(), 1, "{v:?}");
+    assert_eq!(
+        (v[0].path.as_str(), v[0].message.as_str()),
+        ("migrations/002.sql", "changed without a change to `migrations/rollback/002.sql`")
+    );
+    // An exception needs a reason.
+    r.write("migrations/002.sql", "-- gittem-allow: rollback\ncreate table b (id int);\n-- three\n-- four\n");
+    assert!(one(&r.run(Mode::Change, None), "rollback").violations[0].message.contains("gives no reason"));
+    r.write(
+        "migrations/002.sql",
+        "-- gittem-allow: rollback it only adds a table\ncreate table b (id int);\n-- three\n",
+    );
+    assert_eq!(states(None), quiet);
+    r.write("migrations/003.sql", "drop table a;\n");
+    assert_eq!(states(None)[0], "fail");
+    r.write("migrations/rollback/003.sql", "create table a (id int);\n");
+    assert_eq!(states(None), quiet);
+    // A pattern: any one file it matches.
+    r.write("schema.graphql", "type Query { b: Int }\n");
+    assert_eq!(states(None)[1], "fail");
+    r.write("clients/ts/index.ts", "export {}\n");
+    assert_eq!(states(None), quiet);
+    // A section is open until there is a pull request to read.
+    r.write("src/pricing/plan.py", "price = 2\n");
+    assert_eq!(states(None)[2], "open");
+    assert_eq!(states(Some("## Billing impact\n\n<!-- say it here -->\n\n## Tests\nran them\n"))[2], "fail");
+    assert_eq!(states(Some("Intro\n\n### billing impact:\nPlans cost twice as much.\n")), quiet);
+    // Deleting a command takes its page along; a new one brings one.
+    std::fs::remove_file(r.0.join("commands/old.py")).unwrap();
+    assert_eq!(states(None)[3], "fail");
+    std::fs::remove_file(r.0.join("docs/reference/old.md")).unwrap();
+    assert_eq!(states(None)[3], "pass");
+    r.write("commands/new.py", "def go(): return 1\n");
+    assert_eq!(one(&r.run(Mode::Change, None), "command-page").violations[0].path, "commands/new.py");
+    assert_eq!(one(&r.run(Mode::Tree, None), "rollback").status, "skipped");
+}
+
+/// A file moved by hand, not yet known to git, is a rename too.
+#[test]
+fn an_uncommitted_move_is_a_rename() {
+    let r = Repo::new("moved");
+    r.write(".gittem/checks.yaml", TOGETHER).write("migrations/001.sql", "create table a (id int);\n");
+    r.git(&["init", "-q", "-b", "main"]);
+    r.git(&["add", "-A"]);
+    r.git(&["commit", "-q", "-m", "init"]);
+    std::fs::rename(r.0.join("migrations/001.sql"), r.0.join("migrations/001_users.sql")).unwrap();
+    assert_eq!(one(&r.run(Mode::Change, None), "rollback").status, "pass");
+}
+
+#[test]
+fn change_together_mistakes_have_messages() {
+    let bad = |rest: &str| {
+        let c = parse(&format!("checks:\n  - id: x\n    kind: change_together\n{rest}"));
+        c.errors.first().map(|e| e.message.clone()).unwrap_or_default()
+    };
+    assert!(bad("    require: a\n").contains("needs `when`"));
+    assert!(bad("    when: { renamed: a }\n    require: b\n").contains("isn't added, modified, deleted or any"));
+    assert!(bad("    when: { any: a }\n").contains("needs `require` or `require_section`"));
+    assert_eq!(bad("    when: { any: 'src/{a,b}/**' }\n    require: ['{dir}/{stem}.test.ts', docs/]\n"), "");
+}
+
+#[test]
+fn prose_about_what_goes_together_is_drafted() {
+    let d = |t: &str, paths| together::draft(t, "", paths, Some("AGENTS.md:4"));
+    for (text, paths, when, need) in [
+        ("When you change `schema.graphql`, regenerate `clients/`", None, "any: 'schema.graphql'", "'clients/**'"),
+        (
+            "If you add a file under `migrations/`, also add `migrations/rollback/`",
+            None,
+            "added: 'migrations/**'",
+            "rollback",
+        ),
+        (
+            "Update `docs/api.md` too",
+            Some("src/api/**/*.{ts,tsx}, src/routes/**"),
+            "['src/api/**/*.{ts,tsx}', 'src/routes/**']",
+            "docs/api.md",
+        ),
+    ] {
+        let y = d(text, paths).unwrap_or_else(|| panic!("no draft for {text}")).yaml;
+        assert!(y.contains(when) && y.contains(need), "{y}");
+        let cfg = parse(&format!("checks:\n{}", y.lines().map(|l| format!("  {l}\n")).collect::<String>()));
+        assert!(cfg.errors.is_empty(), "{y}\n{:?}", cfg.errors);
+    }
+    assert!(d("Update `docs/api.md` too", None).is_none(), "nothing says when");
+    assert!(d("When you change `useState`, update the tests", None).is_none());
+}

@@ -49,6 +49,7 @@ const KIND_LABEL: Record<CheckResult["kind"], string> = {
   immutable: "immutable",
   command: "command",
   commit_message: "commit message",
+  change_together: "comes with",
 }
 
 const HOOK = `#!/bin/sh
@@ -79,6 +80,10 @@ function StatusIcon({ c }: { c: CheckResult }) {
     return (
       <BanIcon className="size-4 text-muted-foreground" aria-label="disabled" />
     )
+  if (c.status === "open")
+    return (
+      <CircleDashedIcon className="size-4 text-warning" aria-label="open" />
+    )
   if (c.status === "planned")
     return (
       <ClockIcon
@@ -107,6 +112,10 @@ function params(c: CheckResult): string {
   if (typeof p.max === "number") parts.push(`≤ ${p.max} lines`)
   if (typeof p.within_lines === "number")
     parts.push(`in first ${p.within_lines} lines`)
+  if (Array.isArray(p.require))
+    parts.push(`with ${(p.require as string[]).join(" or ")}`)
+  if (typeof p.require_section === "string")
+    parts.push(`with "${p.require_section}" in the pull request`)
   if (typeof p.run === "string") parts.push(`$ ${p.run}`)
   return parts.join(" · ")
 }

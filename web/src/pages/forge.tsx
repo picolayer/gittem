@@ -512,6 +512,7 @@ function ReadyPanel({ pr }: { pr: number }) {
       )}
       {list("Still coming", v.waiting)}
       {list("Holds", v.done, "text-muted-foreground")}
+      {list("Look at", v.notes ?? [], "text-warning")}
       {list("Not waited for", v.skipped, "text-muted-foreground")}
       {v.github && (
         <div className="flex flex-col gap-0.5">

@@ -57,6 +57,7 @@ pub fn render(r: &CheckReport) -> String {
             ("fail", _) => "warn",
             ("disabled", _) => "off ",
             ("planned", _) => "plan",
+            ("open", _) => "open",
             _ => "skip",
         };
         let count = if c.violation_count > 0 {

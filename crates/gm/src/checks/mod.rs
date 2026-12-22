@@ -22,6 +22,7 @@ mod render;
 pub mod suggest;
 #[cfg(test)]
 mod tests;
+pub mod together;
 
 pub use change::{changed_files, resolve_base};
 pub use engine::{check_message, run_config};
@@ -43,6 +44,7 @@ pub const KINDS: &[&str] = &[
     "immutable",
     "command",
     "commit_message",
+    "change_together",
 ];
 const MAX_VIOLATIONS: usize = 200;
 const MAX_FILE_BYTES: u64 = 2_000_000;
@@ -63,6 +65,7 @@ pub enum Kind {
     Immutable,
     Command,
     CommitMessage,
+    ChangeTogether,
 }
 
 impl Kind {
@@ -77,6 +80,7 @@ impl Kind {
             "immutable" => Kind::Immutable,
             "command" => Kind::Command,
             "commit_message" => Kind::CommitMessage,
+            "change_together" => Kind::ChangeTogether,
             _ => return None,
         })
     }
@@ -116,6 +120,7 @@ enum Spec {
     Immutable,
     Command,
     CommitMessage(crate::commits::Rules),
+    ChangeTogether(together::Together),
 }
 
 enum ModPat {
@@ -260,7 +265,7 @@ pub struct Violation {
 pub struct CheckResult {
     #[serde(flatten)]
     pub def: CheckDef,
-    /// pass | fail | skipped | disabled | planned
+    /// pass | fail | open (needs a pull request to tell) | skipped | disabled | planned
     pub status: String,
     pub note: Option<String>,
     pub files_checked: usize,
@@ -317,7 +322,12 @@ pub struct CheckReport {
 }
 
 pub fn run(root: &Path, mode: Mode, base: Option<&str>) -> anyhow::Result<CheckReport> {
+    run_with(root, mode, base, None)
+}
+
+/// `body`: the description of the change's pull request, for the rules that ask for a section.
+pub fn run_with(root: &Path, mode: Mode, base: Option<&str>, body: Option<&str>) -> anyhow::Result<CheckReport> {
     let root = root.canonicalize()?;
     let cfg = load(&root);
-    Ok(run_config(&root, &cfg, mode, base))
+    Ok(run_config(&root, &cfg, mode, base, body))
 }

@@ -1242,6 +1242,7 @@ def check_rules(gm, work, name, r):
     cfg = co / ".gittem" / "checks.yaml"
     cfg.parent.mkdir(exist_ok=True)
     rule = ("checks:\n  - id: gm-todo\n    kind: forbid_pattern\n    pattern: '\\b(TODO|FIXME)\\b'\n    invalid: 'x // TODO'\n    valid: 'todos'\n"
+            "  - id: gm-pair\n    kind: change_together\n    when: { added: 'gm-new/*.sql' }\n    require: 'gm-new/undo/{name}'\n"
             "  - id: gm-typo\n    kind: max_lines\n    max: 1\n    paths: 'gm-no-such-folder/**'\n")
     cfg.write_text(rule)
     ms = []
@@ -1294,6 +1295,16 @@ def check_rules(gm, work, name, r):
     cfg.write_text(rule.replace("invalid: 'x // TODO'", "invalid: 'x // LATER'"))
     c = check()["gm-todo"]
     steps["wrong example fails"] = c["status"] == "fail" and "invalid" in c["violations"][0]["message"]
+    # What a change brings along: quiet until a new file comes alone, and again once it has its pair.
+    def pair():
+        return next(c for c in json.loads(sh([gm, "check", "--json", "--base", "HEAD", "--repo", str(co)], env=env, check=False))["checks"]
+                    if c["id"] == "gm-pair")["status"]
+    pairs = [pair()]
+    for p in ("gm-new/1.sql", "gm-new/undo/1.sql"):
+        (co / p).parent.mkdir(parents=True, exist_ok=True)
+        (co / p).write_text("select 1;\n")
+        pairs.append(pair())
+    steps["a new file needs its pair"] = pairs == ["pass", "fail", "pass"]
     shutil.rmtree(co, ignore_errors=True)
     return {"repo": name, "violations": sum(got.values()), "files": len(got), "scan": sum(want.values()), "differ": differ[:20],
             "steps": steps, "ms": max(ms), "pass": not differ and all(steps.values())}

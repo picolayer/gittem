@@ -538,7 +538,7 @@ const A_FEW: usize = 10;
 pub fn measure(root: &std::path::Path, drafts: &mut [SuggestedCheck]) {
     let yaml: String = drafts.iter().flat_map(|d| d.draft.yaml.lines()).map(|l| format!("  {l}\n")).collect();
     let cfg = super::parse(&format!("checks:\n{yaml}"));
-    let r = super::run_config(root, &cfg, super::Mode::Tree, None);
+    let r = super::run_config(root, &cfg, super::Mode::Tree, None, None);
     for d in drafts.iter_mut() {
         let Some(c) = r.checks.iter().find(|c| c.def.id == d.draft.id) else { continue };
         if !matches!(c.status.as_str(), "pass" | "fail") || c.def.kind == super::Kind::Immutable {
@@ -580,7 +580,18 @@ pub fn annotate(
     let mut suggestions: Vec<SuggestedCheck> = Vec::new();
     for u in unified.iter().filter(|u| u.enforced_by.is_empty()) {
         let src = u.sources.first().map(|s| format!("{}:{}", s.path, s.line));
-        let Some(mut d) = draft(&u.text, &u.scope, src.as_deref()) else { continue };
+        // The paths a rule file is limited to say when its rules hold.
+        let paths = u
+            .sources
+            .first()
+            .and_then(|s| files.iter().find(|f| f.path == s.path))
+            .filter(|f| f.path_scoped)
+            .and_then(|f| f.applies_to.as_deref());
+        let Some(mut d) = super::together::draft(&u.text, &u.scope, paths, src.as_deref())
+            .or_else(|| draft(&u.text, &u.scope, src.as_deref()))
+        else {
+            continue;
+        };
         // Ids must be unique across the file and the other drafts.
         let base = d.id.clone();
         let mut n = 2;
