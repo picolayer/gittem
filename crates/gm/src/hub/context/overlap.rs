@@ -198,7 +198,7 @@ pub(super) fn in_flight(hub: &Hub, p: &Project, root: &Path, rels: &[String], it
     }
 }
 
-/// After an edit to `rels`: teammates' work on the same files, from what their hubs share. Their
+/// Teammates' work on `rels`, the files a prompt names or an edit just changed, from what their hubs share. Their
 /// diffs stay on their machines, so this says which file, not which lines.
 pub(super) fn teammates(hub: &Hub, p: &Project, rels: &[String], items: &mut Vec<Item>) {
     let Some(repo) = hub.team.repo_of(p) else { return };
@@ -234,7 +234,7 @@ fn teammates_item(rel: &str, work: &[(String, crate::hub::team::WorkItem)]) -> O
     Some(Item {
         key: format!("teammates:{rel}:{:x}", hash(&who.join("|"))),
         kind: "overlap",
-        text: format!("Teammates are changing `{rel}` too, on their own machines: {}.", some(&who, 3)),
+        text: format!("Teammates are changing `{rel}` on their own machines: {}.", some(&who, 3)),
         reason: "their hubs share which files, not the lines: look at their branch or pull request if it's pushed, and settle who goes first with `send_message`".into(),
     })
 }

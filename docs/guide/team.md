@@ -109,7 +109,7 @@ Each message says where it came from: a teammate's hub on another machine, a hub
 **How to act:** an agent calls `lease_paths {paths, minutes?, note?}` before a change to shared code. Paths can be files, folders or globs. The default is 60 minutes and the maximum is 24 hours. `release` ends a lease early.
 
 **Leases warn, they don't lock.** A teammate's agent sees leases, plus teammates' in-flight work on the same paths, in:
-- a hint right after it edits a file a teammate's work changes too, committed or not, with their branch and pull request;
+- a hint when its prompt names a file, or a function defined in one, that a teammate's work changes too, and otherwise right after it edits a file a teammate's work changes too, committed or not, with their branch and pull request;
 - `conflicts`: added to its answer under `teammates`, for the agent's own changed paths or the paths it asks about;
 - `team`;
 - `lease_paths`: answers with who is already there.

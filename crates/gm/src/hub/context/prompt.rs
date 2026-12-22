@@ -89,11 +89,19 @@ fn named_idents(text: &str) -> Vec<Named> {
     out
 }
 
-pub(super) fn prompt(idx: &CodeIndex, notes: &NotesView, text: &str, hints: Hints, items: &mut Vec<Item>) {
+/// Adds what the prompt's names point to, and returns the files it names.
+pub(super) fn prompt(
+    idx: &CodeIndex,
+    notes: &NotesView,
+    text: &str,
+    hints: Hints,
+    items: &mut Vec<Item>,
+) -> Vec<String> {
     let words = text.split_whitespace().count();
     if text.trim().is_empty() || hints == Hints::Off {
-        return;
+        return vec![];
     }
+    let mut on: Vec<String> = Vec::new();
     let mut listed: HashSet<String> = HashSet::new();
     // Files it names.
     let mut files = 0;
@@ -106,6 +114,7 @@ pub(super) fn prompt(idx: &CodeIndex, notes: &NotesView, text: &str, hints: Hint
         if !listed.insert(path.clone()) {
             continue;
         }
+        on.push(path.clone());
         let syms = idx.symbols_in(&path);
         let lines = idx.file_content(&path).map(|c| c.lines().count()).unwrap_or(0);
         let top: Vec<String> = syms.iter().filter(|s| s.container.is_none()).take(6).map(|s| s.name.clone()).collect();
@@ -170,6 +179,12 @@ pub(super) fn prompt(idx: &CodeIndex, notes: &NotesView, text: &str, hints: Hint
             })
             .collect::<Vec<_>>()
             .join("; ");
+        // The file of a name defined once; one of several may not be the one meant.
+        if let [s] = defs.as_slice()
+            && !on.contains(&s.path)
+        {
+            on.push(s.path.clone());
+        }
         for s in &defs {
             listed.insert(s.path.clone());
             named.push((s.path.clone(), s.qualified()));
@@ -269,6 +284,7 @@ pub(super) fn prompt(idx: &CodeIndex, notes: &NotesView, text: &str, hints: Hint
             });
         }
     }
+    on
 }
 
 /// The key of a hint about a symbol, the same from a prompt and from a search, so a session is
@@ -362,6 +378,8 @@ mod tests {
             "{two:?}"
         );
         assert!(ask("Check the `sha`", Hints::Off).is_empty());
+        let named = |p: &str| prompt(&idx, &NotesView::default(), p, Hints::Default, &mut Vec::new());
+        assert_eq!(named("Change one.py, then `sha`, `to_rows` and `load_rows`"), ["one.py", "only.py"]);
         assert_eq!(ask("Check the `sha`", Hints::Exact).len(), 1);
         let _ = std::fs::remove_dir_all(&t);
     }

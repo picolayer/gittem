@@ -197,11 +197,10 @@ pub fn board_view(hub: &Hub, repo: Option<&str>) -> Value {
     json!({ "tasks": tasks, "leases": ls })
 }
 
-/// Who else is on these paths: teammates' in-flight work that changes them, and leases on them.
 /// Work a teammate left alone this long, without a pull request, isn't worth telling an agent about.
 const STALE_MS: u64 = 7 * 24 * 3600 * 1000;
 
-/// Teammates' work in flight on `path`, for an agent that just edited it: who, and what they do.
+/// Teammates' work in flight on `path`, for an agent about to change it or that just did: who, and what they do.
 pub fn changing(hub: &Hub, repo: &str, path: &str) -> Vec<(String, WorkItem)> {
     let t = &hub.team;
     let presence = t.presence.lock().unwrap();
@@ -223,6 +222,7 @@ pub(super) fn is_current(w: &WorkItem, now: u64) -> bool {
     w.active || w.pr.is_some() || w.last_activity.is_some_and(|at| now.saturating_sub(at) < STALE_MS)
 }
 
+/// Who else is on these paths: teammates' in-flight work that changes them, and leases on them.
 pub fn who(hub: &Hub, repo: Option<&str>, paths: &[String]) -> Value {
     let t = &hub.team;
     let presence = t.presence.lock().unwrap().clone();

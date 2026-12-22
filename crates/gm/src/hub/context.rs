@@ -485,7 +485,8 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
         }
         "prompt" => {
             let notes = hub.context.notes(&idx, &root);
-            prompt(&idx, &notes, prompt_text.as_deref().unwrap_or(""), settings(&root).hints, &mut items);
+            let on = prompt(&idx, &notes, prompt_text.as_deref().unwrap_or(""), settings(&root).hints, &mut items);
+            overlap::teammates(hub, &p, &on, &mut items);
             // The base moved during the session, far enough to rebase.
             behind(&root, &mut items);
             // The base's CI turned out red after the session started.
