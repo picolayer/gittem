@@ -53,6 +53,7 @@ fn skip_component(name: &str) -> bool {
             | "storybook-static"
             | ".DS_Store"
             | ".idea"
+            | ".gradle"
             | "bin"
             | "obj"
     )
