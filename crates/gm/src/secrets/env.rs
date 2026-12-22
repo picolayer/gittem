@@ -11,12 +11,33 @@ use super::store::{Item, read_items};
 use super::{POLICY_FILE, Policy, PolicyFrom, detect_agent, load_policy, read_meta};
 use anyhow::{Context, Result, anyhow, bail};
 
+/// What a command gets: its variables, the app whose set they are, and how many were left out
+/// because agents may not have them.
+pub(super) struct Given {
+    pub items: BTreeMap<String, Item>,
+    pub app: Option<String>,
+    pub withheld: usize,
+}
+
 /// The variables a command run from `cwd` gets in `stage`: the root set, or an app's set when
-/// `cwd` is inside that app's folder. Returns (variables, app path).
-pub fn env_for(root: &Path, p: &Policy, stage: &str, cwd: &Path) -> Result<(BTreeMap<String, Item>, Option<String>)> {
-    let items = read_items(root, stage)?;
+/// `cwd` is inside that app's folder.
+pub(super) fn env_for(root: &Path, p: &Policy, stage: &str, cwd: &Path, agent: bool) -> Result<Given> {
     let rel = cwd.strip_prefix(root).ok().map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
-    Ok(scope(items, p, stage, &rel))
+    Ok(given(read_items(root, stage)?, p, stage, &rel, agent))
+}
+
+/// The variables of a command run in the folder `rel`, by an agent or a person: [`scope`], less
+/// what the policy withholds from agents, by the name a secret is stored under and the one the
+/// command would see.
+pub(super) fn given(items: BTreeMap<String, Item>, p: &Policy, stage: &str, rel: &str, agent: bool) -> Given {
+    let (all, app) = scope(items.clone(), p, stage, rel);
+    if !agent {
+        return Given { items: all, app, withheld: 0 };
+    }
+    let allowed = items.into_iter().filter(|(k, _)| !p.withheld(k)).collect();
+    let (mut kept, app) = scope(allowed, p, stage, rel);
+    kept.retain(|k, _| !p.withheld(k));
+    Given { withheld: all.len() - kept.len(), items: kept, app }
 }
 
 /// The root set, or the set of the app whose folder `rel` is in.
@@ -57,7 +78,7 @@ pub(super) fn scope(
     }
 }
 
-fn glob_match(pat: &str, s: &str) -> bool {
+pub(super) fn glob_match(pat: &str, s: &str) -> bool {
     globset::GlobBuilder::new(pat)
         .literal_separator(false)
         .build()
@@ -96,18 +117,12 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
         }
     }
     let cwd = std::env::current_dir()?;
-    let (mut items, app) = env_for(root, &p, &stage, &cwd)?;
-    if items.is_empty() {
+    let Given { items, app, withheld } = env_for(root, &p, &stage, &cwd, agent.is_some())?;
+    if items.is_empty() && withheld == 0 {
         let m = read_meta(root, &stage);
         if m.is_none() {
             bail!("no {stage} secrets on this machine yet: run gm secrets sync --stage {stage}");
         }
-    }
-    let mut withheld = 0;
-    if agent.is_some() {
-        let before = items.len();
-        items.retain(|k, _| !p.agents.deny.iter().any(|g| glob_match(g, k)));
-        withheld = before - items.len();
     }
     let redact = redact || agent.is_some();
     audit(

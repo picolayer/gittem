@@ -5,7 +5,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use super::audit::audit;
-use super::env::env_for;
+use super::env::{Given, env_for};
 use super::store::{Item, Meta, read_items, write_items};
 use super::sync::{sync, sync_opts};
 use super::{POLICY_FILE, Policy, PolicyFrom, detect_agent, dir, hash, keystore, load_policy, read_audit, read_meta};
@@ -245,7 +245,7 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
             let (p, _) = load_policy(root, false)?;
             let stage = stage.unwrap_or_else(|| p.default_stage());
             let target = if out.is_absolute() { out } else { std::env::current_dir()?.join(&out) };
-            let (items, app) = env_for(root, &p, &stage, target.parent().unwrap_or(root))?;
+            let Given { items, app, .. } = env_for(root, &p, &stage, target.parent().unwrap_or(root), false)?;
             let mut s = format!(
                 "# written by gm secrets export ({stage}{}); prefer `gm run`, and delete this file when done\n",
                 app.map(|a| format!(", {a}")).unwrap_or_default()

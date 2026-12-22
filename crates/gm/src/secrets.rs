@@ -138,6 +138,16 @@ impl Policy {
     pub fn default_stage(&self) -> String {
         self.default_stage.clone().or_else(|| self.stages.first().cloned()).unwrap_or_else(|| "development".into())
     }
+    /// Whether agents don't get the synced secret `name`: `agents.deny` matches it, or the name
+    /// it has inside an app that strips its prefix.
+    pub fn withheld(&self, name: &str) -> bool {
+        let denied = |n: &str| self.agents.deny.iter().any(|g| env::glob_match(g, n));
+        denied(name)
+            || self.apps.iter().any(|a| {
+                let short = a.strip_prefix.as_deref().and_then(|p| name.strip_prefix(p));
+                short.is_some_and(|s| (a.take.is_empty() || a.take.iter().any(|t| t == s)) && denied(s))
+            })
+    }
     fn agent_stages(&self) -> Vec<String> {
         if self.agents.stages.is_empty() { vec![self.default_stage()] } else { self.agents.stages.clone() }
     }

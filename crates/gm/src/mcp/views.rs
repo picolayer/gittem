@@ -668,7 +668,6 @@ pub(super) fn secrets_view(root: &std::path::Path) -> String {
         Ok(x) => x,
         Err(e) => return format!("No secrets for agents here: {e}"),
     };
-    let glob = |g: &str, n: &str| globset::Glob::new(g).is_ok_and(|g| g.compile_matcher().is_match(n));
     let mut out = format!(
         "Policy: {}. Use them with: gm run [--stage <stage>] -- <command> (values are never shown; output shows [secret:NAME]).\n",
         match from {
@@ -693,8 +692,7 @@ pub(super) fn secrets_view(root: &std::path::Path) -> String {
                 if st == p.default_stage() { " (default)" } else { "" }
             )),
             Some(m) => {
-                let (ok, withheld): (Vec<&String>, Vec<&String>) =
-                    m.names.keys().partition(|n| !p.agents.deny.iter().any(|g| glob(g, n)));
+                let (ok, withheld): (Vec<&String>, Vec<&String>) = m.names.keys().partition(|n| !p.withheld(n));
                 out.push_str(&format!(
                     "\n{st}{}: {} names: {}\n",
                     if st == p.default_stage() { " (default)" } else { "" },

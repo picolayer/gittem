@@ -41,7 +41,7 @@ pub(super) async fn secrets_view(State(hub): State<SharedHub>, Query(q): Query<D
             .iter()
             .map(|st| {
                 let m = s::read_meta(&root, st);
-                let names: Vec<serde_json::Value> = m.as_ref().map(|m| m.names.iter().map(|(n, x)| serde_json::json!({ "name": n, "kind": x.kind, "from": x.from, "agents": !policy.agents.deny.iter().any(|g| globset::Glob::new(g).is_ok_and(|g| g.compile_matcher().is_match(n))) })).collect()).unwrap_or_default();
+                let names: Vec<serde_json::Value> = m.as_ref().map(|m| m.names.iter().map(|(n, x)| serde_json::json!({ "name": n, "kind": x.kind, "from": x.from, "agents": !policy.withheld(n) })).collect()).unwrap_or_default();
                 serde_json::json!({ "stage": st, "synced_at": m.as_ref().and_then(|m| m.synced_at), "names": names, "failed": m.as_ref().map(|m| m.failed.clone()).unwrap_or_default(), "agents": policy.agents.stages.contains(st) || (policy.agents.stages.is_empty() && *st == policy.default_stage()) })
             })
             .collect();

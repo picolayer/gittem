@@ -165,3 +165,31 @@ fn apps_split_and_sealing() {
     assert!(open(&key, "production", &blob).is_none(), "a stage's file can't be passed off as another's");
     assert!(open(&[8u8; 32], "development", &blob).is_none());
 }
+
+/// A denied secret stays withheld inside the app that sees it under a shorter name.
+#[test]
+fn denied_names_are_withheld_under_any_name() {
+    let mut p = policy();
+    p.apps[0] = super::App {
+        path: "web".into(),
+        strip_prefix: Some("WEB_".into()),
+        share: vec!["API_KEY".into()],
+        ..Default::default()
+    };
+    let it = |v: &str| Item { value: v.into(), from: "x".into(), kind: "stage".into() };
+    let items: BTreeMap<String, Item> =
+        ["WEB_ADMIN_TOKEN", "WEB_URL", "API_KEY"].map(|n| (n.to_string(), it(n))).into_iter().collect();
+    let names = |p: &Policy, agent: bool| {
+        let g = env::given(items.clone(), p, "development", "web", agent);
+        (g.items.into_keys().collect::<Vec<_>>(), g.withheld)
+    };
+    // By the stored name, by the name in the app, and one the root shares.
+    for deny in ["WEB_ADMIN_*", "ADMIN_TOKEN"] {
+        p.agents.deny = vec![deny.into()];
+        assert_eq!(names(&p, true), (vec!["API_KEY".to_string(), "URL".into()], 1), "{deny}");
+        assert!(p.withheld("WEB_ADMIN_TOKEN") && !p.withheld("WEB_URL"));
+    }
+    p.agents.deny = vec!["API_KEY".into()];
+    assert_eq!(names(&p, true), (vec!["ADMIN_TOKEN".to_string(), "URL".into()], 1));
+    assert_eq!(names(&p, false).0.len(), 3, "a person gets them all");
+}
