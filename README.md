@@ -21,7 +21,7 @@ The list follows the GUI's sidebar.
 - [Jobs](docs/guide/in-flight.md#jobs): everything that ran, whether on your machines or in GitHub Actions; run commands, or only the affected tests, on the best machine.
 
 **Codebase** ([guide](docs/guide/codebase.md))
-- [Code](docs/guide/codebase.md#code): symbols, references, blast radius and the dependency graph. Agents read code by symbol and search by syntax ([`read_symbol`, `find_references`, `ast_search`, `repo_map`](docs/reference/mcp.md#code-from-syntax-trees)), with 95–97% fewer tokens than ripgrep and whole-file reads ([benchmarks](https://gittem.com/benchmarks/)).
+- [Code](docs/guide/codebase.md#code): symbols, references, blast radius and the dependency graph. Agents read code by symbol and search by syntax ([`read_symbol`, `find_references`, `ast_search`, `repo_map`](docs/reference/mcp.md#code-from-syntax-trees)), with 94–97% fewer tokens than ripgrep and whole-file reads ([benchmarks](https://gittem.com/benchmarks/)).
 - [Services](docs/guide/codebase.md#services): the deployable units and which calls which.
 - [Dependencies](docs/guide/codebase.md#dependencies): licenses, vulnerabilities, outdated packages and SBOMs.
 - [Design system](docs/guide/codebase.md#design-system): components, tokens, drift, live previews and a DESIGN.md for agents.
