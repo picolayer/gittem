@@ -180,7 +180,7 @@ pub(super) fn in_flight(hub: &Hub, p: &Project, root: &Path, rels: &[String], it
         }
         let mut parts = same_lines.clone();
         if !others.is_empty() {
-            parts.push(format!("{} {} it too", list(&others, 3), if others.len() == 1 { "changes" } else { "change" }));
+            parts.push(format!("{} {} it too", some(&others, 3), if others.len() == 1 { "changes" } else { "change" }));
         }
         let lines = !same_lines.is_empty();
         let mut who: Vec<&String> = ids.iter().filter(|i| !is_me(i)).collect();
@@ -234,7 +234,7 @@ fn teammates_item(rel: &str, work: &[(String, crate::hub::team::WorkItem)]) -> O
     Some(Item {
         key: format!("teammates:{rel}:{:x}", hash(&who.join("|"))),
         kind: "overlap",
-        text: format!("Teammates are changing `{rel}` too, on their own machines: {}.", list(&who, 3)),
+        text: format!("Teammates are changing `{rel}` too, on their own machines: {}.", some(&who, 3)),
         reason: "their hubs share which files, not the lines: look at their branch or pull request if it's pushed, and settle who goes first with `send_message`".into(),
     })
 }
@@ -281,6 +281,12 @@ pub(super) fn twins(hub: &Hub, p: &Project, root: &Path, rels: Option<&[String]>
     }
 }
 
+/// The first `n`, which name their branches in backticks already.
+fn some(v: &[String], n: usize) -> String {
+    let more = if v.len() > n { format!(" and {} more", v.len() - n) } else { String::new() };
+    format!("{}{more}", v.iter().take(n).cloned().collect::<Vec<_>>().join(", "))
+}
+
 fn span((a, b): (u32, u32)) -> String {
     if a == b { a.to_string() } else { format!("{a}–{b}") }
 }
@@ -316,7 +322,7 @@ mod tests {
         let w = |branch: &str, pr| crate::hub::team::WorkItem { branch: Some(branch.into()), pr, ..Default::default() };
         assert!(teammates_item("a.rs", &[]).is_none());
         let one = teammates_item("a.rs", &[("ann".into(), w("fix/x", Some(7)))]).unwrap();
-        assert!(one.text.contains("ann on `fix/x` (PR #7)"), "{}", one.text);
+        assert!(one.text.ends_with("machines: ann on `fix/x` (PR #7)."), "{}", one.text);
         // Said again only when who is on it changes.
         let two = teammates_item("a.rs", &[("ann".into(), w("fix/x", Some(7))), ("bob".into(), w("y", None))]).unwrap();
         assert_ne!(one.key, two.key);
