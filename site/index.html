@@ -73,6 +73,7 @@
     @media (prefers-reduced-motion: reduce) { .cursor { animation: none; } html { scroll-behavior: auto; } }
     .sub { margin: 24px 0 0; font-size: clamp(24px, 4vw, 44px); line-height: 1.1; font-weight: 650; letter-spacing: -0.02em; color: var(--muted); }
     .lede { max-width: 640px; font-size: 19px; color: var(--ink-2); margin: 24px 0 0; }
+    .status { max-width: 640px; margin: 24px 0 0; font: 13px/1.6 var(--mono); color: var(--muted); }
     .cta { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 40px; }
     .btn { display: inline-flex; align-items: center; padding: 12px 20px; font-size: 15px; font-weight: 600; text-decoration: none; border: 1px solid var(--ink); background: var(--surface); color: var(--ink); box-shadow: 4px 4px 0 var(--ink); transition: transform 80ms steps(2), box-shadow 80ms steps(2); }
     .btn.primary { background: var(--ink); color: var(--surface); box-shadow: 4px 4px 0 var(--muted); }
@@ -96,6 +97,8 @@
     .d-line { stroke: var(--muted); stroke-width: 1.5; fill: none; }
     .d-label { fill: var(--muted); font: 11px var(--mono); }
     .d-arrow { fill: var(--muted); }
+    .d-plan { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 4; }
+    .d-tag { fill: var(--muted); font: 10px var(--mono); letter-spacing: 0.08em; text-anchor: end; }
 
     .flow { display: none; gap: 8px; }
     .f-box { border: 1px solid var(--line); background: var(--surface); padding: 12px 16px; }
@@ -105,6 +108,8 @@
     .f-core { display: grid; gap: 8px; border-color: var(--ink); background: var(--surface-2); }
     .f-core strong { font-size: 32px; line-height: 1; }
     .f-core > p { margin: 0 0 4px; }
+    .flow .f-plan { border-style: dashed; border-color: var(--muted); background: none; }
+    .f-plan > span::after, .f-plan > b::after { content: " · planned"; font: 12px var(--mono); letter-spacing: 0.04em; color: var(--muted); }
     .f-link { padding: 4px 0; text-align: center; font: 12px/1.4 var(--mono); color: var(--muted); }
     .f-link::before { content: "↕ "; }
     @media (max-width: 700px) {
@@ -177,6 +182,7 @@
       <h1>Agentic <span class="nw">Codebase<span class="cursor" aria-hidden="true"></span></span></h1>
       <p class="sub">One hub for all your coding agents.</p>
       <p class="lede">gittem gives every agent the full picture of your code and runs their work on your own machines.</p>
+      <p class="status">Status: early proof of concept. <a href="https://github.com/picolayer/gittem/blob/main/docs/FEATURES.md">What works today and what is planned</a>.</p>
       <div class="cta">
         <a class="btn primary" href="#start">Try it</a>
         <a class="btn" href="/docs/">Read the docs</a>
@@ -192,7 +198,7 @@
     <p class="note"><a href="/benchmarks/">How each tool compares with the alternatives, on public repositories →</a></p>
 
     <!-- The one diagram -->
-    <div class="diagram" id="how" role="img" aria-label="Diagram: coding agents connect to gittem over MCP. gittem holds code intelligence, memory and inbox, environments and cache, and review, security and benchmarks. It runs jobs across your laptop, an always-on machine and the cloud, and integrates with GitHub and the rest of your stack.">
+    <div class="diagram" id="how" role="img" aria-label="Diagram: coding agents connect to gittem over MCP. gittem holds code intelligence, and one environment and cache for every machine. It runs jobs across your laptop, an always-on machine and the cloud, and works with GitHub and AWS Secrets Manager. Planned, drawn with dashed outlines: memory and inbox; review, security and benchmarks; Slack, Linear, Vercel, Cloudflare, Fly, Sentry, BetterStack and Vault.">
       <svg viewBox="0 0 1010 560" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
         <defs>
           <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -212,13 +218,14 @@
         <!-- core -->
         <rect class="d-core" x="40" y="150" width="700" height="236" />
         <text class="d-h-big" x="64" y="192">gittem</text>
-        <text class="d-t" x="150" y="187">the agentic codebase: one hub for code, memory, machines and guardrails</text>
+        <text class="d-t" x="150" y="187">the agentic codebase: one hub for code, machines and guardrails</text>
 
         <rect class="d-tile" x="64" y="210" width="324" height="74" />
         <text class="d-h" x="82" y="240">Code intelligence</text>
         <text class="d-s" x="82" y="264">syntax trees · graph · LSP · blast radius</text>
 
-        <rect class="d-tile" x="392" y="210" width="324" height="74" />
+        <rect class="d-plan" x="392" y="210" width="324" height="74" />
+        <text class="d-tag" x="704" y="228">PLANNED</text>
         <text class="d-h" x="410" y="240">Memory &amp; inbox</text>
         <text class="d-s" x="410" y="264">decisions · handoffs · event bots</text>
 
@@ -226,7 +233,8 @@
         <text class="d-h" x="82" y="320">Same env, smart cache</text>
         <text class="d-s" x="82" y="344">gm run anywhere · shared build cache</text>
 
-        <rect class="d-tile" x="392" y="290" width="324" height="74" />
+        <rect class="d-plan" x="392" y="290" width="324" height="74" />
+        <text class="d-tag" x="704" y="308">PLANNED</text>
         <text class="d-h" x="410" y="320">Review, security, benchmarks</text>
         <text class="d-s" x="410" y="344">gates agents can't skip · health ratchets</text>
 
@@ -250,22 +258,26 @@
         <text class="d-h" x="538" y="494">When you need more</text>
         <text class="d-t" x="538" y="516">runners · sandboxes</text>
 
-        <!-- stack -->
-        <rect class="d-box" x="790" y="150" width="196" height="386" />
+        <!-- stack: what works, then what is planned -->
+        <rect class="d-box" x="790" y="150" width="196" height="150" />
         <text class="d-s" x="810" y="180">YOUR STACK</text>
         <text class="d-h" x="810" y="214">GitHub</text>
         <text class="d-s" x="810" y="234">repos · PRs · CI</text>
-        <text class="d-h" x="810" y="274">Slack · Linear</text>
-        <text class="d-s" x="810" y="294">work comes in</text>
-        <text class="d-h" x="810" y="334">Vercel · CF · Fly</text>
-        <text class="d-s" x="810" y="354">previews &amp; deploys</text>
-        <text class="d-h" x="810" y="394">Sentry · BetterStack</text>
-        <text class="d-s" x="810" y="414">production context</text>
-        <text class="d-h" x="810" y="454">AWS Secrets · Vault</text>
-        <text class="d-s" x="810" y="474">env &amp; secrets sync</text>
-        <text class="d-s" x="810" y="514">+ any integration</text>
+        <text class="d-h" x="810" y="264">AWS Secrets</text>
+        <text class="d-s" x="810" y="284">env &amp; secrets sync</text>
 
-        <line class="d-line" x1="742" y1="268" x2="788" y2="268" marker-start="url(#arr)" marker-end="url(#arr)" />
+        <rect class="d-plan" x="790" y="310" width="196" height="226" />
+        <text class="d-tag" x="974" y="328">PLANNED</text>
+        <text class="d-h" x="810" y="352">Slack · Linear</text>
+        <text class="d-s" x="810" y="372">work comes in</text>
+        <text class="d-h" x="810" y="402">Vercel · CF · Fly</text>
+        <text class="d-s" x="810" y="422">previews &amp; deploys</text>
+        <text class="d-h" x="810" y="452">Sentry · BetterStack</text>
+        <text class="d-s" x="810" y="472">production context</text>
+        <text class="d-h" x="810" y="502">Vault</text>
+        <text class="d-s" x="810" y="522">more secret stores</text>
+
+        <line class="d-line" x1="742" y1="225" x2="788" y2="225" marker-start="url(#arr)" marker-end="url(#arr)" />
       </svg>
       <!-- The same, stacked: on a phone the drawing's text would be 4 to 9 px tall. -->
       <div class="flow">
@@ -273,18 +285,19 @@
         <div class="f-link">MCP · events · context</div>
         <div class="f-box f-core">
           <strong class="px">gittem</strong>
-          <p>the agentic codebase: one hub for code, memory, machines and guardrails</p>
+          <p>the agentic codebase: one hub for code, machines and guardrails</p>
           <div class="f-box"><b>Code intelligence</b><p>syntax trees · graph · LSP · blast radius</p></div>
-          <div class="f-box"><b>Memory &amp; inbox</b><p>decisions · handoffs · event bots</p></div>
+          <div class="f-box f-plan"><b>Memory &amp; inbox</b><p>decisions · handoffs · event bots</p></div>
           <div class="f-box"><b>Same env, smart cache</b><p>gm run anywhere · shared build cache</p></div>
-          <div class="f-box"><b>Review, security, benchmarks</b><p>gates agents can't skip · health ratchets</p></div>
+          <div class="f-box f-plan"><b>Review, security, benchmarks</b><p>gates agents can't skip · health ratchets</p></div>
         </div>
         <div class="f-link">jobs · sync · cache</div>
         <div class="f-box"><span>Laptop</span><b>Where you work</b><p>interactive agents</p></div>
         <div class="f-box"><span>Mac mini / server</span><b>Always on</b><p>agents keep going</p></div>
         <div class="f-box"><span>Cloud</span><b>When you need more</b><p>runners · sandboxes</p></div>
         <div class="f-link">connected to</div>
-        <div class="f-box"><span>Your stack</span><b>GitHub · Slack · Linear · Vercel · CF · Fly · Sentry · BetterStack · AWS Secrets · Vault</b><p>+ any integration</p></div>
+        <div class="f-box"><span>Your stack</span><b>GitHub · AWS Secrets</b><p>repos, PRs, CI, env and secrets</p></div>
+        <div class="f-box f-plan"><span>More of your stack</span><b>Slack · Linear · Vercel · CF · Fly · Sentry · BetterStack · Vault</b></div>
       </div>
     </div>
 
@@ -378,7 +391,7 @@
 <span class="p">$ </span>gm up
 <span class="c"># context hooks for Claude Code (or codex, gemini)</span>
 <span class="p">$ </span>gm context install claude</pre>
-      <p class="note">Early proof of concept. Works with any agent that speaks MCP.</p>
+      <p class="note">Works with any agent that speaks MCP.</p>
     </section>
 
     </main>
