@@ -327,6 +327,12 @@ def run(gm, *args):
     return subprocess.run([gm, *args], capture_output=True, text=True, env=env).stdout
 
 
+def all_commands(help_text):
+    """The commands `gm --help` lists, in groups, before its options."""
+    listed = help_text.split("\nOptions:")[0]
+    return re.findall(r"^  ([a-z][a-z-]*) ", listed, re.M)
+
+
 def commands(help_text):
     names, on = [], False
     for line in help_text.splitlines():
@@ -346,7 +352,7 @@ def coverage(gm):
     """Every command, MCP tool and hub route is in the reference."""
     problems = []
     cli = (DOCS / "reference/cli.md").read_text()
-    for c in commands(run(gm, "--help")):
+    for c in all_commands(run(gm, "--help")):
         head = re.search(rf"^## `gm {c}`.*$", cli, re.M)
         if not head:
             problems.append(f"docs/reference/cli.md: no section for `gm {c}`")

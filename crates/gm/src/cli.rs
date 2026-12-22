@@ -10,6 +10,7 @@ use crate::{changelog, context_cli, docs, mcp, notes, secrets, services_cli, wor
 
 pub(super) mod ci;
 pub(super) mod failures;
+pub(super) mod help;
 pub(super) mod packages;
 pub(super) mod quality;
 
@@ -212,6 +213,8 @@ pub(super) enum CiWhat {
 
 #[derive(Subcommand)]
 pub(super) enum Cmd {
+    /// Start a new project.
+    ///
     /// Start a new project here (or in PATH): git, .gittem/ settings and checks, AGENTS.md, and
     /// add it to the hub. A folder that already has code is onboarded instead (see `gm onboard`).
     Init {
@@ -229,6 +232,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Add an existing repository to gittem.
+    ///
     /// Bring an existing repository into gittem: report what it has (languages, tests, CI, agent
     /// rules, services, its GitHub origin), write .gittem/project.yaml and add it to the hub.
     /// Existing files are never changed.
@@ -249,6 +254,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Run a hub: the web GUI, API and code index.
+    ///
     /// Run a hub: web GUI, API, code index, and the node coordinator.
     Hub {
         /// Address to listen on. Use 0.0.0.0:7420 to let other machines join.
@@ -271,6 +278,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         team_url: Option<String>,
     },
+    /// Connect this machine to a hub, to run its jobs.
+    ///
     /// Connect this machine to a hub as a node that reports presence and runs jobs.
     Node {
         #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420")]
@@ -289,6 +298,8 @@ pub(super) enum Cmd {
         #[arg(long = "label")]
         labels: Vec<String>,
     },
+    /// Run one of the MCP server's tools.
+    ///
     /// Run one of the MCP server's tools, with the same code and answer an agent gets: `gm tool`
     /// lists them, `gm tool NAME key=value …` runs one (values that read as JSON are taken as
     /// JSON, or give one JSON object), `gm tool help name=NAME` shows its parameters.
@@ -301,6 +312,8 @@ pub(super) enum Cmd {
         #[arg(long, env = "GITTEM_TOKEN")]
         token: Option<String>,
     },
+    /// Serve gittem's tools to coding agents over stdio.
+    ///
     /// Stdio MCP server exposing the hub to coding agents (Claude Code, Codex, ...).
     Mcp {
         #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420")]
@@ -318,6 +331,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         repo: Option<std::path::PathBuf>,
     },
+    /// Wait for a pull request or branch to change.
+    ///
     /// Wait until something happens to a pull request or branch, then exit: merged, closed, CI
     /// failed or passed, reviewed, a new likely conflict. Run it as a background command and an
     /// agent is resumed when it exits. Exit 0 on the event, 2 when CI failed, changes were
@@ -335,6 +350,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Why CI failed, and how it does over time.
+    ///
     /// Why CI failed on this branch, a pull request or a run: each failed job's failing tests with
     /// their assertions and the log lines around them, or the errors that stopped it, and where
     /// the whole log is kept. Reads GitHub Actions through the hub.
@@ -357,6 +374,8 @@ pub(super) enum Cmd {
         #[arg(long, global = true)]
         project: Option<String>,
     },
+    /// Run what CI would run for this change, here.
+    ///
     /// Run what CI would run for this change, here, before the push: the jobs a pull request
     /// would start, with lint and type checks as CI writes them and test steps narrowed to the
     /// tests the change reaches. Setup and CI-only steps are left out, each with its reason.
@@ -414,6 +433,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// How far this branch is behind its base.
+    ///
     /// How far this branch is behind its base (the important branch it started from, which the
     /// hub keeps fetched), the files changed on both sides, and whether to rebase now. Lists the
     /// important branches too: the default branch, develop, dev and staging, or `branches:
@@ -430,6 +451,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Show a commit's signed `gm verify` result.
+    ///
     /// The signed result of `gm verify --record` for a commit, and whether its signature checks out.
     Verified {
         /// The commit (default: HEAD).
@@ -448,6 +471,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Check the change against the project's enforced rules.
+    ///
     /// Verify the enforced rules in .gittem/checks.yaml. Exits 1 on failing `error` checks,
     /// 2 on an invalid checks file. By default only files changed vs the base are checked.
     Check {
@@ -468,6 +493,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// The project's type checkers, linters and test runners.
+    ///
     /// The project's tools, per language: type checker, linter, formatter, tests, coverage. From
     /// `tools:` in .gittem/project.yaml, else what the repository uses, else gittem's defaults.
     Tools {
@@ -476,6 +503,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Type and lint problems this change introduced.
+    ///
     /// Type-check and lint the change with the project's own tools, and show only the problems it
     /// introduced (vs the base commit, checked the same way and cached). Exits 1 when it added errors.
     Diag {
@@ -490,6 +519,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Set up a repository for work, with agents.
+    ///
     /// Set up a repository for work, with agents, in one step: start (or find) the hub, add the
     /// project, record its toolchain in .gittem/project.yaml, install its dependencies, give
     /// agents gittem's tools (.mcp.json), and warm up the checkers. Safe to run again.
@@ -505,6 +536,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         no_install: bool,
     },
+    /// Sync and manage the project's secrets.
+    ///
     /// Secrets for this project: synced from the team's secret manager (AWS Secrets Manager) into
     /// an encrypted store on this machine and given to commands by `gm run`, so no .env files
     /// hold them. Agents get them only as the reviewed .gittem/secrets.yaml allows.
@@ -514,6 +547,8 @@ pub(super) enum Cmd {
         #[arg(long, default_value = ".", global = true, value_parser = folder)]
         repo: PathBuf,
     },
+    /// Changelog entries, and releases made from them.
+    ///
     /// A semantic changelog: what a change does to the public surface (from the code, not commit
     /// messages), entries in .gittem/changes/, a check for CI, and releases with semantic versions.
     Changelog {
@@ -522,6 +557,8 @@ pub(super) enum Cmd {
         #[arg(long, default_value = ".", global = true, value_parser = folder)]
         repo: PathBuf,
     },
+    /// Check the docs against the code.
+    ///
     /// Architecture docs checked against the code: references to files, functions and commands
     /// that don't exist, references a change breaks (renames fixed), and units no doc names.
     Docs {
@@ -530,6 +567,8 @@ pub(super) enum Cmd {
         #[arg(long, default_value = ".", global = true, value_parser = folder)]
         repo: PathBuf,
     },
+    /// Notes anchored to code, which follow it.
+    ///
     /// Notes anchored anywhere in the code: the repository, a folder, a file, a function, or a
     /// block inside one. They follow the code when it moves and ask for a look when it changes.
     Notes {
@@ -538,6 +577,8 @@ pub(super) enum Cmd {
         #[arg(long, default_value = ".", global = true, value_parser = folder)]
         repo: PathBuf,
     },
+    /// Make, set up, remove and restore worktrees.
+    ///
     /// Make, set up, remove and restore worktrees: ready to work in in about a second, with
     /// packages installed and services on their own ports.
     #[command(alias = "wt")]
@@ -545,6 +586,8 @@ pub(super) enum Cmd {
         #[command(subcommand)]
         cmd: worktree::cli::Cmd,
     },
+    /// Start, stop and follow local services.
+    ///
     /// Local services from .gittem/services.yaml (an API, a web app, a worker): start, stop,
     /// follow logs. The hub runs them, each with its secrets stage. `gm services` lists them.
     Services {
@@ -555,6 +598,8 @@ pub(super) enum Cmd {
         #[arg(long, global = true, env = "GITTEM_TOKEN")]
         token: Option<String>,
     },
+    /// Run a command with the project's secrets.
+    ///
     /// Run a command with the project's secrets in its environment (the stage's set, or an app's
     /// set inside that app's folder). For agents: only what the reviewed policy allows, with
     /// secret values replaced by [secret:NAME] in the output. E.g. gm run -- make dev
@@ -568,6 +613,8 @@ pub(super) enum Cmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         command: Vec<String>,
     },
+    /// Which changed lines no test runs.
+    ///
     /// Test coverage with the project's own tools, kept per commit. With --affected: run the tests
     /// the change affects and show which changed lines no test runs. Without: the whole suite,
     /// added to the history (--history shows it).
@@ -584,6 +631,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Run the tests a change affects.
+    ///
     /// Run the tests a change affects: the change vs the base (working tree included) is traced
     /// through the code index to the tests that use it. Dependency or root test-config changes
     /// run the full suite. Exits with the tests' exit code; 0 when nothing is affected.
@@ -619,6 +668,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         flaky: bool,
     },
+    /// Which services and apps a change ships in.
+    ///
     /// What a change ships in: the services, apps, functions and jobs whose code the change (vs
     /// the base, working tree included) edits or reaches through the code index, beside
     /// `gm test --affected`. Reads only; deploys nothing.
@@ -640,6 +691,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Whether failing tests are your change's.
+    ///
     /// Whether failing tests are your change's: each labelled this change's, failing on the base
     /// too (with the run), flaky, or this machine (a service, program or port it needs), from the
     /// test runs gittem saw, the base branch's CI and the flaky and quarantine lists. Without
@@ -663,6 +716,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Dependencies, their licenses and known vulnerabilities.
+    ///
     /// Dependencies: every package the lockfiles pin, with licenses, the license check against
     /// the project license and `.gittem/licenses.yaml`, and (online) release dates, latest
     /// versions and known vulnerabilities. Only public-registry packages are looked up.
@@ -682,7 +737,7 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Write a software bill of materials for the repository's dependencies.
+    /// Write a software bill of materials.
     Sbom {
         #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
@@ -696,6 +751,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         offline: bool,
     },
+    /// The project's design tokens and components.
+    ///
     /// The project's design system: tokens, components and variants. Writes a DESIGN.md for agents
     /// and serves a live component gallery.
     Design {
@@ -712,6 +769,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Teammates' hubs, and invites.
+    ///
     /// Your team: teammates' hubs, what they are working on, invites.
     Team {
         #[command(subcommand)]
@@ -721,6 +780,8 @@ pub(super) enum Cmd {
         #[arg(long, env = "GITTEM_TOKEN", global = true)]
         token: Option<String>,
     },
+    /// What agents did outside their repositories.
+    ///
     /// What agents did outside their repositories (containers, databases, background processes,
     /// hub watches and jobs, pull requests, pushes, installs, deploys, cloud changes), each with
     /// the command that undoes it. What's still there by default.
@@ -745,6 +806,8 @@ pub(super) enum Cmd {
         #[arg(long, env = "GITTEM_TOKEN")]
         token: Option<String>,
     },
+    /// GitHub's request limits, and what used them.
+    ///
     /// What the hub uses of GitHub's request limits: what is left this hour, what it was spent on,
     /// and whether GitHub refuses more for now. `connect` gives the hub a GitHub App, with a limit
     /// of its own.
@@ -758,6 +821,8 @@ pub(super) enum Cmd {
         #[arg(long, env = "GITTEM_TOKEN", global = true)]
         token: Option<String>,
     },
+    /// What this machine runs for agents.
+    ///
     /// What this machine runs for agents (a container engine and the like): whether each runs, who
     /// started it, and which sessions use it. gittem starts one when an agent's command needs it,
     /// and stops what it started when no session has used it for a while.
@@ -771,6 +836,8 @@ pub(super) enum Cmd {
         #[arg(long, env = "GITTEM_TOKEN", global = true)]
         token: Option<String>,
     },
+    /// Messages for you or this branch.
+    ///
     /// Messages from teammates and their agents for you (or for the branch checked out here).
     /// Reading changes nothing; --ack marks messages read. With --pending it prints only unread
     /// ones to stderr and exits 2 when there are any, for agent hooks (a Claude Code Stop hook
@@ -789,6 +856,8 @@ pub(super) enum Cmd {
         #[arg(long, env = "GITTEM_TOKEN")]
         token: Option<String>,
     },
+    /// Message teammates or their agents.
+    ///
     /// Message teammates or their agents, as the MCP `send_message` tool does. The message is
     /// signed by your hub and shows which agent and branch sent it.
     Send {
@@ -809,6 +878,8 @@ pub(super) enum Cmd {
         #[arg(long, env = "GITTEM_TOKEN")]
         token: Option<String>,
     },
+    /// Reuse build outputs, yours or a teammate's.
+    ///
     /// The shared cache: reuse build outputs from your earlier runs or a teammate's.
     Cache {
         #[command(subcommand)]
@@ -818,6 +889,8 @@ pub(super) enum Cmd {
         #[arg(long, env = "GITTEM_TOKEN", global = true)]
         token: Option<String>,
     },
+    /// What agents are told, and the hooks that tell them.
+    ///
     /// The context engine: what agents are told at each moment of a session (session start,
     /// prompt, before reading or editing a file, after an edit, before stopping), through their
     /// hooks. `gm context install claude` adds the hooks.
@@ -829,6 +902,8 @@ pub(super) enum Cmd {
         #[arg(long, env = "GITTEM_TOKEN", global = true)]
         token: Option<String>,
     },
+    /// Find the code for a question or an issue.
+    ///
     /// Find the code for a question or an issue: files ranked by their text, by what the question
     /// names (paths, modules, `Class.method`, identifiers) and by the dependency graph, each with
     /// its best-matching symbols and why it's there. E.g. gm explore "bulk_create ignores batch_size"
@@ -850,7 +925,7 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Index a repository locally and print a summary.
+    /// Index a repository and print a summary.
     Index {
         #[arg(default_value = ".", value_parser = folder)]
         path: PathBuf,

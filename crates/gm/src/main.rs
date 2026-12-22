@@ -70,7 +70,7 @@ mod verified;
 mod verify;
 mod worktree;
 
-use clap::Parser;
+use clap::FromArgMatches;
 
 /// Which build this is: the release, or the release and the commits since (see build.rs).
 pub(crate) const VERSION: &str = env!("GM_VERSION");
@@ -89,7 +89,7 @@ async fn main() -> std::process::ExitCode {
 }
 
 async fn run() -> anyhow::Result<()> {
-    let cli = Cli::parse();
+    let cli = Cli::from_arg_matches(&cli::help::command().get_matches()).unwrap_or_else(|e| e.exit());
     // MCP speaks JSON-RPC on stdout, so logs go to stderr. Commands that print an answer and
     // exit keep to warnings, so the answer isn't buried.
     let level =
