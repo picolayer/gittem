@@ -2,6 +2,8 @@
 
 These pages answer "what is being changed, by whom, and is any of it about to go wrong?". They matter most when several agents work in parallel, each in its own git worktree.
 
+![The Conflicts page: two agents, Codex and Claude Code, changed the same line of one file](../images/conflicts-light.webp)
+
 | Page | URL | Question it answers |
 |---|---|---|
 | [Worktrees](#worktrees) | `/worktrees` | What is every checkout of this repo doing? |

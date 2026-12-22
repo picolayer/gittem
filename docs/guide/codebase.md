@@ -2,6 +2,8 @@
 
 These pages answer "what is in this repository, and how does it fit together?". They are where a new joiner starts, and what an agent queries instead of grepping.
 
+![The Code page: the symbols the codebase uses most, with where each is defined](../images/code-light.webp)
+
 | Page | URL | Question it answers |
 |---|---|---|
 | [Code](#code) | `/code` | Where is this defined, who uses it, and what breaks if it changes? |

@@ -62,6 +62,8 @@ def resolve(page, href, pages, markdown=False):
     if not target.startswith(".."):
         if target in pages:
             return href if markdown else url_of(target) + frag
+        if target.startswith("images/"):
+            return "/docs/" + target
         kind = "tree" if (DOCS / target).is_dir() else "blob"
         return f"{REPO}/{kind}/main/docs/{target}{frag}"
     repo_path = os.path.normpath(os.path.join("docs", target))
@@ -219,6 +221,7 @@ def build(out, draft=False):
     shutil.copytree(SITE, out)
     docs = out / "docs"
     docs.mkdir(exist_ok=True)
+    shutil.copytree(DOCS / "images", docs / "images")
     (docs / "docs.css").write_text(css)
     (docs / "docs.js").write_text(js)
 

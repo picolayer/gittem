@@ -2,6 +2,8 @@
 
 These pages answer "is this codebase, and the context our agents work from, getting better or worse, and what should we clean up?".
 
+![The Agent context page: a score for the instructions agents read, and what lowers it](../images/context-light.webp)
+
 | Page | URL | Question it answers |
 |---|---|---|
 | [Agent context](#agent-context) | `/context` | Are our agent instructions lean, current, consistent and enforced? |

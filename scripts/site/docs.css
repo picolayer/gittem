@@ -91,6 +91,7 @@ article p, article li { color: var(--ink-2); }
 article p { margin: 0 0 16px; }
 article > p:first-of-type { font-size: 18px; color: var(--ink); }
 article strong { color: var(--ink); font-weight: 650; }
+article .shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); }
 article a { text-decoration-color: var(--muted); text-underline-offset: 2px; }
 article a:hover { text-decoration-color: var(--ink); }
 article ul, article ol { margin: 0 0 16px; padding-left: 24px; }

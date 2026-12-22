@@ -25,6 +25,16 @@ def slug(text, seen):
     return s if n == 0 else f"{s}-{n}"
 
 
+def picture(src, alt, title=""):
+    """An image. A screenshot is `NAME-light.webp`, with its dark twin beside it: the page's theme picks."""
+    img = f'<img src="{html.escape(src)}" alt="{html.escape(alt)}"{title} />'
+    if not src.endswith("-light.webp"):
+        return img
+    dark = html.escape(src[: -len("-light.webp")] + "-dark.webp")
+    img = img[:-2] + 'width="1280" height="800" loading="lazy" />'
+    return f'<picture class="shot"><source srcset="{dark}" media="(prefers-color-scheme: dark)" />{img}</picture>'
+
+
 def plain(inline_html):
     return html.unescape(re.sub(r"<[^>]+>", "", inline_html))
 
@@ -277,7 +287,7 @@ class Renderer:
                 if got:
                     label, href, title, end = got
                     t = f' title="{html.escape(title)}"' if title else ""
-                    out.append(hold(f'<img src="{html.escape(self.link(href))}" alt="{html.escape(plain(self.inline(label)))}"{t} />'))
+                    out.append(hold(picture(self.link(href), plain(self.inline(label)), t)))
                     i = end
                     continue
             if c == "[":

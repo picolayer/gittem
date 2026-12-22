@@ -2,6 +2,8 @@
 
 Parallel agents each work in their own git worktree. A plain `git worktree add` gives a bare checkout: no installed packages, no local env files, local services that fight over the same ports, and a first `git status` that rehashes every file. gittem makes worktrees that are ready to work in, in about a second. It removes them into a trash you can restore from, and cleans up the ones whose work has landed. Claude Code, T3 Code, Orca, Conductor, Codex and Grok Build (formerly Cursor) can hand their worktrees to gittem too.
 
+![The Worktrees page: five checkouts, which agent made each, and which will conflict](../images/worktrees-light.webp)
+
 | | |
 |---|---|
 | GUI | **Work → Worktrees**: **New worktree**, **Remove** on each row, the template line, and **Removed** with **Restore** |

@@ -135,6 +135,9 @@
     .term { margin: 0; background: var(--term); color: #e8e8e8; border: 1px solid var(--term); padding: 24px; overflow-x: auto; font: 14px/1.8 var(--mono); }
     .term .p { color: #7a7a7a; user-select: none; }
     .term .c { color: #7a7a7a; }
+    .wrap-lines { white-space: pre-wrap; }
+    .step.after { margin-top: 32px; }
+    .shot { display: block; width: 100%; height: auto; border: 1px solid var(--line); }
     .note { color: var(--muted); font: 12px var(--mono); letter-spacing: 0.04em; text-transform: uppercase; margin: 16px 0 0; }
     .step { margin: 0 0 16px; font-size: 17px; color: var(--ink-2); }
     .step + .term { margin-bottom: 0; }
@@ -196,6 +199,25 @@
       <div><b>MIT</b><span>open source, self-hosted</span></div>
     </div>
     <p class="note"><a href="/benchmarks/">How each tool compares with the alternatives, on public repositories →</a></p>
+
+    <!-- Real output: scripts/site/media/shots.mjs takes the picture, and with it --session prints the message (paths shortened here). -->
+    <section id="look">
+      <div class="label">What it looks like</div>
+      <h2>Agents on the same line</h2>
+      <p class="step">An agent edits a line that two others are changing in their own worktrees. gittem's hook tells it right after the edit, before anyone merges:</p>
+<pre class="term wrap-lines"><span class="c">● Update(crates/gm/src/hub/worktrees.rs)</span>
+<span class="p">  gittem context</span>
+  Other work in flight on crates/gm/src/hub/worktrees.rs:
+  fix/empty-subjects (in .codex/worktrees) changes the same lines (lines 136 yours, 136 theirs);
+  feat/short-subjects (in .claude/worktrees) changes the same lines (lines 136 yours, 136 theirs).
+<span class="c">  [whichever merges second has the conflict: agree who goes first, keep your change to those
+  lines small, or build on theirs; the conflicts tool has the lines]</span></pre>
+      <p class="step after">You see the same in the browser:</p>
+      <picture>
+        <source srcset="/docs/images/conflicts-dark.webp" media="(prefers-color-scheme: dark)" />
+        <img class="shot" src="/docs/images/conflicts-light.webp" width="1280" height="800" loading="lazy" alt="gittem's Conflicts page: Codex on fix/empty-subjects and Claude Code on feat/short-subjects changed line 136 of the same file" />
+      </picture>
+    </section>
 
     <!-- The one diagram -->
     <div class="diagram" id="how" role="img" aria-label="Diagram: coding agents connect to gittem over MCP. gittem holds code intelligence, and one environment and cache for every machine. It runs jobs across your laptop, an always-on machine and the cloud, and works with GitHub and AWS Secrets Manager. Planned, drawn with dashed outlines: memory and inbox; review, security and benchmarks; Slack, Linear, Vercel, Cloudflare, Fly, Sentry, BetterStack and Vault.">

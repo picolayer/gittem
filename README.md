@@ -6,6 +6,8 @@ gittem is an open-source code platform built for AI coding agents and developer 
 
 Status: proof of concept. License: MIT. Website: [gittem.com](https://gittem.com). What changed in each release: [CHANGELOG.md](CHANGELOG.md).
 
+![gittem's Conflicts page: two agents changed the same line of one file, each in its own worktree](docs/images/conflicts-light.webp)
+
 ## Features
 
 The list follows the GUI's sidebar.

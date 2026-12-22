@@ -7,6 +7,8 @@ Each person runs their own hub on their own machine. Hubs that are paired:
 
 Code never leaves your machine. Only branch names, PR numbers, agent names and the paths your in-flight work changes are shared, and you can turn the paths off.
 
+![The Team page: two people's hubs, and what each has in flight](../images/team-light.webp)
+
 | | |
 |---|---|
 | GUI | **Work → Team** |
