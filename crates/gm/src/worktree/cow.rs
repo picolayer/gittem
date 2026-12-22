@@ -6,8 +6,8 @@
 //!   monorepo with its `node_modules`), creating or renaming any file anywhere on the disk waits
 //!   ~10 s for it, the user's editor and git included. So a big tree is cloned in pieces of at most
 //!   [`UNIT`] files, following a [`Plan`] worked out once per source tree, on a few threads.
-//! - Linux: `cp -a --reflink=always` (btrfs, XFS, bcachefs), which clones file by file. Times are
-//!   kept too.
+//! - Linux: `FICLONE` (btrfs, XFS, bcachefs), file by file, following the same plan on as many
+//!   threads. Times are kept too. The first file that can't be cloned ends the copy.
 //!
 //! Anywhere else copies fail with [`Unsupported`] and the caller falls back to a plain checkout.
 
@@ -142,7 +142,7 @@ pub fn copy(src: &Path, dst: &Path) -> Result<(), Unsupported> {
 
 /// Copy the folder `src` to `dst` (which must not exist) following `plan`: its folders made one by
 /// one, its units cloned on a few threads. On failure nothing is left at `dst`.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn copy_tree(src: &Path, dst: &Path, plan: &Plan) -> Result<(), Unsupported> {
     use std::os::unix::fs::PermissionsExt;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -186,25 +186,59 @@ pub fn copy_tree(src: &Path, dst: &Path, plan: &Plan) -> Result<(), Unsupported>
 
 #[cfg(target_os = "linux")]
 pub fn copy(src: &Path, dst: &Path) -> Result<(), Unsupported> {
-    let out = std::process::Command::new("cp")
-        .arg("-a")
-        .arg("--reflink=always")
-        .arg(src)
-        .arg(dst)
-        .output()
-        .map_err(|e| Unsupported(format!("cp: {e}")))?;
-    if out.status.success() {
-        return Ok(());
-    }
-    let _ = std::fs::remove_dir_all(dst);
-    Err(Unsupported(format!(
-        "this filesystem can't share blocks (btrfs or XFS can): {}",
-        String::from_utf8_lossy(&out.stderr).trim()
-    )))
+    let done = std::fs::symlink_metadata(src).and_then(|m| clone_entry(src, dst, &m));
+    done.map_err(|e| {
+        let _ = if dst.is_dir() { std::fs::remove_dir_all(dst) } else { std::fs::remove_file(dst) };
+        Unsupported(match e.raw_os_error() {
+            Some(libc::EXDEV) => {
+                format!(
+                    "{} and {} are on different filesystems, so they can't share blocks",
+                    src.display(),
+                    dst.display()
+                )
+            }
+            Some(libc::EOPNOTSUPP | libc::ENOTTY | libc::EINVAL) => {
+                "this filesystem can't share blocks (btrfs or XFS can)".to_string()
+            }
+            _ => format!("cloning {}: {e}", src.display()),
+        })
+    })
 }
 
-/// `cp` clones file by file, so no plan is needed.
-#[cfg(not(target_os = "macos"))]
+/// One file, link or folder with everything in it, with its mode and times.
+#[cfg(target_os = "linux")]
+fn clone_entry(src: &Path, dst: &Path, m: &std::fs::Metadata) -> std::io::Result<()> {
+    use std::fs::{File, FileTimes, OpenOptions};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    if m.is_symlink() {
+        return std::os::unix::fs::symlink(std::fs::read_link(src)?, dst);
+    }
+    let times = FileTimes::new().set_modified(m.modified()?).set_accessed(m.accessed()?);
+    if m.is_dir() {
+        std::fs::create_dir(dst)?;
+        for e in std::fs::read_dir(src)? {
+            let e = e?;
+            clone_entry(&e.path(), &dst.join(e.file_name()), &e.metadata()?)?;
+        }
+        std::fs::set_permissions(dst, m.permissions())?;
+        return File::open(dst)?.set_times(times);
+    }
+    // Not sockets or pipes, which can't be cloned.
+    if !m.is_file() {
+        return Ok(());
+    }
+    let from = File::open(src)?;
+    let to = OpenOptions::new().write(true).create_new(true).mode(0o600).open(dst)?;
+    // SAFETY: both descriptors are open for the length of the call.
+    if unsafe { libc::ioctl(to.as_raw_fd(), libc::FICLONE as _, from.as_raw_fd()) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    to.set_permissions(m.permissions())?;
+    to.set_times(times)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn copy_tree(src: &Path, dst: &Path, _plan: &Plan) -> Result<(), Unsupported> {
     copy(src, dst)
 }

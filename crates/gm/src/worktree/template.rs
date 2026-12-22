@@ -67,7 +67,7 @@ pub fn build_template_with(repo: &Repo, cfg: &Config, warm: bool, log: &dyn Fn(&
     }
     let Built { how, ran, hashes, unwarmed } = built?;
     // How to copy it in pieces, worked out now rather than on the first `new`.
-    if cfg!(target_os = "macos") && file.is_none() {
+    if file.is_none() {
         let _ = std::fs::remove_file(cow::plan_path(&root));
         let _ = cow::Plan::cached(&root, &cow::plan_path(&root));
     }

@@ -161,7 +161,7 @@ pub(super) fn setup_in(
             }
         }
         // Each in pieces where it's big (see `cow`): the template's plan covers its folders.
-        let plan = if cfg!(target_os = "macos") { cow::Plan::cached(troot, &cow::plan_path(troot)).ok() } else { None };
+        let plan = cow::Plan::cached(troot, &cow::plan_path(troot)).ok();
         let results: Vec<Result<(), cow::Unsupported>> = pairs
             .iter()
             .map(|(src, dst)| {

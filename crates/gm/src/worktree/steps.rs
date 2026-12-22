@@ -105,6 +105,14 @@ fn vendored(dir: &str) -> bool {
     })
 }
 
+/// Folders whose lockfiles are data for tests, or someone else's code: nothing installs them. A
+/// package in `examples` or `tests` may be worked on, so it isn't left out for installers.
+fn test_data(dir: &str) -> bool {
+    let data =
+        ["vendor", "third_party", "third-party", "testdata", "fixtures", "test-fixtures", "__fixtures__", "__tests__"];
+    dir.split('/').any(|p| data.contains(&p))
+}
+
 /// The default `copy`: the local env files most projects keep out of git.
 pub const DEFAULT_COPY: &[&str] = &["**/.env", "**/.env.local", "**/.env.*.local", "**/.envrc", "**/.dev.vars"];
 
@@ -219,7 +227,7 @@ pub fn steps(root: &Path, cfg: &Config) -> Vec<Step> {
             }
             let Some((lock, tool, run, extra, outputs, warm)) = KINDS.iter().find(|k| k.0 == name) else { continue };
             // Folders of their own with a lockfile: vendored code, test fixtures.
-            if BUILD_TOOLS.contains(tool) && vendored(&dir) {
+            if test_data(&dir) || BUILD_TOOLS.contains(tool) && vendored(&dir) {
                 continue;
             }
             // One installer per folder (bun.lock and bun.lockb, say).
@@ -532,6 +540,7 @@ mod tests {
             ("uv.lock", "x"),
             ("pyproject.toml", "x"),
             ("web/pnpm-lock.yaml", "x"),
+            ("web/src/__tests__/fixtures/hash/yarn.lock", "x"),
             ("web/package.json", "{}"),
             ("POC/package-lock.json", "{}"),
         ] {

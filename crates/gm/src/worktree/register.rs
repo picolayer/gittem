@@ -11,15 +11,12 @@ use super::{Repo, cow, gitindex, image, lock};
 use crate::git;
 use crate::sysdetect::now_ms;
 
-/// Copy a template generation's tree to `dst`: in pieces on macOS, following the plan kept next
+/// Copy a template generation's tree to `dst`: in pieces, following the plan kept next
 /// to it (see `cow`), made now if it's missing.
 pub(super) fn copy_template(root: &Path, dst: &Path) -> Result<(), cow::Unsupported> {
     #[cfg(test)]
     if NO_COPIES.with(|c| c.get()) {
         return Err(cow::Unsupported("copies are off in this test".into()));
-    }
-    if !cfg!(target_os = "macos") {
-        return cow::copy(root, dst);
     }
     let plan = cow::Plan::cached(root, &cow::plan_path(root))
         .map_err(|e| cow::Unsupported(format!("reading {}: {e}", root.display())))?;

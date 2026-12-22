@@ -41,7 +41,7 @@ removed /src/app.worktrees/feat-login (gm worktree restore feat-login-1797452657
 **A copy, not a checkout.** A new worktree is a copy-on-write copy of the template. Files take no extra disk space until they change.
 
 - **macOS, 10,000 files or more: a disk image.** The template lives in an APFS disk image (ASIF on macOS 26 and later, a sparse image before). A new worktree is a clone of that one file, mounted at the worktree's path. The clone takes a few milliseconds and the mount half a second to a second, whatever the number of files: 300,000 installed files cost the same as 300. Every file keeps its inode and times, so git's index from the template is right as it is.
-- **Smaller repositories, and Linux: a folder.** The template is a folder, and a new worktree is a copy of it: `cp --reflink` on Btrfs and XFS, `clonefile` on APFS. The filesystem makes an entry for each file, about 50 µs each: below 10,000 files that's quicker than a mount, but it takes about 15 seconds for a JavaScript monorepo with 300,000 installed files. `store: image` or `store: dir` in `.gittem/worktrees.yaml` picks one whatever the size. On APFS a big tree is cloned in pieces of up to 2,000 files: one clone of the whole tree would hold up every file creation and rename on the disk until it finished, stalling editors and `git` for seconds.
+- **Smaller repositories, and Linux: a folder.** The template is a folder, and a new worktree is a copy of it, cloned file by file on Btrfs and XFS and folder by folder on APFS, on several threads. The filesystem makes an entry for each file, about 50 µs each: below 10,000 files that's quicker than a mount, but it takes about 15 seconds for a JavaScript monorepo with 300,000 installed files. `store: image` or `store: dir` in `.gittem/worktrees.yaml` picks one whatever the size. On APFS a big tree is cloned in pieces of up to 2,000 files: one clone of the whole tree would hold up every file creation and rename on the disk until it finished, stalling editors and `git` for seconds.
 
 gittem also keeps one spare copy ready, so `new` only has to take it: a rename. On macOS the spare is a mounted copy of the image, in a hidden `.gm-spare-*` folder next to the worktrees, since a mounted volume can only be renamed within its folder. It runs `git status` once when it's made, so the first one in your worktree doesn't have to read every file's metadata from the image. The next spare is made in the background, starting two seconds after `new` returns so it doesn't slow the first commands in the new worktree. A `new` that comes while the spare is being made waits for it, and starts it at once if it hasn't started. `GITTEM_SPARE=0` turns the spare off. Then `new`:
 
@@ -74,7 +74,7 @@ Steps are detected from tracked lockfiles, one per folder:
 | `Gemfile.lock` | `bundle install` (frozen) | | |
 | `gradlew` | `./gradlew --quiet help` | `build` | `./gradlew --quiet assemble` |
 
-For Cargo, Go, Bundler and Gradle, only the topmost lockfile of each tool down a branch of folders counts. Lockfiles in `vendor`, `third_party`, `testdata`, `fixtures`, `examples` and `test(s)` folders don't count, since a nested Go module or a `fuzz/` workspace isn't what a worktree builds.
+For Cargo, Go, Bundler and Gradle, only the topmost lockfile of each tool down a branch of folders counts. Lockfiles in `vendor`, `third_party`, `testdata`, `fixtures` and `__tests__` folders never count: they're someone else's code or data for tests. For these four tools, ones in `examples` and `test(s)` folders don't either, since a nested Go module or a `fuzz/` workspace isn't what a worktree builds.
 
 **Build caches.** A step's `warm` command runs only when the template is built, after the step itself. It fills the build cache that every copy inherits: a Rust worktree starts with the template's `target/`, so `cargo build` there should compile the workspace's own crates, not its dependencies. Go's caches are per user, so warming builds the dependencies once for every worktree. A worktree never runs `warm`, so `gm worktree new` stays as fast as a copy. When the template is first built for a `new`, warming is left for the hub to do in the background a few minutes later. A warm command that fails is noted, and copies get whatever it built.
 
@@ -192,7 +192,7 @@ Agents use the `worktrees` MCP tool instead of `git worktree add`. `new` returns
 - On Linux, and with `store: dir`, a copy without the spare takes time in proportion to the number of files, installed packages included. Btrfs snapshots would make it constant-time there; gittem doesn't use them yet.
 - On a disk image, a reinstall inside a worktree (its lockfile changed) copies packages from caches on the main disk instead of cloning them. pnpm is the exception: it keeps its store inside the image.
 - Bind mounts of a worktree into Docker Desktop containers haven't been tried on a disk image yet.
-- Copy-on-write needs APFS, Btrfs or XFS with reflinks. On Linux the worktree must be on the same disk as the template. Elsewhere `new` falls back to a plain checkout plus every step, which is as slow as doing it by hand. The timings above are from macOS; Linux hasn't been measured yet.
+- Copy-on-write needs APFS, Btrfs or XFS with reflinks. On Linux the worktree must be on the same disk as the template. Elsewhere `new` falls back to a plain checkout plus every step, which is as slow as doing it by hand. The timings above are from macOS; [Linux's are below](#how-fast).
 - Disk images and the template are kept out of Time Machine backups.
 - Steps are detected for Node, Python, Cargo, Go, Bundler and Gradle. Others (Maven, sbt, Mix, Swift) need a step in `.gittem/worktrees.yaml`. Warmed build caches haven't been timed on large public repositories yet.
 - Grok Build cleans up worktrees on a timer, keeping the newest 25 on the machine by default. Its documentation says this doesn't look at git status and that worktrees it didn't make, such as `git worktree add`'s, can be removed too. If you use it on a project with gittem worktrees, raise `cursor.worktreeMaxCount` in its settings.
@@ -202,6 +202,15 @@ Agents use the `worktrees` MCP tool instead of `git worktree add`. `new` returns
 ## How fast
 
 On clove's benchmark of six public repositories, `gm worktree new` with a spare was ready in 0.07–0.19 s on five of them, 1.6–2.6 times as fast as clove's spare, and well ahead of plain `git worktree`, worktrunk, gtr, wtp and rift. Without a spare it took 0.15–1.15 s, as fast as clove or faster. On the sixth, a .NET solution, every tool took about 66 s, because each one runs the build in every new worktree. The full results and the problems the benchmark found are in [bench/worktrees.md](../../bench/worktrees.md).
+
+On Linux (Fedora, Btrfs, 22 cores), against `git worktree add` plus `pnpm install` with a warm store:
+
+| Repository | Files, packages included | By hand | `new`, no spare | `new` with the spare |
+|---|---|---|---|---|
+| Vite | 49,000 | 1.2–2.1 s | 0.63 s | 0.06–0.07 s |
+| Hono | 33,000 | 0.6–1.0 s | 0.38–0.40 s | 0.08 s |
+
+Where nothing can be cloned (Hono on a tmpfs, the template on another disk), `new` took 0.7 s: a plain checkout and every step. XFS hasn't been measured.
 
 ## Credits
 
