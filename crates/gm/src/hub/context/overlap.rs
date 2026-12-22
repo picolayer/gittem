@@ -198,6 +198,47 @@ pub(super) fn in_flight(hub: &Hub, p: &Project, root: &Path, rels: &[String], it
     }
 }
 
+/// After an edit to `rels`: teammates' work on the same files, from what their hubs share. Their
+/// diffs stay on their machines, so this says which file, not which lines.
+pub(super) fn teammates(hub: &Hub, p: &Project, rels: &[String], items: &mut Vec<Item>) {
+    let Some(repo) = hub.team.repo_of(p) else { return };
+    let report = hub.conflicts.lock().unwrap().get(&p.id).cloned();
+    for rel in rels.iter().take(5) {
+        // Branches this hub compares itself are in its own report, with the lines.
+        let known: Vec<&str> = report.as_ref().map_or(vec![], |r| {
+            let ids = r.in_flight.get(rel).map_or(&[][..], |v| &v[..]);
+            r.work.iter().filter(|w| ids.contains(&w.id)).map(|w| w.label.as_str()).collect()
+        });
+        let work: Vec<_> = crate::hub::team::changing(hub, &repo, rel)
+            .into_iter()
+            .filter(|(_, w)| w.branch.as_ref().is_none_or(|b| !known.contains(&b.as_str())))
+            .collect();
+        items.extend(teammates_item(rel, &work));
+    }
+}
+
+fn teammates_item(rel: &str, work: &[(String, crate::hub::team::WorkItem)]) -> Option<Item> {
+    if work.is_empty() {
+        return None;
+    }
+    let who: Vec<String> = work
+        .iter()
+        .map(|(user, w)| {
+            let branch = w.branch.as_deref().unwrap_or("a detached checkout");
+            match w.pr {
+                Some(n) => format!("{user} on `{branch}` (PR #{n})"),
+                None => format!("{user} on `{branch}`"),
+            }
+        })
+        .collect();
+    Some(Item {
+        key: format!("teammates:{rel}:{:x}", hash(&who.join("|"))),
+        kind: "overlap",
+        text: format!("Teammates are changing `{rel}` too, on their own machines: {}.", list(&who, 3)),
+        reason: "their hubs share which files, not the lines: look at their branch or pull request if it's pushed, and settle who goes first with `send_message`".into(),
+    })
+}
+
 /// Other work in flight that adds a definition of a name this checkout's change adds too, in the
 /// same folder: after an edit to one of `rels` (where this checkout's definition is), or, with
 /// None, any.
@@ -269,6 +310,17 @@ pub(super) fn base_moved(root: &Path, items: &mut Vec<Item>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_the_teammates_on_a_file() {
+        let w = |branch: &str, pr| crate::hub::team::WorkItem { branch: Some(branch.into()), pr, ..Default::default() };
+        assert!(teammates_item("a.rs", &[]).is_none());
+        let one = teammates_item("a.rs", &[("ann".into(), w("fix/x", Some(7)))]).unwrap();
+        assert!(one.text.contains("ann on `fix/x` (PR #7)"), "{}", one.text);
+        // Said again only when who is on it changes.
+        let two = teammates_item("a.rs", &[("ann".into(), w("fix/x", Some(7))), ("bob".into(), w("y", None))]).unwrap();
+        assert_ne!(one.key, two.key);
+    }
 
     fn repo() -> (std::path::PathBuf, impl Fn(&[&str])) {
         let t = std::env::temp_dir().join(format!("gm-overlap-{}", uuid::Uuid::new_v4()));

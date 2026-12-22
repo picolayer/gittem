@@ -40,13 +40,21 @@ pub fn my_presence(hub: &Hub) -> Presence {
                 active: w.active,
                 ahead: w.ahead,
                 changed: w.changed,
-                paths: if share_paths { w.files.iter().map(|f| f.path.clone()).take(200).collect() } else { vec![] },
+                paths: if share_paths { shared_paths(&w) } else { vec![] },
                 last_activity: w.last_activity,
             });
         }
     }
     work.sort_by_key(|w| std::cmp::Reverse(w.last_activity.unwrap_or(0)));
     Presence { id: t.me.id.clone(), user: t.me.user.clone(), hub_name: hub.name.clone(), at: now_ms(), work }
+}
+
+/// The paths a worktree changes: its uncommitted ones first, then what its commits hold. A change
+/// doesn't stop being in flight when it's committed or its pull request opens.
+pub(super) fn shared_paths(w: &crate::hub::worktrees::Worktree) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let all = w.files.iter().map(|f| &f.path).chain(&w.committed);
+    all.filter(|p| seen.insert(p.as_str())).take(200).cloned().collect()
 }
 
 /// What a teammate gets when they pull: our presence and our own events after `since`.

@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 
+use super::WorkItem;
 use super::board::{addressed, board, leases, path_matches};
 use super::sync::my_presence;
 use super::{Peer, Team, TeamEvent, write_private};
@@ -197,6 +198,31 @@ pub fn board_view(hub: &Hub, repo: Option<&str>) -> Value {
 }
 
 /// Who else is on these paths: teammates' in-flight work that changes them, and leases on them.
+/// Work a teammate left alone this long, without a pull request, isn't worth telling an agent about.
+const STALE_MS: u64 = 7 * 24 * 3600 * 1000;
+
+/// Teammates' work in flight on `path`, for an agent that just edited it: who, and what they do.
+pub fn changing(hub: &Hub, repo: &str, path: &str) -> Vec<(String, WorkItem)> {
+    let t = &hub.team;
+    let presence = t.presence.lock().unwrap();
+    let mut out: Vec<(String, WorkItem)> = presence
+        .iter()
+        .flat_map(|(id, p)| p.work.iter().map(move |w| (id, w)))
+        .filter(|(_, w)| w.repo == repo && on_path(w, path) && is_current(w, now_ms()))
+        .map(|(id, w)| (t.user_of(id), w.clone()))
+        .collect();
+    out.sort_by(|a, b| (&a.0, &a.1.branch).cmp(&(&b.0, &b.1.branch)));
+    out
+}
+
+fn on_path(w: &WorkItem, path: &str) -> bool {
+    w.paths.iter().any(|x| path_matches(path, x) || path_matches(x, path))
+}
+
+pub(super) fn is_current(w: &WorkItem, now: u64) -> bool {
+    w.active || w.pr.is_some() || w.last_activity.is_some_and(|at| now.saturating_sub(at) < STALE_MS)
+}
+
 pub fn who(hub: &Hub, repo: Option<&str>, paths: &[String]) -> Value {
     let t = &hub.team;
     let presence = t.presence.lock().unwrap().clone();
@@ -211,7 +237,7 @@ pub fn who(hub: &Hub, repo: Option<&str>, paths: &[String]) -> Value {
                 if repo.is_some_and(|r| r != w.repo) {
                     continue;
                 }
-                if w.paths.iter().any(|x| path_matches(path, x) || path_matches(x, path)) {
+                if on_path(w, path) {
                     work.push(json!({ "user": t.user_of(id), "branch": w.branch, "pr": w.pr, "agent": w.agent, "active": w.active }));
                 }
             }

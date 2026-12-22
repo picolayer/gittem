@@ -55,6 +55,9 @@ pub struct Worktree {
     pub conflicted: usize,
     /// First changed files.
     pub files: Vec<ChangedFile>,
+    /// Files its own commits change against the base, for teammates' hubs.
+    #[serde(skip)]
+    pub committed: Vec<String>,
     /// Last write seen by the watcher (or, before any, the newest changed file's mtime), ms.
     pub last_activity: Option<u64>,
     pub active: bool,
@@ -184,6 +187,7 @@ pub fn inspect(l: &Listed, base: Option<&str>, activity: Option<u64>) -> Worktre
         untracked: 0,
         conflicted: 0,
         files: Vec::new(),
+        committed: Vec::new(),
         last_activity: activity,
         active: false,
         agent: agent_for(path),
@@ -206,6 +210,11 @@ pub fn inspect(l: &Listed, base: Option<&str>, activity: Option<u64>) -> Worktre
         let mut it = c.split_whitespace().filter_map(|n| n.parse::<u32>().ok());
         w.behind = it.next().unwrap_or(0);
         w.ahead = it.next().unwrap_or(0);
+        if w.ahead > 0 {
+            let range = format!("{b}...HEAD");
+            let names = git::read(path, &["diff", "--name-only", "--no-renames", "-z", &range]).unwrap_or_default();
+            w.committed = names.split('\0').filter(|f| !f.is_empty()).take(200).map(String::from).collect();
+        }
     }
     match git::read(path, &["status", "--porcelain=v1", "-z", "--untracked-files=normal"]) {
         Some(s) => {

@@ -521,6 +521,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
                 removed::removed(hub, &p, &idx, &root, rel, &mut items);
             }
             overlap::in_flight(hub, &p, &root, &ran, &mut items);
+            overlap::teammates(hub, &p, &ran, &mut items);
             overlap::twins(hub, &p, &root, Some(&ran), &mut items);
         }
         "edited" => {
@@ -528,6 +529,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
                 edited(hub, &idx, &root, rel, &req.symbols, &mut items);
                 removed::removed(hub, &p, &idx, &root, rel, &mut items);
                 overlap::in_flight(hub, &p, &root, std::slice::from_ref(rel), &mut items);
+                overlap::teammates(hub, &p, std::slice::from_ref(rel), &mut items);
                 overlap::twins(hub, &p, &root, Some(std::slice::from_ref(rel)), &mut items);
             }
         }

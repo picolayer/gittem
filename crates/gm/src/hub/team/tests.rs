@@ -245,3 +245,33 @@ fn a_removed_teammate_needs_a_new_invite() {
     assert!(t.is_peer(&bob.id) && t.removed_at(&bob.id).is_none());
     accept_hello(&hub, &bob.id, &hello).unwrap();
 }
+
+/// A change stays in flight for teammates once it's committed, and old leftovers don't count.
+#[test]
+fn committed_paths_are_shared_too() {
+    let t = std::env::temp_dir().join(format!("gm-shared-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&t).unwrap();
+    let git = |a: &[&str]| {
+        let id = ["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"];
+        let out = std::process::Command::new("git").arg("-C").arg(&t).args(id).args(a).output().unwrap();
+        assert!(out.status.success(), "git {a:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(t.join("a.txt"), "1").unwrap();
+    std::fs::write(t.join("b.txt"), "1").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "init"]);
+    git(&["checkout", "-qb", "work"]);
+    std::fs::write(t.join("a.txt"), "2").unwrap();
+    git(&["commit", "-qam", "a"]);
+    std::fs::write(t.join("b.txt"), "2").unwrap();
+    let l = crate::hub::worktrees::list(&t).remove(0);
+    let w = crate::hub::worktrees::inspect(&l, Some("main"), None);
+    assert_eq!(super::sync::shared_paths(&w), ["b.txt", "a.txt"]);
+    let _ = std::fs::remove_dir_all(&t);
+
+    let day = 24 * 3600 * 1000;
+    let old = WorkItem { last_activity: Some(day), ..Default::default() };
+    assert!(super::views::is_current(&old, 2 * day) && !super::views::is_current(&old, 30 * day));
+    assert!(super::views::is_current(&WorkItem { pr: Some(1), ..old }, 30 * day));
+}

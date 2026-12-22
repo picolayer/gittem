@@ -40,7 +40,7 @@ pub use pairing::{PairReq, accept_hello, accept_pair, create_invite, join};
 pub use post::{Post, post};
 pub use requests::{check_signed, signed};
 pub use sync::{feed, nudge, spawn};
-pub use views::{ack, board_view, messages, overview, who};
+pub use views::{ack, board_view, changing, messages, overview, who};
 
 // ---------- identity ----------
 
