@@ -52,7 +52,8 @@ How it falls back when a trace can't say more:
 |---|---|
 | A dependency or root test config: lockfiles, `pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod`, pytest and tox config | the full suite; the plan says why (`full_suite`) |
 | Code that reaches every test file of the suite | the full suite, with the runner's own defaults |
-| Code in a Cargo crate or Go package, with no test file selected | that package's own tests, such as `cargo test -p gm` |
+| Code in a Cargo crate, with no test file selected | that crate's own tests, such as `cargo test -p gm` |
+| Go code | `go test` on the changed packages, those whose code uses the change and those that import a changed package: `go test ./doc ./cmd` (more than 60: the whole module) |
 | A JavaScript package whose `test` script isn't one vitest or jest command | the whole package's script, unless `test.commands` gives its command |
 | Code in a language the index doesn't parse (Swift, Java, …) | nothing; listed under `uncovered`, to run its suite yourself |
 | Vendored or generated files | nothing; listed under `vendored` |
@@ -70,7 +71,7 @@ The full rules are in the [change impact reference](../reference/api.md#change-i
 
 ### Commands per package
 
-gittem picks the command: pytest for Python, `cargo test -p` for a crate, `go test` for Go packages, `dotnet test` filtered to the selected classes, a JavaScript package's test script with its selected files when that script is one vitest or jest command. When it can't run the selected files, set the package's command, by folder, in [`.gittem/project.yaml`](../reference/cli.md#project-settings-gittemprojectyaml). `{tests}` becomes its selected files, relative to that folder. The plan above came from the `perf` line; without it, the plan ran the `perf` package's whole test script and said to set one:
+gittem picks the command: pytest for Python, `cargo test -p` for a crate, `go test` on the Go packages the change reaches, `dotnet test` filtered to the selected classes, a JavaScript package's test script with its selected files when that script is one vitest or jest command. When it can't run the selected files, set the package's command, by folder, in [`.gittem/project.yaml`](../reference/cli.md#project-settings-gittemprojectyaml). `{tests}` becomes its selected files, relative to that folder. The plan above came from the `perf` line; without it, the plan ran the `perf` package's whole test script and said to set one:
 
 ```yaml
 test:

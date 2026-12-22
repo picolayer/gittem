@@ -699,6 +699,36 @@ fn a_rust_change_runs_its_packages_tests() {
     assert_eq!(rep.test_command(&r.0, None).as_deref(), Some("cargo test -p pricing"));
 }
 
+/// A Go change tests its own package, the packages that use it and the ones that import it, not
+/// the whole module; a nested module's tests run inside it.
+#[test]
+fn a_go_change_tests_the_packages_it_reaches() {
+    let r = Repo::new("go");
+    r.write("go.mod", "module example.invalid/shop // the shop\n\ngo 1.24\n");
+    r.write("price/price.go", "package price\n\nfunc RoundUp(a int) int {\n\treturn a\n}\n");
+    r.write("price/price_test.go", "package price\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) {}\n");
+    r.write(
+        "cart/cart.go",
+        "package cart\n\nimport \"example.invalid/shop/price\"\n\nfunc Total() int {\n\treturn price.RoundUp(1)\n}\n",
+    );
+    r.write("audit/audit.go", "package audit\n\nimport _ \"example.invalid/shop/price\"\n\nfunc Log() {}\n");
+    r.write("mail/mail.go", "package mail\n\nfunc Send() {}\n");
+    r.write("tools/go.mod", "module example.invalid/tools\n");
+    r.write("tools/gen/gen.go", "package gen\n\nfunc Emit() {}\n");
+    r.commit("base");
+    r.write("price/price.go", "package price\n\nfunc RoundUp(a int) int {\n\treturn a + 1\n}\n");
+    let rep = r.analyze(None, false);
+    assert_eq!(rep.commands, vec!["go test ./audit ./cart ./price"], "{:?}", rep.plan);
+    assert!(rep.plan[0].why.contains("`audit` (imports `price`)"), "{}", rep.plan[0].why);
+
+    r.commit("next");
+    r.write("mail/testdata/hello.txt", "hi\n");
+    r.write("tools/gen/gen.go", "package gen\n\nfunc Emit() { println() }\n");
+    r.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let rep = r.analyze(None, false);
+    assert_eq!(rep.commands, vec!["go test ./mail", "go test -C tools ./gen"], "{:?}", rep.plan);
+}
+
 /// Two services built from Dockerfiles and a library one of them imports: a change to the library
 /// ships in the service that uses it, and a change to the other's Dockerfile in that one; tests
 /// ship in nothing.

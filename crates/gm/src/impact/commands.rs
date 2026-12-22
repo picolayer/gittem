@@ -215,8 +215,8 @@ fn tests_why(tests: &[&String], why: &dyn Fn(&str) -> String) -> String {
 
 /// Test commands: the project's own command for a package (`test.commands`), pytest with the
 /// selected Python test files, `dotnet test` filtered to the selected classes, a JS package's
-/// vitest or jest script with its selected test files, and each Rust or Go package's own test
-/// command when its code is changed or affected. `tests` are the runnable selected tests; `why`
+/// vitest or jest script with its selected test files, a Rust crate's own test command when its
+/// code is changed or affected, and `go test` on the Go packages the change reaches. `tests` are the runnable selected tests; `why`
 /// gives a test's reason chain.
 pub(super) fn commands_for(
     tests: &BTreeSet<String>,
@@ -326,6 +326,12 @@ pub(super) fn commands_for(
         }
     }
     for p in packages.iter().filter(|p| matches!(p.kind.as_str(), "cargo" | "go")) {
+        if p.kind == "go"
+            && let Some(planned) = pk.go.get(&p.dir).and_then(|g| super::go::command(&p.dir, g))
+        {
+            out.push(planned);
+            continue;
+        }
         let Some(cmd) = &p.command else { continue };
         if out.iter().any(|o| &o.command == cmd) {
             continue;
@@ -360,6 +366,8 @@ pub(super) struct Packages {
     owners: HashMap<String, Option<String>>,
     manifests: HashMap<String, Option<Manifest>>,
     pub(super) pm: &'static str,
+    /// The Go packages the change reaches, by module folder.
+    pub(super) go: BTreeMap<String, Vec<super::go::GoPackage>>,
 }
 
 impl Packages {
@@ -371,7 +379,13 @@ impl Packages {
         } else {
             "npm"
         };
-        Packages { root: root.to_path_buf(), owners: HashMap::new(), manifests: HashMap::new(), pm }
+        Packages {
+            root: root.to_path_buf(),
+            owners: HashMap::new(),
+            manifests: HashMap::new(),
+            pm,
+            go: BTreeMap::new(),
+        }
     }
 
     /// Directory (relative, "" for the root) of the nearest package manifest above `path`.
@@ -492,10 +506,7 @@ impl Packages {
             return Some(Manifest {
                 kind: "go",
                 name: None,
-                command: Some(format!(
-                    "go test ./{}...",
-                    if dir.is_empty() { String::new() } else { format!("{dir}/") }
-                )),
+                command: Some(format!("{} ./...", super::go::test_in(dir))),
             });
         }
         None

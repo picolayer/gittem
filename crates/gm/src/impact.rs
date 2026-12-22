@@ -20,6 +20,7 @@ use crate::index::{CodeIndex, Lang, STOP_NAMES};
 
 mod commands;
 pub mod deploys;
+mod go;
 mod hunks;
 mod mentions;
 mod names;
@@ -903,6 +904,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
             })
         })
         .collect();
+    pk.go = go::packages(idx, root, &changed, &imp, &mut pk);
     let reasons: BTreeMap<String, String> = tests
         .iter()
         .map(|t| {
