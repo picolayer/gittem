@@ -70,6 +70,12 @@ struct RawCheck {
     when: Option<BTreeMap<String, StrList>>,
     require: Option<StrList>,
     require_section: Option<String>,
+    /// code: an ast-grep rule, and the languages it is for.
+    language: Option<StrList>,
+    rule: Option<serde_yaml_ng::Value>,
+    constraints: Option<serde_yaml_ng::Value>,
+    utils: Option<serde_yaml_ng::Value>,
+    transform: Option<serde_yaml_ng::Value>,
 }
 
 /// A path glob: `*` stays within a directory, `**` crosses directories, `{a,b}` alternates.
@@ -134,7 +140,7 @@ fn field_line(text: &str, from: usize, to: usize, field: &str) -> Option<usize> 
 }
 
 pub fn parse(text: &str) -> Config {
-    let mut cfg = Config { found: true, base: None, checks: vec![], errors: vec![] };
+    let mut cfg = Config { found: true, base: None, checks: vec![], errors: vec![], notes: vec![] };
     if text.lines().all(|l| l.trim().is_empty() || l.trim_start().starts_with('#')) {
         return cfg;
     }
@@ -213,7 +219,12 @@ pub fn parse(text: &str) -> Config {
         };
         let has_examples = matches!(
             kind,
-            Kind::ForbidPattern | Kind::RequirePattern | Kind::ForbidImport | Kind::MaxLines | Kind::ForbidFile
+            Kind::ForbidPattern
+                | Kind::RequirePattern
+                | Kind::ForbidImport
+                | Kind::MaxLines
+                | Kind::ForbidFile
+                | Kind::Code
         );
         if !has_examples
             && let Some(field) = [("valid", &rc.valid), ("invalid", &rc.invalid)].iter().find(|f| f.1.is_some())
@@ -332,6 +343,26 @@ pub fn parse(text: &str) -> Config {
             Kind::Command => {
                 params.insert("run".into(), json!(rc.run));
                 Spec::Command
+            }
+            Kind::Code => {
+                let languages = rc.language.clone().map(StrList::into_vec).unwrap_or_default();
+                let parts = [
+                    ("rule", &rc.rule),
+                    ("constraints", &rc.constraints),
+                    ("utils", &rc.utils),
+                    ("transform", &rc.transform),
+                ];
+                let parts = parts.into_iter().filter_map(|(k, v)| Some((k, v.clone()?))).collect();
+                params.insert("language".into(), json!(languages));
+                params.insert("rule".into(), json!(rc.rule));
+                let raw = super::code::Raw { id: rc.id.clone(), message: rc.message.clone(), languages, parts };
+                match super::code::compile(raw) {
+                    Ok(c) => Spec::Code(c),
+                    Err((field, e)) => {
+                        fail(field, format!("`{}`: {e}", rc.id));
+                        continue;
+                    }
+                }
             }
             Kind::ChangeTogether => {
                 let raw = rc.when.clone().unwrap_or_default();

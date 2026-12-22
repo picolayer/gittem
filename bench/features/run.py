@@ -17,6 +17,8 @@ Checks (see README.md for what each one asserts):
             nothing healthy, and every alarm on the repository's own files checked against git
   rules     a rule switched on with old violations: its count against a scan of our own, recorded, then
             one more, one fewer and a file gone, a typo in its paths and a wrong example
+  code      rules about the shape of code, from an sgconfig.yml: the findings of `gm check` against
+            `ast-grep scan`'s (when ast-grep is on the PATH), and the time with and without them
   dropped   real merged pull requests, judged as they were just before their merge: how many delete or
             rewrite a file their base had changed since they started (the repositories in HISTORY)
   ci        gaps in the repository's own workflows, then four gaps planted in a copy: each must be found
@@ -55,7 +57,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "dropped", "ci", "references", "deploys", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "dropped", "ci", "references", "deploys", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -1235,6 +1237,56 @@ def check_setup(gm, work, name, r):
     }
 
 
+def check_code(gm, work, name, r):
+    """The rules of code-rules.yml as a repository's own sgconfig.yml: what `gm check --all` finds, and
+    what `ast-grep scan` does, outside the folders gm never checks. Times are medians of three."""
+    run = work / "run" / STAMP / name / "code"
+    run.mkdir(parents=True, exist_ok=True)
+    co = run / "co"
+    sh(["git", "clone", "-q", "--shared", str(pristine(work, name, r)), str(co)])
+    env = dict(os.environ, GITTEM_HOME=str(run / "home"), GITTEM_HUB="http://127.0.0.1:9", GITTEM_FETCH="off", RUST_LOG="warn")
+
+    def check():
+        outs = [json.loads(sh([gm, "check", "--all", "--json", "--repo", str(co)], env=env, check=False)) for _ in range(3)]
+        return outs[0], statistics.median(o["duration_ms"] for o in outs)
+
+    # One rule that looks at no file's text: what walking the tree costs.
+    cfg = co / ".gittem" / "checks.yaml"
+    cfg.parent.mkdir(exist_ok=True)
+    cfg.write_text("checks:\n  - id: gm-none\n    kind: forbid_file\n    paths: 'gm-no-such-file'\n")
+    _, without = check()
+    (co / "gm-rules").mkdir()
+    shutil.copy(HERE / "code-rules.yml", co / "gm-rules" / "rules.yml")
+    (co / "sgconfig.yml").write_text("ruleDirs: [gm-rules]\n")
+    out, ms = check()
+    code = [c for c in out["checks"] if c["kind"] == "code"]
+    row = {"repo": name, "rules": len(code), "findings": sum(c["violation_count"] for c in code), "ms_without": without, "ms": ms,
+           "errors": out["parse_errors"] + [n for n in out.get("notes", []) if "not run here" in n], "scan": None, "scan_ms": None, "differ": []}
+    tool = shutil.which("ast-grep")
+    if tool:
+        times = []
+        for _ in range(3):
+            t = time.time()
+            raw = subprocess.run([tool, "scan", "--json=compact"], cwd=co, capture_output=True, text=True).stdout
+            times.append((time.time() - t) * 1000)
+        skip = {"node_modules", "target", "dist", "build", "vendor", ".venv", "venv", "__pycache__"}
+        want = {}
+        for m in json.loads(raw):
+            if not skip & set(m["file"].split("/")[:-1]) and (co / m["file"]).stat().st_size <= 2_000_000:
+                want.setdefault(m["ruleId"], []).append((m["file"], m["range"]["start"]["line"] + 1))
+        for c in code:
+            theirs = sorted(want.get(c["id"], []))
+            ours = sorted((v["path"], v["line"]) for v in c["violations"])
+            if c["violation_count"] > len(ours):  # a report lists the first 200: count the rest
+                row["differ"] += [f"{c['id']}: {c['violation_count']} and {len(theirs)}"] * abs(c["violation_count"] - len(theirs))
+            else:
+                row["differ"] += [f"{c['id']} {p}:{n}" for p, n in sorted(set(theirs) ^ set(ours))]
+        row["scan"], row["scan_ms"] = sum(map(len, want.values())), statistics.median(times)
+    row["pass"] = not row["errors"] and not row["differ"]
+    shutil.rmtree(co, ignore_errors=True)
+    return row
+
+
 def check_rules(gm, work, name, r):
     """A rule about code that is there (`TODO` and `FIXME`), switched on as an error. Its count must be
     a scan's own; recorded, the repository passes; one more and one fewer both fail, in that file."""
@@ -1636,6 +1688,14 @@ def md_summary(results):
             L.append(f"| {x['repo']} | {x['violations']} / {x['scan']} | {x['files']} | {len(x['steps']) - len(bad)} of {len(x['steps'])}"
                      f"{' (not: ' + ', '.join(bad) + ')' if bad else ''} | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
         L.append("")
+    co = [x for x in results.get("code", []) if x]
+    if co:
+        L += ["### Rules about the shape of code", "", "| repo | rules | findings | ast-grep's | differ | whole tree without | with | ast-grep scan | pass |", "|---|---|---|---|---|---|---|---|---|"]
+        for x in co:
+            has = x["scan"] is not None
+            L.append(f"| {x['repo']} | {x['rules']} | {x['findings']} | {x['scan'] if has else 'not run'} | {len(x['differ']) or 'none' if has else '-'} | {x['ms_without']:.0f} ms | {x['ms']:.0f} ms | "
+                     f"{format(x['scan_ms'], '.0f') + ' ms' if has else '-'} | {'yes' if x['pass'] else '**no**'} |")
+        L.append("")
     dr = [x for x in results.get("dropped", []) if x]
     if dr:
         L += ["### Changes a merge would drop", "", "| repo | merged branches | asked about | files | wrong | missed | gm base p50 | pass |", "|---|---|---|---|---|---|---|---|"]
@@ -1694,7 +1754,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "dropped", "ci", "references", "deploys", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "dropped", "ci", "references", "deploys", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -1717,7 +1777,7 @@ def main():
     feats = args.feature or FEATURES
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
-    results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "dropped": [], "ci": [], "references": [],
+    results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "code": [], "dropped": [], "ci": [], "references": [],
                "deploys": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
@@ -1765,6 +1825,8 @@ def main():
             steps.append(("ci", lambda p: check_ci(gm, work, name, r)))
         if "rules" in feats:
             steps.append(("rules", lambda p: check_rules(gm, work, name, r)))
+        if "code" in feats:
+            steps.append(("code", lambda p: check_code(gm, work, name, r)))
         if "references" in feats:
             steps.append(("references", lambda p: check_references(gm, work, name, r, p, rng)))
         if "deploys" in feats:

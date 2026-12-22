@@ -133,6 +133,15 @@ def headline(feature, x):
             "differ": len(x.get("differ") or []),
             "check_ms": x.get("ms"),
         }
+    if feature == "code":
+        return {
+            "findings": x.get("findings", 0),
+            "scan": x.get("scan") or 0,
+            "differ": len(x.get("differ") or []),
+            "without_ms": x.get("ms_without"),
+            "check_ms": x.get("ms"),
+            "scan_ms": x.get("scan_ms"),
+        }
     if feature == "deploys":
         rows = x.get("rows") or []
         return {
@@ -206,6 +215,14 @@ VIEWS = {
         ("steps right (one more, one fewer, a typo, …)", lambda s: f"{s['right']} of {s['steps']}"),
         ("whole tree, median", lambda s: f"{s['check_ms']:g} ms"),
     ]),
+    "code": ("Rules about the shape of code", [
+        ("findings", lambda s: f"{s['findings']:,}"),
+        ("`ast-grep scan`'s", lambda s: f"{s['scan']:,}"),
+        ("differ", lambda s: f"{s['differ']}"),
+        ("whole tree without the rules, median", lambda s: f"{s['without_ms']:g} ms"),
+        ("with 13 rules, median", lambda s: f"{s['check_ms']:g} ms"),
+        ("`ast-grep scan`, median", lambda s: f"{s['scan_ms']:g} ms"),
+    ]),
     "ci": ("Gaps in CI", [
         ("workflows read", lambda s: f"{s['workflows']}"),
         ("findings, all read by hand", lambda s: f"{s['findings']} ({s['false']} false)"),
@@ -221,7 +238,7 @@ VIEWS = {
     ]),
 }
 # Numbers that are times or sizes take the median across repositories; the rest are summed.
-MEDIAN = {"detect_pct", "flag_s", "index_ms", "session_start_ms", "after_edit_p50_ms", "rss_mb", "hook_ms", "build_ms", "answer_s", "check_ms", "answer_ms"}
+MEDIAN = {"without_ms", "scan_ms", "detect_pct", "flag_s", "index_ms", "session_start_ms", "after_edit_p50_ms", "rss_mb", "hook_ms", "build_ms", "answer_s", "check_ms", "answer_ms"}
 
 
 # The line each feature gets on the page: what it measures, its value from a run's numbers, how to
@@ -241,6 +258,7 @@ CHARTS = {
     "setup": ("Planted faults reported (higher is better)", lambda s: pct(s["reported"], s["planted"]), "{:g}%", 100),
     "ci": ("Planted gaps in CI found", lambda s: pct(s["planted"], s["of"]), "{:g}%", 100),
     "dropped": ("Merged branches asked about (a few is right)", lambda s: pct(s["flagged"], s["branches"]), "{:g}%", 10),
+    "code": ("Findings the same as ast-grep's (higher is better)", lambda s: pct(s["scan"] - s["differ"], s["scan"]), "{:g}%", 100),
     "rules": ("Steps right (higher is better)", lambda s: pct(s["right"], s["steps"]), "{:g}%", 100),
 }
 # Runs over fewer repositories than this were trials of the harness: not drawn.

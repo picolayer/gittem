@@ -37,16 +37,20 @@ fn allows(line: &str, ids: &HashSet<&str>, id: &str) -> Option<bool> {
 }
 
 /// The lines of a file that allow a check, and which of them were needed.
-struct Allow<'a> {
+pub(super) struct Allow<'a> {
     lines: &'a [&'a str],
     ids: &'a HashSet<&'a str>,
     id: &'a str,
     used: HashSet<usize>,
 }
 
-impl Allow<'_> {
+impl<'a> Allow<'a> {
+    pub(super) fn new(lines: &'a [&'a str], ids: &'a HashSet<&'a str>, id: &'a str) -> Self {
+        Allow { lines, ids, id, used: HashSet::new() }
+    }
+
     /// Whether line `i` (0-based) is allowed, by itself or by the line above.
-    fn at(&mut self, i: usize) -> bool {
+    pub(super) fn at(&mut self, i: usize) -> bool {
         for at in [Some(i), i.checked_sub(1)].into_iter().flatten() {
             if self.lines.get(at).is_some_and(|l| allows(l, self.ids, self.id).is_some()) {
                 self.used.insert(at);
@@ -56,7 +60,7 @@ impl Allow<'_> {
         false
     }
 
-    fn idle(&self) -> Vec<usize> {
+    pub(super) fn idle(&self) -> Vec<usize> {
         (0..self.lines.len())
             .filter(|i| !self.used.contains(i) && allows(self.lines[*i], self.ids, self.id) == Some(true))
             .map(|i| i + 1)
@@ -69,6 +73,7 @@ pub(super) fn check(c: &Check, path: &str, text: &str, ids: &HashSet<&str>) -> O
     let msg = |default: String| c.message.clone().unwrap_or(default);
     let quick = match &c.spec {
         Spec::ForbidPattern { re, .. } => !re.is_match(text),
+        Spec::Code(_) => return super::code::scan(&[(0, c)], path, text, ids).pop().map(|(_, f)| f),
         Spec::RequirePattern { .. } | Spec::ForbidImport { .. } | Spec::MaxLines { .. } => false,
         _ => return None,
     };
@@ -76,7 +81,7 @@ pub(super) fn check(c: &Check, path: &str, text: &str, ids: &HashSet<&str>) -> O
         return Some(Found::default());
     }
     let lines: Vec<&str> = text.lines().collect();
-    let mut allow = Allow { lines: &lines, ids, id: &c.id, used: HashSet::new() };
+    let mut allow = Allow::new(&lines, ids, &c.id);
     let mut out = Vec::new();
     let mut add = |line: usize, message: String| {
         out.push(Violation {
@@ -156,6 +161,9 @@ pub(super) fn check(c: &Check, path: &str, text: &str, ids: &HashSet<&str>) -> O
 
 /// A path the check covers, for its examples: comments and imports are read by file type.
 fn example_path(c: &Check) -> String {
+    if let Spec::Code(code) = &c.spec {
+        return code.example();
+    }
     let ext = c.paths.first().and_then(|p| p.rsplit_once('.')).map(|(_, e)| {
         let e = e.trim_start_matches('{');
         e.chars().take_while(char::is_ascii_alphanumeric).collect::<String>()

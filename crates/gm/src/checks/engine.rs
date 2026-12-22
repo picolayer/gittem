@@ -1,7 +1,7 @@
 //! Running checks: the tree's files, each read once, and every check over the whole tree or only
 //! the files a change touched.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -11,7 +11,7 @@ use super::change::{first_changed_line, modified_since};
 use super::files::truncate;
 use super::{
     BaseInfo, CONFIG_PATH, Check, CheckReport, CheckResult, Config, Kind, MAX_FILE_BYTES, MAX_VIOLATIONS, Mode, Spec,
-    Summary, Violation, changed_files, files, known, resolve_base, together,
+    Summary, Violation, changed_files, code, files, known, resolve_base, together,
 };
 use crate::index::skip_dir;
 
@@ -122,8 +122,9 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, bod
         _ => None,
     };
     let ids: HashSet<&str> = cfg.checks.iter().map(|c| c.id.as_str()).collect();
+    let mut code = scan_code(&mut tree, cfg, &candidates, &ids);
     let mut results = Vec::new();
-    for check in &cfg.checks {
+    for (at, check) in cfg.checks.iter().enumerate() {
         let t0 = Instant::now();
         let mut res = CheckResult {
             def: check.def(),
@@ -158,6 +159,15 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, bod
                     for f in candidates.iter().filter(|f| in_scope(f)) {
                         let Some(text) = tree.text(f) else { continue };
                         let Some(found) = files::check(check, f, text, &ids) else { continue };
+                        res.files_checked += 1;
+                        found.violations.into_iter().for_each(|v| add(&mut res, v));
+                        res.idle.extend(found.idle.into_iter().map(|l| {
+                            format!("{f}:{l}: `gittem-allow: {}` isn't needed, nothing here breaks the rule", check.id)
+                        }));
+                    }
+                }
+                Spec::Code(_) => {
+                    for (f, found) in code.remove(&at).unwrap_or_default() {
                         res.files_checked += 1;
                         found.violations.into_iter().for_each(|v| add(&mut res, v));
                         res.idle.extend(found.idle.into_iter().map(|l| {
@@ -375,7 +385,25 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, bod
         notes: vec![],
     };
     report.notes = known::orphans(root, &report);
+    report.notes.extend(cfg.notes.iter().cloned());
     report
+}
+
+/// What the rules about the shape of code find in these files.
+fn scan_code(
+    tree: &mut Tree,
+    cfg: &Config,
+    files: &[String],
+    ids: &HashSet<&str>,
+) -> BTreeMap<usize, Vec<(String, files::Found)>> {
+    let rules: Vec<&Check> = cfg.checks.iter().filter(|c| matches!(c.spec, Spec::Code(_))).collect();
+    let covered: Vec<&String> = files.iter().filter(|f| rules.iter().any(|c| c.applies_to(f))).collect();
+    for f in &covered {
+        tree.text(f);
+    }
+    let texts: Vec<(&str, &str)> =
+        covered.iter().filter_map(|f| Some((f.as_str(), tree.content.get(*f)?.as_deref()?))).collect();
+    code::scan_all(&cfg.checks, &texts, ids)
 }
 
 /// How often each file breaks the checks of `cfg`, what is already known included.
@@ -409,6 +437,8 @@ fn idle_paths(c: &Check, tree: &Tree) -> Vec<String> {
     match &c.spec {
         // Matching no file is what a forbidden file does, and a message has no paths.
         Spec::ForbidFile | Spec::CommitMessage(_) => return vec![],
+        // Written for ast-grep, whose globs differ.
+        Spec::Code(c) if c.sg => return vec![],
         // A rule about new files can come before the first one.
         Spec::ChangeTogether(t) if t.when.iter().all(|(w, _)| *w == together::When::Added) => return vec![],
         Spec::RequireFile { dirs, root, .. } => {

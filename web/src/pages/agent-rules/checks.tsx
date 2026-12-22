@@ -50,6 +50,7 @@ const KIND_LABEL: Record<CheckResult["kind"], string> = {
   command: "command",
   commit_message: "commit message",
   change_together: "comes with",
+  code: "code shape",
 }
 
 const HOOK = `#!/bin/sh
@@ -103,6 +104,7 @@ function params(c: CheckResult): string {
   const p = c.params
   const parts: string[] = []
   if (typeof p.pattern === "string") parts.push(`/${p.pattern}/`)
+  if (c.kind === "code") parts.push([p.language].flat().join(", "))
   if (Array.isArray(p.modules))
     parts.push(`no import of ${(p.modules as string[]).join(", ")}`)
   if (Array.isArray(p.dirs))

@@ -718,7 +718,7 @@ Each rule in `files[].rules` and each entry in `unified` has `enforced_by`: the 
 The file format and the rule kinds are documented in [checks.md](checks.md). The same engine runs in `gm check`, `GET /api/checks` and the MCP tool `check_changes`.
 
 ```ts
-type CheckKind = "forbid_pattern" | "require_pattern" | "forbid_import" | "require_file" | "forbid_file" | "max_lines" | "immutable" | "command" | "commit_message" | "change_together";
+type CheckKind = "forbid_pattern" | "require_pattern" | "forbid_import" | "require_file" | "forbid_file" | "max_lines" | "immutable" | "command" | "commit_message" | "change_together" | "code";
 interface CheckDef { id; description; kind: CheckKind; severity: "error" | "warn"; paths: string[]; except: string[];
                      source: string | null; enabled: boolean; line: number | null /* in the YAML */; params: object }
 interface CheckReport {

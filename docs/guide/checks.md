@@ -54,6 +54,7 @@ checks:
 | `forbid_pattern`, `require_pattern` | code that must not appear (`console.log` in `src/`), or must (a license header in the first lines) |
 | `forbid_import` | import boundaries: components never import pages, `crates/` never imports `web/` |
 | `require_file`, `forbid_file` | every package has a `README`; no `package-lock.json` in a pnpm repository, no committed `.env` |
+| `code` | the shape of code, as an [ast-grep rule](../reference/checks.md#rules-about-the-shape-of-code): every `requests` call sets a timeout, a function that writes to `orders` also calls `audit()`. The rules of an `sgconfig.yml` run too |
 | `max_lines` | keep files under a size |
 | `immutable` | files that exist on the base must not change, so `migrations/**` stays append-only |
 | `commit_message` | [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for every commit of the change |

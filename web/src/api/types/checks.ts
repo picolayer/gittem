@@ -13,6 +13,7 @@ export type CheckKind =
   | "command"
   | "commit_message"
   | "change_together"
+  | "code"
 
 export interface CheckDef {
   id: string

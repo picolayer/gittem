@@ -1,0 +1,58 @@
+# The rules the `code` check runs on every repository, with gm and with ast-grep.
+id: py-bare-except
+language: python
+severity: warning
+message: bare
+rule: { kind: except_clause, not: { has: { nthChild: 1, not: { kind: block } } } }
+---
+id: py-open-no-with
+language: python
+severity: hint
+message: open $A
+rule: { pattern: "open($$$A)", not: { inside: { kind: with_statement, stopBy: end } } }
+---
+id: py-assert-in-def
+language: python
+rule: { pattern: "assert $X", inside: { kind: function_definition, stopBy: end } }
+---
+id: ts-as-any
+language: ts
+rule: { pattern: "$X as any" }
+---
+id: tsx-as-any
+language: tsx
+rule: { pattern: "$X as any" }
+---
+id: js-console
+language: js
+rule: { any: [{ pattern: "console.log($$$)" }, { pattern: "console.error($$$)" }] }
+ignores: ['**/test/**']
+---
+id: go-errnil
+language: go
+rule: { pattern: "if err != nil { return err }" }
+files: ['**/*_test.go','pkg/*.go','cmd/**']
+---
+id: rs-unwrap
+language: rust
+rule: { pattern: "$A.unwrap()", not: { inside: { kind: mod_item, stopBy: end } } }
+---
+id: java-sysout
+language: java
+rule: { pattern: "System.out.println($$$)" }
+---
+id: rb-puts
+language: ruby
+rule: { pattern: "puts $X" }
+---
+id: cs-throw
+language: csharp
+rule: { pattern: "throw new $E($$$);" }
+---
+id: kt-println
+language: kotlin
+rule: { pattern: "println($$$)" }
+---
+id: php-die
+language: php
+rule: { pattern: "die($$$)" }

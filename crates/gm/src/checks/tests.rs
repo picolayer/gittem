@@ -4,14 +4,14 @@ use super::*;
 use std::path::PathBuf;
 use std::process::Command;
 
-struct Repo(PathBuf);
+pub(super) struct Repo(pub(super) PathBuf);
 impl Repo {
-    fn new(name: &str) -> Repo {
+    pub(super) fn new(name: &str) -> Repo {
         let p = std::env::temp_dir().join(format!("gm-checks-{name}-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&p).unwrap();
         Repo(p.canonicalize().unwrap())
     }
-    fn write(&self, rel: &str, s: &str) -> &Self {
+    pub(super) fn write(&self, rel: &str, s: &str) -> &Self {
         let p = self.0.join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, s).unwrap();
@@ -27,7 +27,7 @@ impl Repo {
             .unwrap();
         assert!(ok.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&ok.stderr));
     }
-    fn run(&self, mode: Mode, base: Option<&str>) -> CheckReport {
+    pub(super) fn run(&self, mode: Mode, base: Option<&str>) -> CheckReport {
         run(&self.0, mode, base).unwrap()
     }
 }
@@ -37,7 +37,7 @@ impl Drop for Repo {
     }
 }
 
-fn one(r: &CheckReport, id: &str) -> CheckResult {
+pub(super) fn one(r: &CheckReport, id: &str) -> CheckResult {
     r.checks.iter().find(|c| c.def.id == id).unwrap_or_else(|| panic!("no check {id}: {:?}", r.parse_errors)).clone()
 }
 

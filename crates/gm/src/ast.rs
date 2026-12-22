@@ -14,8 +14,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::index::{CodeIndex, Lang};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct AgLang(pub Lang);
+
+impl<'de> Deserialize<'de> for AgLang {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(d)?;
+        Lang::from_name(&name)
+            .map(AgLang)
+            .ok_or_else(|| serde::de::Error::custom(format!("`{name}` isn't a language gittem reads")))
+    }
+}
 
 /// Languages where `$X` isn't an identifier get the metavariable written with `µ` before parsing
 /// (as ast-grep's own language packs do).
@@ -107,6 +116,19 @@ pub struct Compiled {
     pieces: Vec<String>,
     vars: Vec<String>,
     pub not_valid_in: Vec<String>,
+}
+
+/// The words a match of the pattern must contain: its identifiers and keywords outside
+/// metavariables.
+pub fn words(pattern: &str) -> Vec<String> {
+    let plain = re_meta().replace_all(pattern, " ");
+    let mut out: Vec<String> = Vec::new();
+    for w in plain.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+        if w.len() >= 2 && !w.starts_with(|c: char| c.is_ascii_digit()) && !out.iter().any(|o| o == w) {
+            out.push(w.to_string());
+        }
+    }
+    out
 }
 
 /// Compile the pattern for each language (all of them when `langs` is empty: it is kept where

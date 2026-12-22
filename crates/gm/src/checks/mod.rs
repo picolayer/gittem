@@ -11,6 +11,9 @@ use globset::GlobSet;
 use regex::Regex;
 
 mod change;
+mod code;
+#[cfg(test)]
+mod code_tests;
 mod comments;
 mod engine;
 mod existing;
@@ -45,6 +48,7 @@ pub const KINDS: &[&str] = &[
     "command",
     "commit_message",
     "change_together",
+    "code",
 ];
 const MAX_VIOLATIONS: usize = 200;
 const MAX_FILE_BYTES: u64 = 2_000_000;
@@ -66,6 +70,7 @@ pub enum Kind {
     Command,
     CommitMessage,
     ChangeTogether,
+    Code,
 }
 
 impl Kind {
@@ -81,6 +86,7 @@ impl Kind {
             "command" => Kind::Command,
             "commit_message" => Kind::CommitMessage,
             "change_together" => Kind::ChangeTogether,
+            "code" => Kind::Code,
             _ => return None,
         })
     }
@@ -121,6 +127,7 @@ enum Spec {
     Command,
     CommitMessage(crate::commits::Rules),
     ChangeTogether(together::Together),
+    Code(code::Code),
 }
 
 enum ModPat {
@@ -165,15 +172,22 @@ pub struct Check {
 impl Check {
     /// Whether the check covers this repository path.
     pub fn applies_to(&self, path: &str) -> bool {
-        self.enabled && self.include.is_match(path) && !self.exclude.is_match(path)
+        let read = |c: &code::Code| c.covers(path);
+        let read = if let Spec::Code(c) = &self.spec { read(c) } else { true };
+        self.enabled && read && self.include.is_match(path) && !self.exclude.is_match(path)
     }
 
     /// Whether its violations are in files, so they can be counted and recorded per file.
     fn counts_per_file(&self) -> bool {
         matches!(
             self.kind,
-            Kind::ForbidPattern | Kind::RequirePattern | Kind::ForbidImport | Kind::MaxLines | Kind::ForbidFile
-        )
+            Kind::ForbidPattern
+                | Kind::RequirePattern
+                | Kind::ForbidImport
+                | Kind::MaxLines
+                | Kind::ForbidFile
+                | Kind::Code
+        ) && !self.id.contains(['/', ' '])
     }
 }
 
@@ -214,13 +228,17 @@ pub struct Config {
     pub base: Option<String>,
     pub checks: Vec<Check>,
     pub errors: Vec<ParseError>,
+    /// What of the setup isn't read.
+    pub notes: Vec<String>,
 }
 
 pub fn load(root: &Path) -> Config {
-    match std::fs::read_to_string(root.join(CONFIG_PATH)) {
+    let mut cfg = match std::fs::read_to_string(root.join(CONFIG_PATH)) {
         Ok(t) => parse(&t),
-        Err(_) => Config { found: false, base: None, checks: vec![], errors: vec![] },
-    }
+        Err(_) => Config { found: false, base: None, checks: vec![], errors: vec![], notes: vec![] },
+    };
+    code::add_sgconfig(root, &mut cfg);
+    cfg
 }
 
 // ---------------------------------------------------------------------------------------------

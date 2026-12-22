@@ -41,6 +41,7 @@ Globs are relative to the project root. `*` stays inside one directory. `**` cro
 | `immutable` | `paths` | a file that exists in the base commit was modified or deleted since then. Adding new files is fine, so `migrations/**` stays append-only. Needs git. |
 | `command` | `run` | runs in [`gm verify`](cli.md#gm-verify), after CI's steps, when the change touches `paths`. `gm check` and `check_changes` don't run commands: they list it as `planned`. |
 | `commit_message` | `convention` (`conventional`, the default), `types` (list), `max_header` (default 100) | a commit of the change has a message that doesn't follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope)!: description`, a blank line before the body, `BREAKING CHANGE:` in capitals. `types` lists the types allowed (default: feat, fix, perf, refactor, docs, test, build, ci, chore, style, revert; an empty list allows any word). `paths` doesn't apply. Each bad commit is reported with its first line and what to change. Merge commits and `git revert`'s own messages aren't checked; `fixup!` commits fail, to be squashed before merging. |
+| `code` | `language`, `rule`, `constraints`, `utils`, `transform` | code in a file of `paths` has the shape of an [ast-grep rule](https://ast-grep.github.io/reference/rule.html): see [below](#rules-about-the-shape-of-code). |
 | `change_together` | `when`, `require`, `require_section` | a change touches one thing and leaves out what must come with it: see [below](#what-a-change-brings-along). Needs git, and a change to look at. |
 
 How `forbid_import` reads imports (line-based, no build needed):
@@ -52,6 +53,62 @@ How `forbid_import` reads imports (line-based, no build needed):
 Each entry in `modules` matches whole segments: `lodash` matches `lodash/fp` but not `lodash-es`, and `crate::hub` matches `crate::hub::state`. Entries can also be globs. Relative imports are resolved to a repo path before matching, so `../pages/x` from `web/src/components` matches `web/src/pages`. `aliases: { '@/': 'web/src/' }` does the same for path aliases.
 
 To allow one line on purpose, put `gittem-allow: <check id>` in a comment on that line or the line above. `gittem-allow: all` covers every check. The check ids come first, and a reason may follow: `gittem-allow: no-console-log, printed before the logger starts`.
+
+## Rules about the shape of code
+
+A regular expression reads lines; some rules are about the code itself. `kind: code` takes a rule in [ast-grep's format](https://ast-grep.github.io/reference/rule.html), so its documentation, playground and existing rules all apply:
+
+```yaml
+- id: requests-need-a-timeout
+  description: Every requests call sets a timeout
+  kind: code
+  language: python
+  paths: 'src/**/*.py'
+  message: '`$METHOD` waits for ever without a timeout'
+  rule:
+    pattern: requests.$METHOD($$$ARGS)
+    not:
+      has: { kind: argument_list, has: { kind: keyword_argument, regex: '^timeout' } }
+  valid: 'requests.get(url, timeout=5)'
+  invalid: 'requests.get(url)'
+
+- id: own-dialog
+  description: Dialogs go through our own wrapper
+  kind: code
+  language: typescript
+  except: 'src/ui/dialog.tsx'
+  rule:
+    any:
+      - pattern: <Dialog $$$P>$$$C</Dialog>
+      - pattern: <Dialog $$$P />
+
+- id: roles-in-auth
+  description: Nothing outside auth/ compares a user's role
+  kind: code
+  language: [python, typescript]
+  except: 'auth/**'
+  rule:
+    any:
+      - pattern: $U.role == $R
+      - pattern: $U.role === $R
+
+- id: orders-are-audited
+  description: A function that writes to orders also calls audit()
+  kind: code
+  language: python
+  rule:
+    kind: function_definition
+    has: { pattern: orders.insert($$$A), stopBy: end }
+    not: { has: { pattern: audit($$$A), stopBy: end } }
+```
+
+- **`language`** is one or a list of `rust`, `python`, `typescript`, `tsx`, `javascript`, `go`, `csharp`, `java`, `kotlin`, `ruby`, `php` and `c`. `typescript` covers `.tsx` files too. The scripts of an HTML page are read as JavaScript, or as their `lang` says.
+- **`rule`** and its companions `constraints`, `utils` and `transform` are ast-grep's. `message` can name what the pattern caught (`$METHOD`). `fix` isn't read: a check reports, it doesn't edit.
+- A match is reported at its first line, and `gittem-allow: <check id>` works there as for the other kinds. So does `# ast-grep-ignore: <check id>`.
+- Each file is parsed once for all the rules, and only when it has the words they need.
+- A rule sees one file at a time. "This name is imported elsewhere" stays a `command` check.
+
+**An `sgconfig.yml` at the root** is read too. Each of its rules becomes a check with its own `severity` (`error` is an `error`; `warning`, `info` and `hint` are a `warn`; `off` is off), `files` and `ignores`, next to those in `checks.yaml` or without any. They run in `gm check`, `check_changes` and the hub, and can have [known violations](#known-violations). The findings are those of `ast-grep scan`, except in the folders and large files gittem never checks (above). A rule in another language (CSS, Swift, …), one that isn't valid in the grammars gittem has, and `customLanguages`, `languageGlobs` and `languageInjections` are left out, and the report's notes say so.
 
 ## What a change brings along
 
@@ -94,7 +151,7 @@ What is missing shows in `gm check` and `check_changes`; before an agent stops (
 
 ## Examples
 
-`valid:` and `invalid:` hold code as a string or a list. gittem runs the rule on them every time it runs the rule, and the check fails at its own severity when it accepts an `invalid` example or reports a `valid` one, so a pattern with a mistake in it is noticed. An example is read as a file of the type the first of the `paths` names (`**/*.py` is Python). For `forbid_file`, an example is a path. They work for `forbid_pattern`, `require_pattern`, `forbid_import`, `max_lines` and `forbid_file`.
+`valid:` and `invalid:` hold code as a string or a list. gittem runs the rule on them every time it runs the rule, and the check fails at its own severity when it accepts an `invalid` example or reports a `valid` one, so a pattern with a mistake in it is noticed. An example is read as a file of the type the first of the `paths` names (`**/*.py` is Python). For `forbid_file`, an example is a path. They work for `forbid_pattern`, `require_pattern`, `forbid_import`, `max_lines`, `forbid_file` and `code`.
 
 ## Known violations
 
@@ -110,7 +167,7 @@ The file has one line per file, `count path`, and is committed with the rule. Fr
 - a file with fewer fails too, and says to run `--shrink`, so the list only gets shorter;
 - a file that is gone but still listed fails the same way.
 
-Reports say how many known violations are left, and **Agent context → Checks** shows each list with its history. Kinds that look at files one by one can be recorded: `forbid_pattern`, `require_pattern`, `forbid_import`, `max_lines` and `forbid_file`.
+Reports say how many known violations are left, and **Agent context → Checks** shows each list with its history. Kinds that look at files one by one can be recorded: `forbid_pattern`, `require_pattern`, `forbid_import`, `max_lines`, `forbid_file` and `code`.
 
 ## Rules that do nothing
 

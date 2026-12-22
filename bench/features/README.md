@@ -21,7 +21,7 @@ python3 bench/features/history.py                   # add the new runs to the hi
 | option | what it does |
 |---|---|
 | `--repo NAME` | Only this repository. Repeatable. |
-| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `own-checks`, `setup`, `rules`, `dropped`, `ci`, `references`, `deploys`, `ready`, `failures`. Repeatable. |
+| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `own-checks`, `setup`, `rules`, `code`, `dropped`, `ci`, `references`, `deploys`, `ready`, `failures`. Repeatable. |
 | `--gm-commit SHA` | The commit `--gm` was built from, for the history. A binary inside this checkout is recorded as `HEAD`, with `+` when the tree has changes. |
 | `--gm PATH` | The `gm` binary to drive. |
 | `--work DIR` | Where clones and checkouts go (default `$GM_FEATURES_DIR`, else `$TMPDIR/gm-features`). Each run gets its own `run/<time>/` folder; clones under `src/` are reused. |
@@ -52,6 +52,8 @@ python3 bench/features/history.py                   # add the new runs to the hi
 **`setup`.** Setup that has silently stopped working. `gm context check` runs on a shared clone as it is: any path it says no file matches must match none for `git ls-files` either. Then three faults are planted (a Claude rule for a folder that isn't there, one that uses Cursor's `globs:`, and a `core.hooksPath` that names a missing folder) next to healthy twins (a Claude rule for a real folder, a Cursor rule with `globs:`, and a full set of hooks). Each fault must be reported, and none of the twins. No hook is run.
 
 **`rules`.** A rule switched on in old code. In a shared clone, a check forbids `TODO` and `FIXME`; the violations `gm check --record` writes per file must equal a scan of our own over the tracked text files. Recorded, the repository must pass. One more in a file must fail with that file only, none left in it must fail until `--shrink` lowers the count, and then pass. A second check whose path has a typo must be named as checking nothing, a wrong `invalid` example must fail the rule, and a `change_together` rule must stay quiet until a file is added without its pair.
+
+**`code`.** Rules about the shape of code. The 13 rules of `code-rules.yml`, over ten languages, are added to a copy as its `sgconfig.yml`. `gm check --all` must find what `ast-grep scan` does, line by line (`cargo install ast-grep --version 0.51.4`; without it on the `PATH`, only the time is measured), outside what gm never checks: folders such as `build`, and files over 2 MB. The time is taken with and without the rules. In ktor four of 63 Kotlin findings are missed: gm reads Kotlin with another grammar, which fails on two of its files.
 
 **`dropped`.** Changes a merge would drop. In five repositories that merge pull requests with merge commits, the last 700 merged branches are judged as they were just before their merge. A scan with plain git finds the ones that delete or rewrite a file their base had changed since they started; `gm base` is asked about each of those and the 40 most recent others, and must name the same files. It's rare, so the share of branches asked about should stay well under 1%. This one clones those repositories with their history (about 400 MB).
 
