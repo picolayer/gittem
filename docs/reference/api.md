@@ -377,6 +377,10 @@ Making, removing and restoring worktrees: see [the guide](../guide/worktrees.md)
 | `POST /api/worktrees/restore` | body `{id, project? \| repo?}` → `{path}` |
 | `POST /api/worktrees/setup` | body `{path}`: set up a worktree another tool made → the same shape as `POST /api/worktrees` |
 | `POST /api/worktrees/stop-services` | body `{path}`: stop the local services running in it → `{stopped:[name]}` |
+| `GET /api/worktrees/agents` | `{agents:[{id, name, modes}], runs:[{path, agent, mode, task, started_at, state, exit_code, ended_at, resume}]}`: the coding agents installed on the hub's machine that it can start, and the last run in each worktree. `state` is as for local services; `resume` is the command that opens the session in a terminal, or `null` |
+| `POST /api/worktrees/agents` | body `{path, agent, task, mode?, continue?}`: start an agent in a worktree → its run, as above. `mode` is `plan`, `edit` or `auto` (default: the agent's first). `continue` goes on with the session of the last run there. `400` in the main checkout, `409` while an agent is working there, `403` for a request with `x-gittem-agent`: only a person starts agents |
+| `POST /api/worktrees/agents/stop` | body `{path}` → `{stopped}` |
+| `GET /api/worktrees/agents/logs?path=&since=&last=&wait=` | `{lines:[{seq, at, stream, text}], seq}`: what the agent said and did after line `since`, holding up to `wait` seconds (at most 30) for more |
 | `POST /api/worktrees/template?project=` | Bring the template up to date now → `{generation, root, commit, base, built, ms, hashes, steps, how}` |
 | `GET /api/worktrees/lifecycle?project=` | `{project, template, trash:[{id, path, branch, head, removed, changed}], steps:[{name, run, dir}], config_from, root, worktrees:[{path, port_offset, by, how, created, ms}], integrations:[{tool, on, file}]}`. `template` is `null` until the first build. `worktrees[].by` and `how` are `null` for worktrees gittem neither made nor set up. |
 

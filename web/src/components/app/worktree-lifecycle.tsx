@@ -15,6 +15,12 @@ import { currentProjectId, useHub } from "@/api/store"
 import { useApi } from "@/api/use-api"
 import type { Worktree, WorktreeLifecycle } from "@/api/types"
 import { Mono } from "@/components/app/page"
+import {
+  AgentTaskFields,
+  startAgent,
+  useWorktreeAgents,
+  type AgentTask,
+} from "@/components/app/worktree-agent"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -53,8 +59,14 @@ export function NewWorktreeButton({
   const [open, setOpen] = useState(false)
   const [branch, setBranch] = useState("")
   const [from, setFrom] = useState("")
+  const [task, setTask] = useState<AgentTask>({
+    task: "",
+    agent: "",
+    mode: "edit",
+  })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const agents = useWorktreeAgents().data?.agents ?? []
 
   const submit = async () => {
     if (busy || !branch.trim()) return
@@ -65,9 +77,15 @@ export function NewWorktreeButton({
         branch: branch.trim(),
         base: from.trim() || undefined,
       })
+      // The worktree is there whether or not the agent starts.
+      if (task.task.trim() && agents.length)
+        await startAgent(c.path, agents, task).catch((e: unknown) =>
+          showError("Made the worktree, but couldn't start the agent", e)
+        )
       setOpen(false)
       setBranch("")
       setFrom("")
+      setTask((t) => ({ ...t, task: "" }))
       onCreated?.(c.path)
       const failed = c.steps.filter((s) => !s.ok)
       const msg = `${c.branch} ready in ${secs(c.ms)}`
@@ -126,11 +144,21 @@ export function NewWorktreeButton({
                 placeholder={base ?? "default branch"}
               />
             </div>
+            {agents.length > 0 && (
+              <AgentTaskFields
+                agents={agents}
+                value={task}
+                onChange={setTask}
+                label="Task for an agent (optional)"
+              />
+            )}
             {error && <p className="text-sm text-destructive">{error}</p>}
             <DialogFooter>
               <Button type="submit" disabled={busy || !branch.trim()}>
                 {busy && <Loader2Icon className="animate-spin" />}
-                Create
+                {task.task.trim() && agents.length
+                  ? "Create and start"
+                  : "Create"}
               </Button>
             </DialogFooter>
           </form>
@@ -396,7 +424,7 @@ export function WorktreeActions({ path }: { path: string }) {
         variant="outline"
         disabled={busy !== null}
         onClick={stop}
-        title="Stop the services and previews gittem started in this worktree"
+        title="Stop the services and previews gittem started in this worktree, an agent included"
       >
         {busy === "stop" ? (
           <Loader2Icon className="size-3.5 animate-spin" />

@@ -159,9 +159,29 @@ Every worktree shows on the Worktrees page either way. Ones gittem made or set u
 On **Work → Worktrees**:
 
 - **New worktree** (top right) asks for a branch and, optionally, where to start it from. The new worktree opens in the list, with a toast that gives its path, how long it took, and its port offset.
+- With a **task** in the same form, a coding agent starts on it in the new worktree: [below](#start-an-agent-on-a-task).
 - Open a row and click **Remove**. The dialog says whether uncommitted changes go to the trash with it, and offers to delete the branch when nothing on it would be lost.
 - The **Template** line shows the commit the template is at, the steps it has ready, any that failed, and when it was built. **Update** brings it up to date now.
 - **Removed**, below the list, holds the trash. **Restore** puts a worktree back where it was.
+
+### Start an agent on a task
+
+In **New worktree**, write a task, pick the agent and what it may do, and click **Create and start**. In a worktree you already have, open its row and click **Start an agent**. The row then shows what the agent says, each command it runs and file it changes, and what it wasn't allowed to do. **Stop** ends it.
+
+| What it may do | Claude Code | Codex | Gemini CLI |
+|---|---|---|---|
+| Only reads and plans | `--permission-mode plan` | `--sandbox read-only` | |
+| May edit files | `--permission-mode acceptEdits` | | `--approval-mode auto_edit` |
+| May edit and run commands | `--permission-mode auto` | `--sandbox workspace-write` | |
+
+- The hub runs the agent's own command line, with your sign-in and settings, so it uses your plan or API key. Only agents installed on the hub's machine are offered. gittem never starts one with its checks turned off.
+- Nobody is there to answer a question, so what the agent would ask about is refused, and listed at the end as "Not allowed".
+- When a Claude Code run ends, **Tell it more** goes on with the same session, and **Take over in a terminal** gives the command that opens it (`claude --resume …`).
+- One agent works in a worktree at a time, and never in the main checkout. Agents can't start other agents this way.
+- The agent stops when its worktree is removed and when the hub stops. The session can still go on after a restart of the hub; the output shown is gone.
+- Claude Code has been tried; the Codex and Gemini CLI commands follow their documentation and haven't been run yet.
+
+In a terminal, `gm worktree new BRANCH -x claude` does the same with you at the keyboard.
 
 ## Agents
 

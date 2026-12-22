@@ -16,7 +16,7 @@ import {
 } from "lucide-react"
 
 import { useHub } from "@/api/store"
-import type { Worktree, WorktreeLifecycle } from "@/api/types"
+import type { Worktree, WorktreeAgents, WorktreeLifecycle } from "@/api/types"
 import {
   NewWorktreeButton,
   RemoveWorktreeButton,
@@ -25,6 +25,11 @@ import {
   Trash,
   useLifecycle,
 } from "@/components/app/worktree-lifecycle"
+import {
+  agentWorking,
+  useWorktreeAgents,
+  WorktreeAgent,
+} from "@/components/app/worktree-agent"
 import { EmptyState, Mono, Page, PageHeader, Stat } from "@/components/app/page"
 import { LoadError } from "@/components/app/load-error"
 import { StatusDot } from "@/components/app/status"
@@ -109,6 +114,7 @@ export function WorktreesPage() {
   const risk = useConflictRisk()
   const [open, setOpen] = useState<string | null>(null)
   const life = useLifecycle()
+  const agents = useWorktreeAgents()
   const made = useMemo(
     () => new Map(life?.worktrees.map((m) => [m.path, m]) ?? []),
     [life]
@@ -231,6 +237,8 @@ export function WorktreesPage() {
                 key={w.path}
                 w={w}
                 made={made.get(w.path)}
+                agents={agents.data}
+                reloadAgents={agents.reload}
                 risk={risk.byWorktree.get(w.path)}
                 now={now}
                 open={open === w.path}
@@ -273,6 +281,8 @@ function PrBadge({ pr }: { pr: NonNullable<Worktree["pr"]> }) {
 function WorktreeRow({
   w,
   made,
+  agents,
+  reloadAgents,
   risk,
   now,
   open,
@@ -280,11 +290,14 @@ function WorktreeRow({
 }: {
   w: Worktree
   made?: WorktreeLifecycle["worktrees"][number]
+  agents: WorktreeAgents | null
+  reloadAgents: () => void
   risk: Parameters<typeof ConflictBadge>[0]["risk"]
   now: number
   open: boolean
   onToggle: () => void
 }) {
+  const working = agentWorking(agents?.runs.find((r) => r.path === w.path))
   const activity = Math.max(w.last_activity ?? w.head_time, made?.created ?? 0)
   return (
     <div className="border-b last:border-b-0">
@@ -323,6 +336,7 @@ function WorktreeRow({
             </Mono>
             {w.main && <Badge variant="outline">main checkout</Badge>}
             {w.agent && <Badge variant="secondary">{w.agent}</Badge>}
+            {working && <Badge variant="outline">agent working</Badge>}
             {w.pr && <PrBadge pr={w.pr} />}
             <ConflictBadge risk={risk} />
             {!!w.dropped?.files.length && (
@@ -426,6 +440,14 @@ function WorktreeRow({
               <WorktreeActions path={w.path} />
               <RemoveWorktreeButton w={w} />
             </div>
+          )}
+          {!w.main && agents && (
+            <WorktreeAgent
+              path={w.path}
+              data={agents}
+              reload={reloadAgents}
+              now={now}
+            />
           )}
           <WorktreeHealth path={w.path} main={w.main} />
           {w.files.length > 0 ? (

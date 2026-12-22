@@ -1,5 +1,6 @@
 //! `gm hub`: serves the web GUI, the REST/SSE API, and the node WebSocket.
 
+pub mod agents;
 mod api;
 pub mod cache;
 pub mod conflicts;

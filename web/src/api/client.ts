@@ -1,5 +1,8 @@
 import { getToken } from "./token"
 import type {
+  AgentMode,
+  AgentRun,
+  WorktreeAgents,
   WorktreeCreated,
   WorktreeLifecycle,
   WorktreeRemoved,
@@ -220,6 +223,28 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ path }),
     }),
+  worktreeAgents: () => request<WorktreeAgents>("/api/worktrees/agents"),
+  /** `continue` goes on with the session of the last run in `path`. */
+  startWorktreeAgent: (body: {
+    path: string
+    agent: string
+    mode: AgentMode
+    task: string
+    continue?: boolean
+  }) =>
+    request<AgentRun>("/api/worktrees/agents", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  stopWorktreeAgent: (path: string) =>
+    request<{ stopped: boolean }>("/api/worktrees/agents/stop", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    }),
+  worktreeAgentLogs: (path: string, since: number, wait: number) =>
+    request<{ lines: LocalServiceLine[]; seq: number }>(
+      `/api/worktrees/agents/logs?path=${q(path)}&since=${since}&wait=${wait}&last=3000`
+    ),
   /** Stop the services gittem started in `path`. */
   stopWorktreeServices: (path: string) =>
     request<{ stopped: unknown[] }>("/api/worktrees/stop-services", {

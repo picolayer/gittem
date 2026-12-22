@@ -179,6 +179,8 @@ pub struct Hub {
     pub cov: super::cov::Cov,
     /// Local services (`.gittem/services.yaml`) this hub started.
     pub procs: super::procs::Procs,
+    /// Agents a person started in worktrees from the GUI.
+    pub agents: super::agents::Agents,
     /// What agents are told at each moment of their sessions, and the ledger of it.
     pub context: super::context::Engine,
     /// What agents did outside their repositories, with how to undo it.
@@ -216,6 +218,7 @@ impl Hub {
             lsp: Default::default(),
             cov: Default::default(),
             procs: Default::default(),
+            agents: Default::default(),
             context: Default::default(),
             effects: crate::effects::Store::open(projects_file.as_ref().map(|p| p.with_file_name("hub-effects.json"))),
             resources: crate::resources::Manager::open(

@@ -49,6 +49,9 @@ pub struct ServiceDef {
     /// minutes. A person's services also start again when the hub does, unless `no`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restart: Option<Restart>,
+    /// Turns a line of its output into the lines to keep, for an agent's event stream.
+    #[serde(skip)]
+    pub read: Option<fn(&str) -> Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -238,6 +241,29 @@ impl Procs {
         (lines[skip..].to_vec(), e.status.log_lines)
     }
 
+    pub fn is_live(&self, checkout: &Path, name: &str) -> bool {
+        self.inner.lock().unwrap().get(&key(checkout, name)).is_some_and(|e| live(&e.status.state))
+    }
+
+    /// Its output after line `since`, waiting up to `wait` for some.
+    pub async fn follow(
+        &self,
+        checkout: &Path,
+        name: &str,
+        since: u64,
+        last: usize,
+        wait: Duration,
+    ) -> (Vec<Line>, u64) {
+        let deadline = tokio::time::Instant::now() + wait;
+        loop {
+            let (lines, seq) = self.logs(checkout, name, since, last);
+            if !lines.is_empty() || tokio::time::Instant::now() >= deadline {
+                return (lines, seq);
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+    }
+
     /// Start `name` and what it depends on (dependencies with a port are waited for, up to a
     /// minute). Already running: nothing to do.
     pub async fn start(
@@ -271,7 +297,7 @@ impl Procs {
         }
     }
 
-    fn start_one(
+    pub(super) fn start_one(
         &self,
         hub: &super::state::SharedHub,
         checkout: &Path,
@@ -386,11 +412,15 @@ impl Procs {
             ("stderr", child.stderr.take().map(|s| Box::new(s) as _)),
         ] {
             let (map, k) = (map.clone(), k.clone());
+            let read = def.read.filter(|_| stream == "stdout");
             if let Some(r) = r {
                 tokio::spawn(async move {
                     let mut lines = BufReader::new(r).lines();
                     while let Ok(Some(l)) = lines.next_line().await {
-                        push(&map, &k, stream, l);
+                        match read {
+                            Some(f) => f(&l).into_iter().for_each(|l| push(&map, &k, stream, l)),
+                            None => push(&map, &k, stream, l),
+                        }
                     }
                 });
             }

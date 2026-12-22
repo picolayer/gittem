@@ -118,3 +118,26 @@ export interface WorktreeLifecycle {
   }[]
   integrations: { tool: string; on: boolean; file: string }[]
 }
+
+/** What an agent may do on its own: only read, also edit files, or also run commands. */
+export type AgentMode = "plan" | "edit" | "auto"
+
+/** The last agent the hub started in a worktree. */
+export interface AgentRun {
+  path: string
+  agent: string
+  mode: AgentMode
+  task: string
+  started_at: number
+  state: "stopped" | "starting" | "running" | "stopping" | "exited" | "failed"
+  exit_code: number | null
+  ended_at: number | null
+  /** The command that opens its session in a terminal. */
+  resume: string | null
+}
+
+export interface WorktreeAgents {
+  /** Those installed on this machine. */
+  agents: { id: string; name: string; modes: AgentMode[] }[]
+  runs: AgentRun[]
+}

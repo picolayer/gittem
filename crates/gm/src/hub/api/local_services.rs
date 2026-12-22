@@ -28,7 +28,12 @@ pub(super) async fn local_services(State(hub): State<SharedHub>, Query(q): Query
         defs.iter().map(|(n, d)| json!({ "name": n, "def": d, "status": hub.procs.status(&root, n, d) })).collect();
     // Running elsewhere: the same project's other checkouts.
     let here = root.display().to_string();
-    let elsewhere: Vec<_> = hub.procs.all().into_iter().filter(|s| s.checkout != here && s.pid.is_some()).collect();
+    let elsewhere: Vec<_> = hub
+        .procs
+        .all()
+        .into_iter()
+        .filter(|s| s.checkout != here && s.pid.is_some() && s.name != crate::hub::agents::NAME)
+        .collect();
     Json(json!({ "checkout": here, "file": crate::hub::procs::FILE, "configured": root.join(crate::hub::procs::FILE).exists(), "error": error, "services": services, "elsewhere": elsewhere })).into_response()
 }
 
@@ -89,15 +94,9 @@ pub(super) async fn local_service_logs(
     };
     let since = q.since.unwrap_or(0);
     let last = q.last.unwrap_or(200).min(3000);
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(q.wait.unwrap_or(0).min(30));
-    loop {
-        let (lines, seq) = hub.procs.logs(&root, &name, since, last);
-        if !lines.is_empty() || tokio::time::Instant::now() >= deadline {
-            let status = crate::hub::procs::load(&root)
-                .ok()
-                .and_then(|d| d.get(&name).map(|d| hub.procs.status(&root, &name, d)));
-            return Json(json!({ "lines": lines, "seq": seq, "status": status })).into_response();
-        }
-        tokio::time::sleep(Duration::from_millis(150)).await;
-    }
+    let wait = Duration::from_secs(q.wait.unwrap_or(0).min(30));
+    let (lines, seq) = hub.procs.follow(&root, &name, since, last, wait).await;
+    let status =
+        crate::hub::procs::load(&root).ok().and_then(|d| d.get(&name).map(|d| hub.procs.status(&root, &name, d)));
+    Json(json!({ "lines": lines, "seq": seq, "status": status })).into_response()
 }
