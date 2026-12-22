@@ -32,7 +32,7 @@ Other files gittem writes in a repository:
 |---|---|---|
 | `AGENTS.md`, and `CLAUDE.md` containing `@AGENTS.md` | `gm init` | In an empty folder, when the file is missing |
 | `.mcp.json` | `gm up` | Adds `mcpServers.gittem` when it isn't there; other servers are kept |
-| `DESIGN.md` | `gm design --write` | When you run it |
+| `DESIGN.md` | `gm design --write` | When you run it; `gm design --check` fails when it is out of date |
 | `CHANGELOG.md` | `gm changelog release` | Folds the entries in `.gittem/changes/` into it |
 | `.claude/settings.json`, `.codex/hooks.json`, `.gemini/settings.json` | `gm context install --project` | Adds gittem's context hooks |
 

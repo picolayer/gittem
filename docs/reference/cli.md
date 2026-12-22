@@ -1054,6 +1054,7 @@ gm design [OPTIONS]
 |---|---|
 | `--repo <PATH>` | Repository (default `.`) |
 | `--write` | Write `DESIGN.md` into the repo and print checks that enforce it. Refuses to overwrite a `DESIGN.md` that gittem didn't generate. |
+| `--check` | Exit 1 when `DESIGN.md` isn't what `--write` would write now, and print the lines that differ: for CI |
 | `--preview <APP>` | Serve the live component gallery of this app folder (e.g. `web`) with the app's own Vite |
 | `--port <PORT>` | Port for `--preview` (default 7430) |
 | `--json` | Print the design system as JSON |

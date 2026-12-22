@@ -761,6 +761,9 @@ pub(super) enum Cmd {
         /// Write DESIGN.md (agent guidance) into the repo and print checks that enforce it.
         #[arg(long)]
         write: bool,
+        /// Exit 1 when DESIGN.md isn't what --write would write now: for CI.
+        #[arg(long, conflicts_with = "write")]
+        check: bool,
         /// Serve the live component gallery of this app folder (e.g. web) with the app's own Vite.
         #[arg(long)]
         preview: Option<String>,

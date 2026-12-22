@@ -3,6 +3,9 @@
 
 use super::{Component, DesignSystem, Token};
 
+/// Tailwind's palette classes with a hue. Its greys are left alone: they say nothing about state.
+const PALETTE: &str = r"\b(text|bg|border|ring|fill|stroke|from|via|to|outline|decoration)-(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b";
+
 /// A DESIGN.md for agents, generated from what is in the repo.
 pub fn guide(ds: &DesignSystem) -> String {
     use std::fmt::Write;
@@ -98,11 +101,13 @@ pub fn guide(ds: &DesignSystem) -> String {
             }
             let _ = writeln!(o);
         }
-        let comps: Vec<&Component> = app.components.iter().filter(|c| c.kind == "composite").take(40).collect();
+        // The 40 most used, by name: how many files use each would be out of date with every change.
+        let mut comps: Vec<&Component> = app.components.iter().filter(|c| c.kind == "composite").take(40).collect();
+        comps.sort_by(|a, b| (&a.name, &a.path).cmp(&(&b.name, &b.path)));
         if !comps.is_empty() {
             let _ = writeln!(o, "### Shared components\n");
             for c in comps {
-                let _ = writeln!(o, "- `{}` ({}), used in {} file(s)", c.name, at(&c.path), c.used_by);
+                let _ = writeln!(o, "- `{}` ({})", c.name, at(&c.path));
             }
             let _ = writeln!(o);
         }
@@ -110,7 +115,7 @@ pub fn guide(ds: &DesignSystem) -> String {
     let _ = writeln!(o, "## Rules\n");
     let _ = writeln!(
         o,
-        "- No literal colors (`#hex`, `rgb()`, `oklch()`, arbitrary `bg-[#…]`) in components: use a token. Add a token if one is missing."
+        "- No literal colors (`#hex`, `rgb()`, `oklch()`, arbitrary `bg-[#…]`) and no palette classes (`text-red-600`) in components: use a token. Add a token if one is missing."
     );
     let _ =
         writeln!(o, "- No raw interactive elements where a component exists: `Button`, `Input`, `Select`, `Dialog`, …");
@@ -170,6 +175,20 @@ pub fn suggested_checks(ds: &DesignSystem) -> String {
                 let _ = writeln!(o, "    except: ['{ui}']");
             }
             let _ = writeln!(o, "    severity: warning");
+        }
+        // A status has one color, from its token: `text-red-600` here and `text-rose-500` there drift.
+        if app.libraries.iter().any(|l| l == "Tailwind CSS") && app.tokens.iter().any(|t| t.name == "--destructive") {
+            let _ = writeln!(o, "\n  - id: {slug}-no-palette-colors");
+            let _ = writeln!(
+                o,
+                "    description: Status colors come from tokens (`text-destructive`), not from Tailwind's palette (`text-red-600`)"
+            );
+            let _ = writeln!(o, "    kind: forbid_pattern");
+            let _ = writeln!(o, "    pattern: '{PALETTE}'");
+            let _ = writeln!(o, "    paths: '{root}{src}**/*.{{tsx,jsx}}'");
+            if !ui.is_empty() {
+                let _ = writeln!(o, "    except: ['{ui}']");
+            }
         }
         let _ = writeln!(o);
     }
