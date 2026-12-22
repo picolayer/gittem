@@ -41,6 +41,7 @@ fn skip_component(name: &str) -> bool {
             | "dist"
             | "build"
             | ".next"
+            | ".nuxt"
             | ".venv"
             | "venv"
             | "__pycache__"
