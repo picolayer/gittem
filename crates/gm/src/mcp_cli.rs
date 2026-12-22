@@ -237,6 +237,13 @@ pub fn by_cli(tool: &str, args: &Value) -> Option<Vec<String>> {
     Some(argv)
 }
 
+/// Who a command the MCP server starts runs for: whatever the client, never a person.
+pub fn agent_name() -> String {
+    static NAME: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| crate::secrets::detect_agent().unwrap_or_else(|| "mcp".into()));
+    NAME.clone()
+}
+
 /// Run a gm command for the MCP server, in its folder (the agent's checkout), against its hub. The
 /// answer is the command's JSON when it has `--json`, else its text.
 pub async fn run(hub: &str, token: &str, argv: Vec<String>) -> anyhow::Result<Value> {
@@ -246,6 +253,7 @@ pub async fn run(hub: &str, token: &str, argv: Vec<String>) -> anyhow::Result<Va
         c.args(&argv)
             .env("GITTEM_HUB", hub)
             .env("GITTEM_TOKEN", token)
+            .env("GITTEM_AGENT", agent_name())
             .stdin(std::process::Stdio::null())
             .kill_on_drop(true);
         if json {

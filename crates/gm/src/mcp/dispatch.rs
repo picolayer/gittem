@@ -223,6 +223,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
             }
             let mut cmd = tokio::process::Command::new(std::env::current_exe()?);
             cmd.arg("verify").arg("--repo").arg(&root).stdin(std::process::Stdio::null());
+            cmd.env("GITTEM_AGENT", crate::mcp_cli::agent_name());
             for flag in ["plan", "all", "allow_side_effects"] {
                 if args[flag].as_bool() == Some(true) {
                     cmd.arg(format!("--{}", flag.replace('_', "-")));
