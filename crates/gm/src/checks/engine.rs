@@ -1,17 +1,17 @@
 //! Running checks: the tree's files, each read once, and every check over the whole tree or only
 //! the files a change touched.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use globset::GlobBuilder;
 
 use super::change::{first_changed_line, modified_since};
-use super::comments::strip_comments;
+use super::files::truncate;
 use super::{
-    ALLOW_MARKER, BaseInfo, CONFIG_PATH, CheckReport, CheckResult, Config, Kind, MAX_FILE_BYTES, MAX_VIOLATIONS, Mode,
-    Spec, Summary, Violation, changed_files, imports, join_norm, resolve_base,
+    BaseInfo, CONFIG_PATH, Check, CheckReport, CheckResult, Config, Kind, MAX_FILE_BYTES, MAX_VIOLATIONS, Mode, Spec,
+    Summary, Violation, changed_files, files, known, resolve_base,
 };
 use crate::index::skip_dir;
 
@@ -69,20 +69,6 @@ impl Tree {
 // ---------------------------------------------------------------------------------------------
 // Running
 
-fn truncate(s: &str, n: usize) -> String {
-    let t = s.trim();
-    if t.chars().count() <= n { t.to_string() } else { format!("{}…", t.chars().take(n).collect::<String>()) }
-}
-
-fn allowed(lines: &[&str], i: usize, id: &str) -> bool {
-    let has = |l: &str| {
-        l.split(ALLOW_MARKER).skip(1).any(|r| {
-            r.split(|c: char| c == ',' || c.is_whitespace()).filter(|s| !s.is_empty()).any(|s| s == id || s == "all")
-        })
-    };
-    has(lines[i]) || (i > 0 && has(lines[i - 1]))
-}
-
 pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> CheckReport {
     let start = Instant::now();
     // No checks, nothing to read: a repository without `.gittem/checks.yaml` costs no walk.
@@ -118,13 +104,14 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
         None => tree.files.clone(),
     }
     .into_iter()
-    .filter(|f| f != CONFIG_PATH)
+    .filter(|f| f != CONFIG_PATH && !f.starts_with(known::DIR))
     .collect();
     let modified = match (&base_info.base_sha, cfg.checks.iter().any(|c| c.kind == Kind::Immutable)) {
         (Some(sha), true) => modified_since(root, sha),
         _ => vec![],
     };
 
+    let ids: HashSet<&str> = cfg.checks.iter().map(|c| c.id.as_str()).collect();
     let mut results = Vec::new();
     for check in &cfg.checks {
         let t0 = Instant::now();
@@ -135,11 +122,16 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
             files_checked: 0,
             violation_count: 0,
             violations: vec![],
+            known: None,
+            idle: vec![],
             duration_us: 0,
         };
+        let recorded = if check.counts_per_file() { known::load(root, &check.id) } else { None };
+        // With known violations every one is kept until it is compared with its file's count.
+        let keep = if recorded.is_some() { usize::MAX } else { MAX_VIOLATIONS };
         let add = |res: &mut CheckResult, v: Violation| {
             res.violation_count += 1;
-            if res.violations.len() < MAX_VIOLATIONS {
+            if res.violations.len() < keep {
                 res.violations.push(v);
             }
         };
@@ -149,103 +141,18 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
             res.status = "disabled".into();
         } else {
             match &check.spec {
-                Spec::ForbidPattern { re, code_only } => {
+                Spec::ForbidPattern { .. }
+                | Spec::RequirePattern { .. }
+                | Spec::ForbidImport { .. }
+                | Spec::MaxLines { .. } => {
                     for f in candidates.iter().filter(|f| in_scope(f)) {
                         let Some(text) = tree.text(f) else { continue };
+                        let Some(found) = files::check(check, f, text, &ids) else { continue };
                         res.files_checked += 1;
-                        if !re.is_match(text) {
-                            continue;
-                        }
-                        let lines: Vec<&str> = text.lines().collect();
-                        let code: Option<Vec<String>> = code_only.then(|| strip_comments(&lines, f));
-                        let mut hits = Vec::new();
-                        for (i, l) in lines.iter().enumerate() {
-                            let hay: &str = code.as_ref().map(|c| c[i].as_str()).unwrap_or(l);
-                            if let Some(m) = re.find(hay)
-                                && !allowed(&lines, i, &check.id)
-                            {
-                                hits.push(Violation {
-                                    path: f.clone(),
-                                    line: Some(i + 1),
-                                    excerpt: Some(truncate(l, 200)),
-                                    message: msg(format!("`{}` is not allowed here", truncate(m.as_str(), 60))),
-                                });
-                            }
-                        }
-                        for h in hits {
-                            add(&mut res, h);
-                        }
-                    }
-                }
-                Spec::RequirePattern { re, within } => {
-                    for f in candidates.iter().filter(|f| in_scope(f)) {
-                        let Some(text) = tree.text(f) else { continue };
-                        res.files_checked += 1;
-                        let hay: String = match within {
-                            Some(n) => text.lines().take(*n).collect::<Vec<_>>().join("\n"),
-                            None => text.to_string(),
-                        };
-                        if !re.is_match(&hay) {
-                            let where_ = within.map(|n| format!(" in the first {n} lines")).unwrap_or_default();
-                            add(
-                                &mut res,
-                                Violation {
-                                    path: f.clone(),
-                                    line: Some(1),
-                                    excerpt: text.lines().next().map(|l| truncate(l, 200)),
-                                    message: msg(format!("missing `{}`{where_}", re.as_str())),
-                                },
-                            );
-                        }
-                    }
-                }
-                Spec::ForbidImport { modules, aliases } => {
-                    for f in candidates.iter().filter(|f| in_scope(f)) {
-                        let Some(text) = tree.text(f) else { continue };
-                        res.files_checked += 1;
-                        let imps = imports(f, text);
-                        if imps.is_empty() {
-                            continue;
-                        }
-                        let lines: Vec<&str> = text.lines().collect();
-                        let places = |imp: &super::imports::Import| {
-                            let mut cands = vec![imp.spec.clone()];
-                            cands.extend(imp.resolved.clone());
-                            for (from, to) in aliases {
-                                if let Some(rest) = imp.spec.strip_prefix(from.as_str()) {
-                                    cands.push(join_norm("", &format!("{}/{rest}", to.trim_end_matches('/'))));
-                                }
-                            }
-                            cands
-                        };
-                        for whole in imps {
-                            // A statement is one violation, at the first name of it that is one.
-                            let found = std::iter::once(&whole)
-                                .chain(&whole.names)
-                                .map(|imp| (imp, places(imp)))
-                                .find(|(_, cands)| modules.iter().any(|m| cands.iter().any(|c| m.matches(c))));
-                            if let Some((imp, cands)) = found {
-                                let i = imp.line - 1;
-                                let ok = |i: usize| lines.get(i).is_some() && allowed(&lines, i, &check.id);
-                                if ok(i) || ok(whole.line - 1) {
-                                    continue;
-                                }
-                                let target = cands.last().cloned().unwrap_or_default();
-                                add(
-                                    &mut res,
-                                    Violation {
-                                        path: f.clone(),
-                                        line: Some(imp.line),
-                                        excerpt: lines.get(i).map(|l| truncate(l, 200)),
-                                        message: msg(if target != imp.spec {
-                                            format!("imports `{}` ({target})", imp.spec)
-                                        } else {
-                                            format!("imports `{}`", imp.spec)
-                                        }),
-                                    },
-                                );
-                            }
-                        }
+                        found.violations.into_iter().for_each(|v| add(&mut res, v));
+                        res.idle.extend(found.idle.into_iter().map(|l| {
+                            format!("{f}:{l}: `gittem-allow: {}` isn't needed, nothing here breaks the rule", check.id)
+                        }));
                     }
                 }
                 Spec::RequireFile { dirs, root: at_root, files } => {
@@ -299,28 +206,13 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                         );
                     }
                 }
-                Spec::MaxLines { max } => {
-                    for f in candidates.iter().filter(|f| in_scope(f)) {
-                        let Some(text) = tree.text(f) else { continue };
-                        res.files_checked += 1;
-                        let n = text.lines().count();
-                        if n > *max {
-                            add(
-                                &mut res,
-                                Violation {
-                                    path: f.clone(),
-                                    line: Some(max + 1),
-                                    excerpt: None,
-                                    message: msg(format!("{n} lines (max {max})")),
-                                },
-                            );
-                        }
-                    }
-                }
                 Spec::Immutable => match &base_info.base_sha {
                     None => {
-                        res.status = "skipped".into();
-                        res.note = Some(base_info.note.clone().unwrap_or_else(|| "needs a git base revision".into()));
+                        let why = base_info.note.clone().unwrap_or_else(|| "needs a git base revision".into());
+                        // Nothing to compare with yet is no fault; a base that can't be found is.
+                        let expected = !base_info.git || why.starts_with("no commits");
+                        res.status = if expected { "skipped" } else { "fail" }.into();
+                        res.note = Some(if expected { why } else { format!("couldn't run: {why}") });
                     }
                     Some(sha) => {
                         for (f, st) in modified.iter().filter(|(f, _)| in_scope(f)) {
@@ -389,6 +281,35 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
                     }
                 },
             }
+            match recorded {
+                None => {}
+                Some(Ok(k)) => {
+                    let looked_at = |p: &str| changed.as_ref().is_none_or(|ch| ch.iter().any(|f| f == p));
+                    let (found, left) =
+                        known::compare(root, &check.id, std::mem::take(&mut res.violations), &k, looked_at);
+                    res.violation_count = found.len();
+                    res.violations = found;
+                    res.violations.truncate(MAX_VIOLATIONS);
+                    // A change sees only its own files, so what is left everywhere is the record.
+                    res.known = Some(if changed.is_some() { k.values().sum() } else { left });
+                }
+                Some(Err(line)) => add(
+                    &mut res,
+                    Violation {
+                        path: known::path(&check.id),
+                        line: Some(line),
+                        excerpt: None,
+                        message: "can't be read: each line is `count path`".into(),
+                    },
+                ),
+            }
+            for v in files::wrong_examples(check, &ids) {
+                add(&mut res, v);
+            }
+            // About the rule, not the change: said where the rules are looked at.
+            if changed.as_ref().is_none_or(|ch| ch.iter().any(|f| f == CONFIG_PATH)) {
+                res.idle.extend(idle_paths(check, &tree));
+            }
             if res.status == "pass" && res.violation_count > 0 {
                 res.status = "fail".into();
             }
@@ -409,7 +330,7 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
             _ => s.skipped += 1,
         }
     }
-    CheckReport {
+    let mut report = CheckReport {
         root: root.display().to_string(),
         config_path: CONFIG_PATH.into(),
         config_found: cfg.found,
@@ -424,7 +345,60 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>) -> 
         checks: results,
         summary: s,
         existing: if cfg.found { vec![] } else { super::existing(root) },
+        notes: vec![],
+    };
+    report.notes = known::orphans(root, &report);
+    report
+}
+
+/// How often each file breaks the checks of `cfg`, what is already known included.
+pub(super) fn counts(root: &Path, cfg: &Config) -> known::Counts {
+    let mut tree = Tree::walk(root);
+    let ids: HashSet<&str> = cfg.checks.iter().map(|c| c.id.as_str()).collect();
+    let mut out = known::Counts::new();
+    for c in &cfg.checks {
+        let covered: Vec<String> = tree
+            .files
+            .iter()
+            .filter(|f| c.applies_to(f) && *f != CONFIG_PATH && !f.starts_with(known::DIR))
+            .cloned()
+            .collect();
+        for f in covered {
+            let n = match &c.spec {
+                Spec::ForbidFile => 1,
+                _ => tree.text(&f).and_then(|t| files::check(c, &f, t, &ids)).map_or(0, |x| x.violations.len()),
+            };
+            if n > 0 {
+                *out.entry(f).or_default() += n;
+            }
+        }
     }
+    out
+}
+
+/// Paths of a check that cover nothing: with a typo in one (`srcs/**`), a rule passes for ever.
+fn idle_paths(c: &Check, tree: &Tree) -> Vec<String> {
+    let one = |p: &String| super::parse::glob_set(std::slice::from_ref(p)).ok();
+    match &c.spec {
+        // Matching no file is what a forbidden file does, and a message has no paths.
+        Spec::ForbidFile | Spec::CommitMessage(_) => return vec![],
+        Spec::RequireFile { dirs, root, .. } => {
+            let none = !root && !tree.dirs.iter().any(|d| dirs.is_match(d));
+            return if none { vec!["no folder matches its `dirs`: it checks nothing".into()] } else { vec![] };
+        }
+        _ => {}
+    }
+    let dead: Vec<&String> =
+        c.paths.iter().filter(|p| one(p).is_some_and(|g| !tree.files.iter().any(|f| g.is_match(f)))).collect();
+    if dead.len() == c.paths.len() {
+        return vec!["no file matches its `paths`: it checks nothing".into()];
+    }
+    let unused = c
+        .except
+        .iter()
+        .filter(|p| one(p).is_some_and(|g| !tree.files.iter().any(|f| g.is_match(f) && c.include.is_match(f))));
+    let dead = dead.into_iter().map(|p| format!("no file matches `{p}` in its `paths`"));
+    dead.chain(unused.map(|p| format!("`{p}` in its `except` isn't needed: it covers no such file"))).collect()
 }
 
 /// The problems of one commit message (for the `commit-msg` hook): (check id, severity, problem)

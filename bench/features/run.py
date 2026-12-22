@@ -15,6 +15,8 @@ Checks (see README.md for what each one asserts):
             `gm verify --plan`, with the pre-commit hooks when no workflow runs them
   setup     instructions that never load and commit hooks that don't run: each planted fault reported,
             nothing healthy, and every alarm on the repository's own files checked against git
+  rules     a rule switched on with old violations: its count against a scan of our own, recorded, then
+            one more, one fewer and a file gone, a typo in its paths and a wrong example
   references  find_references' string uses against a scan of our own, its time, a wrong argument
             refused, check_changes without a checks file, and files a long line used to drop
   ready     whether open pull requests are ready to merge (AS16; GitHub, read-only)
@@ -48,7 +50,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "references", "deploys", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "references", "deploys", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -1228,6 +1230,75 @@ def check_setup(gm, work, name, r):
     }
 
 
+def check_rules(gm, work, name, r):
+    """A rule about code that is there (`TODO` and `FIXME`), switched on as an error. Its count must be
+    a scan's own; recorded, the repository passes; one more and one fewer both fail, in that file."""
+    src = pristine(work, name, r)
+    run = work / "run" / STAMP / name / "rules"
+    run.mkdir(parents=True, exist_ok=True)
+    co = run / "co"
+    sh(["git", "clone", "-q", "--shared", str(src), str(co)])
+    env = dict(os.environ, GITTEM_HOME=str(run / "home"), GITTEM_HUB="http://127.0.0.1:9", GITTEM_FETCH="off", RUST_LOG="warn")
+    cfg = co / ".gittem" / "checks.yaml"
+    cfg.parent.mkdir(exist_ok=True)
+    rule = ("checks:\n  - id: gm-todo\n    kind: forbid_pattern\n    pattern: '\\b(TODO|FIXME)\\b'\n    invalid: 'x // TODO'\n    valid: 'todos'\n"
+            "  - id: gm-typo\n    kind: max_lines\n    max: 1\n    paths: 'gm-no-such-folder/**'\n")
+    cfg.write_text(rule)
+    ms = []
+
+    def check():
+        out = json.loads(sh([gm, "check", "--all", "--json", "--repo", str(co)], env=env, check=False))
+        ms.append(out["duration_ms"])
+        return {c["id"]: c for c in out["checks"]}
+
+    def record(*a):
+        return sh([gm, "check", "--repo", str(co), "--record", "gm-todo", *a], env=env, check=False)
+
+    first = check()
+    want = {}
+    skip = {"node_modules", "target", "dist", "build", "vendor", ".venv", "venv", "__pycache__"}
+    # What a check leaves out by design: committed though .gitignore names it, and over 2 MB.
+    ignored = set(git(co, "ls-files", "-z", "-c", "-i", "--exclude-standard").split("\0"))
+    if (co / ".ignore").exists():
+        ignored |= set(git(co, "ls-files", "-z", "-c", "-i", "-X", ".ignore").split("\0"))
+    for p in git(co, "ls-files", "-z").split("\0"):
+        f = co / p
+        if not p or p in ignored or f.is_symlink() or not f.is_file() or f.stat().st_size > 2_000_000 or skip & set(p.split("/")[:-1]):
+            continue
+        b = f.read_bytes()
+        if b"\0" in b[:8192] or not re.search(rb"TODO|FIXME", b):
+            continue
+        n = sum(1 for l in b.decode("utf-8", "replace").split("\n") if re.search(r"\b(TODO|FIXME)\b", l))
+        if n:
+            want[p] = n
+    known = co / ".gittem" / "known" / "gm-todo.txt"
+    record()
+    got = {}
+    if known.exists():
+        got = {l.split(" ", 1)[1]: int(l.split(" ", 1)[0]) for l in known.read_text().splitlines() if l and l[0] != "#"}
+    differ = sorted(k for k in set(want) | set(got) if want.get(k) != got.get(k))
+    steps = {"recorded passes": check()["gm-todo"]["status"] == "pass",
+             "typo named": "checks nothing" in " ".join(first["gm-typo"].get("idle", []))}
+    if got:
+        p = next(iter(sorted(got)))
+        f, text = co / p, (co / p).read_bytes()
+        f.write_bytes(text + b"\nTODO\n")
+        c = check()["gm-todo"]
+        steps["one more fails"] = c["status"] == "fail" and {v["path"] for v in c["violations"]} == {p}
+        f.write_bytes(re.sub(rb"\b(TODO|FIXME)\b", b"DONE", text))
+        c = check()["gm-todo"]
+        steps["fewer fails"] = c["status"] == "fail" and [v["path"] for v in c["violations"]] == [p]
+        record("--shrink")
+        c = check()["gm-todo"]
+        steps["shrunk passes"] = c["status"] == "pass" and c.get("known", 0) == sum(got.values()) - got[p]
+    cfg.write_text(rule.replace("invalid: 'x // TODO'", "invalid: 'x // LATER'"))
+    c = check()["gm-todo"]
+    steps["wrong example fails"] = c["status"] == "fail" and "invalid" in c["violations"][0]["message"]
+    shutil.rmtree(co, ignore_errors=True)
+    return {"repo": name, "violations": sum(got.values()), "files": len(got), "scan": sum(want.values()), "differ": differ[:20],
+            "steps": steps, "ms": max(ms), "pass": not differ and all(steps.values())}
+
+
 def forge_checkout(work, name, r):
     d = work / "forge" / name
     if not (d / ".git").exists():
@@ -1413,6 +1484,14 @@ def md_summary(results):
             own = "; ".join(x["own"][:3]) + (f" and {len(x['own']) - 3} more" if len(x["own"]) > 3 else "") or "nothing"
             L.append(f"| {x['repo']} | {x['reported']} of {x['planted']} | {len(x['extra']) or 'none'} | {own} | {len(x['wrong']) or 'none'} | {'yes' if x['pass'] else '**no**'} |")
         L.append("")
+    ru = [x for x in results.get("rules", []) if x]
+    if ru:
+        L += ["### Rules switched on in old code", "", "| repo | violations recorded / scanned | files | steps right | whole tree | pass |", "|---|---|---|---|---|---|"]
+        for x in ru:
+            bad = [k for k, ok in x["steps"].items() if not ok]
+            L.append(f"| {x['repo']} | {x['violations']} / {x['scan']} | {x['files']} | {len(x['steps']) - len(bad)} of {len(x['steps'])}"
+                     f"{' (not: ' + ', '.join(bad) + ')' if bad else ''} | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
+        L.append("")
     rf = [x for x in results.get("references", []) if x]
     if rf:
         L += ["### References", "", "| repo | find_references p50 | string uses listed / scanned | outside code listed / scanned | answers with qualified callers | wrong argument refused | check_changes without config | long-line files / minified now |",
@@ -1459,7 +1538,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "references", "deploys", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "references", "deploys", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -1482,7 +1561,7 @@ def main():
     feats = args.feature or FEATURES
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
-    results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "references": [],
+    results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "references": [],
                "deploys": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
@@ -1524,6 +1603,8 @@ def main():
             steps.append(("own_checks", lambda p: check_own_checks(gm, work, name, r)))
         if "setup" in feats:
             steps.append(("setup", lambda p: check_setup(gm, work, name, r)))
+        if "rules" in feats:
+            steps.append(("rules", lambda p: check_rules(gm, work, name, r)))
         if "references" in feats:
             steps.append(("references", lambda p: check_references(gm, work, name, r, p, rng)))
         if "deploys" in feats:

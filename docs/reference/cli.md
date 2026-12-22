@@ -543,6 +543,8 @@ gm check [OPTIONS]
 | `--base <REV>` | Base revision for the change (default: `base:` in the file, else [the base branch](#the-base-branch)) |
 | `--all` | Check the whole tree instead of only the change |
 | `--message-file <FILE>` | Check one commit message (`-` reads standard input) against the `commit_message` checks instead: the `commit-msg` git hook runs `gm check --message-file "$1"` |
+| `--record <ID>` | Write today's violations of this check to `.gittem/known/ID.txt`, a count per file: from then on only new ones fail (see [known violations](checks.md#known-violations)) |
+| `--shrink` | With `--record`: only lower counts that are too high, never raise one |
 | `--json` | Print the report as JSON (same shape as `GET /api/checks`) |
 
 Exit codes: `0` OK, `1` an `error` check failed, `2` the checks file is invalid.

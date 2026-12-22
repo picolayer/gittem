@@ -21,10 +21,12 @@ checks:
     source: AGENTS.md:12               # optional: links the check to the prose rule
     message: Use the logger instead    # optional: replaces the default violation message
     enabled: true                      # optional
+    valid: ['logger.info(x)']          # optional: code the rule must accept
+    invalid: ['console.log(x)']        # optional: code the rule must report
     pattern: 'console\.log'            # kind-specific fields follow
 ```
 
-Globs are relative to the project root. `*` stays inside one directory. `**` crosses directories. `{a,b}` gives alternatives. A pattern without a `/` matches at any depth, the way .gitignore does: `.env` is the same as `**/.env`. A pattern ending in `/` means everything under that directory. Files ignored by .gitignore are never checked, and neither are `node_modules`, `target`, `dist`, `build`, `vendor` and `.venv`, nor the checks file itself.
+Globs are relative to the project root. `*` stays inside one directory. `**` crosses directories. `{a,b}` gives alternatives. A pattern without a `/` matches at any depth, the way .gitignore does: `.env` is the same as `**/.env`. A pattern ending in `/` means everything under that directory. Files ignored by .gitignore or .ignore are never checked, nor are files over 2 MB, `node_modules`, `target`, `dist`, `build`, `vendor` and `.venv`, or the checks file itself.
 
 ## Kinds
 
@@ -48,7 +50,39 @@ How `forbid_import` reads imports (line-based, no build needed):
 
 Each entry in `modules` matches whole segments: `lodash` matches `lodash/fp` but not `lodash-es`, and `crate::hub` matches `crate::hub::state`. Entries can also be globs. Relative imports are resolved to a repo path before matching, so `../pages/x` from `web/src/components` matches `web/src/pages`. `aliases: { '@/': 'web/src/' }` does the same for path aliases.
 
-To allow one line on purpose, put `gittem-allow: <check id>` in a comment on that line or the line above. `gittem-allow: all` covers every check.
+To allow one line on purpose, put `gittem-allow: <check id>` in a comment on that line or the line above. `gittem-allow: all` covers every check. The check ids come first, and a reason may follow: `gittem-allow: no-console-log, printed before the logger starts`.
+
+## Examples
+
+`valid:` and `invalid:` hold code as a string or a list. gittem runs the rule on them every time it runs the rule, and the check fails at its own severity when it accepts an `invalid` example or reports a `valid` one, so a pattern with a mistake in it is noticed. An example is read as a file of the type the first of the `paths` names (`**/*.py` is Python). For `forbid_file`, an example is a path. They work for `forbid_pattern`, `require_pattern`, `forbid_import`, `max_lines` and `forbid_file`.
+
+## Known violations
+
+A rule switched on in an old repository meets code that already breaks it. Record that code, and the rule can be an `error` for new code from the first day:
+
+```sh
+gm check --record no-console-log            # write today's violations to .gittem/known/no-console-log.txt
+gm check --record no-console-log --shrink   # after fixing some: lower the counts, never raise one
+```
+
+The file has one line per file, `count path`, and is committed with the rule. From then on:
+- a file with more violations than its count fails, with all of them listed (a count can't tell which one is new);
+- a file with fewer fails too, and says to run `--shrink`, so the list only gets shorter;
+- a file that is gone but still listed fails the same way.
+
+Reports say how many known violations are left, and **Agent context → Checks** shows each list with its history. Kinds that look at files one by one can be recorded: `forbid_pattern`, `require_pattern`, `forbid_import`, `max_lines` and `forbid_file`.
+
+## Rules that do nothing
+
+A report also names, without failing, the parts of a rule that have no effect:
+- a check whose `paths` match no file (a typo such as `srcs/**` passes for ever), or a single path among them that matches none;
+- an `except` that covers no file of the rule;
+- a `gittem-allow: <check id>` where nothing breaks the rule (`all` isn't reported);
+- a file in `.gittem/known/` for a check that doesn't exist.
+
+A check of the change names only the `gittem-allow:` comments in changed files, and the rest when `.gittem/checks.yaml` itself changed.
+
+An `immutable` check whose base can't be found fails once, at its severity, with the reason. Without git, or before the first commit, it is skipped.
 
 ## Tree vs change
 
@@ -64,6 +98,7 @@ gm check                      # the change vs main (or `base:`); human-readable
 gm check --base origin/main   # CI on a branch
 gm check --all --json         # whole tree, JSON (same shape as GET /api/checks)
 gm check --repo path/to/repo
+gm check --record ID          # record today's violations of a check (see Known violations)
 ```
 
 Exit codes: `0` means OK (warnings allowed, or there is no checks file), `1` means an `error` check failed, `2` means the checks file is invalid.
@@ -97,6 +132,8 @@ exec gm check --message-file "$1"
 - files that must not be committed ("never commit .env files")
 - forbidden code ("no `console.log` in `src/`")
 - license headers
+
+The hub runs each draft on the whole repository and gives what it found as `today`: `{ violations, files, advice }`. None: `severity: error` is safe. Up to 10: fix them with the rule. More: record them.
 
 Each draft is a YAML item to review and paste. A prose rule counts as enforced (`enforced_by` on each rule) when a check's `source` names its file and line, or when the check's `description` says the same thing.
 

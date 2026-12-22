@@ -106,6 +106,15 @@ def headline(feature, x):
             "alarms": len(x.get("own") or []),
             "wrong": len(x.get("wrong") or []) + len(x.get("extra") or []),
         }
+    if feature == "rules":
+        steps = x.get("steps") or {}
+        return {
+            "violations": x.get("violations", 0),
+            "steps": len(steps),
+            "right": sum(1 for ok in steps.values() if ok),
+            "differ": len(x.get("differ") or []),
+            "check_ms": x.get("ms"),
+        }
     if feature == "deploys":
         rows = x.get("rows") or []
         return {
@@ -173,9 +182,15 @@ VIEWS = {
         ("found in the repositories themselves", lambda s: f"{s['alarms']}"),
         ("wrong", lambda s: f"{s['wrong']}"),
     ]),
+    "rules": ("Rules switched on in old code", [
+        ("old violations recorded", lambda s: f"{s['violations']:,}"),
+        ("files counted differently from a scan", lambda s: f"{s['differ']}"),
+        ("steps right (one more, one fewer, a typo, …)", lambda s: f"{s['right']} of {s['steps']}"),
+        ("whole tree, median", lambda s: f"{s['check_ms']:g} ms"),
+    ]),
 }
 # Numbers that are times or sizes take the median across repositories; the rest are summed.
-MEDIAN = {"detect_pct", "flag_s", "index_ms", "session_start_ms", "after_edit_p50_ms", "rss_mb", "hook_ms", "build_ms", "answer_s"}
+MEDIAN = {"detect_pct", "flag_s", "index_ms", "session_start_ms", "after_edit_p50_ms", "rss_mb", "hook_ms", "build_ms", "answer_s", "check_ms"}
 
 
 # The line each feature gets on the page: what it measures, its value from a run's numbers, how to
@@ -193,6 +208,7 @@ CHARTS = {
                   lambda s: round(1000 * (s["possible_misses"] + s["possible_false_alarms"]) / s["commands"], 1), "{:g}", None),
     "own_checks": ("Checks found in the first {base} repositories (higher is better)", lambda s: s["base"]["found"], "{:g}", None),
     "setup": ("Planted faults reported (higher is better)", lambda s: pct(s["reported"], s["planted"]), "{:g}%", 100),
+    "rules": ("Steps right (higher is better)", lambda s: pct(s["right"], s["steps"]), "{:g}%", 100),
 }
 # Runs over fewer repositories than this were trials of the harness: not drawn.
 CHART_MIN_REPOS = 5

@@ -519,6 +519,41 @@ pub struct SuggestedCheck {
     pub sources: Vec<RuleRef>,
     #[serde(flatten)]
     pub draft: Draft,
+    /// What breaks the draft today: none where it wasn't run (a check of the change, no index yet).
+    pub today: Option<Today>,
+}
+
+/// What a drafted check found on the whole repository, and what that means for its severity.
+#[derive(Debug, Clone, Serialize)]
+pub struct Today {
+    pub violations: usize,
+    pub files: usize,
+    pub advice: String,
+}
+
+/// Up to this many violations are fixed with the rule; more are recorded.
+const A_FEW: usize = 10;
+
+/// Run every draft on the whole repository, so its severity comes from evidence.
+pub fn measure(root: &std::path::Path, drafts: &mut [SuggestedCheck]) {
+    let yaml: String = drafts.iter().flat_map(|d| d.draft.yaml.lines()).map(|l| format!("  {l}\n")).collect();
+    let cfg = super::parse(&format!("checks:\n{yaml}"));
+    let r = super::run_config(root, &cfg, super::Mode::Tree, None);
+    for d in drafts.iter_mut() {
+        let Some(c) = r.checks.iter().find(|c| c.def.id == d.draft.id) else { continue };
+        if !matches!(c.status.as_str(), "pass" | "fail") || c.def.kind == super::Kind::Immutable {
+            continue;
+        }
+        // Violations are listed up to a limit; the files among those listed are enough to say.
+        let files = c.violations.iter().map(|v| v.path.as_str()).collect::<std::collections::BTreeSet<_>>().len();
+        let n = c.violation_count;
+        let advice = match n {
+            0 => "Nothing breaks it today: `severity: error` is safe.".to_string(),
+            1..=A_FEW => "Few enough to fix in the same change, with `severity: error`.".to_string(),
+            _ => format!("Record them with `gm check --record {}`: only new ones fail then.", d.draft.id),
+        };
+        d.today = Some(Today { violations: n, files, advice });
+    }
 }
 
 /// Mark prose rules that a check enforces, and draft checks for the checkable rest.
@@ -561,6 +596,7 @@ pub fn annotate(
             scope: u.scope.clone(),
             sources: u.sources.clone(),
             draft: d,
+            today: None,
         });
     }
     let summary = ChecksSummary {

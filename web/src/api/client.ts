@@ -12,6 +12,7 @@ import type {
   TeamTask,
   TeamLease,
   CheckReport,
+  KnownViolations,
   CodeFile,
   CodeFileInfo,
   CodeGraph,
@@ -513,6 +514,10 @@ export const api = {
     request<RulesReport>(scoped("/api/rules", project ?? currentProject)),
   mcp: (project?: string | null) =>
     request<McpReport>(scoped("/api/mcp", project ?? currentProject)),
+  knownViolations: (project?: string | null) =>
+    request<{ known: KnownViolations[] }>(
+      scoped("/api/checks/known", project ?? currentProject)
+    ),
   checks: (opts: {
     project?: string | null
     mode: "tree" | "change"

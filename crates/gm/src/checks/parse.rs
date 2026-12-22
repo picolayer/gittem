@@ -46,6 +46,8 @@ struct RawCheck {
     source: Option<String>,
     message: Option<String>,
     enabled: Option<bool>,
+    valid: Option<StrList>,
+    invalid: Option<StrList>,
     // kind-specific
     pattern: Option<String>,
     ignore_case: Option<bool>,
@@ -79,7 +81,7 @@ fn glob_pattern(p: &str) -> String {
     if p.contains('/') { p.trim_start_matches('/').to_string() } else { format!("**/{p}") }
 }
 
-fn glob_set(pats: &[String]) -> Result<GlobSet, String> {
+pub(super) fn glob_set(pats: &[String]) -> Result<GlobSet, String> {
     let mut b = GlobSetBuilder::new();
     for p in pats {
         let g = GlobBuilder::new(&glob_pattern(p))
@@ -204,6 +206,16 @@ pub fn parse(text: &str) -> Config {
                 continue;
             }
         };
+        let has_examples = matches!(
+            kind,
+            Kind::ForbidPattern | Kind::RequirePattern | Kind::ForbidImport | Kind::MaxLines | Kind::ForbidFile
+        );
+        if !has_examples
+            && let Some(field) = [("valid", &rc.valid), ("invalid", &rc.invalid)].iter().find(|f| f.1.is_some())
+        {
+            fail(field.0, format!("`{}`: a {} check has no examples to run", rc.id, rc.kind));
+            continue;
+        }
         let regex = |p: &Option<String>| -> Result<Regex, String> {
             let p = p.as_deref().ok_or_else(|| format!("`{}`: {} needs `pattern`", rc.id, rc.kind))?;
             RegexBuilder::new(p)
@@ -356,6 +368,8 @@ pub fn parse(text: &str) -> Config {
             enabled: rc.enabled.unwrap_or(true),
             line,
             params: Value::Object(params),
+            valid: rc.valid.map(StrList::into_vec).unwrap_or_default(),
+            invalid: rc.invalid.map(StrList::into_vec).unwrap_or_default(),
             include,
             exclude,
             spec,

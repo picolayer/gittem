@@ -42,6 +42,10 @@ export interface CheckResult extends CheckDef {
   files_checked: number
   violation_count: number
   violations: CheckViolation[]
+  /** Recorded in .gittem/known/<id>.txt and still there: not reported, and not to grow. */
+  known?: number
+  /** Parts of the rule that do nothing: paths no file matches, exemptions no line needs. */
+  idle?: string[]
   duration_us: number
 }
 
@@ -76,6 +80,8 @@ export interface CheckReport {
   checks: CheckResult[]
   /** Without a config: the repository's own checks. */
   existing?: ExistingCheck[]
+  /** About the setup as a whole, not one check. */
+  notes?: string[]
   summary: {
     checks: number
     passed: number
@@ -98,4 +104,15 @@ export interface SuggestedCheck {
   confidence: "high" | "medium"
   yaml: string
   explain: string
+  /** What breaks the draft on the whole repository today; null where it wasn't run. */
+  today: { violations: number; files: number; advice: string } | null
+}
+
+/** The known violations a check has left (/api/checks/known). */
+export interface KnownViolations {
+  id: string
+  count: number
+  files: [string, number][]
+  /** Oldest first: when, and how many were recorded. */
+  trend: [number, number][]
 }

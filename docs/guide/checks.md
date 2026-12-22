@@ -82,6 +82,8 @@ failed: 8 passed, 2 failed (2 error, 0 warn), 1 skipped
 
 It exits `0` when every `error` check passes (warnings allowed, or there is no checks file), `1` when one fails, and `2` when the checks file is invalid. `--json` prints the report in the shape of `GET /api/checks`.
 
+**Switching a rule on in an old repository.** Existing code often breaks a new rule. `gm check --record no-print` writes what breaks it today to `.gittem/known/no-print.txt`, a count per file. The rule can then be an `error` at once: a new violation fails, the old ones don't, and the counts can only go down. See [known violations](../reference/checks.md#known-violations).
+
 ### Commit messages
 
 `--message-file` checks one message against the `commit_message` checks, before the commit exists. `-` reads it from standard input:

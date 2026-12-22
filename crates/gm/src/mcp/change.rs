@@ -219,7 +219,15 @@ pub(super) fn check_view(r: &Value) -> Value {
         .filter(|c| matches!(c["status"].as_str(), Some("skipped" | "planned")))
         .map(|c| json!({ "id": c["id"], "status": c["status"], "note": c["note"] }))
         .collect();
-    json!({
+    // Rules that check nothing, exemptions nothing needs.
+    let idle: Vec<Value> = r["checks"]
+        .as_array()
+        .unwrap_or(&empty)
+        .iter()
+        .filter(|c| c["idle"].is_array())
+        .map(|c| json!({ "id": c["id"], "notes": c["idle"] }))
+        .collect();
+    let mut v = json!({
         "ok": r["ok"],
         "mode": r["mode"],
         "base": r["base"],
@@ -231,7 +239,11 @@ pub(super) fn check_view(r: &Value) -> Value {
         "failing": failing,
         "skipped": skipped,
         "hint": if r["ok"] == true { "All error-severity checks pass." } else { "Fix the `error` violations above (or, for a deliberate exception, add `gittem-allow: <check id>` on or above the line) and run check_changes again." },
-    })
+    });
+    if !idle.is_empty() {
+        v["idle"] = json!(idle);
+    }
+    v
 }
 
 pub(super) fn coverage_view(s: &Value) -> Value {

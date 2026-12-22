@@ -24,6 +24,7 @@ import type {
   CheckReport,
   CheckResult,
   ExistingCheck,
+  KnownViolations,
   RulesReport,
   SuggestedCheck,
 } from "@/api/types"
@@ -112,7 +113,8 @@ function params(c: CheckResult): string {
 
 function CheckRow({ c }: { c: CheckResult }) {
   const [open, setOpen] = useState(c.status === "fail")
-  const expandable = c.violations.length > 0 || !!c.note
+  const idle = c.idle ?? []
+  const expandable = c.violations.length > 0 || !!c.note || idle.length > 0
   return (
     <div data-check={c.id} data-status={c.status} className="flex flex-col">
       <Pressable
@@ -150,6 +152,11 @@ function CheckRow({ c }: { c: CheckResult }) {
                 warn
               </Badge>
             )}
+            {idle.length > 0 && (
+              <Badge variant="outline" className="text-[10px] text-warning">
+                {num(idle.length)} unused part{idle.length === 1 ? "" : "s"}
+              </Badge>
+            )}
           </div>
           <div className="mt-0.5 flex flex-wrap gap-x-3 font-mono text-[11px] text-muted-foreground">
             <span className="text-foreground/70">{c.id}</span>
@@ -176,12 +183,26 @@ function CheckRow({ c }: { c: CheckResult }) {
             : c.status === "pass"
               ? `${num(c.files_checked)} checked`
               : c.status}
+          {!!c.known && (
+            <span className="text-muted-foreground">
+              {" "}
+              · {num(c.known)} known
+            </span>
+          )}
         </span>
       </Pressable>
       {open && (
         <div className="border-t bg-muted/20 px-4 py-2.5 pl-14">
           {c.note && (
             <div className="pb-1.5 text-xs text-muted-foreground">{c.note}</div>
+          )}
+          {idle.length > 0 && (
+            <ul className="flex flex-col gap-0.5 pb-1.5 text-xs text-muted-foreground">
+              {idle.slice(0, 20).map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+              {idle.length > 20 && <li>+{num(idle.length - 20)} more</li>}
+            </ul>
           )}
           {c.violations.length > 0 && (
             <ul className="flex flex-col divide-y rounded-lg border bg-background">
@@ -289,6 +310,74 @@ function RepositoryChecks({ items }: { items: ExistingCheck[] }) {
   )
 }
 
+/** How a check's known violations went down, one bar per recorded count. */
+function Trend({ k }: { k: KnownViolations }) {
+  const max = Math.max(1, ...k.trend.map(([, n]) => n))
+  const first = k.trend[0]
+  if (k.trend.length < 2 || !first) return null
+  return (
+    <span className="flex items-end gap-2">
+      <span
+        role="img"
+        aria-label={`From ${first[1]} to ${k.count}`}
+        className="flex h-5 items-end gap-0.5"
+      >
+        {k.trend.map(([at, n]) => (
+          <span
+            key={at}
+            title={`${new Date(at).toLocaleDateString()}: ${n}`}
+            style={{ height: `${Math.max(8, (n / max) * 100)}%` }}
+            className="w-1.5 rounded-t-[2px] bg-muted-foreground/50"
+          />
+        ))}
+      </span>
+      <span className="text-xs text-muted-foreground">
+        was {num(first[1])} on {new Date(first[0]).toLocaleDateString()}
+      </span>
+    </span>
+  )
+}
+
+/** What broke each rule when it was switched on, and is still to fix. */
+function Known({ items }: { items: KnownViolations[] }) {
+  return (
+    <div data-slot="known-violations" className="flex flex-col gap-3">
+      <SectionTitle>Known violations left · {items.length}</SectionTitle>
+      <p className="-mt-1 text-xs text-muted-foreground">
+        Recorded per file in <Mono>.gittem/known/</Mono>, so the rule fails only
+        on new ones. After fixing some, lower the counts with{" "}
+        <Mono>gm check --record ID --shrink</Mono>.
+      </p>
+      <ul className="flex flex-col divide-y rounded-xl border bg-card">
+        {items.map((k) => (
+          <li key={k.id} className="flex flex-col gap-1.5 px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <Mono className="text-[12px]">{k.id}</Mono>
+              <span className="text-sm tabular-nums">
+                {num(k.count)} in {num(k.files.length)} file
+                {k.files.length === 1 ? "" : "s"}
+              </span>
+              <span className="ml-auto">
+                <Trend k={k} />
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-x-4 font-mono text-[11px] text-muted-foreground">
+              {k.files.slice(0, 6).map(([path, n]) => (
+                <span key={path}>
+                  {path} {n}
+                </span>
+              ))}
+              {k.files.length > 6 && (
+                <span>+{num(k.files.length - 6)} files</span>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function Suggestions({
   items,
   hasFile,
@@ -346,6 +435,15 @@ function Suggestions({
               {s.sources.map((x) => `${x.path}:${x.line}`).join(", ")}
             </div>
             <div className="text-[12px] text-muted-foreground">{s.explain}</div>
+            {s.today && (
+              <div className="text-[12px]">
+                <span className="font-medium">
+                  {num(s.today.violations)} violation
+                  {s.today.violations === 1 ? "" : "s"} today.
+                </span>{" "}
+                <span className="text-muted-foreground">{s.today.advice}</span>
+              </div>
+            )}
             <CopyBlock text={s.yaml.trimEnd()} />
           </div>
         ))}
@@ -367,6 +465,10 @@ export function ChecksTab({
   const res = useApi(
     () => api.checks({ project: projectId, mode }),
     [projectId, mode, nonce, checksVersion]
+  )
+  const known = useApi(
+    () => api.knownViolations(projectId),
+    [projectId, nonce, checksVersion]
   )
   const r =
     res.data && res.data.project === (projectId ?? res.data.project)
@@ -513,6 +615,16 @@ export function ChecksTab({
             )}
         </div>
       )}
+
+      {!!r?.notes?.length && (
+        <ul className="text-xs text-muted-foreground">
+          {r.notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
+
+      {!!known.data?.known.length && <Known items={known.data.known} />}
 
       {suggestions.length > 0 && (
         <Suggestions items={suggestions} hasFile={!!r?.config_found} />

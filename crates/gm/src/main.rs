@@ -331,7 +331,11 @@ async fn run() -> anyhow::Result<()> {
             }
             std::process::exit(if failed { 1 } else { 0 });
         }
-        Cmd::Check { repo, base, all, message_file: None, json } => {
+        Cmd::Check { repo, record: Some(id), shrink, .. } => {
+            println!("{}", checks::known::record(&repo, &id, shrink)?);
+            Ok(())
+        }
+        Cmd::Check { repo, base, all, json, .. } => {
             let mode = if all { checks::Mode::Tree } else { checks::Mode::Change };
             let report = checks::run(&repo, mode, base.as_deref())?;
             if json {

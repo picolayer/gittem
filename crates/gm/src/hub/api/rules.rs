@@ -177,3 +177,15 @@ pub(super) async fn run_checks(State(hub): State<SharedHub>, body: Option<Json<s
     let s = |k: &str| b.get(k).and_then(|v| v.as_str()).map(String::from);
     run_checks_for(&hub, ChecksQ { project: s("project"), mode: s("mode"), base: s("base"), cwd: s("cwd") }, true).await
 }
+
+/// The known violations each check has left, file by file, with their history.
+pub(super) async fn known_violations(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Response {
+    let p = match hub.project(q.project.as_deref()) {
+        Ok(p) => p,
+        Err(e) => return project_err(e),
+    };
+    match tokio::task::spawn_blocking(move || crate::checks::known::left(&p.path)).await {
+        Ok(v) => Json(json!({ "project": q.project, "known": v })).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}

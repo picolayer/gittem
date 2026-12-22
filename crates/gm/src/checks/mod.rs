@@ -14,7 +14,9 @@ mod change;
 mod comments;
 mod engine;
 mod existing;
+mod files;
 mod imports;
+pub mod known;
 mod parse;
 mod render;
 pub mod suggest;
@@ -147,6 +149,9 @@ pub struct Check {
     pub line: Option<usize>,
     /// Kind-specific parameters, as written (for display).
     pub params: Value,
+    /// Code the rule must accept, and code it must report: run with the check every time.
+    pub valid: Vec<String>,
+    pub invalid: Vec<String>,
     include: GlobSet,
     exclude: GlobSet,
     spec: Spec,
@@ -156,6 +161,14 @@ impl Check {
     /// Whether the check covers this repository path.
     pub fn applies_to(&self, path: &str) -> bool {
         self.enabled && self.include.is_match(path) && !self.exclude.is_match(path)
+    }
+
+    /// Whether its violations are in files, so they can be counted and recorded per file.
+    fn counts_per_file(&self) -> bool {
+        matches!(
+            self.kind,
+            Kind::ForbidPattern | Kind::RequirePattern | Kind::ForbidImport | Kind::MaxLines | Kind::ForbidFile
+        )
     }
 }
 
@@ -253,6 +266,12 @@ pub struct CheckResult {
     pub files_checked: usize,
     pub violation_count: usize,
     pub violations: Vec<Violation>,
+    /// Recorded in `.gittem/known/<id>.txt` and still there: not reported, and not to grow.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known: Option<usize>,
+    /// Parts of the rule that do nothing: paths no file matches, exemptions no line needs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub idle: Vec<String>,
     pub duration_us: u64,
 }
 
@@ -292,6 +311,9 @@ pub struct CheckReport {
     /// configured" doesn't read as a pass.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub existing: Vec<Existing>,
+    /// About the setup as a whole, not one check.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 pub fn run(root: &Path, mode: Mode, base: Option<&str>) -> anyhow::Result<CheckReport> {

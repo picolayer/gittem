@@ -496,7 +496,11 @@ pub fn scan_with(root: &Path, idx: Option<&crate::index::CodeIndex>) -> anyhow::
     let (agents, mut findings, mut unified) = analyze(&files, &pointers, aider_configured);
     findings.extend(crate::context_health::analyze(&root, &files, &pointers, &agents, idx));
     findings.extend(crate::commit_hooks::findings(&root));
-    let (checks, suggested_checks) = crate::checks::suggest::annotate(&root, &mut files, &mut unified);
+    let (checks, mut suggested_checks) = crate::checks::suggest::annotate(&root, &mut files, &mut unified);
+    // In the hub, with the index; a command answers without waiting for it.
+    if idx.is_some() && !suggested_checks.is_empty() {
+        crate::checks::suggest::measure(&root, &mut suggested_checks);
+    }
     Ok(RulesReport {
         root: root.display().to_string(),
         scanned_at: crate::sysdetect::now_ms(),

@@ -474,6 +474,13 @@ pub(super) enum Cmd {
         /// `commit-msg` git hook runs `gm check --message-file "$1"`.
         #[arg(long, value_name = "FILE", conflicts_with = "all")]
         message_file: Option<PathBuf>,
+        /// Write today's violations of this check to `.gittem/known/ID.txt`, a count per file:
+        /// from then on only new ones fail.
+        #[arg(long, value_name = "ID", conflicts_with_all = ["all", "message_file", "base"])]
+        record: Option<String>,
+        /// With --record: only lower counts that are too high, never raise one.
+        #[arg(long, requires = "record")]
+        shrink: bool,
         /// Print the report as JSON.
         #[arg(long)]
         json: bool,

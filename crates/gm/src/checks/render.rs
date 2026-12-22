@@ -64,9 +64,19 @@ pub fn render(r: &CheckReport) -> String {
         } else {
             String::new()
         };
+        let count = match c.known {
+            Some(n) if n > 0 => format!("{count}  ({n} known left)"),
+            _ => count,
+        };
         let _ = writeln!(o, "  {tag}  {:<w$}  {}{count}", c.def.id, c.def.description);
         if let Some(n) = &c.note {
             let _ = writeln!(o, "        {:<w$}  {n}", "");
+        }
+        for n in c.idle.iter().take(5) {
+            let _ = writeln!(o, "        {:<w$}  {n}", "");
+        }
+        if c.idle.len() > 5 {
+            let _ = writeln!(o, "        {:<w$}  … {} more like these", "", c.idle.len() - 5);
         }
         for v in c.violations.iter().take(20) {
             let at = v.line.map(|l| format!(":{l}")).unwrap_or_default();
@@ -76,6 +86,9 @@ pub fn render(r: &CheckReport) -> String {
         if c.violation_count > 20 {
             let _ = writeln!(o, "        … {} more", c.violation_count - 20);
         }
+    }
+    for n in &r.notes {
+        let _ = writeln!(o, "  note: {n}");
     }
     let s = &r.summary;
     let _ = writeln!(

@@ -310,3 +310,125 @@ fn commit_messages_of_a_change() {
             .contains("not known")
     );
 }
+
+const NO_PRINT: &str =
+    "checks:\n  - id: no-print\n    kind: forbid_pattern\n    pattern: 'print\\('\n    paths: 'src/**'\n";
+
+/// A rule with old violations can be an `error` at once: only new ones fail, and counts go down.
+#[test]
+fn known_violations_only_shrink() {
+    let r = Repo::new("known");
+    r.write(".gittem/checks.yaml", NO_PRINT)
+        .write("src/a.py", "print(1)\nprint(2)\n")
+        .write("src/b.py", "print(1)\n")
+        .write("src/c.py", "x = 1\n");
+    r.git(&["init", "-q", "-b", "main"]);
+    r.git(&["add", "-A"]);
+    r.git(&["commit", "-q", "-m", "init"]);
+    assert_eq!(one(&r.run(Mode::Tree, None), "no-print").violation_count, 3);
+    let said = known::record(&r.0, "no-print", false).unwrap();
+    assert!(said.starts_with("3 known violations of `no-print` in 2 files"), "{said}");
+    let c = one(&r.run(Mode::Tree, None), "no-print");
+    assert_eq!((c.status.as_str(), c.known), ("pass", Some(3)));
+    // An unrelated edit of an old file passes, in the change too.
+    r.write("src/a.py", "print(1)\nprint(2)\ny = 2\n");
+    assert_eq!(one(&r.run(Mode::Change, None), "no-print").status, "pass");
+    // One more fails, with every one in that file: a count can't tell which is new.
+    r.write("src/a.py", "print(1)\nprint(2)\nprint(3)\n");
+    let c = one(&r.run(Mode::Change, None), "no-print");
+    assert_eq!((c.status.as_str(), c.violation_count), ("fail", 3));
+    assert!(c.violations[0].message.ends_with("(3 in this file, 2 known)"), "{}", c.violations[0].message);
+    // --shrink never raises.
+    known::record(&r.0, "no-print", true).unwrap();
+    assert_eq!(one(&r.run(Mode::Change, None), "no-print").status, "fail");
+    // One fewer fails until the count is lowered, and so does a file that is gone.
+    r.write("src/a.py", "print(1)\n");
+    std::fs::remove_file(r.0.join("src/b.py")).unwrap();
+    let c = one(&r.run(Mode::Change, None), "no-print");
+    let said: Vec<&str> = c.violations.iter().map(|v| v.message.as_str()).collect();
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[0].starts_with("1 left here, and 2 are recorded: run `gm check --record no-print --shrink`"));
+    assert!(said[1].starts_with("this file is gone"));
+    known::record(&r.0, "no-print", true).unwrap();
+    let c = one(&r.run(Mode::Tree, None), "no-print");
+    assert_eq!((c.status.as_str(), c.known), ("pass", Some(1)));
+    // The last one gone, the file goes too.
+    r.write("src/a.py", "x = 1\n");
+    known::record(&r.0, "no-print", true).unwrap();
+    assert!(!r.0.join(known::path("no-print")).exists());
+    r.write(&known::path("no-print"), "one src/a.py\n").write(&known::path("gone"), "1 src/a.py\n");
+    let rep = r.run(Mode::Tree, None);
+    assert_eq!(one(&rep, "no-print").violations[0].line, Some(1), "a line that can't be read");
+    assert_eq!(rep.notes.len(), 1, "{:?}", rep.notes);
+}
+
+#[test]
+fn rules_that_check_nothing_say_so() {
+    let r = Repo::new("idle");
+    r.write(
+        ".gittem/checks.yaml",
+        "checks:\n  - id: typo\n    kind: forbid_pattern\n    pattern: 'x'\n    paths: 'srcs/**'\n  - id: half\n    kind: max_lines\n    max: 9\n    paths: ['src/**', 'lib/**']\n    except: ['src/gen/**']\n  - id: no-print\n    kind: forbid_pattern\n    pattern: 'print\\('\n    paths: 'src/**'\n  - id: no-lock\n    kind: forbid_file\n    paths: yarn.lock\n",
+    )
+    .write("src/a.py", "print(1)  # gittem-allow: no-print, for the demo and all\n\n# gittem-allow: no-print\nx = 1\n");
+    let rep = r.run(Mode::Tree, None);
+    assert_eq!(one(&rep, "typo").idle, ["no file matches its `paths`: it checks nothing"]);
+    assert_eq!(one(&rep, "half").idle.len(), 2);
+    let c = one(&rep, "no-print");
+    assert_eq!((c.status.as_str(), c.idle.len()), ("pass", 1), "{:?}", c.idle);
+    assert!(c.idle[0].starts_with("src/a.py:3: `gittem-allow: no-print` isn't needed"));
+    assert!(one(&rep, "no-lock").idle.is_empty(), "matching nothing is what it is for");
+    assert!(render(&rep).contains("it checks nothing"));
+}
+
+#[test]
+fn a_rule_is_run_on_its_own_examples() {
+    let r = Repo::new("examples");
+    let with = |examples: &str| {
+        format!("{NO_PRINT}    code_only: true\n    paths: 'src/**/*.py'\n{examples}").replacen(
+            "    paths: 'src/**'\n",
+            "",
+            1,
+        )
+    };
+    r.write("src/a.py", "x = 1\n");
+    r.write(".gittem/checks.yaml", &with("    valid: ['log(x)', '# print(x)']\n    invalid: 'print(x)'\n"));
+    let rep = r.run(Mode::Change, None);
+    assert_eq!((one(&rep, "no-print").status.as_str(), rep.parse_errors.len()), ("pass", 0));
+    r.write(".gittem/checks.yaml", &with("    severity: warn\n    valid: ['print(x)']\n    invalid: ['log(x)']\n"));
+    let rep = r.run(Mode::Change, None);
+    let c = one(&rep, "no-print");
+    assert_eq!((c.violation_count, rep.summary.warnings, rep.ok), (2, 1, Some(true)), "its own severity");
+    assert_eq!(c.violations[0].message, "the rule misses its own `invalid` example");
+    r.write(".gittem/checks.yaml", "checks:\n  - id: c\n    kind: command\n    run: make\n    valid: x\n");
+    assert!(r.run(Mode::Change, None).parse_errors[0].message.contains("no examples to run"));
+}
+
+#[test]
+fn a_rule_that_cant_run_fails_once_at_its_severity() {
+    let r = Repo::new("cantrun");
+    r.write(
+        ".gittem/checks.yaml",
+        "base: origin/gone\nchecks:\n  - id: frozen\n    kind: immutable\n    paths: 'db/**'\n",
+    )
+    .write("db/1.sql", "");
+    r.git(&["init", "-q", "-b", "main"]);
+    r.git(&["add", "-A"]);
+    r.git(&["commit", "-q", "-m", "init"]);
+    let rep = r.run(Mode::Tree, None);
+    let c = one(&rep, "frozen");
+    assert_eq!((c.status.as_str(), rep.ok), ("fail", Some(false)));
+    assert_eq!(c.note.as_deref(), Some("couldn't run: base `origin/gone` not found"));
+}
+
+#[test]
+fn drafts_say_what_breaks_them_today() {
+    let r = Repo::new("drafts");
+    r.write("CLAUDE.md", "- No `console.log` in `src/`\n- Use pnpm, not npm\n").write("src/a.ts", "console.log(1)\n");
+    let mut drafts = crate::rules::scan(&r.0).unwrap().suggested_checks;
+    assert!(drafts.iter().all(|d| d.today.is_none()));
+    suggest::measure(&r.0, &mut drafts);
+    let found: Vec<(usize, &str)> =
+        drafts.iter().map(|d| d.today.as_ref().unwrap()).map(|t| (t.violations, t.advice.as_str())).collect();
+    assert!(found.iter().any(|(n, a)| *n == 1 && a.starts_with("Few enough")), "{found:?}");
+    assert!(found.iter().any(|(n, a)| *n == 0 && a.contains("is safe")), "{found:?}");
+}
