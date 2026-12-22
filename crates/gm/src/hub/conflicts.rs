@@ -20,6 +20,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 
 pub mod breaks;
+pub mod now;
 
 pub use breaks::{Break, Uses};
 
@@ -442,8 +443,8 @@ pub fn compute(
 ) -> ConflictReport {
     let start = std::time::Instant::now();
     let Some(base) = base else { return ConflictReport::default() };
-    let mut cache_all = CACHE.lock().unwrap().take().unwrap_or_default();
-    let cache = cache_all.entry(project.to_string()).or_default();
+    // A copy: `now::compare` reads the last run's while this one is made.
+    let mut cache = CACHE.lock().unwrap().get_or_insert_default().get(project).cloned().unwrap_or_default();
 
     // In-flight work: worktrees with changes or commits of their own, then open PRs whose branch
     // isn't checked out in one.
@@ -541,7 +542,7 @@ pub fn compute(
     let next = Mutex::new(0usize);
     let out: Mutex<Vec<Option<Diff>>> = Mutex::new(vec![None; items.len()]);
     std::thread::scope(|sc| {
-        let (next, out, items, cache_ro, targets) = (&next, &out, &items, &*cache, &targets);
+        let (next, out, items, cache_ro, targets) = (&next, &out, &items, &cache, &targets);
         for _ in 0..3 {
             sc.spawn(move || {
                 loop {
@@ -635,8 +636,7 @@ pub fn compute(
             Some(format!("{mb}..{}|{}|{}", target_sha.get(t).map(String::as_str).unwrap_or(t), it.work.id, it.sig))
         })
         .collect();
-    let mut base_all = BASE_CACHE.lock().unwrap().take().unwrap_or_default();
-    let mut base_cache = base_all.remove(project).unwrap_or_default();
+    let mut base_cache = BASE_CACHE.lock().unwrap().get_or_insert_default().remove(project).unwrap_or_default();
     let next = Mutex::new(0usize);
     let out: Mutex<Vec<Option<Diff>>> = Mutex::new(vec![None; items.len()]);
     std::thread::scope(|sc| {
@@ -680,8 +680,7 @@ pub fn compute(
             base_cache.insert(k.clone(), d.clone());
         }
     }
-    base_all.insert(project.to_string(), base_cache);
-    *BASE_CACHE.lock().unwrap() = Some(base_all);
+    BASE_CACHE.lock().unwrap().get_or_insert_default().insert(project.to_string(), base_cache);
 
     let mut work: Vec<Work> = Vec::new();
     for (it, d) in items.iter().zip(&diffs) {
@@ -818,7 +817,7 @@ pub fn compute(
         items.iter().zip(&diffs).map(|(it, d)| (it.work.id.clone(), std::sync::Arc::new(d.names.clone()))).collect();
 
     work.sort_by_key(|w| (std::cmp::Reverse(w.base_conflicts.len()), !w.active, w.main));
-    *CACHE.lock().unwrap() = Some(cache_all);
+    CACHE.lock().unwrap().get_or_insert_default().insert(project.to_string(), cache);
     ConflictReport {
         base: Some(base.to_string()),
         work,

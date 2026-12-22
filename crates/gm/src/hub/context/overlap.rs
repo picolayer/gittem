@@ -8,6 +8,7 @@ use std::path::Path;
 
 use super::{Hub, Item, Project, Request, canon, list, relative};
 use crate::git;
+use crate::hub::conflicts::now::{self, Now};
 use crate::text::hash;
 
 /// A look at a checkout: its HEAD, and its changed and new files with their modification times
@@ -136,7 +137,10 @@ pub(super) fn in_flight(hub: &Hub, p: &Project, root: &Path, rels: &[String], it
         let Some(ids) = r.in_flight.get(rel) else { continue };
         let mut others: Vec<String> = Vec::new();
         let mut same_lines: Vec<String> = Vec::new();
-        let mut kinds: Vec<&str> = Vec::new();
+        // The report is from before this edit: where it has no shared lines, compare now.
+        let ask: Vec<&str> = ids.iter().filter(|i| !is_me(i)).map(String::as_str).collect();
+        let now = now::compare(&p.id, root, rel, &ask);
+        let mut unsure = false;
         for id in ids.iter().filter(|i| !is_me(i)) {
             let Some(w) = work.get(id.as_str()) else { continue };
             let who = match w.pr {
@@ -167,12 +171,18 @@ pub(super) fn in_flight(hub: &Hub, p: &Project, root: &Path, rels: &[String], it
                         format!("changes the same lines{at}")
                     };
                     same_lines.push(format!("{who} {what}"));
-                    kinds.push("lines");
                 }
-                _ => {
-                    others.push(who);
-                    kinds.push("file");
-                }
+                _ => match now.get(id.as_str()) {
+                    Some(Now::Lines([a, b, c, d])) => same_lines.push(format!(
+                        "{who} changes the same lines (lines {} yours, {} theirs)",
+                        span((*a, *b)),
+                        span((*c, *d))
+                    )),
+                    known => {
+                        unsure |= known.is_none();
+                        others.push(who);
+                    }
+                },
             }
         }
         if same_lines.is_empty() && others.is_empty() {
@@ -191,6 +201,8 @@ pub(super) fn in_flight(hub: &Hub, p: &Project, root: &Path, rels: &[String], it
             text: format!("Other work in flight on `{rel}`: {}.", parts.join("; ")),
             reason: if lines {
                 "whichever merges second has the conflict: agree who goes first, keep your change to those lines small, or build on theirs; the `conflicts` tool has the lines".into()
+            } else if unsure {
+                "whether it reaches your lines isn't compared yet: the `conflicts` tool says".into()
             } else {
                 "it merges cleanly so far; the `conflicts` tool says when it reaches your lines".into()
             },
