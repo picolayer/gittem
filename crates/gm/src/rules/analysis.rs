@@ -3,8 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use super::readers::{AGENTS, Agent, agent_name};
 use super::terms::{Lexicon, Terms};
-use super::{AGENTS, AgentCoverage, Finding, Pointer, RuleFile, RuleRef, UnifiedRule, agent_name};
+use super::{AgentCoverage, Finding, Pointer, RuleFile, RuleRef, UnifiedRule};
 
 /// Standing instruction files an agent reads at `scope`, following imports and pointers.
 pub(crate) fn effective<'a>(
@@ -16,7 +17,7 @@ pub(crate) fn effective<'a>(
     let in_scope = |f: &&RuleFile| f.scope == scope && !f.on_demand && !f.personal;
     let mut set: Vec<&RuleFile> =
         files.iter().filter(in_scope).filter(|f| f.agents.iter().any(|a| a == agent)).collect();
-    if agent == "opencode" && !files.iter().any(|f| f.kind == "agents_md") {
+    if agent == "opencode" && !files.iter().any(|f| f.kind == "agents_md" && f.scope == scope) {
         set = files.iter().filter(in_scope).filter(|f| f.kind == "claude_md").collect();
     }
     let mut i = 0;
@@ -90,7 +91,7 @@ pub(super) fn analyze(
     for scope in scopes {
         let sets: Vec<(&str, Vec<&RuleFile>)> = AGENTS
             .iter()
-            .map(|a| (a.0, effective(files, pointers, a.0, scope)))
+            .map(|a| (a.id, effective(files, pointers, a.id, scope)))
             .filter(|(_, s)| !s.is_empty())
             .collect();
         let disp = if scope.is_empty() { "project root".to_string() } else { format!("{scope}/") };
@@ -165,7 +166,8 @@ pub(super) fn analyze(
             unified[u].missing_for = lack.clone();
             if !have.is_empty() && !lack.is_empty() {
                 for a in &lack {
-                    *missing_count.entry(AGENTS.iter().find(|x| x.0 == a).map(|x| x.0).unwrap_or("")).or_default() += 1;
+                    *missing_count.entry(AGENTS.iter().find(|x| x.id == a).map(|x| x.id).unwrap_or("")).or_default() +=
+                        1;
                 }
                 let present: BTreeSet<String> = unified[u].sources.iter().map(|s| s.path.clone()).collect();
                 let missing_files: BTreeSet<String> = sets
@@ -275,16 +277,19 @@ pub(super) fn analyze(
 
     // Coverage per agent.
     let mut agents = Vec::new();
-    for (id, name, reads) in AGENTS {
+    for Agent { id, name, reads, source, checked } in AGENTS {
         let mut paths: Vec<String> =
             files.iter().filter(|f| f.agents.iter().any(|a| a == id)).map(|f| f.path.clone()).collect();
         let mut note = None;
-        if *id == "opencode"
-            && !files.iter().any(|f| f.kind == "agents_md")
-            && files.iter().any(|f| f.kind == "claude_md")
-        {
-            paths.extend(files.iter().filter(|f| f.kind == "claude_md").map(|f| f.path.clone()));
-            note = Some("No AGENTS.md, so opencode falls back to CLAUDE.md.".to_string());
+        if *id == "opencode" {
+            let alone = |f: &&RuleFile| {
+                f.kind == "claude_md" && !files.iter().any(|g| g.kind == "agents_md" && g.scope == f.scope)
+            };
+            let fallback: Vec<String> = files.iter().filter(alone).map(|f| f.path.clone()).collect();
+            if !fallback.is_empty() {
+                note = Some("opencode reads CLAUDE.md in a folder without an AGENTS.md.".to_string());
+            }
+            paths.extend(fallback);
         }
         if *id == "aider" && paths.iter().any(|p| p.ends_with("CONVENTIONS.md")) && !aider_configured {
             note = Some(
@@ -302,6 +307,8 @@ pub(super) fn analyze(
             id: id.to_string(),
             name: name.to_string(),
             reads: reads.to_string(),
+            source: source.to_string(),
+            checked: checked.to_string(),
             files: paths,
             rules: norms.len(),
             missing: missing_count.get(id).copied().unwrap_or(0),

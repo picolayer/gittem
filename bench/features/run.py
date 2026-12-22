@@ -13,6 +13,8 @@ Checks (see README.md for what each one asserts):
   latency   index time and context answer times
   own-checks  the repository's own checks (R11): drafted as `kind: command` checks that parse, and run by
             `gm verify --plan`, with the pre-commit hooks when no workflow runs them
+  setup     instructions that never load and commit hooks that don't run: each planted fault reported,
+            nothing healthy, and every alarm on the repository's own files checked against git
   references  find_references' string uses against a scan of our own, its time, a wrong argument
             refused, check_changes without a checks file, and files a long line used to drop
   ready     whether open pull requests are ready to merge (AS16; GitHub, read-only)
@@ -46,7 +48,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "references", "deploys", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "references", "deploys", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -1163,6 +1165,69 @@ def check_own_checks(gm, work, name, r):
     }
 
 
+def check_setup(gm, work, name, r):
+    """Setup that has silently stopped working. On the repository as it is, a path an alarm says no
+    file matches must match none for git either. Then four faults and their healthy twins are
+    planted: only the faults may be reported."""
+    src = pristine(work, name, r)
+    run = work / "run" / STAMP / name / "setup"
+    run.mkdir(parents=True, exist_ok=True)
+    co = run / "co"
+    sh(["git", "clone", "-q", "--shared", str(src), str(co)])
+    env = dict(os.environ, GITTEM_HOME=str(run / "home"), GITTEM_HUB="http://127.0.0.1:9", GITTEM_FETCH="off",
+               GITTEM_DIAGNOSTICS="off", RUST_LOG="warn")
+
+    def report():
+        out = sh([gm, "context", "check", "--json", str(co)], env=env, check=False)
+        return json.loads(out[out.index("{"):])["findings"]
+
+    git(co, "config", "core.hooksPath", ".git/hooks")
+    before = report()
+    wrong = []
+    for f in before:
+        if "no file matches" in f["title"]:
+            for x in f["rules"]:
+                g = x["text"].lstrip("/")
+                g = g if "/" in x["text"] else f"**/{g}"
+                if git(co, "ls-files", "--", f":(glob){f['scope'] + '/' if f['scope'] else ''}{g}").strip():
+                    wrong.append(f"{f['title']}: {x['text']}")
+    real = next(p for p in git(co, "ls-files").splitlines() if "/" in p and not p.startswith("."))
+    folder = real.split("/")[0]
+    plant = {
+        ".claude/rules/gm-dead.md": '---\npaths:\n  - "gm-no-such-folder/**"\n---\n- Keep it small.\n',
+        ".claude/rules/gm-live.md": f'---\npaths:\n  - "{folder}/**"\n---\n- Keep it small.\n',
+        ".claude/rules/gm-globs.md": f"---\nglobs: {folder}/**\n---\n- Keep it small.\n",
+        ".cursor/rules/gm-globs.mdc": f"---\nglobs: {folder}/**\n---\n- Keep it small.\n",
+    }
+    # Some repositories ignore these folders, and a rule git ignores is a person's own.
+    with open(co / ".gitignore", "a") as fh:
+        fh.write("\n!.claude\n!.claude/**\n!.cursor\n!.cursor/**\n")
+    for p, text in plant.items():
+        (co / p).parent.mkdir(parents=True, exist_ok=True)
+        (co / p).write_text(text)
+    git(co, "config", "core.hooksPath", "gm-no-such-hooks")
+    after = report()
+    git(co, "config", "core.hooksPath", ".git/hooks")
+    (co / ".git/hooks").mkdir(exist_ok=True)
+    for h in ("pre-commit", "commit-msg", "pre-push", "prepare-commit-msg", "post-checkout", "post-merge", "post-commit", "post-rewrite", "pre-rebase"):
+        f = co / ".git/hooks" / h
+        f.write_text("#!/bin/sh\n")
+        f.chmod(0o755)
+    healthy = report()
+    mine = sorted(f["title"] for f in after if "gm-" in f["title"])
+    want = [".claude/rules/gm-dead.md never loads", ".claude/rules/gm-globs.md sets `globs`", "git runs no hooks here"]
+    return {
+        "repo": name,
+        "own": [f["title"] for f in before],
+        "wrong": wrong,
+        "planted": len(want),
+        "reported": sum(1 for w in want if any(t.startswith(w) for t in mine)),
+        "extra": [t for t in mine if not any(t.startswith(w) for w in want)] + [f["title"] for f in healthy if f["kind"] == "hooks"],
+        "pass": not wrong and len(mine) == len(want) and all(any(t.startswith(w) for t in mine) for w in want)
+        and not any(f["kind"] == "hooks" for f in healthy),
+    }
+
+
 def forge_checkout(work, name, r):
     d = work / "forge" / name
     if not (d / ".git").exists():
@@ -1341,6 +1406,13 @@ def md_summary(results):
                      f"{'' if not x['parse_errors'] else ' (**' + str(x['parse_errors']) + ' errors**)'} | {run} | {hooks} | "
                      f"{x['plan_ms'][0]} / {x['plan_ms'][1]} ms | {'yes' if x['pass'] else '**no**'} |")
         L.append("")
+    st = [x for x in results.get("setup", []) if x]
+    if st:
+        L += ["### Setup that has stopped working", "", "| repo | planted faults reported | healthy twins reported | its own setup | wrong | pass |", "|---|---|---|---|---|---|"]
+        for x in st:
+            own = "; ".join(x["own"][:3]) + (f" and {len(x['own']) - 3} more" if len(x["own"]) > 3 else "") or "nothing"
+            L.append(f"| {x['repo']} | {x['reported']} of {x['planted']} | {len(x['extra']) or 'none'} | {own} | {len(x['wrong']) or 'none'} | {'yes' if x['pass'] else '**no**'} |")
+        L.append("")
     rf = [x for x in results.get("references", []) if x]
     if rf:
         L += ["### References", "", "| repo | find_references p50 | string uses listed / scanned | outside code listed / scanned | answers with qualified callers | wrong argument refused | check_changes without config | long-line files / minified now |",
@@ -1387,7 +1459,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "references", "deploys", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "references", "deploys", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -1410,7 +1482,7 @@ def main():
     feats = args.feature or FEATURES
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
-    results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "references": [],
+    results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "references": [],
                "deploys": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
@@ -1450,6 +1522,8 @@ def main():
             steps.append(("routes", lambda p: check_routes(gm, work, name, r)))
         if "own-checks" in feats:
             steps.append(("own_checks", lambda p: check_own_checks(gm, work, name, r)))
+        if "setup" in feats:
+            steps.append(("setup", lambda p: check_setup(gm, work, name, r)))
         if "references" in feats:
             steps.append(("references", lambda p: check_references(gm, work, name, r, p, rng)))
         if "deploys" in feats:

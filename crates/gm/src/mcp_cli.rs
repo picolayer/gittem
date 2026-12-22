@@ -106,6 +106,7 @@ pub const CLI: &[(&str, Agent)] = {
         ("send", Tool("send_message")),
         ("cache run", Tool("cache")),
         ("cache stats", Tool("cache")),
+        ("context check", Tool("agent_rules")),
         ("context hook", Only("it is what agents' hooks run; the context tool gives the same answers")),
         ("context install", Only(SETTINGS)),
         ("context show", Tool("context")),

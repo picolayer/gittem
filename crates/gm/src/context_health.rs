@@ -10,6 +10,7 @@
 //!   files that haven't changed while the code around them did;
 //! - `inconsistent`: package managers and runtime versions that disagree with the repo's lockfiles
 //!   and version files, or with each other;
+//! - `silent`: rules that never reach their agent (paths no file has, settings it doesn't read);
 //! - `bloat`: more standing instructions than an agent should load into every session.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -25,6 +26,7 @@ mod ages;
 mod installed;
 mod mentions;
 mod repo;
+mod silent;
 
 use ages::ages;
 pub use mentions::{as_repo_path, path_tokens};
@@ -363,6 +365,8 @@ pub fn analyze(
             ));
         }
     }
+
+    out.extend(silent::check(root, &repo, &texts, files, pointers));
 
     // Package managers the instructions use that the repo doesn't.
     let js_locks: Vec<&str> = ["npm", "pnpm", "yarn", "bun"].into_iter().filter(|p| repo.locks.contains(p)).collect();

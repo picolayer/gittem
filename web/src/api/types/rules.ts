@@ -64,6 +64,8 @@ export type FindingKind =
   | "stale"
   | "inconsistent"
   | "bloat"
+  | "silent"
+  | "hooks"
 
 export interface Finding {
   kind: FindingKind
@@ -81,6 +83,9 @@ export interface AgentCoverage {
   id: AgentId
   name: string
   reads: string
+  /** The documentation `reads` is from, and when it was checked. */
+  source: string
+  checked: string
   files: string[]
   rules: number
   missing: number

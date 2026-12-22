@@ -104,6 +104,8 @@ pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> R
             path.display()
         );
     }
+    // Before its files go: git's hooks may run a program from here, for every checkout.
+    notes.extend(crate::commit_hooks::lost_with(&repo.main, &path));
     let branch = git::read_trimmed(&path, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
     let head = git::read_trimmed(&path, &["rev-parse", "HEAD"]).unwrap_or_default();
     let (cfg, _) = repo.config(o.agent).unwrap_or_default();

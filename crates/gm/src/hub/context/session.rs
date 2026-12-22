@@ -99,6 +99,14 @@ fn session_where(hub: &Hub, p: &Project, root: &Path, items: &mut Vec<Item>) {
         reason: "where this session works".into(),
     });
     behind(root, items);
+    if let Some(h) = crate::commit_hooks::check(root).into_iter().next() {
+        items.push(Item {
+            key: format!("hooks:{:x}", hash(&h.title)),
+            kind: "hooks",
+            text: format!("Commit hooks: {}. To fix it: `{}`; ask the person first.", h.title, h.fix),
+            reason: "commits here skip or fail the repository's checks".into(),
+        });
+    }
 
     // Other work in flight on the same files.
     if let Some(r) = hub.conflicts.lock().unwrap().get(&p.id).cloned() {

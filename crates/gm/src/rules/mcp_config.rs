@@ -323,7 +323,7 @@ pub fn scan_mcp(root: &Path) -> anyhow::Result<McpReport> {
         }
     }
     let agents_with_config: Vec<String> =
-        AGENTS.iter().map(|a| a.0.to_string()).filter(|a| files.iter().any(|f| f.agents.contains(a))).collect();
+        AGENTS.iter().map(|a| a.id.to_string()).filter(|a| files.iter().any(|f| f.agents.contains(a))).collect();
     let mut by_name: BTreeMap<String, Vec<&McpServer>> = BTreeMap::new();
     for s in &servers {
         by_name.entry(s.name.clone()).or_default().push(s);

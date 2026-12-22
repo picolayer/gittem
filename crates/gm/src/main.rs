@@ -15,6 +15,7 @@ mod cireport;
 mod citimes;
 mod cli;
 mod comments;
+mod commit_hooks;
 mod commits;
 mod context_cli;
 mod context_health;

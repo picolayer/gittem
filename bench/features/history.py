@@ -99,6 +99,13 @@ def headline(feature, x):
             "run": x.get("run", 0),
             "parse_errors": x.get("parse_errors", 0),
         }
+    if feature == "setup":
+        return {
+            "planted": x.get("planted", 0),
+            "reported": x.get("reported", 0),
+            "alarms": len(x.get("own") or []),
+            "wrong": len(x.get("wrong") or []) + len(x.get("extra") or []),
+        }
     if feature == "deploys":
         rows = x.get("rows") or []
         return {
@@ -161,6 +168,11 @@ VIEWS = {
         ("drafts parsed", lambda s: f"{s['parsed']}"),
         ("parse errors", lambda s: f"{s['parse_errors']}"),
     ]),
+    "setup": ("Setup that has stopped working", [
+        ("planted faults reported", lambda s: f"{s['reported']} of {s['planted']}"),
+        ("found in the repositories themselves", lambda s: f"{s['alarms']}"),
+        ("wrong", lambda s: f"{s['wrong']}"),
+    ]),
 }
 # Numbers that are times or sizes take the median across repositories; the rest are summed.
 MEDIAN = {"detect_pct", "flag_s", "index_ms", "session_start_ms", "after_edit_p50_ms", "rss_mb", "hook_ms", "build_ms", "answer_s"}
@@ -180,6 +192,7 @@ CHARTS = {
     "resources": ("Possible mistakes per 1,000 commands (lower is better)",
                   lambda s: round(1000 * (s["possible_misses"] + s["possible_false_alarms"]) / s["commands"], 1), "{:g}", None),
     "own_checks": ("Checks found in the first {base} repositories (higher is better)", lambda s: s["base"]["found"], "{:g}", None),
+    "setup": ("Planted faults reported (higher is better)", lambda s: pct(s["reported"], s["planted"]), "{:g}%", 100),
 }
 # Runs over fewer repositories than this were trials of the harness: not drawn.
 CHART_MIN_REPOS = 5

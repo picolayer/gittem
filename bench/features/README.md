@@ -21,7 +21,7 @@ python3 bench/features/history.py                   # add the new runs to the hi
 | option | what it does |
 |---|---|
 | `--repo NAME` | Only this repository. Repeatable. |
-| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `own-checks`, `references`, `deploys`, `ready`, `failures`. Repeatable. |
+| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `own-checks`, `setup`, `references`, `deploys`, `ready`, `failures`. Repeatable. |
 | `--gm-commit SHA` | The commit `--gm` was built from, for the history. A binary inside this checkout is recorded as `HEAD`, with `+` when the tree has changes. |
 | `--gm PATH` | The `gm` binary to drive. |
 | `--work DIR` | Where clones and checkouts go (default `$GM_FEATURES_DIR`, else `$TMPDIR/gm-features`). Each run gets its own `run/<time>/` folder; clones under `src/` are reused. |
@@ -48,6 +48,8 @@ python3 bench/features/history.py                   # add the new runs to the hi
 **`routes`.** The HTTP routes the contracts pass reads (`gm index --contracts`), per language and file. Each must come from code that serves: none from a test, a fixture or an example. Where a repository is known to serve a route (prometheus `GET /query`, jellyfin `GET /auth/keys`, kubernetes `/metrics`), it must be found.
 
 **`own-checks`.** The checks the repository already runs (R11). In a shared clone with a one-line change to its README, `gm check` without a checks file lists them with `kind: command` drafts. `gm verify --plan` must add the pre-commit hooks on the changed files when the repository has them and no workflow runs them. Then the drafts are pasted into `.gittem/checks.yaml`: every one must parse, and the next plan must run each once (or CI already runs the same command), with the pre-commit hooks not run twice. Nothing is run: both are plans.
+
+**`setup`.** Setup that has silently stopped working. `gm context check` runs on a shared clone as it is: any path it says no file matches must match none for `git ls-files` either. Then three faults are planted (a Claude rule for a folder that isn't there, one that uses Cursor's `globs:`, and a `core.hooksPath` that names a missing folder) next to healthy twins (a Claude rule for a real folder, a Cursor rule with `globs:`, and a full set of hooks). Each fault must be reported, and none of the twins. No hook is run.
 
 **`references`.** Up to six functions or methods per repository, sampled as `breaks` samples them (defined once, at least 6 letters, not in a test), through `gm tool find_references` from the clone. For each, the lines it lists under "Named in strings" must equal the lines a scan of our own finds: lines of tracked code files where a string literal is the name, alone or ending a dotted path, leaving out lock files (`package-lock.json`, `pnpm-lock.yaml` and `go.sum` too), minified, map and SVG files, and generated files by the index's rule. The lines under "Named outside code" must equal the scan's lines in templates, config and SQL that name it as a word, not joined to another by a hyphen (`normalize-url` isn't `normalize`). It records the answer's time and the callers named through a nested function. Then: `why` with a wrong argument must be refused; `check_changes`, with no checks file in any of these repositories, must not answer `ok: true`, and lists the checks it found; and the files of the index's languages with a line over 2,000 characters (all left out as minified before) against those the index leaves out now.
 

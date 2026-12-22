@@ -17,7 +17,7 @@ Agent context, Dead code and Comments are computed with the code index and serve
 
 **Question:** what do our coding agents read before every task, is it any good, and is it followed?
 
-"Agent context" is every instruction file an agent loads: `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` and `GEMINI.md` in any directory (nested ones apply to their directory), `.cursorrules` and `.cursor/rules/`, `.github/copilot-instructions.md` and `.github/instructions/`, `.windsurfrules` and `.windsurf/rules/`, `.clinerules`, `.continue/rules/`, `.junie/guidelines.md`, `.roo/rules*/` and `.roorules`, `CONVENTIONS.md`, Claude rules (`.claude/rules/`), commands (`.claude/commands/`) and skills (`.claude/skills/*/SKILL.md`). A rule limited to some paths (`paths:` in a Claude rule, `globs:` in a Cursor rule, `applyTo:` in a Copilot one) shows its paths, and counts as loaded for those files, not in every session. `@path` imports, symlinks and short "see AGENTS.md" stubs are followed. Agents covered: Claude, Codex, Cursor, Copilot, Gemini, Windsurf, Cline, Continue, Junie, Roo, Aider, opencode.
+"Agent context" is every instruction file an agent loads: `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` and `GEMINI.md` in any directory (nested ones apply to their directory), `.cursorrules` and `.cursor/rules/`, `.github/copilot-instructions.md` and `.github/instructions/`, `.windsurfrules`, `.windsurf/rules/` and `.devin/rules/`, `.clinerules`, `.continue/rules/`, `.junie/AGENTS.md` and `.junie/guidelines.md`, `.roo/rules*/` and `.roorules`, `CONVENTIONS.md`, Claude rules (`.claude/rules/`), commands (`.claude/commands/`) and skills (`.claude/skills/*/SKILL.md`). A rule limited to some paths (`paths:` in a Claude rule, `globs:` in a Cursor rule, `applyTo:` in a Copilot one) shows its paths, and counts as loaded for those files, not in every session. `@path` imports, symlinks and short "see AGENTS.md" stubs are followed. Agents covered: Claude, Codex, Cursor, Copilot, Gemini, Windsurf, Cline, Continue, Junie, Roo, Aider, opencode.
 
 The page has eleven tabs.
 
@@ -61,9 +61,11 @@ The rules that are machine-checked, from `.gittem/checks.yaml`, with their lates
 
 The page also drafts a check for each prose rule that a machine can verify (package managers, file length, immutable paths, import boundaries, required files, files that must not be committed, forbidden code, license headers), as YAML to review and paste. A prose rule counts as enforced when a check's `source` names its file and line, or its `description` says the same thing. The file format is in the [checks reference](../reference/checks.md).
 
+The **Not working** filter shows setup that fails without a word: a rule limited to paths no file has, a setting its agent ignores, an `AGENTS.md` that a `CLAUDE.md` hides from Claude Code, and commit hooks that don't run in this checkout, each with the fix. [`gm context check`](../reference/cli.md#gm-context) says the same, and exits 1 for CI.
+
 ### Coverage, Files, Unified rules
 
-- **Coverage:** which agents get which rules and MCP servers.
+- **Coverage:** which agents get which rules and MCP servers. What each agent reads links to its documentation, with the day it was checked.
 - **Files:** every instruction file, the agents that read it, its scope and its rules.
 - **Unified rules:** every distinct rule across all files, where it comes from, which agents miss it, and which checks enforce it.
 

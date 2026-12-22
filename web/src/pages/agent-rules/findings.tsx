@@ -3,7 +3,9 @@ import {
   ArrowRightLeftIcon,
   CircleAlertIcon,
   CopyIcon,
+  EyeOffIcon,
   FileTextIcon,
+  GitCommitHorizontalIcon,
   GitCompareArrowsIcon,
   HistoryIcon,
   LayersIcon,
@@ -37,13 +39,31 @@ const FINDING_META: Record<
     label: "Disagrees with the repo",
   },
   bloat: { icon: LayersIcon, label: "Too much context" },
+  silent: { icon: EyeOffIcon, label: "Never reaches the agent" },
+  hooks: { icon: GitCommitHorizontalIcon, label: "Commit hooks" },
 }
 
 /** Findings about the context going out of date, versus agents disagreeing with each other. */
 export const FRESHNESS: Finding["kind"][] = ["stale", "inconsistent", "bloat"]
 
+/** The kinds each filter shows; "agents" is everything the others don't. */
+const FILTER_KINDS: Record<string, Finding["kind"][]> = {
+  silent: ["silent", "hooks"],
+  stale: ["stale", "bloat"],
+  inconsistent: ["inconsistent"],
+}
+
+function shown(filter: string, kind: Finding["kind"]): boolean {
+  if (filter === "all") return true
+  return (
+    FILTER_KINDS[filter]?.includes(kind) ??
+    !Object.values(FILTER_KINDS).flat().includes(kind)
+  )
+}
+
 const FINDING_FILTERS = [
   { id: "all", label: "All" },
+  { id: "silent", label: "Not working" },
   { id: "stale", label: "Stale" },
   { id: "inconsistent", label: "Disagrees with repo" },
   { id: "agents", label: "Between agents" },
@@ -133,25 +153,8 @@ export function Findings({
     ...rules.findings,
     ...(mcp?.findings ?? []).map((f) => ({ ...f, title: f.title })),
   ]
-  const count = (id: string) =>
-    every.filter((f) =>
-      id === "all"
-        ? true
-        : id === "stale"
-          ? f.kind === "stale" || f.kind === "bloat"
-          : id === "inconsistent"
-            ? f.kind === "inconsistent"
-            : !FRESHNESS.includes(f.kind)
-    ).length
-  const all = every.filter((f) =>
-    filter === "all"
-      ? true
-      : filter === "stale"
-        ? f.kind === "stale" || f.kind === "bloat"
-        : filter === "inconsistent"
-          ? f.kind === "inconsistent"
-          : !FRESHNESS.includes(f.kind)
-  )
+  const count = (id: string) => every.filter((f) => shown(id, f.kind)).length
+  const all = every.filter((f) => shown(filter, f.kind))
   const chips = (
     <div className="flex flex-wrap gap-1.5">
       {FINDING_FILTERS.map((c) => (

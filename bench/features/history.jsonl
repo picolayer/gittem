@@ -1135,3 +1135,44 @@
 {"feature": "breaks", "gm_commit": "43a1033", "metrics": {"detect_pct": 75.8, "detected": 1788, "flag_s": 6.0, "flagged": 1, "symbols": 2359, "untracked_flagged": 1}, "pass": true, "repo": "hugo", "stamp": "2026-12-21-125653"}
 {"feature": "breaks", "gm_commit": "43a1033", "metrics": {"detect_pct": 94.2, "detected": 344, "flag_s": 6.0, "flagged": 1, "symbols": 365, "untracked_flagged": 1}, "pass": true, "repo": "microservices-demo", "stamp": "2026-12-21-125653"}
 {"feature": "breaks", "gm_commit": "43a1033", "metrics": {"detect_pct": 97.8, "detected": 1358, "flag_s": 8.0, "flagged": 1, "symbols": 1389, "untracked_flagged": 1}, "pass": true, "repo": "prometheus", "stamp": "2026-12-21-125653"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "axum", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 1, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "caddy", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 1, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "celery", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "curl", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 1, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "django", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 1, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "docusaurus", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "eshop", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 2, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "excalidraw", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "express", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 1, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "fastapi", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 1, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "flask", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "gin", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "gitea", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "gson", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "guava", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "helix", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "hono", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "hugo", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "jekyll", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "jellyfin", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "koel", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "ktor", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "kubernetes", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "laravel", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 1, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "mastodon", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "microservices-demo", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 1, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "nest", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "okhttp", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "preact", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "prometheus", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 1, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "pydantic", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "redis", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "ripgrep", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 1, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "ruff", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 1, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "scikit-learn", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "sinatra", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "spring-petclinic", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "tokio", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "vite", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "vscode", "stamp": "2026-12-22-143022"}
+{"feature": "setup", "gm_commit": "e29c2e1", "metrics": {"alarms": 0, "planted": 3, "reported": 3, "wrong": 0}, "pass": true, "repo": "vue-core", "stamp": "2026-12-22-143022"}

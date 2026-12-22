@@ -177,6 +177,16 @@ fn scope(text: &str) -> Vec<String> {
     globs(text, &["paths", "globs", "applyTo"], true)
 }
 
+/// A file's front matter, read as YAML; none when it has no front matter.
+pub(crate) fn front_matter(text: &str) -> Option<Result<serde_yaml_ng::Value, String>> {
+    let mut lines = text.lines();
+    if lines.next().map(str::trim) != Some("---") {
+        return None;
+    }
+    let front: Vec<&str> = lines.take_while(|l| l.trim() != "---").collect();
+    Some(serde_yaml_ng::from_str(&front.join("\n")).map_err(|e| e.to_string()))
+}
+
 /// The globs in the first of `keys` a front matter sets. `lenient`: when it isn't valid YAML
 /// (`globs: **/*.ts`, as Cursor writes it: a value can't start with `*`), read its lines as they are.
 pub(super) fn globs(text: &str, keys: &[&str], lenient: bool) -> Vec<String> {

@@ -309,7 +309,7 @@ edits made in between aren't missed.
 ## Stale and inconsistent agent context (in `/api/rules`)
 
 `GET /api/rules` also checks every instruction file (CLAUDE.md, AGENTS.md, rules dirs, Claude
-commands and skills) against the repo and adds findings of three kinds:
+commands and skills) against the repo and adds findings of these kinds:
 
 - `stale`: paths that don't exist (gitignored and generated paths are skipped); commands
   whose package.json script, make target, just recipe or Python tool doesn't exist; function
@@ -319,6 +319,16 @@ commands and skills) against the repo and adds findings of three kinds:
   contradicts `.nvmrc`, `.python-version`, `.tool-versions`, `engines`, `requires-python`,
   `go.mod` or `rust-toolchain`, or files for the same folder that disagree on a version.
 - `bloat`: an agent loading over 40 KB of standing instructions every session.
+- `silent`: instructions that never reach the agent. A rule limited to paths no file has; a setting
+  its agent doesn't read (`globs:` in `.claude/rules`, front matter that isn't valid YAML); an
+  `AGENTS.md` that Claude Code passes over because a `CLAUDE.md` in its folder or above doesn't
+  import it.
+- `hooks`: the commit hooks the repository sets up (pre-commit, lefthook, husky) don't run in this
+  checkout: `core.hooksPath` names a missing folder or one without them, they aren't installed, or
+  the installed hook needs a program that is gone. The detail ends with the command that fixes it.
+
+Each entry of `agents` says what the agent `reads`, with the documentation that says so (`source`)
+and the day it was `checked`.
 
 Each finding lists the lines (`rules[].path/line/text`). The MCP tool `agent_rules` returns them too.
 

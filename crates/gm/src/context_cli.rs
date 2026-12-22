@@ -47,6 +47,17 @@ pub enum Cmd {
         #[arg(long)]
         remove: bool,
     },
+    /// Find setup that has silently stopped working: agent rules that never load, and commit
+    /// hooks that don't run, with the fix for each. Needs no hub. Exits 1 when it finds any.
+    Check {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Every finding about the agent instructions, not only these.
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// What an agent would be given at a moment: session-start, prompt, read, edit, edited, stop.
     Show {
         moment: String,
@@ -118,6 +129,29 @@ pub async fn run(cmd: Cmd, hub: String, token_arg: Option<String>) -> anyhow::Re
             Some(d) => hook(&hub, token(token_arg), d).await,
             None => 0,
         }),
+        Cmd::Check { path, all, json } => {
+            let root = crate::up::git_root(&path).unwrap_or(path);
+            let mut found = crate::rules::scan(&root)?.findings;
+            found.retain(|f| all || matches!(f.kind.as_str(), "silent" | "hooks"));
+            let failed = found.iter().any(|f| f.severity == "warning");
+            if json {
+                println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "findings": found }))?);
+                return Ok(i32::from(failed));
+            }
+            for f in &found {
+                println!("{}: {}\n  {}", f.severity, f.title, f.detail);
+                for r in f.rules.iter().take(5) {
+                    println!("  {}:{}  {}", r.path, r.line, r.text);
+                }
+                if f.rules.len() > 5 {
+                    println!("  and {} more", f.rules.len() - 5);
+                }
+            }
+            if found.is_empty() {
+                println!("Every agent rule can load, and the commit hooks run.");
+            }
+            Ok(i32::from(failed))
+        }
         Cmd::Install { agent, project, remove } => {
             let d = Dialect::parse(&agent).ok_or_else(|| {
                 anyhow::anyhow!(

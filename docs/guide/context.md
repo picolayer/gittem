@@ -70,7 +70,7 @@ What each moment can contain, in brief:
 
 | Moment | What it can say |
 |---|---|
-| `session_start` | the project, branch and files changed against the base; how far behind the base it is; other agents' work on the same files; the branch's pull request and its CI; unread messages for the branch |
+| `session_start` | the project, branch and files changed against the base; how far behind the base it is; other agents' work on the same files; the branch's pull request and its CI; unread messages for the branch; that the repository's commit hooks don't run here, with the command that fixes it |
 | `prompt` | where the files and functions the prompt names are, and the notes on them; if the best match is exact and leads the rest, other files that match |
 | `read` | the notes on the file, inside it, on its folders and on code it uses; the architecture docs that name it; that it's generated; the repository's own agent rules for its path |
 | `search` | for a search for a name the index defines: where it's defined, who uses it, the notes on it |

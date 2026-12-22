@@ -1181,14 +1181,25 @@ The [context engine](../guide/agents.md#context-without-asking) from a shell: in
 
 ```
 gm context install [claude|codex|gemini] [--project] [--remove]
+gm context check [PATH] [--all] [--json]
 gm context show <MOMENT> [--path FILE] [--prompt TEXT] [--json]
 gm context ledger [--session ID] [--limit N] [--json]
 gm context hook [--agent codex|gemini]   # what the hooks run
 ```
 
+`gm context check` finds setup that has silently stopped working, and says how to fix each part. It needs no hub, and exits 1 when it finds something, so CI can run it:
+
+- a rule file limited to paths that no file has, so it never loads;
+- a setting its agent ignores: `globs:` in `.claude/rules`, `paths:` in a Cursor rule, front matter that isn't valid YAML;
+- an `AGENTS.md` that Claude Code doesn't read, because a `CLAUDE.md` in its folder or above doesn't import it;
+- commit hooks (pre-commit, lefthook, husky) that don't run in this checkout: `core.hooksPath` names a missing folder or one without them, they were never installed, or the installed hook needs a program that is gone.
+
+gittem doesn't change git's configuration or the files itself. `--all` adds every other finding about the agent instructions ([Agent context](../guide/health.md#agent-context)).
+
 | Command | What it does |
 |---|---|
 | `install` | Adds the hooks to the agent's settings: Claude Code's `~/.claude/settings.json`, Codex's `~/.codex/hooks.json` (`$CODEX_HOME`) or Gemini CLI's `~/.gemini/settings.json`; the repository's `.claude/settings.json`, `.codex/hooks.json` or `.gemini/settings.json` with `--project`. Moments: session start, prompt, before reading or editing a file, after an edit, before and after a test command, and before stopping. Running it again doesn't add them twice, and brings an older install up to date. `--remove` takes out only gittem's |
+| `check` | Rules that never load and commit hooks that don't run, with the fix for each. Exits 1 when it finds any |
 | `show` | What an agent would be given at a moment: `session-start`, `prompt`, `read`, `edit`, `edited`. Shows everything, even what a session was already given. `--prompt -` reads stdin. What's left before stopping depends on what a session edited, so `stop` has nothing to show; the ledger has the stops sessions were held at |
 | `ledger` | What agents were told, latest last: the moment, the items, their size and the hub's time |
 | `hook` | Reads the hook's JSON on stdin and prints the answer in the agent's format (Claude Code's unless `--agent`). It finds the symbols an edit touches in the agent's own copy of the file. With no hub, or a slow one, it prints nothing and exits 0, so it never stops the agent |

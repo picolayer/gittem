@@ -411,3 +411,53 @@ Made by `history.py` from `history.jsonl`: don't edit by hand. Each day's row ca
 | vscode | 0 (2026-12-20) | 0 (2026-12-21) | pass |
 | vue-core | 4 (2026-12-20) | 4 (2026-12-21) | pass |
 
+## Setup that has stopped working (`setup`)
+
+| day | gm | repos | planted faults reported | found in the repositories themselves | wrong |
+|---|---|---|---|---|---|
+| 2026-12-22 | `e29c2e1` | 41 | 123 of 123 | 13 | 0 |
+
+| repository | planted faults reported: first | latest | check |
+|---|---|---|---|
+| axum | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| caddy | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| celery | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| curl | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| django | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| docusaurus | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| eshop | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| excalidraw | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| express | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| fastapi | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| flask | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| gin | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| gitea | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| gson | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| guava | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| helix | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| hono | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| hugo | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| jekyll | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| jellyfin | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| koel | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| ktor | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| kubernetes | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| laravel | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| mastodon | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| microservices-demo | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| nest | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| okhttp | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| preact | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| prometheus | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| pydantic | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| redis | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| ripgrep | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| ruff | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| scikit-learn | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| sinatra | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| spring-petclinic | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| tokio | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| vite | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| vscode | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+| vue-core | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
+

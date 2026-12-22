@@ -19,6 +19,7 @@ use crate::paths;
 mod analysis;
 mod mcp_config;
 mod parse;
+mod readers;
 mod scoped;
 mod terms;
 
@@ -27,27 +28,9 @@ pub(crate) use analysis::effective;
 pub use mcp_config::scan_mcp;
 use parse::{INSTRUCTION_NAMES, imports, join_rel, parse};
 pub use parse::{normalize, same_rule, similarity};
+use readers::{AGENTS, agent_name};
+pub(crate) use scoped::front_matter;
 pub use scoped::{applying_to, warm as warm_scoped};
-
-/// Agents gittem knows about: (id, display name, what it reads).
-pub const AGENTS: &[(&str, &str, &str)] = &[
-    ("claude", "Claude Code", "CLAUDE.md (any dir), CLAUDE.local.md, .claude/rules, .claude/commands, .claude/skills"),
-    ("codex", "Codex", "AGENTS.md (any dir)"),
-    ("cursor", "Cursor", ".cursor/rules/*.mdc, .cursorrules, AGENTS.md"),
-    ("copilot", "GitHub Copilot", ".github/copilot-instructions.md, .github/instructions/*.instructions.md, AGENTS.md"),
-    ("gemini", "Gemini CLI", "GEMINI.md (any dir)"),
-    ("windsurf", "Windsurf", ".windsurf/rules/*, .windsurfrules, AGENTS.md"),
-    ("cline", "Cline", ".clinerules (file or dir)"),
-    ("continue", "Continue", ".continue/rules/*"),
-    ("junie", "Junie", ".junie/guidelines.md"),
-    ("roo", "Roo Code", ".roo/rules*/, .roorules, AGENTS.md"),
-    ("aider", "Aider", "CONVENTIONS.md (with `read:` in .aider.conf.yml)"),
-    ("opencode", "opencode", "AGENTS.md, falls back to CLAUDE.md"),
-];
-
-fn agent_name(id: &str) -> &'static str {
-    AGENTS.iter().find(|a| a.0 == id).map(|a| a.1).unwrap_or("agent")
-}
 
 const MAX_FILES: usize = 400;
 const MAX_CONTENT: usize = 64 * 1024;
@@ -124,7 +107,8 @@ impl Kind {
             Kind::ClaudeMd | Kind::ClaudeLocal | Kind::ClaudeRule | Kind::ClaudeCommand | Kind::ClaudeSkill => {
                 &["claude"]
             }
-            Kind::AgentsMd => &["codex", "cursor", "copilot", "windsurf", "roo", "opencode"],
+            // And Claude Code, where no CLAUDE.md hides it: see `hides_agents_md`.
+            Kind::AgentsMd => &["codex", "cursor", "copilot", "windsurf", "cline", "junie", "roo", "opencode"],
             Kind::GeminiMd => &["gemini"],
             Kind::CursorLegacy | Kind::CursorRule => &["cursor"],
             Kind::CopilotInstructions | Kind::CopilotPath => &["copilot"],
@@ -211,10 +195,10 @@ fn classify(rel: &str) -> Option<(Kind, String)> {
             ".github" if rest.len() >= 2 && rest[0] == "instructions" && name.ends_with(".instructions.md") => {
                 Kind::CopilotPath
             }
-            ".windsurf" if rest.len() >= 2 && rest[0] == "rules" && text_ext(name) => Kind::WindsurfRule,
+            ".windsurf" | ".devin" if rest.len() >= 2 && rest[0] == "rules" && text_ext(name) => Kind::WindsurfRule,
             ".clinerules" if !rest.is_empty() && text_ext(name) => Kind::Cline,
             ".continue" if rest.len() >= 2 && rest[0] == "rules" && text_ext(name) => Kind::Continue,
-            ".junie" if rest == ["guidelines.md"] => Kind::Junie,
+            ".junie" if rest == ["guidelines.md"] || rest == ["AGENTS.md"] => Kind::Junie,
             ".roo" if rest.len() >= 2 && rest[0].starts_with("rules") && text_ext(name) => Kind::Roo,
             ".claude" if rest == ["CLAUDE.md"] => Kind::ClaudeMd,
             ".claude" if rest.len() >= 2 && rest[0] == "rules" && name.ends_with(".md") => Kind::ClaudeRule,
@@ -236,6 +220,33 @@ pub(crate) fn classify_path(rel: &str) -> Option<(&'static [&'static str], Strin
 /// Whether the instruction file at this path, with this content, loads only for some paths.
 pub(crate) fn path_scoped(rel: &str, content: &str) -> bool {
     classify(rel).is_some_and(|(k, _)| !k.globs(content).is_empty())
+}
+
+/// How an agent limits one of its rule files to paths.
+pub(crate) struct PathSetting {
+    pub agent: &'static str,
+    pub keys: &'static [&'static str],
+    /// Whether front matter that isn't valid YAML is ignored whole.
+    pub strict: bool,
+}
+
+/// The setting that limits the rule file at this path to some files; none for a kind without one.
+pub(crate) fn path_setting(rel: &str) -> Option<PathSetting> {
+    let (k, _) = classify(rel)?;
+    let keys = k.path_keys();
+    (!keys.is_empty()).then(|| PathSetting { agent: agent_name(k.readers()[0]), keys, strict: k == Kind::ClaudeRule })
+}
+
+/// The globs the instruction file at this path, with this content, is limited to.
+pub(crate) fn path_globs(rel: &str, content: &str) -> Vec<String> {
+    classify(rel).map(|(k, _)| k.globs(content)).unwrap_or_default()
+}
+
+/// Whether Claude Code reads this file instead of an AGENTS.md in `scope`: a CLAUDE.md or
+/// CLAUDE.local.md there or in a folder above.
+pub(crate) fn hides_agents_md(f: &RuleFile, scope: &str) -> bool {
+    matches!(f.kind.as_str(), "claude_md" | "claude_local_md")
+        && (f.scope.is_empty() || f.scope == scope || scope.starts_with(&format!("{}/", f.scope)))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -300,7 +311,7 @@ pub struct RuleRef {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Finding {
-    /// missing | drift | conflict | duplicate | pointer | uncovered | config | stale | inconsistent | bloat
+    /// missing | drift | conflict | duplicate | pointer | uncovered | config | stale | inconsistent | bloat | silent | hooks
     pub kind: String,
     /// warning | info
     pub severity: String,
@@ -318,6 +329,9 @@ pub struct AgentCoverage {
     pub id: String,
     pub name: String,
     pub reads: String,
+    /// The documentation `reads` is from, and when it was checked.
+    pub source: String,
+    pub checked: String,
     pub files: Vec<String>,
     /// Unique standing rules the agent gets (commands, skills and personal files excluded).
     pub rules: usize,
@@ -462,6 +476,11 @@ pub fn scan_with(root: &Path, idx: Option<&crate::index::CodeIndex>) -> anyhow::
             content: (content.len() <= MAX_CONTENT).then_some(content),
         });
     }
+    let read_by_claude: Vec<bool> =
+        files.iter().map(|f| f.kind == "agents_md" && !files.iter().any(|g| hides_agents_md(g, &f.scope))).collect();
+    for (f, _) in files.iter_mut().zip(read_by_claude).filter(|(_, read)| *read) {
+        f.agents.insert(0, "claude".into());
+    }
     // Resolve "reference" pointers to a concrete detected file (same scope first, then root).
     for ptr in pointers.iter_mut().filter(|p| p.kind == "reference") {
         let scope = files.iter().find(|f| f.path == ptr.from).map(|f| f.scope.clone()).unwrap_or_default();
@@ -476,6 +495,7 @@ pub fn scan_with(root: &Path, idx: Option<&crate::index::CodeIndex>) -> anyhow::
         std::fs::read_to_string(root.join(".aider.conf.yml")).map(|s| s.contains("CONVENTIONS")).unwrap_or(false);
     let (agents, mut findings, mut unified) = analyze(&files, &pointers, aider_configured);
     findings.extend(crate::context_health::analyze(&root, &files, &pointers, &agents, idx));
+    findings.extend(crate::commit_hooks::findings(&root));
     let (checks, suggested_checks) = crate::checks::suggest::annotate(&root, &mut files, &mut unified);
     Ok(RulesReport {
         root: root.display().to_string(),

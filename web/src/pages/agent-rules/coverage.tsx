@@ -80,9 +80,16 @@ export function Coverage({
                   </div>
                   <div
                     className="max-w-64 truncate text-[11px] text-muted-foreground"
-                    title={a.reads}
+                    title={`${a.reads} (its documentation, checked ${a.checked})`}
                   >
-                    {a.reads}
+                    <a
+                      href={a.source}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="hover:underline"
+                    >
+                      {a.reads}
+                    </a>
                   </div>
                 </TableCell>
                 {cols.map((f) => (
