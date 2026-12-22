@@ -461,3 +461,216 @@ Made by `history.py` from `history.jsonl`: don't edit by hand. Each day's row ca
 | vscode | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
 | vue-core | 3 of 3 (2026-12-22) | 3 of 3 (2026-12-22) | pass |
 
+## Rules switched on in old code (`rules`)
+
+| day | gm | repos | old violations recorded | files counted differently from a scan | steps right (one more, one fewer, a typo, …) | whole tree, median |
+|---|---|---|---|---|---|---|
+| 2026-12-22 | `dev`, `92020c3` | 41 | 13,584 | 0 | 272 of 272 | 307.3 ms |
+
+| repository | old violations recorded: first | latest | check |
+|---|---|---|---|
+| axum | 6 (2026-12-22) | 6 (2026-12-22) | pass |
+| caddy | 85 (2026-12-22) | 85 (2026-12-22) | pass |
+| celery | 24 (2026-12-22) | 31 (2026-12-22) | pass |
+| curl | 42 (2026-12-22) | 42 (2026-12-22) | pass |
+| django | 37 (2026-12-22) | 37 (2026-12-22) | pass |
+| docusaurus | 307 (2026-12-22) | 309 (2026-12-22) | pass |
+| eshop | 7 (2026-12-22) | 7 (2026-12-22) | pass |
+| excalidraw | 111 (2026-12-22) | 111 (2026-12-22) | pass |
+| express | 0 (2026-12-22) | 0 (2026-12-22) | pass |
+| fastapi | 26 (2026-12-22) | 26 (2026-12-22) | pass |
+| flask | 0 (2026-12-22) | 0 (2026-12-22) | pass |
+| gin | 5 (2026-12-22) | 5 (2026-12-22) | pass |
+| gitea | 653 (2026-12-22) | 653 (2026-12-22) | pass |
+| gson | 26 (2026-12-22) | 26 (2026-12-22) | pass |
+| guava | 1,669 (2026-12-22) | 1,669 (2026-12-22) | pass |
+| helix | 280 (2026-12-22) | 280 (2026-12-22) | pass |
+| hono | 0 (2026-12-22) | 0 (2026-12-22) | pass |
+| hugo | 102 (2026-12-22) | 102 (2026-12-22) | pass |
+| jekyll | 14 (2026-12-22) | 14 (2026-12-22) | pass |
+| jellyfin | 148 (2026-12-22) | 148 (2026-12-22) | pass |
+| koel | 1 (2026-12-22) | 1 (2026-12-22) | pass |
+| ktor | 114 (2026-12-22) | 114 (2026-12-22) | pass |
+| kubernetes | 6,224 (2026-12-22) | 6,224 (2026-12-22) | pass |
+| laravel | 0 (2026-12-22) | 0 (2026-12-22) | pass |
+| mastodon | 90 (2026-12-22) | 90 (2026-12-22) | pass |
+| microservices-demo | 25 (2026-12-22) | 25 (2026-12-22) | pass |
+| nest | 6 (2026-12-22) | 6 (2026-12-22) | pass |
+| okhttp | 211 (2026-12-22) | 211 (2026-12-22) | pass |
+| preact | 33 (2026-12-22) | 33 (2026-12-22) | pass |
+| prometheus | 256 (2026-12-22) | 256 (2026-12-22) | pass |
+| pydantic | 117 (2026-12-22) | 117 (2026-12-22) | pass |
+| redis | 82 (2026-12-22) | 97 (2026-12-22) | pass |
+| ripgrep | 9 (2026-12-22) | 9 (2026-12-22) | pass |
+| ruff | 904 (2026-12-22) | 904 (2026-12-22) | pass |
+| scikit-learn | 369 (2026-12-22) | 369 (2026-12-22) | pass |
+| sinatra | 2 (2026-12-22) | 2 (2026-12-22) | pass |
+| spring-petclinic | 0 (2026-12-22) | 0 (2026-12-22) | pass |
+| tokio | 64 (2026-12-22) | 64 (2026-12-22) | pass |
+| vite | 37 (2026-12-22) | 37 (2026-12-22) | pass |
+| vscode | 1,450 (2026-12-22) | 1,450 (2026-12-22) | pass |
+| vue-core | 24 (2026-12-22) | 24 (2026-12-22) | pass |
+
+## Rules about the shape of code (`code`)
+
+| day | gm | repos | findings | `ast-grep scan`'s | differ | whole tree without the rules, median | with 13 rules, median | `ast-grep scan`, median |
+|---|---|---|---|---|---|---|---|---|
+| 2026-12-22 | `74636db`, `92020c3` ~ | 41 | 45,349 | 45,353 | 4 | 26.9 ms | 188.9 ms | 337.01 ms |
+
+| repository | findings: first | latest | check |
+|---|---|---|---|
+| axum | 264 (2026-12-22) | 264 (2026-12-22) | pass |
+| caddy | 11 (2026-12-22) | 11 (2026-12-22) | pass |
+| celery | 8,316 (2026-12-22) | 8,316 (2026-12-22) | pass |
+| curl | 571 (2026-12-22) | 571 (2026-12-22) | pass |
+| django | 98 (2026-12-22) | 98 (2026-12-22) | pass |
+| docusaurus | 38 (2026-12-22) | 38 (2026-12-22) | pass |
+| eshop | 37 (2026-12-22) | 37 (2026-12-22) | pass |
+| excalidraw | 184 (2026-12-22) | 184 (2026-12-22) | pass |
+| express | 41 (2026-12-22) | 41 (2026-12-22) | pass |
+| fastapi | 7,420 (2026-12-22) | 7,420 (2026-12-22) | pass |
+| flask | 1,062 (2026-12-22) | 1,062 (2026-12-22) | pass |
+| gin | 5 (2026-12-22) | 5 (2026-12-22) | pass |
+| gitea | 60 (2026-12-22) | 60 (2026-12-22) | pass |
+| gson | 3 (2026-12-22) | 3 (2026-12-22) | pass |
+| guava | 10 (2026-12-22) | 10 (2026-12-22) | pass |
+| helix | 304 (2026-12-22) | 304 (2026-12-22) | pass |
+| hono | 154 (2026-12-22) | 154 (2026-12-22) | pass |
+| hugo | 26 (2026-12-22) | 26 (2026-12-22) | pass |
+| jekyll | 24 (2026-12-22) | 24 (2026-12-22) | pass |
+| jellyfin | 338 (2026-12-22) | 338 (2026-12-22) | pass |
+| koel | 15 (2026-12-22) | 15 (2026-12-22) | pass |
+| ktor | 60 (2026-12-22) | 60 (2026-12-22) | fail |
+| kubernetes | 1,094 (2026-12-22) | 1,094 (2026-12-22) | pass |
+| laravel | 0 (2026-12-22) | 0 (2026-12-22) | pass |
+| mastodon | 13 (2026-12-22) | 13 (2026-12-22) | pass |
+| microservices-demo | 15 (2026-12-22) | 15 (2026-12-22) | pass |
+| nest | 2,052 (2026-12-22) | 2,052 (2026-12-22) | pass |
+| okhttp | 192 (2026-12-22) | 192 (2026-12-22) | pass |
+| preact | 58 (2026-12-22) | 58 (2026-12-22) | pass |
+| prometheus | 79 (2026-12-22) | 79 (2026-12-22) | pass |
+| pydantic | 10,940 (2026-12-22) | 10,940 (2026-12-22) | pass |
+| redis | 332 (2026-12-22) | 332 (2026-12-22) | pass |
+| ripgrep | 729 (2026-12-22) | 729 (2026-12-22) | pass |
+| ruff | 924 (2026-12-22) | 924 (2026-12-22) | pass |
+| scikit-learn | 6,047 (2026-12-22) | 6,047 (2026-12-22) | pass |
+| sinatra | 8 (2026-12-22) | 8 (2026-12-22) | pass |
+| spring-petclinic | 5 (2026-12-22) | 5 (2026-12-22) | pass |
+| tokio | 1,497 (2026-12-22) | 1,497 (2026-12-22) | pass |
+| vite | 278 (2026-12-22) | 278 (2026-12-22) | pass |
+| vscode | 1,525 (2026-12-22) | 1,525 (2026-12-22) | pass |
+| vue-core | 520 (2026-12-22) | 520 (2026-12-22) | pass |
+
+## Lessons from incidents (`incidents`)
+
+| day | gm | repos | write-ups handled right | shown once on opening the file | time to import, median |
+|---|---|---|---|---|---|
+| 2026-12-22 | `52cf1e6`, `92020c3` ~ | 41 | 164 of 164 | 123 of 123 | 568.69 ms |
+
+| repository | write-ups handled right: first | latest | check |
+|---|---|---|---|
+| axum | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| caddy | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| celery | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| curl | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| django | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| docusaurus | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| eshop | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| excalidraw | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| express | 3 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| fastapi | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| flask | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| gin | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| gitea | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| gson | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| guava | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| helix | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| hono | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| hugo | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| jekyll | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| jellyfin | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| koel | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| ktor | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| kubernetes | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| laravel | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| mastodon | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| microservices-demo | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| nest | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| okhttp | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| preact | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| prometheus | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| pydantic | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| redis | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| ripgrep | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| ruff | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| scikit-learn | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| sinatra | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| spring-petclinic | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| tokio | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| vite | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| vscode | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+| vue-core | 4 of 4 (2026-12-22) | 4 of 4 (2026-12-22) | pass |
+
+## Gaps in CI (`ci`)
+
+| day | gm | repos | workflows read | findings, all read by hand | planted gaps found | other findings from planting | time to answer, median |
+|---|---|---|---|---|---|---|---|
+| 2026-12-22 | `dev`, `92020c3` | 40 | 367 | 8 (0 false) | 160 of 160 | 0 | 131.13 ms |
+
+| repository | workflows read: first | latest | check |
+|---|---|---|---|
+| axum | 2 (2026-12-22) | 2 (2026-12-22) | pass |
+| caddy | 8 (2026-12-22) | 8 (2026-12-22) | pass |
+| celery | 8 (2026-12-22) | 8 (2026-12-22) | pass |
+| curl | 16 (2026-12-22) | 16 (2026-12-22) | pass |
+| django | 18 (2026-12-22) | 18 (2026-12-22) | pass |
+| docusaurus | 15 (2026-12-22) | 15 (2026-12-22) | pass |
+| eshop | 5 (2026-12-22) | 5 (2026-12-22) | pass |
+| excalidraw | 12 (2026-12-22) | 12 (2026-12-22) | pass |
+| express | 5 (2026-12-22) | 5 (2026-12-22) | pass |
+| fastapi | 17 (2026-12-22) | 17 (2026-12-22) | pass |
+| flask | 5 (2026-12-22) | 5 (2026-12-22) | pass |
+| gin | 4 (2026-12-22) | 4 (2026-12-22) | pass |
+| gitea | 18 (2026-12-22) | 18 (2026-12-22) | pass |
+| gson | 6 (2026-12-22) | 6 (2026-12-22) | pass |
+| guava | 2 (2026-12-22) | 2 (2026-12-22) | pass |
+| helix | 4 (2026-12-22) | 4 (2026-12-22) | pass |
+| hono | 7 (2026-12-22) | 7 (2026-12-22) | pass |
+| hugo | 3 (2026-12-22) | 3 (2026-12-22) | pass |
+| jekyll | 8 (2026-12-22) | 8 (2026-12-22) | pass |
+| jellyfin | 14 (2026-12-22) | 14 (2026-12-22) | pass |
+| koel | 8 (2026-12-22) | 8 (2026-12-22) | pass |
+| ktor | 10 (2026-12-22) | 10 (2026-12-22) | pass |
+| laravel | 14 (2026-12-22) | 14 (2026-12-22) | pass |
+| mastodon | 19 (2026-12-22) | 19 (2026-12-22) | pass |
+| microservices-demo | 10 (2026-12-22) | 10 (2026-12-22) | pass |
+| nest | 4 (2026-12-22) | 4 (2026-12-22) | pass |
+| okhttp | 3 (2026-12-22) | 3 (2026-12-22) | pass |
+| preact | 8 (2026-12-22) | 8 (2026-12-22) | pass |
+| prometheus | 12 (2026-12-22) | 12 (2026-12-22) | pass |
+| pydantic | 10 (2026-12-22) | 10 (2026-12-22) | pass |
+| redis | 10 (2026-12-22) | 10 (2026-12-22) | pass |
+| ripgrep | 3 (2026-12-22) | 3 (2026-12-22) | pass |
+| ruff | 13 (2026-12-22) | 13 (2026-12-22) | pass |
+| scikit-learn | 12 (2026-12-22) | 12 (2026-12-22) | pass |
+| sinatra | 2 (2026-12-22) | 2 (2026-12-22) | pass |
+| spring-petclinic | 3 (2026-12-22) | 3 (2026-12-22) | pass |
+| tokio | 6 (2026-12-22) | 6 (2026-12-22) | pass |
+| vite | 13 (2026-12-22) | 13 (2026-12-22) | pass |
+| vscode | 19 (2026-12-22) | 19 (2026-12-22) | pass |
+| vue-core | 11 (2026-12-22) | 11 (2026-12-22) | pass |
+
+## Changes a merge would drop (`dropped`)
+
+| day | gm | repos | merged branches judged | asked about | wrong or missed files | time to answer, median |
+|---|---|---|---|---|---|---|
+| 2026-12-22 | `dev`, `92020c3` | 5 | 3451 | 5 (0.1%) | 0 | 289.72 ms |
+
+| repository | merged branches judged: first | latest | check |
+|---|---|---|---|
+| jellyfin | 120 (2026-12-22) | 700 (2026-12-22) | pass |
+| nest | 700 (2026-12-22) | 700 (2026-12-22) | pass |
+| okhttp | 120 (2026-12-22) | 700 (2026-12-22) | pass |
+| prometheus | 120 (2026-12-22) | 700 (2026-12-22) | pass |
+| sinatra | 120 (2026-12-22) | 651 (2026-12-22) | pass |
+

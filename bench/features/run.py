@@ -1922,7 +1922,7 @@ def main():
             try:
                 out = with_port(fn)
                 results[key].append(out)
-                log(name, key, "done in", round(time.time() - t0), "s", "pass" if out.get("pass") else "")
+                log(name, key, "done in", round(time.time() - t0), "s", "pass" if out and out.get("pass") else "")
             except Exception as e:  # noqa: BLE001
                 results["errors"].append({"repo": name, "step": key, "error": str(e)[:800]})
                 log(name, key, "FAILED:", str(e)[:300])
