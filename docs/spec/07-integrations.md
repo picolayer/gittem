@@ -66,7 +66,7 @@ Events are what make **proactive, independent agents** possible. Agents don't on
 
 **Next, in order.** GitHub is built ([§11.8.1](#1181-mirror-mode-built)). The first three after it help one person with several machines, before there is a team hub:
 
-1. **Tailscale:** find your machines on the tailnet and join them as nodes, with no port open to anyone else.
+1. **Tailscale:** find your machines on the tailnet and join them as nodes, with no port open to anyone else. It works before gittem's own [network layer](15-private-network.md) does, and stays as one way to reach a machine after.
 2. **GitLab and Forgejo** as origins, in the same mirror mode. Gitea and Bitbucket after them.
 3. **What agents cost:** tokens and money per session, worktree and pull request, read from the logs agents keep on the machine. gittem doesn't sit between an agent and its model ([§11.4](#114-ades-what-people-like-and-what-gittem-should-do-about-it-f4)).
 

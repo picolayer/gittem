@@ -74,6 +74,7 @@ The same `gm` binary and the same data model run in every mode, so moving betwee
 
 - A hub can be promoted to the cloud with `gm migrate --to cloud`. Its memory, intents, inbox history and cache metadata replicate up.
 - Every mode works with **GitHub as the git host** until the team switches.
+- Hubs, nodes and phones reach each other over the **private network** ([§21](15-private-network.md#21-the-private-network-underneath)): a key for each machine, encrypted paths that don't need an open port, and grants for everything else.
 
 ---
 

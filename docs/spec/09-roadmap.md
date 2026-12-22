@@ -244,6 +244,8 @@ From a review of the product's direction. The app's own steps are in [how the ap
 | L2 | **Worked examples on the website** | Two or three, with real commands and measured numbers: reading code by symbol; two agents and one conflict; a laptop that closes while another machine carries on. The last one waits until it works. | 1 | planned |
 | I21 | **The next integrations** | Tailscale, GitLab and Forgejo, and what agents cost ([order and reasons](07-integrations.md#112-first-party-integrations-f2)). | 1 | planned |
 
+**The private network underneath.** A key for each machine, encrypted paths between networks, delivery to people who are away, and grants: what the device fabric, teams, the shared cache and the phone all need. N1 to N8, in order, are in [§21.4](15-private-network.md#214-build-order). The first step is a measured spike. N1 to N3 belong to stage 1, the rest to stage 2. *(planned)*
+
 **More from git itself.** gittem keeps git for storage and adds what git leaves out: diffs and merges by meaning, an index rebuilt from every commit, the reason for a change, coordination while work is in progress, and checks attached to the change. Git already has parts of this that few people use:
 
 | # | Item | What it does | Stage | Status |

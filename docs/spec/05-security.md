@@ -30,7 +30,7 @@ Part of the [gittem spec](../VISION.md) · Draft v0.4
 | **Execution** | Firecracker or equivalent isolation. Egress is denied by default, with allow lists per job. No state is shared between tenants. Runners are ephemeral. Untrusted writers get isolated cache namespaces |
 | **Supply chain** | Dependency mirrors with policy: allow and deny lists, a minimum package age, and blocking of known malicious packages. SLSA-style provenance, signed artifacts, an SBOM for every release, and verification before deploy |
 | **Data** | Encryption at rest and in transit, customer-managed keys, and data residency. BYOC and self-hosting give full control. PII is redacted from observability context ([§8.6](04-build-test-ship.md#86-observability-in-the-loop-d6)) |
-| **Devices** | Node attestation where available, scoped node grants, policy for what can run on personal devices ([§7.6](03-agents-and-devices.md#76-team-fabric-and-agent-coordination-c6)), and remote revocation |
+| **Devices** | A key per machine, and nothing granted for being on the network ([§21](15-private-network.md#21-the-private-network-underneath)). Node attestation where available, scoped node grants, policy for what can run on personal devices ([§7.6](03-agents-and-devices.md#76-team-fabric-and-agent-coordination-c6)), and remote revocation |
 | **Compliance** | Audit and evidence exports, and integrations with compliance platforms such as Oneleet, Vanta and Drata. Controls like code review, change approval and vulnerability management are then proven automatically from gittem data |
 
 gittem itself is developed to these standards:

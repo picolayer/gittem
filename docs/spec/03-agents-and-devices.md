@@ -71,7 +71,7 @@ How people work with agents today:
 Today each of those is a separate island, glued together with SSH, Tailscale and tmux. gittem makes them one fabric.
 
 - **Machines are first-class nodes.** `gm node add` registers a laptop, Mac mini, workstation or server. Each node:
-  - connects **outbound** to gittem, so no port forwarding or public IP is needed
+  - connects **outbound** to gittem, so no port forwarding or public IP is needed ([§21](15-private-network.md#21-the-private-network-underneath) says how)
   - reports its presence (online, asleep, on battery, busy) and capabilities (OS, CPU and GPU, installed agents, logged-in subscriptions)
   - has its own identity and scoped grants, and can be revoked in one click if the device is lost
 
@@ -111,6 +111,7 @@ Today each of those is a separate island, glued together with SSH, Tailscale and
   - Nodes on the same network share artifacts **directly peer-to-peer**, at LAN speed, before falling back to the central cache ([§5.4](01-code-intelligence.md#54-smart-cache-a4)).
   - Entries are content-addressed and signed, so a peer can't poison the cache.
   - A team's 10 laptops effectively become one warm build cache.
+- **One network for all of it.** Pairing, permissions, delivery to people who are away and the paths between machines are one layer ([§21](15-private-network.md#21-the-private-network-underneath)), shared with the device fabric.
 - **Agents know about each other.** Every active agent session publishes what it's working on: its intent, its task, and the files and symbols it touches (from its workspace and the knowledge graph). gittem continuously checks for **overlap**:
   - **Same task** (two agents picked up the same Linear issue). The second is stopped before it starts.
   - **Same code** (two agents editing the same symbols or their direct dependents). Both are notified, along with their owners.

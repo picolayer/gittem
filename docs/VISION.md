@@ -25,6 +25,7 @@ This is the central document. It covers the thesis, pillars, goals and users. Ea
 | [Architecture docs](spec/13-architecture-docs.md) | [§19](spec/13-architecture-docs.md#19-architecture-docs-that-stay-true) Architecture docs that stay true: claims checked against code, infrastructure and what's deployed |
 | [App structure](ux/app-structure.md) | How the app is organized: eight groups, one question each, and where the inbox and the intent page fit |
 | [Context engine](spec/14-context-engine.md) | [§20](spec/14-context-engine.md#20-the-context-engine) The context engine: notes anchored anywhere in the tree, context pushed at the moment it's needed, and benchmarks against the other context tools |
+| [Private network](spec/15-private-network.md) | [§21](spec/15-private-network.md#21-the-private-network-underneath) The private network underneath: identity, reach, permissions and delivery between people's machines |
 
 ---
 
@@ -115,6 +116,7 @@ Initial ecosystems: **Rust, Python, TypeScript/JavaScript, Go.**
 | C11 | Central MCP registry | One managed set of MCP servers and tools for every agent, local or cloud, with brokered credentials, the same access everywhere, and an audit trail. |
 | C12 | Resources on demand | Docker, VMs, local clusters, databases and simulators start when an agent needs them and stop when none does, instead of running all day. |
 | C13 | Machine care | Laptops stay awake while agents work and save battery when they don't; always-on machines never sleep and come back after restarts. |
+| C14 | Private network | Every person, machine and agent has its own key, and an encrypted path to the others wherever they are. The device and team fabrics, the shared cache and the phone all run over it. |
 
 **D. Build, test, ship**
 
