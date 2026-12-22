@@ -92,6 +92,7 @@ export function CiWaitPage() {
       )}
       {/* Read alongside the report, not after it: each takes a while on a busy repository. */}
       <RunTimes days={Math.min(days, 60)} projectId={projectId} />
+      <Gaps projectId={projectId} />
       <Escapes days={Math.min(days, 60)} projectId={projectId} />
       <Flaky days={Math.min(days, 90)} projectId={projectId} />
     </Page>
@@ -446,6 +447,101 @@ const REASONS: Record<string, string> = {
   passed: "passed on the PR",
   several: "several PRs",
   direct_push: "pushed directly",
+}
+
+const RULES: Record<string, string> = {
+  "unchecked-files": "no job checks it",
+  "dead-filter": "matches nothing",
+  "negated-filter": "adds files",
+  injection: "runs untrusted text",
+  "never-runs": "never runs",
+  "weak-gate": "passes on a failure",
+  "missing-tool": "tool not installed",
+}
+
+/** What the workflow files themselves get wrong, before it lets something through. */
+function Gaps({ projectId }: { projectId: string | null }) {
+  const res = useApi(() => api.ciCheck(projectId), [projectId])
+  const c = res.data?.check
+  if (!c) {
+    return res.error ? (
+      <LoadError
+        className="mt-7"
+        what="the workflow files"
+        error={res.error}
+        onRetry={res.reload}
+      />
+    ) : null
+  }
+  const notes = [
+    ...c.not_checked.map((n) => `Not checked: ${n}`),
+    ...c.allowed.map(
+      ([f, why]) => `Accepted: ${f.rule} in ${f.file} (${f.about}): ${why}`
+    ),
+    ...c.notes,
+  ]
+  return (
+    <section className="mt-7 flex flex-col gap-3">
+      <SectionTitle>Gaps in the workflows</SectionTitle>
+      <p className="text-sm text-muted-foreground">
+        {c.error
+          ? `Not checked: ${c.error}.`
+          : `${num(c.checked)} of ${num(c.files)} source files start a job that checks them. ${c.findings.length === 0 ? "Nothing to fix" : `${num(c.findings.length)} to fix`} in ${num(c.workflows)} workflow${c.workflows === 1 ? "" : "s"}.`}
+      </p>
+      {c.only_general && (
+        <p className="text-sm text-muted-foreground">
+          {num(c.only_general.files)} of them only by the jobs that run for
+          every change ({c.only_general.jobs.slice(0, 5).join(", ")}
+          {c.only_general.jobs.length > 5 ? ", …" : ""}), since no filter names
+          them:{" "}
+          {c.only_general.folders
+            .slice(0, 5)
+            .map(([d, n]) => `${d || "top folder"} (${n})`)
+            .join(", ")}
+          {c.only_general.folders.length > 5 ? ", …" : ""}.
+        </p>
+      )}
+      {c.findings.length > 0 && (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Where</TableHead>
+              <TableHead>What</TableHead>
+              <TableHead>Why it matters</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {c.findings.map((f) => (
+              <TableRow
+                key={`${f.rule}:${f.file}:${f.line}:${f.about}`}
+                className="align-top"
+              >
+                <TableCell className="max-w-[260px] min-w-[180px] break-words whitespace-normal">
+                  <Mono className="text-xs">
+                    {f.file.replace(".github/workflows/", "")}
+                    {f.line > 0 ? `:${f.line}` : ""}
+                  </Mono>
+                </TableCell>
+                <TableCell className="whitespace-nowrap">
+                  {RULES[f.rule] ?? f.rule}
+                </TableCell>
+                <TableCell className="whitespace-normal text-muted-foreground">
+                  {f.text}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      {notes.length > 0 && (
+        <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
+          {notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
 }
 
 function Escapes({

@@ -95,7 +95,7 @@ Tools in bold are listed by default.
 | [`list_nodes`](#list_nodes) | System | Which machines can run jobs. |
 | [`run_job`](#run_job) | System | Run a command, or only the affected tests, on the best machine. |
 | [`base`](#tools-made-of-commands) | In flight | Is my branch far enough behind its base to rebase now? |
-| [`ci`](#tools-made-of-commands) | In flight | CI over time: run report, job times, flaky tests, quarantine, escapes. |
+| [`ci`](#tools-made-of-commands) | In flight | CI over time: run report, job times, flaky tests, quarantine, escapes, gaps in the workflows. |
 | [`verified`](#tools-made-of-commands) | Rules | The signed result `gm verify --record` kept for a commit. |
 | [`failures`](#tools-made-of-commands) | Rules | Your tests fail: whether each failure is your change's, fails on the base too, is flaky, or comes from this machine's setup. |
 | [`project_tools`](#tools-made-of-commands) | Rules | Which type checker, linter, formatter and test runner the project uses. |
@@ -116,7 +116,7 @@ These tools, and some actions of others, run the `gm` command of the same name i
 | Tool or action | Runs |
 |---|---|
 | `base` | [`gm base`](cli.md#gm-base) |
-| `ci` with `action` `report`, `times`, `verified`, `flaky`, `quarantined`, `quarantine`, `escapes` | [`gm ci …`](cli.md#gm-ci) |
+| `ci` with `action` `report`, `times`, `verified`, `flaky`, `quarantined`, `quarantine`, `escapes`, `check` | [`gm ci …`](cli.md#gm-ci) |
 | `verified` | [`gm verified`](cli.md#gm-verified) |
 | `failures` | [`gm failures`](cli.md#gm-failures): whether your failing tests are your change's |
 | `project_tools` | [`gm tools`](cli.md#gm-tools) |

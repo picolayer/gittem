@@ -17,6 +17,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+pub mod audit;
 mod classify;
 mod effects;
 mod expr;

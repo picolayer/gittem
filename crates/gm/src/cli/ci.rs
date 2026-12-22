@@ -2,7 +2,7 @@
 //! through gittem (verified results, quarantined tests).
 
 use super::CiWhat;
-use crate::{mcp, quarantine, sysdetect, verified};
+use crate::{mcp, quarantine, sysdetect, verified, verify};
 
 /// `gm ci` and its subcommands.
 pub(crate) async fn ci(
@@ -81,6 +81,16 @@ pub(crate) async fn ci(
         Some(CiWhat::Quarantine { write, days, min }) => std::process::exit(
             quarantine::propose_cli(&hub, &token, &std::env::current_dir()?, days, min, write).await?,
         ),
+        Some(CiWhat::Check { json, repo }) => {
+            let root = crate::git::read_trimmed(&repo, &["rev-parse", "--show-toplevel"]).map_or(repo, Into::into);
+            let a = verify::audit::audit(&root);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&a)?);
+            } else {
+                print!("{}", a.render());
+            }
+            std::process::exit(a.exit())
+        }
         Some(CiWhat::Escapes { days, json }) => {
             std::process::exit(mcp::ci_report_cli(&hub, &token, "escapes", project, days, json).await?)
         }

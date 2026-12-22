@@ -41,7 +41,7 @@ mod watches;
 mod work;
 
 use checkout::{coverage_history, coverage_patch, coverage_run, diagnostics, precise_references, tools};
-use ci::{ci_escapes, ci_failure, ci_flaky, ci_quarantined, ci_report, ci_times, forge_view};
+use ci::{ci_check, ci_escapes, ci_failure, ci_flaky, ci_quarantined, ci_report, ci_times, forge_view};
 use code::{
     code_ast, code_changes, code_explore, code_file, code_files, code_graph, code_map, code_references, code_reindex,
     code_summary, code_symbol, code_symbols, services_topology,
@@ -118,6 +118,7 @@ pub fn router() -> Router<SharedHub> {
         .route("/ci/flaky", get(ci_flaky))
         .route("/ci/quarantined", get(ci_quarantined))
         .route("/ci/times", get(ci_times))
+        .route("/ci/check", get(ci_check))
         .route("/ci/escapes", get(ci_escapes))
         .route("/verify", post(verify_record))
         .route("/verified", get(verified_get))

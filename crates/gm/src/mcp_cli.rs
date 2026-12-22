@@ -37,6 +37,7 @@ pub const CLI: &[(&str, Agent)] = {
         ("ci flaky", Tool("ci")),
         ("ci quarantined", Tool("ci")),
         ("ci quarantine", Tool("ci")),
+        ("ci check", Tool("ci")),
         ("ci escapes", Tool("ci")),
         ("verify", Tool("verify")),
         ("verified", Tool("verified")),
@@ -125,6 +126,7 @@ pub const BY_CLI: &[(&str, &str, &[&str])] = &[
     ("ci", "flaky", &["ci", "flaky"]),
     ("ci", "quarantined", &["ci", "quarantined"]),
     ("ci", "quarantine", &["ci", "quarantine"]),
+    ("ci", "check", &["ci", "check"]),
     ("ci", "escapes", &["ci", "escapes"]),
     ("verified", "", &["verified"]),
     ("failures", "", &["failures"]),
@@ -150,7 +152,7 @@ pub const BY_CLI: &[(&str, &str, &[&str])] = &[
 const NEW: &[(&str, &str)] = &[
     (
         "ci",
-        "CI from GitHub Actions over time, as `gm ci`. action: report (runs, failures, and the base moving under a branch), times (how long jobs take), verified (whether CI may accept a result kept by `gm verify --record`), flaky (tests that failed and passed on the same code), quarantined (whether a run's failures are only quarantined tests), quarantine (proposed .gittem/quarantine.yaml entries), escapes (failures that local checks missed).",
+        "CI from GitHub Actions over time, as `gm ci`. action: report (runs, failures, and the base moving under a branch), times (how long jobs take), verified (whether CI may accept a result kept by `gm verify --record`), flaky (tests that failed and passed on the same code), quarantined (whether a run's failures are only quarantined tests), quarantine (proposed .gittem/quarantine.yaml entries), escapes (failures that local checks missed), check (gaps in the workflow files, before they let something through: files no job checks, dead path filters, untrusted text run as code, jobs that never run, gates that pass on a failure).",
     ),
     (
         "base",

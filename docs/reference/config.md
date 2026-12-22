@@ -98,6 +98,7 @@ Each section is read on its own by the commands that use it, and ignored by the 
 | [`release:`](#release) | `gm changelog release` | error | the command stops with an error |
 | [`context:`](#context) | the context engine (agent hooks, `gm context`) | ignored | defaults |
 | [`verify:`](#verify) | `gm verify`, `verify` | ignored | defaults |
+| [`ci:`](#ci) | `gm ci check`, `ci` | error in `allow:` entries | no exception applies, and the answer says so |
 | [`ready:`](#ready) | `gm wait --until ready`, `ready` and `not_ready` events | error | defaults, and the readiness summary says why |
 | [`explore:`](#explore) | `gm explore`, `explore` | error | defaults, silently |
 | [`topology:`](#topology) | `gm index --services`, `services`, `explore` | error | defaults, silently |
@@ -278,6 +279,17 @@ How the context engine talks to agents in this repository.
 | `services` | bool | `false` | Run jobs that declare `services:` when each service's port is open on this machine. Off by default, because such jobs often write to the databases they find |
 
 Used by [`gm verify`](cli.md#gm-verify) and the `verify` tool.
+
+### ci
+
+Findings of [`gm ci check`](cli.md#gm-ci-check) the project accepts. It is a list, `allow:`, with these keys:
+
+| Key | Default | |
+|---|---|---|
+| `rule` | required | the rule, such as `unchecked-files` |
+| `path` | any | a glob over the finding's file or folder |
+| `about` | any | the job, pattern or expression, as `--json` has it |
+| `reason` | required | why it's fine. An exception without one doesn't apply |
 
 ### ready
 

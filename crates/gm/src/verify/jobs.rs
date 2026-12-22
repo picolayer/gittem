@@ -2,6 +2,7 @@
 //! directories, local composite actions and called workflows, and why a step doesn't run here.
 
 use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
 
 use serde_yaml_ng::{Mapping, Value as Y};
 
@@ -384,11 +385,11 @@ fn by_needs(jobs: &Mapping) -> Vec<(String, &Y)> {
 }
 
 /// The steps' outcomes and the outputs of the path filters among them, added to `known`.
-fn steps_known(cx: &Cx, job: &Y, env: &Vars, inputs: &Vars, known: &mut Vars) {
+fn steps_known(root: &Path, changes: &[filters::Change], job: &Y, env: &Vars, inputs: &Vars, known: &mut Vars) {
     let empty = Vars::new();
     for st in job.get("steps").and_then(Y::as_sequence).into_iter().flatten() {
         let Some(id) = st.get("id").and_then(scalar).map(|i| i.to_lowercase()) else { continue };
-        let ctx = Ctx { matrix: &empty, env, inputs, root: cx.root, known };
+        let ctx = Ctx { matrix: &empty, env, inputs, root, known };
         let runs = match st.get("if").map(|c| decide(c, &ctx)) {
             None | Some(Decision::Runs) => Some(true),
             Some(Decision::Skipped(_)) => Some(false),
@@ -401,7 +402,7 @@ fn steps_known(cx: &Cx, job: &Y, env: &Vars, inputs: &Vars, known: &mut Vars) {
             continue;
         }
         let uses = st.get("uses").and_then(scalar).unwrap_or_default();
-        let outs = filters::outputs(&uses, st.get("with").and_then(Y::as_mapping), &ctx, cx.root, cx.changes);
+        let outs = filters::outputs(&uses, st.get("with").and_then(Y::as_mapping), &ctx, root, changes);
         if let (Some(outs), Some(true)) = (outs, runs) {
             for (k, v) in outs {
                 known.insert(format!("steps.{id}.outputs.{k}"), v);
@@ -412,7 +413,7 @@ fn steps_known(cx: &Cx, job: &Y, env: &Vars, inputs: &Vars, known: &mut Vars) {
 }
 
 /// What CI does with each job of a workflow, and what the jobs after it can know of it.
-fn job_states(cx: &Cx, wf: &Workflow, jobs: &Mapping) -> BTreeMap<String, JobState> {
+fn job_states(root: &Path, changes: &[filters::Change], wf: &Workflow, jobs: &Mapping) -> BTreeMap<String, JobState> {
     let empty = Vars::new();
     let mut states: BTreeMap<String, JobState> = BTreeMap::new();
     for (id, job) in by_needs(jobs) {
@@ -434,7 +435,7 @@ fn job_states(cx: &Cx, wf: &Workflow, jobs: &Mapping) -> BTreeMap<String, JobSta
                 }
             }
         }
-        let ctx = Ctx { matrix: &empty, env: wf.env, inputs: wf.inputs, root: cx.root, known: &known };
+        let ctx = Ctx { matrix: &empty, env: wf.env, inputs: wf.inputs, root, known: &known };
         let skipped_need = needs.iter().find(|n| matches!(states.get(*n).map(|s| &s.fate), Some(Fate::Skipped(_))));
         let fate = match (skipped_need, job.get("if")) {
             // A job whose need is skipped is skipped too, unless its condition asks for any outcome.
@@ -453,8 +454,8 @@ fn job_states(cx: &Cx, wf: &Workflow, jobs: &Mapping) -> BTreeMap<String, JobSta
         if !matches!(fate, Fate::Skipped(_)) {
             let mut env = wf.env.clone();
             env.extend(mapping_vars(job.get("env"), &ctx).0);
-            steps_known(cx, job, &env, wf.inputs, &mut known);
-            let octx = Ctx { matrix: &empty, env: &env, inputs: wf.inputs, root: cx.root, known: &known };
+            steps_known(root, changes, job, &env, wf.inputs, &mut known);
+            let octx = Ctx { matrix: &empty, env: &env, inputs: wf.inputs, root, known: &known };
             for (k, v) in job.get("outputs").and_then(Y::as_mapping).into_iter().flatten() {
                 if let (Some(k), Some(v)) = (scalar(k), scalar(v))
                     && let Ok(v) = subst(&v, &octx)
@@ -466,6 +467,97 @@ fn job_states(cx: &Cx, wf: &Workflow, jobs: &Mapping) -> BTreeMap<String, JobSta
         states.insert(id, JobState { fate, known, outputs });
     }
     states
+}
+
+/// Whether a job does anything about a change, as [`reach`] sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Reach {
+    No,
+    /// These jobs do.
+    Yes(Vec<String>),
+    /// It depends on what only CI works out.
+    Unknown(String),
+}
+
+/// Actions that prepare a job, or say what changed, and check nothing themselves.
+fn prepares(uses: &str) -> bool {
+    let u = uses.split('@').next().unwrap_or(uses).to_lowercase();
+    filters::known_action(uses)
+        || ["checkout", "setup", "cache", "artifact", "toolchain", "harden-runner", "install", "app-token"]
+            .iter()
+            .any(|w| u.contains(w))
+}
+
+/// What a pull request with these changes makes a workflow's jobs check: Yes when some job reads
+/// the code and has a step that runs on it. A job that only works out which others run doesn't
+/// count, and neither does one that never checks the code out (labels, a gate).
+pub(super) fn reach(root: &Path, changes: &[filters::Change], wf: &Workflow) -> Reach {
+    let Some(jobs) = wf.doc.get("jobs").and_then(Y::as_mapping) else { return Reach::No };
+    let conditions: Vec<String> =
+        jobs.values().filter_map(|j| j.get("if").and_then(scalar)).map(|c| c.to_lowercase()).collect();
+    let states = job_states(root, changes, wf, jobs);
+    let mut unknown = None;
+    let mut yes = Vec::new();
+    for (id, job) in jobs {
+        let id = scalar(id).unwrap_or_default();
+        let Some(state) = states.get(&id) else { continue };
+        let mut unsure = match &state.fate {
+            Fate::Skipped(_) => continue,
+            Fate::Undecided(what) => Some(what.join(", ")),
+            Fate::Runs | Fate::LeftOut(_) => None,
+        };
+        let steps = job.get("steps").and_then(Y::as_sequence).map(Vec::as_slice).unwrap_or_default();
+        if job.get("uses").is_none() {
+            let out = format!("needs.{}.outputs.", id.to_lowercase());
+            let run_of = |st: &Y| st.get("run").and_then(scalar).unwrap_or_default();
+            let reads = steps.iter().any(|st| {
+                uses_of(st).contains("checkout") || run_of(st).contains("git clone") || uses_of(st).starts_with("./")
+            });
+            if !reads || conditions.iter().any(|c| c.contains(&out)) {
+                continue;
+            }
+            let empty = Vars::new();
+            let mut env = wf.env.clone();
+            env.extend(
+                mapping_vars(
+                    job.get("env"),
+                    &Ctx { matrix: &empty, env: wf.env, inputs: wf.inputs, root, known: &state.known },
+                )
+                .0,
+            );
+            let ctx = Ctx { matrix: &empty, env: &env, inputs: wf.inputs, root, known: &state.known };
+            let mut works = false;
+            let mut step_unsure = None;
+            for st in steps {
+                let uses = uses_of(st);
+                if (uses.is_empty() && classify(&run_of(st), false).0 == "setup")
+                    || (!uses.is_empty() && prepares(&uses))
+                {
+                    continue;
+                }
+                match st.get("if").map(|c| decide(c, &ctx)) {
+                    Some(Decision::Skipped(_)) => {}
+                    Some(Decision::Undecided(what)) => step_unsure = Some(what.join(", ")),
+                    _ => works = true,
+                }
+            }
+            if !works {
+                if step_unsure.is_none() {
+                    continue;
+                }
+                unsure = unsure.or(step_unsure);
+            }
+        }
+        match unsure {
+            None => yes.push(id),
+            Some(what) => unknown = Some(what),
+        }
+    }
+    match unknown {
+        _ if !yes.is_empty() => Reach::Yes(yes),
+        Some(what) => Reach::Unknown(what),
+        None => Reach::No,
+    }
 }
 
 /// Whether a job's `services:` can be used here: only when the project asks for it
@@ -505,7 +597,7 @@ pub(super) fn add_jobs(cx: &Cx, wf: &Workflow, plan: &mut Plan) {
     let Workflow { doc, inputs, env: wenv, defaults: ref wdef, prefix, depth, known: _ } = *wf;
     let Some(jobs) = doc.get("jobs").and_then(Y::as_mapping) else { return };
     let empty = Vars::new();
-    let states = job_states(cx, wf, jobs);
+    let states = job_states(cx.root, cx.changes, wf, jobs);
     for (id, job) in jobs {
         let id = scalar(id).unwrap_or_default();
         let Some(state) = states.get(&id) else { continue };

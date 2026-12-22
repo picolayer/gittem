@@ -197,6 +197,17 @@ pub(super) enum CiWhat {
         #[arg(long, default_value_t = 2)]
         min: u64,
     },
+    /// Gaps in CI, before they let something through: source files whose change starts no job,
+    /// path filters that match nothing or the opposite of what they say, a pull request's own text
+    /// run as code, jobs that never run, gates that pass when a job failed, and tools a scheduled
+    /// job uses before installing them. Reads the workflow files here; asks GitHub nothing. Exits
+    /// 1 when there's something to fix, 2 when there was nothing it could check.
+    Check {
+        #[arg(long)]
+        json: bool,
+        #[arg(long, default_value = ".", value_parser = folder)]
+        repo: PathBuf,
+    },
     /// Escapes: failures CI found on the default branch that the merged pull request's own checks
     /// didn't, and why (the workflow or job didn't run on it, the base moved before the merge, it
     /// merged red, or it passed on the PR). Names a gittem verified result for the PR when there is

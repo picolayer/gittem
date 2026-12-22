@@ -106,6 +106,16 @@ def headline(feature, x):
             "alarms": len(x.get("own") or []),
             "wrong": len(x.get("wrong") or []) + len(x.get("extra") or []),
         }
+    if feature == "ci":
+        return {
+            "workflows": x.get("workflows", 0),
+            "findings": len(x.get("findings") or []),
+            "false": len(x.get("false") or []),
+            "planted": x.get("planted", 0),
+            "of": x.get("of", 0),
+            "extra": len(x.get("extra") or []),
+            "answer_ms": x.get("ms"),
+        }
     if feature == "dropped":
         return {
             "branches": x.get("branches", 0),
@@ -196,6 +206,13 @@ VIEWS = {
         ("steps right (one more, one fewer, a typo, …)", lambda s: f"{s['right']} of {s['steps']}"),
         ("whole tree, median", lambda s: f"{s['check_ms']:g} ms"),
     ]),
+    "ci": ("Gaps in CI", [
+        ("workflows read", lambda s: f"{s['workflows']}"),
+        ("findings, all read by hand", lambda s: f"{s['findings']} ({s['false']} false)"),
+        ("planted gaps found", lambda s: f"{s['planted']} of {s['of']}"),
+        ("other findings from planting", lambda s: f"{s['extra']}"),
+        ("time to answer, median", lambda s: f"{s['answer_ms']:g} ms"),
+    ]),
     "dropped": ("Changes a merge would drop", [
         ("merged branches judged", lambda s: f"{s['branches']}"),
         ("asked about", lambda s: f"{s['flagged']} ({pct(s['flagged'], s['branches']):g}%)"),
@@ -222,6 +239,7 @@ CHARTS = {
                   lambda s: round(1000 * (s["possible_misses"] + s["possible_false_alarms"]) / s["commands"], 1), "{:g}", None),
     "own_checks": ("Checks found in the first {base} repositories (higher is better)", lambda s: s["base"]["found"], "{:g}", None),
     "setup": ("Planted faults reported (higher is better)", lambda s: pct(s["reported"], s["planted"]), "{:g}%", 100),
+    "ci": ("Planted gaps in CI found", lambda s: pct(s["planted"], s["of"]), "{:g}%", 100),
     "dropped": ("Merged branches asked about (a few is right)", lambda s: pct(s["flagged"], s["branches"]), "{:g}%", 10),
     "rules": ("Steps right (higher is better)", lambda s: pct(s["right"], s["steps"]), "{:g}%", 100),
 }

@@ -5,13 +5,13 @@ After a push, agents tend to poll GitHub, read whole logs and "fix" tests that w
 | | |
 |---|---|
 | GUI | **Work → Pull requests** (**Ready?**, **Why failed?**), **Watches**, **Jobs** (GitHub Actions runs), **CI wait** |
-| CLI | [`gm wait`](../reference/cli.md#gm-wait), [`gm ci`](../reference/cli.md#gm-ci) and its [`report`](../reference/cli.md#gm-ci-report), [`times`](../reference/cli.md#gm-ci-times), [`flaky`](../reference/cli.md#gm-ci-flaky), [`quarantine`, `quarantined`](../reference/cli.md#gm-ci-quarantine), [`escapes`](../reference/cli.md#gm-ci-escapes), [`verified`](../reference/cli.md#gm-ci-verified) |
+| CLI | [`gm wait`](../reference/cli.md#gm-wait), [`gm ci`](../reference/cli.md#gm-ci) and its [`report`](../reference/cli.md#gm-ci-report), [`times`](../reference/cli.md#gm-ci-times), [`flaky`](../reference/cli.md#gm-ci-flaky), [`quarantine`, `quarantined`](../reference/cli.md#gm-ci-quarantine), [`escapes`](../reference/cli.md#gm-ci-escapes), [`check`](../reference/cli.md#gm-ci-check), [`verified`](../reference/cli.md#gm-ci-verified) |
 | MCP | [`wait_for`](../reference/mcp.md#wait_for), [`watch`](../reference/mcp.md#watch), [`ci_failure`](../reference/mcp.md#ci_failure), `ci` with an `action` ([tools made of commands](../reference/mcp.md#tools-made-of-commands)), [`github`](../reference/mcp.md#github) |
-| API | [`/api/watches`, `/api/watch/events`](../reference/api.md#watches-wake-an-agent-when-something-happens-apiwatches), `/api/ready`, [`/api/ci/failure`](../reference/api.md#why-ci-failed-apicifailure), [`/api/ci/report`](../reference/api.md#ci-wait-report-apicireport), [`/api/ci/times`](../reference/api.md#ci-run-times-apicitimes), [`/api/ci/flaky`](../reference/api.md#flaky-in-ci-apiciflaky), [`/api/ci/escapes`](../reference/api.md#escapes-apiciescapes), `/api/ci/quarantined` |
+| API | [`/api/watches`, `/api/watch/events`](../reference/api.md#watches-wake-an-agent-when-something-happens-apiwatches), `/api/ready`, [`/api/ci/failure`](../reference/api.md#why-ci-failed-apicifailure), [`/api/ci/report`](../reference/api.md#ci-wait-report-apicireport), [`/api/ci/times`](../reference/api.md#ci-run-times-apicitimes), [`/api/ci/flaky`](../reference/api.md#flaky-in-ci-apiciflaky), [`/api/ci/escapes`](../reference/api.md#escapes-apiciescapes), [`/api/ci/check`](../reference/api.md#gaps-in-ci-apicicheck), `/api/ci/quarantined` |
 
 ## What gittem needs from GitHub
 
-The hub reads GitHub for every command on this page, except `gm ci verified` and `gm ci quarantined`, which run in CI jobs and read only git and the files you give them.
+The hub reads GitHub for every command on this page, except `gm ci check`, which reads the workflow files, and `gm ci verified` and `gm ci quarantined`, which run in CI jobs and read only git and the files you give them.
 
 - **A GitHub `origin`.** The project's `origin` remote must be on GitHub, and CI must be GitHub Actions.
 - **Credentials on the hub's machine.** `GITHUB_TOKEN` or `GH_TOKEN` in the hub's environment, else the `gh` CLI's sign-in (`gh auth login`); or a [GitHub App](#give-the-hub-a-github-app). Those two variables are only used for github.com. For GitHub Enterprise, sign in with `gh auth login --hostname <host>`, or set `GH_HOST` to the host and `GH_ENTERPRISE_TOKEN` to its token. The token needs to read the repository's pull requests, Actions runs and their logs. [`GET /api/forge`](../reference/api.md#github-apiforge) says which source it used (`env` or `gh`), never the token. Project boards also need the `read:project` scope; nothing on this page does.
@@ -229,6 +229,16 @@ The base moved during the wait: median 4 pushes per PR; 11 PRs took it in (a mer
 
 `gm ci times --run ID` splits one run's jobs into time queued, in setup (checkouts, toolchains, installs, caches), running tests, and the rest, and marks the jobs the run waited on. Without `--run`, it reads the slowest successful pull request runs of the last 14 days. It compares the shards of one job (`test (2/4)`): when the slowest took a minute or more longer than an even split by test time would, it says how much sooner the run would finish, and it names a shard whose setup took far longer than the others', since a split doesn't fix a cache miss. The **CI wait** page shows both.
 
+## Gaps before they let something through: `gm ci check`
+
+Path filters make CI faster, and they fail silently: a new top-level folder that no filter names merges with no tests, behind a green check. `gm ci check` asks the workflow files what they do with every source file, and finds the folders no job checks, the filters that match nothing, untrusted text that runs as code, jobs that never run, and gates that pass although a job failed. It needs no hub and no token, so it can be a CI step of its own:
+
+```yaml
+- run: gm ci check
+```
+
+[The reference](../reference/cli.md#gm-ci-check) lists the rules and how to accept a finding with a reason. An agent asks with the `ci` tool, `action: check`, after it adds a folder or edits a workflow.
+
 ## What the PRs' checks missed: `gm ci escapes`
 
 An escape is a failure CI found on the default branch that the merged pull request's own checks didn't. For each workflow that went from green to red on a push in the last `--days` (default 14), `gm ci escapes` finds the pull requests merged in between, reads the failing tests, and says why their checks missed it:
@@ -261,7 +271,7 @@ Like the trusted keys, it's read from the base commit, so a change can't loosen 
 - **Work → Pull requests** (`/pulls`): open pull requests with their checks state. **Ready?** says what's left before merging, **Why failed?** shows the failed jobs and failing tests, a failed checks icon opens the branch's runs on **Jobs**, and the watch button watches the pull request.
 - **Watches** (`/watches`): **New watch**; the active watches, each with its target, events, wake command and how often it fired, and a button to stop it; and the recent events.
 - **Jobs** (`/jobs?source=ci`): the project's GitHub Actions runs. Wake jobs started by a watch are tagged "wake" and the event.
-- **CI wait** (`/ci-wait`): the `gm ci report` for 7 to 90 days, where the slowest runs' time went with uneven shards, escapes on the default branch, and the flaky tests with what's quarantined.
+- **CI wait** (`/ci-wait`): the `gm ci report` for 7 to 90 days, where the slowest runs' time went with uneven shards, gaps in the workflow files, escapes on the default branch, and the flaky tests with what's quarantined.
 
 ## Limits
 

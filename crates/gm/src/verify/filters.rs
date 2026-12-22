@@ -100,13 +100,7 @@ fn dorny(with: &Mapping, c: &Ctx, root: &Path, changes: &[Change]) -> Option<Var
 /// `modified` and `deleted` kin, for `files` / `files_ignore`, and per group of `files_yaml`.
 fn changed_files(with: &Mapping, c: &Ctx, changes: &[Change]) -> Option<Vars> {
     let arg = |k: &str| with.get(k).and_then(scalar).map(|v| subst(&v, c).unwrap_or(v));
-    let list = |s: Option<String>| -> Vec<String> {
-        s.unwrap_or_default()
-            .split(['\n', ','])
-            .map(|l| l.trim().trim_start_matches("- ").trim().trim_matches(['"', '\'']).to_string())
-            .filter(|l| !l.is_empty() && !l.starts_with('#'))
-            .collect()
-    };
+    let list = |s: Option<String>| listed(&s.unwrap_or_default());
     let sep = arg("separator").unwrap_or_else(|| " ".into());
     let mut out = Vars::new();
     let mut group = |prefix: &str, files: Vec<String>, ignore: Vec<String>| {
@@ -170,6 +164,55 @@ pub(super) fn outputs(uses: &str, with: Option<&Mapping>, c: &Ctx, root: &Path, 
         "tj-actions/changed-files" => changed_files(with, c, changes),
         _ => None,
     }
+}
+
+/// The patterns a step's filter lists, each with whether a `!` in front adds files instead of
+/// leaving them out. Err when they can't be read here.
+pub(super) fn patterns(uses: &str, with: Option<&Mapping>, root: &Path) -> Result<Vec<(String, bool)>, String> {
+    let arg = |k: &str| with.and_then(|w| w.get(k)).and_then(scalar);
+    let ours = |t: &str| if t.contains("${{") { Err("it's put together by CI".to_string()) } else { Ok(()) };
+    let mut out = Vec::new();
+    if uses.to_lowercase().starts_with("dorny/") {
+        let mut text = arg("filters").ok_or("it has no `filters:`")?;
+        ours(&text)?;
+        if !text.trim_start().contains('\n') && !text.contains(':') {
+            text = std::fs::read_to_string(root.join(text.trim())).map_err(|e| format!("{}: {e}", text.trim()))?;
+        }
+        let doc: Y = serde_yaml_ng::from_str(&text).map_err(|e| format!("its filters don't parse: {e}"))?;
+        let some = arg("predicate-quantifier").is_none_or(|q| q.trim() == "some");
+        for v in doc.as_mapping().ok_or("its filters aren't a mapping")?.values() {
+            let mut rs = Vec::new();
+            rules(v, &[], &mut rs);
+            out.extend(rs.into_iter().map(|(p, _)| {
+                let adds = some && p.starts_with('!');
+                (p, adds)
+            }));
+        }
+        return Ok(out);
+    }
+    for k in ["files", "files_ignore"] {
+        let Some(t) = arg(k) else { continue };
+        ours(&t)?;
+        out.extend(listed(&t).into_iter().map(|p| (p, false)));
+    }
+    if let Some(t) = arg("files_yaml") {
+        ours(&t)?;
+        let doc: Y = serde_yaml_ng::from_str(&t).map_err(|e| format!("its files_yaml doesn't parse: {e}"))?;
+        for v in doc.as_mapping().into_iter().flat_map(|m| m.values()) {
+            let mut rs = Vec::new();
+            rules(v, &[], &mut rs);
+            out.extend(rs.into_iter().map(|(p, _)| (p, false)));
+        }
+    }
+    Ok(out)
+}
+
+/// A list of patterns written as text: one per line, or with commas.
+fn listed(t: &str) -> Vec<String> {
+    t.split(['\n', ','])
+        .map(|l| l.trim().trim_start_matches("- ").trim().trim_matches(['"', '\'']).to_string())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect()
 }
 
 /// Whether gittem works out this action's outputs itself.

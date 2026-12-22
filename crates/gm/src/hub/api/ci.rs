@@ -200,6 +200,23 @@ pub(super) async fn ci_times(State(hub): State<SharedHub>, Query(q): Query<CiTim
     Json(serde_json::json!({ "times": t, "text": text })).into_response()
 }
 
+/// Gaps in the workflow files (I18): files no job checks, filters that match nothing, steps that
+/// are unsafe or never run. Read from the project's checkout, not from GitHub.
+pub(super) async fn ci_check(State(hub): State<SharedHub>, Query(q): Query<CiReportQ>) -> Response {
+    let p = match project_or_cwd(&hub, q.project.as_deref(), q.cwd.as_deref()) {
+        Ok(p) => p,
+        Err(e) => return project_err(e),
+    };
+    let root = p.path.clone();
+    match tokio::task::spawn_blocking(move || crate::verify::audit::audit(&root)).await {
+        Ok(a) => {
+            let text = a.render();
+            Json(serde_json::json!({ "check": a, "text": text })).into_response()
+        }
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
 /// Escapes (L9): failures on the default branch the merged PRs' checks didn't catch, over the last
 /// `days` (default 14, at most 60). Kept for 10 minutes.
 pub(super) async fn ci_escapes(State(hub): State<SharedHub>, Query(q): Query<CiTimesQ>) -> Response {

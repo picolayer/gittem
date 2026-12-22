@@ -5,8 +5,40 @@ use serde_yaml_ng::Value as Y;
 
 use super::expr::scalar;
 
-fn glob(p: &str) -> Option<globset::GlobMatcher> {
-    globset::GlobBuilder::new(p).literal_separator(true).build().ok().map(|g| g.compile_matcher())
+/// A pattern in GitHub's own syntax for branches and paths. `**` crosses folders wherever it
+/// stands (`**.js` is every .js file), and `?` and `+` repeat the character before them.
+pub(super) fn glob(p: &str) -> Option<regex::Regex> {
+    let mut re = String::from("^");
+    let mut rest = p;
+    while let Some(c) = rest.chars().next() {
+        let mut n = c.len_utf8();
+        match c {
+            '*' if rest.starts_with("**/") => {
+                re.push_str("(?:.*/)?");
+                n = 3;
+            }
+            '*' if rest.starts_with("**") => {
+                re.push_str(".*");
+                n = 2;
+            }
+            '*' => re.push_str("[^/]*"),
+            '?' | '+' if re.len() > 1 => re.push(c),
+            '[' => {
+                let end = rest.find(']')?;
+                re.push_str(&rest[..=end]);
+                n = end + 1;
+            }
+            '\\' => {
+                let next = rest[1..].chars().next()?;
+                re.push_str(&regex::escape(&next.to_string()));
+                n += next.len_utf8();
+            }
+            _ => re.push_str(&regex::escape(&c.to_string())),
+        }
+        rest = &rest[n..];
+    }
+    re.push('$');
+    regex::Regex::new(&re).ok()
 }
 
 /// Whether `file` passes a list of patterns, `!` excluding: the last matching pattern decides.
@@ -34,13 +66,7 @@ pub(super) fn strings(v: Option<&Y>) -> Option<Vec<String>> {
 /// Ok when a pull request with these changed files starts the workflow; Err with why not.
 /// Whether a branch filter (`branches` / `branches-ignore`) lets `branch` through.
 fn branch_ok(c: Option<&Y>, branch: &str) -> bool {
-    let pat = |p: &str| {
-        globset::GlobBuilder::new(p)
-            .literal_separator(true)
-            .build()
-            .ok()
-            .is_some_and(|g| g.compile_matcher().is_match(branch))
-    };
+    let pat = |p: &str| glob(p).is_some_and(|g| g.is_match(branch));
     if let Some(b) = strings(c.and_then(|c| c.get("branches"))) {
         return matches_with(&b, pat);
     }
@@ -146,6 +172,10 @@ mod tests {
         assert!(on("{pull_request: {paths: ['src/**']}}").is_ok());
         assert!(on("{pull_request: {paths: ['rust/**']}}").is_err());
         assert!(on("{pull_request: {paths: ['src/**', '!src/*.py']}}").is_err());
+        assert!(on("{pull_request: {paths: ['**.py']}}").is_ok(), "`**` crosses folders wherever it stands");
+        assert!(on("{pull_request: {paths: ['*.py']}}").is_err());
+        assert!(on("{pull_request: {paths: ['**/*.pyi?']}}").is_ok(), "`?` makes the i optional");
+        assert!(on("{pull_request: {paths: ['/src/**']}}").is_err());
         assert!(on("{pull_request: {paths-ignore: ['docs/**']}}").is_ok());
         assert!(
             started(

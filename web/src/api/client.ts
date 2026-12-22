@@ -36,6 +36,7 @@ import type {
   ForgeView,
   GithubUsage,
   CiReport,
+  CiCheck,
   CiEscapes,
   CiTimes,
   ModuleGraph,
@@ -327,6 +328,10 @@ export const api = {
       method: "POST",
     })
   },
+  ciCheck: (project?: string | null) =>
+    request<{ check: CiCheck; text: string }>(
+      scoped("/api/ci/check", project ?? currentProject)
+    ),
   ciEscapes: (days: number, project?: string | null) =>
     request<{ escapes: CiEscapes; text: string }>(
       scoped(`/api/ci/escapes?days=${days}`, project ?? currentProject)

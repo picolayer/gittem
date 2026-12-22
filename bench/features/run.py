@@ -19,6 +19,8 @@ Checks (see README.md for what each one asserts):
             one more, one fewer and a file gone, a typo in its paths and a wrong example
   dropped   real merged pull requests, judged as they were just before their merge: how many delete or
             rewrite a file their base had changed since they started (the repositories in HISTORY)
+  ci        gaps in the repository's own workflows, then four gaps planted in a copy: each must be found
+            and nothing else new
   references  find_references' string uses against a scan of our own, its time, a wrong argument
             refused, check_changes without a checks file, and files a long line used to drop
   ready     whether open pull requests are ready to merge (AS16; GitHub, read-only)
@@ -53,7 +55,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "dropped", "references", "deploys", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "dropped", "ci", "references", "deploys", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -1376,6 +1378,71 @@ def check_dropped(gm, work, name, r, merges=700, recent=40):
             "missed": missed, "ms": statistics.median(took) if took else 0, "pass": bool(ask) and not wrong and not missed}
 
 
+def check_ci(gm, work, name, r):
+    """`gm ci check` on the repository's own workflows, then on a copy with one gap of each kind
+    planted. Every finding on the pinned commit was read by hand: CI_FALSE has the ones that are wrong."""
+    src = pristine(work, name, r)
+    if not list((src / ".github/workflows").glob("*.y*ml")):
+        return None
+    run = work / "run" / STAMP / name / "ci"
+    run.mkdir(parents=True, exist_ok=True)
+    co = run / "co"
+    sh(["git", "clone", "-q", "--shared", str(src), str(co)])
+    env = dict(os.environ, GITTEM_HOME=str(run / "home"), GITTEM_HUB="http://127.0.0.1:9", RUST_LOG="warn")
+
+    def ask():
+        t = time.time()
+        d = json.loads(sh([gm, "ci", "check", "--json", "--repo", str(co)], env=env, check=False))
+        return d, (time.time() - t) * 1000
+
+    d, ms = ask()
+    key = lambda f: (f["rule"], f["file"], f["about"])
+    own = {key(f) for f in d["findings"]}
+    (co / ".github/workflows/gm-planted.yml").write_text(CI_PLANTED)
+    git(co, "add", "-A")
+    new = {key(f) for f in ask()[0]["findings"]} - own
+    w = ".github/workflows/gm-planted.yml"
+    want = {("dead-filter", w, "gm-nowhere/**"), ("injection", w, "github.head_ref"), ("never-runs", w, "gm-down"), ("weak-gate", w, "gm-green")}
+    shutil.rmtree(co, ignore_errors=True)
+    false = [k for k in own if (name, *k) in CI_FALSE]
+    return {"repo": name, "workflows": d["workflows"], "files": d["files"], "checked": d["checked"], "findings": sorted(own), "false": false,
+            "not_checked": d["not_checked"], "planted": len(new & want), "of": len(want), "extra": sorted(new - want), "ms": ms, "pass": new == want}
+
+
+# Findings on the pinned commits that turned out wrong when read, as (repo, rule, file, about).
+CI_FALSE = set()
+CI_PLANTED = """on:
+  pull_request:
+    types: [opened, synchronize, closed]
+    paths: ['**', 'gm-nowhere/**']
+jobs:
+  gm-build:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "${{ github.head_ref }}" && make
+  gm-test:
+    needs: gm-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make test
+  gm-down:
+    needs: gm-build
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./down.sh
+  gm-green:
+    needs: gm-test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: exit ${{ contains(needs.*.result, 'failure') && 1 || 0 }}
+"""
+
+
 def forge_checkout(work, name, r):
     d = work / "forge" / name
     if not (d / ".git").exists():
@@ -1575,6 +1642,12 @@ def md_summary(results):
         for x in dr:
             L.append(f"| {x['repo']} | {x['branches']} | {x['flagged']} | {len(x['files'])} | {len(x['wrong']) or 'none'} | {len(x['missed']) or 'none'} | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
         L.append("")
+    cc = [x for x in results.get("ci", []) if x]
+    if cc:
+        L += ["### Gaps in CI", "", "| repo | workflows | files a job checks | findings | false | planted found | extra | time | pass |", "|---|---|---|---|---|---|---|---|---|"]
+        for x in cc:
+            L.append(f"| {x['repo']} | {x['workflows']} | {x['checked']} of {x['files']} | {len(x['findings'])} | {len(x['false']) or 'none'} | {x['planted']} of {x['of']} | {len(x['extra']) or 'none'} | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
+        L.append("")
     rf = [x for x in results.get("references", []) if x]
     if rf:
         L += ["### References", "", "| repo | find_references p50 | string uses listed / scanned | outside code listed / scanned | answers with qualified callers | wrong argument refused | check_changes without config | long-line files / minified now |",
@@ -1621,7 +1694,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "dropped", "references", "deploys", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "dropped", "ci", "references", "deploys", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -1644,7 +1717,7 @@ def main():
     feats = args.feature or FEATURES
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
-    results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "dropped": [], "references": [],
+    results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "dropped": [], "ci": [], "references": [],
                "deploys": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
@@ -1688,6 +1761,8 @@ def main():
             steps.append(("setup", lambda p: check_setup(gm, work, name, r)))
         if "dropped" in feats and name in HISTORY:
             steps.append(("dropped", lambda p: check_dropped(gm, work, name, r)))
+        if "ci" in feats:
+            steps.append(("ci", lambda p: check_ci(gm, work, name, r)))
         if "rules" in feats:
             steps.append(("rules", lambda p: check_rules(gm, work, name, r)))
         if "references" in feats:

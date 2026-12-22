@@ -393,6 +393,55 @@ full_suite: ["release/*"]       # PRs into these never skip
 
 Pushes never skip, so the full suite runs on every push to the default branch. A file that doesn't parse, such as one with a misspelled key, skips nothing. `gm ci escapes` shows what that full suite caught and the pull requests' checks didn't.
 
+### `gm ci check`
+
+Gaps in CI, before they let something through. It reads the workflow files and asks what they do with every tracked source file, not only with the ones a pull request happens to change. Nothing is sent to GitHub and no hub is needed.
+
+```
+gm ci check [--json] [--repo DIR]
+```
+
+```
+$ gm ci check
+4 workflows, 310 of 322 source files start a job that checks them: 2 to fix.
+
+dead-filter
+  .github/workflows/ci.yml:14: the filter `libs/parser/**` matches no tracked file: a folder that was renamed or removed, or a typo.
+
+unchecked-files
+  workers: a change to 12 source files in `workers/` starts no job that checks it (`workers/mail.py`, `workers/queue.py`, `workers/retry.py`, …).
+```
+
+| Rule | What it finds |
+|---|---|
+| `unchecked-files` | Source files whose change starts no job on a pull request that checks the code out and runs something, by folder. A job that only works out which others run doesn't count. |
+| `dead-filter` | A pattern in `paths:`, `paths-ignore:`, `dorny/paths-filter` or `tj-actions/changed-files` that matches no tracked file. |
+| `negated-filter` | A `!` pattern that does the opposite of what it says: in `dorny/paths-filter`, `!docs/**` matches everything outside `docs/` unless `predicate-quantifier: every` is set. And `paths:` with only `!` patterns, which never starts the workflow. |
+| `injection` | A pull request's, issue's or comment's own text (title, body, branch name) as `${{ … }}` in a `run:` script, a composite action's or `actions/github-script`'s: whoever writes it runs commands in the job. |
+| `never-runs` | A job that needs a job which is skipped each time its own condition holds, such as one for closed pull requests that needs a build skipped on close. |
+| `weak-gate` | A last job that passes when another failed: it takes `skipped` for passed and doesn't need every job whose failure skips others, or it has no `if: always()`, so it is skipped itself, which counts as passed. |
+| `missing-tool` | In a workflow no pull request or push starts: a step that uses a tool (`uv`, `pnpm`, `poetry`, `bun`, …) before anything installs it, on GitHub's own runners. |
+| `actionlint/…`, `zizmor/…` | Where [actionlint](https://github.com/rhysd/actionlint) or [zizmor](https://github.com/zizmorcore/zizmor) is installed, its findings: actionlint's on untrusted text, patterns and `needs:`, and zizmor's warnings and errors. A problem they and gittem both find is listed once. |
+
+When some files have jobs of their own and others are checked only by the jobs that run for every change (a linter, say), it says which folders those are. That can be right, and it's also what a new folder looks like when nobody added it to a filter.
+
+What only CI can work out, such as a filter's list that a script puts together, is listed under "Not checked" and is neither a finding nor a pass. Conditions are read as in [`gm verify`](#gm-verify).
+
+Exit code: `1` with something to fix, `2` when there was nothing it could check (no workflows, or none that can be read), else `0`.
+
+Exceptions go in `.gittem/project.yaml`, each with a reason; one without a reason doesn't apply, and one that covers nothing any more is named:
+
+```yaml
+ci:
+  allow:
+    - rule: unchecked-files
+      path: examples          # a glob over the finding's file or folder
+      reason: built by hand before a release
+    - rule: dead-filter
+      about: 'generated/**'   # the job, pattern or expression, as --json has it
+      reason: only on release branches
+```
+
 ### `gm ci escapes`
 
 Failures CI found on the default branch that the merged pull request's own checks didn't. For each workflow that went from green to red on a push in the last `--days` (default 14), it finds the pull requests merged in between, reads the failed jobs' logs for the failing tests and says why the PR's checks missed it:
@@ -1356,6 +1405,11 @@ context:               # what the context engine tells agents (gm context)
                        # machines), all (also a hub on this machine or a demo, labelled) or off
   agent_rules: true    # before a file is read or edited, this repository's rule files for it
                        # (.claude/rules with paths:, nested CLAUDE.md and AGENTS.md, ...)
+ci:                    # gm ci check: findings that are fine here
+  allow:
+    - rule: unchecked-files
+      path: examples         # a glob over the finding's file or folder; or `about:`
+      reason: built by hand  # required
 verify:                # gm verify
   undecided_jobs: run  # jobs whose condition only CI can work out (a script's outputs): run (default) or skip
   side_effects:        # more commands with side effects (regular expressions), left out unless --allow-side-effects

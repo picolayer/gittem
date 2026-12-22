@@ -184,3 +184,26 @@ export interface Quarantined {
   /** Where they were read from (`origin/main`), or why nothing could be. */
   from: string
 }
+
+export interface CiFinding {
+  rule: string
+  file: string
+  /** 0 when it isn't about one line. */
+  line: number
+  about: string
+  text: string
+}
+
+/** Gaps in the workflow files: `gm ci check`. */
+export interface CiCheck {
+  workflows: number
+  files: number
+  checked: number
+  /** Files only the jobs that run for every change check. */
+  only_general?: { files: number; jobs: string[]; folders: [string, number][] }
+  findings: CiFinding[]
+  allowed: [CiFinding, string][]
+  not_checked: string[]
+  notes: string[]
+  error: string | null
+}

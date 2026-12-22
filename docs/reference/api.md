@@ -150,6 +150,7 @@ interface Symbol {
 | GET | `/api/ci/failure?run=&branch=&pr=&project=&cwd=` | Why a CI run failed, see [Why CI failed](#why-ci-failed-apicifailure) |
 | GET | `/api/ci/report?days=&project=&cwd=` | Where the time goes between push and merge, see [CI wait report](#ci-wait-report-apicireport) |
 | GET | `/api/ci/times?run=&days=&project=&cwd=` | Where CI runs' time goes, by job, and uneven shards, see [CI run times](#ci-run-times-apicitimes) |
+| GET | `/api/ci/check?project=&cwd=` | Gaps in the workflow files, see [Gaps in CI](#gaps-in-ci-apicicheck) |
 | GET | `/api/ci/escapes?days=&project=&cwd=` | Failures on the default branch that the merged PRs' checks missed, and why, see [Escapes](#escapes-apiciescapes) |
 | GET | `/api/ci/flaky?days=&project=&cwd=` | Tests that failed in CI and passed on a re-run of the same commit, see [Flaky in CI](#flaky-in-ci-apiciflaky) |
 | GET | `/api/ci/quarantined?project=&cwd=` | `{ tests: { test, owner, issue?, since?, why? }[], from }`: the [quarantined tests](cli.md#gm-ci-quarantine) as the default branch has them (a branch can't quarantine its own failures); `from` is the revision read, or why none could be |
@@ -510,6 +511,21 @@ interface CiFlakyView { flaky: {
 ```
 
 `GET /api/ci/failure` adds a line for each failing test on this list ("Known flaky in CI: …"). So does a `ci_failed` event's `failure`.
+
+## Gaps in CI (`/api/ci/check`)
+
+What [`gm ci check`](cli.md#gm-ci-check) finds in the project's checkout, shown on the **CI wait** page. `text` is what the command prints.
+
+```ts
+interface CiCheckView { check: {
+    workflows: number; files: number; checked: number;   // source files, and those a job checks
+    only_general?: { files: number; jobs: string[]; folders: [string, number][] };
+    findings: { rule: string; file: string; line: number; about: string; text: string }[];   // line 0: not about one line
+    allowed: [Finding, string][];      // with the exception's reason
+    not_checked: string[]; notes: string[];
+    error: string | null;              // nothing could be checked, and why
+  }; text: string }
+```
 
 ## Escapes (`/api/ci/escapes`)
 

@@ -46,6 +46,11 @@ pub(super) struct Ctx<'a> {
     pub(super) known: &'a Vars,
 }
 
+/// In `Ctx::known`: nothing is assumed about the run beyond what `known` holds.
+pub(super) const ONLY_KNOWN: &str = "*only-known*";
+/// With [`ONLY_KNOWN`]: whether the pull request was merged.
+pub(super) const MERGED: &str = "*merged*";
+
 /// Keys of a `pull_request` event's payload when a branch is pushed to (`synchronize`). Every
 /// other `github.event.<key>` (`schedule`, `inputs`, `workflow_run`, `release`, …) is null.
 const PR_EVENT_KEYS: &[&str] = &[
@@ -254,6 +259,12 @@ fn lookup(id: &str, c: &Ctx) -> V {
         return v;
     }
     let (head, rest) = id.split_once('.').unwrap_or((id, ""));
+    if c.known.contains_key(ONLY_KNOWN) && !matches!(head, "true" | "false" | "null") {
+        return match (id, c.known.get(MERGED)) {
+            ("github.event.pull_request.merged", Some(m)) => V::B(m == "true"),
+            _ => V::Unknown,
+        };
+    }
     let s = |x: &str| V::S(x.to_string());
     match head {
         "true" if rest.is_empty() => V::B(true),
