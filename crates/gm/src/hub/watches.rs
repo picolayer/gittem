@@ -24,8 +24,10 @@ use serde::{Deserialize, Serialize};
 
 use super::SharedHub;
 use crate::sysdetect::now_ms;
+use past_list::{Asked, due};
 
 mod already;
+mod past_list;
 pub mod ready;
 mod seen;
 pub use already::already;
@@ -606,7 +608,12 @@ fn pr_transitions(hub: &SharedHub, project: &str, p: &crate::forge::ChangeReques
     }
 }
 
-fn tick(hub: &SharedHub, rt: &tokio::runtime::Handle, last_fetch: &mut HashMap<String, std::time::Instant>) {
+fn tick(
+    hub: &SharedHub,
+    rt: &tokio::runtime::Handle,
+    last_fetch: &mut HashMap<String, std::time::Instant>,
+    asked: &mut Asked,
+) {
     let watched = hub.watches.watched_projects();
     for p in hub.projects() {
         let id = p.id.clone();
@@ -644,8 +651,10 @@ fn tick(hub: &SharedHub, rt: &tokio::runtime::Handle, last_fetch: &mut HashMap<S
             }
             ask.sort_unstable();
             ask.dedup();
-            for n in ask.into_iter().take(10) {
-                if let Ok(pr) = rt.block_on(crate::forge::pull_by_number(&p.path, n)) {
+            let watched: HashSet<u64> = hub.watches.watched_prs(&id).into_iter().map(|(n, _)| n).collect();
+            let ask = due(&id, ask, &watched, asked, std::time::Instant::now());
+            if !ask.is_empty() {
+                for (n, pr) in rt.block_on(crate::forge::pulls_by_number(&p.path, &ask)).unwrap_or_default() {
                     let key = (id.clone(), n);
                     let first = !hub.watches.inner.lock().unwrap().prs.contains_key(&key);
                     if first {
@@ -856,12 +865,12 @@ pub fn spawn(hub: SharedHub) {
     std::thread::Builder::new()
         .name("gm-watches".into())
         .spawn(move || {
-            let mut last_fetch = HashMap::new();
+            let (mut last_fetch, mut asked) = (HashMap::new(), Asked::new());
             // Let the first forge fetch and worktree scan land: they are compared with what was
             // seen before a restart, or become the baseline.
             std::thread::sleep(Duration::from_secs(8));
             loop {
-                tick(&hub, &rt, &mut last_fetch);
+                tick(&hub, &rt, &mut last_fetch, &mut asked);
                 ready::tick(&hub, &rt);
                 hub.watches.save_seen();
                 for _ in 0..40 {

@@ -79,3 +79,13 @@ async fn the_person_reads_what_an_app_cannot_see() {
     let g = GitHub::test(&url, &[("app2", Kind::App)], Need::Now);
     assert_eq!(g.get("/gone").await.unwrap_err(), "GitHub: Not Found");
 }
+
+#[test]
+fn a_missing_pull_request_is_not_a_repository_an_app_cannot_see() {
+    let error =
+        |kind: &str, path: Value| json!({ "errors": [{ "type": kind, "path": path, "message": kind }], "data": {} });
+    assert_eq!(denied(&error("NOT_FOUND", json!(["repository"]))), Some("NOT_FOUND"));
+    assert_eq!(denied(&error("NOT_FOUND", json!(["repository", "p7"]))), None);
+    assert_eq!(denied(&error("FORBIDDEN", json!(["repository", "projectsV2"]))), Some("FORBIDDEN"));
+    assert_eq!(denied(&json!({ "data": {} })), None);
+}

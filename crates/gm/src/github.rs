@@ -305,10 +305,7 @@ impl GitHub {
             return Err(if matches!(status, 401 | 403) { Failed::Access(m) } else { Failed::Other(m) });
         }
         // An app that isn't installed on the repository, or may not read a part of it.
-        let denied = v["errors"].as_array().and_then(|e| {
-            e.iter().find(|e| matches!(e["type"].as_str(), Some("NOT_FOUND" | "FORBIDDEN")))?["message"].as_str()
-        });
-        match denied {
+        match denied(&v) {
             Some(m) if a.kind == Kind::App && i.accounts.len() > 1 => Err(Failed::Access(m.to_string())),
             _ => Ok(v),
         }
@@ -409,6 +406,17 @@ async fn accounts(repo: &RepoRef) -> Vec<Account> {
         out.push(Account { id, kind: Kind::Person, sees, source, token });
     }
     out
+}
+
+/// What a GraphQL answer says the account may not read: a part it has no permission for, or the
+/// repository itself. A pull request that isn't there is missing for every account.
+fn denied(v: &Value) -> Option<&str> {
+    let e = v["errors"].as_array()?.iter().find(|e| match e["type"].as_str() {
+        Some("FORBIDDEN") => true,
+        Some("NOT_FOUND") => e["path"].as_array().is_none_or(|p| p.len() < 2),
+        _ => false,
+    })?;
+    e["message"].as_str()
 }
 
 fn parse(body: Vec<u8>) -> Result<Value, String> {

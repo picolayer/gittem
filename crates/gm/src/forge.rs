@@ -432,18 +432,20 @@ pub async fn pulls_for_branches(path: &Path, branches: &[String]) -> Result<Hash
     Ok(out)
 }
 
-/// One pull request by number, whatever its state.
-pub async fn pull_by_number(path: &Path, number: u64) -> Result<ChangeRequest, String> {
-    let gh = GitHub::open(path, "one pull request", Need::Now).await?;
-    let query = format!(
-        "query($o: String!, $n: String!, $num: Int!) {{ repository(owner: $o, name: $n) {{ pullRequest(number: $num) {{ {PULL_FIELDS} }} }} }}"
-    );
-    let v = gh.graphql(&query, &json!({ "o": gh.repo().owner, "n": gh.repo().name, "num": number })).await?;
-    let p = &v["data"]["repository"]["pullRequest"];
-    if p.is_null() {
-        return Err(format!("no pull request #{number}"));
+/// Pull requests by number, whatever their state, in one request per 40. Numbers that are none are
+/// left out.
+pub async fn pulls_by_number(path: &Path, numbers: &[u64]) -> Result<Vec<(u64, ChangeRequest)>, String> {
+    let gh = GitHub::open(path, "pull requests by number", Need::Now).await?;
+    let mut out = Vec::new();
+    for chunk in numbers.chunks(40) {
+        let fields: String =
+            chunk.iter().map(|n| format!("p{n}: pullRequest(number: {n}) {{ {PULL_FIELDS} }} ")).collect();
+        let query = format!("query($o: String!, $n: String!) {{ repository(owner: $o, name: $n) {{ {fields} }} }}");
+        let v = gh.graphql(&query, &json!({ "o": gh.repo().owner, "n": gh.repo().name })).await?;
+        let found = |n: &u64| Some(&v["data"]["repository"][format!("p{n}")]).filter(|p| p.is_object());
+        out.extend(chunk.iter().filter_map(|n| Some((*n, parse_pull(found(n)?)))));
     }
-    Ok(parse_pull(p))
+    Ok(out)
 }
 
 async fn github(gh: &GitHub) -> Result<ForgeView, String> {

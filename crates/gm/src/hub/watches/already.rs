@@ -12,7 +12,9 @@ pub async fn already(hub: SharedHub, w: Watch, head: Option<String>, head_branch
     // A checkout's commit says something only about its own branch.
     let mine = |branch: &str| head_branch.as_deref() == Some(branch);
     let pr = match (w.pr, &w.branch) {
-        (Some(n), _) => crate::forge::pull_by_number(&path, n).await.ok(),
+        (Some(n), _) => {
+            crate::forge::pulls_by_number(&path, &[n]).await.ok().and_then(|mut v| v.pop()).map(|(_, pr)| pr)
+        }
         (None, Some(b)) => {
             crate::forge::pulls_for_branches(&path, std::slice::from_ref(b)).await.ok().and_then(|mut m| m.remove(b))
         }
