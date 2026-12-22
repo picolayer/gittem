@@ -1,0 +1,14 @@
+[package]
+name = "oxc-parse-share"
+version = "0.0.0"
+edition = "2024"
+[workspace]
+[dependencies]
+oxc_linter = { path = "../../../../oxc/crates/oxc_linter" }
+oxc_parser = { path = "../../../../oxc/crates/oxc_parser" }
+oxc_semantic = { path = "../../../../oxc/crates/oxc_semantic" }
+oxc_allocator = { path = "../../../../oxc/crates/oxc_allocator" }
+oxc_span = { path = "../../../../oxc/crates/oxc_span" }
+rustc-hash = "2"
+[profile.release]
+lto = "thin"

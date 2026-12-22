@@ -31,7 +31,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **Shared parse cache**: parsed trees are cached by content and reused across checkouts and teammates ([team](guide/team.md#shared-cache)).
 - [x] **Change impact**: traces the current change to the symbols, files and tests it affects ([api](reference/api.md#change-impact-apicodechanges)).
 - [x] **Services map**: the deployable units (services, apps, lambdas, jobs, infrastructure) and which calls which ([codebase](guide/codebase.md#services)).
-- [ ] **Syntax trees for type checkers and linters**: hand gittem's parsed trees to tsc, ty, ruff, rustc and the oxc tools so they skip parsing ([#1](https://github.com/picolayer/gittem/issues/1)).
+- **Not planned: syntax trees for type checkers and linters.** Measured: parsing is 2–11% of a type check, about a fifth of a cold lint, and under a millisecond after an edit, so handing tools gittem's trees saves little ([measurements](../bench/parse-share/README.md), [#1](https://github.com/picolayer/gittem/issues/1)).
 - [ ] **Type-resolved references**: references by type, not only by name ([codebase](guide/codebase.md#code)).
 
 ## Tools, tests and coverage

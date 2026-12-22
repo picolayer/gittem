@@ -1,0 +1,12 @@
+[package]
+name = "ruff-parse-share"
+version = "0.0.0"
+edition = "2024"
+[workspace]
+[dependencies]
+ruff_linter = { path = "../../../../ruff/crates/ruff_linter" }
+ruff_python_parser = { path = "../../../../ruff/crates/ruff_python_parser" }
+ruff_python_ast = { path = "../../../../ruff/crates/ruff_python_ast" }
+ruff_python_formatter = { path = "../../../../ruff/crates/ruff_python_formatter" }
+[profile.release]
+lto = "thin"
