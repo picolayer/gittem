@@ -109,6 +109,40 @@
     tr.me td.bar span { background: var(--ink); }
     .bars tbody tr:hover, .bars tbody tr:focus-visible { background: var(--surface-2); outline: none; }
 
+    /* Lines over time: drawn by bench/features/history.py. */
+    figure { margin: 0 0 16px; padding: 16px; background: var(--surface); border: 1px solid var(--line); }
+    figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin: 0 0 16px; font: 12px/1.5 var(--mono); color: var(--muted); }
+    figcaption b { color: var(--ink); white-space: nowrap; }
+    .plot { position: relative; padding-left: 64px; }
+    .plot svg { display: block; width: 100%; height: 120px; overflow: visible; }
+    .plot path { fill: none; vector-effect: non-scaling-stroke; }
+    .plot .g { stroke: var(--line); stroke-width: 1; }
+    .plot .more { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 4; }
+    .plot .l { stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+    .plot .p { stroke: var(--ink); stroke-width: 8; stroke-linecap: square; }
+    .plot .hit { fill: transparent; }
+    .plot .hit:hover { fill: var(--ink); fill-opacity: 0.08; }
+    .plot .y, .plot .y0 { position: absolute; left: 0; width: 56px; text-align: right; font: 11px/1 var(--mono); color: var(--muted); }
+    .plot .y { top: -5px; }
+    .plot .y0 { bottom: -5px; }
+    .x { display: flex; justify-content: space-between; gap: 16px; margin: 12px 0 0; padding-left: 64px; font: 11px/1.5 var(--mono); color: var(--muted); }
+    details { margin: 0 0 16px; }
+    summary { width: fit-content; padding: 4px 0; font: 12px var(--mono); letter-spacing: 0.04em; color: var(--ink-2); cursor: pointer; }
+    details[open] summary { margin-bottom: 8px; }
+
+    /* The three headline comparisons. */
+    .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 0 0 16px; }
+    .trio figure { margin: 0; }
+    .trio figcaption { display: block; min-height: 54px; }
+    .trio figcaption b { display: block; font: 600 15px/1.4 var(--sans); white-space: normal; }
+    .trio dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; font-size: 13px; }
+    .trio dt { color: var(--ink-2); }
+    .trio dd { margin: 0; font: 13px/1.5 var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+    .trio i { grid-column: 1 / -1; height: 10px; margin-bottom: 8px; width: max(2px, calc(var(--v) * 100%)); background: var(--bar); }
+    .trio .me { color: var(--ink); font-weight: 700; }
+    .trio .me + i, .trio .me + dd + i { background: var(--ink); }
+    @media (max-width: 820px) { .trio { grid-template-columns: 1fr; } .trio figcaption { min-height: 0; } }
+
     .behind { margin: 0 0 16px; padding: 16px 20px; max-width: 760px; background: var(--surface); border-left: 3px solid var(--ink); font-size: 15px; color: var(--ink-2); }
     .behind b { display: block; margin-bottom: 4px; font: 600 11px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); }
     .behind ul { margin: 0; padding-left: 18px; }
@@ -192,6 +226,34 @@
     <section id="glance">
       <div class="label">Summary</div>
       <h2>At a glance</h2>
+      <div class="trio">
+        <figure>
+          <figcaption><b>Tokens to read one function</b>40 functions, lower is better</figcaption>
+          <dl>
+            <dt class="me">gittem</dt><dd class="me">10,265</dd><i style="--v:0.028"></i>
+            <dt>ripgrep, then 120 lines</dt><dd>35,007</dd><i style="--v:0.096"></i>
+            <dt>ripgrep, then the file</dt><dd>365,349</dd><i style="--v:1.000"></i>
+          </dl>
+        </figure>
+        <figure>
+          <figcaption><b>Finding every caller</b>F1 against gopls, mean of 2 Go repositories, higher is better; the two best others of 9, and grep</figcaption>
+          <dl>
+            <dt class="me">gittem</dt><dd class="me">0.98</dd><i style="--v:1.000"></i>
+            <dt>Serena</dt><dd>0.87</dd><i style="--v:0.883"></i>
+            <dt>CBM</dt><dd>0.85</dd><i style="--v:0.863"></i>
+            <dt>grep</dt><dd>0.12</dd><i style="--v:0.123"></i>
+          </dl>
+        </figure>
+        <figure>
+          <figcaption><b>A worktree ready to build</b>median of 5 repositories, lower is better</figcaption>
+          <dl>
+            <dt class="me">gittem</dt><dd class="me">0.82 s</dd><i style="--v:0.032"></i>
+            <dt>clove</dt><dd>0.94 s</dd><i style="--v:0.037"></i>
+            <dt>rift</dt><dd>16.5 s</dd><i style="--v:0.642"></i>
+            <dt>git worktree</dt><dd>25.7 s</dd><i style="--v:1.000"></i>
+          </dl>
+        </figure>
+      </div>
       <div class="scroll">
         <table class="glance">
           <thead><tr><th scope="col">What an agent needs</th><th scope="col">gittem</th><th scope="col">Compared with</th><th scope="col">Result</th><th scope="col">Where gittem is behind</th></tr></thead>
@@ -266,6 +328,7 @@
           </tbody>
         </table>
       </div>
+      <details><summary>Show the table: per repository</summary>
       <div class="scroll">
         <table class="wide">
           <caption>Per repository</caption>
@@ -279,6 +342,7 @@
           </tbody>
         </table>
       </div>
+      </details>
       <p>The window is cheaper than the whole file, but it can cut a long function short or hold several short ones. <code>ast_search</code> doesn't save tokens the same way: it returns only the code that has the shape asked for, where grep returns every line that mentions it.</p>
       <p>This benchmark's first run left three questions unanswered. They're fixed: functions only generated code defines (prometheus's <code>*.pb.go</code>) are read on request, code inside a Rust macro's braces (tokio's <code>cfg_rt_multi_thread! { … }</code>) is indexed, and <code>ast_search</code> pages past 500 matches with <code>offset</code>.</p>
       <div class="behind"><b>Where gittem is behind</b><ul>
@@ -516,6 +580,7 @@
       <div class="label">conflicts</div>
       <h2>Work that breaks other work</h2>
       <p class="what">One worktree removes a definition while another starts using it. Without gittem, nobody finds out until both merge and the build fails. On each repository, gittem had to flag the removal while both were still in progress, name both sources in the agent's after-edit hook, and stay silent about names defined three or more times.</p>
+      <details><summary>Show the table: all 39 repositories</summary>
       <div class="scroll">
         <table>
           <thead><tr><th scope="col">Repository</th><th scope="col">Languages</th><th scope="col" class="n">Removals detected</th><th scope="col" class="n">Flagged after</th></tr></thead>
@@ -562,6 +627,7 @@
           </tbody>
         </table>
       </div>
+      </details>
       <p>A use in an edited tracked file and one in a new file not yet added to git were both flagged on every repository, and an edit that kept every definition said nothing. On a private repository, likely conflicts between pull requests were scored against real merges: see <a href="#private">below</a>.</p>
       <div class="behind"><b>Where gittem is behind</b><ul>
         <li>hugo's misses are JavaScript it ships: minified bundles, where one line holds many functions, and the <code>#private</code> methods of a generated stemmer. Its Go is read in full, constants continued in a <code>const (</code> block included (they were 52%). guava defines nearly every name twice (its <code>android/</code> mirror), so there was nothing defined once to remove.</li>
@@ -626,8 +692,40 @@
     <section id="over-time">
       <div class="label">over time</div>
       <h2>How each feature improved</h2>
-      <p class="what">Every run of <a href="https://github.com/picolayer/gittem/tree/main/bench/features">bench/features</a> on pinned public repositories, by day: how fast each feature answers and how much it finds. A day carries each repository's latest result forward, and says how many repositories it covers. The raw rows are <a href="https://github.com/picolayer/gittem/blob/main/bench/features/history.jsonl">history.jsonl</a>.</p>
+      <p class="what">Every run of <a href="https://github.com/picolayer/gittem/tree/main/bench/features">bench/features</a> on pinned public repositories, run by run: how fast each feature answers and how much it finds. A point carries each repository's latest result forward, so a run of three repositories still counts the others. The raw rows are <a href="https://github.com/picolayer/gittem/blob/main/bench/features/history.jsonl">history.jsonl</a>.</p>
       <h3>Work that breaks other work</h3>
+      <figure class="line">
+        <figcaption>Removals detected, median repository (higher is better) <b>79.5% → 93.9%</b></figcaption>
+        <div class="plot"><span class="y">100%</span><span class="y0">0</span>
+          <svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Removals detected, median repository (higher is better): 79.5% in the first of 20 runs, 93.9% in the latest">
+            <path class="g" d="M0 0H1000M0 50H1000M0 100H1000"/>
+            <path class="more" d="M550.0 0V100"/>
+            <path class="l" d="M25.0 20.5L75.0 81.6L125.0 20.0L175.0 7.9L225.0 5.6L275.0 5.6L325.0 4.4L375.0 4.4L425.0 7.1L475.0 5.6L525.0 5.6L575.0 7.4L625.0 7.4L675.0 7.4L725.0 7.1L775.0 6.4L825.0 6.4L875.0 6.4L925.0 6.4L975.0 6.1"/>
+            <path class="p" d="M25.0 20.5h0M75.0 81.6h0M125.0 20.0h0M175.0 7.9h0M225.0 5.6h0M275.0 5.6h0M325.0 4.4h0M375.0 4.4h0M425.0 7.1h0M475.0 5.6h0M525.0 5.6h0M575.0 7.4h0M625.0 7.4h0M675.0 7.4h0M725.0 7.1h0M775.0 6.4h0M825.0 6.4h0M875.0 6.4h0M925.0 6.4h0M975.0 6.1h0"/>
+            <rect class="hit" x="0.0" y="0" width="50.0" height="100" data-label="2026-12-19" data-tip="79.5% on 15 repositories"/>
+            <rect class="hit" x="50.0" y="0" width="50.0" height="100" data-label="2026-12-19" data-tip="18.4% on 15 repositories"/>
+            <rect class="hit" x="100.0" y="0" width="50.0" height="100" data-label="2026-12-19" data-tip="80% on 15 repositories"/>
+            <rect class="hit" x="150.0" y="0" width="50.0" height="100" data-label="2026-12-19" data-tip="92.1% on 15 repositories"/>
+            <rect class="hit" x="200.0" y="0" width="50.0" height="100" data-label="2026-12-19" data-tip="94.4% on 15 repositories"/>
+            <rect class="hit" x="250.0" y="0" width="50.0" height="100" data-label="2026-12-19" data-tip="94.4% on 15 repositories"/>
+            <rect class="hit" x="300.0" y="0" width="50.0" height="100" data-label="2026-12-19" data-tip="95.6% on 15 repositories"/>
+            <rect class="hit" x="350.0" y="0" width="50.0" height="100" data-label="2026-12-19" data-tip="95.6% on 15 repositories"/>
+            <rect class="hit" x="400.0" y="0" width="50.0" height="100" data-label="2026-12-20" data-tip="92.9% on 15 repositories"/>
+            <rect class="hit" x="450.0" y="0" width="50.0" height="100" data-label="2026-12-20" data-tip="94.4% on 15 repositories"/>
+            <rect class="hit" x="500.0" y="0" width="50.0" height="100" data-label="2026-12-20" data-tip="94.4% on 15 repositories"/>
+            <rect class="hit" x="550.0" y="0" width="50.0" height="100" data-label="2026-12-21" data-tip="92.6% on 39 repositories"/>
+            <rect class="hit" x="600.0" y="0" width="50.0" height="100" data-label="2026-12-21" data-tip="92.6% on 39 repositories"/>
+            <rect class="hit" x="650.0" y="0" width="50.0" height="100" data-label="2026-12-21" data-tip="92.6% on 39 repositories"/>
+            <rect class="hit" x="700.0" y="0" width="50.0" height="100" data-label="2026-12-21" data-tip="92.9% on 39 repositories"/>
+            <rect class="hit" x="750.0" y="0" width="50.0" height="100" data-label="2026-12-21" data-tip="93.6% on 39 repositories"/>
+            <rect class="hit" x="800.0" y="0" width="50.0" height="100" data-label="2026-12-21" data-tip="93.6% on 39 repositories"/>
+            <rect class="hit" x="850.0" y="0" width="50.0" height="100" data-label="2026-12-21" data-tip="93.6% on 39 repositories"/>
+            <rect class="hit" x="900.0" y="0" width="50.0" height="100" data-label="2026-12-21" data-tip="93.6% on 39 repositories"/>
+            <rect class="hit" x="950.0" y="0" width="50.0" height="100" data-label="2026-12-21" data-tip="93.9% on 39 repositories"/>
+          </svg></div>
+        <div class="x"><span>2026-12-19</span><span>20 runs · dashed: from 15 to 39 repositories</span><span>2026-12-21</span></div>
+      </figure>
+      <details><summary>By day</summary>
       <div class="scroll">
         <table>
           <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">removals detected (median repo)</th><th scope="col" class="n">same 15 repos</th><th scope="col" class="n">flagged in both worktrees</th><th scope="col" class="n">untracked use flagged</th><th scope="col" class="n">flagged after</th></tr></thead>
@@ -638,6 +736,7 @@
           </tbody>
         </table>
       </div>
+      </details>
       <details><summary>By repository</summary>
       <div class="scroll">
         <table>
@@ -687,6 +786,26 @@
       </div>
       </details>
       <h3>Hooks and index speed</h3>
+      <figure class="line">
+        <figcaption>Slowest answer after an edit (lower is better) <b>84 ms → 66 ms</b></figcaption>
+        <div class="plot"><span class="y">101 ms</span><span class="y0">0</span>
+          <svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Slowest answer after an edit (lower is better): 84 ms in the first of 8 runs, 66 ms in the latest">
+            <path class="g" d="M0 0H1000M0 50H1000M0 100H1000"/>
+            <path class="more" d="M375.0 0V100"/>
+            <path class="l" d="M62.5 16.8L187.5 48.5L312.5 21.8L437.5 1.0L562.5 31.7L687.5 0.0L812.5 34.7L937.5 34.7"/>
+            <path class="p" d="M62.5 16.8h0M187.5 48.5h0M312.5 21.8h0M437.5 1.0h0M562.5 31.7h0M687.5 0.0h0M812.5 34.7h0M937.5 34.7h0"/>
+            <rect class="hit" x="0.0" y="0" width="125.0" height="100" data-label="2026-12-19" data-tip="84 ms on 17 repositories"/>
+            <rect class="hit" x="125.0" y="0" width="125.0" height="100" data-label="2026-12-19" data-tip="52 ms on 17 repositories"/>
+            <rect class="hit" x="250.0" y="0" width="125.0" height="100" data-label="2026-12-19" data-tip="79 ms on 17 repositories"/>
+            <rect class="hit" x="375.0" y="0" width="125.0" height="100" data-label="2026-12-21" data-tip="100 ms on 41 repositories"/>
+            <rect class="hit" x="500.0" y="0" width="125.0" height="100" data-label="2026-12-21" data-tip="69 ms on 41 repositories"/>
+            <rect class="hit" x="625.0" y="0" width="125.0" height="100" data-label="2026-12-21" data-tip="101 ms on 41 repositories"/>
+            <rect class="hit" x="750.0" y="0" width="125.0" height="100" data-label="2026-12-21" data-tip="66 ms on 41 repositories"/>
+            <rect class="hit" x="875.0" y="0" width="125.0" height="100" data-label="2026-12-21" data-tip="66 ms on 41 repositories"/>
+          </svg></div>
+        <div class="x"><span>2026-12-19</span><span>8 runs · dashed: from 17 to 41 repositories</span><span>2026-12-21</span></div>
+      </figure>
+      <details><summary>By day</summary>
       <div class="scroll">
         <table>
           <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">after-edit answer (median p50)</th><th scope="col" class="n">same 17 repos</th><th scope="col" class="n">slowest after-edit</th><th scope="col" class="n">session start</th><th scope="col" class="n">cold index</th><th scope="col" class="n">within budget</th></tr></thead>
@@ -696,6 +815,7 @@
           </tbody>
         </table>
       </div>
+      </details>
       <details><summary>By repository</summary>
       <div class="scroll">
         <table>
@@ -747,6 +867,30 @@
       </div>
       </details>
       <h3>Every use of a name</h3>
+      <figure class="line">
+        <figcaption>Time to answer, median (lower is better) <b>0.54 s → 0.24 s</b></figcaption>
+        <div class="plot"><span class="y">0.54 s</span><span class="y0">0</span>
+          <svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Time to answer, median (lower is better): 0.54 s in the first of 12 runs, 0.24 s in the latest">
+            <path class="g" d="M0 0H1000M0 50H1000M0 100H1000"/>
+            <path class="more" d="M583.4 0V100"/>
+            <path class="l" d="M41.7 0.0L125.0 11.1L208.3 16.7L291.7 9.3L375.0 11.1L458.3 9.3L541.7 14.8L625.0 50.0L708.3 50.0L791.7 55.6L875.0 55.6L958.3 55.6"/>
+            <path class="p" d="M41.7 0.0h0M125.0 11.1h0M208.3 16.7h0M291.7 9.3h0M375.0 11.1h0M458.3 9.3h0M541.7 14.8h0M625.0 50.0h0M708.3 50.0h0M791.7 55.6h0M875.0 55.6h0M958.3 55.6h0"/>
+            <rect class="hit" x="0.1" y="0" width="83.3" height="100" data-label="2026-12-20" data-tip="0.54 s on 17 repositories"/>
+            <rect class="hit" x="83.3" y="0" width="83.3" height="100" data-label="2026-12-20" data-tip="0.48 s on 17 repositories"/>
+            <rect class="hit" x="166.7" y="0" width="83.3" height="100" data-label="2026-12-20" data-tip="0.45 s on 17 repositories"/>
+            <rect class="hit" x="250.0" y="0" width="83.3" height="100" data-label="2026-12-20" data-tip="0.49 s on 17 repositories"/>
+            <rect class="hit" x="333.4" y="0" width="83.3" height="100" data-label="2026-12-20" data-tip="0.48 s on 17 repositories"/>
+            <rect class="hit" x="416.7" y="0" width="83.3" height="100" data-label="2026-12-20" data-tip="0.49 s on 17 repositories"/>
+            <rect class="hit" x="500.1" y="0" width="83.3" height="100" data-label="2026-12-20" data-tip="0.46 s on 17 repositories"/>
+            <rect class="hit" x="583.4" y="0" width="83.3" height="100" data-label="2026-12-21" data-tip="0.27 s on 41 repositories"/>
+            <rect class="hit" x="666.6" y="0" width="83.3" height="100" data-label="2026-12-21" data-tip="0.27 s on 41 repositories"/>
+            <rect class="hit" x="750.1" y="0" width="83.3" height="100" data-label="2026-12-21" data-tip="0.24 s on 41 repositories"/>
+            <rect class="hit" x="833.4" y="0" width="83.3" height="100" data-label="2026-12-21" data-tip="0.24 s on 41 repositories"/>
+            <rect class="hit" x="916.6" y="0" width="83.3" height="100" data-label="2026-12-21" data-tip="0.24 s on 41 repositories"/>
+          </svg></div>
+        <div class="x"><span>2026-12-20</span><span>12 runs · dashed: from 17 to 41 repositories</span><span>2026-12-21</span></div>
+      </figure>
+      <details><summary>By day</summary>
       <div class="scroll">
         <table>
           <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">answers matching the scan</th><th scope="col" class="n">same 17 repos</th><th scope="col" class="n">answer time</th></tr></thead>
@@ -756,6 +900,7 @@
           </tbody>
         </table>
       </div>
+      </details>
       <details><summary>By repository</summary>
       <div class="scroll">
         <table>
@@ -807,6 +952,28 @@
       </div>
       </details>
       <h3>HTTP routes read</h3>
+      <figure class="line">
+        <figcaption>Routes found in the first 17 repositories (higher is better) <b>456 → 488</b></figcaption>
+        <div class="plot"><span class="y">490</span><span class="y0">0</span>
+          <svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Routes found in the first 17 repositories (higher is better): 456 in the first of 10 runs, 488 in the latest">
+            <path class="g" d="M0 0H1000M0 50H1000M0 100H1000"/>
+            <path class="more" d="M500.0 0V100"/>
+            <path class="l" d="M50.0 6.9L150.0 6.9L250.0 6.9L350.0 6.9L450.0 0.4L550.0 0.4L650.0 0.0L750.0 0.4L850.0 0.4L950.0 0.4"/>
+            <path class="p" d="M50.0 6.9h0M150.0 6.9h0M250.0 6.9h0M350.0 6.9h0M450.0 0.4h0M550.0 0.4h0M650.0 0.0h0M750.0 0.4h0M850.0 0.4h0M950.0 0.4h0"/>
+            <rect class="hit" x="0.0" y="0" width="100.0" height="100" data-label="2026-12-19" data-tip="456 on 17 repositories"/>
+            <rect class="hit" x="100.0" y="0" width="100.0" height="100" data-label="2026-12-19" data-tip="456 on 17 repositories"/>
+            <rect class="hit" x="200.0" y="0" width="100.0" height="100" data-label="2026-12-20" data-tip="456 on 17 repositories"/>
+            <rect class="hit" x="300.0" y="0" width="100.0" height="100" data-label="2026-12-20" data-tip="456 on 17 repositories"/>
+            <rect class="hit" x="400.0" y="0" width="100.0" height="100" data-label="2026-12-20" data-tip="488 on 17 repositories"/>
+            <rect class="hit" x="500.0" y="0" width="100.0" height="100" data-label="2026-12-21" data-tip="488 on 41 repositories"/>
+            <rect class="hit" x="600.0" y="0" width="100.0" height="100" data-label="2026-12-21" data-tip="490 on 41 repositories"/>
+            <rect class="hit" x="700.0" y="0" width="100.0" height="100" data-label="2026-12-21" data-tip="488 on 41 repositories"/>
+            <rect class="hit" x="800.0" y="0" width="100.0" height="100" data-label="2026-12-21" data-tip="488 on 41 repositories"/>
+            <rect class="hit" x="900.0" y="0" width="100.0" height="100" data-label="2026-12-21" data-tip="488 on 41 repositories"/>
+          </svg></div>
+        <div class="x"><span>2026-12-19</span><span>10 runs · dashed: from 17 to 41 repositories</span><span>2026-12-21</span></div>
+      </figure>
+      <details><summary>By day</summary>
       <div class="scroll">
         <table>
           <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">routes found</th><th scope="col" class="n">same 17 repos</th><th scope="col" class="n">known routes found</th><th scope="col" class="n">from tests or examples</th></tr></thead>
@@ -817,6 +984,7 @@
           </tbody>
         </table>
       </div>
+      </details>
       <details><summary>By repository</summary>
       <div class="scroll">
         <table>
@@ -868,6 +1036,22 @@
       </div>
       </details>
       <h3>What a change deploys</h3>
+      <figure class="line">
+        <figcaption>Time to answer, median (lower is better) <b>1.33 s → 0.51 s</b></figcaption>
+        <div class="plot"><span class="y">1.33 s</span><span class="y0">0</span>
+          <svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Time to answer, median (lower is better): 1.33 s in the first of 4 runs, 0.51 s in the latest">
+            <path class="g" d="M0 0H1000M0 50H1000M0 100H1000"/>
+            <path class="more" d="M500.0 0V100"/>
+            <path class="l" d="M125.0 0.0L375.0 25.6L625.0 55.6L875.0 61.7"/>
+            <path class="p" d="M125.0 0.0h0M375.0 25.6h0M625.0 55.6h0M875.0 61.7h0"/>
+            <rect class="hit" x="0.0" y="0" width="250.0" height="100" data-label="2026-12-20" data-tip="1.33 s on 9 repositories"/>
+            <rect class="hit" x="250.0" y="0" width="250.0" height="100" data-label="2026-12-20" data-tip="0.99 s on 9 repositories"/>
+            <rect class="hit" x="500.0" y="0" width="250.0" height="100" data-label="2026-12-21" data-tip="0.59 s on 41 repositories"/>
+            <rect class="hit" x="750.0" y="0" width="250.0" height="100" data-label="2026-12-21" data-tip="0.51 s on 41 repositories"/>
+          </svg></div>
+        <div class="x"><span>2026-12-20</span><span>4 runs · dashed: from 9 to 41 repositories</span><span>2026-12-21</span></div>
+      </figure>
+      <details><summary>By day</summary>
       <div class="scroll">
         <table>
           <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">edits listed right</th><th scope="col" class="n">same 9 repos</th><th scope="col" class="n">answer time</th></tr></thead>
@@ -877,6 +1061,7 @@
           </tbody>
         </table>
       </div>
+      </details>
       <details><summary>By repository</summary>
       <div class="scroll">
         <table>
@@ -928,6 +1113,25 @@
       </div>
       </details>
       <h3>Effects outside the checkout</h3>
+      <figure class="line">
+        <figcaption>Possible misses per 1,000 commands (lower is better) <b>18.7 → 2.3</b></figcaption>
+        <div class="plot"><span class="y">18.7</span><span class="y0">0</span>
+          <svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Possible misses per 1,000 commands (lower is better): 18.7 in the first of 7 runs, 2.3 in the latest">
+            <path class="g" d="M0 0H1000M0 50H1000M0 100H1000"/>
+            <path class="more" d="M714.3 0V100"/>
+            <path class="l" d="M71.4 0.0L214.3 19.8L357.1 85.0L500.0 91.4L642.9 91.4L785.7 87.7L928.6 87.7"/>
+            <path class="p" d="M71.4 0.0h0M214.3 19.8h0M357.1 85.0h0M500.0 91.4h0M642.9 91.4h0M785.7 87.7h0M928.6 87.7h0"/>
+            <rect class="hit" x="-0.0" y="0" width="142.9" height="100" data-label="2026-12-19" data-tip="18.7 on 17 repositories"/>
+            <rect class="hit" x="142.9" y="0" width="142.9" height="100" data-label="2026-12-19" data-tip="15 on 17 repositories"/>
+            <rect class="hit" x="285.7" y="0" width="142.9" height="100" data-label="2026-12-19" data-tip="2.8 on 17 repositories"/>
+            <rect class="hit" x="428.6" y="0" width="142.9" height="100" data-label="2026-12-19" data-tip="1.6 on 17 repositories"/>
+            <rect class="hit" x="571.4" y="0" width="142.9" height="100" data-label="2026-12-20" data-tip="1.6 on 17 repositories"/>
+            <rect class="hit" x="714.2" y="0" width="142.9" height="100" data-label="2026-12-21" data-tip="2.3 on 41 repositories"/>
+            <rect class="hit" x="857.1" y="0" width="142.9" height="100" data-label="2026-12-21" data-tip="2.3 on 41 repositories"/>
+          </svg></div>
+        <div class="x"><span>2026-12-19</span><span>7 runs · dashed: from 17 to 41 repositories</span><span>2026-12-21</span></div>
+      </figure>
+      <details><summary>By day</summary>
       <div class="scroll">
         <table>
           <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">flagged</th><th scope="col" class="n">same 17 repos</th><th scope="col" class="n">commands read</th><th scope="col" class="n">to review: unflagged that look lasting</th><th scope="col" class="n">to review: flagged that look local</th></tr></thead>
@@ -938,6 +1142,7 @@
           </tbody>
         </table>
       </div>
+      </details>
       <details><summary>By repository</summary>
       <div class="scroll">
         <table>
@@ -989,6 +1194,22 @@
       </div>
       </details>
       <h3>Resources on demand</h3>
+      <figure class="line">
+        <figcaption>Possible mistakes per 1,000 commands (lower is better) <b>0 → 1.6</b></figcaption>
+        <div class="plot"><span class="y">1.6</span><span class="y0">0</span>
+          <svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Possible mistakes per 1,000 commands (lower is better): 0 in the first of 4 runs, 1.6 in the latest">
+            <path class="g" d="M0 0H1000M0 50H1000M0 100H1000"/>
+            <path class="more" d="M500.0 0V100"/>
+            <path class="l" d="M125.0 100.0L375.0 100.0L625.0 0.0L875.0 0.0"/>
+            <path class="p" d="M125.0 100.0h0M375.0 100.0h0M625.0 0.0h0M875.0 0.0h0"/>
+            <rect class="hit" x="0.0" y="0" width="250.0" height="100" data-label="2026-12-20" data-tip="0 on 17 repositories"/>
+            <rect class="hit" x="250.0" y="0" width="250.0" height="100" data-label="2026-12-20" data-tip="0 on 17 repositories"/>
+            <rect class="hit" x="500.0" y="0" width="250.0" height="100" data-label="2026-12-21" data-tip="1.6 on 41 repositories"/>
+            <rect class="hit" x="750.0" y="0" width="250.0" height="100" data-label="2026-12-21" data-tip="1.6 on 41 repositories"/>
+          </svg></div>
+        <div class="x"><span>2026-12-20</span><span>4 runs · dashed: from 17 to 41 repositories</span><span>2026-12-21</span></div>
+      </figure>
+      <details><summary>By day</summary>
       <div class="scroll">
         <table>
           <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">commands needing Docker</th><th scope="col" class="n">same 17 repos</th><th scope="col" class="n">to review: possible misses</th><th scope="col" class="n">to review: possible false alarms</th><th scope="col" class="n">hook time</th></tr></thead>
@@ -998,6 +1219,7 @@
           </tbody>
         </table>
       </div>
+      </details>
       <details><summary>By repository</summary>
       <div class="scroll">
         <table>
@@ -1049,6 +1271,21 @@
       </div>
       </details>
       <h3>The repository&#x27;s own checks</h3>
+      <figure class="line">
+        <figcaption>Checks found in the first 17 repositories (higher is better) <b>22 → 22</b></figcaption>
+        <div class="plot"><span class="y">22</span><span class="y0">0</span>
+          <svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Checks found in the first 17 repositories (higher is better): 22 in the first of 3 runs, 22 in the latest">
+            <path class="g" d="M0 0H1000M0 50H1000M0 100H1000"/>
+            <path class="more" d="M333.4 0V100"/>
+            <path class="l" d="M166.7 0.0L500.0 0.0L833.3 0.0"/>
+            <path class="p" d="M166.7 0.0h0M500.0 0.0h0M833.3 0.0h0"/>
+            <rect class="hit" x="0.0" y="0" width="333.3" height="100" data-label="2026-12-20" data-tip="22 on 17 repositories"/>
+            <rect class="hit" x="333.4" y="0" width="333.3" height="100" data-label="2026-12-21" data-tip="22 on 41 repositories"/>
+            <rect class="hit" x="666.6" y="0" width="333.3" height="100" data-label="2026-12-21" data-tip="22 on 41 repositories"/>
+          </svg></div>
+        <div class="x"><span>2026-12-20</span><span>3 runs · dashed: from 17 to 41 repositories</span><span>2026-12-21</span></div>
+      </figure>
+      <details><summary>By day</summary>
       <div class="scroll">
         <table>
           <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th><th scope="col" class="n">checks found</th><th scope="col" class="n">same 17 repos</th><th scope="col" class="n">drafts parsed</th><th scope="col" class="n">parse errors</th></tr></thead>
@@ -1058,6 +1295,7 @@
           </tbody>
         </table>
       </div>
+      </details>
       <details><summary>By repository</summary>
       <div class="scroll">
         <table>
@@ -1178,16 +1416,16 @@
   </div>
   <div id="tip" role="tooltip"></div>
   <script>
-    // Rows with data-tip show their details on hover or keyboard focus.
+    // Rows and chart points with data-tip show their details on hover or keyboard focus.
     const tip = document.getElementById("tip");
     const show = (row, x, y) => {
-      tip.textContent = row.querySelector("th").textContent + ": " + row.dataset.tip;
+      tip.textContent = (row.dataset.label ?? row.querySelector("th").textContent) + ": " + row.dataset.tip;
       tip.classList.add("on");
       const r = tip.getBoundingClientRect();
       tip.style.left = Math.min(x + 14, innerWidth - r.width - 8) + "px";
       tip.style.top = Math.max(8, y - r.height - 10) + "px";
     };
-    for (const row of document.querySelectorAll("tr[data-tip]")) {
+    for (const row of document.querySelectorAll("[data-tip]")) {
       row.addEventListener("mousemove", (e) => show(row, e.clientX, e.clientY));
       row.addEventListener("mouseleave", () => tip.classList.remove("on"));
       row.addEventListener("focus", () => { const b = row.getBoundingClientRect(); show(row, b.left + b.width / 2, b.top); });

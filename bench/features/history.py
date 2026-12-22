@@ -166,6 +166,25 @@ VIEWS = {
 MEDIAN = {"detect_pct", "flag_s", "index_ms", "session_start_ms", "after_edit_p50_ms", "rss_mb", "hook_ms", "build_ms", "answer_s"}
 
 
+# The line each feature gets on the page: what it measures, its value from a run's numbers, how to
+# print it, and the top of the axis (None: the largest value). Rates, medians and the first runs'
+# repositories, so a run that adds repositories doesn't bend the line by itself.
+CHARTS = {
+    "breaks": ("Removals detected, median repository (higher is better)", lambda s: s["detect_pct"], "{:g}%", 100),
+    "latency": ("Slowest answer after an edit (lower is better)", lambda s: s["after_edit_max_ms_max"], "{:g} ms", None),
+    "references": ("Time to answer, median (lower is better)", lambda s: s["answer_s"], "{:g} s", None),
+    "routes": ("Routes found in the first {base} repositories (higher is better)", lambda s: s["base"]["routes"], "{:g}", None),
+    "deploys": ("Time to answer, median (lower is better)", lambda s: s["answer_s"], "{:g} s", None),
+    "effects": ("Possible misses per 1,000 commands (lower is better)",
+                lambda s: round(1000 * s["possible_misses"] / s["commands"], 1), "{:g}", None),
+    "resources": ("Possible mistakes per 1,000 commands (lower is better)",
+                  lambda s: round(1000 * (s["possible_misses"] + s["possible_false_alarms"]) / s["commands"], 1), "{:g}", None),
+    "own_checks": ("Checks found in the first {base} repositories (higher is better)", lambda s: s["base"]["found"], "{:g}", None),
+}
+# Runs over fewer repositories than this were trials of the harness: not drawn.
+CHART_MIN_REPOS = 5
+
+
 def stamp_time(stamp):
     for fmt in ("%Y-%m-%d-%H%M%S", "%Y-%m-%d-%H%M"):
         try:
@@ -238,6 +257,64 @@ def days(rows, feature):
         s["base"] = aggregate([r for repo, r in latest.items() if repo in base])
         out.append((day, list(dict.fromkeys(commits)), s, sorted(latest)))
     return out
+
+
+def runs(rows, feature):
+    """Per run: like days(), each repository's latest row up to that run, aggregated."""
+    mine = [r for r in rows if r["feature"] == feature]
+    out, latest, base = [], {}, None
+    for stamp in sorted({r["stamp"] for r in mine}):
+        latest.update({r["repo"]: r for r in mine if r["stamp"] == stamp})
+        if len(latest) < CHART_MIN_REPOS:
+            continue
+        base = base or set(latest)
+        s = aggregate(list(latest.values()))
+        s["base"] = aggregate([r for repo, r in latest.items() if repo in base])
+        out.append((stamp, s))
+    return out
+
+
+def chart(rows, feature):
+    """A line over the feature's runs, as a figure that needs no script. The SVG stretches to the
+    page's width and the text around it is HTML, so labels keep their size on a phone."""
+    e = html.escape
+    title, value, fmt, top = CHARTS[feature]
+    pts = []
+    for stamp, s in runs(rows, feature):
+        try:
+            v = value(s)
+        except (KeyError, TypeError, ZeroDivisionError):
+            continue
+        if v is not None:
+            pts.append((stamp, s["n"], v))
+    if len(pts) < 2:
+        return []
+    title = title.replace("{base}", str(runs(rows, feature)[0][1]["base"]["n"]))
+    top = top or max(v for _, _, v in pts) or 1
+    # Runs are evenly spaced: they come in bursts, so a time axis would pile them up.
+    xs = [round(1000 * (i + 0.5) / len(pts), 1) for i in range(len(pts))]
+    ys = [round(100 - 100 * v / top, 1) for _, _, v in pts]
+    first, last = fmt.format(pts[0][2]), fmt.format(pts[-1][2])
+    grown = [i for i in range(1, len(pts)) if pts[i][1] != pts[i - 1][1]]
+    L = ['      <figure class="line">',
+         f'        <figcaption>{e(title)} <b>{e(first)} → {e(last)}</b></figcaption>',
+         f'        <div class="plot"><span class="y">{e(fmt.format(top))}</span><span class="y0">0</span>',
+         f'          <svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="{e(title)}: {e(first)} in the first of {len(pts)} runs, {e(last)} in the latest">',
+         '            <path class="g" d="M0 0H1000M0 50H1000M0 100H1000"/>']
+    for i in grown:
+        x = round((xs[i] + xs[i - 1]) / 2, 1)
+        L.append(f'            <path class="more" d="M{x} 0V100"/>')
+    L.append('            <path class="l" d="M' + "L".join(f"{x} {y}" for x, y in zip(xs, ys)) + '"/>')
+    L.append('            <path class="p" d="' + "".join(f"M{x} {y}h0" for x, y in zip(xs, ys)) + '"/>')
+    w = round(1000 / len(pts), 1)
+    for (stamp, n, v), x in zip(pts, xs):
+        L.append(f'            <rect class="hit" x="{round(x - w / 2, 1)}" y="0" width="{w}" height="100" '
+                 f'data-label="{stamp[:10]}" data-tip="{e(fmt.format(v))} on {n} repositories"/>')
+    more = f' · dashed: from {pts[grown[-1] - 1][1]} to {pts[grown[-1]][1]} repositories' if grown else ""
+    L += ['          </svg></div>',
+          f'        <div class="x"><span>{pts[0][0][:10]}</span><span>{len(pts)} runs{more}</span><span>{pts[-1][0][:10]}</span></div>',
+          '      </figure>']
+    return L
 
 
 def aggregate(cur):
@@ -314,22 +391,23 @@ def site_section(rows):
              '      <div class="label">over time</div>',
              '      <h2>How each feature improved</h2>',
              '      <p class="what">Every run of <a href="https://github.com/picolayer/gittem/tree/main/bench/features">bench/features</a> '
-             'on pinned public repositories, by day: how fast each feature answers and how much it finds. A day carries each repository\'s '
-             'latest result forward, and says how many repositories it covers. The raw rows are '
+             'on pinned public repositories, run by run: how fast each feature answers and how much it finds. A point carries each repository\'s '
+             'latest result forward, so a run of three repositories still counts the others. The raw rows are '
              '<a href="https://github.com/picolayer/gittem/blob/main/bench/features/history.jsonl">history.jsonl</a>.</p>']
     for feature, (title, cols) in VIEWS.items():
         ds = days(rows, feature)
         if not ds:
             continue
         cols = columns(feature, ds)
-        parts += [f'      <h3>{e(title)}</h3>', '      <div class="scroll">', '        <table>',
+        parts += [f'      <h3>{e(title)}</h3>', *chart(rows, feature),
+                  '      <details><summary>By day</summary>', '      <div class="scroll">', '        <table>',
                   '          <thead><tr><th scope="col">Day</th><th scope="col">gm</th><th scope="col" class="n">Repos</th>'
                   + "".join(f'<th scope="col" class="n">{e(c)}</th>' for c, _ in cols) + '</tr></thead>', '          <tbody>']
         for day, commits, s, repos in ds:
             gm = ", ".join(commits[-2:])
             parts.append(f'            <tr data-tip="{e(", ".join(repos))}" tabindex="0"><th scope="row" class="nowrap">{day}</th><td><code>{e(gm)}</code></td>'
                          f'<td class="n">{s["n"]}</td>' + "".join(f'<td class="n">{e(show(fn, s))}</td>' for _, fn in cols) + '</tr>')
-        parts += ['          </tbody>', '        </table>', '      </div>']
+        parts += ['          </tbody>', '        </table>', '      </div>', '      </details>']
         label, reps = per_repo(rows, feature)
         parts += ['      <details><summary>By repository</summary>', '      <div class="scroll">', '        <table>',
                   f'          <thead><tr><th scope="col">Repository</th><th scope="col" class="n">{e(label)}: first</th>'
