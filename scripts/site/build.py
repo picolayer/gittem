@@ -3,7 +3,7 @@
 
 Each page in docs/SUMMARY.md becomes /docs/<path>/ and is also served as Markdown at
 /docs/<path>.md, so agents read the same text. The build adds /llms.txt, /docs/llms-full.txt,
-a search index and a sitemap.
+a search index, a sitemap and 404.html.
 
     python3 scripts/site/build.py OUT                    write the site to OUT
     python3 scripts/site/build.py --check [--gm GM]     check links, anchors and the GUI's docs links; with --gm,
@@ -109,10 +109,30 @@ def markdown_copy(page, text, pages):
     return outside_code(text, fix)
 
 
+def release():
+    """The latest release in CHANGELOG.md, as (version, date), and how many entries wait for the next."""
+    m = re.search(r"^## \[?v?(\d+\.\d+\.\d+)\]?.*?(\d{4}-\d{2}-\d{2})", (ROOT / "CHANGELOG.md").read_text(), re.M)
+    return (m.groups() if m else None), len(list((ROOT / ".gittem/changes").glob("*.md")))
+
+
+def release_note():
+    """What the docs home says about the version these pages describe."""
+    latest, waiting = release()
+    if not latest or not waiting:
+        return ""
+    return (
+        f"> **Which version is this?** These pages follow the `main` branch. The latest release is {latest[0]} "
+        f"({latest[1]}), and `main` has {waiting} changes since. If a tool answers differently from its page, compare "
+        f"`gm --version`, and see [what is new since the release]({REPO}/tree/main/.gittem/changes).\n\n"
+    )
+
+
 class Page:
     def __init__(self, path, title, section):
         self.path, self.nav_title, self.section = path, title, section
         self.text = (DOCS / path).read_text()
+        if path == "README.md":
+            self.text = self.text.replace("\n## ", "\n" + release_note() + "## ", 1)
         self.links = []
         self.body, self.headings = md.render(self.text, self._link)
         h1 = [h for h in self.headings if h[0] == 1]
@@ -202,6 +222,9 @@ def build(out, draft=False):
     (docs / "docs.css").write_text(css)
     (docs / "docs.js").write_text(js)
 
+    def render(fill):
+        return re.sub(r"\{\{(\w+)\}\}", lambda m: fill[m.group(1)], template)
+
     index, full = [], []
     for i, path in enumerate(order):
         page = PAGES[path]
@@ -220,7 +243,7 @@ def build(out, draft=False):
             "pager": pager(order, i),
             "toc": toc(page),
         }
-        text = re.sub(r"\{\{(\w+)\}\}", lambda m: fill[m.group(1)], template)
+        text = render(fill)
         dest = docs / page.url[len("/docs/") :] / "index.html"
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(text)
@@ -236,6 +259,10 @@ def build(out, draft=False):
             }
         )
         full.append(f"<!-- {ORIGIN}/docs/{path} -->\n\n{raw.strip()}\n")
+    lost = render(not_found(sections, version))
+    # No Markdown copy, and nothing to edit.
+    lost = re.sub(r'\n\s*<div class="page-actions">.*?</div>', "", lost, flags=re.S)
+    (out / "404.html").write_text(lost)
     (docs / "search.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")))
     (docs / "llms-full.txt").write_text("\n\n---\n\n".join(full))
     (out / "llms.txt").write_text(llms_txt(sections))
@@ -245,7 +272,30 @@ def build(out, draft=False):
         + "".join(f"  <url><loc>{ORIGIN}{u}</loc></url>\n" for u in urls)
         + "</urlset>\n"
     )
+    latest, waiting = release()
     print(f"built {len(order)} docs pages into {out}")
+    print(f"{waiting} changelog entries since release {latest[0] if latest else '(none)'}: the docs describe them, an install doesn't have them")
+
+
+def not_found(sections, version):
+    """404.html, which GitHub Pages serves for any address it doesn't know: the docs layout, with search."""
+    return {
+        "title": "Page not found · gittem",
+        "og_title": "Page not found",
+        "description": "There is no page at this address.",
+        "canonical": ORIGIN + "/404.html",
+        "markdown": "/llms.txt",
+        "version": version,
+        "nav": sidebar(sections, None),
+        "section": "Not found",
+        "body": (
+            "<h1>Page not found</h1><p>There is no page at this address. Search the docs, pick a page from the menu, "
+            'or start from <a href="/docs/">the docs home</a> or <a href="/">gittem.com</a>.</p>'
+        ),
+        "edit": f"{REPO}/tree/main/docs",
+        "pager": "",
+        "toc": "",
+    }
 
 
 def llms_txt(sections):
@@ -300,12 +350,31 @@ def check(gm):
         if rel.startswith(("guide/", "reference/", "walkthroughs/")) and rel not in linked:
             problems.append(f"docs/{rel}: not in docs/SUMMARY.md, so the site doesn't publish it")
     problems += gui_links()
+    problems += site_meta()
     if gm:
         problems += coverage(gm)
     for p in problems:
         print(p)
     print(f"docs: {len(problems)} problem(s) in {sum(1 for p in PAGES.values() if p)} pages")
     return 1 if problems else 0
+
+
+def site_meta():
+    """What a shared link and a crawler need: a card image, a canonical address, robots.txt."""
+    problems = []
+    for f in (SITE / "index.html", SITE / "benchmarks" / "index.html", HERE / "page.html"):
+        text = f.read_text()
+        for what in ('property="og:image"', 'name="twitter:card"', 'rel="canonical"'):
+            if what not in text:
+                problems.append(f"{f.relative_to(ROOT)}: no {what}")
+    card = SITE / "og.png"
+    size = card.read_bytes()[16:24] if card.is_file() else b""
+    if size != (1200).to_bytes(4, "big") + (630).to_bytes(4, "big"):
+        problems.append("site/og.png: missing, or not 1200 x 630 (scripts/site/media/card.mjs draws it)")
+    robots = SITE / "robots.txt"
+    if not robots.is_file() or f"Sitemap: {ORIGIN}/sitemap.xml" not in robots.read_text():
+        problems.append("site/robots.txt: missing, or doesn't name the sitemap")
+    return problems
 
 
 def gui_links():
