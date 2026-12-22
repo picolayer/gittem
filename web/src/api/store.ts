@@ -2,13 +2,8 @@ import { create } from "zustand"
 
 import { errorText } from "@/lib/errors"
 
-import {
-  api,
-  ApiError,
-  eventsUrl,
-  setApiHandlers,
-  setApiProject,
-} from "./client"
+import { api, ApiError, setApiHandlers, setApiProject } from "./client"
+import { openEventStream } from "./events"
 import { clearToken, initToken, setToken } from "./token"
 import type {
   CodeSummary,
@@ -107,7 +102,10 @@ interface Actions {
   signOut: () => void
   refresh: () => Promise<void>
   loadWorktrees: () => void
+  /** Reads a job and its output so far. */
   loadJob: (id: string) => Promise<void>
+  /** Keeps a job's output while its page is open. Returns what to call when it closes. */
+  followLog: (id: string) => () => void
   upsertJob: (job: Job) => void
   setCode: (s: CodeSummary) => void
   setProject: (id: string | null) => void
@@ -125,7 +123,7 @@ export function currentProjectId(
 }
 
 export const useHub = create<State & Actions>()((set, get) => {
-  let es: EventSource | null = null
+  let es: { close: () => void } | null = null
   let retryTimer: number | undefined
   let started = false
   let opened = false
@@ -135,57 +133,55 @@ export const useHub = create<State & Actions>()((set, get) => {
     retryTimer = window.setTimeout(() => void connect(), ms)
   }
 
-  const appendLog = (jobId: string, line: JobLogLine) => {
-    const cur = get().logs[jobId]
-    if (!cur) {
-      set({ logs: { ...get().logs, [jobId]: [line] } })
-      return
+  /** The jobs whose pages are open, and how many each: only their output is kept. */
+  const openLogs = new Map<string, number>()
+  /** Output that arrived since the last frame, by job. */
+  let arrived = new Map<string, JobLogLine[]>()
+  let frame = 0
+
+  /** A chatty job sends thousands of lines a second: they reach the page once per frame. */
+  const flushLogs = () => {
+    frame = 0
+    const logs = { ...get().logs }
+    for (const [id, lines] of arrived) {
+      if (!openLogs.has(id)) continue
+      const cur = logs[id] ?? []
+      const last = cur.at(-1)?.seq ?? -1
+      const fresh = lines.filter((l) => l.seq > last)
+      // The hub drops events a slow page can't take: read what is missing.
+      if (cur.length && fresh.length && fresh[0].seq > last + 1) {
+        get()
+          .loadJob(id)
+          .catch(() => undefined)
+      }
+      if (fresh.length) logs[id] = [...cur, ...fresh].slice(-MAX_LOG_LINES)
     }
-    const last = cur[cur.length - 1]
-    if (last && line.seq <= last.seq) return
-    const next =
-      cur.length >= MAX_LOG_LINES
-        ? [...cur.slice(-MAX_LOG_LINES + 1), line]
-        : [...cur, line]
-    set({ logs: { ...get().logs, [jobId]: next } })
+    arrived = new Map()
+    set({ logs, lastEventAt: Date.now() })
+  }
+
+  const appendLog = (jobId: string, line: JobLogLine) => {
+    if (!openLogs.has(jobId)) return
+    const lines = arrived.get(jobId)
+    if (!lines) arrived.set(jobId, [line])
+    else {
+      lines.push(line)
+      // No frames come while the tab is hidden: keep what the page would show.
+      if (lines.length > 2 * MAX_LOG_LINES) lines.splice(0, MAX_LOG_LINES)
+    }
+    frame ||= requestAnimationFrame(flushLogs)
   }
 
   const openStream = () => {
     es?.close()
-    const source = new EventSource(eventsUrl())
-    es = source
     const touch = () => set({ lastEventAt: Date.now() })
-    source.onopen = () => {
-      set({ connection: "live" })
-      touch()
-      // Resync after (re)connect so nothing missed while disconnected is lost.
-      void get().refresh()
-      if (opened) set({ reconnectVersion: get().reconnectVersion + 1 })
-      opened = true
-    }
-    source.onerror = () => {
-      if (es !== source) return
-      if (source.readyState === EventSource.CLOSED) {
-        // Browser gave up (e.g. server down or 401). Probe and retry ourselves.
-        set({ connection: "down" })
-        es = null
-        scheduleRetry()
-      } else {
-        set({ connection: "connecting" })
-      }
-    }
+    const handlers = new Map<string, ((data: unknown) => void)[]>()
     /** Handle an event the hub sends as JSON; ones that don't parse are dropped. */
-    const on = <T>(kind: string, handle: (data: T) => void) =>
-      source.addEventListener(kind, (e) => {
-        let data: T
-        try {
-          data = JSON.parse(String(e.data)) as T
-        } catch {
-          return
-        }
-        handle(data)
-        touch()
-      })
+    const on = <T>(kind: string, handle: (data: T) => void) => {
+      const all = handlers.get(kind) ?? []
+      all.push(handle as (data: unknown) => void)
+      handlers.set(kind, all)
+    }
     const increment = (version: Version) => {
       const next: Partial<State> = {}
       next[version] = get()[version] + 1
@@ -236,6 +232,42 @@ export const useHub = create<State & Actions>()((set, get) => {
       delete projects[p.id]
       set({ projects, defaultProject: p.default })
       if (currentProjectId(get()) !== before) syncProject()
+    })
+
+    es = openEventStream({
+      open: () => {
+        set({ connection: "live" })
+        touch()
+        // Resync after (re)connect so nothing missed while disconnected is lost.
+        void get().refresh()
+        if (opened) {
+          set({ reconnectVersion: get().reconnectVersion + 1 })
+          for (const id of openLogs.keys())
+            get()
+              .loadJob(id)
+              .catch(() => undefined)
+        }
+        opened = true
+      },
+      event: (kind, text) => {
+        const all = handlers.get(kind)
+        if (!all) return
+        let data: unknown
+        try {
+          data = JSON.parse(text)
+        } catch {
+          return
+        }
+        for (const handle of all) handle(data)
+        // Output is counted with the lines, once per frame.
+        if (kind !== "job_log") touch()
+      },
+      end: () => {
+        // The hub stopped, the connection broke or the token changed: `connect` finds out which.
+        es = null
+        set({ connection: "connecting" })
+        scheduleRetry(1000)
+      },
     })
   }
 
@@ -330,8 +362,7 @@ export const useHub = create<State & Actions>()((set, get) => {
       set({ auth: "needs-token", connection: "down" })
     },
     networkError: () => {
-      if (get().connection === "live" && es?.readyState === EventSource.OPEN)
-        return
+      if (get().connection === "live" && es) return
       set({ connection: "down" })
     },
   })
@@ -440,6 +471,7 @@ export const useHub = create<State & Actions>()((set, get) => {
     loadJob: async (id) => {
       const { job, logs } = await api.job(id)
       get().upsertJob(job)
+      if (!openLogs.has(id)) return
       // Merge fetched logs with anything that streamed in meanwhile.
       const streamed = get().logs[id] ?? []
       const bySeq = new Map<number, JobLogLine>()
@@ -449,6 +481,21 @@ export const useHub = create<State & Actions>()((set, get) => {
         .sort((a, b) => a.seq - b.seq)
         .slice(-MAX_LOG_LINES)
       set({ logs: { ...get().logs, [id]: merged } })
+    },
+
+    followLog: (id) => {
+      openLogs.set(id, (openLogs.get(id) ?? 0) + 1)
+      return () => {
+        const left = (openLogs.get(id) ?? 1) - 1
+        if (left > 0) {
+          openLogs.set(id, left)
+          return
+        }
+        openLogs.delete(id)
+        const logs = { ...get().logs }
+        delete logs[id]
+        set({ logs })
+      }
     },
 
     upsertJob: (job) => set({ jobs: { ...get().jobs, [job.id]: job } }),

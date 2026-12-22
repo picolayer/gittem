@@ -29,6 +29,7 @@ test.describe("hub GUI · interactions", () => {
   test("command palette", ({ page }) => flow.commandPalette(page, "gui"))
   test("symbol search", ({ page }) => flow.symbolSearch(page, "gui"))
   test("run a job", ({ page }) => flow.runJob(page, "gui"))
+  test("a job that prints a lot", ({ page }) => flow.chattyJob(page, "gui"))
   test("theme toggle", ({ page }) => flow.themeToggle(page, "gui"))
   test("scrolling", ({ page }) => flow.scrolling(page, "gui"))
   test("idle with live updates", ({ page }) => flow.idleLiveUpdates(page, "gui"))

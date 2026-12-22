@@ -128,6 +128,37 @@ export async function runJob(page: Page, label: string) {
   record(`${label} · run job → first output on screen`, opened.ready + output, 300)
 }
 
+/** While a job prints thousands of lines, its page keeps up and typing stays instant. */
+export async function chattyJob(page: Page, label: string) {
+  await open(page, "/jobs")
+  const cmd = page.getByPlaceholder("cargo test -p orders")
+  await cmd.fill("for i in $(seq 100 299); do seq ${i}00 ${i}39; sleep 0.02; done")
+  await cmd.press("Enter")
+  // The log is full of lines before the measurement starts.
+  await page.waitForFunction(() => (document.querySelector(".bg-term")?.textContent ?? "").includes("15000"), null, { timeout: 20_000 })
+  const from = await page.evaluate(() => performance.now())
+  const typed = await interaction(
+    page,
+    () => cmd.pressSequentially("cargo test", { delay: 60 }),
+    () => (document.querySelector('input[placeholder="cargo test -p orders"]') as HTMLInputElement | null)?.value === "cargo test",
+  )
+  const streaming = await page.evaluate(() => !(document.querySelector(".bg-term")?.textContent ?? "").includes("29939"))
+  expect(streaming, "the job was still printing while typing was measured").toBe(true)
+  record(`${label} · type while a job prints 2,000 lines a second · input→paint`, typed.inp, BUDGET.inp)
+  await page.waitForFunction(() => (document.querySelector(".bg-term")?.textContent ?? "").includes("29939"), null, { timeout: 20_000 })
+  const blocking = await page.evaluate((t) => {
+    const p = (window as unknown as { __perf: { longtasks: { start: number; duration: number }[] } }).__perf
+    return p.longtasks.filter((e) => e.start >= t).reduce((s, e) => s + Math.max(0, e.duration - 50), 0)
+  }, from)
+  record(`${label} · a job prints 2,000 lines a second · main-thread blocking`, blocking, BUDGET.fast)
+  // Following the end: the last line is in view.
+  const gap = await page.evaluate(() => {
+    const el = document.querySelector(".bg-term")!
+    return el.scrollHeight - el.scrollTop - el.clientHeight
+  })
+  expect(gap, "the log follows its end").toBeLessThan(40)
+}
+
 /** The theme toggle repaints the whole app; it must stay instant. */
 export async function themeToggle(page: Page, label: string) {
   await open(page, "/nodes")

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { memo, useEffect, useMemo, useRef, useState } from "react"
 import {
   Link,
   useLocation,
@@ -23,7 +23,7 @@ import { toast } from "sonner"
 
 import { api } from "@/api/client"
 import { currentProjectId, sortJobs, sortNodes, useHub } from "@/api/store"
-import type { Job, PipelineRun } from "@/api/types"
+import type { Job, JobLogLine, PipelineRun } from "@/api/types"
 import {
   ciHealth,
   CiRunDetail,
@@ -259,7 +259,15 @@ function RunForm() {
   )
 }
 
-function JobRow({ j, active, now }: { j: Job; active: boolean; now: number }) {
+const JobRow = memo(function JobRow({
+  j,
+  active,
+  now,
+}: {
+  j: Job
+  active: boolean
+  now: number
+}) {
   const { search } = useLocation()
   return (
     <Link
@@ -282,27 +290,41 @@ function JobRow({ j, active, now }: { j: Job; active: boolean; now: number }) {
         </div>
       </div>
       <span className="font-mono text-xs text-muted-foreground tabular-nums">
-        {j.started_at ? duration((j.finished_at ?? now) - j.started_at) : ""}
+        {j.started_at ? <Elapsed from={j.started_at} to={j.finished_at} /> : ""}
       </span>
     </Link>
   )
+})
+
+const NO_LINES: JobLogLine[] = []
+
+/** How long something took, or has taken so far: only a running one ticks. */
+function Elapsed({ from, to }: { from?: number | null; to?: number | null }) {
+  if (!from) return duration(null)
+  return to ? duration(to - from) : <Ticking from={from} />
+}
+
+function Ticking({ from }: { from: number }) {
+  return duration(useNow(1000) - from)
 }
 
 function JobDetail({ id }: { id: string }) {
   const job = useHub((s) => s.jobs[id])
   const lines = useHub((s) => s.logs[id])
   const loadJob = useHub((s) => s.loadJob)
+  const followLog = useHub((s) => s.followLog)
   const upsertJob = useHub((s) => s.upsertJob)
   const node = useHub((s) => (job ? s.nodes[job.node_id] : undefined))
-  const now = useNow(1000)
   const [failed, setFailed] = useState<{ id: string; message: string } | null>(
     null
   )
   const error = failed?.id === id ? failed.message : null
 
   useEffect(() => {
+    const unfollow = followLog(id)
     loadJob(id).catch((e: unknown) => setFailed({ id, message: errorText(e) }))
-  }, [id, loadJob])
+    return unfollow
+  }, [id, loadJob, followLog])
 
   if (!job) {
     return (
@@ -316,7 +338,6 @@ function JobDetail({ id }: { id: string }) {
   }
 
   const running = job.status === "running" || job.status === "queued"
-  const dur = job.started_at ? (job.finished_at ?? now) - job.started_at : null
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
@@ -378,7 +399,9 @@ function JobDetail({ id }: { id: string }) {
           </span>
         </Meta>
         <Meta label="Duration">
-          <span className="font-mono tabular-nums">{duration(dur)}</span>
+          <span className="font-mono tabular-nums">
+            <Elapsed from={job.started_at} to={job.finished_at} />
+          </span>
         </Meta>
         <Meta label="Exit code">
           <span
@@ -414,7 +437,7 @@ function JobDetail({ id }: { id: string }) {
       </div>
       {job.selection && <SelectionNote s={job.selection} />}
       <div className="min-h-0 flex-1">
-        <LogView lines={lines ?? []} running={running} />
+        <LogView key={id} lines={lines ?? NO_LINES} running={running} />
       </div>
     </div>
   )
@@ -482,7 +505,7 @@ export function JobsPage() {
   const jobsMap = useHub((s) => s.jobs)
   const jobs = useMemo(() => sortJobs(jobsMap), [jobsMap])
   const ci = useCiRuns()
-  const now = useNow(1000)
+  const now = useNow(10_000)
   const health = ciHealth(ci.runs)
 
   type Item =

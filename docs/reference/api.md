@@ -6,7 +6,7 @@ The hub (`gm hub`) serves the web GUI and this API on `127.0.0.1:7420` by defaul
 
 Every `/api/*` route needs the hub token, in one of two places:
 - the header `Authorization: Bearer <token>`
-- the query string `?token=<token>`. The SSE stream (`/api/events`) uses this form, because `EventSource` can't set headers.
+- the query string `?token=<token>`, for clients that can't set headers, such as `EventSource`. Prefer the header: URLs end up in logs.
 
 How the GUI gets the token:
 1. The hub prints a URL like `http://127.0.0.1:7420/?token=...`.

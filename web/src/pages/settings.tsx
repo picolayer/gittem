@@ -119,6 +119,7 @@ export function SettingsPage() {
           </CardHeader>
           <CardContent>
             <CopyBlock
+              secret={getToken()}
               text={`claude mcp add gittem -- gm mcp --hub ${location.origin} --token ${getToken() ?? "<token>"}`}
             />
           </CardContent>

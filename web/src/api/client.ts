@@ -525,8 +525,3 @@ export const api = {
       )
     ),
 }
-
-export function eventsUrl(): string {
-  const token = getToken()
-  return `/api/events${token ? `?token=${q(token)}` : ""}`
-}
