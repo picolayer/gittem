@@ -4,7 +4,7 @@ An agent that greps and reads whole files spends most of its context on code it 
 
 | | |
 |---|---|
-| GUI | **Codebase → Code**: symbol search, each symbol's definition, references, blast radius, the work in flight that uses it, and why it's like this |
+| GUI | **Code → Code**: symbol search, each symbol's definition, references, blast radius, the work in flight that uses it, and why it's like this |
 | CLI | [`gm explore`](../reference/cli.md#gm-explore), [`gm index`](../reference/cli.md#gm-index), and every tool below as [`gm tool NAME`](../reference/cli.md#gm-tool) |
 | MCP | [`explore`](../reference/mcp.md#explore), [`read_symbol`](../reference/mcp.md#read_symbol) and [`find_references`](../reference/mcp.md#find_references) are listed by default; the others through the `gittem` tool ([which tools an agent sees](../reference/mcp.md#which-tools-an-agent-sees)) |
 | API | [`/api/code/*`](../reference/api.md#routes) and `POST /api/edit` |
@@ -189,7 +189,7 @@ gittem's index is of `~/src/gittem` (main at 4445cafb03), not of your checkout `
 
 ## In the GUI
 
-**Codebase → Code** has three tabs. **Symbols** searches definitions by name; open one to see its references, each with its line, its blast radius (the files that depend on it), **Used by work in flight** (other worktrees and open pull requests that start using it) and **Why it's like this** (its notes, the commits that changed it and the docs that name it, see [context and notes](context.md#why-code-is-like-it-is)). **Files** lists every indexed file with its language, symbols, lines and fan-in and fan-out. **Graph** draws the file dependency graph. `explore`, `ast_search`, `repo_map` and `edit` answer in text sized for an agent and have no page of their own. The other code pages (services, dependencies, design system) are in [Codebase](codebase.md).
+**Code → Code** has three tabs. **Symbols** searches definitions by name; open one to see its references, each with its line, its blast radius (the files that depend on it), **Used by work in flight** (other worktrees and open pull requests that start using it) and **Why it's like this** (its notes, the commits that changed it and the docs that name it, see [context and notes](context.md#why-code-is-like-it-is)). **Files** lists every indexed file with its language, symbols, lines and fan-in and fan-out. **Graph** draws the file dependency graph. `explore`, `ast_search`, `repo_map` and `edit` answer in text sized for an agent and have no page of their own. The other code pages (services, dependencies, design system) are in [Codebase](codebase.md).
 
 ## Limits
 

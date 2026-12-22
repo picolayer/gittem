@@ -7,8 +7,12 @@ import {
 } from "lucide-react"
 
 import { Pill } from "@/components/app/mock-ui"
-import { Mono, SectionTitle } from "@/components/app/page"
-import { SoonButton } from "@/components/app/preview"
+import { Mono, Page, PageHeader, SectionTitle } from "@/components/app/page"
+import {
+  PreviewBadge,
+  PreviewBanner,
+  SoonButton,
+} from "@/components/app/preview"
 import {
   Card,
   CardContent,
@@ -65,11 +69,16 @@ function Spark({ values, bad }: { values: number[]; bad?: boolean }) {
 
 const pct = (v: number) => `${Math.round(v * 100)}`
 
-export function AgentEvals() {
+export function AgentEvalsPage() {
   const r = EVAL_REGRESSION
   const best = Math.max(...EVAL_MODELS.map((m) => m.score))
   return (
-    <div className="flex flex-col gap-6">
+    <Page>
+      <PageHeader title="Agent evals" badge={<PreviewBadge />} />
+      <PreviewBanner>
+        Prompts, skills and agents tested like code: a score for each suite and
+        model, and a drop stops the rollout.
+      </PreviewBanner>
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/[0.06] px-4 py-3 text-sm">
         <OctagonAlertIcon className="size-4 shrink-0 text-destructive" />
         <span className="font-medium">
@@ -221,6 +230,6 @@ export function AgentEvals() {
           ))}
         </CardContent>
       </Card>
-    </div>
+    </Page>
   )
 }

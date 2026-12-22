@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| GUI | **Health → Agent context → Docs** |
+| GUI | **Agents → Agent context → Docs** |
 | CLI | [`gm docs`](../reference/cli.md#gm-docs) |
 | MCP | [`architecture_docs`](../reference/mcp.md#architecture_docs) |
 | API | `GET /api/docs/check` ([HTTP API](../reference/api.md#routes)) |

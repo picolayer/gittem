@@ -209,7 +209,7 @@ A repository listed in `private_repos` in `~/.gittem/team/settings.json` shares 
 
 ## In the GUI
 
-**In flight → Team** has four tabs: **People** (a card per person with their in-flight work, the trust switch and the path-sharing switch), **Board** (Open, Doing, Blocked and Done, with **Claim** and **Release**, and active leases), **Messages** (send to everyone, a person or a branch; unread ones highlighted) and **Cache** (hits and what came from whom). **Create invite** and **Join with an invite** are on the same page.
+**Work → Team** has four tabs: **People** (a card per person with their in-flight work, the trust switch and the path-sharing switch), **Board** (Open, Doing, Blocked and Done, with **Claim** and **Release**, and active leases), **Messages** (send to everyone, a person or a branch; unread ones highlighted) and **Cache** (hits and what came from whom). **Create invite** and **Join with an invite** are on the same page.
 
 ## What you used
 

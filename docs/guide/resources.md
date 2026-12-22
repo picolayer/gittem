@@ -4,7 +4,7 @@ Software a machine runs for many projects and sessions, such as a container engi
 
 | | |
 |---|---|
-| GUI | **System → Resources** |
+| GUI | **Machines → Resources** |
 | CLI | [`gm resources`](../reference/cli.md#gm-resources) |
 | MCP | [`resources`](../reference/mcp.md#resources) |
 | API | [`/api/resources`](../reference/api.md#resources-apiresources) |

@@ -162,10 +162,10 @@ Or park again with `gittem {"tool": "watch", "args": {"resume": true}}`. When CI
 
 ## In the GUI
 
-- **In flight → Pull requests:** **Why failed?** on the pull request's row shows the same answer as `gm ci`; a failed checks icon opens the branch's runs on **Jobs**.
-- **In flight → Worktrees:** an open row shows the worktree's last failing test run, each failure labelled.
-- **In flight → Watches:** the watch that woke the agent, and the event.
-- **In flight → CI wait:** the flaky tests, how often each failed, and what's quarantined.
+- **Work → Pull requests:** **Why failed?** on the pull request's row shows the same answer as `gm ci`; a failed checks icon opens the branch's runs on **Jobs**.
+- **Work → Worktrees:** an open row shows the worktree's last failing test run, each failure labelled.
+- **Work → Watches:** the watch that woke the agent, and the event.
+- **Ship → CI wait:** the flaky tests, how often each failed, and what's quarantined.
 
 ## What you used
 

@@ -1,6 +1,6 @@
+import { useEffect, useRef } from "react"
 import { Link, useLocation } from "react-router"
 import {
-  MapIcon,
   MoonIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
@@ -27,7 +27,14 @@ import { useTheme } from "@/components/theme-provider"
 import { useHub } from "@/api/store"
 import { useAttention } from "@/api/use-attention"
 import { useShowPreviews } from "@/lib/prefs"
-import { HOME, NAV, ROADMAP, ALL_ROADMAP, type NavItem } from "@/nav"
+import {
+  ALL_ROADMAP,
+  HOME,
+  INBOX,
+  NAV,
+  ROADMAP_PAGE,
+  type NavItem,
+} from "@/nav"
 import { LogoMark, WordmarkSvg } from "./logo"
 import { SidebarProjectSwitcher } from "./projects"
 import { cn } from "@/lib/utils"
@@ -137,21 +144,31 @@ function NavLink({
 }: {
   item: NavItem
   active: boolean
-  badge?: { n: number; tone: Tone; title: string } | null
+  badge?: NavBadge | null
 }) {
+  const row = useRef<HTMLLIElement>(null)
+  // A page opened by its URL, ⌘K or a card can be below the fold of the list.
+  useEffect(() => {
+    if (active) row.current?.scrollIntoView({ block: "nearest" })
+  }, [active])
   return (
-    <SidebarMenuItem>
+    <SidebarMenuItem ref={row} className="scroll-my-10">
       <SidebarMenuButton
         isActive={active}
         tooltip={item.title}
         render={<Link to={item.to} />}
         className={cn(
-          "text-[13px]",
+          "text-[13px] md:h-7",
           item.preview && "text-sidebar-foreground/70"
         )}
       >
         <item.icon />
         <span>{item.title}</span>
+        {item.preview && (
+          <span className="ml-auto rounded border border-sidebar-border px-1 py-px text-[9px] font-medium tracking-wider text-sidebar-foreground/75 uppercase group-data-[collapsible=icon]:hidden">
+            preview
+          </span>
+        )}
       </SidebarMenuButton>
       {badge && badge.n > 0 && (
         <SidebarMenuBadge
@@ -245,39 +262,41 @@ export function AppSidebar({ onOpenPalette }: { onOpenPalette: () => void }) {
     <Sidebar collapsible="icon" variant="inset">
       <SidebarTop />
       <SearchButton onOpenPalette={onOpenPalette} />
-      <SidebarContent>
-        <SidebarGroup className="pb-0">
+      {/* The bottom edge fades, so it shows when there is more below. Collapsed to icons it still
+          scrolls: on a short window the last groups don't fit. */}
+      <SidebarContent className="mask-b-from-[calc(100%-2.5rem)] pb-10 group-data-[collapsible=icon]:overflow-y-auto">
+        <SidebarGroup className="py-1">
           <SidebarMenu>
             <NavLink item={HOME} active={isActive("/")} />
+            {showPreviews && (
+              <NavLink item={INBOX} active={isActive(INBOX.to)} />
+            )}
           </SidebarMenu>
         </SidebarGroup>
         {NAV.map((group) => (
-          <SidebarGroup key={group.label}>
+          <SidebarGroup key={group.label} className="py-1">
             <SidebarGroupLabel
               title={group.hint}
-              className="text-[11px] font-medium text-sidebar-foreground/75"
+              className="h-6 text-[11px] font-medium text-sidebar-foreground/75 group-data-[collapsible=icon]:-mt-6"
             >
               {group.label}
             </SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
-                {group.items.map((item) => (
+                {group.items
+                  .filter((item) => showPreviews || !item.preview)
+                  .map((item) => (
+                    <NavLink
+                      key={item.to}
+                      item={item}
+                      active={isActive(item.to)}
+                      badge={badge(item.to)}
+                    />
+                  ))}
+                {group === NAV.at(-1) && (
                   <NavLink
-                    key={item.to}
-                    item={item}
-                    active={isActive(item.to)}
-                    badge={badge(item.to)}
-                  />
-                ))}
-                {group.label === "System" && (
-                  <NavLink
-                    item={{
-                      title: "Roadmap",
-                      to: "/roadmap",
-                      icon: MapIcon,
-                      preview: true,
-                    }}
-                    active={isActive("/roadmap")}
+                    item={ROADMAP_PAGE}
+                    active={isActive(ROADMAP_PAGE.to)}
                     badge={{
                       n: ALL_ROADMAP.length,
                       tone: "muted",
@@ -289,28 +308,6 @@ export function AppSidebar({ onOpenPalette }: { onOpenPalette: () => void }) {
             </SidebarGroupContent>
           </SidebarGroup>
         ))}
-        {showPreviews &&
-          ROADMAP.map((group) => (
-            <SidebarGroup key={group.label}>
-              <SidebarGroupLabel className="text-[11px] font-medium text-sidebar-foreground/75">
-                {group.label}
-                <span className="ml-auto rounded border border-sidebar-border px-1 py-px text-[9px] font-medium tracking-wider text-sidebar-foreground/75 uppercase">
-                  preview
-                </span>
-              </SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {group.items.map((item) => (
-                    <NavLink
-                      key={item.to}
-                      item={item}
-                      active={isActive(item.to)}
-                    />
-                  ))}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          ))}
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>

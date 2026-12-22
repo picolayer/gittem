@@ -208,7 +208,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 
 ## GUI
 
-- [x] **Hub GUI**: a fast web app embedded in `gm`, with a sidebar grouped by job, ⌘K search and light/dark themes ([getting started](guide/getting-started.md#open-the-gui)).
+- [x] **Hub GUI**: a fast web app embedded in `gm`, with a sidebar grouped by the question each page answers, ⌘K search and light/dark themes ([getting started](guide/getting-started.md#open-the-gui)).
 - [x] **Live updates**: pages update from hub events without reloading ([api](reference/api.md)).
 - [x] **Performance budgets**: every page and API route has a time budget checked by the perf suite in `perf/` ([perf](../perf/)).
 - [x] **Previews**: planned features shown on sample data only when turned on ([system](guide/system.md#previews-and-the-roadmap)).

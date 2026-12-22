@@ -62,6 +62,10 @@ const AgentRulesPage = page(
 const IntentsPage = page(() => import("@/pages/intents"), "IntentsPage")
 const InboxPage = page(() => import("@/pages/inbox"), "InboxPage")
 const AgentsPage = page(() => import("@/pages/agents"), "AgentsPage")
+const AgentEvalsPage = page(
+  () => import("@/pages/agent-evals"),
+  "AgentEvalsPage"
+)
 const MemoryPage = page(() => import("@/pages/memory"), "MemoryPage")
 const HealthPage = page(() => import("@/pages/health"), "HealthPage")
 const SecurityPage = page(() => import("@/pages/security"), "SecurityPage")
@@ -216,6 +220,7 @@ function Shell() {
                   <Route path="/intents/:id" element={<IntentsPage />} />
                   <Route path="/inbox" element={<InboxPage />} />
                   <Route path="/agents" element={<AgentsPage />} />
+                  <Route path="/agent-evals" element={<AgentEvalsPage />} />
                   <Route path="/memory" element={<MemoryPage />} />
                   <Route path="/health" element={<HealthPage />} />
                   <Route path="/security" element={<SecurityPage />} />

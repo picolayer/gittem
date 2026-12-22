@@ -15,14 +15,17 @@ The demo is most convincing on a large repository with several worktrees and ope
 
 Everything in the sidebar by default is real and runs on your repository. Pages with sample data are hidden unless **Settings → Show previews** is on; the Roadmap page lists them.
 
-| Real (your data) | Preview (sample data, hidden by default) |
-|---|---|
-| **Home:** what needs attention across everything below | Intents, Inbox, Agents, Memory |
-| **In flight:** Worktrees, Pull requests (GitHub PRs, issues, projects), Conflicts, Watches, Jobs (your machines and GitHub Actions) | Review & Health, Security, Benchmarks |
-| **Codebase:** Code (symbols, files, graph), Services, Dependencies, Design system | Contracts & APIs, UI tests & perf |
-| **Health:** Agent context, Dead code, Comments | Environments, Promotion & Flags, Observability |
-| **System:** Nodes, Settings | Apps & Artifacts, Releases & Deploy, Devices & Logs |
-| The `gm` CLI and the MCP server with its 19 tools | Import CI/CD, Secrets & Env, Integrations, Event log & Backups |
+| Group | Real (your data) | Preview (sample data, hidden by default) |
+|---|---|---|
+| **Home** | What needs attention across everything below | Inbox |
+| **Work** | Worktrees, Team, Pull requests (GitHub PRs, issues, projects), Conflicts, Watches | Intents |
+| **Agents** | Agent context, Left behind | Agents, Memory, Agent evals |
+| **Code** | Code (symbols, files, graph), Services, Dependencies, Design system, Changelog | Contracts & APIs |
+| **Health** | Coverage, Dead code, Comments | Review & Health, Security, Benchmarks, UI tests & perf |
+| **Ship** | Jobs (your machines and GitHub Actions), CI wait | Environments, Promotion & Flags, Releases & Deploy, Observability, Devices & Logs, Apps & Artifacts, Import CI/CD |
+| **Machines** | Nodes, Resources | |
+| **Settings** | Settings, Secrets | Integrations, Event log & Backups |
+| **Outside the GUI** | The `gm` CLI and the MCP server | |
 
 References in the code index are matched by name for now. Precise references from SCIP or LSP come later, and the GUI says so.
 

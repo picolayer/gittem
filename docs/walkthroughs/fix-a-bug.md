@@ -246,9 +246,9 @@ Ready means what `ready:` in `.gittem/project.yaml` on the base branch says ([re
 
 ## In the GUI
 
-- **In flight → Worktrees:** the worktree's branch, uncommitted files, pull request, conflict badge, last failing test run with each failure labelled, and verified result.
-- **In flight → Pull requests:** **Ready?** and **Why failed?** on the pull request's row.
-- **In flight → Watches:** the agent's wait, and the events it got.
+- **Work → Worktrees:** the worktree's branch, uncommitted files, pull request, conflict badge, last failing test run with each failure labelled, and verified result.
+- **Work → Pull requests:** **Ready?** and **Why failed?** on the pull request's row.
+- **Work → Watches:** the agent's wait, and the events it got.
 
 ## What you used
 

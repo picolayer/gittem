@@ -4,7 +4,7 @@ An agent doesn't know what your team knows about the code: that two settings mus
 
 | | |
 |---|---|
-| GUI | **Health → Agent context**: **Told** (what each session was told), **Notes** (every note, its state, and a form to add one) |
+| GUI | **Agents → Agent context**: **Told** (what each session was told), **Notes** (every note, its state, and a form to add one) |
 | CLI | [`gm context`](../reference/cli.md#gm-context) (`install`, `show`, `ledger`), [`gm notes`](../reference/cli.md#gm-notes) |
 | MCP | [`context`](../reference/mcp.md#context) for agents without hooks, [`notes`](../reference/mcp.md#notes), [`why`](../reference/mcp.md#why) |
 | API | `POST /api/context`, `GET /api/context/ledger`, `GET` and `POST /api/notes`, `GET /api/why` ([routes](../reference/api.md#routes)) |
@@ -148,7 +148,7 @@ $ gm context ledger --session 288a09e3-…
 288a09e3  stop          209 ms  1093 ch  BLOCKED stop-note-state:admin-of-a-linked-worktree-s-git-is-a-file-that:Orphaned (205 ch), …
 ```
 
-`--json` adds each item's reason, the agent and the checkout. In the GUI, **Health → Agent context → Told** lists the same answers with each item's reason, the tokens they came to, and the stops held and edits refused; click a session to see only its answers. The hub keeps the last 2,000 answers in memory and appends every one to `~/.gittem/context-ledger.jsonl`, which moves to `context-ledger.1.jsonl` at 20 MB.
+`--json` adds each item's reason, the agent and the checkout. In the GUI, **Agents → Agent context → Told** lists the same answers with each item's reason, the tokens they came to, and the stops held and edits refused; click a session to see only its answers. The hub keeps the last 2,000 answers in memory and appends every one to `~/.gittem/context-ledger.jsonl`, which moves to `context-ledger.1.jsonl` at 20 MB.
 
 ## What an agent would be told
 

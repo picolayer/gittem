@@ -119,8 +119,8 @@ function Attention() {
       {error && !a && (
         <LoadError what="the counts" error={error} onRetry={retry} />
       )}
-      <SectionTitle>In flight</SectionTitle>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <SectionTitle>Work</SectionTitle>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <AttentionCard
           to="/conflicts"
           label="Likely conflicts"
@@ -185,96 +185,105 @@ function Attention() {
                 : "Get woken when a PR merges or CI fails"
           }
         />
-        <AttentionCard
-          to="/effects"
-          label="Left behind"
-          missing={missing("effects")}
-          icon={FootprintsIcon}
-          value={fx ? num(fx.leftovers) : a ? "—" : null}
-          tone={fx?.leftovers ? "warn" : "ok"}
-          hint={
-            fx
-              ? fx.open
-                ? `still running · ${num(fx.open - fx.leftovers)} lasting`
-                : "Agents left nothing outside the repo"
-              : ""
-          }
-        />
       </div>
-      <SectionTitle className="mt-2">Health</SectionTitle>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <AttentionCard
-          to="/context"
-          label="Agent context"
-          missing={missing("context")}
-          icon={BookCheckIcon}
-          value={
-            ctx ? (
-              <>
-                {ctx.score}
-                <span className="text-base font-normal text-muted-foreground">
-                  {" "}
-                  / 100
-                </span>
-              </>
-            ) : a ? (
-              "—"
-            ) : null
-          }
-          tone={
-            !ctx
-              ? "info"
-              : ctx.score >= 75
-                ? "ok"
-                : ctx.score >= 50
-                  ? "warn"
-                  : "bad"
-          }
-          hint={
-            ctx
-              ? `${num(ctx.stale + ctx.inconsistent)} stale or inconsistent · ${num(ctx.tokens)} tokens`
-              : "Open to score it"
-          }
-        />
-        <AttentionCard
-          to="/dependencies?filter=vulnerable"
-          label="Vulnerable packages"
-          missing={missing("deps")}
-          icon={BoxesIcon}
-          value={d ? num(d.vulnerable) : null}
-          tone={d?.vulnerable ? "bad" : "ok"}
-          hint={
-            d
-              ? `${plural(d.license_errors, "license error")} · ${num(d.deprecated)} deprecated`
-              : ""
-          }
-        />
-        <AttentionCard
-          to="/dead-code"
-          label="Dead code"
-          missing={missing("dead_code")}
-          icon={SkullIcon}
-          value={dead ? num(dead.symbols + dead.files) : null}
-          tone="info"
-          hint={
-            dead
-              ? `${plural(dead.symbols, "symbol")} · ${plural(dead.files, "file")} · ${num(dead.lines)} lines`
-              : ""
-          }
-        />
-        <AttentionCard
-          to="/comments"
-          label="TODO / FIXME"
-          missing={missing("comments")}
-          icon={MessageSquareTextIcon}
-          value={cm ? num(cm.todo) : null}
-          tone="info"
-          hint={
-            cm
-              ? `${num(cm.commented_out)} commented-out blocks · ${num(cm.suppressions)} suppressions`
-              : ""
-          }
-        />
+      <div className="mt-2 grid gap-x-4 gap-y-5 lg:grid-cols-5">
+        <div className="flex flex-col gap-3 lg:col-span-2">
+          <SectionTitle>Agents</SectionTitle>
+          <div className="grid grid-cols-2 gap-4">
+            <AttentionCard
+              to="/context"
+              label="Agent context"
+              missing={missing("context")}
+              icon={BookCheckIcon}
+              value={
+                ctx ? (
+                  <>
+                    {ctx.score}
+                    <span className="text-base font-normal text-muted-foreground">
+                      {" "}
+                      / 100
+                    </span>
+                  </>
+                ) : a ? (
+                  "—"
+                ) : null
+              }
+              tone={
+                !ctx
+                  ? "info"
+                  : ctx.score >= 75
+                    ? "ok"
+                    : ctx.score >= 50
+                      ? "warn"
+                      : "bad"
+              }
+              hint={
+                ctx
+                  ? `${num(ctx.stale + ctx.inconsistent)} stale or inconsistent · ${num(ctx.tokens)} tokens`
+                  : "Open to score it"
+              }
+            />
+            <AttentionCard
+              to="/effects"
+              label="Left behind"
+              missing={missing("effects")}
+              icon={FootprintsIcon}
+              value={fx ? num(fx.leftovers) : a ? "—" : null}
+              tone={fx?.leftovers ? "warn" : "ok"}
+              hint={
+                fx
+                  ? fx.open
+                    ? `still running · ${num(fx.open - fx.leftovers)} lasting`
+                    : "Agents left nothing outside the repo"
+                  : ""
+              }
+            />
+          </div>
+        </div>
+        <div className="flex flex-col gap-3 lg:col-span-3">
+          <SectionTitle>Code and health</SectionTitle>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
+            <AttentionCard
+              to="/dependencies?filter=vulnerable"
+              label="Vulnerable packages"
+              missing={missing("deps")}
+              icon={BoxesIcon}
+              value={d ? num(d.vulnerable) : null}
+              tone={d?.vulnerable ? "bad" : "ok"}
+              hint={
+                d
+                  ? `${plural(d.license_errors, "license error")} · ${num(d.deprecated)} deprecated`
+                  : ""
+              }
+            />
+            <AttentionCard
+              to="/dead-code"
+              label="Dead code"
+              missing={missing("dead_code")}
+              icon={SkullIcon}
+              value={dead ? num(dead.symbols + dead.files) : null}
+              tone="info"
+              hint={
+                dead
+                  ? `${plural(dead.symbols, "symbol")} · ${plural(dead.files, "file")} · ${num(dead.lines)} lines`
+                  : ""
+              }
+            />
+            <AttentionCard
+              to="/comments"
+              label="TODO / FIXME"
+              missing={missing("comments")}
+              icon={MessageSquareTextIcon}
+              value={cm ? num(cm.todo) : null}
+              tone="info"
+              hint={
+                cm
+                  ? `${num(cm.commented_out)} commented-out blocks · ${num(cm.suppressions)} suppressions`
+                  : ""
+              }
+            />
+          </div>
+        </div>
       </div>
     </div>
   )

@@ -4,7 +4,7 @@ Secrets (API keys, database passwords) come from your team's secret manager. Tod
 
 | | |
 |---|---|
-| GUI | **System → Secrets**: what's on this machine, what agents may use, and who used what |
+| GUI | **Settings → Secrets**: what's on this machine, what agents may use, and who used what |
 | CLI | [`gm secrets`](../reference/cli.md#gm-secrets), [`gm run`](../reference/cli.md#gm-run) |
 | MCP | [`secrets`](../reference/mcp.md#secrets) |
 | API | [`/api/secrets`](../reference/api.md#secrets-apisecrets) |

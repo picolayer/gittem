@@ -4,7 +4,7 @@ A full test suite is slow, and most of it can't see a given change. gittem trace
 
 | | |
 |---|---|
-| GUI | **In flight → Worktrees**: an open row's failing tests with their labels, and on the main checkout what the change reaches; **Jobs**: **Affected tests only**; **Health → Coverage** |
+| GUI | **Work → Worktrees**: an open row's failing tests with their labels, and on the main checkout what the change reaches; **Jobs**: **Affected tests only**; **Health → Coverage** |
 | CLI | [`gm test --affected`](../reference/cli.md#gm-test), [`gm failures`](../reference/cli.md#gm-failures), [`gm coverage`](../reference/cli.md#gm-coverage), [`gm base`](../reference/cli.md#gm-base) |
 | MCP | [`detect_changes`](../reference/mcp.md#detect_changes), [`run_job`](../reference/mcp.md#run_job) with `affected`, [`coverage`](../reference/mcp.md#coverage), `failures` and `base` ([tools made of commands](../reference/mcp.md#tools-made-of-commands)) |
 | API | [`GET /api/code/changes`](../reference/api.md#change-impact-apicodechanges), `POST /api/jobs` with `affected` ([routes](../reference/api.md#routes)), [`GET /api/failures`, `GET /api/coverage/patch`](../reference/api.md#toolchain-diagnostics-and-coverage), [`GET /api/base-impact`](../reference/api.md#the-base-moved-apibase-impact) |
@@ -188,7 +188,7 @@ It advises a rebase when the branch is 30 commits behind or more, misses a commi
 
 ## In the GUI
 
-- **In flight → Worktrees**, an open row: **Failing tests**, the last failing run with each failure's label; **The base moved: does it matter?**; on the main checkout, **What the change reaches**: the files it touches and reaches, the tests to run with why each runs, and the deployables it ships in.
+- **Work → Worktrees**, an open row: **Failing tests**, the last failing run with each failure's label; **The base moved: does it matter?**; on the main checkout, **What the change reaches**: the files it touches and reaches, the tests to run with why each runs, and the deployables it ships in.
 - **Jobs**: **Affected tests only** runs the selection on a node, with the selection's size on the job.
 - **Health → Coverage**: the trend, the files with the most untested lines, and **Check** for each checkout with changes.
 

@@ -4,7 +4,7 @@ The long-running processes a checkout needs while you work: an API, a web app, a
 
 | | |
 |---|---|
-| GUI | **Codebase → Services**, the **Local services** section at the top |
+| GUI | **Code → Services**, the **Local services** section at the top |
 | CLI | [`gm services`](../reference/cli.md#gm-services) |
 | MCP | [`local_services`](../reference/mcp.md#local_services) |
 | API | [`/api/local-services`](../reference/api.md#local-services-apilocal-services) |

@@ -4,7 +4,7 @@ Parallel agents each work in their own git worktree. A plain `git worktree add` 
 
 | | |
 |---|---|
-| GUI | **In flight → Worktrees**: **New worktree**, **Remove** on each row, the template line, and **Removed** with **Restore** |
+| GUI | **Work → Worktrees**: **New worktree**, **Remove** on each row, the template line, and **Removed** with **Restore** |
 | CLI | [`gm worktree`](../reference/cli.md#gm-worktree) (alias `gm wt`) |
 | MCP | [`worktrees`](../reference/mcp.md#worktrees) |
 | API | [`/api/worktrees`](../reference/api.md#worktree-lifecycle) |
@@ -154,7 +154,7 @@ Every worktree shows on the Worktrees page either way. Ones gittem made or set u
 
 ## In the GUI
 
-On **In flight → Worktrees**:
+On **Work → Worktrees**:
 
 - **New worktree** (top right) asks for a branch and, optionally, where to start it from. The new worktree opens in the list, with a toast that gives its path, how long it took, and its port offset.
 - Open a row and click **Remove**. The dialog says whether uncommitted changes go to the trash with it, and offers to delete the branch when nothing on it would be lost.

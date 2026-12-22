@@ -1,4 +1,4 @@
-# Codebase: understand what exists
+# Codebase map: understand what exists
 
 These pages answer "what is in this repository, and how does it fit together?". They are where a new joiner starts, and what an agent queries instead of grepping.
 

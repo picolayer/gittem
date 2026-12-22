@@ -12,28 +12,40 @@ The list follows the GUI's sidebar.
 
 **Home:** what needs attention across everything below.
 
-**In flight** ([guide](docs/guide/in-flight.md))
+**Work** ([guide](docs/guide/in-flight.md))
 - [Worktrees](docs/guide/in-flight.md#worktrees): every checkout, which agent made it, whether it is active, and its PR.
 - [Team](docs/guide/team.md): teammates' hubs see each other's work and agents; a shared board with claims, messages that wake agents, path leases, and a shared build and index cache.
 - [Pull requests](docs/guide/in-flight.md#pull-requests): a GitHub mirror of PRs, issues and project boards, with conflict risk on every PR.
 - [Conflicts](docs/guide/in-flight.md#conflicts): merge conflicts between in-flight work, predicted before anyone merges.
 - [Watches](docs/guide/in-flight.md#watches): wake a person or an agent when a PR merges, CI fails or a conflict appears.
-- [Jobs](docs/guide/in-flight.md#jobs): everything that ran, whether on your machines or in GitHub Actions; run commands, or only the affected tests, on the best machine.
 
-**Codebase** ([guide](docs/guide/codebase.md))
+**Agents** ([guide](docs/guide/agents.md))
+- [Agent context](docs/guide/health.md#agent-context): the quality of CLAUDE.md, AGENTS.md and friends, and the checks that enforce them.
+- [Left behind](docs/guide/in-flight.md#left-behind): what agents started, published or hold outside the repository, and how to undo each.
+
+**Code** ([guide](docs/guide/codebase.md))
 - [Code](docs/guide/codebase.md#code): symbols, references, blast radius and the dependency graph. Agents read code by symbol and search by syntax ([`read_symbol`, `find_references`, `ast_search`, `repo_map`](docs/reference/mcp.md#code-from-syntax-trees)), with 94–97% fewer tokens than ripgrep and whole-file reads ([benchmarks](https://gittem.com/benchmarks/)).
 - [Services](docs/guide/codebase.md#services): the deployable units and which calls which.
 - [Dependencies](docs/guide/codebase.md#dependencies): licenses, vulnerabilities, outdated packages and SBOMs.
 - [Design system](docs/guide/codebase.md#design-system): components, tokens, drift, live previews and a DESIGN.md for agents.
+- [Changelog](docs/guide/codebase.md#changelog): what the next release says, and whether a change has its entry.
 
 **Health** ([guide](docs/guide/health.md))
-- [Agent context](docs/guide/health.md#agent-context): the quality of CLAUDE.md, AGENTS.md and friends, and the checks that enforce them.
+- [Coverage](docs/guide/health.md#coverage): what tests run, over time, and what a change leaves untested.
 - [Dead code](docs/guide/health.md#dead-code): code nothing uses.
 - [Comments](docs/guide/health.md#comments): TODOs, placeholders, commented-out code and suppressions.
 
-**System** ([guide](docs/guide/system.md))
+**Ship** ([guide](docs/guide/in-flight.md#jobs))
+- [Jobs](docs/guide/in-flight.md#jobs): everything that ran, whether on your machines or in GitHub Actions; run commands, or only the affected tests, on the best machine.
+- [CI wait](docs/guide/in-flight.md#ci-wait): where the time goes between push and merge, and which tests are flaky.
+
+**Machines** ([guide](docs/guide/system.md))
 - [Nodes](docs/guide/system.md#nodes): your laptop, always-on machines and cloud containers as one pool.
-- [Settings](docs/guide/system.md#settings): hub info, appearance, previews.
+- [Resources](docs/guide/resources.md): Docker and other software agents need, started on demand and stopped when nobody uses it.
+
+**Settings** ([guide](docs/guide/system.md#settings))
+- [Secrets](docs/guide/secrets.md): what is on this machine, what agents may use, and who used it.
+- Hub details, appearance, previews and the GitHub connection.
 
 **For agents:** a plugin for Claude Code, Codex and Gemini CLI (`/plugin marketplace add picolayer/gittem`) with an [MCP server](docs/reference/mcp.md), context hooks and a workflow skill, and a [CLI](docs/reference/cli.md) (`gm check`, `gm test --affected`, `gm wait`, ...) that offers the same things: every MCP tool runs as `gm tool NAME`. See the [agent workflow](docs/guide/agents.md).
 

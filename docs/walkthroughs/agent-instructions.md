@@ -10,7 +10,7 @@ You maintain gittem's own repository, which several kinds of agent work in. It h
 
 - A hub with the repository added and an agent connected: [Getting started](../guide/getting-started.md).
 - The context hooks for the "what agents were told" part: `gm context install claude` (or `codex`, `gemini`), as in [Context engine, hooks and notes](../guide/context.md).
-- [Health → Agent context](../guide/health.md#agent-context) explains each tab this walkthrough visits.
+- [Agents → Agent context](../guide/health.md#agent-context) explains each tab this walkthrough visits.
 
 ## Steps
 
@@ -68,7 +68,7 @@ CLAUDE.md:  - Never rebase on main before opening a pull request.
 | `missing`: "3 rules in AGENTS.md missing from GEMINI.md" | Copy the rules, or make that agent's file import the shared one. |
 | `uncovered`: "4 agents get no project instructions" | Informational. This repository gets it for Cline, Continue, Junie and Aider. A one-line `.clinerules` that says "See AGENTS.md." covers Cline: the pointer is followed. |
 
-The **Findings** tab of Health → Agent context shows every finding, informational ones included, each with the lines it comes from. The full list is in [Findings](../guide/health.md#findings).
+The **Findings** tab of Agents → Agent context shows every finding, informational ones included, each with the lines it comes from. The full list is in [Findings](../guide/health.md#findings).
 
 ### 3. Fix them and check again
 
@@ -199,7 +199,7 @@ Environment and header values never appear, only their names. A server defined d
 
 ## In the GUI
 
-**Health → Agent context** has it all: **Quality** (the score and each agent's size), **Findings**, **Checks** (results, violations and drafts), **Coverage**, **Files**, **Unified rules**, **MCP servers**, **Notes** (with a form to add one), **Told** (the ledger, per session) and **Toolchain**.
+**Agents → Agent context** has it all: **Quality** (the score and each agent's size), **Findings**, **Checks** (results, violations and drafts), **Coverage**, **Files**, **Unified rules**, **MCP servers**, **Notes** (with a form to add one), **Told** (the ledger, per session) and **Toolchain**.
 
 ## What you used
 

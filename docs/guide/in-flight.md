@@ -1,4 +1,4 @@
-# In flight: work happening right now
+# Work in flight: what's happening right now
 
 These pages answer "what is being changed, by whom, and is any of it about to go wrong?". They matter most when several agents work in parallel, each in its own git worktree.
 

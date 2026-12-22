@@ -215,7 +215,7 @@ Then it builds `gm` and `gittem` for Linux and macOS, x86_64 and arm64, checks e
 
 ## In the GUI
 
-**Codebase → Changelog** shows how many entries are **Waiting for release**, the bump they ask for under **Next version** (with how many are breaking), and whether **This checkout** is ok or needs an entry. **This checkout's change** lists what the change does to the public surface. Then come the entries, grouped by type, each with its file in `.gittem/changes/`. With no entries the page says **Nothing waiting**.
+**Code → Changelog** shows how many entries are **Waiting for release**, the bump they ask for under **Next version** (with how many are breaking), and whether **This checkout** is ok or needs an entry. **This checkout's change** lists what the change does to the public surface. Then come the entries, grouped by type, each with its file in `.gittem/changes/`. With no entries the page says **Nothing waiting**.
 
 ## What you used
 

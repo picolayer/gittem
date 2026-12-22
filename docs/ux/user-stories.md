@@ -94,9 +94,9 @@ Path: GitHub → Pull requests.
 4. **The home page doesn't aggregate.** Every signal gittem computes is one page away from every other.
 5. **Docs are one long API contract.** No per-feature guide, no CLI or MCP reference, and the demo README's real-vs-preview table is out of date.
 
-## Information architecture (the decision)
+## Information architecture (December 15)
 
-Sidebar, grouped by the job:
+The first grouping, by the job. Since December 21 the sidebar has eight groups, one for each question people ask: see [how the app is organized](app-structure.md). The rules below the list still hold.
 
 ```
 Search ⌘K

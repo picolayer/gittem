@@ -21,11 +21,14 @@ import {
   LayoutDashboardIcon,
   PlugIcon,
   RocketIcon,
+  MapIcon,
   SettingsIcon,
+  ShieldAlertIcon,
   ShieldCheckIcon,
   TargetIcon,
   TerminalSquareIcon,
   TimerIcon,
+  TrendingUpIcon,
   ImportIcon,
   MonitorPlayIcon,
   PackageIcon,
@@ -34,6 +37,8 @@ import {
   PaletteIcon,
   WorkflowIcon,
   SkullIcon,
+  FlagIcon,
+  FlaskConicalIcon,
   FootprintsIcon,
   NotebookPenIcon,
   type LucideIcon,
@@ -59,13 +64,15 @@ export interface NavItem {
   icon: LucideIcon
   /** One line: what the page answers. Shown in the palette and on the roadmap. */
   description?: string
+  /** Sample data, for a planned area: hidden unless Settings → Show previews is on. */
   preview?: boolean
   keywords?: string[]
 }
 
 export interface NavGroup {
   label: string
-  hint?: string
+  /** The question the group's pages answer. */
+  hint: string
   items: NavItem[]
 }
 
@@ -78,15 +85,23 @@ export const HOME: NavItem = {
   keywords: ["overview", "attention", "dashboard", "home"],
 }
 
+/** Becomes the home page once it lists real work. */
+export const INBOX: NavItem = {
+  title: "Inbox",
+  to: "/inbox",
+  icon: InboxIcon,
+  preview: true,
+  keywords: ["notifications", "mentions"],
+}
+
 /**
- * The sidebar, grouped by the job a developer is doing: what's in flight, understanding the
- * codebase, making it healthier, and the machines underneath. Only working pages are here;
- * previews (sample data) are in ROADMAP. See docs/ux/user-stories.md for why.
+ * The sidebar. Each group answers one question a person asks, and a preview sits in the group its
+ * finished page will belong to. See docs/ux/user-stories.md for why.
  */
 export const NAV: NavGroup[] = [
   {
-    label: "In flight",
-    hint: "Work happening right now",
+    label: "Work",
+    hint: "What's happening right now?",
     items: [
       {
         title: "Worktrees",
@@ -153,11 +168,41 @@ export const NAV: NavGroup[] = [
         keywords: ["wake", "notify", "merged", "ci", "events", "wait"],
       },
       {
-        title: "Jobs",
-        to: "/jobs",
-        description: "Commands on your machines and GitHub Actions runs",
-        icon: TerminalSquareIcon,
-        keywords: ["run", "command", "ci", "cd", "actions", "workflow runs"],
+        title: "Intents",
+        to: "/intents",
+        icon: TargetIcon,
+        preview: true,
+        keywords: ["pull request", "pr", "work"],
+      },
+    ],
+  },
+  {
+    label: "Agents",
+    hint: "What are my agents doing?",
+    items: [
+      {
+        title: "Agent context",
+        to: "/context",
+        description: "Rules, MCP servers and how good your agents' context is",
+        icon: BookCheckIcon,
+        keywords: [
+          "agent rules",
+          "quality",
+          "score",
+          "context size",
+          "tokens",
+          "checks",
+          "stale",
+          "claude.md",
+          "agents.md",
+          "cursor rules",
+          "copilot instructions",
+          "gemini.md",
+          "mcp",
+          "mcp servers",
+          "instructions",
+          "consistency",
+        ],
       },
       {
         title: "Left behind",
@@ -178,26 +223,31 @@ export const NAV: NavGroup[] = [
         ],
       },
       {
-        title: "CI wait",
-        to: "/ci-wait",
-        description: "How long PRs wait on CI, and why",
-        icon: TimerIcon,
-        keywords: [
-          "ci",
-          "wait",
-          "report",
-          "flaky",
-          "re-run",
-          "critical path",
-          "merge time",
-          "actions",
-        ],
+        title: "Agents",
+        to: "/agents",
+        icon: BotIcon,
+        preview: true,
+        keywords: ["bots", "sessions", "models", "autonomy"],
+      },
+      {
+        title: "Memory",
+        to: "/memory",
+        icon: BrainIcon,
+        preview: true,
+        keywords: ["decisions", "knowledge"],
+      },
+      {
+        title: "Agent evals",
+        to: "/agent-evals",
+        icon: FlaskConicalIcon,
+        preview: true,
+        keywords: ["evals", "eval suites", "scores", "regressions", "models"],
       },
     ],
   },
   {
-    label: "Codebase",
-    hint: "Understand what exists",
+    label: "Code",
+    hint: "What is this code?",
     items: [
       {
         title: "Code",
@@ -249,20 +299,6 @@ export const NAV: NavGroup[] = [
         ],
       },
       {
-        title: "Changelog",
-        to: "/changelog",
-        description:
-          "What the next release says, and whether a change has its entry",
-        icon: NotebookPenIcon,
-        keywords: [
-          "changelog",
-          "release notes",
-          "changes",
-          "version",
-          "semver",
-        ],
-      },
-      {
         title: "Design system",
         to: "/design",
         description: "Tokens, components and variants",
@@ -281,36 +317,44 @@ export const NAV: NavGroup[] = [
           "style guide",
         ],
       },
+      {
+        title: "Changelog",
+        to: "/changelog",
+        description:
+          "What the next release says, and whether a change has its entry",
+        icon: NotebookPenIcon,
+        keywords: [
+          "changelog",
+          "release notes",
+          "changes",
+          "version",
+          "semver",
+        ],
+      },
+      {
+        title: "Contracts & APIs",
+        to: "/contracts",
+        icon: FileJson2Icon,
+        preview: true,
+        keywords: [
+          "schema",
+          "migrations",
+          "openapi",
+          "protobuf",
+          "zod",
+          "postman",
+          "api testing",
+          "drizzle",
+          "sqlx",
+          "breaking changes",
+        ],
+      },
     ],
   },
   {
     label: "Health",
-    hint: "Make it better",
+    hint: "Is the code getting better or worse?",
     items: [
-      {
-        title: "Agent context",
-        to: "/context",
-        description: "Rules, MCP servers and how good your agents' context is",
-        icon: BookCheckIcon,
-        keywords: [
-          "agent rules",
-          "quality",
-          "score",
-          "context size",
-          "tokens",
-          "checks",
-          "stale",
-          "claude.md",
-          "agents.md",
-          "cursor rules",
-          "copilot instructions",
-          "gemini.md",
-          "mcp",
-          "mcp servers",
-          "instructions",
-          "consistency",
-        ],
-      },
       {
         title: "Coverage",
         to: "/coverage",
@@ -359,10 +403,184 @@ export const NAV: NavGroup[] = [
           "documentation",
         ],
       },
+      {
+        title: "Review & Health",
+        to: "/health",
+        icon: GaugeIcon,
+        preview: true,
+        keywords: ["complexity", "duplication", "ratchet"],
+      },
+      {
+        title: "Security",
+        to: "/security",
+        icon: ShieldAlertIcon,
+        preview: true,
+        keywords: ["semgrep", "osv", "findings"],
+      },
+      {
+        title: "Benchmarks",
+        to: "/benchmarks",
+        icon: TrendingUpIcon,
+        preview: true,
+        keywords: [
+          "perf",
+          "performance",
+          "criterion",
+          "regression",
+          "k6",
+          "hyperfine",
+        ],
+      },
+      {
+        title: "UI tests & perf",
+        to: "/ui-tests",
+        icon: MonitorPlayIcon,
+        preview: true,
+        keywords: [
+          "playwright",
+          "e2e",
+          "browser",
+          "performance",
+          "interaction budget",
+          "flaky",
+          "web vitals",
+          "trace",
+        ],
+      },
     ],
   },
   {
-    label: "System",
+    label: "Ship",
+    hint: "What's running and live?",
+    items: [
+      {
+        title: "Jobs",
+        to: "/jobs",
+        description: "Commands on your machines and GitHub Actions runs",
+        icon: TerminalSquareIcon,
+        keywords: ["run", "command", "ci", "cd", "actions", "workflow runs"],
+      },
+      {
+        title: "CI wait",
+        to: "/ci-wait",
+        description: "How long PRs wait on CI, and why",
+        icon: TimerIcon,
+        keywords: [
+          "ci",
+          "wait",
+          "report",
+          "flaky",
+          "re-run",
+          "critical path",
+          "merge time",
+          "actions",
+        ],
+      },
+      {
+        title: "Environments",
+        to: "/environments",
+        icon: RocketIcon,
+        preview: true,
+        keywords: ["deploys", "previews", "neon"],
+      },
+      {
+        title: "Promotion & Flags",
+        to: "/promotion",
+        icon: FlagIcon,
+        preview: true,
+        keywords: [
+          "develop",
+          "staging",
+          "production",
+          "promote",
+          "hotfix",
+          "reset",
+          "feature flags",
+          "launchdarkly",
+          "openfeature",
+          "rollout",
+        ],
+      },
+      {
+        title: "Releases & Deploy",
+        to: "/releases",
+        icon: PackageIcon,
+        preview: true,
+        keywords: [
+          "release",
+          "deploy",
+          "ota",
+          "firmware",
+          "robots",
+          "fleet",
+          "rollout",
+          "kubernetes",
+          "ecs",
+          "mender",
+          "balena",
+          "app store",
+          "sbom",
+        ],
+      },
+      {
+        title: "Observability",
+        to: "/observability",
+        icon: ActivityIcon,
+        preview: true,
+        keywords: ["sentry", "errors", "logs"],
+      },
+      {
+        title: "Devices & Logs",
+        to: "/telemetry",
+        icon: RadioTowerIcon,
+        preview: true,
+        keywords: [
+          "telemetry",
+          "logs",
+          "metrics",
+          "devices",
+          "robots",
+          "edge",
+          "datadog",
+          "loki",
+          "cloudwatch",
+          "agent access",
+        ],
+      },
+      {
+        title: "Apps & Artifacts",
+        to: "/apps",
+        icon: AppWindowIcon,
+        preview: true,
+        keywords: [
+          "dashboards",
+          "internal tools",
+          "reports",
+          "hosting",
+          "share",
+        ],
+      },
+      {
+        title: "Import CI/CD",
+        to: "/ci-import",
+        icon: ImportIcon,
+        preview: true,
+        keywords: [
+          "jenkins",
+          "github actions",
+          "gitlab ci",
+          "migrate",
+          "pipelines",
+          "parity",
+          "workflows",
+          "jenkinsfile",
+        ],
+      },
+    ],
+  },
+  {
+    label: "Machines",
+    hint: "What runs the work?",
     items: [
       {
         title: "Nodes",
@@ -390,6 +608,28 @@ export const NAV: NavGroup[] = [
           "memory",
         ],
       },
+    ],
+  },
+  {
+    label: "Settings",
+    hint: "How is it set up?",
+    items: [
+      {
+        title: "Settings",
+        to: "/settings",
+        description: "Hub, appearance, previews, sign out",
+        icon: SettingsIcon,
+        keywords: [
+          "sign out",
+          "theme",
+          "dark mode",
+          "previews",
+          "token",
+          "policy",
+          "config",
+          "yaml",
+        ],
+      },
       {
         title: "Secrets",
         to: "/secrets",
@@ -410,236 +650,6 @@ export const NAV: NavGroup[] = [
           "rotation",
         ],
       },
-      {
-        title: "Settings",
-        to: "/settings",
-        description: "Hub, appearance, previews, sign out",
-        icon: SettingsIcon,
-        keywords: [
-          "sign out",
-          "theme",
-          "dark mode",
-          "previews",
-          "token",
-          "policy",
-          "config",
-          "yaml",
-        ],
-      },
-    ],
-  },
-]
-
-/** Preview pages with sample data: hidden unless Settings → Show previews is on. */
-export const ROADMAP: NavGroup[] = [
-  {
-    label: "Work",
-    items: [
-      {
-        title: "Intents",
-        to: "/intents",
-        icon: TargetIcon,
-        preview: true,
-        keywords: ["pull request", "pr", "work"],
-      },
-      {
-        title: "Inbox",
-        to: "/inbox",
-        icon: InboxIcon,
-        preview: true,
-        keywords: ["notifications", "mentions"],
-      },
-      {
-        title: "Agents",
-        to: "/agents",
-        icon: BotIcon,
-        preview: true,
-        keywords: ["bots", "sessions", "evals", "eval suites", "models"],
-      },
-      {
-        title: "Memory",
-        to: "/memory",
-        icon: BrainIcon,
-        preview: true,
-        keywords: ["decisions", "knowledge"],
-      },
-    ],
-  },
-  {
-    label: "Quality",
-    items: [
-      {
-        title: "Review & Health",
-        to: "/health",
-        icon: GaugeIcon,
-        preview: true,
-        keywords: ["complexity", "duplication", "ratchet"],
-      },
-      {
-        title: "Security",
-        to: "/security",
-        icon: ShieldCheckIcon,
-        preview: true,
-        keywords: ["semgrep", "osv", "findings"],
-      },
-      {
-        title: "Benchmarks",
-        to: "/benchmarks",
-        icon: TimerIcon,
-        preview: true,
-        keywords: [
-          "perf",
-          "performance",
-          "criterion",
-          "regression",
-          "k6",
-          "hyperfine",
-        ],
-      },
-      {
-        title: "Contracts & APIs",
-        to: "/contracts",
-        icon: FileJson2Icon,
-        preview: true,
-        keywords: [
-          "schema",
-          "migrations",
-          "openapi",
-          "protobuf",
-          "zod",
-          "postman",
-          "api testing",
-          "drizzle",
-          "sqlx",
-          "breaking changes",
-        ],
-      },
-      {
-        title: "UI tests & perf",
-        to: "/ui-tests",
-        icon: MonitorPlayIcon,
-        preview: true,
-        keywords: [
-          "playwright",
-          "e2e",
-          "browser",
-          "performance",
-          "interaction budget",
-          "flaky",
-          "web vitals",
-          "trace",
-        ],
-      },
-    ],
-  },
-  {
-    label: "Ship",
-    items: [
-      {
-        title: "Environments",
-        to: "/environments",
-        icon: RocketIcon,
-        preview: true,
-        keywords: ["deploys", "previews", "neon"],
-      },
-      {
-        title: "Promotion & Flags",
-        to: "/promotion",
-        icon: GitMergeIcon,
-        preview: true,
-        keywords: [
-          "develop",
-          "staging",
-          "production",
-          "promote",
-          "hotfix",
-          "reset",
-          "feature flags",
-          "launchdarkly",
-          "openfeature",
-          "rollout",
-        ],
-      },
-      {
-        title: "Observability",
-        to: "/observability",
-        icon: ActivityIcon,
-        preview: true,
-        keywords: ["sentry", "errors", "logs"],
-      },
-      {
-        title: "Apps & Artifacts",
-        to: "/apps",
-        icon: AppWindowIcon,
-        preview: true,
-        keywords: [
-          "dashboards",
-          "internal tools",
-          "reports",
-          "hosting",
-          "share",
-        ],
-      },
-      {
-        title: "Releases & Deploy",
-        to: "/releases",
-        icon: PackageIcon,
-        preview: true,
-        keywords: [
-          "release",
-          "deploy",
-          "ota",
-          "firmware",
-          "robots",
-          "fleet",
-          "rollout",
-          "kubernetes",
-          "ecs",
-          "mender",
-          "balena",
-          "app store",
-          "sbom",
-        ],
-      },
-      {
-        title: "Devices & Logs",
-        to: "/telemetry",
-        icon: RadioTowerIcon,
-        preview: true,
-        keywords: [
-          "telemetry",
-          "logs",
-          "metrics",
-          "devices",
-          "robots",
-          "edge",
-          "datadog",
-          "loki",
-          "cloudwatch",
-          "agent access",
-        ],
-      },
-      {
-        title: "Import CI/CD",
-        to: "/ci-import",
-        icon: ImportIcon,
-        preview: true,
-        keywords: [
-          "jenkins",
-          "github actions",
-          "gitlab ci",
-          "migrate",
-          "pipelines",
-          "parity",
-          "workflows",
-          "jenkinsfile",
-        ],
-      },
-    ],
-  },
-  {
-    label: "Platform",
-    items: [
       {
         title: "Integrations",
         to: "/integrations",
@@ -665,12 +675,31 @@ export const ROADMAP: NavGroup[] = [
   },
 ]
 
-export const ALL_NAV = [HOME, ...NAV.flatMap((g) => g.items)]
-export const ALL_ROADMAP = ROADMAP.flatMap((g) => g.items)
+/** Lists every preview, and is always the last item in the sidebar. */
+export const ROADMAP_PAGE: NavItem = {
+  title: "Roadmap",
+  to: "/roadmap",
+  description: "Planned areas, each with a preview page of sample data",
+  icon: MapIcon,
+  keywords: ["planned", "previews", "coming"],
+}
+
+const EVERY_PAGE = [HOME, INBOX, ...NAV.flatMap((g) => g.items)]
+/** Pages that work on your data. */
+export const ALL_NAV = EVERY_PAGE.filter((n) => !n.preview)
+/** Pages of sample data, for planned areas. */
+export const ALL_ROADMAP = EVERY_PAGE.filter((n) => n.preview)
+/** The previews, by the group each will belong to. */
+export const ROADMAP: NavGroup[] = [
+  { label: "Home", hint: "What needs me?", items: [INBOX] },
+  ...NAV,
+]
+  .map((g) => ({ ...g, items: g.items.filter((n) => n.preview) }))
+  .filter((g) => g.items.length > 0)
 
 /** What a page is called, for the browser's title: its entry above, by the longest path. */
 export function pageTitle(pathname: string): string | null {
-  const at = [...ALL_NAV, ...ALL_ROADMAP, { title: "Roadmap", to: "/roadmap" }]
+  const at = [...EVERY_PAGE, ROADMAP_PAGE]
     .filter((n) => pathname === n.to || pathname.startsWith(`${n.to}/`))
     .sort((a, b) => b.to.length - a.to.length)[0]
   return at?.title ?? null

@@ -169,11 +169,11 @@ A removed worktree goes to the trash, uncommitted changes included, and its loca
 
 ## In the GUI
 
-- **In flight → Worktrees:** a row per worktree with its branch, agent, uncommitted files, pull request, a conflict badge (it opens Conflicts narrowed to that worktree), and a bell to watch it. An open row says whether the base moving matters to it. **New worktree**, **Remove**, and **Removed** with **Restore**.
-- **In flight → Conflicts:** likely conflicts, rebases needed, hotspots and breaks; `/conflicts?work=<id>` narrows to one piece of work.
-- **In flight → Watches:** parked agents' watches, with their wake commands, and recent events.
-- **In flight → Left behind:** the effects ledger, with **Mark done**, **Remove watch** and **Cancel job**.
-- **In flight → Team:** the **Board** tab lists active leases.
+- **Work → Worktrees:** a row per worktree with its branch, agent, uncommitted files, pull request, a conflict badge (it opens Conflicts narrowed to that worktree), and a bell to watch it. An open row says whether the base moving matters to it. **New worktree**, **Remove**, and **Removed** with **Restore**.
+- **Work → Conflicts:** likely conflicts, rebases needed, hotspots and breaks; `/conflicts?work=<id>` narrows to one piece of work.
+- **Work → Watches:** parked agents' watches, with their wake commands, and recent events.
+- **Agents → Left behind:** the effects ledger, with **Mark done**, **Remove watch** and **Cancel job**.
+- **Work → Team:** the **Board** tab lists active leases.
 
 ## What you used
 

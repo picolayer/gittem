@@ -79,15 +79,18 @@ The [walkthroughs](../walkthroughs/fix-a-bug.md) show whole tasks done this way.
 
 ## 5. Open the GUI
 
-The hub serves its GUI at http://127.0.0.1:7420. The first visit asks for the token, which is in `~/.gittem/hub.token`; `gm hub` also prints a URL with the token in it. The sidebar is grouped by what you're doing:
+The hub serves its GUI at http://127.0.0.1:7420. The first visit asks for the token, which is in `~/.gittem/hub.token`; `gm hub` also prints a URL with the token in it. Each group in the sidebar answers one question:
 
-| Group | Pages | Guide |
-|---|---|---|
-| Home | What needs attention, across everything below | |
-| In flight | Worktrees, Team, Pull requests, Conflicts, Watches, Jobs, Left behind, CI wait | [work in flight](in-flight.md) |
-| Codebase | Code, Services, Dependencies, Changelog, Design system | [codebase map](codebase.md) |
-| Health | Agent context, Coverage, Dead code, Comments | [health](health.md) |
-| System | Nodes, Secrets, Settings | [machines and jobs](system.md), [secrets](secrets.md) |
+| Group | Question | Pages | Guide |
+|---|---|---|---|
+| Home | What needs me? | Counts that need attention, across everything below | |
+| Work | What's happening right now? | Worktrees, Team, Pull requests, Conflicts, Watches | [work in flight](in-flight.md) |
+| Agents | What are my agents doing? | Agent context, Left behind | [agent context](health.md#agent-context), [left behind](in-flight.md#left-behind) |
+| Code | What is this code? | Code, Services, Dependencies, Design system, Changelog | [codebase map](codebase.md) |
+| Health | Is the code getting better or worse? | Coverage, Dead code, Comments | [health](health.md) |
+| Ship | What's running and live? | Jobs, CI wait | [jobs](in-flight.md#jobs), [CI wait](in-flight.md#ci-wait) |
+| Machines | What runs the work? | Nodes, Resources | [machines](system.md), [resources](resources.md) |
+| Settings | How is it set up? | Settings, Secrets | [settings](system.md#settings), [secrets](secrets.md) |
 
 Press ⌘K to search. Pages that show sample data (previews of planned features) are hidden unless you turn on **Settings → Show previews**.
 

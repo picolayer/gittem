@@ -4,7 +4,7 @@ Before a change is called done, gittem checks it the way the team and CI would: 
 
 | | |
 |---|---|
-| GUI | **Health → Agent context → Checks** (`/context?tab=checks`) and **Toolchain**; on **In flight → Worktrees**, an open row's new type and lint errors and its verified result |
+| GUI | **Agents → Agent context → Checks** (`/context?tab=checks`) and **Toolchain**; on **Work → Worktrees**, an open row's new type and lint errors and its verified result |
 | CLI | [`gm check`](../reference/cli.md#gm-check), [`gm diag`](../reference/cli.md#gm-diag), [`gm tools`](../reference/cli.md#gm-tools), [`gm verify`](../reference/cli.md#gm-verify), [`gm verified`](../reference/cli.md#gm-verified), [`gm ci verified`](../reference/cli.md#gm-ci-verified) |
 | MCP | [`check_changes`](../reference/mcp.md#check_changes), [`diagnostics`](../reference/mcp.md#diagnostics), [`verify`](../reference/mcp.md#verify), `project_tools` and `verified` ([tools made of commands](../reference/mcp.md#tools-made-of-commands)) |
 | API | [`GET /api/checks`](../reference/api.md#enforced-rules-gittemchecksyaml), [`GET /api/diagnostics`, `GET /api/tools`](../reference/api.md#toolchain-diagnostics-and-coverage), [`POST /api/verify`, `GET /api/verified`](../reference/api.md#verified-results-apiverify-apiverified) |
@@ -288,7 +288,7 @@ A job is skipped only when the record is for the pull request's head and its sig
 
 ## In the GUI
 
-**Health → Agent context → Checks**:
+**Agents → Agent context → Checks**:
 
 - **Whole tree** or **This change vs main**, and **Run checks** to run them again.
 - One row per check: its status (pass, fail, warning, skipped, planned for `command` checks, or disabled), its kind, paths and source. A failing row opens to every violation with its file, line and excerpt.
@@ -296,7 +296,7 @@ A job is skipped only when the record is for the pull request's head and its sig
 - Without a checks file: **This repository's own checks** and **Prose rules that could be enforced**, as YAML to copy.
 - The pre-commit hook, the commit-message hook and the CI lines.
 
-**Toolchain**, on the same page, lists each tool with its job and language, how it was chosen (configured, detected or default), and the program's path or, when it's missing, the command that installs it. On **In flight → Worktrees**, an open row shows the type and lint errors its change introduced, with **check now**, and its verified result.
+**Toolchain**, on the same page, lists each tool with its job and language, how it was chosen (configured, detected or default), and the program's path or, when it's missing, the command that installs it. On **Work → Worktrees**, an open row shows the type and lint errors its change introduced, with **check now**, and its verified result.
 
 ## Limits
 

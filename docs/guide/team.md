@@ -9,12 +9,12 @@ Code never leaves your machine. Only branch names, PR numbers, agent names and t
 
 | | |
 |---|---|
-| GUI | **In flight → Team** |
+| GUI | **Work → Team** |
 | CLI | [`gm team`](../reference/cli.md#gm-team), [`gm send`](../reference/cli.md#gm-send), [`gm inbox`](../reference/cli.md#gm-inbox), [`gm cache`](../reference/cli.md#gm-cache) |
 | MCP | [`team`](../reference/mcp.md#team), [`board`](../reference/mcp.md#board), [`send_message`](../reference/mcp.md#send_message), [`inbox`](../reference/mcp.md#inbox), [`lease_paths`](../reference/mcp.md#lease_paths) |
 | API | [`/api/team`](../reference/api.md#team-apiteam-team) |
 
-Sidebar: **In flight → Team**. Its badge is your unread messages, or else how many teammates are online.
+Sidebar: **Work → Team**. Its badge is your unread messages, or else how many teammates are online.
 
 - [Set up a team](#set-up-a-team)
 - [People: who is working on what](#people-who-is-working-on-what)

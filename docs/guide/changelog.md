@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| GUI | **Codebase → Changelog** |
+| GUI | **Code → Changelog** |
 | CLI | [`gm changelog`](../reference/cli.md#gm-changelog) |
 | MCP | [`changelog`](../reference/mcp.md#changelog) |
 | API | `GET /api/changelog` ([HTTP API](../reference/api.md#routes)) |

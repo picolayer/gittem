@@ -206,10 +206,10 @@ From here the change follows [fix a bug](fix-a-bug.md#10-wait-for-ci-without-pol
 
 ## In the GUI
 
-- **Codebase → Code:** pick a symbol for its definition, its references, the files it impacts, and the other worktrees and open pull requests that start using it.
-- **Codebase → Services:** each unit's **Calls** and **Called by**.
-- **In flight → Conflicts:** the break between the two branches, with both sides.
-- **In flight → Team:** the **Board** tab lists active leases.
+- **Code → Code:** pick a symbol for its definition, its references, the files it impacts, and the other worktrees and open pull requests that start using it.
+- **Code → Services:** each unit's **Calls** and **Called by**.
+- **Work → Conflicts:** the break between the two branches, with both sides.
+- **Work → Team:** the **Board** tab lists active leases.
 
 ## What you used
 

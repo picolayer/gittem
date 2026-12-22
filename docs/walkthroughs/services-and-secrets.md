@@ -239,11 +239,11 @@ Docker needs nothing from you. When no session has used it for 15 minutes, gitte
 
 | Page | Shows |
 |---|---|
-| **Codebase → Services**, Local services | Each service's state, port link, secrets stage and who started it, with Restart, Stop and its output |
-| **System → Secrets** | Names per stage on this machine, what agents may use, and who used what |
-| **System → Resources** | Docker's state, who started it, the sessions holding it, and every start and stop with its reason |
-| **In flight → Worktrees** | Each worktree with its port offset |
-| **In flight → Left behind** | The side effects ledger, with each undo command and a button to close an entry |
+| **Code → Services**, Local services | Each service's state, port link, secrets stage and who started it, with Restart, Stop and its output |
+| **Settings → Secrets** | Names per stage on this machine, what agents may use, and who used what |
+| **Machines → Resources** | Docker's state, who started it, the sessions holding it, and every start and stop with its reason |
+| **Work → Worktrees** | Each worktree with its port offset |
+| **Agents → Left behind** | The side effects ledger, with each undo command and a button to close an entry |
 
 ## What you used
 

@@ -4,7 +4,7 @@ After a push, agents tend to poll GitHub, read whole logs and "fix" tests that w
 
 | | |
 |---|---|
-| GUI | **In flight → Pull requests** (**Ready?**, **Why failed?**), **Watches**, **Jobs** (GitHub Actions runs), **CI wait** |
+| GUI | **Work → Pull requests** (**Ready?**, **Why failed?**), **Watches**, **Jobs** (GitHub Actions runs), **CI wait** |
 | CLI | [`gm wait`](../reference/cli.md#gm-wait), [`gm ci`](../reference/cli.md#gm-ci) and its [`report`](../reference/cli.md#gm-ci-report), [`times`](../reference/cli.md#gm-ci-times), [`flaky`](../reference/cli.md#gm-ci-flaky), [`quarantine`, `quarantined`](../reference/cli.md#gm-ci-quarantine), [`escapes`](../reference/cli.md#gm-ci-escapes), [`verified`](../reference/cli.md#gm-ci-verified) |
 | MCP | [`wait_for`](../reference/mcp.md#wait_for), [`watch`](../reference/mcp.md#watch), [`ci_failure`](../reference/mcp.md#ci_failure), `ci` with an `action` ([tools made of commands](../reference/mcp.md#tools-made-of-commands)), [`github`](../reference/mcp.md#github) |
 | API | [`/api/watches`, `/api/watch/events`](../reference/api.md#watches-wake-an-agent-when-something-happens-apiwatches), `/api/ready`, [`/api/ci/failure`](../reference/api.md#why-ci-failed-apicifailure), [`/api/ci/report`](../reference/api.md#ci-wait-report-apicireport), [`/api/ci/times`](../reference/api.md#ci-run-times-apicitimes), [`/api/ci/flaky`](../reference/api.md#flaky-in-ci-apiciflaky), [`/api/ci/escapes`](../reference/api.md#escapes-apiciescapes), `/api/ci/quarantined` |
@@ -258,7 +258,7 @@ Like the trusted keys, it's read from the base commit, so a change can't loosen 
 
 ## In the GUI
 
-- **In flight → Pull requests** (`/pulls`): open pull requests with their checks state. **Ready?** says what's left before merging, **Why failed?** shows the failed jobs and failing tests, a failed checks icon opens the branch's runs on **Jobs**, and the watch button watches the pull request.
+- **Work → Pull requests** (`/pulls`): open pull requests with their checks state. **Ready?** says what's left before merging, **Why failed?** shows the failed jobs and failing tests, a failed checks icon opens the branch's runs on **Jobs**, and the watch button watches the pull request.
 - **Watches** (`/watches`): **New watch**; the active watches, each with its target, events, wake command and how often it fired, and a button to stop it; and the recent events.
 - **Jobs** (`/jobs?source=ci`): the project's GitHub Actions runs. Wake jobs started by a watch are tagged "wake" and the event.
 - **CI wait** (`/ci-wait`): the `gm ci report` for 7 to 90 days, where the slowest runs' time went with uneven shards, escapes on the default branch, and the flaky tests with what's quarantined.
