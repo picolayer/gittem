@@ -156,6 +156,10 @@ Watches on other targets, or on the whole project, get the move itself (`main mo
 
 The base only moves here when someone fetches it, so the hub does: every 5 minutes it fetches the default branch, `develop`, `dev` and `staging` (or the branches `branches: keep_current:` names), and fast-forwards a local copy that is only behind and checked out nowhere. A branch that falls behind is told how far, and to rebase once it's 30 commits behind, is missing a commit 3 days old, or changed a file the base changed too: in the agent's context at the start of a session and when it gets worse, and on demand with [`gm base`](../reference/cli.md#gm-base) or the `base` tool.
 
+### Changes a merge would drop
+
+A branch deletes `src/parse.py`; meanwhile someone fixes a bug in it on `main`. The merge conflicts once, the deletion is kept, everything is green, and the fix is gone unless someone carries it to where that code went. gittem asks about it before and after that merge, naming the commit: in `gm base`, in the `conflicts` tool, before an agent stops, in the ready-to-merge answer and on the worktree's row. See [`gm base`](../reference/cli.md#gm-base).
+
 ### Three ways to be woken
 
 1. **`gm wait` (a shell command that exits).** Run it as a background command; the agent resumes when it exits.

@@ -141,6 +141,7 @@ pub(super) fn conflicts_view(r: &Value, with_paths: bool) -> Value {
             "target": you["work"]["target"],
             "behind": you["work"]["behind"],
             "rebase_conflicts": you["work"]["base_conflicts"],
+            "drops_changes_of_target": you["dropped"],
             "overlaps": overlaps,
             "breaks": r["breaks"].as_array().map(|a| a.iter().filter(|b| b["removes"] == me || b["user"] == me).take(10).map(|b| if b["removes"] == me {
                 json!({ "you_remove": b["name"], "used_by": who(b["user"].as_str().unwrap_or("")), "at": b["used_at"] })

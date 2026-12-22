@@ -28,6 +28,7 @@ mod design_issues;
 mod diagnostics;
 mod docs;
 mod down;
+mod dropped;
 mod effects;
 mod failures;
 mod files;
@@ -267,8 +268,14 @@ async fn run() -> anyhow::Result<()> {
             let s = branches::settings(&repo);
             let kept = branches::refresh(&repo, &s, refresh);
             let b = branches::behind(&repo, &s, base.as_deref());
+            let dropped = b.as_ref().and_then(|b| dropped::check(&repo, &b.base, None));
             if json {
-                println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "branch": b, "important": kept }))?);
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &serde_json::json!({ "branch": b, "dropped": dropped, "important": kept })
+                    )?
+                );
                 return Ok(());
             }
             match &b {
@@ -285,6 +292,12 @@ async fn run() -> anyhow::Result<()> {
                     Some(b) => println!("Nothing to compare with: the base is `{}` itself ({}).", b.name, b.why),
                     None => println!("No base found: this checkout has no commits, or none of the important branches."),
                 },
+            }
+            if let Some(d) = &dropped {
+                d.lines().iter().for_each(|l| println!("{l}"));
+                if let Some(why) = &d.not_checked {
+                    println!("Not checked whether the branch drops changes of `{}`: {why}.", d.base);
+                }
             }
             if let Some(e) = &kept.error {
                 println!("{}: {e}", if refresh { "fetch" } else { "important branches" });

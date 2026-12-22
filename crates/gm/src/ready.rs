@@ -326,6 +326,10 @@ fn base_ref(root: &Path, base: &str) -> Option<String> {
 /// or one that can't be told for sure from here, is a note.
 pub fn obligations(root: &Path, f: &mut Facts) {
     let Some(r) = base_ref(root, &f.base) else { return };
+    if let Some(d) = crate::dropped::cached(root, &r, &f.head) {
+        f.notes.extend(d.lines());
+        f.notes.extend(d.not_checked.iter().map(|why| format!("not checked whether it drops changes of `{r}`: {why}")));
+    }
     let Some(yaml) = crate::git::read(root, &["show", &format!("{r}:{}", crate::checks::CONFIG_PATH)]) else { return };
     let here = crate::git::read(root, &["cat-file", "-e", &format!("{}^{{commit}}", f.head)]).is_some();
     let text = |p: &str| crate::git::read(root, &["show", &format!("{}:{p}", f.head)]);

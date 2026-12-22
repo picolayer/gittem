@@ -861,7 +861,7 @@ Without `paths`: your own work (found from the directory `gm mcp` runs in), the 
 
 ```json
 {"target":"origin/main",
- "you":{"branch":"feat/retry","target":"origin/main","behind":3,"rebase_conflicts":[],
+ "you":{"branch":"feat/retry","target":"origin/main","behind":3,"rebase_conflicts":[],"drops_changes_of_target":{"questions":[],"not_checked":null},
         "overlaps":[{"with":{"label":"PR #412","kind":"pull_request","pr":412,"branch":"fix/timeouts","agent":null,"active":false},
                      "risk":"high","files":[{"path":"src/client.ts","kind":"lines",…}]}],
         "breaks":[{"you_remove":"parse_v1","used_by":{"label":"PR #415",…},"at":"src/export.py:1"}],
@@ -872,6 +872,8 @@ Without `paths`: your own work (found from the directory `gm mcp` runs in), the 
  "both_add":[{"name":"parse_rows","a":{"label":"agent/rows",…},"a_at":"src/rows.py:30","b":{"label":"feat/import",…},"b_at":"src/rows.py:12"}],
  "hotspots":[{"path":"pnpm-lock.yaml","pieces_of_work":5,"kind":"lockfile","advice":"Don't hand-merge lockfiles: …"}]}
 ```
+
+`drops_changes_of_target` asks about each file you delete or mostly rewrite that the target changed after your branch started ([`gm base`](cli.md#gm-base)), merged in or not.
 
 With `paths`, `{"target":…, "paths":{"src/client.ts":[…who is changing it…]}}`. While the first pass is still running it returns `{"pending": …}`: try again in a few seconds.
 

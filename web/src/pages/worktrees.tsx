@@ -53,6 +53,42 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "merged", label: "PR merged" },
 ]
 
+/** What the base changed in files this branch takes out: git asks once, at the merge. */
+function DroppedChanges({ d }: { d: NonNullable<Worktree["dropped"]> }) {
+  if (d.not_checked)
+    return (
+      <p className="text-muted-foreground">
+        Not checked whether it drops changes of {d.base}: {d.not_checked}.
+      </p>
+    )
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="font-medium">
+        {d.base} changed these files after the branch started, and the branch
+        takes them out. Are those changes still needed somewhere?
+      </p>
+      <ul className="flex flex-col gap-1">
+        {d.files.map((f) => (
+          <li key={f.path} className="flex flex-wrap gap-x-3">
+            <Mono>{f.path}</Mono>
+            <span className="text-muted-foreground">
+              {f.how === "deleted"
+                ? "deleted here"
+                : `${num(f.lines_gone)} of ${num(f.lines)} lines rewritten here`}
+            </span>
+            {f.commits.map((c) => (
+              <span key={c.commit} className="text-muted-foreground">
+                <Mono>{c.commit}</Mono> {c.subject}
+                {c.merged ? " (merged here)" : ""}
+              </span>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function home(path: string) {
   return path.replace(/^\/Users\/[^/]+/, "~").replace(/^\/home\/[^/]+/, "~")
 }
@@ -289,6 +325,16 @@ function WorktreeRow({
             {w.agent && <Badge variant="secondary">{w.agent}</Badge>}
             {w.pr && <PrBadge pr={w.pr} />}
             <ConflictBadge risk={risk} />
+            {!!w.dropped?.files.length && (
+              <Badge
+                variant="outline"
+                className="text-warning"
+                title={`${w.dropped.base} changed files this branch deletes or rewrites`}
+              >
+                drops {num(w.dropped.files.length)} change
+                {w.dropped.files.length === 1 ? "" : "s"}
+              </Badge>
+            )}
           </div>
           <div className="flex min-w-0 items-center gap-x-2 text-xs text-muted-foreground max-md:flex-wrap">
             <span className="truncate">{w.head_subject || "—"}</span>
@@ -333,6 +379,7 @@ function WorktreeRow({
       </div>
       {open && (
         <div className="flex flex-col gap-2 border-t bg-muted/20 px-4 py-3 pl-14 text-xs">
+          {w.dropped && <DroppedChanges d={w.dropped} />}
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
             <span>
               <Mono>{w.path}</Mono>

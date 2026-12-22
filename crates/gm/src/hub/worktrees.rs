@@ -58,6 +58,9 @@ pub struct Worktree {
     /// Files its own commits change against the base, for teammates' hubs.
     #[serde(skip)]
     pub committed: Vec<String>,
+    /// Files it deletes or mostly rewrites that the base changed since the branch started.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dropped: Option<crate::dropped::Report>,
     /// Last write seen by the watcher (or, before any, the newest changed file's mtime), ms.
     pub last_activity: Option<u64>,
     pub active: bool,
@@ -188,6 +191,7 @@ pub fn inspect(l: &Listed, base: Option<&str>, activity: Option<u64>) -> Worktre
         conflicted: 0,
         files: Vec::new(),
         committed: Vec::new(),
+        dropped: None,
         last_activity: activity,
         active: false,
         agent: agent_for(path),
@@ -214,6 +218,8 @@ pub fn inspect(l: &Listed, base: Option<&str>, activity: Option<u64>) -> Worktre
             let range = format!("{b}...HEAD");
             let names = git::read(path, &["diff", "--name-only", "--no-renames", "-z", &range]).unwrap_or_default();
             w.committed = names.split('\0').filter(|f| !f.is_empty()).take(200).map(String::from).collect();
+            w.dropped =
+                crate::dropped::cached(path, b, &head).filter(|r| !r.files.is_empty() || r.not_checked.is_some());
         }
     }
     match git::read(path, &["status", "--porcelain=v1", "-z", "--untracked-files=normal"]) {

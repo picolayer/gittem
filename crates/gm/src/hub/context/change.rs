@@ -238,6 +238,21 @@ pub(super) fn stop(
             });
         }
     }
+    // A change of the base's that merging this would lose. Whoever settles the conflict often isn't
+    // who deleted the file, so it's asked of any session that worked on the branch.
+    if !edited.is_empty()
+        && let Some(d) = base.base.as_deref().and_then(|b| crate::dropped::check(root, b, None))
+    {
+        let asked: Vec<String> = d.files.iter().take(3).map(|f| f.ask(&d.base)).collect();
+        if !asked.is_empty() {
+            items.push(Item {
+                key: format!("dropped:{:x}", hash(&asked.join("|"))),
+                kind: "dropped",
+                text: asked.join(" "),
+                reason: "git doesn't ask again once the base is merged; `gm base` lists every such file".into(),
+            });
+        }
+    }
     if let Ok(Some(Some(c))) = changelog.join()
         && !c.ok
     {

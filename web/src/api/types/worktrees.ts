@@ -35,6 +35,19 @@ export interface Worktree {
     state: string
     checks: string
   } | null
+  /** Files it deletes or mostly rewrites that the base changed since the branch started. */
+  dropped?: {
+    base: string
+    files: {
+      path: string
+      how: "deleted" | "rewritten"
+      now?: string
+      lines_gone: number
+      lines: number
+      commits: { commit: string; subject: string; merged: boolean }[]
+    }[]
+    not_checked?: string
+  }
   checked_at: number
   error: string | null
 }

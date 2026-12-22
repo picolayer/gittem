@@ -361,7 +361,8 @@ Shown on the **Worktrees** page (`/worktrees`).
 subject, ahead/behind the default branch, uncommitted changes (first 50 files), last write
 (from the watcher), `active` (written to in the last 2 min), the agent that made it (from its
 location: Claude Code, Codex, Conductor, Cursor, Orca, pico, …) and its pull request (open,
-draft, merged or closed, looked up by branch name). Updates stream as `worktree` and
+draft, merged or closed, looked up by branch name). `dropped` is there when the branch deletes or
+rewrites files its base changed since it started ([`gm base`](cli.md#gm-base)). Updates stream as `worktree` and
 `worktree_removed` events. git runs read-only (`GIT_OPTIONAL_LOCKS=0`, `core.fsmonitor=false`).
 
 ## Worktree lifecycle

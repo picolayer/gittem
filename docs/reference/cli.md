@@ -460,6 +460,8 @@ The definition is the `ready:` section of [`.gittem/project.yaml`](#project-sett
 - **Checks:** when branch protection requires some checks, only those count, and the others' failures are listed as not waited for. A cancelled check blocks only when it's required and didn't run again. Every check is read, up to 500; past that, GitHub's summary of them decides.
 - **Reviewers** (bots or people): each says when it reviews at all (base branches, paths, drafts) and how long it takes at most (`within`, default 30 minutes from when the pull request was marked ready for review). A review that won't come, or didn't come in time, isn't waited for, and the answer says so. `claude[bot]` and `claude` are the same login: GitHub's two APIs write bots' logins differently.
 - **Threads:** `answered` counts a thread once it's resolved, outdated, or someone other than whoever opened it replied last; `resolved` only once it's resolved. Threads the author opened don't count.
+- **Rules about what a change comes with:** what an `error` rule of [`kind: change_together`](checks.md#what-a-change-brings-along) on the base branch still asks for is a blocker.
+- **Look at:** what holds nothing up but is worth reading: the same from a `warn` rule, and [changes of the base's the merge would drop](#gm-base).
 - **What GitHub says:** the answer ends with GitHub's own merge state and what it means for this pull request, since its merge button can allow what `ready` doesn't. `CLEAN`: everything branch protection asks for holds. `UNSTABLE`: GitHub would merge it with checks failing or running, because they aren't required. On a base that requires no checks, `ready` still counts every check, and the blocker says so: ``CI failed on `8ee4b86`: `lint`. GitHub would still merge it (`UNSTABLE`): `develop` requires no checks, so ready counts every check``. `BLOCKED`: a required check (named), an approving review or something else branch protection asks for is missing. `BEHIND`: the base must be merged in first, which is a blocker too. `DIRTY`: it conflicts. `UNKNOWN`: GitHub is still working it out after a push. In `--json` it is `github: { merge_state, can_merge, meaning }`.
 
 ```
@@ -683,11 +685,21 @@ The base is [the base branch](#the-base-branch) every command uses: the importan
 
 It advises a rebase when the branch is behind and one of these holds: it is 30 commits behind or more, the oldest commit it's missing is 3 days old or more, a file it changed (committed or not) also changed on the base, or the base changed the agents' instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/rules` and the like). Then it lists those files, removed and added first, so an agent doesn't follow rules the team has since changed, and says how to read the current ones (`git show origin/main:<path>`). `branches:` in [project settings](#project-settings-gittemprojectyaml) changes the numbers. The [context hooks](../guide/agents.md#context-without-asking) tell an agent the same at the start of a session, and again during it when the base moves and it gets worse: another file changed on both sides, or another threshold crossed.
 
+**Changes a merge would drop.** When the branch deletes a file, or rewrites at least half of it (10 lines or more), and the base changed that file after the branch started, `gm base` names the base's commits and asks:
+
+```
+$ gm base
+Up to date with `origin/main`, 2 ahead.
+`origin/main` changed `src/parse.py` after this branch started (62bd322a41 "fix: keep empty rows", merged here), and this branch deletes it. Is that change still needed somewhere?
+```
+
+git asks once, as a conflict, and whoever settles it by keeping the deletion hears nothing more: this still says so after the base is merged in. It is a question, not a failure, since the change often isn't needed any more. The branch starts at the parent of its oldest own commit, so a rebase starts it over. Renames are followed; files the base deleted too, lockfiles and generated files are left out. In a shallow clone it says it wasn't checked. The same question comes before an agent stops, in the [`conflicts`](mcp.md#conflicts) tool, in the [ready to merge](#ready-to-merge) answer and on the worktree's row in the GUI.
+
 Below the answer are the important branches and where each stands against the remote: `current`, `behind`, `checked-out` (behind, but in use), `ahead` (commits not pushed), `diverged`, `no-local` or `not-on-remote`.
 
 `--refresh` fetches the important branches first and fast-forwards the local ones that are only behind and checked out nowhere. The hub does this for every project every 5 minutes: it fetches only those branches, with no tags and no prompt for credentials, updates only the remote's copies (`origin/main`), and moves a local branch only when it's checked out nowhere and has no commits of its own. A working tree is never touched. When the default branch moves, each worktree with a change of its own is told what the new commits mean for it ([base moves](../guide/in-flight.md#the-base-moved-does-it-matter)). `fetch: false` in `branches:`, or `GITTEM_FETCH=off`, turns the hub's fetching off; `--refresh` still fetches when asked.
 
-`--json` prints `{branch, important}`: `branch` has `base`, `behind`, `ahead`, `days`, `both_changed`, `instructions` (`[path, "added" | "changed" | "removed"]`), `rebase`, `why` and `command`.
+`--json` prints `{branch, dropped, important}`: `dropped` has `base`, `files` (`path`, `how`, `now`, `lines_gone`, `lines`, `commits: {commit, subject, merged}`) and `not_checked`; `branch` has `base`, `behind`, `ahead`, `days`, `both_changed`, `instructions` (`[path, "added" | "changed" | "removed"]`), `rebase`, `why` and `command`.
 
 ## `gm test`
 

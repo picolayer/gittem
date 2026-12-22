@@ -86,6 +86,11 @@ pub(super) async fn conflicts_view(State(hub): State<SharedHub>, Query(q): Query
     if let Some(m) = mine {
         let overlaps: Vec<_> = rep.overlaps.iter().filter(|o| o.a == m.id || o.b == m.id).collect();
         v["you"] = json!({ "work": m, "overlaps": overlaps });
+        let (dir, target) = (std::path::PathBuf::from(&m.id), m.target.clone());
+        let dropped = tokio::task::spawn_blocking(move || crate::dropped::check(&dir, &target, None)).await;
+        if let Ok(Some(d)) = dropped {
+            v["you"]["dropped"] = json!({ "questions": d.lines(), "not_checked": d.not_checked });
+        }
     }
     if let Some(paths) = q.paths.as_deref().filter(|s| !s.is_empty()) {
         let label: std::collections::HashMap<&str, &crate::hub::conflicts::Work> =

@@ -17,6 +17,8 @@ Checks (see README.md for what each one asserts):
             nothing healthy, and every alarm on the repository's own files checked against git
   rules     a rule switched on with old violations: its count against a scan of our own, recorded, then
             one more, one fewer and a file gone, a typo in its paths and a wrong example
+  dropped   real merged pull requests, judged as they were just before their merge: how many delete or
+            rewrite a file their base had changed since they started (the repositories in HISTORY)
   references  find_references' string uses against a scan of our own, its time, a wrong argument
             refused, check_changes without a checks file, and files a long line used to drop
   ready     whether open pull requests are ready to merge (AS16; GitHub, read-only)
@@ -28,6 +30,7 @@ Run:
   python3 bench/features/run.py --gm target/release/gm --work /some/scratch/dir
 """
 import argparse
+import concurrent.futures
 import atexit
 import datetime
 import json
@@ -50,7 +53,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "references", "deploys", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "dropped", "references", "deploys", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -1242,7 +1245,7 @@ def check_rules(gm, work, name, r):
     cfg = co / ".gittem" / "checks.yaml"
     cfg.parent.mkdir(exist_ok=True)
     rule = ("checks:\n  - id: gm-todo\n    kind: forbid_pattern\n    pattern: '\\b(TODO|FIXME)\\b'\n    invalid: 'x // TODO'\n    valid: 'todos'\n"
-            "  - id: gm-pair\n    kind: change_together\n    when: { added: 'gm-new/*.sql' }\n    require: 'gm-new/undo/{name}'\n"
+            "  - id: gm-pair\n    kind: change_together\n    when: { added: 'gm-new/*.gmx' }\n    require: 'gm-new/undo/{name}'\n"
             "  - id: gm-typo\n    kind: max_lines\n    max: 1\n    paths: 'gm-no-such-folder/**'\n")
     cfg.write_text(rule)
     ms = []
@@ -1300,7 +1303,7 @@ def check_rules(gm, work, name, r):
         return next(c for c in json.loads(sh([gm, "check", "--json", "--base", "HEAD", "--repo", str(co)], env=env, check=False))["checks"]
                     if c["id"] == "gm-pair")["status"]
     pairs = [pair()]
-    for p in ("gm-new/1.sql", "gm-new/undo/1.sql"):
+    for p in ("gm-new/a.gmx", "gm-new/undo/a.gmx"):
         (co / p).parent.mkdir(parents=True, exist_ok=True)
         (co / p).write_text("select 1;\n")
         pairs.append(pair())
@@ -1308,6 +1311,69 @@ def check_rules(gm, work, name, r):
     shutil.rmtree(co, ignore_errors=True)
     return {"repo": name, "violations": sum(got.values()), "files": len(got), "scan": sum(want.values()), "differ": differ[:20],
             "steps": steps, "ms": max(ms), "pass": not differ and all(steps.values())}
+
+
+# Repositories that merge pull requests with merge commits, cloned with their history for `dropped`.
+HISTORY = ["nest", "sinatra", "okhttp", "jellyfin", "prometheus"]
+
+
+def takes_out(src, m):
+    """Files the branch merged by `m` deletes or rewrites half of, and its base changed since the
+    branch started: worked out with plain git, apart from gm. None when there's no branch to judge."""
+    base, tip = git(src, "rev-parse", f"{m}^1", f"{m}^2").split()
+    mb = git(src, "merge-base", base, tip, check=False).strip()
+    own = git(src, "rev-list", "--first-parent", tip, "--not", base).split()
+    if not mb or not own:
+        return None
+    fork = git(src, "rev-parse", f"{own[-1]}^1", check=False).strip()
+    lost = {}
+    for line in git(src, "diff", "--numstat", "-M", mb, tip).splitlines():
+        _, gone, path = line.split("\t", 2)
+        if gone.isdigit() and "=>" not in path:
+            lost[path] = int(gone)
+    deleted = set(git(src, "diff", "--name-only", "--diff-filter=D", "-M", mb, tip).splitlines())
+    theirs = set(git(src, "diff", "--name-only", "--diff-filter=AM", "--no-renames", fork, base).splitlines())
+    out = set()
+    for f in theirs & (deleted | {f for f, n in lost.items() if n >= 10}):
+        if f in deleted or lost[f] * 2 >= len(git(src, "show", f"{mb}:{f}").splitlines()):
+            out.add(f)
+    return out
+
+
+def check_dropped(gm, work, name, r, merges=700, recent=40):
+    """The last merged branches, as they were just before their merge. Plain git says which of them
+    take out files their base had changed; gm is asked about all of those and the most recent others,
+    and must name the same files (lockfiles and generated files aside)."""
+    src = work / "history" / name
+    if not src.exists():
+        src.parent.mkdir(parents=True, exist_ok=True)
+        sh(["git", "clone", "-q", "--bare", "--single-branch", r["url"], str(src)])
+    ms = git(src, "rev-list", "--first-parent", "--merges", "-n", str(merges), "HEAD").split()
+    with concurrent.futures.ThreadPoolExecutor(4) as ex:
+        found = {m: f for m, f in zip(ms, ex.map(lambda m: takes_out(src, m), ms)) if f is not None}
+    run = work / "run" / STAMP / name / "dropped"
+    run.mkdir(parents=True, exist_ok=True)
+    co = run / "co"
+    # The index only: what isn't written to disk counts as unchanged.
+    sh(["git", "clone", "-q", "--shared", "--no-checkout", str(src), str(co)])
+    git(co, "sparse-checkout", "set", "--no-cone", "/gm-nothing")
+    env = dict(os.environ, GITTEM_HOME=str(run / "home"), GITTEM_HUB="http://127.0.0.1:9", GITTEM_FETCH="off", RUST_LOG="warn")
+    files, wrong, missed, took = [], [], [], []
+    ask = [m for i, m in enumerate(found) if found[m] or i < recent]
+    for m in ask:
+        base, tip = git(co, "rev-parse", f"{m}^1", f"{m}^2").split()
+        git(co, "checkout", "-q", "--detach", tip)
+        t = time.time()
+        d = json.loads(sh([gm, "base", base, "--json", "--repo", str(co)], env=env, check=False))["dropped"] or {"files": []}
+        took.append((time.time() - t) * 1000)
+        for f in d["files"]:
+            row = {"merge": m[:10], "path": f["path"], "how": f["how"], "lines_gone": f["lines_gone"], "lines": f["lines"], "commits": f["commits"][:2]}
+            (files if f["path"] in found[m] or f.get("now") else wrong).append(row)
+        named = {f["path"] for f in d["files"]}
+        missed += [{"merge": m[:10], "path": p} for p in sorted(found[m] - named) if not re.search(r"(\.lock|-lock\.(json|yaml)|go\.sum)$", p)]
+    shutil.rmtree(co, ignore_errors=True)
+    return {"repo": name, "branches": len(found), "asked": len(ask), "flagged": len({f["merge"] for f in files}), "files": files, "wrong": wrong,
+            "missed": missed, "ms": statistics.median(took) if took else 0, "pass": bool(ask) and not wrong and not missed}
 
 
 def forge_checkout(work, name, r):
@@ -1503,6 +1569,12 @@ def md_summary(results):
             L.append(f"| {x['repo']} | {x['violations']} / {x['scan']} | {x['files']} | {len(x['steps']) - len(bad)} of {len(x['steps'])}"
                      f"{' (not: ' + ', '.join(bad) + ')' if bad else ''} | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
         L.append("")
+    dr = [x for x in results.get("dropped", []) if x]
+    if dr:
+        L += ["### Changes a merge would drop", "", "| repo | merged branches | asked about | files | wrong | missed | gm base p50 | pass |", "|---|---|---|---|---|---|---|---|"]
+        for x in dr:
+            L.append(f"| {x['repo']} | {x['branches']} | {x['flagged']} | {len(x['files'])} | {len(x['wrong']) or 'none'} | {len(x['missed']) or 'none'} | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
+        L.append("")
     rf = [x for x in results.get("references", []) if x]
     if rf:
         L += ["### References", "", "| repo | find_references p50 | string uses listed / scanned | outside code listed / scanned | answers with qualified callers | wrong argument refused | check_changes without config | long-line files / minified now |",
@@ -1549,7 +1621,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "references", "deploys", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "dropped", "references", "deploys", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -1572,7 +1644,7 @@ def main():
     feats = args.feature or FEATURES
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
-    results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "references": [],
+    results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "dropped": [], "references": [],
                "deploys": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
@@ -1614,6 +1686,8 @@ def main():
             steps.append(("own_checks", lambda p: check_own_checks(gm, work, name, r)))
         if "setup" in feats:
             steps.append(("setup", lambda p: check_setup(gm, work, name, r)))
+        if "dropped" in feats and name in HISTORY:
+            steps.append(("dropped", lambda p: check_dropped(gm, work, name, r)))
         if "rules" in feats:
             steps.append(("rules", lambda p: check_rules(gm, work, name, r)))
         if "references" in feats:
