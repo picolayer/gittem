@@ -3,10 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use super::{
-    AGENTS, AgentCoverage, Finding, Pointer, RuleFile, RuleRef, UnifiedRule, agent_name, conflicts, covers, rule_df,
-    same_rule, similarity,
-};
+use super::terms::{Lexicon, Terms};
+use super::{AGENTS, AgentCoverage, Finding, Pointer, RuleFile, RuleRef, UnifiedRule, agent_name};
 
 /// Standing instruction files an agent reads at `scope`, following imports and pointers.
 pub(crate) fn effective<'a>(
@@ -38,14 +36,15 @@ pub(crate) fn effective<'a>(
 
 /// Whether an agent reading `set` gets the rule: word for word, or the same rule worded
 /// differently (returned, for a drift finding).
-fn has_rule(set: &[&RuleFile], norm: &str, df: &(HashMap<String, usize>, usize)) -> (bool, Option<RuleRef>) {
+fn has_rule(set: &[&RuleFile], norm: &str, lex: &Lexicon) -> (bool, Option<RuleRef>) {
+    let rule = lex.of(norm);
     let mut near: Option<RuleRef> = None;
     for f in set {
         for r in &f.rules {
             if r.norm == norm {
                 return (true, None);
             }
-            if near.is_none() && covers(norm, &r.norm, df) {
+            if near.is_none() && lex.covers(rule, lex.of(&r.norm)) {
                 near = Some(RuleRef { path: f.path.clone(), line: r.line, text: r.text.clone() });
             }
         }
@@ -84,7 +83,7 @@ pub(super) fn analyze(
     let mut findings = Vec::new();
     let mut unified: Vec<UnifiedRule> = Vec::new();
     let mut missing_count: HashMap<&str, usize> = HashMap::new();
-    let df = rule_df(files.iter().flat_map(|f| f.rules.iter().map(|r| r.norm.as_str())));
+    let lex = Lexicon::new(files.iter().flat_map(|f| f.rules.iter().map(|r| r.norm.as_str())));
     let scopes: BTreeSet<&str> =
         files.iter().filter(|f| !f.on_demand && !f.personal).map(|f| f.scope.as_str()).collect();
 
@@ -97,16 +96,17 @@ pub(super) fn analyze(
         let disp = if scope.is_empty() { "project root".to_string() } else { format!("{scope}/") };
 
         // Every distinct rule in this scope, near-duplicates merged.
-        let mut seen: Vec<usize> = Vec::new(); // indexes into `unified` for this scope
+        let mut seen: Vec<(usize, &Terms)> = Vec::new(); // indexes into `unified` for this scope
         for f in files.iter().filter(|f| f.scope == scope && !f.on_demand && !f.personal) {
             for r in &f.rules {
                 let rr = RuleRef { path: f.path.clone(), line: r.line, text: r.text.clone() };
-                if let Some(&u) = seen.iter().find(|&&u| same_rule(&unified[u].norm, &r.norm)) {
+                let terms = lex.of(&r.norm);
+                if let Some(&(u, _)) = seen.iter().find(|(_, t)| t.same(terms)) {
                     if !unified[u].sources.iter().any(|s| s.path == rr.path && s.line == rr.line) {
                         unified[u].sources.push(rr);
                     }
                 } else {
-                    seen.push(unified.len());
+                    seen.push((unified.len(), terms));
                     unified.push(UnifiedRule {
                         text: r.text.clone(),
                         norm: r.norm.clone(),
@@ -129,12 +129,12 @@ pub(super) fn analyze(
         }
         let mut gaps: BTreeMap<(Vec<String>, Vec<String>), Gap> = BTreeMap::new();
         let mut drift_seen: HashSet<(String, String)> = HashSet::new();
-        for &u in &seen {
+        for &(u, _) in &seen {
             let mut have = Vec::new();
             let mut lack = Vec::new();
             for (agent, set) in &sets {
                 let exact = set.iter().any(|f| f.rules.iter().any(|r| r.norm == unified[u].norm));
-                let (any, near) = if exact { (true, None) } else { has_rule(set, &unified[u].norm, &df) };
+                let (any, near) = if exact { (true, None) } else { has_rule(set, &unified[u].norm, &lex) };
                 if any {
                     have.push(agent.to_string());
                 } else {
@@ -209,16 +209,23 @@ pub(super) fn analyze(
 
         // Conflicts between files read by different agents, and duplicates within a file.
         let scoped: Vec<&RuleFile> = files.iter().filter(|f| f.scope == scope && !f.on_demand && !f.personal).collect();
+        let terms: Vec<Vec<&Terms>> =
+            scoped.iter().map(|f| f.rules.iter().map(|r| lex.of(&r.norm)).collect()).collect();
         for (i, fa) in scoped.iter().enumerate() {
-            for fb in &scoped[i..] {
+            for (j, fb) in scoped.iter().enumerate().skip(i) {
                 for (ia, ra) in fa.rules.iter().enumerate() {
                     for (ib, rb) in fb.rules.iter().enumerate() {
                         if fa.path == fb.path && ib <= ia {
                             continue;
                         }
+                        let (ta, tb) = (terms[i][ia], terms[j][ib]);
+                        let conflict = ta.conflicts(tb);
+                        if !conflict && !(i == j && ta.repeats(tb)) {
+                            continue;
+                        }
                         let a = RuleRef { path: fa.path.clone(), line: ra.line, text: ra.text.clone() };
                         let b = RuleRef { path: fb.path.clone(), line: rb.line, text: rb.text.clone() };
-                        if conflicts(&ra.norm, &rb.norm) {
+                        if conflict {
                             let mut fd = finding(
                                 "conflict",
                                 "warning",
@@ -234,7 +241,7 @@ pub(super) fn analyze(
                             fd.present_in = vec![fa.path.clone(), fb.path.clone()];
                             fd.rules = vec![a, b];
                             findings.push(fd);
-                        } else if fa.path == fb.path && (ra.norm == rb.norm || similarity(&ra.norm, &rb.norm) >= 0.9) {
+                        } else {
                             let mut fd = finding(
                                 "duplicate",
                                 "info",

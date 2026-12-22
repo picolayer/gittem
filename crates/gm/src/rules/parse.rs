@@ -7,7 +7,7 @@ use super::{Heading, Rule};
 
 const MAX_RULES_PER_FILE: usize = 500;
 /// Word-set similarity from which two rules count as the same rule worded differently.
-const NEAR: f64 = 0.75;
+pub(super) const NEAR: f64 = 0.75;
 
 /// Lowercase, expand contractions, drop markdown and punctuation, collapse whitespace.
 pub fn normalize(s: &str) -> String {
@@ -58,7 +58,7 @@ fn stem(w: &str) -> &str {
     w
 }
 
-fn words(norm: &str) -> HashSet<&str> {
+pub(super) fn words(norm: &str) -> HashSet<&str> {
     norm.split(' ').filter(|w| !w.is_empty() && !STOP.contains(w)).map(stem).collect()
 }
 
@@ -77,13 +77,14 @@ const GENERIC: &[&str] = &[
     "instead", "only", "prefer", "keep", "it", "are", "as", "by", "from", "if", "can", "will", "e", "g", "eg",
 ];
 
-fn subject(norm: &str) -> HashSet<&str> {
+pub(super) fn subject(norm: &str) -> HashSet<&str> {
     words(norm).into_iter().filter(|w| !GENERIC.contains(w) && !NEG.contains(w)).collect()
 }
 
 /// How many distinct rules use each subject word, over every rule given: a word few rules use
 /// names what a rule is about (`imperative`, `uv`, `migrations`).
-pub fn rule_df<'a>(norms: impl Iterator<Item = &'a str>) -> (std::collections::HashMap<String, usize>, usize) {
+#[cfg(test)]
+pub(super) fn rule_df<'a>(norms: impl Iterator<Item = &'a str>) -> (std::collections::HashMap<String, usize>, usize) {
     let distinct: HashSet<&str> = norms.collect();
     let mut df: std::collections::HashMap<String, usize> = Default::default();
     for n in &distinct {
@@ -97,7 +98,8 @@ pub fn rule_df<'a>(norms: impl Iterator<Item = &'a str>) -> (std::collections::H
 /// Whether `other` says what `rule` says, in other words: it shares a word that few rules use and
 /// another subject word, or most of the rule's subject words. Looser than [`same_rule`], for
 /// "is this rule missing from that file": a rule written differently there isn't missing.
-pub fn covers(rule: &str, other: &str, df: &(std::collections::HashMap<String, usize>, usize)) -> bool {
+#[cfg(test)]
+pub(super) fn covers(rule: &str, other: &str, df: &(std::collections::HashMap<String, usize>, usize)) -> bool {
     if same_rule(rule, other) {
         return true;
     }
@@ -111,7 +113,7 @@ pub fn covers(rule: &str, other: &str, df: &(std::collections::HashMap<String, u
     (has_rare && shared.len() >= 2.min(a.len())) || (shared.len() >= 2 && shared.len() * 5 >= a.len() * 3)
 }
 
-fn negated(norm: &str) -> bool {
+pub(super) fn negated(norm: &str) -> bool {
     norm.split(' ').any(|w| NEG.contains(&w))
 }
 
@@ -120,18 +122,21 @@ pub fn same_rule(a: &str, b: &str) -> bool {
     a == b || (negated(a) == negated(b) && similarity(a, b) >= NEAR)
 }
 
+/// The rule without the words that forbid or ask.
+pub(super) fn stripped(norm: &str) -> String {
+    norm.split(' ')
+        .filter(|w| !NEG.contains(w) && !matches!(*w, "do" | "always" | "must" | "should"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Two rules that say the same thing, except one forbids what the other asks for.
-pub fn conflicts(a: &str, b: &str) -> bool {
+#[cfg(test)]
+pub(super) fn conflicts(a: &str, b: &str) -> bool {
     if negated(a) == negated(b) {
         return false;
     }
-    let strip = |s: &str| {
-        s.split(' ')
-            .filter(|w| !NEG.contains(w) && !matches!(*w, "do" | "always" | "must" | "should"))
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    let (sa, sb) = (strip(a), strip(b));
+    let (sa, sb) = (stripped(a), stripped(b));
     words(&sa).len() >= 2 && similarity(&sa, &sb) >= 0.8
 }
 

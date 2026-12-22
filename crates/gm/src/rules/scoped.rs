@@ -174,25 +174,53 @@ fn collect(dir: &Path, ext: &str, depth: usize, out: &mut Vec<std::path::PathBuf
 /// The globs a rule file's front matter scopes it to (`paths`, `globs` or `applyTo`; a list, or a
 /// string of comma-separated globs). None for a rule file every session loads.
 fn scope(text: &str) -> Vec<String> {
+    globs(text, &["paths", "globs", "applyTo"], true)
+}
+
+/// The globs in the first of `keys` a front matter sets. `lenient`: when it isn't valid YAML
+/// (`globs: **/*.ts`, as Cursor writes it: a value can't start with `*`), read its lines as they are.
+pub(super) fn globs(text: &str, keys: &[&str], lenient: bool) -> Vec<String> {
     let mut lines = text.lines();
     if lines.next().map(str::trim) != Some("---") {
         return vec![];
     }
     let front: Vec<&str> = lines.take_while(|l| l.trim() != "---").collect();
-    let Ok(v) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&front.join("\n")) else { return vec![] };
-    if v.get("alwaysApply").and_then(|a| a.as_bool()) == Some(true) {
-        return vec![];
-    }
-    let Some(g) = ["paths", "globs", "applyTo"].iter().find_map(|k| v.get(*k)) else { return vec![] };
-    let raw: Vec<String> = match g {
-        serde_yaml_ng::Value::String(s) => split_globs(s),
-        serde_yaml_ng::Value::Sequence(a) => a.iter().filter_map(|x| x.as_str().map(String::from)).collect(),
-        _ => vec![],
+    let raw: Vec<String> = match serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&front.join("\n")) {
+        Ok(v) => {
+            if v.get("alwaysApply").and_then(|a| a.as_bool()) == Some(true) {
+                return vec![];
+            }
+            match keys.iter().find_map(|k| v.get(*k)) {
+                Some(serde_yaml_ng::Value::String(s)) => split_globs(s),
+                Some(serde_yaml_ng::Value::Sequence(a)) => {
+                    a.iter().filter_map(|x| x.as_str().map(String::from)).collect()
+                }
+                _ => vec![],
+            }
+        }
+        Err(_) if lenient => plain_globs(&front, keys),
+        Err(_) => vec![],
     };
     raw.into_iter()
         .map(|g| g.trim().trim_start_matches("./").to_string())
         .filter(|g| !g.is_empty() && g != "**" && g != "**/*")
         .collect()
+}
+
+/// Front matter read line by line: `key: value`, or `key:` and a list below it.
+fn plain_globs(front: &[&str], keys: &[&str]) -> Vec<String> {
+    let bare = |v: &str| v.trim().trim_matches(['"', '\'']).to_string();
+    let field = |l: &str| l.split_once(':').map(|(k, v)| (k.trim().to_string(), bare(v)));
+    if front.iter().filter_map(|l| field(l)).any(|(k, v)| k == "alwaysApply" && v == "true") {
+        return vec![];
+    }
+    let at = |key: &str| front.iter().position(|l| field(l).is_some_and(|(k, _)| k == key));
+    let Some(i) = keys.iter().find_map(|k| at(k)) else { return vec![] };
+    let value = field(front[i]).map(|(_, v)| v).unwrap_or_default();
+    if !value.is_empty() {
+        return split_globs(value.trim_start_matches('[').trim_end_matches(']')).iter().map(|g| bare(g)).collect();
+    }
+    front[i + 1..].iter().map_while(|l| l.trim().strip_prefix("- ")).map(bare).collect()
 }
 
 /// `a/**/*.{ts,tsx},b/*.py` → `a/**/*.{ts,tsx}`, `b/*.py`: commas inside braces stay.
@@ -302,6 +330,16 @@ mod tests {
         assert_eq!(files("web/src/App.tsx"), [".claude/rules/web.md"]);
         assert!(files("README.md").is_empty(), "the root's files and unscoped rules are loaded anyway");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn reads_globs_that_are_not_valid_yaml() {
+        let g = |front: &str| scope(&format!("---\n{front}\n---\n- A rule.\n"));
+        assert_eq!(g("description: TS\nglobs: **/*.ts\nalwaysApply: false"), ["**/*.ts"]);
+        assert_eq!(g("globs: *.ts,web/**/*.{js,jsx}"), ["*.ts", "web/**/*.{js,jsx}"]);
+        assert_eq!(g("paths:\n  - **/*.sql\n  - 'db/**'\nother: 1"), ["**/*.sql", "db/**"]);
+        assert!(g("globs: **/*.ts\nalwaysApply: true").is_empty());
+        assert!(globs("---\npaths: **/*.ts\n---\n", &["paths"], false).is_empty());
     }
 
     #[test]

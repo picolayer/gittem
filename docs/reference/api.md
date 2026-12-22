@@ -647,13 +647,13 @@ CLI: `gm design [--json]`, `gm design --write` (DESIGN.md + suggested checks: no
 
 Shown on the **Agent context** page (`/context`): Rules, Files, Coverage, Findings and MCP servers tabs.
 
-`GET /api/rules` scans the project for every agent's instruction files: `CLAUDE.md` / `CLAUDE.local.md` / `AGENTS.md` / `GEMINI.md` in any directory (nested ones are scoped to their dir), `.cursorrules`, `.cursor/rules/**/*.mdc|md`, `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`, `.windsurfrules`, `.windsurf/rules/*`, `.clinerules` (file or dir), `.continue/rules/*`, `.junie/guidelines.md`, `.roo/rules*/`, `.roorules`, `CONVENTIONS.md`, `.claude/commands/*`, `.claude/skills/*/SKILL.md`. It respects `.gitignore` and the index's skip dirs, but still finds gitignored `CLAUDE.local.md`.
+`GET /api/rules` scans the project for every agent's instruction files: `CLAUDE.md` / `CLAUDE.local.md` / `AGENTS.md` / `GEMINI.md` in any directory (nested ones are scoped to their dir), `.cursorrules`, `.cursor/rules/**/*.mdc|md`, `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`, `.windsurfrules`, `.windsurf/rules/*`, `.clinerules` (file or dir), `.continue/rules/*`, `.junie/guidelines.md`, `.roo/rules*/`, `.roorules`, `CONVENTIONS.md`, `.claude/CLAUDE.md`, `.claude/rules/**/*.md`, `.claude/commands/*`, `.claude/skills/*/SKILL.md`. It respects `.gitignore` and the index's skip dirs, but still finds gitignored `CLAUDE.local.md`.
 
 ```ts
 interface RulesReport {
   project: string; root: string; scanned_at: number; duration_ms: number;
   files: { path; kind; kind_label; agents: AgentId[]; scope; size; lines; headings; rules: { text, norm, line, section }[];
-           symlink_to; is_pointer; on_demand; personal; applies_to; always_apply; description; content }[];
+           symlink_to; is_pointer; on_demand; personal; applies_to; path_scoped: boolean; always_apply; description; content }[];
   agents: { id: AgentId; name; reads; files: string[]; rules: number; missing: number; has_instructions: boolean; note }[];
   findings: Finding[];   // kind: missing | drift | conflict | duplicate | pointer | uncovered
   pointers: { from; to; kind: "symlink" | "import" | "reference" }[];

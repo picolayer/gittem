@@ -507,12 +507,15 @@ pub fn analyze(
         }
     }
 
-    // Too much standing context.
-    let size: HashMap<&str, u64> = files.iter().map(|f| (f.path.as_str(), f.size)).collect();
+    // Too much standing context. Rules limited to some paths aren't in every session.
+    let size: HashMap<&str, u64> = files.iter().filter(|f| !f.path_scoped).map(|f| (f.path.as_str(), f.size)).collect();
     let mut by_set: BTreeMap<Vec<String>, (u64, Vec<String>)> = BTreeMap::new();
     for a in agents.iter().filter(|a| a.has_instructions) {
-        let set: Vec<String> =
-            crate::rules::effective(files, pointers, &a.id, "").iter().map(|f| f.path.clone()).collect();
+        let set: Vec<String> = crate::rules::effective(files, pointers, &a.id, "")
+            .iter()
+            .filter(|f| !f.path_scoped)
+            .map(|f| f.path.clone())
+            .collect();
         let total: u64 = set.iter().filter_map(|p| size.get(p.as_str())).sum();
         if total > BLOAT_BYTES {
             let mut fs = set;
@@ -527,7 +530,7 @@ pub fn analyze(
             "info",
             "",
             format!("{} {} {} (~{}k tokens) of instructions into every session", names.join(", "), if names.len() == 1 { "loads" } else { "load" }, kb(total), total / 4 / 1000),
-            "Long standing instructions crowd out the task and get followed less reliably. Move detail into scoped files (a CLAUDE.md or AGENTS.md per package), skills or docs the agent opens on demand.".into(),
+            "Long standing instructions crowd out the task and get followed less reliably. Move detail into scoped files (a CLAUDE.md or AGENTS.md per package, rules limited to paths), skills or docs the agent opens on demand.".into(),
             fs,
             vec![],
         ));

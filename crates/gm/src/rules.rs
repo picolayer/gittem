@@ -20,17 +20,18 @@ mod analysis;
 mod mcp_config;
 mod parse;
 mod scoped;
+mod terms;
 
 use analysis::analyze;
 pub(crate) use analysis::effective;
 pub use mcp_config::scan_mcp;
 use parse::{INSTRUCTION_NAMES, imports, join_rel, parse};
-pub use parse::{conflicts, covers, normalize, rule_df, same_rule, similarity};
+pub use parse::{normalize, same_rule, similarity};
 pub use scoped::{applying_to, warm as warm_scoped};
 
 /// Agents gittem knows about: (id, display name, what it reads).
 pub const AGENTS: &[(&str, &str, &str)] = &[
-    ("claude", "Claude Code", "CLAUDE.md (any dir), CLAUDE.local.md, .claude/commands, .claude/skills"),
+    ("claude", "Claude Code", "CLAUDE.md (any dir), CLAUDE.local.md, .claude/rules, .claude/commands, .claude/skills"),
     ("codex", "Codex", "AGENTS.md (any dir)"),
     ("cursor", "Cursor", ".cursor/rules/*.mdc, .cursorrules, AGENTS.md"),
     ("copilot", "GitHub Copilot", ".github/copilot-instructions.md, .github/instructions/*.instructions.md, AGENTS.md"),
@@ -68,6 +69,7 @@ enum Kind {
     Junie,
     Roo,
     Aider,
+    ClaudeRule,
     ClaudeCommand,
     ClaudeSkill,
 }
@@ -90,6 +92,7 @@ impl Kind {
             Kind::Junie => "junie_guidelines",
             Kind::Roo => "roo_rule",
             Kind::Aider => "aider_conventions",
+            Kind::ClaudeRule => "claude_rule",
             Kind::ClaudeCommand => "claude_command",
             Kind::ClaudeSkill => "claude_skill",
         }
@@ -111,13 +114,16 @@ impl Kind {
             Kind::Junie => "Junie guidelines",
             Kind::Roo => "Roo rule",
             Kind::Aider => "Aider conventions",
+            Kind::ClaudeRule => "Claude rule",
             Kind::ClaudeCommand => "Claude command",
             Kind::ClaudeSkill => "Claude skill",
         }
     }
     fn readers(self) -> &'static [&'static str] {
         match self {
-            Kind::ClaudeMd | Kind::ClaudeLocal | Kind::ClaudeCommand | Kind::ClaudeSkill => &["claude"],
+            Kind::ClaudeMd | Kind::ClaudeLocal | Kind::ClaudeRule | Kind::ClaudeCommand | Kind::ClaudeSkill => {
+                &["claude"]
+            }
             Kind::AgentsMd => &["codex", "cursor", "copilot", "windsurf", "roo", "opencode"],
             Kind::GeminiMd => &["gemini"],
             Kind::CursorLegacy | Kind::CursorRule => &["cursor"],
@@ -137,6 +143,25 @@ impl Kind {
     /// Personal, usually gitignored: not expected to match the team's files.
     fn personal(self) -> bool {
         matches!(self, Kind::ClaudeLocal)
+    }
+    /// The front matter settings this kind's agent reads to load a file only for some paths.
+    fn path_keys(self) -> &'static [&'static str] {
+        match self {
+            Kind::ClaudeRule => &["paths"],
+            Kind::CursorRule | Kind::WindsurfRule | Kind::Continue => &["globs"],
+            Kind::CopilotPath => &["applyTo"],
+            Kind::Cline => &["paths"],
+            _ => &[],
+        }
+    }
+    /// The globs a file of this kind is limited to; none when it loads in every session.
+    fn globs(self, content: &str) -> Vec<String> {
+        match self.path_keys() {
+            [] => vec![],
+            // Claude Code reads the front matter as YAML; the others' own examples aren't valid
+            // YAML (`globs: **/*.ts`).
+            keys => scoped::globs(content, keys, self != Kind::ClaudeRule),
+        }
     }
     /// Formats that can import other files with `@path`.
     fn imports(self) -> bool {
@@ -191,6 +216,8 @@ fn classify(rel: &str) -> Option<(Kind, String)> {
             ".continue" if rest.len() >= 2 && rest[0] == "rules" && text_ext(name) => Kind::Continue,
             ".junie" if rest == ["guidelines.md"] => Kind::Junie,
             ".roo" if rest.len() >= 2 && rest[0].starts_with("rules") && text_ext(name) => Kind::Roo,
+            ".claude" if rest == ["CLAUDE.md"] => Kind::ClaudeMd,
+            ".claude" if rest.len() >= 2 && rest[0] == "rules" && name.ends_with(".md") => Kind::ClaudeRule,
             ".claude" if rest.len() >= 2 && rest[0] == "commands" && name.ends_with(".md") => Kind::ClaudeCommand,
             ".claude" if rest.len() == 3 && rest[0] == "skills" && rest[2] == "SKILL.md" => Kind::ClaudeSkill,
             _ => continue,
@@ -204,6 +231,11 @@ fn classify(rel: &str) -> Option<(Kind, String)> {
 /// loaded on demand only (skills, commands) or personal.
 pub(crate) fn classify_path(rel: &str) -> Option<(&'static [&'static str], String, bool, bool)> {
     classify(rel).map(|(k, scope)| (k.readers(), scope, k.on_demand(), k.personal()))
+}
+
+/// Whether the instruction file at this path, with this content, loads only for some paths.
+pub(crate) fn path_scoped(rel: &str, content: &str) -> bool {
+    classify(rel).is_some_and(|(k, _)| !k.globs(content).is_empty())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -250,8 +282,10 @@ pub struct RuleFile {
     pub is_pointer: bool,
     pub on_demand: bool,
     pub personal: bool,
-    /// Frontmatter: globs / applyTo the rule is limited to.
+    /// Front matter: the globs the rule is limited to.
     pub applies_to: Option<String>,
+    /// Loaded only when the agent works on a matching file, not in every session.
+    pub path_scoped: bool,
     pub always_apply: Option<bool>,
     pub description: Option<String>,
     pub content: Option<String>,
@@ -406,6 +440,7 @@ pub fn scan_with(root: &Path, idx: Option<&crate::index::CodeIndex>) -> anyhow::
                 }
             }
         }
+        let globs = kind.globs(&content);
         files.push(RuleFile {
             path: rel,
             kind: kind.id().into(),
@@ -420,7 +455,8 @@ pub fn scan_with(root: &Path, idx: Option<&crate::index::CodeIndex>) -> anyhow::
             is_pointer,
             on_demand: kind.on_demand(),
             personal: kind.personal(),
-            applies_to: p.applies_to,
+            path_scoped: !globs.is_empty(),
+            applies_to: if globs.is_empty() { p.applies_to } else { Some(globs.join(", ")) },
             always_apply: p.always_apply,
             description: p.description,
             content: (content.len() <= MAX_CONTENT).then_some(content),
@@ -474,6 +510,10 @@ mod tests {
         assert_eq!(k(".clinerules/01-style.md"), Some(("clinerules", "".into())));
         assert_eq!(k(".roo/rules-code/a.md"), Some(("roo_rule", "".into())));
         assert_eq!(k(".claude/skills/deploy/SKILL.md"), Some(("claude_skill", "".into())));
+        assert_eq!(k(".claude/rules/db.md"), Some(("claude_rule", "".into())));
+        assert_eq!(k("web/.claude/rules/ui/forms.md"), Some(("claude_rule", "web".into())));
+        assert_eq!(k(".claude/rules/notes.txt"), None);
+        assert_eq!(k(".claude/CLAUDE.md"), Some(("claude_md", "".into())));
         assert_eq!(k(".claude/commands/review.md"), Some(("claude_command", "".into())));
         assert_eq!(k(".junie/guidelines.md"), Some(("junie_guidelines", "".into())));
         assert_eq!(k("README.md"), None);
@@ -502,6 +542,35 @@ mod tests {
             .collect();
         assert_eq!(missing, vec!["Never edit applied migrations"]);
         assert!(r.findings.iter().any(|f| f.kind == "drift" && f.rules.iter().any(|x| x.text.contains("uv run"))));
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn claude_rules_are_read_and_say_which_paths_they_load_for() {
+        let d = tmp("claude-rules");
+        let rules = d.join(".claude/rules");
+        std::fs::create_dir_all(&rules).unwrap();
+        std::fs::write(rules.join("style.md"), "# Style\n- Use pnpm, not npm\n").unwrap();
+        std::fs::write(
+            rules.join("orders.md"),
+            "---\npaths:\n  - \"orders/**/*.py\"\n  - lib/tax.py\n---\n- Keep totals in cents\n",
+        )
+        .unwrap();
+        // Claude Code reads `paths`, not Cursor's `globs`: this one loads in every session.
+        std::fs::write(rules.join("web.md"), "---\nglobs: web/*.ts\n---\n- Use the design tokens\n").unwrap();
+        std::fs::create_dir_all(d.join(".cursor/rules")).unwrap();
+        std::fs::write(d.join(".cursor/rules/ts.mdc"), "---\nglobs: **/*.ts\nalwaysApply: false\n---\n- No any\n")
+            .unwrap();
+        let r = scan(&d).unwrap();
+        let file = |p: &str| r.files.iter().find(|f| f.path == p).unwrap_or_else(|| panic!("{p}"));
+        assert!(!file(".claude/rules/style.md").path_scoped);
+        assert!(!file(".claude/rules/web.md").path_scoped);
+        assert_eq!(file(".claude/rules/orders.md").applies_to.as_deref(), Some("orders/**/*.py, lib/tax.py"));
+        assert!(file(".claude/rules/orders.md").path_scoped);
+        assert!(file(".cursor/rules/ts.mdc").path_scoped);
+        let claude = r.agents.iter().find(|a| a.id == "claude").unwrap();
+        assert!(claude.has_instructions);
+        assert_eq!((claude.files.len(), claude.rules), (3, 3));
         std::fs::remove_dir_all(&d).ok();
     }
 

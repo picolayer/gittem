@@ -46,6 +46,8 @@ export interface RuleFile {
   on_demand: boolean
   personal: boolean
   applies_to: string | null
+  /** Loaded only for files matching `applies_to`, not in every session. */
+  path_scoped: boolean
   always_apply: boolean | null
   description: string | null
   content: string | null

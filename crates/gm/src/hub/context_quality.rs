@@ -132,9 +132,12 @@ fn agent_sizes(rules: &Value) -> Vec<AgentSize> {
         let reads = |f: &Value| f["agents"].as_array().is_some_and(|x| x.iter().any(|v| v == id.as_str()));
         let personal = |f: &Value| f["personal"].as_bool() == Some(true);
         let on_demand = |f: &Value| f["on_demand"].as_bool() == Some(true);
+        let by_path = |f: &Value| f["path_scoped"].as_bool() == Some(true);
         // Standing at the root, following imports and pointers.
-        let mut set: Vec<&Value> =
-            files.iter().filter(|f| reads(f) && !on_demand(f) && !personal(f) && f["scope"] == "").collect();
+        let mut set: Vec<&Value> = files
+            .iter()
+            .filter(|f| reads(f) && !on_demand(f) && !personal(f) && f["scope"] == "" && !by_path(f))
+            .collect();
         let mut i = 0;
         while i < set.len() {
             let from = set[i]["path"].clone();
@@ -160,7 +163,7 @@ fn agent_sizes(rules: &Value) -> Vec<AgentSize> {
                 reads(f)
                     && !on_demand(f)
                     && !personal(f)
-                    && f["scope"] != ""
+                    && (f["scope"] != "" || by_path(f))
                     && !in_set.contains(f["path"].as_str().unwrap_or(""))
             })
             .map(|f| f["size"].as_u64().unwrap_or(0))
@@ -397,6 +400,7 @@ const SPEC: &[&str] = &[
     ":(glob)**/.cursor/rules/**",
     ":(glob)**/.github/copilot-instructions.md",
     ":(glob)**/.github/instructions/**",
+    ":(glob)**/.claude/rules/**",
     ":(glob)**/.claude/skills/**",
     ":(glob)**/.claude/commands/**",
     ":(glob)**/.windsurf/rules/**",
@@ -435,6 +439,23 @@ pub fn size_history_cached(root: &Path) -> (Option<Vec<SizePoint>>, bool) {
         }
     }
     (cached.map(|t| t.points), !fresh)
+}
+
+/// The objects in the output of `git cat-file --batch`: `<sha> <type> <size>`, the content, a
+/// newline. A missing object has only its first line.
+fn batch_objects(out: &[u8]) -> Vec<(String, &[u8])> {
+    let mut found = Vec::new();
+    let mut rest = out;
+    while let Some(eol) = rest.iter().position(|b| *b == b'\n') {
+        let head = String::from_utf8_lossy(&rest[..eol]).to_string();
+        rest = &rest[eol + 1..];
+        let f: Vec<&str> = head.split(' ').collect();
+        let [sha, _, size] = f[..] else { continue };
+        let Some(size) = size.parse::<usize>().ok().filter(|n| *n <= rest.len()) else { continue };
+        found.push((sha.to_string(), &rest[..size]));
+        rest = rest.get(size + 1..).unwrap_or_default();
+    }
+    found
 }
 
 /// Instruction-file sizes after each commit that changed them (first-parent history, read-only):
@@ -499,22 +520,22 @@ fn size_history(root: &Path, head: &str, points: usize) -> Vec<SizePoint> {
     if idx.last() != Some(&(n - 1)) {
         idx.push(n - 1);
     }
-    // Blob sizes in one batch.
-    let mut blobs: HashSet<&str> = HashSet::new();
+    // Blob sizes in one batch, and which files load only for some paths.
+    let mut blobs: HashMap<&str, &str> = HashMap::new();
     for &i in &idx {
-        for (_, b) in &commits[i].files {
-            blobs.insert(b);
+        for (p, b) in &commits[i].files {
+            blobs.insert(b, p);
         }
     }
-    let mut sizes: HashMap<String, u64> = HashMap::new();
+    let mut sizes: HashMap<String, (u64, bool)> = HashMap::new();
     if let Ok(mut child) = crate::git::read_command(root)
-        .args(["cat-file", "--batch-check=%(objectname) %(objectsize)"])
+        .args(["cat-file", "--batch"])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .spawn()
     {
         use std::io::Write;
-        let input: String = blobs.iter().map(|b| format!("{b}\n")).collect();
+        let input: String = blobs.keys().map(|b| format!("{b}\n")).collect();
         let mut stdin = child.stdin.take();
         let writer = std::thread::spawn(move || {
             if let Some(s) = stdin.as_mut() {
@@ -522,12 +543,11 @@ fn size_history(root: &Path, head: &str, points: usize) -> Vec<SizePoint> {
             }
         });
         if let Ok(out) = child.wait_with_output() {
-            for l in String::from_utf8_lossy(&out.stdout).lines() {
-                if let Some((sha, size)) = l.split_once(' ')
-                    && let Ok(n) = size.parse()
-                {
-                    sizes.insert(sha.to_string(), n);
-                }
+            for (sha, content) in batch_objects(&out.stdout) {
+                let by_path = blobs
+                    .get(sha.as_str())
+                    .is_some_and(|p| crate::rules::path_scoped(p, &String::from_utf8_lossy(content)));
+                sizes.insert(sha, (content.len() as u64, by_path));
             }
         }
         let _ = writer.join();
@@ -538,12 +558,13 @@ fn size_history(root: &Path, head: &str, points: usize) -> Vec<SizePoint> {
             let mut total = 0u64;
             let mut per_agent: HashMap<&str, u64> = HashMap::new();
             for (path, blob) in files {
-                let size = sizes.get(blob).copied().unwrap_or(0);
+                let (size, by_path) = sizes.get(blob).copied().unwrap_or_default();
                 total += size;
                 if let Some((readers, scope, on_demand, personal)) = crate::rules::classify_path(path)
                     && scope.is_empty()
                     && !on_demand
                     && !personal
+                    && !by_path
                 {
                     for r in readers {
                         *per_agent.entry(r).or_default() += size;
@@ -573,6 +594,41 @@ mod tests {
         assert!(!is_vague("Run `make check` before committing"));
         assert!(!is_vague("Never edit files in src/generated/"));
         assert!(!is_vague("Use pnpm, not npm"));
+    }
+
+    #[test]
+    fn reads_objects_and_skips_missing_ones() {
+        let out = b"a1 blob 5\nx\ny z\nb2 missing\nc3 blob 0\n\nd4 blob 2\nok\n";
+        let got = batch_objects(out);
+        assert_eq!(got, [("a1".into(), &b"x\ny z"[..]), ("c3".into(), &b""[..]), ("d4".into(), &b"ok"[..])]);
+    }
+
+    /// A rule limited to paths isn't in every session, in the sizes now or in the trend.
+    #[test]
+    fn rules_limited_to_paths_are_not_standing() {
+        let d = std::env::temp_dir().join(format!("gm-quality-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(d.join(".claude/rules")).unwrap();
+        let style = "# Style\n- Use pnpm, not npm\n";
+        let sql = "---\npaths:\n  - \"db/**\"\n---\n- Never edit applied migrations\n";
+        std::fs::write(d.join(".claude/rules/style.md"), style).unwrap();
+        std::fs::write(d.join(".claude/rules/sql.md"), sql).unwrap();
+        for a in [&["init", "-q"][..], &["add", "-A"], &["commit", "-qm", "rules"]] {
+            let ok = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&d)
+                .args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"])
+                .args(a)
+                .status()
+                .unwrap();
+            assert!(ok.success());
+        }
+        let report = serde_json::to_value(crate::rules::scan(&d).unwrap()).unwrap();
+        let claude = agent_sizes(&report).into_iter().find(|a| a.id == "claude").unwrap();
+        assert_eq!((claude.standing_bytes, claude.scoped_bytes), (style.len() as u64, sql.len() as u64));
+        let trend = size_history(&d, "HEAD", 10);
+        assert_eq!(trend[0].standing_bytes, style.len() as u64);
+        assert_eq!(trend[0].total_bytes, (style.len() + sql.len()) as u64);
+        std::fs::remove_dir_all(&d).ok();
     }
 
     #[test]
