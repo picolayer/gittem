@@ -26,6 +26,7 @@ import { usePrefs } from "@/lib/prefs"
 import { cn } from "@/lib/utils"
 import { buildSimulation, H, settle, W } from "./graph-forces"
 import { fileHref } from "./shared"
+import { Pressable } from "@/components/ui/pressable"
 
 interface Placed extends ModuleNode {
   x: number
@@ -98,16 +99,16 @@ export function GraphTab({ active = true }: { active?: boolean }) {
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <Card className="relative flex min-h-0 flex-1 flex-col gap-0 overflow-hidden p-0">
         <div className="flex flex-wrap items-center gap-1 border-b px-3 py-2 text-sm">
-          <button
+          <Pressable
             onClick={() => open("")}
             className="flex items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-muted"
           >
             <HomeIcon className="size-3.5" /> repo
-          </button>
+          </Pressable>
           {crumbs.map((c, i) => (
             <span key={i} className="flex items-center gap-1">
               <ChevronRightIcon className="size-3.5 text-muted-foreground" />
-              <button
+              <Pressable
                 onClick={() => open(crumbs.slice(0, i + 1).join("/"))}
                 className={cn(
                   "rounded px-1.5 py-0.5 font-mono text-[13px] hover:bg-muted",
@@ -115,7 +116,7 @@ export function GraphTab({ active = true }: { active?: boolean }) {
                 )}
               >
                 {c}
-              </button>
+              </Pressable>
             </span>
           ))}
           {data && (
@@ -540,7 +541,7 @@ function LevelSummary({
             Strongest dependencies here
           </div>
           {top.map((e) => (
-            <button
+            <Pressable
               key={`${e.source}>${e.target}`}
               onClick={() => onSelect(e.source)}
               className="flex shrink-0 items-center gap-2 rounded-md px-2 py-1 text-left font-mono text-xs hover:bg-muted"
@@ -551,7 +552,7 @@ function LevelSummary({
               <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
                 {num(e.weight)}
               </span>
-            </button>
+            </Pressable>
           ))}
           <p className="text-[11px] text-muted-foreground">
             Numbers are file-to-file imports.
@@ -668,7 +669,7 @@ function Neighbors({
         </span>
       )}
       {sorted.map((n) => (
-        <button
+        <Pressable
           key={n.id}
           onClick={() => onSelect(n.id)}
           title={n.id}
@@ -678,7 +679,7 @@ function Neighbors({
           <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
             {num(n.w)}
           </span>
-        </button>
+        </Pressable>
       ))}
     </div>
   )

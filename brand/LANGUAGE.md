@@ -1,6 +1,6 @@
 # gittem design language
 
-gittem looks the way its wordmark is built: **square pixels on a grid, in black and white, on paper**. Everything below follows from the Jersey 25 wordmark and the pixel-drawn branch icon. The landing page (`site/index.html`) is the reference implementation.
+gittem looks the way its wordmark is built: **square pixels on a grid, in black and white, on paper**. Everything below follows from the Jersey 25 wordmark and the pixel-drawn branch icon. The landing page (`site/index.html`) is the reference implementation; the web GUI follows it with the differences in section 10.
 
 ## 1. Principles
 
@@ -85,3 +85,25 @@ The web font is `site/fonts/jersey25.woff2`, a Latin subset of `brand/fonts/Jers
 | Section title | Mono label with square bullet, then a Jersey 25 title at 50 px |
 | Terminal | `--term` background, light mono text, `$` prompt in grey, in both themes |
 | Diagram | Square boxes, 1 px lines, the gittem box outlined in `--ink` with its name in Jersey 25 |
+
+## 10. The web GUI
+
+The app in `web/` is a dense tool that people look at all day, so it follows the language where that costs no reading speed. Its tokens and rules live in `web/src/index.css`.
+
+**The same**
+
+- Radius 0, set once for everything, library components included. Dots, avatars, switches and scrollbars are square too.
+- The grain behind the panels, never on them.
+- Black, white and grey. Hue only for state (`success`, `warning`, `destructive`, `merged`) and, at low chroma, for programming languages.
+- Page titles in Jersey 25 at 25 px. Sidebar groups and section titles are labels: small mono capitals after a square (`gm-label`).
+- No literal colours and no palette classes such as `text-red-600`: a token, or a new token. `gm check` refuses the rest.
+
+**Different, on purpose**
+
+| | Landing page | GUI | Why |
+|---|---|---|---|
+| Body face | System sans | Geist, 14 px | Tables and code need even widths and tabular figures |
+| Icons | Pixel icons, 32 px and up | Lucide, 14 to 16 px | Dozens of distinct actions, at sizes where a 16-pixel drawing has no room |
+| Buttons | 4 px hard shadow | None | Rows hold many buttons; shadows would touch their neighbours |
+| Card titles | Jersey 25 | Geist, medium | They name what is in the card, often a file or a branch |
+| Motion | `steps()` | Short fades, none under reduced motion | Panels open many times an hour |

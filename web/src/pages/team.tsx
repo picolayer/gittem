@@ -58,6 +58,7 @@ import { cn } from "@/lib/utils"
 import { oneOf } from "@/lib/params"
 import { docsUrl } from "@/nav"
 import { errorText, showError } from "@/lib/errors"
+import { Pressable } from "@/components/ui/pressable"
 
 const TABS = ["people", "board", "messages", "cache"] as const
 
@@ -383,7 +384,7 @@ function People({ t, reload }: { t: TeamOverview; reload: () => void }) {
               <span
                 className={cn(
                   "size-2 shrink-0 rounded-full",
-                  p.online ? "bg-emerald-500" : "bg-muted-foreground/40"
+                  p.online ? "bg-success" : "bg-muted-foreground/40"
                 )}
                 title={p.online ? "Online" : (p.error ?? "Offline")}
               />
@@ -457,8 +458,7 @@ function WorkList({ work, now }: { work: TeamWork[]; now: number }) {
         const k = `${w.repo}:${w.branch}`
         return (
           <div key={k} className="flex flex-col gap-1 px-3 py-2 text-[13px]">
-            <button
-              type="button"
+            <Pressable
               className="flex min-w-0 items-center gap-2 text-left"
               aria-expanded={open === k}
               onClick={() => setOpen(open === k ? null : k)}
@@ -485,7 +485,7 @@ function WorkList({ work, now }: { work: TeamWork[]; now: number }) {
               )}
               {w.active && (
                 <span
-                  className="size-1.5 shrink-0 rounded-full bg-emerald-500"
+                  className="size-1.5 shrink-0 rounded-full bg-success"
                   title="Being edited right now"
                 />
               )}
@@ -493,7 +493,7 @@ function WorkList({ work, now }: { work: TeamWork[]; now: number }) {
                 {w.changed} changed
                 {w.last_activity ? ` · ${timeAgo(w.last_activity, now)}` : ""}
               </span>
-            </button>
+            </Pressable>
             {open === k && w.paths.length > 0 && (
               <div className="flex flex-col gap-0.5 pl-5 font-mono text-[11.5px] text-muted-foreground">
                 {w.paths.slice(0, 30).map((p) => (
@@ -813,9 +813,8 @@ function Messages({
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap gap-1.5">
           {targets.map((x) => (
-            <button
+            <Pressable
               key={x.v}
-              type="button"
               aria-pressed={to === x.v}
               onClick={() => setTo(x.v)}
               className={cn(
@@ -826,7 +825,7 @@ function Messages({
               )}
             >
               {x.label}
-            </button>
+            </Pressable>
           ))}
         </div>
         <div className="flex gap-2">

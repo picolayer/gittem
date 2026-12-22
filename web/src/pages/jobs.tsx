@@ -63,6 +63,7 @@ import { cn } from "@/lib/utils"
 import { oneOf } from "@/lib/params"
 import { LogView } from "@/components/app/log-view"
 import { errorText, showError } from "@/lib/errors"
+import { Pressable } from "@/components/ui/pressable"
 
 const PRESETS = [
   "cargo test",
@@ -243,7 +244,7 @@ function RunForm() {
       </form>
       <div className="flex flex-wrap gap-1.5">
         {PRESETS.map((p) => (
-          <button
+          <Pressable
             key={p}
             onClick={() => {
               setCommand(p)
@@ -252,7 +253,7 @@ function RunForm() {
             className="rounded-md border bg-muted/40 px-2 py-1 font-mono text-xs text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground"
           >
             {p}
-          </button>
+          </Pressable>
         ))}
       </div>
     </div>
@@ -564,8 +565,7 @@ export function JobsPage() {
         actions={
           <>
             {ci.runs.length > 0 && (
-              <button
-                type="button"
+              <Pressable
                 onClick={() => setSource("ci")}
                 title="GitHub Actions: passed vs failed over the latest runs"
                 className="hidden items-center gap-2 rounded-lg border px-3 py-1.5 text-xs hover:bg-muted lg:flex"
@@ -586,7 +586,7 @@ export function JobsPage() {
                 <span className="text-muted-foreground">
                   passed · {health.running} running
                 </span>
-              </button>
+              </Pressable>
             )}
             <PreviewOnly>
               <div className="hidden items-center gap-3 rounded-lg border bg-card px-3 py-1.5 text-xs lg:flex">
@@ -627,9 +627,8 @@ export function JobsPage() {
         <div className="flex flex-col gap-2 px-3 pb-2">
           <div className="flex gap-1 rounded-lg bg-muted/60 p-0.5 text-xs">
             {SOURCES.map((x) => (
-              <button
+              <Pressable
                 key={x.id}
-                type="button"
                 aria-pressed={source === x.id}
                 onClick={() => setSource(x.id)}
                 className={cn(
@@ -640,7 +639,7 @@ export function JobsPage() {
                 )}
               >
                 {x.label}
-              </button>
+              </Pressable>
             ))}
           </div>
           <Input

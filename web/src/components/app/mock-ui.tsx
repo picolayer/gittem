@@ -8,6 +8,7 @@ import {
 
 import type { CheckStatus, Risk } from "@/mock/intents"
 import { cn } from "@/lib/utils"
+import { Pressable } from "@/components/ui/pressable"
 
 export function CheckIcon({
   status,
@@ -118,9 +119,8 @@ export function Segmented<T extends string>({
       )}
     >
       {options.map((o) => (
-        <button
+        <Pressable
           key={o}
-          type="button"
           aria-pressed={o === value}
           onClick={() => onChange(o)}
           className={cn(
@@ -129,7 +129,7 @@ export function Segmented<T extends string>({
           )}
         >
           {render ? render(o) : o}
-        </button>
+        </Pressable>
       ))}
     </div>
   )

@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils"
 import { fileHref } from "@/lib/links"
 import { ChangelogCheck } from "@/components/app/changelog-check"
 import { Ticks } from "@/components/app/ticks"
+import { Pressable } from "@/components/ui/pressable"
 
 const LABEL: Record<FailureLabel["label"], [string, string]> = {
   introduced: ["this change's", "text-destructive"],
@@ -69,8 +70,7 @@ function Problems({
   const r = state?.report
   const running = busy || state?.running
   const button = (
-    <button
-      type="button"
+    <Pressable
       onClick={check}
       disabled={running}
       className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-60"
@@ -82,7 +82,7 @@ function Problems({
         <RefreshCwIcon className="size-3" />
       )}
       {running ? "checking" : "check now"}
-    </button>
+    </Pressable>
   )
   return (
     <Part title="Type and lint errors the change introduced" right={button}>

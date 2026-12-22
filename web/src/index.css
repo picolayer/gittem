@@ -4,6 +4,13 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 
+/* The wordmark's face, for page titles. Only at multiples of 25px, where its pixels are whole. */
+@font-face {
+  font-family: "Jersey 25";
+  src: url("/fonts/jersey25.woff2") format("woff2");
+  font-display: swap;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -11,9 +18,13 @@
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono:
     "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-pixel: "Jersey 25", var(--font-mono);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);
+  --color-merged: var(--merged);
+  --color-term-error: var(--term-error);
+  --color-term-warning: var(--term-warning);
   --color-frame: var(--frame);
   --color-term: var(--term);
   --color-term-border: var(--term-border);
@@ -77,9 +88,11 @@
   --accent: oklch(0.955 0 0);
   --accent-foreground: oklch(0.2 0 0);
   --destructive: oklch(0.56 0.16 27);
-  --success: oklch(0.57 0.11 155);
-  --warning: oklch(0.68 0.11 70);
+  --success: oklch(0.52 0.11 155);
+  --warning: oklch(0.55 0.11 65);
   --info: oklch(0.42 0 0);
+  /* a merged pull request */
+  --merged: oklch(0.52 0.15 300);
   --border: oklch(0 0 0 / 8.5%);
   --input: oklch(0 0 0 / 12%);
   --ring: oklch(0 0 0 / 28%);
@@ -88,7 +101,9 @@
   --chart-3: oklch(0.5 0 0);
   --chart-4: oklch(0.62 0 0);
   --chart-5: oklch(0.74 0 0);
-  --radius: 0.625rem;
+  /* square corners: brand/LANGUAGE.md, and the rule at the end of this file */
+  --radius: 0rem;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.65' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .09 -.03'/%3E%3C/filter%3E%3Crect width='100%' height='100%' filter='url(%23n)'/%3E%3C/svg%3E");
   --sidebar: var(--frame);
   --sidebar-foreground: oklch(0.3 0 0);
   --sidebar-primary: oklch(0.175 0 0);
@@ -100,6 +115,25 @@
   /* terminal surfaces (job output, logs) */
   --term: oklch(0.17 0 0);
   --term-border: oklch(0 0 0 / 10%);
+  /* text on them, which are dark in both themes */
+  --term-error: oklch(0.78 0.11 15);
+  --term-warning: oklch(0.86 0.1 85);
+  /* languages: low chroma, to sit beside the black and white of the rest */
+  --lang-rust: oklch(0.7 0.07 45);
+  --lang-python: oklch(0.68 0.06 245);
+  --lang-typescript: oklch(0.66 0.06 255);
+  --lang-tsx: oklch(0.72 0.05 220);
+  --lang-javascript: oklch(0.8 0.07 95);
+  --lang-jsx: oklch(0.82 0.06 95);
+  --lang-go: oklch(0.74 0.06 205);
+  --lang-csharp: oklch(0.66 0.07 150);
+  --lang-java: oklch(0.7 0.07 25);
+  --lang-kotlin: oklch(0.66 0.07 300);
+  --lang-ruby: oklch(0.62 0.08 15);
+  --lang-php: oklch(0.64 0.05 275);
+  --lang-c: oklch(0.64 0.02 240);
+  --lang-toml: oklch(0.66 0.02 300);
+  --lang-markdown: oklch(0.66 0 0);
 }
 
 .dark {
@@ -123,6 +157,7 @@
   --success: oklch(0.74 0.12 155);
   --warning: oklch(0.8 0.11 78);
   --info: oklch(0.82 0 0);
+  --merged: oklch(0.74 0.12 300);
   --border: oklch(1 0 0 / 9%);
   --input: oklch(1 0 0 / 12%);
   --ring: oklch(1 0 0 / 35%);
@@ -131,6 +166,7 @@
   --chart-3: oklch(0.68 0 0);
   --chart-4: oklch(0.56 0 0);
   --chart-5: oklch(0.45 0 0);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.65' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .06 -.02'/%3E%3C/filter%3E%3Crect width='100%' height='100%' filter='url(%23n)'/%3E%3C/svg%3E");
   --sidebar: var(--frame);
   --sidebar-foreground: oklch(0.78 0 0);
   --sidebar-primary: oklch(0.965 0 0);
@@ -149,6 +185,7 @@
   }
   body {
     @apply bg-frame text-foreground;
+    background-image: var(--grain);
   }
   button:not(:disabled),
   [role="button"]:not(:disabled) {
@@ -195,7 +232,6 @@
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: 9999px;
   background: currentColor;
   animation: gm-pulse-ring 1.8s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
 }
@@ -235,7 +271,6 @@
 }
 .gm-scroll::-webkit-scrollbar-thumb {
   background: color-mix(in oklch, var(--foreground) 14%, transparent);
-  border-radius: 9999px;
   border: 3px solid transparent;
   background-clip: content-box;
 }
@@ -244,14 +279,13 @@
 }
 
 /* ── Panels ──────────────────────────────────────────────────────────────
-   The window background is the frame; content sits in rounded, inset panels. */
+   The window background is the frame; content sits in inset panels. */
 .gm-panel {
   position: relative;
   display: flex;
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
-  border-radius: 13px;
   border: 1px solid var(--border);
   background: var(--background);
   box-shadow: var(--panel-shadow);
@@ -347,4 +381,31 @@ html.desktop :is(button, [role="button"]):disabled {
   to {
     opacity: 1;
   }
+}
+
+/* A label: small mono capitals after a square (brand/LANGUAGE.md, "Type"). */
+@utility gm-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+  &::before {
+    content: "";
+    flex: none;
+    width: 6px;
+    height: 6px;
+    background: currentColor;
+  }
+}
+
+/* Built from squares: nothing is rounded, whatever a component or library asks for. */
+*,
+*::before,
+*::after {
+  border-radius: 0 !important;
 }

@@ -40,6 +40,7 @@ import { useNow } from "@/lib/use-now"
 import { useRefresh } from "@/lib/use-refresh"
 import { oneOf } from "@/lib/params"
 import { Ticks } from "@/components/app/ticks"
+import { Pressable } from "@/components/ui/pressable"
 
 const TABS = ["pulls", "issues", "boards"] as const
 
@@ -326,8 +327,7 @@ function Pulls({ data, now }: { data: ForgeView; now: number }) {
             </div>
             <div className="flex shrink-0 items-center gap-3 text-xs">
               {(p.state === "open" || p.state === "draft") && (
-                <button
-                  type="button"
+                <Pressable
                   onClick={() =>
                     setOpenReady(openReady === p.number ? null : p.number)
                   }
@@ -339,11 +339,10 @@ function Pulls({ data, now }: { data: ForgeView; now: number }) {
                   title="Is it ready to merge by this repository's rules? Asks GitHub."
                 >
                   Ready?
-                </button>
+                </Pressable>
               )}
               {p.checks === "failure" && (
-                <button
-                  type="button"
+                <Pressable
                   onClick={() =>
                     setOpenWhy(openWhy === p.number ? null : p.number)
                   }
@@ -354,7 +353,7 @@ function Pulls({ data, now }: { data: ForgeView; now: number }) {
                   title="Its failed jobs, the failing tests and the log lines around them"
                 >
                   Why failed?
-                </button>
+                </Pressable>
               )}
               <span className="font-mono">
                 <span className="text-success">+{num(p.additions)}</span>{" "}
@@ -394,8 +393,8 @@ function Pulls({ data, now }: { data: ForgeView; now: number }) {
 }
 
 const READY_TONE: Record<string, string> = {
-  ready: "border-emerald-500/40 text-emerald-600 dark:text-emerald-400",
-  waiting: "border-amber-500/40 text-amber-700 dark:text-amber-300",
+  ready: "border-success/40 text-success",
+  waiting: "border-warning/40 text-warning",
   blocked: "border-destructive/40 text-destructive",
   merged: "text-muted-foreground",
   closed: "text-muted-foreground",
@@ -472,8 +471,7 @@ function ReadyPanel({ pr }: { pr: number }) {
         <span className="min-w-0 flex-1 truncate">
           <Ticks text={res.data?.title ?? ""} />
         </span>
-        <button
-          type="button"
+        <Pressable
           onClick={() => setNonce((n) => n + 1)}
           className="shrink-0 text-muted-foreground hover:text-foreground"
           aria-label="Ask again"
@@ -482,7 +480,7 @@ function ReadyPanel({ pr }: { pr: number }) {
           <RefreshCwIcon
             className={cn("size-3.5", res.loading && "animate-spin")}
           />
-        </button>
+        </Pressable>
       </div>
       {list("Needs the author", v.blockers, "text-destructive")}
       {v.threads.length > 0 && (

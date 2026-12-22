@@ -38,6 +38,7 @@ import {
 import { LogoMark, WordmarkSvg } from "./logo"
 import { SidebarProjectSwitcher } from "./projects"
 import { cn } from "@/lib/utils"
+import { Pressable } from "@/components/ui/pressable"
 
 /** Logo and the collapse button on one row. Collapsed, the logo turns into the open button on hover. */
 function SidebarTop() {
@@ -50,8 +51,7 @@ function SidebarTop() {
       className="h-12 flex-row items-center justify-between gap-2 px-3 py-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2"
     >
       {collapsed ? (
-        <button
-          type="button"
+        <Pressable
           onClick={toggleSidebar}
           aria-label="Open sidebar"
           title="Open sidebar"
@@ -59,7 +59,7 @@ function SidebarTop() {
         >
           <LogoMark className="size-6 group-hover/open:hidden group-focus-visible/open:hidden" />
           <PanelLeftOpenIcon className="hidden size-4 text-sidebar-foreground/80 group-hover/open:block group-focus-visible/open:block" />
-        </button>
+        </Pressable>
       ) : (
         <>
           <Link
@@ -69,15 +69,14 @@ function SidebarTop() {
           >
             <WordmarkSvg className="h-[22px] self-center" />
           </Link>
-          <button
-            type="button"
+          <Pressable
             onClick={toggleSidebar}
             aria-label="Close sidebar"
             title="Close sidebar (⌘B)"
             className="flex size-7 items-center justify-center rounded-md text-sidebar-foreground/75 outline-hidden hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
             <PanelLeftCloseIcon className="size-4" />
-          </button>
+          </Pressable>
         </>
       )}
     </SidebarHeader>
@@ -133,8 +132,8 @@ interface NavBadge {
 
 const TONE: Record<Tone, string> = {
   muted: "text-sidebar-foreground/75",
-  warn: "text-amber-600 dark:text-amber-400",
-  bad: "text-red-600 dark:text-red-400",
+  warn: "text-warning",
+  bad: "text-destructive",
 }
 
 function NavLink({
@@ -277,7 +276,7 @@ export function AppSidebar({ onOpenPalette }: { onOpenPalette: () => void }) {
           <SidebarGroup key={group.label} className="py-1">
             <SidebarGroupLabel
               title={group.hint}
-              className="h-6 text-[11px] font-medium text-sidebar-foreground/75 group-data-[collapsible=icon]:-mt-6"
+              className="gm-label h-6 text-[10px] group-data-[collapsible=icon]:-mt-6"
             >
               {group.label}
             </SidebarGroupLabel>

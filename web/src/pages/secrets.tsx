@@ -37,6 +37,7 @@ import {
 import { num, timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { errorText } from "@/lib/errors"
+import { Pressable } from "@/components/ui/pressable"
 
 const KIND_LABEL: Record<string, string> = {
   stage: "Stage",
@@ -99,8 +100,8 @@ function Unmanaged({ stages }: { stages: SecretStage[] }) {
   const cur = stages.find((s) => s.stage === stage) ?? stages[0]
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
-        <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-amber-600" />
+      <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+        <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
         <span>
           These were synced from another checkout of this repo. This checkout
           has no <Mono>.gittem/secrets.yaml</Mono>, so agents can't use them and
@@ -230,7 +231,7 @@ function SecretsBody({
         <div className="flex flex-wrap items-center gap-2">
           <div role="tablist" className="flex gap-1 rounded-lg bg-muted p-1">
             {v.stages.map((s) => (
-              <button
+              <Pressable
                 key={s.stage}
                 role="tab"
                 aria-selected={s.stage === cur?.stage}
@@ -248,7 +249,7 @@ function SecretsBody({
                     {s.names.length}
                   </span>
                 ) : null}
-              </button>
+              </Pressable>
             ))}
           </div>
           <div className="flex-1" />

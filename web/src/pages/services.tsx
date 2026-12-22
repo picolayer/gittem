@@ -57,6 +57,7 @@ import { LocalServices } from "@/components/app/local-services"
 import { num } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { oneOf } from "@/lib/params"
+import { Pressable } from "@/components/ui/pressable"
 
 const KIND: Record<UnitKind, { label: string; icon: LucideIcon }> = {
   "web-app": { label: "Web app", icon: AppWindowIcon },
@@ -422,7 +423,7 @@ function Diagram({
             {diagram.columns[i].map((n) => {
               const Icon = KIND[n.kind].icon
               return (
-                <button
+                <Pressable
                   key={n.id}
                   ref={(el) => {
                     if (el) refs.current.set(n.id, el)
@@ -449,7 +450,7 @@ function Diagram({
                       {n.sub || KIND[n.kind].label}
                     </span>
                   </span>
-                </button>
+                </Pressable>
               )
             })}
           </div>
@@ -561,8 +562,7 @@ function UnitTable({
                   )}
                 >
                   <TableCell className="max-w-0 pl-4">
-                    <button
-                      type="button"
+                    <Pressable
                       aria-pressed={selected === u.id || selected === node}
                       onClick={(e) => {
                         e.stopPropagation()
@@ -571,7 +571,7 @@ function UnitTable({
                       className="block max-w-full truncate rounded-sm text-left font-medium outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {u.name}
-                    </button>
+                    </Pressable>
                     <div className="truncate font-mono text-[11px] text-muted-foreground">
                       {u.root || u.entry}
                     </div>
@@ -780,7 +780,7 @@ function LinkList({
         <div className="text-sm text-muted-foreground">{empty}</div>
       )}
       {items.map((g) => (
-        <button
+        <Pressable
           key={g.id}
           onClick={() => onSelect(g.id)}
           className="flex flex-col gap-1 rounded-lg border bg-muted/20 px-3 py-2 text-left hover:border-foreground/30"
@@ -817,7 +817,7 @@ function LinkList({
               ))}
             </div>
           )}
-        </button>
+        </Pressable>
       ))}
     </div>
   )
@@ -848,7 +848,7 @@ function FleetList({
       />
       <div className="flex flex-col">
         {rows.slice(0, 200).map((u) => (
-          <button
+          <Pressable
             key={u.id}
             onClick={() => onSelect(u.id)}
             className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-left hover:bg-muted"
@@ -857,7 +857,7 @@ function FleetList({
             <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
               {u.trigger?.replace("schedule ", "⏱ ") ?? ""}
             </span>
-          </button>
+          </Pressable>
         ))}
       </div>
     </div>

@@ -45,6 +45,7 @@ import { num } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { oneOf } from "@/lib/params"
 import { showError } from "@/lib/errors"
+import { Pressable } from "@/components/ui/pressable"
 
 const VIEWS = ["components", "issues", "tokens", "guide"] as const
 
@@ -244,8 +245,8 @@ const KIND_LABEL: Record<DesignIssueKind, string> = {
 }
 
 const SEVERITY_DOT: Record<DesignIssue["severity"], string> = {
-  high: "bg-red-500",
-  medium: "bg-amber-500",
+  high: "bg-destructive",
+  medium: "bg-warning",
   low: "bg-muted-foreground/50",
 }
 
@@ -311,8 +312,7 @@ function KindChip({
   n: number
 }) {
   return (
-    <button
-      type="button"
+    <Pressable
       onClick={onClick}
       className={cn(
         "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
@@ -322,7 +322,7 @@ function KindChip({
       )}
     >
       {label} <span className="tabular-nums opacity-70">{n}</span>
-    </button>
+    </Pressable>
   )
 }
 
@@ -380,13 +380,12 @@ function IssueCard({ issue, root }: { issue: DesignIssue; root: string }) {
             {(more > 0 || issue.count > issue.items.length) && (
               <div className="flex items-center gap-2 px-1.5 pt-1 text-xs text-muted-foreground">
                 {more > 0 && (
-                  <button
-                    type="button"
+                  <Pressable
                     className="text-foreground hover:underline"
                     onClick={() => setOpen(true)}
                   >
                     Show {more} more
-                  </button>
+                  </Pressable>
                 )}
                 {issue.count > issue.items.length && (
                   <span>{num(issue.count)} in all</span>
@@ -567,9 +566,8 @@ function ComponentList({
         {title}
       </div>
       {items.map((c) => (
-        <button
+        <Pressable
           key={c.path + c.name}
-          type="button"
           onClick={() => onSelect(c.name)}
           className={cn(
             "flex flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-muted",
@@ -594,7 +592,7 @@ function ComponentList({
                 .join(" · ")}
             </span>
           )}
-        </button>
+        </Pressable>
       ))}
     </div>
   )

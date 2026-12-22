@@ -1,24 +1,24 @@
-// Muted language hues (low chroma) so the code graph stays calm next to the monochrome UI.
-export const LANG_COLORS: Record<string, string> = {
-  rust: "oklch(0.7 0.07 45)",
-  python: "oklch(0.68 0.06 245)",
-  typescript: "oklch(0.66 0.06 255)",
-  tsx: "oklch(0.72 0.05 220)",
-  javascript: "oklch(0.8 0.07 95)",
-  jsx: "oklch(0.82 0.06 95)",
-  go: "oklch(0.74 0.06 205)",
-  csharp: "oklch(0.66 0.07 150)",
-  java: "oklch(0.7 0.07 25)",
-  kotlin: "oklch(0.66 0.07 300)",
-  ruby: "oklch(0.62 0.08 15)",
-  php: "oklch(0.64 0.05 275)",
-  c: "oklch(0.64 0.02 240)",
-  toml: "oklch(0.66 0.02 300)",
-  markdown: "oklch(0.66 0 0)",
-}
+/** Languages with a colour of their own: `--lang-*` in index.css. */
+const COLORED = new Set([
+  "rust",
+  "python",
+  "typescript",
+  "tsx",
+  "javascript",
+  "jsx",
+  "go",
+  "csharp",
+  "java",
+  "kotlin",
+  "ruby",
+  "php",
+  "c",
+  "toml",
+  "markdown",
+])
 
 export function langColor(lang: string): string {
-  return LANG_COLORS[lang] ?? "oklch(0.66 0 0)"
+  return `var(--lang-${COLORED.has(lang) ? lang : "markdown"})`
 }
 
 export const LANG_LABELS: Record<string, string> = {

@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 import { OBS_ERROR, OBS_LOGS, UPTIME } from "@/mock/ship"
+import { Pressable } from "@/components/ui/pressable"
 
 export function ObservabilityPage() {
   const e = OBS_ERROR
@@ -104,9 +105,9 @@ export function ObservabilityPage() {
                     className={cn(
                       "w-11",
                       l.lvl === "error"
-                        ? "text-rose-400/90"
+                        ? "text-term-error"
                         : l.lvl === "warn"
-                          ? "text-amber-300/90"
+                          ? "text-term-warning"
                           : "text-neutral-500"
                     )}
                   >
@@ -158,12 +159,12 @@ export function ObservabilityPage() {
                   <div className="text-xs text-muted-foreground">{d}</div>
                 </div>
               ))}
-              <button
+              <Pressable
                 onClick={() => soon("Escape tracking")}
                 className="text-left text-xs text-primary hover:underline"
               >
                 Lesson M-275 recorded in memory →
-              </button>
+              </Pressable>
             </CardContent>
           </Card>
         </div>

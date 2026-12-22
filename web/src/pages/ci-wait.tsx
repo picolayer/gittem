@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { num } from "@/lib/format"
+import { Pressable } from "@/components/ui/pressable"
 
 const PERIODS = [7, 14, 30, 90]
 
@@ -409,8 +410,7 @@ function RunTimes({
         <div className="flex flex-col gap-2">
           {t.runs.map((r) => (
             <div key={r.id} className="rounded-lg border bg-card text-sm">
-              <button
-                type="button"
+              <Pressable
                 onClick={() => setOpen(open === r.id ? null : r.id)}
                 className="flex w-full flex-wrap items-baseline gap-x-2 px-4 py-3 text-left hover:bg-muted/40"
               >
@@ -421,7 +421,7 @@ function RunTimes({
                 <span className="truncate text-muted-foreground">
                   {r.path.join(" → ")}
                 </span>
-              </button>
+              </Pressable>
               {open === r.id && <Jobs r={r} />}
             </div>
           ))}

@@ -57,6 +57,7 @@ import {
   type DeviceStatus,
   type Release,
 } from "@/mock/releases"
+import { Pressable } from "@/components/ui/pressable"
 
 const KIND_ICON: Record<ArtifactKind, LucideIcon> = {
   firmware: CpuIcon,
@@ -91,9 +92,8 @@ function Releases() {
         {RELEASES.map((x) => {
           const Icon = KIND_ICON[x.kind]
           return (
-            <button
+            <Pressable
               key={x.version}
-              type="button"
               onClick={() => setSel(x.version)}
               className={cn(
                 "grid items-center gap-x-3 gap-y-0.5 border-b px-4 py-2.5 text-left transition-colors last:border-0 hover:bg-muted/40 md:grid-cols-[20px_minmax(0,1fr)_minmax(0,1.2fr)_auto]",
@@ -114,7 +114,7 @@ function Releases() {
                 {x.targets.join(", ")}
               </div>
               <Pill className={STATUS_CLS[x.status]}>{x.status}</Pill>
-            </button>
+            </Pressable>
           )
         })}
       </Card>

@@ -36,6 +36,7 @@ import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
 import { StatusDot } from "./status"
 import { showError } from "@/lib/errors"
+import { Pressable } from "@/components/ui/pressable"
 
 export function useProjects() {
   const projects = useHub((s) => s.projects)
@@ -239,7 +240,7 @@ export function ProjectsList() {
               active && "bg-muted/40"
             )}
           >
-            <button
+            <Pressable
               onClick={() => setProject(p.id)}
               className="flex min-w-0 flex-1 items-center gap-3 text-left outline-hidden"
               aria-label={`Switch to ${p.name}`}
@@ -283,7 +284,7 @@ export function ProjectsList() {
                   </div>
                 )}
               </div>
-            </button>
+            </Pressable>
             <Tooltip>
               <TooltipTrigger
                 render={

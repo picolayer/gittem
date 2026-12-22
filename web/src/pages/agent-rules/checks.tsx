@@ -36,6 +36,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { duration, num } from "@/lib/format"
 import { useCopy } from "@/lib/copy"
 import { cn } from "@/lib/utils"
+import { Pressable } from "@/components/ui/pressable"
 
 const KIND_LABEL: Record<CheckResult["kind"], string> = {
   forbid_pattern: "forbidden pattern",
@@ -114,7 +115,7 @@ function CheckRow({ c }: { c: CheckResult }) {
   const expandable = c.violations.length > 0 || !!c.note
   return (
     <div data-check={c.id} data-status={c.status} className="flex flex-col">
-      <button
+      <Pressable
         onClick={() => expandable && setOpen((o) => !o)}
         className={cn(
           "flex items-start gap-3 px-4 py-2.5 text-left",
@@ -176,7 +177,7 @@ function CheckRow({ c }: { c: CheckResult }) {
               ? `${num(c.files_checked)} checked`
               : c.status}
         </span>
-      </button>
+      </Pressable>
       {open && (
         <div className="border-t bg-muted/20 px-4 py-2.5 pl-14">
           {c.note && (

@@ -48,6 +48,7 @@ import {
   type HostedApp,
   type Visibility,
 } from "@/mock/apps"
+import { Pressable } from "@/components/ui/pressable"
 
 const KIND_ICON: Record<AppKind, LucideIcon> = {
   dashboard: LayoutDashboardIcon,
@@ -325,12 +326,12 @@ export function AppsPage() {
             <span>
               Agents can publish any HTML, chart or small app from a session.
             </span>
-            <button
+            <Pressable
               onClick={() => soon("App templates")}
               className="text-primary hover:underline"
             >
               Browse templates
-            </button>
+            </Pressable>
           </div>
         </Card>
         <AppDetail app={app} />

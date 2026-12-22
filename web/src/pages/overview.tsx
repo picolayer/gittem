@@ -41,8 +41,8 @@ type Tone = "ok" | "warn" | "bad" | "info"
 const TONE: Record<Tone, string> = {
   ok: "text-foreground",
   info: "text-foreground",
-  warn: "text-amber-600 dark:text-amber-400",
-  bad: "text-red-600 dark:text-red-400",
+  warn: "text-warning",
+  bad: "text-destructive",
 }
 
 /** One "needs attention" number. The whole card links to the view that lists those items. */

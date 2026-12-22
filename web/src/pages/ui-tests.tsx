@@ -44,6 +44,7 @@ import {
   type PerfMetric,
   type TestStatus,
 } from "@/mock/ui-tests"
+import { Pressable } from "@/components/ui/pressable"
 
 function deltaTone(m: PerfMetric) {
   const d = m.after - m.before
@@ -124,8 +125,7 @@ function MergeRow({
 }) {
   return (
     <div className="border-b last:border-0">
-      <button
-        type="button"
+      <Pressable
         onClick={onToggle}
         className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-left hover:bg-muted/40"
       >
@@ -160,7 +160,7 @@ function MergeRow({
         <span className="w-24 text-right text-[11px] text-muted-foreground">
           {m.at}
         </span>
-      </button>
+      </Pressable>
       {open && (
         <div className="mx-4 mb-3 overflow-hidden rounded-lg border">
           <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_70px_110px_60px] items-center gap-3 border-b bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground">
@@ -250,7 +250,7 @@ function StepShot({
   return (
     <div
       className={cn(
-        "flex aspect-[16/10] w-full flex-col gap-[6%] overflow-hidden rounded border bg-white p-[6%] dark:bg-[oklch(0.2_0_0)]",
+        "flex aspect-[16/10] w-full flex-col gap-[6%] overflow-hidden rounded border bg-card p-[6%]",
         active && "ring-1 ring-foreground/40"
       )}
     >
@@ -306,9 +306,8 @@ function GeneratedTests() {
             </span>
           </div>
           {UI_TESTS.map((x) => (
-            <button
+            <Pressable
               key={x.id}
-              type="button"
               onClick={() => setSel(x.id)}
               className={cn(
                 "flex w-full flex-col gap-0.5 border-b px-4 py-2 text-left transition-colors last:border-0 hover:bg-muted/40",
@@ -344,7 +343,7 @@ function GeneratedTests() {
               <div className="truncate pl-14 text-[11px] text-muted-foreground">
                 {x.criterion}
               </div>
-            </button>
+            </Pressable>
           ))}
         </Card>
         {UI_TESTS.find((x) => x.id === sel)?.status === "flaky" && (
@@ -382,9 +381,8 @@ function GeneratedTests() {
           <CardContent className="flex flex-col gap-3">
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
               {TRACE.map((s, i) => (
-                <button
+                <Pressable
                   key={s.action}
-                  type="button"
                   onClick={() => setStep(i)}
                   className="flex flex-col gap-1 text-left"
                 >
@@ -397,14 +395,13 @@ function GeneratedTests() {
                   >
                     {i + 1} · {s.ms}ms
                   </span>
-                </button>
+                </Pressable>
               ))}
             </div>
             <div className="flex flex-col divide-y rounded-lg border">
               {TRACE.map((s, i) => (
-                <button
+                <Pressable
                   key={s.action}
-                  type="button"
                   onClick={() => setStep(i)}
                   className={cn(
                     "flex items-center gap-2.5 px-3 py-1.5 text-left text-xs hover:bg-muted/40",
@@ -416,7 +413,7 @@ function GeneratedTests() {
                   <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                     {s.ms}ms
                   </span>
-                </button>
+                </Pressable>
               ))}
             </div>
           </CardContent>

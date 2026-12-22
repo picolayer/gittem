@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { fileHref } from "@/pages/code/shared"
 import { AgentChip } from "./shared"
+import { Pressable } from "@/components/ui/pressable"
 
 const FINDING_META: Record<
   Finding["kind"],
@@ -154,9 +155,8 @@ export function Findings({
   const chips = (
     <div className="flex flex-wrap gap-1.5">
       {FINDING_FILTERS.map((c) => (
-        <button
+        <Pressable
           key={c.id}
-          type="button"
           data-filter={c.id}
           onClick={() => {
             const next = new URLSearchParams(params)
@@ -173,7 +173,7 @@ export function Findings({
         >
           {c.label}
           <span className="font-mono opacity-70">{count(c.id)}</span>
-        </button>
+        </Pressable>
       ))}
     </div>
   )

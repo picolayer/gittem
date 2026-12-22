@@ -16,6 +16,8 @@ import { num } from "@/lib/format"
 const plural = (n: number, w: string) => `${num(n)} ${w}${n === 1 ? "" : "s"}`
 import { cn } from "@/lib/utils"
 import { fileHref } from "@/pages/code/shared"
+import { Textarea } from "@/components/ui/textarea"
+import { Pressable } from "@/components/ui/pressable"
 
 const STATE: Record<NoteRow["state"]["state"], [string, string]> = {
   current: ["current", "text-muted-foreground"],
@@ -57,9 +59,8 @@ function AddNote({ onAdded }: { onAdded: () => void }) {
         />
         <div className="flex gap-1">
           {KINDS.map((k) => (
-            <button
+            <Pressable
               key={k}
-              type="button"
               aria-pressed={kind === k}
               onClick={() => setKind(k)}
               className={cn(
@@ -70,16 +71,16 @@ function AddNote({ onAdded }: { onAdded: () => void }) {
               )}
             >
               {k}
-            </button>
+            </Pressable>
           ))}
         </div>
       </div>
-      <textarea
+      <Textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder="What an agent editing this code should know"
         rows={3}
-        className="rounded-md border bg-transparent px-3 py-2 text-[13px] outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        className="text-[13px]"
       />
       <div className="flex justify-end">
         <Button

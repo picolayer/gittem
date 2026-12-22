@@ -5,12 +5,13 @@ import { EmptyState, SectionTitle } from "@/components/app/page"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { EnforcedBadge } from "./shared"
+import { Pressable } from "@/components/ui/pressable"
 
 function FileRow({ f }: { f: RuleFile }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="flex flex-col">
-      <button
+      <Pressable
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/40"
         aria-expanded={open}
@@ -63,7 +64,7 @@ function FileRow({ f }: { f: RuleFile }) {
         <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
           {f.rules.length} rules · {f.lines} lines
         </span>
-      </button>
+      </Pressable>
       {open && (
         <div className="grid gap-3 border-t bg-muted/20 px-4 py-3 lg:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-1.5">

@@ -45,6 +45,7 @@ import {
   type Contract,
   type SyncStatus,
 } from "@/mock/contracts"
+import { Pressable } from "@/components/ui/pressable"
 
 const SYNC_CLS: Record<SyncStatus, string> = {
   "in sync": "text-success",
@@ -224,7 +225,7 @@ function ApiTesting() {
           {API_COLLECTION.requests.map((r) => {
             const ok = r.asserts.passed === r.asserts.total
             return (
-              <button
+              <Pressable
                 key={r.id}
                 onClick={() => setSel(r.id)}
                 className={cn(
@@ -264,7 +265,7 @@ function ApiTesting() {
                 ) : (
                   <XCircleIcon className="size-4 text-destructive" />
                 )}
-              </button>
+              </Pressable>
             )
           })}
           <div className="flex items-center justify-between border-t px-4 py-2 text-[11px] text-muted-foreground">
@@ -450,12 +451,12 @@ export function ContractsPage() {
                 {m.detail}
               </span>
               {m.level !== "pass" && (
-                <button
+                <Pressable
                   onClick={() => soon("Expand/contract migration guidance")}
                   className="text-xs text-muted-foreground hover:text-foreground"
                 >
                   Fix with agent
-                </button>
+                </Pressable>
               )}
             </div>
           ))}

@@ -25,6 +25,7 @@ import {
   VISUAL_ROUTES,
   type SemanticChange,
 } from "@/mock/review"
+import { Pressable } from "@/components/ui/pressable"
 
 type Viewport = (typeof VIEWPORTS)[number]
 type Scheme = (typeof SCHEMES)[number]
@@ -52,7 +53,7 @@ function Wireframe({
     <div
       className={cn(
         "relative mx-auto overflow-hidden rounded-lg border",
-        dark ? "border-white/10 bg-[oklch(0.2_0_0)]" : "bg-white",
+        dark ? "dark bg-card text-card-foreground" : "bg-white",
         mobile ? "aspect-[9/16] w-[46%]" : "aspect-[16/10] w-full"
       )}
     >
@@ -151,7 +152,7 @@ export function VisualChanges() {
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {VISUAL_ROUTES.map((r, i) => (
-            <button
+            <Pressable
               key={r.route}
               onClick={() => setRouteIdx(i)}
               className={cn(
@@ -169,7 +170,7 @@ export function VisualChanges() {
               />
               {r.route}
               <span className="text-muted-foreground">{r.diff}</span>
-            </button>
+            </Pressable>
           ))}
           <div className="ml-auto flex gap-2">
             <Segmented
@@ -242,7 +243,7 @@ function ChangeRow({ c }: { c: SemanticChange }) {
   const collapsible = Boolean(c.lines)
   return (
     <div className="border-b last:border-0">
-      <button
+      <Pressable
         onClick={() => collapsible && setOpen((o) => !o)}
         className={cn(
           "flex w-full items-center gap-2.5 px-4 py-2 text-left",
@@ -284,7 +285,7 @@ function ChangeRow({ c }: { c: SemanticChange }) {
             {c.risk}
           </span>
         )}
-      </button>
+      </Pressable>
       {open && c.lines && (
         <div className="mx-4 mb-2.5 overflow-hidden rounded-md border">
           <div className="border-b bg-muted/40 px-3 py-1 font-mono text-[11px] text-muted-foreground">
@@ -362,7 +363,7 @@ export function SemanticDiff() {
               <ChangeRow key={c.symbol} c={c} />
             ))}
           </div>
-          <button
+          <Pressable
             onClick={() => setShowCollapsed((s) => !s)}
             className="mx-4 flex items-center gap-2 rounded-md border border-dashed px-3 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted/40"
           >
@@ -374,7 +375,7 @@ export function SemanticDiff() {
             {moved.length} moved or renamed · {noise.length} generated or
             lockfile changes, collapsed
             <Pill className="ml-auto">no logic change</Pill>
-          </button>
+          </Pressable>
           {showCollapsed && (
             <div className="border-y">
               {[...moved, ...noise].map((c) => (

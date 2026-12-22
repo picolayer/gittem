@@ -31,6 +31,7 @@ import {
   type Pin,
   type VariantKey,
 } from "@/mock/choices"
+import { Pressable } from "@/components/ui/pressable"
 
 const VIEWPORTS = ["desktop", "mobile"] as const
 type Viewport = (typeof VIEWPORTS)[number]
@@ -58,7 +59,7 @@ export function VariantWireframe({
   return (
     <div
       className={cn(
-        "relative flex flex-col overflow-hidden rounded-md border bg-white dark:bg-[oklch(0.2_0_0)]",
+        "relative flex flex-col overflow-hidden rounded-md border bg-card",
         mobile ? "mx-auto aspect-[9/16] w-[58%]" : "aspect-[16/10] w-full",
         className
       )}
@@ -273,9 +274,8 @@ export function VisualChoice() {
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {CHOICE_ROUTES.map((r) => (
-            <button
+            <Pressable
               key={r}
-              type="button"
               onClick={() => setRoute(r)}
               className={cn(
                 "rounded-md border px-2 py-1 font-mono text-xs transition-colors hover:bg-muted",
@@ -283,7 +283,7 @@ export function VisualChoice() {
               )}
             >
               {r}
-            </button>
+            </Pressable>
           ))}
           <div className="ml-auto flex items-center gap-2">
             <Button

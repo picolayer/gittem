@@ -19,6 +19,7 @@ import { StatusDot } from "@/components/app/status"
 import { Card, CardContent } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 import { DEPLOYS, ENVIRONMENTS } from "@/mock/ship"
+import { Pressable } from "@/components/ui/pressable"
 
 export function EnvironmentsPage() {
   return (
@@ -68,12 +69,12 @@ export function EnvironmentsPage() {
               </div>
               <div className="flex items-center justify-between border-t pt-2 text-xs">
                 {e.url !== "—" ? (
-                  <button
+                  <Pressable
                     onClick={() => soon("Preview URLs")}
                     className="flex items-center gap-1 font-mono text-primary hover:underline"
                   >
                     {e.url} <ExternalLinkIcon className="size-3" />
-                  </button>
+                  </Pressable>
                 ) : (
                   <span className="text-muted-foreground">no URL yet</span>
                 )}

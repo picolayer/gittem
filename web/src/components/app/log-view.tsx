@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils"
 
 const STREAM_CLS: Record<JobLogLine["stream"], string> = {
   stdout: "text-neutral-200",
-  stderr: "text-rose-300/90",
+  stderr: "text-term-error",
   system: "text-neutral-400",
 }
 

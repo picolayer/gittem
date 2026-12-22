@@ -34,6 +34,7 @@ import {
 import { basename, dirname, num } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { fileHref, KindBadge, LangDot } from "./shared"
+import { Pressable } from "@/components/ui/pressable"
 
 const PAGE = 200
 
@@ -64,7 +65,7 @@ function Th({
         k === "fan_out" && "pr-4"
       )}
     >
-      <button
+      <Pressable
         className={cn(
           "inline-flex items-center gap-1 hover:text-foreground",
           sort.key === k && "text-foreground"
@@ -80,7 +81,7 @@ function Th({
           ) : (
             <ArrowUpIcon className="size-3" />
           ))}
-      </button>
+      </Pressable>
     </TableHead>
   )
 }
@@ -218,7 +219,7 @@ function Outline({
       <div className="relative" style={{ height: total }}>
         <div className="absolute inset-x-0" style={{ top: offset }}>
           {list.slice(start, end).map((s) => (
-            <button
+            <Pressable
               key={s.id}
               onClick={() => onPick(s)}
               style={{ height: OUTLINE_ROW }}
@@ -235,7 +236,7 @@ function Outline({
               <span className="font-mono text-[11px] text-muted-foreground">
                 {s.line}
               </span>
-            </button>
+            </Pressable>
           ))}
         </div>
       </div>

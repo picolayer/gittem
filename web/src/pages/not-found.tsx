@@ -8,7 +8,7 @@ export function NotFoundPage() {
   return (
     <Page>
       <EmptyState icon={CompassIcon} title="Nothing here">
-        <p className="mb-4">This page doesn't exist in the demo.</p>
+        <p className="mb-4">There is no page at this address.</p>
         <Button render={<Link to="/" />}>Back to overview</Button>
       </EmptyState>
     </Page>

@@ -72,6 +72,7 @@ import { copyText } from "@/lib/copy"
 import { cn } from "@/lib/utils"
 import { oneOf } from "@/lib/params"
 import { showError } from "@/lib/errors"
+import { Pressable } from "@/components/ui/pressable"
 
 const ECO_LABEL: Record<Ecosystem, string> = {
   pypi: "PyPI",
@@ -887,7 +888,7 @@ function PackageSheet({
                   <dt className="text-muted-foreground">Package URL</dt>
                   <dd className="flex items-center gap-1 font-mono break-all">
                     {c.purl}
-                    <button
+                    <Pressable
                       className="shrink-0 text-muted-foreground hover:text-foreground"
                       onClick={() =>
                         void copyText(c.purl).then(
@@ -897,7 +898,7 @@ function PackageSheet({
                       aria-label="Copy package URL"
                     >
                       <CopyIcon className="size-3" />
-                    </button>
+                    </Pressable>
                   </dd>
                   {c.hash && (
                     <>

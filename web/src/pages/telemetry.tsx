@@ -36,6 +36,7 @@ import {
   TELEMETRY_SOURCES,
   type Level,
 } from "@/mock/telemetry"
+import { Pressable } from "@/components/ui/pressable"
 
 const LEVELS = ["all", "info", "warn", "error"] as const
 const RELEASES = ["all", "2.4.0", "2.3.4", "1.38.2"] as const
@@ -169,9 +170,8 @@ function LogStream({
       </div>
       <div className="flex flex-wrap items-center gap-1.5 border-b px-4 py-2">
         {DEVICES.map((d) => (
-          <button
+          <Pressable
             key={d}
-            type="button"
             onClick={() => setDevice(d)}
             className={cn(
               "rounded-md border px-2 py-0.5 font-mono text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
@@ -179,16 +179,15 @@ function LogStream({
             )}
           >
             {d}
-          </button>
+          </Pressable>
         ))}
         {cited.size > 0 && (
-          <button
-            type="button"
+          <Pressable
             onClick={onClear}
             className="ml-auto rounded-md border border-dashed px-2 py-0.5 text-[11px] text-foreground hover:bg-muted"
           >
             showing {cited.size} cited lines · clear
-          </button>
+          </Pressable>
         )}
       </div>
       <div className="gm-scroll max-h-[360px] overflow-auto py-1 font-mono text-[11.5px] leading-6">
@@ -276,13 +275,12 @@ function AgentQuery({ onCite }: { onCite: (ids: string[]) => void }) {
         <div className="overflow-hidden rounded-lg border">
           <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-1 text-[11px] text-muted-foreground">
             <span>Cited lines · {lines.length}</span>
-            <button
-              type="button"
+            <Pressable
               className="hover:text-foreground"
               onClick={() => onCite(AGENT_QUERY.cites)}
             >
               Show in stream
-            </button>
+            </Pressable>
           </div>
           {lines.map((l, i) => (
             <div

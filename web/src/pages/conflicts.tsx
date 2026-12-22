@@ -32,6 +32,7 @@ import { num, timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { oneOf } from "@/lib/params"
 import { fileHref } from "@/pages/code/shared"
+import { Pressable } from "@/components/ui/pressable"
 
 const TABS = ["likely", "breaks", "rebase", "hotspots", "work"] as const
 type Tab = (typeof TABS)[number]
@@ -68,7 +69,7 @@ function WorkChip({ w }: { w: ConflictWork | undefined }) {
       )}
       {active && (
         <span
-          className="size-1.5 shrink-0 rounded-full bg-emerald-500"
+          className="size-1.5 shrink-0 rounded-full bg-success"
           title="Being edited right now"
         />
       )}
@@ -518,8 +519,7 @@ export function ConflictsPage() {
             <div className="-mt-3 flex items-center gap-2 text-[13px]">
               <span className="text-muted-foreground">Only</span>
               <WorkChip w={r.work.find((w) => w.id === focus)} />
-              <button
-                type="button"
+              <Pressable
                 onClick={() => {
                   const next = new URLSearchParams(params)
                   next.delete("work")
@@ -528,7 +528,7 @@ export function ConflictsPage() {
                 className="rounded-md px-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 Show all
-              </button>
+              </Pressable>
             </div>
           )}
           <Body r={r} tab={tab} focus={focus} />

@@ -39,6 +39,7 @@ import { fileHref, KindBadge, LangDot, Location } from "./shared"
 import { SearchScopeResults } from "./search-scope"
 import { Segmented } from "@/components/app/mock-ui"
 import { SEARCH_SCOPES, type SearchScope } from "@/mock/review"
+import { Pressable } from "@/components/ui/pressable"
 
 /** Why it's like this: the notes on it, the commits that changed it, the docs that name it. */
 function Why({ anchor }: { anchor: string }) {
@@ -423,8 +424,7 @@ export function SymbolsTab({ active = true }: { active?: boolean }) {
                   >
                     <TableCell className="pl-4 font-mono text-[13px]">
                       {/* The row's click for a mouse; this for the keyboard. */}
-                      <button
-                        type="button"
+                      <Pressable
                         aria-pressed={s.id === selected}
                         onClick={(e) => {
                           e.stopPropagation()
@@ -438,7 +438,7 @@ export function SymbolsTab({ active = true }: { active?: boolean }) {
                           </span>
                         )}
                         <span className="font-medium">{s.name}</span>
-                      </button>
+                      </Pressable>
                     </TableCell>
                     <TableCell>
                       <KindBadge kind={s.kind} />

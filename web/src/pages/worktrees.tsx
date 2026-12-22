@@ -35,6 +35,7 @@ import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
 import { WorktreeHealth } from "@/components/app/worktree-health"
 import { oneOf } from "@/lib/params"
+import { Pressable } from "@/components/ui/pressable"
 
 type Filter = "all" | "active" | "changed" | "merged"
 
@@ -156,9 +157,8 @@ export function WorktreesPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {FILTERS.map((f) => (
-              <button
+              <Pressable
                 key={f.id}
-                type="button"
                 aria-pressed={filter === f.id}
                 onClick={() =>
                   setParams(
@@ -179,7 +179,7 @@ export function WorktreesPage() {
               >
                 {f.label}{" "}
                 <span className="tabular-nums opacity-70">{count(f.id)}</span>
-              </button>
+              </Pressable>
             ))}
             <Input
               value={query}
@@ -223,8 +223,8 @@ function PrBadge({ pr }: { pr: NonNullable<Worktree["pr"]> }) {
       title={pr.title}
       className={cn(
         "inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] tabular-nums hover:bg-muted",
-        pr.state === "merged" && "text-violet-600 dark:text-violet-400",
-        pr.state === "open" && "text-emerald-600 dark:text-emerald-400",
+        pr.state === "merged" && "text-merged",
+        pr.state === "open" && "text-success",
         (pr.state === "closed" || pr.state === "draft") &&
           "text-muted-foreground"
       )}

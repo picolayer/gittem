@@ -27,6 +27,7 @@ import { Input } from "@/components/ui/input"
 import { timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { errorText } from "@/lib/errors"
+import { Pressable } from "@/components/ui/pressable"
 
 const KIND: Record<
   WatchEventKind,
@@ -78,8 +79,7 @@ function KindBadge({ kind }: { kind: WatchEventKind }) {
       className={cn(
         "inline-flex w-32 shrink-0 items-center justify-center rounded-md border px-1.5 py-0.5 text-[10px]",
         k.tone === "bad" && "border-destructive/40 text-destructive",
-        k.tone === "good" &&
-          "border-emerald-500/40 text-emerald-600 dark:text-emerald-400",
+        k.tone === "good" && "border-success/40 text-success",
         k.tone === "info" && "text-muted-foreground"
       )}
     >
@@ -181,9 +181,8 @@ function NewWatch({ onAdded }: { onAdded: () => void }) {
       </div>
       <div className="flex flex-wrap gap-1.5">
         {PICKABLE.map((k) => (
-          <button
+          <Pressable
             key={k}
-            type="button"
             onClick={() => toggle(k)}
             className={cn(
               "rounded-md border px-2 py-0.5 text-[11px]",
@@ -193,7 +192,7 @@ function NewWatch({ onAdded }: { onAdded: () => void }) {
             )}
           >
             {KIND[k].label}
-          </button>
+          </Pressable>
         ))}
       </div>
     </div>

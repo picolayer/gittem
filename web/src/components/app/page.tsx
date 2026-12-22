@@ -47,9 +47,7 @@ export function PageHeader({
       className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2"
     >
       <div className="flex min-w-0 items-center gap-2.5">
-        <h1 className="text-[22px] leading-none font-semibold tracking-tight">
-          {title}
-        </h1>
+        <h1 className="font-pixel text-[25px] leading-none">{title}</h1>
         {badge}
         {meta && (
           <div className="min-w-0 truncate text-xs text-muted-foreground">
@@ -75,9 +73,7 @@ export function SectionTitle({
 }) {
   return (
     <div className={cn("flex items-center justify-between gap-2", className)}>
-      <h2 className="text-[13px] font-medium text-muted-foreground">
-        {children}
-      </h2>
+      <h2 className="gm-label">{children}</h2>
       {right}
     </div>
   )

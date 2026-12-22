@@ -10,6 +10,32 @@ checks:
     paths: 'web/src/**/*.{ts,tsx}'
     except: ['**/*.test.{ts,tsx}', '**/*.spec.{ts,tsx}']
 
+  - id: web-no-palette-colors
+    description: Status colors come from tokens (`text-destructive`), not from Tailwind's palette (`text-red-600`)
+    kind: forbid_pattern
+    pattern: '\b(text|bg|border|ring|fill|stroke|from|via|to|outline|decoration)-(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b'
+    paths: 'web/src/**/*.{ts,tsx}'
+
+  - id: web-no-literal-colors
+    description: Components use the tokens in web/src/index.css, not literal colors
+    kind: forbid_pattern
+    pattern: '\b(rgba?|hsla?|oklch)\(|-\[(#|rgb|hsl|oklch)'
+    code_only: true
+    paths: 'web/src/**/*.{ts,tsx}'
+
+  - id: web-use-button
+    description: Use `Button`, or `Pressable` for something you press that isn't shaped like a button, instead of a raw <button>
+    kind: forbid_pattern
+    pattern: '<(button|textarea)[\s>]'
+    paths: 'web/src/**/*.tsx'
+    except: ['web/src/components/ui/**']
+
+  - id: design-md-is-current
+    description: DESIGN.md lists the tokens and components the code has (`gm design --write`)
+    kind: command
+    run: gm design --check
+    paths: 'web/src/{index.css,components/**}'
+
   - id: ui-kit-stays-generic
     description: Components never import from pages (pages compose components, not the other way round)
     kind: forbid_import

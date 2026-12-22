@@ -32,6 +32,7 @@ import { num, timeAgo } from "@/lib/format"
 import { useCopy } from "@/lib/copy"
 import { cn } from "@/lib/utils"
 import { Ticks } from "@/components/app/ticks"
+import { Pressable } from "@/components/ui/pressable"
 
 /** Kinds that keep running or holding something until someone removes them. */
 const LEFTOVER = new Set([
@@ -88,8 +89,7 @@ function tail(path: string): string {
 function CopyCommand({ text }: { text: string }) {
   const { copied, copy } = useCopy()
   return (
-    <button
-      type="button"
+    <Pressable
       title="Copy the command that undoes it"
       onClick={() => void copy(text)}
       className="group flex max-w-full min-w-0 items-center gap-1.5 rounded-md bg-muted/50 px-1.5 py-0.5 text-left font-mono text-[11.5px] text-muted-foreground hover:text-foreground"
@@ -100,7 +100,7 @@ function CopyCommand({ text }: { text: string }) {
       ) : (
         <CopyIcon className="size-3 shrink-0 opacity-0 group-hover:opacity-100" />
       )}
-    </button>
+    </Pressable>
   )
 }
 

@@ -51,6 +51,7 @@ import {
   type Compat,
   type ParityStep,
 } from "@/mock/ci-import"
+import { Pressable } from "@/components/ui/pressable"
 
 const COMPAT_META: Record<
   Compat,
@@ -447,9 +448,8 @@ export function CiImportPage() {
           <SectionTitle>Detected pipelines</SectionTitle>
           <Card className="gap-0 py-0">
             {imp.pipelines.map((p, i) => (
-              <button
+              <Pressable
                 key={p.name}
-                type="button"
                 onClick={() => setPipelineIdx(i)}
                 className={cn(
                   "flex flex-col gap-1 border-b px-4 py-2.5 text-left transition-colors last:border-0 hover:bg-muted/40",
@@ -470,7 +470,7 @@ export function CiImportPage() {
                 <div className="text-[11px] text-muted-foreground">
                   {p.jobs} jobs · {p.triggers} · {p.runs30d} runs/30d
                 </div>
-              </button>
+              </Pressable>
             ))}
           </Card>
           <SectionTitle>Understood from {source}</SectionTitle>

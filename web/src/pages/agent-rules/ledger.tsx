@@ -9,6 +9,7 @@ import { num, timeAgo } from "@/lib/format"
 
 const plural = (n: number, w: string) => `${num(n)} ${w}${n === 1 ? "" : "s"}`
 import { cn } from "@/lib/utils"
+import { Pressable } from "@/components/ui/pressable"
 
 /** What the context hooks told each agent session, item by item, with why. */
 export function LedgerTab() {
@@ -36,13 +37,12 @@ export function LedgerTab() {
         <SectionTitle
           right={
             session && (
-              <button
-                type="button"
+              <Pressable
                 onClick={() => setSession(null)}
                 className="text-xs text-muted-foreground hover:text-foreground"
               >
                 All sessions
-              </button>
+              </Pressable>
             )
           }
         >
@@ -86,8 +86,7 @@ export function LedgerTab() {
                   {e.ms} ms
                 </span>
                 {e.session ? (
-                  <button
-                    type="button"
+                  <Pressable
                     onClick={() => setSession(e.session)}
                     className={cn(
                       "w-20 shrink-0 truncate text-right font-mono text-[11px] text-muted-foreground hover:text-foreground",
@@ -96,7 +95,7 @@ export function LedgerTab() {
                     title={`${e.agent ?? "agent"} · session ${e.session}`}
                   >
                     {e.session.slice(0, 8)}
-                  </button>
+                  </Pressable>
                 ) : (
                   <span className="w-20 shrink-0" />
                 )}

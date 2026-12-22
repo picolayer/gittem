@@ -35,6 +35,7 @@ import { GithubIcon } from "@/components/app/brand-icons"
 import { SOURCE_URL, VISION_URL } from "@/nav"
 import { cn } from "@/lib/utils"
 import { CONFIG_FILES } from "@/mock/platform"
+import { Pressable } from "@/components/ui/pressable"
 
 export function SettingsPage() {
   const hub = useHub((s) => s.hub)
@@ -77,9 +78,8 @@ export function SettingsPage() {
               <span>Theme</span>
               <div className="flex gap-1 rounded-lg border p-0.5">
                 {(["light", "dark", "system"] as const).map((t) => (
-                  <button
+                  <Pressable
                     key={t}
-                    type="button"
                     aria-pressed={theme === t}
                     onClick={() => setTheme(t)}
                     className={cn(
@@ -90,7 +90,7 @@ export function SettingsPage() {
                     )}
                   >
                     {t}
-                  </button>
+                  </Pressable>
                 ))}
               </div>
             </div>
@@ -188,7 +188,7 @@ export function SettingsPage() {
         <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
           <div className="flex flex-col gap-1">
             {CONFIG_FILES.map((f) => (
-              <button
+              <Pressable
                 key={f.name}
                 onClick={() => setActive(f.name)}
                 className={cn(
@@ -201,7 +201,7 @@ export function SettingsPage() {
                   <div className="font-mono text-sm">{f.name}</div>
                   <div className="text-xs text-muted-foreground">{f.about}</div>
                 </div>
-              </button>
+              </Pressable>
             ))}
           </div>
           <Card className="overflow-hidden py-0">

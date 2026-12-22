@@ -5,6 +5,7 @@ import { useHub } from "@/api/store"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { WordmarkSvg } from "./logo"
+import { Pressable } from "@/components/ui/pressable"
 
 export function TokenScreen() {
   const submitToken = useHub((s) => s.submitToken)
@@ -14,10 +15,7 @@ export function TokenScreen() {
   const [shown, setShown] = useState(false)
 
   return (
-    <div
-      data-drag
-      className="gm-grid-bg flex min-h-svh items-center justify-center p-6"
-    >
+    <div data-drag className="flex min-h-svh items-center justify-center p-6">
       <form
         className="gm-panel flex w-full max-w-md flex-col gap-5 bg-background p-8"
         onSubmit={async (e) => {
@@ -66,8 +64,7 @@ export function TokenScreen() {
               value={token}
               onChange={(e) => setToken(e.target.value)}
             />
-            <button
-              type="button"
+            <Pressable
               aria-label={shown ? "Hide the token" : "Show the token"}
               aria-pressed={shown}
               onClick={() => setShown((x) => !x)}
@@ -78,7 +75,7 @@ export function TokenScreen() {
               ) : (
                 <EyeIcon className="size-4" />
               )}
-            </button>
+            </Pressable>
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
         </div>
