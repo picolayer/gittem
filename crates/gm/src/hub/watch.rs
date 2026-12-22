@@ -41,6 +41,7 @@ fn skip_component(name: &str) -> bool {
             | "dist"
             | "build"
             | ".next"
+            | ".svelte-kit"
             | ".venv"
             | "venv"
             | "__pycache__"
