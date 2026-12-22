@@ -29,6 +29,9 @@ const AGENT_ONLY: Record<string, string> = {
   "/cache/ac/{key}": "build tools read and write the shared cache",
   "/cache/kv/{*key}": "build tools read and write the shared cache",
   "/cache/blob": "`gm cache` stores a build output",
+  "/github-app/new/{state}":
+    "the page Settings sends the browser to, to make a GitHub App",
+  "/github-app/created": "the page GitHub returns the browser to",
   "/checks/run":
     "GET /api/checks, which the Checks tab calls, runs the same; POST also tells agents on the event stream",
   "/nodes/connect":

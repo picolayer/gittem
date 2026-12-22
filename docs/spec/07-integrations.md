@@ -259,10 +259,10 @@ In adoption stages 1 and 2 (see the [vision](../VISION.md#adoption-path-local-fi
 
 The first slice exists: a project whose `origin` is on GitHub shows, in gittem, its open and recently merged pull requests (checks state, review decision, size, branch), its CI/CD workflow runs (latest per workflow, pass rate), its open issues and its project boards (open items per status column). Agents get the same through the `github` MCP tool.
 
-- **Auth stays local:** `GITHUB_TOKEN` / `GH_TOKEN`, or the signed-in `gh` CLI. The token is used only for requests to GitHub, never stored or returned.
-- **Cheap on rate limits:** one GraphQL request per section, in parallel (about 2 s on a 280-PR monorepo), cached for a minute and refreshed in the background; the hub reads every project once at start, so the page opens instantly.
+- **Auth stays local:** `GITHUB_TOKEN` / `GH_TOKEN`, or the signed-in `gh` CLI. The token is used only for requests to GitHub, never stored or returned. Or a GitHub App the organization makes for its hub from a manifest: read access, a request limit of its own, the key kept on the hub.
+- **Cheap on rate limits:** every read goes through one client that asks whether an answer changed (`ETag`), keeps what can't change, paces itself, leaves a fifth of a person's limit to their other tools and waits when GitHub refuses. One GraphQL request per section, in parallel (about 2 s on a 280-PR monorepo), cached for a minute and refreshed in the background; the hub reads every project once at start, so the page opens instantly.
 - **Provider-neutral model.** Change requests, pipeline runs, issues and boards are gittem types. GitLab (merge requests, pipelines, issues, issue boards), Bitbucket, Azure DevOps and Gitea/Forgejo are adapters that fill the same types. Linear and Jira fill issues and boards the same way.
-- **Next:** webhooks on the team hub instead of polling, write actions (comment, re-run a workflow, merge when green) with the user's grant, and linking PRs and runs to the code graph (which services and tests a PR touches, which failing job maps to which change).
+- **Next:** GitHub's webhooks instead of polling (roadmap I14), write actions (comment, re-run a workflow, merge when green) with the user's grant, and linking PRs and runs to the code graph (which services and tests a PR touches, which failing job maps to which change).
 
 ### 11.9 Agent protocols (F2)
 

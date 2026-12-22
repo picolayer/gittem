@@ -33,6 +33,7 @@ import type {
   SymbolDetail,
   Topology,
   ForgeView,
+  GithubUsage,
   CiReport,
   CiEscapes,
   CiTimes,
@@ -260,6 +261,21 @@ export const api = {
     request<{ project: string; worktrees: Worktree[]; active: number }>(
       scoped("/api/worktrees")
     ),
+  github: () => request<GithubUsage>("/api/github"),
+  /** Starts making an app for the project's owner: the page that takes the browser to GitHub. */
+  githubAppNew: (extra: boolean) =>
+    request<{ owner: string; url: string }>("/api/github/apps", {
+      method: "POST",
+      body: JSON.stringify({
+        project: currentProject,
+        origin: window.location.origin,
+        extra,
+      }),
+    }),
+  githubAppRemove: (id: number) =>
+    request<{ removed: { id: number } }>(`/api/github/apps/${id}`, {
+      method: "DELETE",
+    }),
   forge: (refresh = false) =>
     request<ForgeView>(scoped(`/api/forge${refresh ? "?refresh=true" : ""}`)),
   designGuide: (app?: string) =>

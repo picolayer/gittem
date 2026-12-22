@@ -1417,6 +1417,7 @@ dependencies = [
  "notify",
  "regex",
  "reqwest",
+ "ring",
  "rust-embed",
  "serde",
  "serde_json",

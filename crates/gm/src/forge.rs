@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::github::{GitHub, Need};
+
 /// A project's remote on a forge.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct RepoRef {
@@ -116,7 +118,11 @@ pub struct ForgeView {
     pub repo: Option<RepoRef>,
     /// Where the credentials came from (`env` or `gh`); never the token itself.
     pub auth: Option<&'static str>,
+    /// Why the last refresh failed, or what of it couldn't be read.
     pub error: Option<String>,
+    /// GitHub was read: the lists hold its answer.
+    #[serde(skip)]
+    pub read: bool,
     pub fetched_at: u64,
     pub duration_ms: u64,
     pub open_pulls: Vec<ChangeRequest>,
@@ -312,15 +318,18 @@ impl ForgeCache {
         self.loading.lock().unwrap().insert(project.to_string());
         let v = fetch(path).await;
         self.loading.lock().unwrap().remove(project);
-        // A failed refresh keeps the last good data, with the error.
         let mut entries = self.entries.lock().unwrap();
-        let v = match (&v.error, entries.get(project)) {
-            (Some(e), Some((_, old))) if old.error.is_none() => ForgeView { error: Some(e.clone()), ..old.clone() },
-            _ => v,
-        };
+        let v = after(entries.get(project).map(|(_, old)| old), v);
         entries.insert(project.to_string(), (Instant::now(), v.clone()));
         v
     }
+}
+
+/// What to show after a refresh: one that failed keeps the last good data, with the error, however
+/// many fail in a row; one that couldn't read the runs keeps those.
+fn after(old: Option<&ForgeView>, new: ForgeView) -> ForgeView {
+    let Some(old) = old.filter(|o| o.read && new.error.is_some()) else { return new };
+    if new.read { ForgeView { runs: old.runs.clone(), ..new } } else { ForgeView { error: new.error, ..old.clone() } }
 }
 
 async fn fetch(path: &Path) -> ForgeView {
@@ -332,21 +341,19 @@ async fn fetch(path: &Path) -> ForgeView {
         view.error = Some("No GitHub remote: the project's `origin` isn't on GitHub.".into());
         return view;
     };
-    let host = repo.host.clone();
-    let Some((token, source)) = tokio::task::spawn_blocking(move || github_token(&host)).await.ok().flatten() else {
-        view.error = Some(if repo.host == "github.com" {
-            "Not signed in to GitHub: run `gh auth login`, or set GITHUB_TOKEN for the hub.".into()
-        } else {
-            format!("Not signed in to {0}: run `gh auth login --hostname {0}`.", repo.host)
-        });
-        return view;
+    let gh = match GitHub::of(repo, "pull requests, runs and issues", Need::Now).await {
+        Ok(g) => g,
+        Err(e) => {
+            view.error = Some(e);
+            return view;
+        }
     };
-    view.auth = Some(source);
+    view.auth = Some(gh.source());
     // One retry: the first request after start-up or sleep can fail to connect.
-    let mut res = github(&repo, &token).await;
+    let mut res = github(&gh).await;
     if matches!(&res, Err(e) if e.contains("error sending request") || e.contains("timed out")) {
         tokio::time::sleep(Duration::from_millis(800)).await;
-        res = github(&repo, &token).await;
+        res = github(&gh).await;
     }
     match res {
         Ok(v) => {
@@ -402,18 +409,7 @@ fn parse_pull(p: &Value) -> ChangeRequest {
 /// The latest pull request (open, merged or closed) for each branch: one GraphQL request per 40
 /// branches. Branches without a pull request are left out.
 pub async fn pulls_for_branches(path: &Path, branches: &[String]) -> Result<HashMap<String, ChangeRequest>, String> {
-    let repo = detect(path).ok_or("no GitHub origin")?;
-    let (token, _) = github_token(&repo.host).ok_or("not signed in to GitHub")?;
-    let graphql = if repo.host == "github.com" {
-        "https://api.github.com/graphql".to_string()
-    } else {
-        format!("https://{}/api/graphql", repo.host)
-    };
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .user_agent("gittem (https://gittem.com)")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let gh = GitHub::open(path, "pull requests by branch", Need::Now).await?;
     let mut out = HashMap::new();
     for chunk in branches.chunks(40) {
         let fields: String = chunk
@@ -426,16 +422,7 @@ pub async fn pulls_for_branches(path: &Path, branches: &[String]) -> Result<Hash
             })
             .collect();
         let query = format!("query($o: String!, $n: String!) {{ repository(owner: $o, name: $n) {{ {fields} }} }}");
-        let v: Value = http
-            .post(&graphql)
-            .bearer_auth(&token)
-            .json(&json!({ "query": query, "variables": { "o": repo.owner, "n": repo.name } }))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?
-            .json()
-            .await
-            .map_err(|e| e.to_string())?;
+        let v = gh.graphql(&query, &json!({ "o": gh.repo().owner, "n": gh.repo().name })).await?;
         for (i, b) in chunk.iter().enumerate() {
             if let Some(p) = v["data"]["repository"][format!("b{i}")]["nodes"].get(0) {
                 out.insert(b.clone(), parse_pull(p));
@@ -447,32 +434,11 @@ pub async fn pulls_for_branches(path: &Path, branches: &[String]) -> Result<Hash
 
 /// One pull request by number, whatever its state.
 pub async fn pull_by_number(path: &Path, number: u64) -> Result<ChangeRequest, String> {
-    let p = path.to_path_buf();
-    let repo = tokio::task::spawn_blocking(move || detect(&p)).await.ok().flatten().ok_or("no GitHub origin")?;
-    let (token, _) = github_token(&repo.host).ok_or("not signed in to GitHub")?;
-    let graphql = if repo.host == "github.com" {
-        "https://api.github.com/graphql".to_string()
-    } else {
-        format!("https://{}/api/graphql", repo.host)
-    };
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .user_agent("gittem (https://gittem.com)")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let gh = GitHub::open(path, "one pull request", Need::Now).await?;
     let query = format!(
         "query($o: String!, $n: String!, $num: Int!) {{ repository(owner: $o, name: $n) {{ pullRequest(number: $num) {{ {PULL_FIELDS} }} }} }}"
     );
-    let v: Value = http
-        .post(&graphql)
-        .bearer_auth(&token)
-        .json(&json!({ "query": query, "variables": { "o": repo.owner, "n": repo.name, "num": number } }))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?
-        .json()
-        .await
-        .map_err(|e| e.to_string())?;
+    let v = gh.graphql(&query, &json!({ "o": gh.repo().owner, "n": gh.repo().name, "num": number })).await?;
     let p = &v["data"]["repository"]["pullRequest"];
     if p.is_null() {
         return Err(format!("no pull request #{number}"));
@@ -480,27 +446,14 @@ pub async fn pull_by_number(path: &Path, number: u64) -> Result<ChangeRequest, S
     Ok(parse_pull(p))
 }
 
-async fn github(repo: &RepoRef, token: &str) -> Result<ForgeView, String> {
-    let api = if repo.host == "github.com" {
-        "https://api.github.com".to_string()
-    } else {
-        format!("https://{}/api/v3", repo.host)
-    };
-    let graphql =
-        if repo.host == "github.com" { format!("{api}/graphql") } else { format!("https://{}/api/graphql", repo.host) };
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .user_agent("gittem (https://gittem.com)")
-        .build()
-        .map_err(|e| e.to_string())?;
+async fn github(gh: &GitHub) -> Result<ForgeView, String> {
     // One request per section, in parallel: GitHub resolves a combined query's fields one after
     // another (~6 s on a busy repo), separately they take as long as the slowest (~2 s).
-    let vars = json!({ "o": repo.owner, "n": repo.name });
+    let vars = json!({ "o": gh.repo().owner, "n": gh.repo().name });
     let q =
         |body: String| format!("query($o: String!, $n: String!) {{ repository(owner: $o, name: $n) {{ {body} }} }}");
-    let ask = |query: String| {
-        http.post(&graphql).bearer_auth(token).json(&json!({ "query": query, "variables": vars })).send()
-    };
+    let vars = &vars;
+    let ask = |query: String| async move { gh.graphql(&query, vars).await };
     let open = ask(q(format!(
         "open: pullRequests(states: OPEN, first: 100, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ totalCount nodes {{ {PULL_FIELDS} }} }}"
     )));
@@ -521,24 +474,10 @@ async fn github(repo: &RepoRef, token: &str) -> Result<ForgeView, String> {
                 ... on DraftIssue { title } } } } } }"
             .into(),
     ));
-    let runs = http
-        .get(format!("{api}/repos/{}/{}/actions/runs?per_page=50", repo.owner, repo.name))
-        .bearer_auth(token)
-        .header("Accept", "application/vnd.github+json")
-        .send();
+    let runs = gh.get_if_allowed("/actions/runs?per_page=50");
     let (open, recent, issues, boards, runs) = tokio::join!(open, recent, issues, boards, runs);
-    async fn body(r: reqwest::Result<reqwest::Response>) -> Result<Value, String> {
-        let v: Value = r
-            .map_err(|e| {
-                let cause = std::error::Error::source(&e).map(|c| format!(" ({c})")).unwrap_or_default();
-                format!("GitHub: {e}{cause}")
-            })?
-            .json()
-            .await
-            .map_err(|e| format!("GitHub: {e}"))?;
-        if let Some(m) = v.get("message").and_then(|m| m.as_str()) {
-            return Err(format!("GitHub: {m}"));
-        }
+    let body = |v: Result<Value, String>| -> Result<Value, String> {
+        let v = v?;
         if let Some(errs) = v.get("errors").and_then(|e| e.as_array())
             && v["data"]["repository"].is_null()
         {
@@ -546,10 +485,10 @@ async fn github(repo: &RepoRef, token: &str) -> Result<ForgeView, String> {
             return Err(format!("GitHub: {msg}"));
         }
         Ok(v["data"]["repository"].clone())
-    }
-    let (open, recent, issues) = (body(open).await?, body(recent).await?, body(issues).await?);
+    };
+    let (open, recent, issues) = (body(open)?, body(recent)?, body(issues)?);
     // Boards need the `read:project` scope; without it the rest still works.
-    let boards = body(boards).await.unwrap_or(Value::Null);
+    let boards = body(boards).unwrap_or(Value::Null);
     let mut r = serde_json::Map::new();
     for v in [open, recent, issues, boards] {
         if let Value::Object(m) = v {
@@ -566,6 +505,7 @@ async fn github(repo: &RepoRef, token: &str) -> Result<ForgeView, String> {
     let list = |v: &Value| v["nodes"].as_array().cloned().unwrap_or_default();
     let r = &r;
     let mut view = ForgeView {
+        read: true,
         open_pulls: list(&r["open"]).iter().map(pull).collect(),
         open_pulls_total: n(&r["open"]["totalCount"]),
         recent_pulls: list(&r["recent"]).iter().map(pull).collect(),
@@ -617,10 +557,11 @@ async fn github(repo: &RepoRef, token: &str) -> Result<ForgeView, String> {
         });
     }
     // Actions may be disabled or unreadable: then there are just no runs.
-    if let Ok(resp) = runs
-        && resp.status().is_success()
-    {
-        let v: Value = resp.json().await.unwrap_or(Value::Null);
+    let runs = runs.unwrap_or_else(|e| {
+        view.error = Some(format!("The CI runs couldn't be read. {e}"));
+        None
+    });
+    if let Some(v) = runs {
         view.runs = v["workflow_runs"]
             .as_array()
             .map(|a| {
@@ -757,35 +698,8 @@ pub async fn run_failure(path: &Path, run: u64) -> RunFailure {
 
 async fn read_failure(repo: Option<RepoRef>, run: u64, f: &mut RunFailure) -> Result<(), String> {
     let repo = repo.ok_or("the project's `origin` isn't on GitHub")?;
-    let host = repo.host.clone();
-    let (token, _) = tokio::task::spawn_blocking(move || github_token(&host))
-        .await
-        .ok()
-        .flatten()
-        .ok_or("not signed in to GitHub")?;
-    let api = if repo.host == "github.com" {
-        "https://api.github.com".to_string()
-    } else {
-        format!("https://{}/api/v3", repo.host)
-    };
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
-        .user_agent("gittem (https://gittem.com)")
-        .build()
-        .map_err(|e| e.to_string())?;
-    let jobs: Value = http
-        .get(format!("{api}/repos/{}/{}/actions/runs/{run}/jobs?filter=latest&per_page=100", repo.owner, repo.name))
-        .bearer_auth(&token)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .map_err(|e| format!("GitHub: {e}"))?
-        .json()
-        .await
-        .map_err(|e| format!("GitHub: {e}"))?;
-    if let Some(m) = jobs["message"].as_str() {
-        return Err(format!("GitHub: {m}"));
-    }
+    let gh = GitHub::of(repo.clone(), "why CI failed", Need::Now).await?;
+    let jobs = gh.get(&format!("/actions/runs/{run}/jobs?filter=latest&per_page=100")).await?;
     let all = jobs["jobs"].as_array().cloned().unwrap_or_default();
     if all.is_empty() {
         return Err(format!(
@@ -815,19 +729,7 @@ async fn read_failure(repo: Option<RepoRef>, run: u64, f: &mut RunFailure) -> Re
             .and_then(|s| s.iter().find(|x| matches!(x["conclusion"].as_str(), Some("failure" | "timed_out"))))
             .and_then(|x| x["name"].as_str())
             .map(String::from);
-        // The log is a redirect to storage: reqwest drops the token when the host changes.
-        let text = match http
-            .get(format!("{api}/repos/{}/{}/actions/jobs/{id}/logs", repo.owner, repo.name))
-            .bearer_auth(&token)
-            .send()
-            .await
-        {
-            Ok(r) if r.status().is_success() => {
-                r.bytes().await.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
-            }
-            Ok(r) => return Err(format!("GitHub: the log of job {id}: HTTP {}", r.status().as_u16())),
-            Err(e) => return Err(format!("GitHub: {e}")),
-        };
+        let text = gh.log(id).await?;
         let file = dir.join(format!("{}-{}-{id}.log", repo.owner, repo.name));
         let log = std::fs::write(&file, &text).ok().map(|_| file.to_string_lossy().into_owned());
         f.jobs.push(JobFailure {
@@ -862,6 +764,36 @@ mod tests {
         assert!(token_vars("github.example.com", Some("github.example.org")).is_empty());
         assert_eq!(token_vars("github.example.com", Some("GitHub.example.com")), ENTERPRISE_VARS);
         assert_eq!(token_vars("github.com", Some("github.example.com")), ["GITHUB_TOKEN", "GH_TOKEN"]);
+    }
+
+    #[test]
+    fn failed_refreshes_keep_the_last_good_data() {
+        let run = PipelineRun {
+            id: 1,
+            workflow: "ci".into(),
+            title: String::new(),
+            url: String::new(),
+            branch: String::new(),
+            event: String::new(),
+            status: String::new(),
+            conclusion: None,
+            actor: String::new(),
+            sha: String::new(),
+            started_at: String::new(),
+            updated_at: String::new(),
+            number: 1,
+        };
+        let good = ForgeView { read: true, open_pulls_total: 3, runs: vec![run], ..Default::default() };
+        let failed = ForgeView { error: Some("limit".into()), ..Default::default() };
+        let once = after(Some(&good), failed.clone());
+        let twice = after(Some(&once), failed.clone());
+        assert_eq!((twice.open_pulls_total, twice.runs.len(), twice.error.as_deref()), (3, 1, Some("limit")));
+        let part = ForgeView { read: true, open_pulls_total: 4, error: Some("no runs".into()), ..Default::default() };
+        let v = after(Some(&twice), part);
+        assert_eq!((v.open_pulls_total, v.runs.len(), v.error.as_deref()), (4, 1, Some("no runs")));
+        let v = after(Some(&v), ForgeView { read: true, ..Default::default() });
+        assert_eq!((v.runs.len(), v.error), (0, None), "an answer replaces it");
+        assert!(after(None, failed).error.is_some());
     }
 
     #[test]

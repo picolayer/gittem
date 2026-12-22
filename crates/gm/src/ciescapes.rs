@@ -12,7 +12,8 @@ use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::cireport::{epoch, gh_get, github, is_gate, runs_from};
+use crate::cireport::{epoch, is_gate, runs_from};
+use crate::github::{GitHub, Need};
 
 /// Breaks read in detail, newest first.
 const MAX_BREAKS: usize = 25;
@@ -242,19 +243,8 @@ fn dur(s: i64) -> String {
 }
 
 /// Failed jobs of a run (gathering checks left out) and the tests their logs name: at most 3 logs.
-async fn failed_jobs(
-    http: reqwest::Client,
-    token: String,
-    api: String,
-    owner_name: String,
-    run: u64,
-) -> (Vec<String>, Vec<String>) {
-    let Ok(v) =
-        gh_get(http.clone(), token.clone(), format!("{api}/repos/{owner_name}/actions/runs/{run}/jobs?per_page=100"))
-            .await
-    else {
-        return (Vec::new(), Vec::new());
-    };
+async fn failed_jobs(gh: &GitHub, run: &Value) -> (Vec<String>, Vec<String>) {
+    let Ok(v) = gh.jobs(run).await else { return (Vec::new(), Vec::new()) };
     let failed: Vec<&Value> = v["jobs"]
         .as_array()
         .map(|a| {
@@ -270,12 +260,8 @@ async fn failed_jobs(
     let mut tests: Vec<String> = Vec::new();
     for j in failed.iter().take(3) {
         let Some(id) = j["id"].as_u64() else { continue };
-        if let Ok(r) =
-            http.get(format!("{api}/repos/{owner_name}/actions/jobs/{id}/logs")).bearer_auth(&token).send().await
-            && r.status().is_success()
-            && let Ok(b) = r.bytes().await
-        {
-            for t in crate::cifail::summarize(&String::from_utf8_lossy(&b), 40).tests {
+        if let Ok(log) = gh.log(id).await {
+            for t in crate::cifail::summarize(&log, 40).tests {
                 if !tests.contains(&t) {
                     tests.push(t);
                 }
@@ -287,9 +273,10 @@ async fn failed_jobs(
 
 /// Escapes on the default branch over the last `days`.
 pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
-    let (owner_name, api, http, token) = github(root).await?;
-    let get = |url: String| gh_get(http.clone(), token.clone(), url);
-    let info = get(format!("{api}/repos/{owner_name}")).await?;
+    let gh = &GitHub::open(root, "CI escapes", Need::Bulk).await?;
+    let owner_name = gh.owner_name();
+    let get = |path: String| async move { gh.get(&path).await };
+    let info = get(String::new()).await?;
     let base = info["default_branch"].as_str().unwrap_or("main").to_string();
     let now =
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
@@ -297,7 +284,7 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
     // The base branch's push runs only, so a busy day of pull request runs can't crowd them out;
     // three days more, for the green run before the first break.
     let filter = format!("branch={}&event=push", crate::mcp::urlencode(&base));
-    let listed = runs_from(&http, &token, &api, &owner_name, &filter, since - 3 * 86_400, now).await?;
+    let listed = runs_from(gh, &filter, since - 3 * 86_400, now).await?;
     let (truncated, runs_counted, runs_listed) = (!listed.complete(), listed.counted, listed.runs.len());
     let base_pushes = pushes(&listed.runs, &owner_name, &base);
     let in_period: Vec<&&Value> = base_pushes.iter().filter(|r| t(r, "created_at") >= since).collect();
@@ -324,7 +311,7 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
     let mut by_commit: HashMap<String, Value> = HashMap::new();
     'pages: for page in 1..=5 {
         let v = get(format!(
-            "{api}/repos/{owner_name}/pulls?state=closed&base={}&sort=updated&direction=desc&per_page=100&page={page}",
+            "/pulls?state=closed&base={}&sort=updated&direction=desc&per_page=100&page={page}",
             crate::mcp::urlencode(&base)
         ))
         .await?;
@@ -348,9 +335,9 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
         let sha = b.run["head_sha"].as_str().unwrap_or("").to_string();
         let from = b.last_ok["head_sha"].as_str().unwrap_or("");
         let workflow = b.run["path"].as_str().unwrap_or("").to_string();
-        let (jobs, tests) = failed_jobs(http.clone(), token.clone(), api.clone(), owner_name.clone(), run_id).await;
+        let (jobs, tests) = failed_jobs(gh, b.run).await;
         // The commits that landed between the green run and this one.
-        let commits: Vec<String> = match get(format!("{api}/repos/{owner_name}/compare/{from}...{sha}")).await {
+        let commits: Vec<String> = match get(format!("/compare/{from}...{sha}")).await {
             Ok(c) => c["commits"]
                 .as_array()
                 .map(|a| a.iter().filter_map(|c| c["sha"].as_str().map(str::to_string)).collect())
@@ -360,7 +347,7 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
         let mut prs: Vec<Value> = commits.iter().filter_map(|c| by_commit.get(c).cloned()).collect();
         if prs.is_empty() {
             // Merged before the period's list reached, or by a rebase: GitHub's own link.
-            if let Ok(v) = get(format!("{api}/repos/{owner_name}/commits/{sha}/pulls")).await {
+            if let Ok(v) = get(format!("/commits/{sha}/pulls")).await {
                 prs = v
                     .as_array()
                     .map(|a| {
@@ -378,10 +365,7 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
             if head_ref.is_empty() || branch_runs.contains_key(&head_ref) {
                 continue;
             }
-            let url = format!(
-                "{api}/repos/{owner_name}/actions/runs?branch={}&per_page=100",
-                crate::mcp::urlencode(&head_ref)
-            );
+            let url = format!("/actions/runs?branch={}&per_page=100", crate::mcp::urlencode(&head_ref));
             let got = get(url).await.ok().and_then(|v| v["workflow_runs"].as_array().cloned()).unwrap_or_default();
             branch_runs.insert(head_ref, got);
         }
@@ -406,17 +390,12 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
                     .and_then(|r| r["id"].as_u64())
             })
             .collect();
-        let urls: Vec<Option<String>> = pr_runs
-            .iter()
-            .map(|id| id.map(|id| format!("{api}/repos/{owner_name}/actions/runs/{id}/jobs?per_page=100")))
-            .collect();
-        let job_lists: Vec<Option<Value>> = futures_util::stream::iter(urls.into_iter().map(|url| {
-            let (http, token) = (http.clone(), token.clone());
-            async move {
-                match url {
-                    Some(u) => gh_get(http, token, u).await.ok(),
-                    None => None,
-                }
+        let urls: Vec<Option<String>> =
+            pr_runs.iter().map(|id| id.map(|id| format!("/actions/runs/{id}/jobs?per_page=100"))).collect();
+        let job_lists: Vec<Option<Value>> = futures_util::stream::iter(urls.into_iter().map(|url| async move {
+            match url {
+                Some(u) => gh.get(&u).await.ok(),
+                None => None,
             }
         }))
         .buffered(4)
@@ -500,6 +479,7 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
     }
     out.reasons = reasons.into_iter().collect();
     out.reasons.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    gh.whole()?;
     Ok(out)
 }
 

@@ -166,6 +166,7 @@ Two lessons shape all of them. Most of an agent's cost is before the work (dupli
 | I10 | **Consumers across repositories and versions** | `gm consumers <symbol, route, field or message>` over every repository the hub indexes, at every tag a project marks as deployed (firmware, old mobile builds), per consumer and version. | 2 | planned |
 | I11 | **Knowledge flow** | Opt-in: private agent memories that state repository facts become drafted shared lessons, deduplicated against the rules; memories and rules naming files or tools that no longer exist are flagged. Review comments that recur on three or more PRs are proposed as a rule or check. | 2 | planned |
 | I13 | **Production signal back to the change** | After a deploy, new error groups or a latency shift in the services it touched are reported on the PR or issue, or to the author's agent. | 2 | planned |
+| I14 | **GitHub tells the hub** | The hub's GitHub App subscribes to pull request, review, check and workflow events, so the hub stops asking every 30 seconds and hears within a second or two. A team hub with a public address takes them itself. A hub on a laptop can't be reached, so a small relay keeps its events until it connects; they are encrypted for the hub, and the relay can't read them. | 2 | planned |
 
 Known gaps after the fixes, each planned:
 

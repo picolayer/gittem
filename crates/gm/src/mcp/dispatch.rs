@@ -421,6 +421,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
             }
             deps_view(&c.get(&q).await?, &s("name"), &s("filter"))
         }
+        "github" if s("kind") == "limits" => c.get("/github").await?["text"].clone(),
         "github" => {
             let q = if s("project").is_empty() {
                 "/forge".to_string()

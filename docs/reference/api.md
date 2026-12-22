@@ -378,10 +378,11 @@ remote; a clone of a local checkout follows that checkout's origin): open and re
 merged/closed pull requests, CI/CD workflow runs, open issues and project boards (open items per
 status column). Cached for 60 s and refreshed in the background; every project is read once when
 the hub starts. Credentials: `GITHUB_TOKEN`, `GH_TOKEN`, or the `gh` CLI; `auth` says which (`env` /
-`gh`), never the token. On failure `error` is set and the last good data is kept.
+`gh`), never the token. On failure `error` is set and the last good data is kept; when only the runs can't be read, `error` says so and
+the last good runs are kept.
 
 ```ts
-interface ForgeView { repo: { provider: "github"; host; owner; name; web_url } | null; auth: "env" | "gh" | null;
+interface ForgeView { repo: { provider: "github"; host; owner; name; web_url } | null; auth: "env" | "gh" | "app" | null;
   error: string | null; fetched_at: number; duration_ms: number;
   open_pulls: ChangeRequest[]; open_pulls_total: number; recent_pulls: ChangeRequest[];
   runs: PipelineRun[]; issues: Issue[]; issues_total: number; boards: Board[] }
@@ -390,6 +391,30 @@ interface ForgeView { repo: { provider: "github"; host; owner; name; web_url } |
 Boards need the `read:project` scope (`gh auth refresh -s read:project`); without it the rest works.
 MCP: `github {kind?: pulls|runs|issues|boards, q?, project?}`.
 
+
+## GitHub's request limits (`/api/github`)
+
+`GET /api/github` → `{accounts, apps, text}`: what the hub uses of GitHub's request limits, for each account it reads as, and the GitHub Apps connected to it. Shown on **Settings**.
+
+```ts
+interface GithubAccount { id: string; label: string; kind: "person" | "app";
+  limits: Record<"core" | "graphql" | string, { limit; used; remaining; resets_at }>;  // as GitHub's last answer gave them
+  waiting_until: number | null;            // GitHub refused: nothing is sent until then (ms)
+  waiting_for: string | null;              // which limit, or "*" for all of GitHub
+  requests: number; unchanged: number;     // since the hub started; "not changed" answers aren't counted by GitHub
+  from_cache: number; refused: number; by: [string, number][] }
+interface GithubApp { id: number; slug; name; host; owner; personal: boolean; url; added_at: number;
+  installed: boolean | null;               // on any repository; null when GitHub couldn't be asked
+  install_url; settings_url }              // never the key
+```
+
+| Route | |
+|---|---|
+| `POST /api/github/apps` | `{origin, owner?, personal?, host?, project?, cwd?, extra?}`: start making a [GitHub App](../guide/ci.md#give-the-hub-a-github-app) → `{owner, url}`, a link that works once, within the hour. `origin` is where the person's browser finds the hub; without `owner`, the app is for the owner of the project's repository. 409 when the owner has an app and `extra` isn't set. |
+| `DELETE /api/github/apps/{id}` | forget an app and delete its key here → `{removed}` |
+| `GET /github-app/new/{state}`, `GET /github-app/created` | the pages the link opens and GitHub returns to. Outside `/api`, without the hub's token: the one-time state in the link stands for it. |
+
+A person's limit is shared with their `gh` and other tools, so `used` includes theirs; `requests` is the hub's alone. MCP: `github {kind: "limits"}`. CLI: [`gm github`](cli.md#gm-github). See [GitHub's request limits](../guide/ci.md#githubs-request-limits).
 
 ## Why CI failed (`/api/ci/failure`)
 

@@ -155,10 +155,8 @@ async fn read(project: &Path, branch: &str, commit: &str) -> BaseCi {
 }
 
 async fn read_into(project: &Path, out: &mut BaseCi) -> Result<(), String> {
-    let (owner_name, api, http, token) = crate::cireport::github(project).await?;
-    let list = |q: String| {
-        crate::cireport::gh_get(http.clone(), token.clone(), format!("{api}/repos/{owner_name}/actions/runs?{q}"))
-    };
+    let gh = &crate::github::GitHub::open(project, "the base's CI", crate::github::Need::Now).await?;
+    let list = |q: String| async move { gh.get(&format!("/actions/runs?{q}")).await };
     let branch = crate::text::urlencode(&out.branch);
     let (tip, at) = tokio::join!(
         list(format!("branch={branch}&event=push&status=completed&per_page=50")),

@@ -73,7 +73,7 @@ export interface Board {
 
 export interface ForgeView {
   repo: ForgeRepo | null
-  auth: "env" | "gh" | null
+  auth: "env" | "gh" | "app" | null
   error: string | null
   fetched_at: number
   duration_ms: number

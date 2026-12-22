@@ -14,10 +14,38 @@ After a push, agents tend to poll GitHub, read whole logs and "fix" tests that w
 The hub reads GitHub for every command on this page, except `gm ci verified` and `gm ci quarantined`, which run in CI jobs and read only git and the files you give them.
 
 - **A GitHub `origin`.** The project's `origin` remote must be on GitHub, and CI must be GitHub Actions.
-- **Credentials on the hub's machine.** `GITHUB_TOKEN` or `GH_TOKEN` in the hub's environment, else the `gh` CLI's sign-in (`gh auth login`). Those two variables are only used for github.com. For GitHub Enterprise, sign in with `gh auth login --hostname <host>`, or set `GH_HOST` to the host and `GH_ENTERPRISE_TOKEN` to its token. The token needs to read the repository's pull requests, Actions runs and their logs. [`GET /api/forge`](../reference/api.md#github-apiforge) says which source it used (`env` or `gh`), never the token. Project boards also need the `read:project` scope; nothing on this page does.
+- **Credentials on the hub's machine.** `GITHUB_TOKEN` or `GH_TOKEN` in the hub's environment, else the `gh` CLI's sign-in (`gh auth login`); or a [GitHub App](#give-the-hub-a-github-app). Those two variables are only used for github.com. For GitHub Enterprise, sign in with `gh auth login --hostname <host>`, or set `GH_HOST` to the host and `GH_ENTERPRISE_TOKEN` to its token. The token needs to read the repository's pull requests, Actions runs and their logs. [`GET /api/forge`](../reference/api.md#github-apiforge) says which source it used (`env` or `gh`), never the token. Project boards also need the `read:project` scope; nothing on this page does.
 - **Publishing a verified result** (`gm verify --record --publish`) posts a commit status with the same token, on github.com, and pushes a ref to `origin` with git's own credentials.
 
 The hub polls GitHub every 30 seconds for projects that have a watch, so an event can arrive up to about 30 seconds after it happens. The hub keeps why a run failed, and the CI flaky list, for an hour, and `gm ci report` for 10 minutes. The logs it reads are kept under `~/.gittem/ci-logs/`, the newest 50.
+
+## GitHub's request limits
+
+GitHub lets an account make 5,000 REST requests an hour, and as many points of GraphQL. The hub reads as you, so its requests count together with those of `gh` and your other tools. To leave you most of it, gittem:
+
+- asks GitHub whether an answer changed before reading it again. "Not changed" doesn't count against the hourly limit;
+- keeps what can't change, such as a finished job's log, under `~/.gittem/cache/github/` (256 MB at most) and doesn't ask for it twice;
+- stops its reports (`gm ci report`, `flaky`, `times`, `escapes`) when a fifth of the hour's limit is left, and says when it starts over;
+- spreads its requests over the minute, to stay under GitHub's per-minute limit too;
+- waits for as long as GitHub says when it refuses. Pages keep showing what was read before, and the hub's log says so once.
+
+**Settings → GitHub requests** shows what is left and what it was spent on, as do [`gm github`](../reference/cli.md#gm-github) and the `github` MCP tool with `kind: "limits"`.
+
+### Give the hub a GitHub App
+
+A GitHub App has a limit of its own, apart from yours: 5,000 requests an hour, up to 12,500 on an organization with many repositories and people, or 15,000 on GitHub Enterprise Cloud. Connect one for each organization the hub reads:
+
+1. Press **Settings → GitHub requests → Connect a GitHub App**, or run `gm github connect` in the repository and open the link it prints.
+2. GitHub shows the app, filled in. Confirm it. You need to be allowed to make apps for the organization.
+3. Pick the repositories it may read.
+
+The app is yours, not gittem's: gittem makes it from a template, and its key stays on the hub's machine, in `~/.gittem/github-apps/`, readable only by you. It can only read: Actions, checks, commit statuses, contents, issues, pull requests, and an organization's project boards.
+
+Where the app is installed, the hub reads as the app. When the app's limit is used up, the hub waits; it doesn't go on with yours. It reads as you only what the app can't see, and [verified results](#skip-jobs-a-trusted-hub-verified-gittemciyaml) are still posted as you.
+
+**More than one app for an organization** (`--extra`): the hub uses the next when one's limit is used up. Try to do without: GitHub's terms say you may not share tokens to exceed its limits, and that it may suspend access for excessive use.
+
+`gm github disconnect ID` deletes the key here. The app stays on GitHub until you delete it there.
 
 ## Wait for CI without polling
 

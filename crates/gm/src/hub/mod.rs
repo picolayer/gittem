@@ -125,7 +125,8 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
         .merge(team_api::local_router())
         .merge(team_api::cache_router())
         .layer(middleware::from_fn_with_state(hub.clone(), auth));
-    let app = Router::new().nest("/api", api).fallback(static_files).with_state(hub.clone());
+    let app =
+        Router::new().nest("/api", api).merge(api::github::app_pages()).fallback(static_files).with_state(hub.clone());
 
     // Read each project's forge (GitHub PRs, runs, issues) in the background, so the page is instant.
     for p in hub.projects.read().unwrap().iter() {

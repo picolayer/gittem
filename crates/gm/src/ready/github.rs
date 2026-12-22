@@ -2,12 +2,12 @@
 //! commit's checks, reviews, comments, review threads and changed files.
 
 use std::path::Path;
-use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use super::{Check, Comment, Facts, Outcome, Review, Thread};
 use crate::cireport::epoch;
+use crate::github::{GitHub, Need};
 
 const QUERY: &str = r#"query($o: String!, $n: String!, $num: Int!) { repository(owner: $o, name: $n) { pullRequest(number: $num) {
   number url title state isDraft baseRefName headRefName headRefOid mergeable mergeStateStatus reviewDecision createdAt author { login }
@@ -33,43 +33,18 @@ const PAGES: usize = 5;
 
 /// The facts for pull request `number` of the project at `path`.
 pub async fn facts(path: &Path, number: u64) -> Result<Facts, String> {
-    let p = path.to_path_buf();
-    let repo = tokio::task::spawn_blocking(move || crate::forge::detect(&p))
-        .await
-        .ok()
-        .flatten()
-        .ok_or("the project's origin isn't on GitHub")?;
-    let (token, _) = crate::forge::github_token(&repo.host).ok_or("not signed in to GitHub")?;
-    let graphql = if repo.host == "github.com" {
-        "https://api.github.com/graphql".to_string()
-    } else {
-        format!("https://{}/api/graphql", repo.host)
-    };
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .user_agent("gittem (https://gittem.com)")
-        .build()
-        .map_err(|e| e.to_string())?;
+    let gh = GitHub::open(path, "whether a pull request is ready", Need::Now).await?;
     let ask = |query: String, vars: Value| {
-        let (http, graphql, token) = (&http, &graphql, &token);
+        let gh = &gh;
         async move {
-            let v: Value = http
-                .post(graphql)
-                .bearer_auth(token)
-                .json(&json!({ "query": query, "variables": vars }))
-                .send()
-                .await
-                .map_err(|e| e.to_string())?
-                .json()
-                .await
-                .map_err(|e| e.to_string())?;
+            let v = gh.graphql(&query, &vars).await?;
             match v["errors"][0]["message"].as_str() {
                 Some(e) => Err(e.to_string()),
                 None => Ok(v),
             }
         }
     };
-    let vars = json!({ "o": repo.owner, "n": repo.name, "num": number });
+    let vars = json!({ "o": gh.repo().owner, "n": gh.repo().name, "num": number });
     let v = ask(QUERY.replace("CONTEXTS", CONTEXTS), vars.clone()).await?;
     let p = &v["data"]["repository"]["pullRequest"];
     if p.is_null() {

@@ -21,7 +21,7 @@ pub use compute::critical_path;
 pub(crate) use flaky::is_gate;
 pub use flaky::{FLAKY_DAYS, cached, flaky_cached, flaky_note, same_test, test_key};
 pub use github::report;
-pub(crate) use github::{gh_get, github, runs_from};
+pub(crate) use github::runs_from;
 pub use time::{date, epoch, timestamp};
 
 #[derive(Debug, Clone, Serialize, Default)]

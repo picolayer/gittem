@@ -17,6 +17,7 @@ import {
   PreviewOnly,
 } from "@/components/app/preview"
 import { CopyBlock } from "@/components/app/copy"
+import { GithubUsageCard } from "@/components/app/github-usage"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { useTheme } from "@/components/theme-provider"
@@ -137,6 +138,7 @@ export function SettingsPage() {
             </Button>
           </CardContent>
         </Card>
+        <GithubUsageCard />
         <Card size="sm">
           <CardHeader>
             <CardTitle>Links</CardTitle>

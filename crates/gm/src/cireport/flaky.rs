@@ -8,9 +8,10 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use serde_json::Value;
 
-use super::github::{gh_get, github, now_s, runs_from};
+use super::github::{now_s, runs_from};
 use super::time::{date, epoch};
 use super::{CiFlaky, CiFlakyTest};
+use crate::github::{GitHub, Need};
 
 /// The same test as runners print it: vitest's `file.ts:123 > name` and project label dropped.
 pub fn test_key(t: &str) -> String {
@@ -27,21 +28,16 @@ pub fn test_key(t: &str) -> String {
 /// The jobs of a run's failed attempt, each with the tests that failed in it.
 type FailedJobs = Vec<(String, Vec<String>)>;
 
-async fn failed_attempt(
-    http: reqwest::Client,
-    token: String,
-    api: String,
-    owner_name: String,
-    run: Value,
-) -> Option<(Value, FailedJobs)> {
+async fn failed_attempt(gh: &GitHub, run: Value) -> Option<(Value, FailedJobs)> {
     let id = run["id"].as_u64()?;
     let prev = run["run_attempt"].as_u64()?.checked_sub(1).filter(|&a| a > 0)?;
-    let base = format!("{api}/repos/{owner_name}/actions/runs/{id}/attempts/{prev}");
-    let attempt = gh_get(http.clone(), token.clone(), base.clone()).await.ok()?;
+    let base = format!("/actions/runs/{id}/attempts/{prev}");
+    // An attempt with another after it is over.
+    let attempt = gh.get_fixed(&base, 0).await.ok()?;
     if !matches!(attempt["conclusion"].as_str(), Some("failure" | "timed_out")) {
         return None;
     }
-    let jobs = gh_get(http.clone(), token.clone(), format!("{base}/jobs?per_page=100")).await.ok()?;
+    let jobs = gh.get_fixed(&format!("{base}/jobs?per_page=100"), 0).await.ok()?;
     let failed: Vec<Value> = jobs["jobs"]
         .as_array()
         .map(|a| {
@@ -52,20 +48,7 @@ async fn failed_attempt(
     for j in failed.iter().take(3) {
         let name = j["name"].as_str().unwrap_or("").to_string();
         let jid = j["id"].as_u64().unwrap_or(0);
-        let mut tests = Vec::new();
-        for attempt in 0..2u64 {
-            if attempt > 0 {
-                tokio::time::sleep(Duration::from_millis(1500)).await;
-            }
-            if let Ok(r) =
-                http.get(format!("{api}/repos/{owner_name}/actions/jobs/{jid}/logs")).bearer_auth(&token).send().await
-                && r.status().is_success()
-                && let Ok(b) = r.bytes().await
-            {
-                tests = crate::cifail::summarize(&String::from_utf8_lossy(&b), 40).tests;
-                break;
-            }
-        }
+        let tests = gh.log(jid).await.map(|t| crate::cifail::summarize(&t, 40).tests).unwrap_or_default();
         out.push((name, tests));
     }
     Some((attempt, out))
@@ -75,25 +58,21 @@ async fn failed_attempt(
 /// GitHub Actions. At most `MAX_FLAKY_RUNS` such runs are read, newest first.
 pub async fn flaky(path: &Path, days: u64) -> Result<CiFlaky, String> {
     const MAX_FLAKY_RUNS: usize = 80;
-    let (owner_name, api, http, token) = github(path).await?;
+    let gh = &GitHub::open(path, "flaky tests", Need::Bulk).await?;
+    let owner_name = gh.owner_name();
     let now = now_s();
     let since = now - days as i64 * 86_400;
-    let runs = runs_from(&http, &token, &api, &owner_name, "", since, now).await?.runs;
+    let runs = runs_from(gh, "", since, now).await?.runs;
     let mut reruns: Vec<Value> = runs
         .into_iter()
         .filter(|r| r["run_attempt"].as_u64().unwrap_or(1) > 1 && r["conclusion"].as_str() == Some("success"))
         .collect();
     reruns.sort_by_key(|r| std::cmp::Reverse(r["id"].as_u64()));
-    let read: Vec<Option<(Value, FailedJobs)>> = futures_util::stream::iter(
-        reruns
-            .iter()
-            .take(MAX_FLAKY_RUNS)
-            .cloned()
-            .map(|r| failed_attempt(http.clone(), token.clone(), api.clone(), owner_name.clone(), r)),
-    )
-    .buffer_unordered(6)
-    .collect()
-    .await;
+    let read: Vec<Option<(Value, FailedJobs)>> =
+        futures_util::stream::iter(reruns.iter().take(MAX_FLAKY_RUNS).cloned().map(|r| failed_attempt(gh, r)))
+            .buffer_unordered(6)
+            .collect()
+            .await;
     let mut out = CiFlaky { repo: owner_name, since: date(since), ..Default::default() };
     let mut tests: BTreeMap<String, CiFlakyTest> = BTreeMap::new();
     let mut jobs: BTreeMap<String, usize> = BTreeMap::new();
@@ -137,6 +116,7 @@ pub async fn flaky(path: &Path, days: u64) -> Result<CiFlaky, String> {
     out.tests.sort_by(|a, b| b.times.cmp(&a.times).then(b.last.cmp(&a.last)));
     out.jobs = jobs.into_iter().collect();
     out.jobs.sort_by_key(|a| std::cmp::Reverse(a.1));
+    gh.whole()?;
     Ok(out)
 }
 

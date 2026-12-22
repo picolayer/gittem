@@ -16,7 +16,7 @@ use crate::hub::projects::{Project, ProjectError};
 use crate::hub::state::SharedHub;
 
 /// The project named, else the innermost one holding `cwd`, else the hub's default.
-fn project_or_cwd(
+pub(super) fn project_or_cwd(
     hub: &SharedHub,
     project: Option<&str>,
     cwd: Option<&str>,

@@ -17,6 +17,7 @@ gm <COMMAND>
 | [`gm tool`](#gm-tool) | Run any of the MCP server's tools from the command line |
 | [`gm wait`](#gm-wait) | Block until something happens to a PR or branch |
 | [`gm ci`](#gm-ci) | Why CI failed: the failing tests and the log lines around them. `gm ci report`: where the time goes between push and merge. `gm ci flaky`: tests that pass on a re-run. `gm ci times`: where a run's time goes, and uneven shards. `gm ci verified`: skip a CI job a trusted hub verified. `gm ci escapes`: failures on the default branch the PRs' checks missed. `gm ci quarantine`, `gm ci quarantined`: flaky tests that don't block |
+| [`gm github`](#gm-github) | What the hub uses of GitHub's request limits; connect a GitHub App, with a limit of its own |
 | [`gm check`](#gm-check) | Verify the enforced rules in `.gittem/checks.yaml` |
 | [`gm tools`](#gm-tools) | The project's type checker, linter, formatter, tests and coverage per language |
 | [`gm diag`](#gm-diag) | Type-check and lint, showing only the problems the change introduced |
@@ -474,6 +475,27 @@ Still there:
 ```
 
 The ledger is kept in `hub-effects.json` in the hub's folder (the newest 2000). Same as the MCP [`effects`](mcp.md#effects) tool.
+
+## `gm github`
+
+What the hub uses of GitHub's request limits: what is left of each account's hourly limit, what the requests were for, and whether gittem is waiting because GitHub refused more. See [GitHub's request limits](../guide/ci.md#githubs-request-limits).
+
+```
+gm github [usage] [--json]
+gm github connect [--owner NAME [--personal] [--host HOST]] [--extra]   make a GitHub App for the hub
+gm github disconnect ID                                                  forget an app and delete its key
+```
+
+`connect` prints a link to open in a browser. The app is for the owner of the repository you run it in, or for `--owner` (`--personal`: a person, not an organization). `--extra` makes one more app for an owner that has one. See [give the hub a GitHub App](../guide/ci.md#give-the-hub-a-github-app).
+
+```
+$ gm github
+your sign-in to github.com
+  REST: 3,912 of 5,000 left this hour, starts over in 24 min
+  GraphQL: 4,870 of 5,000 left this hour, starts over in 24 min
+  since the hub started: 1,204 requests, 610 answered "not changed" (GitHub doesn't count those); 388 more reads needed no request
+  requests for: CI report 731, pull requests, runs and issues 402, flaky tests 71
+```
 
 ## `gm check`
 

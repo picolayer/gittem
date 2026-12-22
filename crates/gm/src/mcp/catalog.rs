@@ -535,8 +535,8 @@ fn own_tools() -> Value {
         },
         {
             "name": "github",
-            "description": "The project's GitHub origin, read live (cached 1 min): open pull requests (checks state, review decision, branch), CI/CD workflow runs (latest per workflow and failures), open issues and project boards (open items per status column). Use it to see what is in flight before starting work, why CI is red, or which issue to pick up. kind narrows it to pulls | runs | issues | boards; q filters by text (title, branch, author, label, workflow).",
-            "inputSchema": { "type": "object", "properties": { "kind": { "type": "string", "enum": ["pulls", "runs", "issues", "boards"] }, "q": { "type": "string" }, "project": project } }
+            "description": "The project's GitHub origin, read live (cached 1 min): open pull requests (checks state, review decision, branch), CI/CD workflow runs (latest per workflow and failures), open issues and project boards (open items per status column). Use it to see what is in flight before starting work, why CI is red, or which issue to pick up. kind narrows it to pulls | runs | issues | boards; q filters by text (title, branch, author, label, workflow). kind limits: what is left of GitHub's request limits and whether gittem is waiting for one to start over; read it when an answer says GitHub's limit is reached, instead of retrying.",
+            "inputSchema": { "type": "object", "properties": { "kind": { "type": "string", "enum": ["pulls", "runs", "issues", "boards", "limits"] }, "q": { "type": "string" }, "project": project } }
         },
         {
             "name": "team",

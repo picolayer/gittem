@@ -31,6 +31,8 @@ mod failures;
 mod files;
 mod forge;
 mod git;
+mod github;
+mod github_cli;
 mod history;
 mod hub;
 mod impact;
@@ -498,6 +500,7 @@ async fn run() -> anyhow::Result<()> {
             }
             Ok(())
         }
+        Cmd::Github { cmd, json, hub, token } => github_cli::run(cmd, json, hub, token).await,
         Cmd::Resources { cmd, json, hub, token } => {
             let code = resources_cli::run(cmd, json, hub, token).await?;
             std::process::exit(code);

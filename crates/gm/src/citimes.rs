@@ -9,7 +9,8 @@ use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::cireport::{epoch, gh_get, github, runs_from};
+use crate::cireport::{epoch, runs_from};
+use crate::github::{GitHub, Need};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct JobTimes {
@@ -400,21 +401,10 @@ impl Times {
     }
 }
 
-async fn jobs_of(
-    http: &reqwest::Client,
-    token: &str,
-    api: &str,
-    owner_name: &str,
-    id: u64,
-) -> Result<Vec<Value>, String> {
+async fn jobs_of(gh: &GitHub, id: u64) -> Result<Vec<Value>, String> {
     let mut jobs = Vec::new();
     for page in 1..=3 {
-        let v = gh_get(
-            http.clone(),
-            token.to_string(),
-            format!("{api}/repos/{owner_name}/actions/runs/{id}/jobs?per_page=100&page={page}"),
-        )
-        .await?;
+        let v = gh.get(&format!("/actions/runs/{id}/jobs?per_page=100&page={page}")).await?;
         let a = v["jobs"].as_array().cloned().unwrap_or_default();
         let n = a.len();
         jobs.extend(a);
@@ -428,17 +418,19 @@ async fn jobs_of(
 /// One run (`run`), or the slowest successful pull request runs of the last `days`: up to three
 /// per workflow, twelve in all.
 pub async fn times(path: &Path, run: Option<u64>, days: u64) -> Result<Times, String> {
-    let (owner_name, api, http, token) = github(path).await?;
+    let need = if run.is_some() { Need::Now } else { Need::Bulk };
+    let gh = &GitHub::open(path, "CI times", need).await?;
+    let owner_name = gh.owner_name();
     let picked: Vec<Value> = match run {
         Some(id) => {
-            vec![gh_get(http.clone(), token.clone(), format!("{api}/repos/{owner_name}/actions/runs/{id}")).await?]
+            vec![gh.get(&format!("/actions/runs/{id}")).await?]
         }
         None => {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)
                 .unwrap_or(0);
-            let runs = runs_from(&http, &token, &api, &owner_name, "", now - days as i64 * 86_400, now).await?.runs;
+            let runs = runs_from(gh, "", now - days as i64 * 86_400, now).await?.runs;
             let mut ok: Vec<(u64, Value)> = runs
                 .into_iter()
                 .filter(|r| {
@@ -460,12 +452,9 @@ pub async fn times(path: &Path, run: Option<u64>, days: u64) -> Result<Times, St
                 .collect()
         }
     };
-    let read: Vec<Option<RunTimes>> = futures_util::stream::iter(picked.into_iter().map(|r| {
-        let (http, token, api, owner_name) = (http.clone(), token.clone(), api.clone(), owner_name.clone());
-        async move {
-            let jobs = jobs_of(&http, &token, &api, &owner_name, r["id"].as_u64()?).await.ok()?;
-            Some(run_times(&r, &jobs))
-        }
+    let read: Vec<Option<RunTimes>> = futures_util::stream::iter(picked.into_iter().map(|r| async move {
+        let jobs = jobs_of(gh, r["id"].as_u64()?).await.ok()?;
+        Some(run_times(&r, &jobs))
     }))
     .buffer_unordered(6)
     .collect()
@@ -473,6 +462,7 @@ pub async fn times(path: &Path, run: Option<u64>, days: u64) -> Result<Times, St
     let mut runs: Vec<RunTimes> = read.into_iter().flatten().collect();
     runs.sort_by_key(|a| std::cmp::Reverse(a.duration_s));
     let trends = trends(&runs);
+    gh.whole()?;
     Ok(Times { repo: owner_name, days, runs, trends })
 }
 

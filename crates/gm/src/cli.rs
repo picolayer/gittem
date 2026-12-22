@@ -27,6 +27,34 @@ pub(super) struct Cli {
 }
 
 #[derive(clap::Subcommand)]
+pub(super) enum GithubCmd {
+    /// What is left of each account's limit, and what the requests were for (the default).
+    Usage,
+    /// Make a GitHub App for an organization, so the hub reads with a limit of its own instead of
+    /// yours. Prints a link to open: GitHub asks you to confirm, then which repositories it may read.
+    Connect {
+        /// The organization or person it is for [default: the owner of this repository].
+        #[arg(long)]
+        owner: Option<String>,
+        /// The owner is a person, not an organization.
+        #[arg(long, requires = "owner")]
+        personal: bool,
+        /// A GitHub Enterprise host.
+        #[arg(long, requires = "owner")]
+        host: Option<String>,
+        /// One more app for an owner that has one. GitHub's terms don't allow sharing tokens to
+        /// exceed its limits.
+        #[arg(long)]
+        extra: bool,
+    },
+    /// Forget an app and delete its key from this hub. Its owner deletes the app itself on GitHub.
+    Disconnect {
+        /// The app's id, as `gm github` shows it.
+        id: u64,
+    },
+}
+
+#[derive(clap::Subcommand)]
 pub(super) enum ResourcesCmd {
     /// Each resource: whether it runs, who started it, and which sessions use it (the default).
     List,
@@ -715,6 +743,19 @@ pub(super) enum Cmd {
         #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420")]
         hub: String,
         #[arg(long, env = "GITTEM_TOKEN")]
+        token: Option<String>,
+    },
+    /// What the hub uses of GitHub's request limits: what is left this hour, what it was spent on,
+    /// and whether GitHub refuses more for now. `connect` gives the hub a GitHub App, with a limit
+    /// of its own.
+    Github {
+        #[command(subcommand)]
+        cmd: Option<GithubCmd>,
+        #[arg(long, global = true)]
+        json: bool,
+        #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420", global = true)]
+        hub: String,
+        #[arg(long, env = "GITTEM_TOKEN", global = true)]
         token: Option<String>,
     },
     /// What this machine runs for agents (a container engine and the like): whether each runs, who

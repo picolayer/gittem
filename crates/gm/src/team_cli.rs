@@ -40,6 +40,9 @@ impl Hub {
     pub async fn post(&self, path: &str, body: Value) -> anyhow::Result<Value> {
         Ok(self.send(self.http.post(format!("{}/api{path}", self.url)).json(&body)).await?.json().await?)
     }
+    pub async fn delete(&self, path: &str) -> anyhow::Result<Value> {
+        Ok(self.send(self.http.delete(format!("{}/api{path}", self.url))).await?.json().await?)
+    }
 }
 
 fn branch_here() -> Option<String> {

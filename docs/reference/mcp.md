@@ -881,9 +881,11 @@ The project's GitHub origin, read live (cached 1 minute): open pull requests (ch
 
 | Parameter | Type | |
 |---|---|---|
-| `kind` | string | `pulls`, `runs`, `issues` or `boards` |
+| `kind` | string | `pulls`, `runs`, `issues`, `boards` or `limits` |
 | `q` | string | filter by text (title, branch, author, label, workflow) |
 | `project` | string | optional |
+
+`limits` says what is left of GitHub's [request limits](../guide/ci.md#githubs-request-limits), and whether gittem is waiting for one to start over.
 
 Without `kind`: up to 15 open PRs, the latest run of each workflow, up to 15 issues and the boards. Each PR row is `{number, title, state, author, branch, checks, review, updated}`; each run `{workflow, title, branch, status, conclusion, sha, url}`. When the project isn't on GitHub or GitHub can't be read:
 
