@@ -39,3 +39,17 @@ export const LANG_LABELS: Record<string, string> = {
 export function langLabel(lang: string) {
   return LANG_LABELS[lang] ?? lang
 }
+
+const LANG_SHORT: Record<string, string> = {
+  rust: "rs",
+  python: "py",
+  typescript: "ts",
+  javascript: "js",
+  csharp: "cs",
+  kotlin: "kt",
+  ruby: "rb",
+  markdown: "md",
+}
+
+/** A language in two or three letters, where there's no room for its name. */
+export const langShort = (lang: string) => LANG_SHORT[lang] ?? lang

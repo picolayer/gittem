@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/badge"
-import { langColor, langLabel } from "@/lib/lang"
+import { langColor, langLabel, langShort } from "@/lib/lang"
 import { cn } from "@/lib/utils"
 
 const KIND_CLS: Record<string, string> = {
@@ -38,15 +38,43 @@ export function LangDot({
   withLabel,
 }: {
   lang: string
-  withLabel?: boolean
+  /** Its name, or its short form (`rs`). */
+  withLabel?: boolean | "short"
 }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+    <span
+      title={langLabel(lang)}
+      className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+    >
       <span
         className="size-2 rounded-full"
         style={{ background: langColor(lang) }}
       />
-      {withLabel && langLabel(lang)}
+      {withLabel === "short" ? (
+        <span className="font-mono">{langShort(lang)}</span>
+      ) : withLabel ? (
+        langLabel(lang)
+      ) : (
+        <span className="sr-only">{langLabel(lang)}</span>
+      )}
+    </span>
+  )
+}
+
+/** `path:line` where there may not be room for it: the folder gives way, the file and line stay. */
+export function Location({ path, line }: { path: string; line?: number }) {
+  const at = path.lastIndexOf("/") + 1
+  return (
+    <span className="flex min-w-0" title={line ? `${path}:${line}` : path}>
+      {at > 0 && (
+        <span className="min-w-0 shrink-[1000] truncate">
+          {path.slice(0, at)}
+        </span>
+      )}
+      <span className="min-w-0 truncate">
+        {path.slice(at)}
+        {line ? `:${line}` : ""}
+      </span>
     </span>
   )
 }

@@ -1,9 +1,12 @@
 //! Symbol search and references: name matching, the overview shown before anything is typed,
 //! a symbol's detail, and the uses of its name.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::{CodeIndex, Lang, Reference, Symbol, SymbolDetail, enclosing, is_test_path};
+
+/// How many symbols, from the most depended-on files, the overview picks from.
+const OVERVIEW_FROM: usize = 1_000;
 
 impl CodeIndex {
     pub fn search(&self, q: &str, limit: usize) -> Vec<Symbol> {
@@ -41,8 +44,8 @@ impl CodeIndex {
         scored.into_iter().take(limit).map(|(_, _, i)| self.sym(i).clone()).collect()
     }
 
-    /// What to show before anything is typed: the top-level types and functions of the files the
-    /// most other files depend on (the codebase's core API), not test code, not one-word helpers.
+    /// What to show before anything is typed: the top-level types and functions the most other
+    /// files use (the codebase's core API), not test code, not one-word helpers.
     fn overview(&self, limit: usize) -> Vec<Symbol> {
         const KINDS: &[&str] = &["class", "interface", "struct", "enum", "trait", "type", "record", "function"];
         let mut picked: Vec<usize> = (0..self.sym_at.len())
@@ -55,9 +58,46 @@ impl CodeIndex {
                     && !s.name.starts_with('_')
             })
             .collect();
-        // Most depended-on files first, then the usual ranking.
-        let fan_in = |i: usize| self.by_path.get(&self.sym(i).path).map(|&f| self.files[f].fan_in).unwrap_or(0);
+        // Who imports each file, where its language's imports resolve: a file that merely has
+        // the same word (`push`, `format`) isn't a user. Else who uses a name it defines.
+        let imports = self.imports();
+        let mut importers: HashMap<usize, HashSet<usize>> = HashMap::new();
+        for (from, to) in imports.iter().enumerate().filter_map(|(i, x)| Some((i, x.as_ref()?))) {
+            for &t in to {
+                importers.entry(t).or_default().insert(from);
+            }
+        }
+        let barrel = |f: usize| {
+            let name = self.files[f].path.rsplit('/').next().unwrap_or("");
+            name == "__init__.py" || name.starts_with("index.")
+        };
+        let users: Vec<Vec<usize>> = (0..self.files.len())
+            .map(|f| {
+                if imports.get(f).is_none_or(|x| x.is_none()) {
+                    return self.rdeps.get(&f).cloned().unwrap_or_default();
+                }
+                let direct = importers.get(&f).cloned().unwrap_or_default();
+                // What a package file passes on is used by the files that import that one.
+                let through = direct.iter().filter(|&&b| barrel(b)).filter_map(|b| importers.get(b)).flatten().copied();
+                let all: HashSet<usize> = direct.iter().copied().chain(through).filter(|&g| g != f).collect();
+                all.into_iter().filter(|&g| !is_test_path(&self.files[g].path)).collect()
+            })
+            .collect();
+        let file = |i: usize| self.by_path.get(&self.sym(i).path).copied();
+        let fan_in = |i: usize| file(i).map_or(0, |f| users[f].len());
         picked.sort_by_cached_key(|&i| (std::cmp::Reverse(fan_in(i)), self.rank[i], i));
+        // Of the files most others use, the symbols most of those name. A name that is as common
+        // in files that don't import this one (`text`, `parse`) is a word, not a use: it counts
+        // for the share that do.
+        picked.truncate(OVERVIEW_FROM.max(limit));
+        let uses = |i: usize| match (file(i), self.files_with_name(&self.sym(i).name)) {
+            (Some(f), Some(named)) => {
+                let n = users[f].iter().filter(|&&g| named.contains(&(g as u32))).count();
+                n * n * n / (named.len() * named.len()).max(1)
+            }
+            _ => 0,
+        };
+        picked.sort_by_cached_key(|&i| (std::cmp::Reverse(uses(i)), std::cmp::Reverse(fan_in(i)), self.rank[i], i));
         // A few per file, so the overview spans the core instead of listing one big module.
         let mut per_file: HashMap<&str, usize> = HashMap::new();
         picked
@@ -302,6 +342,25 @@ fn is_subsequence(q: &str, s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Before anything is typed, what most files use comes first, not what a file defines first.
+    #[test]
+    fn the_overview_starts_with_what_is_used_most() {
+        let t = std::env::temp_dir().join(format!("gm-overview-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(t.join("src")).unwrap();
+        let write = |p: &str, s: &str| std::fs::write(t.join(p), s).unwrap();
+        write(
+            "src/money.ts",
+            "export function abbreviate() {}\nexport function parseMoney() {}\nexport function formatPrice() {}\n",
+        );
+        for (f, name) in [("a", "formatPrice"), ("b", "formatPrice"), ("c", "parseMoney"), ("d", "formatPrice")] {
+            write(&format!("src/{f}.ts"), &format!("import {{ {name} }} from \"./money\";\n{name}();\n"));
+        }
+        let idx = CodeIndex::build(&t).unwrap();
+        let names: Vec<String> = idx.search("", 3).into_iter().map(|s| s.name).collect();
+        assert_eq!(names, ["formatPrice", "parseMoney", "abbreviate"]);
+        std::fs::remove_dir_all(&t).unwrap();
+    }
 
     #[test]
     fn references_follow_barrels() {

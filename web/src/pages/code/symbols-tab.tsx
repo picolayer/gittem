@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/table"
 import { basename, dirname } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import { fileHref, KindBadge, LangDot } from "./shared"
+import { fileHref, KindBadge, LangDot, Location } from "./shared"
 import { SearchScopeResults } from "./search-scope"
 import { Segmented } from "@/components/app/mock-ui"
 import { SEARCH_SCOPES, type SearchScope } from "@/mock/review"
@@ -378,7 +378,7 @@ export function SymbolsTab({ active = true }: { active?: boolean }) {
                   <TableHead className="w-[38%] pl-4">Symbol</TableHead>
                   <TableHead className="w-28">Kind</TableHead>
                   <TableHead>Location</TableHead>
-                  <TableHead className="w-14 pr-4 text-right">Lang</TableHead>
+                  <TableHead className="w-20 pr-4 text-right">Lang</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody data-results-for={loading ? undefined : debounced}>
@@ -443,11 +443,11 @@ export function SymbolsTab({ active = true }: { active?: boolean }) {
                     <TableCell>
                       <KindBadge kind={s.kind} />
                     </TableCell>
-                    <TableCell className="max-w-0 truncate font-mono text-xs text-muted-foreground">
-                      {s.path}:{s.line}
+                    <TableCell className="max-w-0 font-mono text-xs text-muted-foreground">
+                      <Location path={s.path} line={s.line} />
                     </TableCell>
                     <TableCell className="pr-4 text-right">
-                      <LangDot lang={s.lang} />
+                      <LangDot lang={s.lang} withLabel="short" />
                     </TableCell>
                   </TableRow>
                 ))}
