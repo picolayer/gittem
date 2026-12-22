@@ -226,7 +226,7 @@ Large repositories end up writing their own guards: rules that read the code's s
 | I18 | **Gaps in CI, before they let something through** ([#72](https://github.com/picolayer/gittem/issues/72)) | Source files whose change starts no job, filters that match nothing, and workflow steps that are unsafe or never run. `gm ci escapes` finds these after the fact. | 1 | built |
 | I3 | **When this changes, that must change too** ([#73](https://github.com/picolayer/gittem/issues/73)) | The first part of I3 above: a migration with its rollback script, a schema with its clients, a section in the pull request's body. | 1 | built in part |
 | I19 | **Setup that silently stopped working** ([#74](https://github.com/picolayer/gittem/issues/74)) | Commit hooks git no longer runs, and agent rules that never load: paths that match nothing, settings the agent ignores. | 1 | built |
-| I20 | **Lessons from incidents** ([#75](https://github.com/picolayer/gittem/issues/75)) | Imports postmortems and incident write-ups as `lesson` notes on the code they name, and suggests a rule when the same cause comes up twice. With R10 and I11. | 1, 2 | planned |
+| I20 | **Lessons from incidents** ([#75](https://github.com/picolayer/gittem/issues/75)) | Imports postmortems and incident write-ups as `lesson` notes on the code they name, and suggests a rule when the same cause comes up twice. With R10 and I11. | 1, 2 | built |
 
 ### Product and app structure (December 2026)
 

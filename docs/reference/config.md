@@ -698,6 +698,7 @@ Two attempts, not three: the gateway treats a third retry within 5 s as a duplic
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `anchor` | string | required | What it is about: `.` (the repository), a folder (`billing/`), a file, or `path#Container.name`, optionally followed by block steps such as ` > for[0]` |
+| `also` | list of anchors | none | Other files and symbols it is about. The note is shown there too, but changes there don't ask for a look, and a rename there isn't followed |
 | `kind` | `decision`, `rule`, `gotcha`, `concept`, `question`, `lesson` | `gotcha` | What kind of note |
 | `status` | `proposed`, `accepted` | `accepted` | `proposed`: written by an agent and not reviewed yet |
 | `watch` | `body`, `surface`, `none` | a function's body; the public surface of a class, file or folder | What change asks for a look |

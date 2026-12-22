@@ -287,6 +287,12 @@ impl History {
             .collect()
     }
 
+    /// Reverts in the `days` before now, newest first.
+    pub fn recent_reverts(&self, days: i64) -> impl Iterator<Item = &Revert> {
+        let since = (crate::sysdetect::now_ms() / 1000) as i64 - days * 86_400;
+        self.reverts.iter().filter(move |r| r.time >= since)
+    }
+
     /// Who committed to `rel` most in the year before the newest commit: (name, commits).
     pub fn owners(&self, rel: &str) -> Vec<(&str, u32)> {
         let Some(&i) = self.ids.get(rel) else { return Vec::new() };

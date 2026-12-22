@@ -142,6 +142,14 @@ def headline(feature, x):
             "check_ms": x.get("ms"),
             "scan_ms": x.get("scan_ms"),
         }
+    if feature == "incidents":
+        return {
+            "right": x.get("right", 0),
+            "of": x.get("of", 0),
+            "shown": x.get("shown", 0),
+            "opened": x.get("opened", 0),
+            "answer_ms": x.get("ms"),
+        }
     if feature == "deploys":
         rows = x.get("rows") or []
         return {
@@ -223,6 +231,11 @@ VIEWS = {
         ("with 13 rules, median", lambda s: f"{s['check_ms']:g} ms"),
         ("`ast-grep scan`, median", lambda s: f"{s['scan_ms']:g} ms"),
     ]),
+    "incidents": ("Lessons from incidents", [
+        ("write-ups handled right", lambda s: f"{s['right']} of {s['of']}"),
+        ("shown once on opening the file", lambda s: f"{s['shown']} of {s['opened']}"),
+        ("time to import, median", lambda s: f"{s['answer_ms']:g} ms"),
+    ]),
     "ci": ("Gaps in CI", [
         ("workflows read", lambda s: f"{s['workflows']}"),
         ("findings, all read by hand", lambda s: f"{s['findings']} ({s['false']} false)"),
@@ -259,6 +272,7 @@ CHARTS = {
     "ci": ("Planted gaps in CI found", lambda s: pct(s["planted"], s["of"]), "{:g}%", 100),
     "dropped": ("Merged branches asked about (a few is right)", lambda s: pct(s["flagged"], s["branches"]), "{:g}%", 10),
     "code": ("Findings the same as ast-grep's (higher is better)", lambda s: pct(s["scan"] - s["differ"], s["scan"]), "{:g}%", 100),
+    "incidents": ("Write-ups handled right (higher is better)", lambda s: pct(s["right"], s["of"]), "{:g}%", 100),
     "rules": ("Steps right (higher is better)", lambda s: pct(s["right"], s["steps"]), "{:g}%", 100),
 }
 # Runs over fewer repositories than this were trials of the harness: not drawn.

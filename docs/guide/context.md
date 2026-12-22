@@ -204,7 +204,7 @@ The hub's upkeep and `gm worktree rm` both purge the trash. Both read `trash_day
 | `gotcha` | a trap the code doesn't show (the default) |
 | `concept` | how something works, in words |
 | `question` | something nobody has settled yet |
-| `lesson` | what went wrong before; `gm notes import --from reverts` writes these from reverts |
+| `lesson` | what went wrong before; `gm notes import` writes these [from incident write-ups](#lessons-from-incidents) and from reverts |
 
 | Anchor | Covers |
 |---|---|
@@ -225,6 +225,26 @@ $ gm notes add 'crates/gm/src/worktree/remove.rs#purge_trash' --kind decision -m
 ```
 
 An agent writes the same with the `notes` tool (`action: add`, `anchor`, `text`, `kind`). A note written by an agent (gittem recognizes Claude Code, Codex, Cursor's agent, Gemini CLI, aider, opencode, goose and amp, or `GITTEM_AGENT` set) is `proposed`, with the agent as author. Agents still see proposed notes, marked "proposed by an agent, not reviewed yet". A person accepts one by running `gm notes verify <id>`, or by deleting the `status:` line in review. The **Notes** tab in the GUI lists every note with its state and kind, counts those that need a look and those agents proposed, and has a form to add one. Notes written for sgx or Serena, and architecture decision records, come in with [`gm notes import`](../reference/cli.md#gm-notes).
+
+### Lessons from incidents
+
+A postmortem is read the week it's written. As a `lesson` note on the code it is about, it reaches whoever opens that code next year.
+
+```text
+$ gm notes import --from incidents
+skipped docs/postmortems/network.md: it names no code here, and no fix whose files can be read
+.gittem/notes/send-digest-digest-sent-twice.md: on `app/mailer.py#Mailer.send_digest`, from incident:docs/postmortems/digest.md
+Imported 1. They're proposed: a person accepts each with `gm notes verify`
+```
+
+- **Where:** the folder you give, else `docs/postmortems/`, `docs/incidents/`, `docs/outages/`, `docs/retros/`, `postmortems/`, `incidents/` and the like, by year or not. An index and templates are left out.
+- **What:** the write-up's own section on lessons, else prevention, else action items, else the root cause, in a few lines, with the cause and a link. Sections can be headings, labels in bold (`**Root cause:** …`) or front matter.
+- **On which code:** the files and functions the text names, when they are here and only one fits. Naming none, the code files changed by the fix it links (`Fixed in #12`, or a commit). The note is anchored to the first and shown on up to four more (`also:`). A write-up that leads to no code is listed as skipped: on the whole repository, it would be in every session's way.
+- Importing again skips what's in already.
+
+**While it's fresh.** When a test failed on three or more versions of the code before it passed, or a change follows a revert of the same file within two weeks, the check before an agent stops offers once to write a lesson. The note is proposed; you accept it.
+
+**The same cause twice** means a note wasn't enough. `gm notes check`, the import, the `notes` tool and the **Notes** tab name lessons whose causes share most of their words, and suggest the rule to write down, with a check when a machine can verify it.
 
 ### Keeping notes true
 

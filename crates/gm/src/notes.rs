@@ -18,10 +18,12 @@ use crate::index::Lang;
 
 mod cli;
 mod import;
+mod incidents;
 mod print;
 mod resolve;
 
 pub use cli::{Cmd, run};
+pub use incidents::repeated;
 pub use resolve::{Lines, Resolved, Resolver, Span, State};
 
 pub const DIR: &str = ".gittem/notes";
@@ -32,6 +34,9 @@ pub const KINDS: &[&str] = &["decision", "rule", "gotcha", "concept", "question"
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Front {
     pub anchor: String,
+    /// Other files and symbols it is about: shown there too, not watched for changes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<String>,
     #[serde(default = "default_kind")]
     pub kind: String,
     /// `proposed` (written by an agent, not reviewed) or `accepted` (the default).
@@ -80,6 +85,18 @@ impl Note {
     }
     pub fn anchor(&self) -> Anchor {
         Anchor::parse(&self.front.anchor)
+    }
+    /// Everywhere it is shown: its anchor, then the other places it is about.
+    pub fn places(&self) -> Vec<Anchor> {
+        std::iter::once(self.anchor()).chain(self.front.also.iter().map(|a| Anchor::parse(a))).collect()
+    }
+    /// Whether it belongs in the notes for a file or folder: on it, holding it or inside it.
+    pub fn concerns(&self, path: &str) -> bool {
+        self.places().iter().any(|a| {
+            a.relation(path).is_some()
+                || a.render().trim_end_matches('/').starts_with(&format!("{path}/"))
+                || matches!(a, Anchor::Dir(d) if d == path)
+        })
     }
 }
 
@@ -330,6 +347,7 @@ pub fn add(
         id: id.clone(),
         front: Front {
             anchor: anchor.render(),
+            also: vec![],
             kind: kind.to_string(),
             status: proposed.then(|| "proposed".to_string()),
             watch: watch.map(String::from),

@@ -55,6 +55,18 @@ pub(super) async fn notes(c: &Client, args: &Value) -> anyhow::Result<Value> {
             n["text"].as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ")
         ));
     }
+    // For the whole repository only: about the notes, not about one file.
+    if args["path"].as_str().is_none_or(str::is_empty) {
+        for r in v["repeated"].as_array().into_iter().flatten() {
+            let ids: Vec<&str> = r["lessons"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            out.push_str(&format!(
+                "Lessons with the same cause: `{}`. Suggest a rule to the user: \"{}\"{}\n",
+                ids.join("`, `"),
+                r["rule"].as_str().unwrap_or(""),
+                r["check"].as_str().map_or(String::new(), |c| format!(", and a check for .gittem/checks.yaml:\n{c}"))
+            ));
+        }
+    }
     Ok(Value::String(out))
 }
 

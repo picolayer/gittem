@@ -1287,16 +1287,16 @@ gm notes add <ANCHOR> -m TEXT [--kind KIND] [--watch body|surface|none]
 gm notes list [PATH] [--json]
 gm notes check [--fix] [--json]
 gm notes verify <ID>
-gm notes import [--from sgx|serena|adr|reverts] [--dry-run]
+gm notes import [--from sgx|serena|adr|reverts|incidents] [DIR] [--dry-run]
 ```
 
 | Command | What it does |
 |---|---|
 | `add` | Writes a note. ANCHOR is `.`, a folder, a file, `path#Class.method`, or `path:LINE` for the block or function at that line. KIND is `decision`, `rule`, `gotcha` (the default), `concept`, `question` or `lesson`. Run by an agent, the note is `proposed` |
 | `list` | The notes for a file or folder (on it, holding it, inside it), or all, each with its state |
-| `check` | Every note against the code: current, moved, needs a look, or orphaned. Exits 1 when one needs a look or is orphaned. `--fix` updates the anchors of moved notes |
+| `check` | Every note against the code: current, moved, needs a look, or orphaned. Exits 1 when one needs a look or is orphaned. `--fix` updates the anchors of moved notes. Also names lessons with the same cause |
 | `verify` | Records that a note still holds for the code as it is now, at its new place if it moved. A person running it also accepts a proposed note |
-| `import` | Brings in notes written for other tools: sgx's `.sgx/notes/` (with their anchors, minus retired notes), Serena's `.serena/memories/` (for the whole repository) and architecture decision records in `docs/adr/`, `docs/decisions/` and the like (title and decision, pointing to the record, minus superseded, deprecated and rejected ones). Each note keeps its source in `from:`, so importing again skips it, and the originals are left as they are. An anchor that no longer resolves goes to its file, its folder or the repository, and is listed. Run by an agent, or from a note the other tool hadn't accepted, the note is `proposed`. `--from reverts` instead proposes a `lesson` for each revert of code in the last year of history, anchored to the functions it changed (code before tests), with the change it undid, its date, author and reason; reverts of tests alone are skipped |
+| `import` | Brings in notes written for other tools: sgx's `.sgx/notes/` (with their anchors, minus retired notes), Serena's `.serena/memories/` (for the whole repository) and architecture decision records in `docs/adr/`, `docs/decisions/` and the like (title and decision, pointing to the record, minus superseded, deprecated and rejected ones). Each note keeps its source in `from:`, so importing again skips it, and the originals are left as they are. An anchor that no longer resolves goes to its file, its folder or the repository, and is listed. Run by an agent, or from a note the other tool hadn't accepted, the note is `proposed`. `--from reverts` instead proposes a `lesson` for each revert of code in the last year of history, anchored to the functions it changed (code before tests), with the change it undid, its date, author and reason; reverts of tests alone are skipped. `--from incidents` proposes a `lesson` for each incident write-up in DIR, or in `docs/postmortems/`, `docs/incidents/` and the like: [how it reads them](../guide/context.md#lessons-from-incidents) |
 
 ```
 $ gm notes check

@@ -5,6 +5,8 @@ export interface NoteRow {
   note: {
     id: string
     anchor: string
+    /** Other files and symbols it is about: shown there too. */
+    also?: string[]
     kind: string
     /** `proposed` (an agent wrote it, nobody reviewed it) or absent (accepted). */
     status?: string
@@ -24,6 +26,13 @@ export interface NoteRow {
 export interface NotesView {
   notes: NoteRow[]
   errors: string[]
+  /** Lessons with the same cause, each with the rule (and check) to make of them. */
+  repeated: {
+    lessons: string[]
+    shared: string[]
+    rule: string
+    check?: string
+  }[]
 }
 
 /** One answer the hooks gave an agent. */

@@ -4,7 +4,7 @@ import { Loader2Icon, StickyNoteIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/api/client"
-import type { NoteRow } from "@/api/types"
+import type { NoteRow, NotesView } from "@/api/types"
 import { useApi } from "@/api/use-api"
 import { EmptyState, Mono, SectionTitle } from "@/components/app/page"
 import { Badge } from "@/components/ui/badge"
@@ -96,6 +96,50 @@ function AddNote({ onAdded }: { onAdded: () => void }) {
   )
 }
 
+/** Lessons with the same cause: a note wasn't enough, so make it a rule. */
+function Repeated({
+  items,
+  rows,
+}: {
+  items: NotesView["repeated"]
+  rows: NoteRow[]
+}) {
+  const title = (id: string) =>
+    rows.find((r) => r.note.id === id)?.note.text.split("\n")[0] ?? id
+  return (
+    <div data-slot="repeated-lessons" className="flex flex-col gap-2">
+      <SectionTitle>The same cause again · {num(items.length)}</SectionTitle>
+      <ul className="flex flex-col divide-y rounded-xl border bg-card">
+        {items.map((r) => (
+          <li
+            key={r.lessons.join()}
+            className="flex flex-col gap-1.5 px-4 py-3 text-[13px]"
+          >
+            <span>
+              {plural(r.lessons.length, "lesson")} with one cause:{" "}
+              {r.lessons.map(title).join("; ")}
+            </span>
+            <span className="text-xs text-muted-foreground">
+              Make it a rule in <Mono>AGENTS.md</Mono>: {r.rule}
+            </span>
+            {r.check && (
+              <>
+                <span className="text-xs text-muted-foreground">
+                  A machine can check it. Under <Mono>checks:</Mono> in{" "}
+                  <Mono>.gittem/checks.yaml</Mono>:
+                </span>
+                <pre className="overflow-x-auto rounded-lg border bg-muted/20 px-3 py-2 font-mono text-[11.5px]">
+                  {r.check}
+                </pre>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 /** Notes pinned to code: what agents are told when they read or edit it, and whether it holds. */
 export function NotesTab({ projectId }: { projectId: string | null }) {
   const res = useApi(() => api.notes(), [projectId])
@@ -116,6 +160,9 @@ export function NotesTab({ projectId }: { projectId: string | null }) {
           are told it when they read or edit that code, and gittem says when the
           code it describes changes.
         </EmptyState>
+      )}
+      {!!res.data?.repeated?.length && (
+        <Repeated items={res.data.repeated} rows={rows} />
       )}
       {rows.length > 0 && (
         <>
@@ -165,6 +212,11 @@ export function NotesTab({ projectId }: { projectId: string | null }) {
                   <p className="line-clamp-3 text-xs whitespace-pre-line text-muted-foreground">
                     {r.note.text}
                   </p>
+                  {!!r.note.also?.length && (
+                    <span className="truncate font-mono text-[11px] text-muted-foreground">
+                      also on {r.note.also.join(", ")}
+                    </span>
+                  )}
                   {(r.note.author || r.note.created) && (
                     <span className="text-[11px] text-muted-foreground">
                       {[r.note.author, r.note.created]

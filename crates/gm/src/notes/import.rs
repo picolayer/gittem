@@ -16,6 +16,8 @@ pub struct Found {
     pub kind: String,
     /// As the other tool wrote them; the first that resolves is the anchor.
     pub anchors: Vec<String>,
+    /// Other places it is about, where it is shown too.
+    pub also: Vec<String>,
     pub text: String,
     pub accepted: bool,
     pub author: Option<String>,
@@ -68,6 +70,7 @@ pub fn found_sgx(root: &Path) -> Vec<Found> {
             from: format!("sgx:{rel}"),
             kind,
             anchors,
+            also: vec![],
             text: if title.is_empty() { body.to_string() } else { format!("{title}\n\n{body}") },
             accepted: f.status.as_deref() == Some("accepted"),
             author: f.by.map(|b| b.split_whitespace().next().unwrap_or("").to_string()).filter(|b| !b.is_empty()),
@@ -102,6 +105,7 @@ pub fn found_reverts(root: &Path) -> Vec<Found> {
                 from: format!("revert:{}", r.commit),
                 kind: "lesson".into(),
                 anchors,
+                also: vec![],
                 text,
                 accepted: false,
                 author: None,
@@ -129,6 +133,7 @@ pub fn found_serena(root: &Path) -> Vec<Found> {
                 from: format!("serena:{rel}"),
                 kind: "concept".into(),
                 anchors: vec![".".into()],
+                also: vec![],
                 text,
                 accepted: true,
                 author: None,
@@ -214,6 +219,7 @@ pub fn found_adr(root: &Path) -> Vec<Found> {
                 from: format!("adr:{rel}"),
                 kind: "decision".into(),
                 anchors: vec![".".into()],
+                also: vec![],
                 text,
                 accepted: true,
                 author: None,
@@ -303,6 +309,7 @@ pub fn import(
         let proposed = by_agent.is_some() || !f.accepted;
         let mut n = add(rs, &anchor, &f.kind, None, &text, proposed, f.author.clone().or(by_agent.clone()))?;
         n.front.from = Some(f.from.clone());
+        n.front.also = f.also.iter().filter_map(|a| anchor_from(rs, a).ok()).map(|a| a.render()).collect();
         if f.created.is_some() {
             n.front.created = f.created.clone();
         }

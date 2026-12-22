@@ -5,7 +5,8 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 
 use super::import::{Imported, found_adr, found_reverts, found_serena, found_sgx, import};
-use super::{Anchor, DIR, Resolved, Resolver, State, add, anchor_from, clean, follow, load, verify};
+use super::incidents::{found_incidents, repeated};
+use super::{DIR, Resolved, Resolver, State, add, anchor_from, clean, follow, load, verify};
 use crate::index::CodeIndex;
 
 #[derive(clap::Subcommand)]
@@ -42,12 +43,15 @@ pub enum Cmd {
     Verify { id: String },
     /// Bring in notes written for other tools: sgx's `.sgx/notes/`, Serena's `.serena/memories/`
     /// and architecture decision records (`docs/adr/`, `docs/decisions/`, …); with `--from
-    /// reverts`, propose lessons from the last year's reverts. Each keeps where it came from, so
+    /// reverts`, propose lessons from the last year's reverts, and with `--from incidents`, from
+    /// incident write-ups (`docs/postmortems/`, `docs/incidents/`, … or DIR). Each keeps where it came from, so
     /// importing again skips it; the originals are left as they are.
     Import {
-        /// sgx, serena, adr or reverts; sgx, serena and adr by default.
+        /// sgx, serena, adr, reverts or incidents; sgx, serena and adr by default.
         #[arg(long)]
         from: Option<String>,
+        /// The folder of write-ups, with `--from incidents`.
+        dir: Option<String>,
         /// Show what would be written, and write nothing.
         #[arg(long)]
         dry_run: bool,
@@ -63,8 +67,11 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
         eprintln!("gm notes: {e}");
     }
     match cmd {
-        Cmd::Import { from, dry_run } => {
+        Cmd::Import { from, dir, dry_run } => {
             let which = from.as_deref().unwrap_or("all");
+            if dir.is_some() && which != "incidents" {
+                bail!("a folder goes with --from incidents");
+            }
             let mut found = Vec::new();
             if matches!(which, "all" | "sgx") {
                 found.extend(found_sgx(&root));
@@ -78,13 +85,28 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
             if which == "reverts" {
                 found.extend(found_reverts(&root));
             }
-            if !matches!(which, "all" | "sgx" | "serena" | "adr" | "reverts") {
-                bail!("--from is sgx, serena, adr or reverts");
+            let mut silent = Vec::new();
+            if which == "incidents" {
+                let dir = dir.as_deref().map(clean);
+                if let Some(d) = dir.as_deref().filter(|d| !root.join(d).is_dir()) {
+                    bail!("no folder `{d}`");
+                }
+                (found, silent) = found_incidents(&root, &idx, dir.as_deref());
+            }
+            if !matches!(which, "all" | "sgx" | "serena" | "adr" | "reverts" | "incidents") {
+                bail!("--from is sgx, serena, adr, reverts or incidents");
+            }
+            for (file, why) in &silent {
+                println!("skipped {file}: {why}");
             }
             if found.is_empty() {
                 println!(
                     "{}",
-                    if which == "reverts" {
+                    if !silent.is_empty() {
+                        "Nothing to import."
+                    } else if which == "incidents" {
+                        "No write-ups found: name their folder, as in `gm notes import --from incidents docs/reviews`."
+                    } else if which == "reverts" {
                         "No reverts of code in the last year of history."
                     } else {
                         "No notes to import: no .sgx/notes/, .serena/memories/ or decision records here."
@@ -109,12 +131,15 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
                 if dry_run { "Would import" } else { "Imported" },
                 wrote.len(),
                 if skipped > 0 { format!(", {skipped} already imported") } else { String::new() },
-                if agent.is_some() && !dry_run && !wrote.is_empty() {
+                if !dry_run && !wrote.is_empty() && (agent.is_some() || matches!(which, "reverts" | "incidents")) {
                     ". They're proposed: a person accepts each with `gm notes verify`"
                 } else {
                     ""
                 }
             );
+            if !dry_run {
+                repeated(&load(&root).0).iter().for_each(|r| println!("\n{}", r.line()));
+            }
             Ok(0)
         }
         Cmd::Add { anchor, message, kind, watch } => {
@@ -134,15 +159,9 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
             let path = path.map(|p| clean(&p).trim_end_matches('/').to_string());
             let mut rows = Vec::new();
             for n in &notes {
-                let a = n.anchor();
                 let keep = match &path {
                     None => true,
-                    Some(p) => {
-                        a.relation(p).is_some()
-                            || a.render().trim_end_matches('/').starts_with(&format!("{p}/"))
-                            || a.file() == Some(p.as_str())
-                            || matches!(&a, Anchor::Dir(d) if d == p)
-                    }
+                    Some(p) => n.concerns(p),
                 };
                 if keep {
                     rows.push((n, rs.resolve(n)));
@@ -173,7 +192,7 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(
-                        &serde_json::json!({ "notes": rows, "followed": followed, "errors": errors })
+                        &serde_json::json!({ "notes": rows, "followed": followed, "errors": errors, "repeated": repeated(&notes) })
                     )?
                 );
             } else {
@@ -198,6 +217,7 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
                     count(State::Changed),
                     count(State::Orphaned)
                 );
+                repeated(&notes).iter().for_each(|r| println!("\n{}", r.line()));
             }
             Ok(if rows.iter().any(|r| matches!(r.state, State::Changed | State::Orphaned)) || !errors.is_empty() {
                 1

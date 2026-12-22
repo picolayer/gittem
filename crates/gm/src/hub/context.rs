@@ -30,6 +30,7 @@ use crate::index::CodeIndex;
 use crate::notes::Note;
 use crate::text::hash;
 
+mod lesson;
 mod notes;
 mod why;
 
@@ -541,6 +542,8 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
             stop(hub, &p, &idx, &root, &session_edits, &mut items);
             untested(&idx, &root, &session_edits, tests_at, &mut items);
             overlap::base_moved(&root, &mut items);
+            let since = req.session.as_deref().and_then(|s| hub.context.started(s)).unwrap_or(u64::MAX);
+            lesson::offer(&root, history.as_deref(), &session_edits, since, &mut items);
         }
         _ => {}
     }
@@ -891,6 +894,13 @@ mod tests {
         let again = ask("read", Some("src/app.py"), vec![], Some("s1"));
         assert!(again.items.is_empty() && again.repeated == 1, "given once per session: {again:?}");
         assert!(!ask("read", Some("src/app.py"), vec![], Some("s2")).items.is_empty(), "another session gets it");
+
+        // A lesson is shown on every file it is about, once a session.
+        std::fs::create_dir_all(root.join(crate::notes::DIR)).unwrap();
+        let lesson = "---\nanchor: src/gen_pb2.py\nalso: [src/app.py]\nkind: lesson\n---\nEvents lost\n\nAck last.\n";
+        std::fs::write(root.join(crate::notes::DIR).join("lost.md"), lesson).unwrap();
+        assert!(ask("read", Some("src/app.py"), vec![], Some("s3")).text.contains("Ack last."));
+        assert!(!ask("read", Some("src/gen_pb2.py"), vec![], Some("s3")).text.contains("Ack last."), "told already");
 
         let e = ask("edit", Some("src/app.py"), vec![Touched { name: "handler".into(), container: None }], None);
         assert!(e.deny.is_none());

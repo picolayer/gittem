@@ -24,14 +24,11 @@ pub fn notes_list(hub: &Hub, q: &NotesRequest) -> Result<Value, String> {
         .iter()
         .filter(|n| {
             let Some(p) = &path else { return true };
-            let a = n.anchor();
-            a.relation(p).is_some()
-                || a.render().starts_with(&format!("{p}/"))
-                || matches!(&a, Anchor::Dir(d) if d == p)
+            n.concerns(p)
         })
         .map(|n| json!({ "note": n, "state": rs.resolve(n) }))
         .collect();
-    Ok(json!({ "notes": rows, "errors": errors }))
+    Ok(json!({ "notes": rows, "errors": errors, "repeated": crate::notes::repeated(&notes) }))
 }
 
 /// Write a note in the checkout. An agent's starts as `proposed`.
@@ -75,10 +72,9 @@ pub(super) fn note_item(n: &Note, reason: String) -> Item {
 pub(super) fn note_items(v: &NotesView, rel: &str, touched: &[String], items: &mut Vec<Item>) {
     let mut found: Vec<((u8, usize, bool), Item)> = Vec::new();
     for (i, n) in v.notes.iter().enumerate() {
-        let a = n.anchor();
-        let rank = match a.relation(rel) {
+        let rank_at = |at: usize, a: &Anchor| match a.relation(rel) {
             Some(Relation::Inside) => {
-                let Anchor::Symbol { qual, steps, .. } = &a else { continue };
+                let Anchor::Symbol { qual, steps, .. } = a else { return None };
                 let what = if steps.is_empty() { format!("`{qual}`") } else { format!("a block in `{qual}`") };
                 if touched.is_empty() {
                     Some((0, 0, format!("on {what}, in this file")))
@@ -96,6 +92,7 @@ pub(super) fn note_items(v: &NotesView, rel: &str, touched: &[String], items: &m
             Some(Relation::Holds(d)) => {
                 Some((2, 100 - d.min(99), format!("on `{}`, which holds this file", a.render())))
             }
+            None if at > 0 => None,
             None => {
                 let uses = v.users.get(i).is_some_and(|us| {
                     us.iter().any(|(f, s)| {
@@ -107,10 +104,12 @@ pub(super) fn note_items(v: &NotesView, rel: &str, touched: &[String], items: &m
                                     .is_some_and(|s| touched.iter().any(|t| s == t || s.ends_with(&format!(".{t}")))))
                     })
                 });
-                let (Some(f), Some((name, _))) = (a.file(), a.symbol_name()) else { continue };
+                let (Some(f), Some((name, _))) = (a.file(), a.symbol_name()) else { return None };
                 uses.then(|| (4, 0, format!("on `{name}` in `{f}`, which this code uses")))
             }
         };
+        let places = n.places();
+        let rank = places.iter().enumerate().filter_map(|(at, a)| rank_at(at, a)).min();
         if let Some((g, o, reason)) = rank {
             found.push(((g, o, n.proposed()), note_item(n, reason)));
         }

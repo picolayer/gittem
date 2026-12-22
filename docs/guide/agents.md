@@ -97,7 +97,7 @@ Each note keeps a fingerprint of its code without comments, docstrings, whitespa
 
 A note on a function watches its body. One on a class, file or folder watches its public surface, so edits inside don't flag it; `--watch body` changes that. Agents' notes start as proposed; `gm notes verify <id>` records that a note still holds, and accepts it when a person runs it.
 
-Notes already written for sgx or Serena, and architecture decision records, come across with `gm notes import` ([cli](../reference/cli.md#gm-notes)). `gm notes import --from reverts` proposes a lesson for each revert of code in the last year, on the functions it changed, saying what was undone, when, and why when the revert's message says.
+Notes already written for sgx or Serena, and architecture decision records, come across with `gm notes import` ([cli](../reference/cli.md#gm-notes)). `gm notes import --from reverts` proposes a lesson for each revert of code in the last year, on the functions it changed, saying what was undone, when, and why when the revert's message says; `--from incidents` does it for [incident write-ups](context.md#lessons-from-incidents).
 
 ## The workflow at a glance
 
