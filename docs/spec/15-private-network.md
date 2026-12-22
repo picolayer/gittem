@@ -71,4 +71,19 @@ Each could solve this for itself. Then each would have its own keys, its own ide
 
 **First, a spike.** Before N1 fixes the format of keys and codes: iroh between two machines on different networks, measured. How often the path is direct, time to connect and to reconnect after a network change, speed on a LAN against today's HTTP, memory and battery when idle, and what it adds to the size of `gm`. If it doesn't hold up, only layer 2 changes.
 
+**First results (December 22).** iroh 1.7 between a Mac and a Linux machine on two home networks, with no port opened, port mapping off and Tailscale's addresses kept out:
+
+| Measured | Result |
+|---|---|
+| Direct path | 35 of 35 new connections, each with a new key and port |
+| First answer, dialed by key alone | 0.19 s median once the endpoint is online; 0.30 s when dialing at once, through the relay |
+| Endpoint start until it's online | 3.1 s, every time. Not explained yet; the endpoint had IPv4 only |
+| Speed, direct | 38–41 Mbit/s down and 88–108 up. TCP over Tailscale between the same machines: 35–37 and 82–98 |
+| Speed, public relay | About 1 Mbit/s: enough for messages, not for caches or worktrees |
+| Idle, one connection | 20 MB of memory for the whole test process, 0.02 s of CPU in 30 s |
+| Process frozen, as in sleep | After 20 s it carries on. After 50 s the connection is gone and has to be dialed again |
+| Size of `gm` | 54.3 MB to 62.2 MB, and 126 more crates in the lock file |
+
+So iroh stays the candidate. N2 has to resume a job's output itself after a new dial, since a connection doesn't outlive a longer sleep. Not measured yet: a phone's hotspot or another strict network, changing networks during a connection, a LAN, and battery.
+
 The open questions are in [§16](10-open-questions.md#16-open-questions), 26 to 28.
