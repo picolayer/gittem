@@ -169,16 +169,36 @@ pub fn parse_remote(url: &str) -> Option<RepoRef> {
     Some(RepoRef { provider, web_url: format!("https://{host}/{owner}/{name}"), host, owner, name })
 }
 
-/// A GitHub token: `GITHUB_TOKEN`, `GH_TOKEN`, else the `gh` CLI's for this host.
+/// The variables whose token is for `host`. `GITHUB_TOKEN` is github.com's: a remote can name any
+/// host, and must not get it. An Enterprise token says nothing of its host, so `GH_HOST` has to.
+fn token_vars(host: &str, gh_host: Option<&str>) -> &'static [&'static str] {
+    if host == "github.com" {
+        &["GITHUB_TOKEN", "GH_TOKEN"]
+    } else if gh_host.is_some_and(|h| h.trim().eq_ignore_ascii_case(host)) {
+        ENTERPRISE_VARS
+    } else {
+        &[]
+    }
+}
+
+const ENTERPRISE_VARS: &[&str] = &["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"];
+
+/// A GitHub token for this host: from the environment, else the `gh` CLI's sign-in to it.
 pub(crate) fn github_token(host: &str) -> Option<(String, &'static str)> {
-    for var in ["GITHUB_TOKEN", "GH_TOKEN"] {
+    for var in token_vars(host, std::env::var("GH_HOST").ok().as_deref()) {
         if let Ok(t) = std::env::var(var)
             && !t.trim().is_empty()
         {
             return Some((t.trim().to_string(), "env"));
         }
     }
-    let out = Command::new("gh").args(["auth", "token", "--hostname", host]).output().ok()?;
+    let mut gh = Command::new("gh");
+    gh.args(["auth", "token", "--hostname", host]);
+    // `gh` answers with these for any host but github.com, signed in to it or not.
+    for var in ENTERPRISE_VARS {
+        gh.env_remove(var);
+    }
+    let out = gh.output().ok()?;
     let t = String::from_utf8_lossy(&out.stdout).trim().to_string();
     (out.status.success() && !t.is_empty()).then_some((t, "gh"))
 }
@@ -314,7 +334,11 @@ async fn fetch(path: &Path) -> ForgeView {
     };
     let host = repo.host.clone();
     let Some((token, source)) = tokio::task::spawn_blocking(move || github_token(&host)).await.ok().flatten() else {
-        view.error = Some("Not signed in to GitHub: run `gh auth login`, or set GITHUB_TOKEN for the hub.".into());
+        view.error = Some(if repo.host == "github.com" {
+            "Not signed in to GitHub: run `gh auth login`, or set GITHUB_TOKEN for the hub.".into()
+        } else {
+            format!("Not signed in to {0}: run `gh auth login --hostname {0}`.", repo.host)
+        });
         return view;
     };
     view.auth = Some(source);
@@ -830,6 +854,15 @@ async fn read_failure(repo: Option<RepoRef>, run: u64, f: &mut RunFailure) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_token_goes_to_its_own_host_only() {
+        assert_eq!(token_vars("github.com", None), ["GITHUB_TOKEN", "GH_TOKEN"]);
+        assert!(token_vars("github.example.com", None).is_empty());
+        assert!(token_vars("github.example.com", Some("github.example.org")).is_empty());
+        assert_eq!(token_vars("github.example.com", Some("GitHub.example.com")), ENTERPRISE_VARS);
+        assert_eq!(token_vars("github.com", Some("github.example.com")), ["GITHUB_TOKEN", "GH_TOKEN"]);
+    }
 
     #[test]
     fn parses_remotes() {
