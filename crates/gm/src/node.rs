@@ -47,7 +47,7 @@ pub async fn run(args: NodeArgs) -> anyhow::Result<()> {
         tools: sysdetect::detect(sysdetect::TOOLS),
         agents: sysdetect::detect(sysdetect::AGENTS),
         workdir: workdir.as_ref().map(|p| p.display().to_string()),
-        version: env!("CARGO_PKG_VERSION").into(),
+        version: crate::VERSION.into(),
         labels: args.labels,
         caps: vec![crate::protocol::CAP_JOB_SECRETS.into()],
     };

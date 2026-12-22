@@ -362,7 +362,7 @@ pub fn from_outcome(out: &Value, root: &Path, commit: &str, tree: &str, started:
             host: host(),
             os: std::env::consts::OS.into(),
             arch: std::env::consts::ARCH.into(),
-            gm: env!("CARGO_PKG_VERSION").into(),
+            gm: crate::VERSION.into(),
         },
         sig: String::new(),
     }

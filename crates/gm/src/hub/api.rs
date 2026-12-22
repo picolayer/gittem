@@ -166,7 +166,7 @@ async fn hub_info(State(hub): State<SharedHub>) -> Response {
     });
     Json(json!({
         "name": hub.name,
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": crate::VERSION,
         "repo": repo,
         "projects": hub.project_views(),
         "default_project": hub.default_project_id(),

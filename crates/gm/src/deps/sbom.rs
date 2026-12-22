@@ -78,7 +78,7 @@ pub fn cyclonedx(inv: &Inventory, project: &str) -> Value {
         "version": 1,
         "metadata": {
             "timestamp": now_rfc3339(),
-            "tools": { "components": [{ "type": "application", "name": "gittem", "version": env!("CARGO_PKG_VERSION") }] },
+            "tools": { "components": [{ "type": "application", "name": "gittem", "version": crate::VERSION }] },
             "component": root,
         },
         "components": comps,
@@ -146,7 +146,7 @@ pub fn spdx(inv: &Inventory, project: &str) -> Value {
         "SPDXID": "SPDXRef-DOCUMENT",
         "name": format!("{project} dependencies"),
         "documentNamespace": format!("https://gittem.com/spdx/{}/{}", urlenc(project), uuid::Uuid::new_v4()),
-        "creationInfo": { "created": now_rfc3339(), "creators": [format!("Tool: gittem-{}", env!("CARGO_PKG_VERSION"))] },
+        "creationInfo": { "created": now_rfc3339(), "creators": [format!("Tool: gittem-{}", crate::VERSION)] },
         "packages": pkgs,
         "relationships": rels,
     });

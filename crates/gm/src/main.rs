@@ -72,6 +72,9 @@ mod worktree;
 
 use clap::Parser;
 
+/// Which build this is: the release, or the release and the commits since (see build.rs).
+pub(crate) const VERSION: &str = env!("GM_VERSION");
+
 use cli::{CacheCmd, Cli, Cmd, TeamCmd, ci, failures as failures_cli, packages, quality};
 
 #[tokio::main]

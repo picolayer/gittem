@@ -289,7 +289,7 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
             "initialize" => Ok(json!({
                 "protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
                 "capabilities": { "tools": {} },
-                "serverInfo": { "name": "gittem", "version": env!("CARGO_PKG_VERSION") },
+                "serverInfo": { "name": "gittem", "version": crate::VERSION },
                 "instructions": "gittem: code intelligence over the hub's projects, and jobs on the user's machines. Find code with explore, read_symbol and find_references before grepping, and call check_changes before finishing. Other tools (worktrees, conflicts, CI watches, team, services) are one call away through the gittem tool. Tools answer for the hub project that holds your checkout; pass `project` for another repository."
             })),
             "ping" => Ok(json!({})),

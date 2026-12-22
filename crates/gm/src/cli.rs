@@ -20,7 +20,7 @@ fn folder(s: &str) -> Result<PathBuf, String> {
 }
 
 #[derive(Parser)]
-#[command(name = "gm", version, about = "gittem: Agentic Codebase (https://gittem.com)")]
+#[command(name = "gm", version = crate::VERSION, about = "gittem: Agentic Codebase (https://gittem.com)")]
 pub(super) struct Cli {
     #[command(subcommand)]
     pub(super) cmd: Cmd,
