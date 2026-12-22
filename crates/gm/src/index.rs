@@ -531,22 +531,10 @@ pub fn git_head(root: &Path) -> (Option<String>, Option<String>) {
     (commit, branch)
 }
 
-/// Paths skipped even when not gitignored.
+/// Paths skipped even when not gitignored. Not `bin` or `obj`: `src/bin/`, `celery/bin/` and npm's
+/// `bin/` hold source, and what a .NET build writes there is ignored by git or marked generated.
 pub fn skip_dir(name: &str) -> bool {
-    matches!(
-        name,
-        "node_modules"
-            | "target"
-            | "dist"
-            | "build"
-            | ".git"
-            | "vendor"
-            | "__pycache__"
-            | ".venv"
-            | "venv"
-            | "bin"
-            | "obj"
-    )
+    matches!(name, "node_modules" | "target" | "dist" | "build" | ".git" | "vendor" | "__pycache__" | ".venv" | "venv")
 }
 
 impl CodeIndex {
@@ -847,6 +835,11 @@ impl CodeIndex {
 
 #[cfg(test)]
 mod test_names {
+    #[test]
+    fn source_in_bin_folders_is_read() {
+        assert!(!super::skip_dir("bin") && !super::skip_dir("obj") && super::skip_dir("node_modules"));
+    }
+
     #[test]
     fn test_classes_by_name() {
         for t in ["src/test/x/OrderTest.java", "OrderTests.kt", "OrderIT.java", "tests/Unit/CartTest.php"] {
