@@ -156,7 +156,7 @@ Two lessons shape all of them. Most of an agent's cost is before the work (dupli
 | R8 | **Team messages from the CLI** | `gm send` and `gm inbox --ack`, so agents without MCP take part. | 1 | built |
 | R9 | **Reason chains** | Every selected test and command says why: `changed symbol → importer → test`. | 1 | built |
 | I2 | **Where is my change** | `gm where <PR, issue or commit>` follows a change past merge: base merge, promotion PR, release branch merge, the deploy job actually running, the running version moving, migrations applied, post-deploy checks. The stages are declared per project in `.gittem/`. `gm wait --until deployed`, and a hub page of everything merged but not in production, oldest first. | 1 local, 2 team | planned |
-| I3 | **Obligations from the diff** | Rules gain triggers (paths, symbols, diff patterns, external actions) and obligations (a PR-body section, a file touched, a post-merge check). gittem lists the open ones for the current diff when the change is ready for review, and keeps tracking them after merge. Starts from `paths:` front matter. Prompt-time hints come from these triggers, not from words. | 1, 2 | planned |
+| I3 | **Obligations from the diff** | Rules gain triggers (paths, symbols, diff patterns, external actions) and obligations (a PR-body section, a file touched, a post-merge check). gittem lists the open ones for the current diff when the change is ready for review, and keeps tracking them after merge. Starts from `paths:` front matter. Prompt-time hints come from these triggers, not from words. First part: "when this changes, that must change too" ([#73](https://github.com/picolayer/gittem/issues/73)). | 1, 2 | planned |
 | I4 | **Baseline before blame** | Each failing test is labelled: introduced by this change, already failing on the base (with the run), known flaky, or this machine's environment. | 1 | built: `gm failures`, after `gm test` and after an agent's test command; the base run is asked for, never automatic |
 | I5 | **Side-effect ledger** | Everything an agent creates outside the repository (watches, jobs, worktrees, background processes, kept databases, cloud and SaaS changes, issues and PRs) is recorded with the command that undoes it, and listed when the session ends. For a team hub it is also an audit log. | 1 local, 2 audit | 1 built (`gm effects`, listed at stop); 2 planned |
 | I6 | **Every agent worktree, whatever made it** | Worktrees from any tool, attributed to their tool or session, with branch, PR state, last activity, disk use and a health check (commit identity, hooks, `.env`, toolchains, compose project, index). The project's own bootstrap runs when it has one. Clean-up of merged ones after confirmation. | 1 | planned |
@@ -213,6 +213,20 @@ A second agent checked gittem's answers on the same kind of monorepo against gre
 Consumers outside the repository (deployed firmware, old mobile builds, other repositories) are I10 above. Until it's built, `find_references` says it doesn't see them.
 
 The read-by-symbol benchmark on five public repositories ([gittem.com/benchmarks](https://gittem.com/benchmarks/#read)) found three gaps, fixed since: `ast_search` pages past its first matches with `offset`, code inside a Rust macro's braces is indexed, and functions only generated code defines are read on request.
+
+### Rules and guards that hold (December 2026)
+
+Large repositories end up writing their own guards: rules that read the code's structure, lists of known violations that may only shrink, and checks on the checks themselves. Each team builds these again. gittem should bring them, for any repository. In the order to build them:
+
+| # | Item | What it does | Stage | Status |
+|---|---|---|---|---|
+| I15 | **Rules on code structure** ([#69](https://github.com/picolayer/gittem/issues/69)) | A `code` kind in `.gittem/checks.yaml` that takes an ast-grep rule, in every language gittem parses, and runs the rules a repository already has in `sgconfig.yml`. Agents hear about a violation from `check_changes`, without a script of the team's own. | 1 | planned |
+| I16 | **Known violations that can only shrink** ([#70](https://github.com/picolayer/gittem/issues/70)) | The ratchet of [§10.1](06-repo-health.md#101-enforced-repo-structure-e1): a rule can be an `error` from day one, with today's violations recorded and new ones failing. A check that covers no files, an exemption nobody needs and a rule that misses its own example are reported. Drafted checks say how many violations they find today. | 1 | planned |
+| I17 | **Changes a merge drops** ([#71](https://github.com/picolayer/gittem/issues/71)) | Warns when a branch deletes or mostly rewrites a file its base changed since the branch started, also after the base was merged in, when `gm base` has nothing left to say. | 1 | planned |
+| I18 | **Gaps in CI, before they let something through** ([#72](https://github.com/picolayer/gittem/issues/72)) | Source files whose change starts no job, filters that match nothing, and workflow steps that are unsafe or never run. `gm ci escapes` finds these after the fact. | 1 | planned |
+| I3 | **When this changes, that must change too** ([#73](https://github.com/picolayer/gittem/issues/73)) | The first part of I3 above: a migration with its rollback script, a schema with its clients, a section in the pull request's body. | 1 | planned |
+| I19 | **Setup that silently stopped working** ([#74](https://github.com/picolayer/gittem/issues/74)) | Commit hooks git no longer runs, and agent rules that never load: paths that match nothing, settings the agent ignores. Includes a bug: Agent context doesn't read `.claude/rules`. | 1 | planned |
+| I20 | **Lessons from incidents** ([#75](https://github.com/picolayer/gittem/issues/75)) | Imports postmortems and incident write-ups as `lesson` notes on the code they name, and suggests a rule when the same cause comes up twice. With R10 and I11. | 1, 2 | planned |
 
 ---
 
