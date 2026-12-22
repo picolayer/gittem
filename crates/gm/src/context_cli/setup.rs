@@ -73,6 +73,13 @@ pub fn hooks_file(d: Dialect, project: Option<&Path>) -> PathBuf {
     }
 }
 
+/// Whether the file has a hook gittem installed.
+pub fn installed(file: &Path) -> bool {
+    let Ok(v) = crate::worktree::integrate::read_json_file(file) else { return false };
+    let groups = v["hooks"].as_object().into_iter().flatten().filter_map(|(_, g)| g.as_array()).flatten();
+    groups.filter_map(|g| g["hooks"].as_array()).flatten().any(|h| h["command"].as_str().is_some_and(is_ours))
+}
+
 pub fn install(file: &Path, d: Dialect, gm: &str, remove: bool) -> anyhow::Result<()> {
     use crate::worktree::integrate::{read_json_file, write_json_file};
     let mut v = read_json_file(file)?;

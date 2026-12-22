@@ -108,6 +108,24 @@ Ready in 1.4s.
 
 On a 22,000-file monorepo with Python, TypeScript and C# it takes about 6 s, most of it the onboarding scan.
 
+## `gm down`
+
+Undoes `gm up` in a repository.
+
+```
+gm down [PATH] [--purge [--yes]] [--hub <URL>]
+```
+
+1. The hub forgets the project. If it has no other one, it stops, and no longer starts at login.
+2. gittem's entries come out of `.mcp.json` and the repository's agent settings (`.claude/settings.json`, `.codex/hooks.json`, `.gemini/settings.json`). Other tools' entries stay, and a file with nothing else in it is removed.
+3. What holds your settings or data stays, and is listed with the command that removes each: `.gittem/`, hooks installed for every repository, the hub's data folder, and `gm` itself.
+
+| Flag | Meaning |
+|---|---|
+| `--purge` | Also delete `.gittem/` and, when no other project uses the hub, its data folder (token, secrets store, caches, history). Lists them and asks first. |
+| `--yes` | Don't ask before `--purge` deletes |
+| `--hub <URL>` | The hub to leave (default `GITTEM_HUB`, else `http://127.0.0.1:7420`) |
+
 ## `gm init`
 
 Start a new project here (or in `PATH`): `git init -b main`, `.gittem/project.yaml`, `.gittem/checks.yaml` (empty, with an example), `AGENTS.md`, `CLAUDE.md` (which imports `AGENTS.md`) and `.gitignore`, then add it to the hub. Existing files are never overwritten. A folder that already has code is onboarded instead (see `gm onboard`); a folder that is already a gittem project just reports its status.
@@ -172,6 +190,20 @@ gm hub --listen 0.0.0.0:7420 --repo ~/src/my-repo   # reachable from other machi
 ```
 
 The hub prints the GUI URL with the token. Anyone with the token can run commands on your nodes.
+
+| Subcommand | Does |
+|---|---|
+| `gm hub install [flags]` | Starts the hub now and at every login, with the flags above: a launchd agent on macOS (`~/Library/LaunchAgents/com.gittem.hub.plist`), a systemd user unit on Linux (`~/.config/systemd/user/gittem-hub.service`). It restarts after a crash. Replaces a hub already running on the port. The token isn't written to the file. |
+| `gm hub uninstall` | Stops it and no longer starts it at login. Its data stays. |
+| `gm hub stop` | Stops the hub on this machine, however it was started |
+| `gm hub status` | The version, address, process and projects of the hub running here, and whether it starts at login. Exits 1 when none runs. |
+
+`uninstall`, `stop` and `status` take `--port` (default 7420).
+
+```sh
+gm hub install                                  # the hub gm up started, from now on at every login
+gm hub install --team-listen 100.64.0.5:7421    # with the flags you'd give gm hub
+```
 
 ## `gm node`
 

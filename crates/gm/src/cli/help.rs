@@ -4,7 +4,7 @@ use clap::CommandFactory;
 
 /// Every command, by what it's for. A test keeps this and the commands in step.
 const GROUPS: &[(&str, &[&str])] = &[
-    ("Setup", &["up", "init", "onboard", "context"]),
+    ("Setup", &["up", "down", "init", "onboard", "context"]),
     ("Code", &["explore", "notes", "docs", "design", "deps", "sbom", "index", "tool"]),
     (
         "Your change",

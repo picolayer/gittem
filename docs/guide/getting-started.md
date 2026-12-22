@@ -94,9 +94,13 @@ The hub serves its GUI at http://127.0.0.1:7420. The first visit asks for the to
 
 Press ⌘K to search. Pages that show sample data (previews of planned features) are hidden unless you turn on **Settings → Show previews**.
 
+## Start the hub at login
+
+`gm up` starts the hub in the background, and a restart of the machine ends it. `gm hub install` starts it at every login. `gm hub status` says whether it runs, and `gm hub stop` stops it. See [`gm hub`](../reference/cli.md#gm-hub).
+
 ## Undo it
 
-`gm context install claude --remove` takes the hooks out (or uninstall the plugin). Delete the `gittem` entry from `.mcp.json` and the `.gittem/` folder. Stop the hub with `pkill -f "gm hub --listen 127.0.0.1:7420"`, remove `~/.local/bin/gm` and `~/.local/bin/gittem`, and `rm -r ~/.gittem` for the hub's data.
+`gm down` in the repository takes gittem out of it: the hub forgets it (and stops when it was the last project), and gittem's entries leave `.mcp.json` and the agent settings. It lists what is left, such as `.gittem/` and the hub's data, with the command that removes each; `gm down --purge` deletes those too, after asking. A Claude Code plugin is removed with `/plugin`.
 
 ## More ways to run it
 

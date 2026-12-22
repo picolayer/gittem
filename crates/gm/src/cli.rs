@@ -1,7 +1,6 @@
 //! The command line: every `gm` command and its arguments, as clap parses them. The
 //! submodules run the longer commands; `main` runs the rest.
 
-use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
@@ -257,26 +256,12 @@ pub(super) enum Cmd {
     /// Run a hub: the web GUI, API and code index.
     ///
     /// Run a hub: web GUI, API, code index, and the node coordinator.
+    #[command(args_conflicts_with_subcommands = true)]
     Hub {
-        /// Address to listen on. Use 0.0.0.0:7420 to let other machines join.
-        #[arg(long, default_value = "127.0.0.1:7420")]
-        listen: SocketAddr,
-        /// Repository to index and to sync to nodes.
-        #[arg(long)]
-        repo: Option<PathBuf>,
-        /// Access token (default: GITTEM_TOKEN or ~/.gittem/hub.token, created if missing).
-        #[arg(long)]
-        token: Option<String>,
-        /// Display name of the hub.
-        #[arg(long, default_value = "personal hub")]
-        name: String,
-        /// Also listen here for teammates' hubs (only signed team routes), e.g. your tailnet
-        /// address 100.x.y.z:7421 or 0.0.0.0:7421 on a trusted LAN.
-        #[arg(long)]
-        team_listen: Option<SocketAddr>,
-        /// The URL teammates use to reach the team listener, if not http://<team-listen>.
-        #[arg(long)]
-        team_url: Option<String>,
+        #[command(flatten)]
+        run: crate::hub_service::HubArgs,
+        #[command(subcommand)]
+        cmd: Option<crate::hub_service::HubCmd>,
     },
     /// Connect this machine to a hub, to run its jobs.
     ///
@@ -535,6 +520,23 @@ pub(super) enum Cmd {
         /// Don't install anything.
         #[arg(long)]
         no_install: bool,
+    },
+    /// Undo `gm up` in a repository.
+    ///
+    /// Undo `gm up` in a repository: the hub forgets it (and stops, when it has no other project),
+    /// and gittem's entries come out of .mcp.json and the repository's agent settings. Lists what
+    /// is left, with the command that removes each.
+    Down {
+        #[arg(default_value = ".", value_parser = folder)]
+        path: PathBuf,
+        #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420")]
+        hub: String,
+        /// Also delete .gittem/ and, when no other project uses the hub, its data folder. Asks first.
+        #[arg(long)]
+        purge: bool,
+        /// Don't ask before --purge deletes.
+        #[arg(long)]
+        yes: bool,
     },
     /// Sync and manage the project's secrets.
     ///

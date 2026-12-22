@@ -202,14 +202,16 @@ async fn ensure_hub(url: &str, token: &str, root: &Path) -> anyhow::Result<bool>
         return Ok(false);
     }
     let listen = url.trim_start_matches("http://").trim_end_matches('/').to_string();
-    let log = crate::files::append_private(&crate::sysdetect::gittem_dir().join("hub.log"))?;
-    Command::new(std::env::current_exe()?)
-        .args(["hub", "--listen", &listen, "--repo"])
-        .arg(root)
-        .stdin(Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log)
-        .spawn()?;
+    if !crate::hub_service::start_installed(&listen) {
+        let log = crate::files::append_private(&crate::sysdetect::gittem_dir().join("hub.log"))?;
+        Command::new(std::env::current_exe()?)
+            .args(["hub", "--listen", &listen, "--repo"])
+            .arg(root)
+            .stdin(Stdio::null())
+            .stdout(log.try_clone()?)
+            .stderr(log)
+            .spawn()?;
+    }
     for _ in 0..100 {
         tokio::time::sleep(Duration::from_millis(100)).await;
         if up(&client).await.is_ok_and(|r| r.status().is_success()) {

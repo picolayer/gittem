@@ -106,7 +106,8 @@ Say, briefly:
 - What you installed and wrote: `gm` (if you installed it), `.gittem/project.yaml`, `.mcp.json`, the hooks file if any, and `.gittem/project.yaml` in each repository you added in step 7. Suggest committing `.gittem/project.yaml` and `.mcp.json` so teammates get the same setup.
 - That the hub runs in the background, logging to `~/.gittem/hub.log`, and that its web GUI is at http://127.0.0.1:7420 (the first visit asks for the token in `~/.gittem/hub.token`).
 - That a new agent session picks up the MCP server and hooks. In Claude Code, they may need to approve the server in `/mcp`.
-- How to undo it: `gm context install <agent> --project --remove` for the hooks; delete the `gittem` entry from `.mcp.json`; delete `.gittem/` (here and in each repository added in step 7); stop the hub with `pkill -f "gm hub --listen 127.0.0.1:7420"`; `rm ~/.local/bin/gm ~/.local/bin/gittem`; `rm -r ~/.gittem` for the hub's data.
+- That a restart of the machine ends the hub, and `gm hub install` starts it at every login: **ask** whether they want that.
+- How to undo it: `gm down` in each repository. It lists what it leaves, with the command that removes each.
 
 ## Using gittem from now on
 

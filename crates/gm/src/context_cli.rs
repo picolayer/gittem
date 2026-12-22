@@ -17,7 +17,7 @@ mod hooks;
 mod mcp_here;
 mod needs;
 mod patience;
-mod setup;
+pub mod setup;
 mod shell;
 
 pub use setup::{hooks_file, install};

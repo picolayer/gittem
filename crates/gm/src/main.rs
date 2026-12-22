@@ -26,6 +26,7 @@ mod design;
 mod design_issues;
 mod diagnostics;
 mod docs;
+mod down;
 mod effects;
 mod failures;
 mod files;
@@ -35,6 +36,7 @@ mod github;
 mod github_cli;
 mod history;
 mod hub;
+mod hub_service;
 mod impact;
 mod imports;
 mod index;
@@ -117,7 +119,9 @@ async fn run() -> anyhow::Result<()> {
             }
             Ok(())
         }
-        Cmd::Hub { listen, repo, token, name, team_listen, team_url } => {
+        Cmd::Hub { cmd: Some(cmd), .. } => std::process::exit(hub_service::run(cmd).await?),
+        Cmd::Hub { run, cmd: None } => {
+            let hub_service::HubArgs { listen, repo, token, name, team_listen, team_url } = run;
             hub::run(hub::HubArgs { listen, repo, token, name, team_listen, team_url }).await
         }
         Cmd::Node { hub, token, name, kind, workdir, labels } => {
@@ -359,6 +363,7 @@ async fn run() -> anyhow::Result<()> {
             let root = up::git_root(&cwd).unwrap_or(cwd);
             std::process::exit(secrets::run(&root, stage, redact, &command)?);
         }
+        Cmd::Down { path, hub, purge, yes } => down::run(down::DownArgs { path, hub, purge, yes }).await,
         Cmd::Up { path, hub, yes, no_install } => up::run(up::UpArgs { path, hub, yes, no_install }).await,
         Cmd::Coverage { repo, affected, base, history, json } => quality::coverage(repo, affected, base, history, json),
         Cmd::Test { affected, repo, base, rev, cmd, depth, plan, json, flaky } => {

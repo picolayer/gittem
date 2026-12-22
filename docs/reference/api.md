@@ -95,7 +95,7 @@ interface Symbol {
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/hub` | `{ name, version, repo: { path, name } \| null, projects: Project[], default_project: string \| null, started_at, token_hint }` (`repo` is the default project) |
+| GET | `/api/hub` | `{ name, version, pid, repo: { path, name } \| null, projects: Project[], default_project: string \| null, started_at, token_hint }` (`repo` is the default project) |
 | GET | `/api/projects` | `{ default: string \| null, projects: Project[] }` |
 | POST | `/api/projects` | body `{ path: string, name?: string }` → `201 Project` (indexing starts in the background). `400 { error }` if the path is not absolute, doesn't exist, is a file, or is `/` or the home folder itself; `409 { error }` if already added. `~/` is expanded. |
 | DELETE | `/api/projects/:id` | `Project`. Only forgets the project; never touches files. |

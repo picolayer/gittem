@@ -167,6 +167,7 @@ async fn hub_info(State(hub): State<SharedHub>) -> Response {
     Json(json!({
         "name": hub.name,
         "version": crate::VERSION,
+        "pid": std::process::id(),
         "repo": repo,
         "projects": hub.project_views(),
         "default_project": hub.default_project_id(),
