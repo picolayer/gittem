@@ -169,6 +169,8 @@ Ideas worth taking, with their source:
 - Context modes, such as planning without edit tools (Serena).
 
 Ideas not to take:
+- Teaching a model the code by adjusting its weights, such as a LoRA per repository. Weights hold the general picture and lose exact details, go stale at every commit, and belong to one model. An index rebuilt at each commit gives exact answers to any model.
+- Shrinking the code itself for the model, by minifying or renaming. Names carry the meaning. Signatures, references and tests are the smaller view that keeps it.
 - Blocking Read and Grep by default (gortex), or after a few reads in a row (Serena).
 - Hooks that only say a tool exists (Graphify).
 - Search over generated wiki pages (repowise).

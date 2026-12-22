@@ -228,6 +228,34 @@ Large repositories end up writing their own guards: rules that read the code's s
 | I19 | **Setup that silently stopped working** ([#74](https://github.com/picolayer/gittem/issues/74)) | Commit hooks git no longer runs, and agent rules that never load: paths that match nothing, settings the agent ignores. Includes a bug: Agent context doesn't read `.claude/rules`. | 1 | planned |
 | I20 | **Lessons from incidents** ([#75](https://github.com/picolayer/gittem/issues/75)) | Imports postmortems and incident write-ups as `lesson` notes on the code they name, and suggests a rule when the same cause comes up twice. With R10 and I11. | 1, 2 | planned |
 
+### Product and app structure (December 2026)
+
+From a review of the product's direction. The app's own steps are in [how the app is organized](../ux/app-structure.md#where-it-goes-next).
+
+| # | Item | What it does | Stage | Status |
+|---|---|---|---|---|
+| U1 | **Eight groups, one question each** | The sidebar is organized by what people ask: Home, Work, Agents, Code, Health, Ship, Machines, Settings. | 1 | built |
+| U2 | **Home as an inbox** | One list, most urgent first: approvals, reviews asked of you, failed CI, conflicts, overlapping agents, disks nearly full. The first version uses what the hub already knows. | 1 | planned |
+| U3 | **The intent page** | The core screen for [intents](02-work-and-review.md#61-intents-not-prs-b1), first on sample data. | 1, 2 | planned |
+| U4 | **Everything links** | Error, deploy, intent, pull request, worktree and symbol, each a link to the others. | 1, 2 | built in part |
+| U5 | **Phone layout for four jobs** | Inbox, agents, guided review, deploy or rollback, in the browser until the [mobile app](03-agents-and-devices.md#77-mobile-app-c7). | 1, 2 | planned |
+| U6 | **Ask an agent from any screen** | ⌘K runs actions as well as opening pages, and hands what's on screen to an agent. | 1 | planned |
+| L1 | **The website in the app's words** | "What you get" uses the app's groups. Three short columns say what works locally today, and what the team hub and the cloud will add. | 1 | planned |
+| L2 | **Worked examples on the website** | Two or three, with real commands and measured numbers: reading code by symbol; two agents and one conflict; a laptop that closes while another machine carries on. The last one waits until it works. | 1 | planned |
+| I21 | **The next integrations** | Tailscale, GitLab and Forgejo, and what agents cost ([order and reasons](07-integrations.md#112-first-party-integrations-f2)). | 1 | planned |
+
+**More from git itself.** gittem keeps git for storage and adds what git leaves out: diffs and merges by meaning, an index rebuilt from every commit, the reason for a change, coordination while work is in progress, and checks attached to the change. Git already has parts of this that few people use:
+
+| # | Item | What it does | Stage | Status |
+|---|---|---|---|---|
+| V1 | **Merges that understand syntax** | Resolves conflicts that are only textual, such as two imports added in the same place, with a syntax-aware merge driver. Remembers how a person resolved one (`git rerere`) and offers it in the next worktree. Feeds I8. | 1 | planned |
+| V2 | **What changed since I reviewed** | After a rebase or a fix-up, only what is new to the reviewer (`git range-diff`), not the whole diff again. | 1, 2 | planned |
+| V3 | **Who wrote it, and why, in git** | The agent, session and reason of a commit as trailers or git notes, so `why` still answers without the hub. | 1 | planned |
+| V4 | **Snapshots to go back to** | The state of a worktree saved to a hidden ref before a risky step, and restored with one command. Jujutsu shows how much safer this makes experiments. | 1 | planned |
+| V5 | **Smaller checkouts** | A worktree or node gets only the folders its task needs (partial clone, sparse checkout). | 1, 2 | planned |
+| V6 | **Find the commit that broke it** | `git bisect run` with the affected tests, on a spare machine. | 1 | planned |
+| V7 | **Extensions a repository brings along** | Git's hooks, drivers and helpers never set themselves up in a clone, so an agent in a fresh sandbox has none. The repository declares them, a person trusts them once, and `gm up` installs them. Part of [#3](https://github.com/picolayer/gittem/issues/3). | 1 | planned |
+
 ---
 
 ## 15. Targets

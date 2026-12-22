@@ -2,7 +2,7 @@
 
 **Vision** · [gittem.com](https://gittem.com) · [github.com/picolayer/gittem](https://github.com/picolayer/gittem)
 
-Status: **Draft v0.7** · Last updated: 2026-12-14 · License: MIT
+Status: **Draft v0.7** · Last updated: 2026-12-21 · License: MIT
 
 This is the central document. It covers the thesis, pillars, goals and users. Each area has its own spec document, listed below.
 
@@ -23,6 +23,7 @@ This is the central document. It covers the thesis, pillars, goals and users. Ea
 | [From change to merge](spec/11-change-to-merge.md) | [§17](spec/11-change-to-merge.md#17-from-change-to-merge) From change to merge: CI waits, verification, benchmarks |
 | [Generated code](spec/12-generated-code.md) | [§18](spec/12-generated-code.md#18-generated-code) Generated code: regenerating in order without a deploy, conflicts, parallel migrations |
 | [Architecture docs](spec/13-architecture-docs.md) | [§19](spec/13-architecture-docs.md#19-architecture-docs-that-stay-true) Architecture docs that stay true: claims checked against code, infrastructure and what's deployed |
+| [App structure](ux/app-structure.md) | How the app is organized: eight groups, one question each, and where the inbox and the intent page fit |
 | [Context engine](spec/14-context-engine.md) | [§20](spec/14-context-engine.md#20-the-context-engine) The context engine: notes anchored anywhere in the tree, context pushed at the moment it's needed, and benchmarks against the other context tools |
 
 ---
@@ -43,6 +44,8 @@ Code is now increasingly written by **agents and tools**. They need a platform t
 - it **lets agents act safely on their own**
 - it **ships and previews work end to end**
 - it **plugs into every tool a team already uses**
+
+These have to be **built in, not bolted on**. Code search, conflict prediction, health, security and a pool of machines are usually added to a git host later, through CI, and each one rebuilds its own picture of the code. In gittem they read one shared index, so a change already knows what it reaches, whose work it collides with and which tests to run.
 
 **gittem is an open-source, agent- and tooling-first code platform.** The core of the platform is **integrations**, together with an easy way for a team's agents to organize their own process and the company's. gittem is the missing piece between **local tooling** (uv, ty, ruff, cargo, oxc, gopls) and **highly integrated cloud tooling**, and it stays 100% compatible with stock `git`.
 
@@ -222,6 +225,8 @@ Initial ecosystems: **Rust, Python, TypeScript/JavaScript, Go.**
 | **Product person** | Ask for things in Slack or Linear, compare live variants (web and mobile), pick one, track it to production. |
 | **Platform team** | Connect the internal ADE, define structure and risk rules, playbooks, artifact and deploy policy. |
 
+**Who first:** people and teams who run several coding agents at once. They meet the gaps first: agents that collide, tokens spent on reading whole files, CI nobody can wait for. For them the two things to be best at are **predicting conflicts between work in progress** and **reading code by symbol**.
+
 ---
 
 ---
@@ -240,6 +245,8 @@ Principles for the path:
 
 - **Same binary, same data model at every stage.** Moving from local, to team hub, to cloud is replication, not a re-setup. Nothing is lost when switching.
 - **GitHub is a first-class citizen until people choose otherwise.** gittem reads from and writes to GitHub: PRs, checks, review comments, issues and Actions runners.
+- **Some things have to match GitHub before stage 3 is worth switching to:** hosting, pull requests, review, issues, permissions, single sign-on and webhooks; reliability people trust with their main repository; and a way to bring years of issues, workflows and integrations along. New features don't make up for a gap here.
+- **Each stage ships a short list, well.** The pillars above are the direction. They aren't a checklist for any one stage.
 - **Switching is one command, and reversible.** `gm migrate --to cloud` moves the repos and their links. GitHub can stay as a two-way mirror for as long as a team wants.
 
 ## Roadmap at a glance

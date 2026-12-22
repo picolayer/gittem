@@ -64,6 +64,14 @@ Events are what make **proactive, independent agents** possible. Agents don't on
 | **Spec systems** | AEL, Spec Kit, OpenSpec, Kiro-style, default | Spec adapters ([§6.2](02-work-and-review.md#62-spec-driven-development-b2)) |
 | **Terminal multiplexers** | Rex first, then tmux and zellij | An intent opens as a ready-made session, cloud workspaces show up as attachable hosts, and events flow both ways ([§11.7](#117-terminal-multiplexers-rex-f2)) |
 
+**Next, in order.** GitHub is built ([§11.8.1](#1181-mirror-mode-built)). The first three after it help one person with several machines, before there is a team hub:
+
+1. **Tailscale:** find your machines on the tailnet and join them as nodes, with no port open to anyone else.
+2. **GitLab and Forgejo** as origins, in the same mirror mode. Gitea and Bitbucket after them.
+3. **What agents cost:** tokens and money per session, worktree and pull request, read from the logs agents keep on the machine. gittem doesn't sit between an agent and its model ([§11.4](#114-ades-what-people-like-and-what-gittem-should-do-about-it-f4)).
+
+Candidates after that, for what the table doesn't name: phone alerts through ntfy or Pushover; PagerDuty, incident.io and OpenTelemetry; Buildkite and CircleCI runs in the mirror; Turborepo's remote cache; Figma; Notion. Each waits until someone needs it.
+
 ### 11.3 Integration SDK (F3)
 
 - SDKs in Go, TS, Python and Rust.
