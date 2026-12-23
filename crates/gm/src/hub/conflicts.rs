@@ -21,6 +21,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 
 pub mod breaks;
+mod generated;
 pub mod migrations;
 pub mod now;
 
@@ -99,6 +100,8 @@ pub struct ConflictReport {
     pub work: Vec<Work>,
     pub overlaps: Vec<Overlap>,
     pub hotspots: Vec<Hotspot>,
+    /// Generated files several change, written again after the merge: no conflict.
+    pub regenerated: Vec<generated::Regenerated>,
     /// path → ids of work changing it, for "who else is editing this file".
     pub in_flight: BTreeMap<String, Vec<String>>,
     /// Work that removes a definition other work starts using.
@@ -738,10 +741,16 @@ pub fn compute(
             in_flight.entry(f.clone()).or_default().push(it.work.id.clone());
         }
     }
+    let mut shared: Vec<&str> = in_flight.iter().filter(|(_, ids)| ids.len() > 1).map(|(p, _)| p.as_str()).collect();
+    shared.extend(work.iter().flat_map(|w| w.base_conflicts.iter().map(String::as_str)));
+    let outputs = generated::Outputs::of(root, &shared);
+    for w in &mut work {
+        w.base_conflicts.retain(|p| !outputs.settles(p));
+    }
     let idx: HashMap<&str, usize> = items.iter().enumerate().map(|(i, it)| (it.work.id.as_str(), i)).collect();
     let mut pairs: BTreeMap<(usize, usize), Vec<FileOverlap>> = BTreeMap::new();
     for (path, ids) in &in_flight {
-        if ids.len() < 2 || ids.len() > 25 {
+        if ids.len() < 2 || ids.len() > 25 || outputs.settles(path) {
             continue;
         }
         for x in 0..ids.len() {
@@ -802,10 +811,11 @@ pub fn compute(
         items.iter().zip(&diffs).filter(|(_, d)| d.mass).map(|(it, _)| it.work.id.as_str()).collect();
     let mut hotspots: Vec<Hotspot> = in_flight
         .iter()
+        .filter(|(p, _)| !outputs.settles(p))
         .filter_map(|(p, ids)| {
             let ids: Vec<String> = ids.iter().filter(|i| !mass.contains(i.as_str())).cloned().collect();
             (ids.len() >= 3).then(|| {
-                let (kind, advice) = hotspot_kind(p);
+                let (kind, advice) = outputs.advice(p).map_or_else(|| hotspot_kind(p), |a| ("generated", a));
                 Hotspot { path: p.clone(), work: ids, kind, advice }
             })
         })
@@ -817,6 +827,7 @@ pub fn compute(
         ids.retain(|i| !mass.contains(i.as_str()));
     }
     in_flight.retain(|_, ids| !ids.is_empty());
+    let regenerated = outputs.list(&in_flight);
 
     let ids: Vec<&str> = items.iter().map(|it| it.work.id.as_str()).collect();
     let breaks = breaks::find(&ids, &diffs, defined);
@@ -832,6 +843,7 @@ pub fn compute(
         work,
         overlaps,
         hotspots,
+        regenerated,
         in_flight,
         breaks,
         twins,

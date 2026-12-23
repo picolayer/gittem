@@ -888,7 +888,7 @@ Without `paths`: your own work (found from the directory `gm mcp` runs in), the 
 
 `drops_changes_of_target` asks about each file you delete or mostly rewrite that the target changed after your branch started ([`gm base`](cli.md#gm-base)), merged in or not.
 
-`migrations` are [database migrations in the place of another](../guide/in-flight.md#parallel-migrations); `in` is a branch name when the other one has merged already.
+`regenerated_on_merge` lists generated files several change that [`gm generate --merges on`](cli.md#gm-generate) writes again after a merge; it's there only when there are some. `migrations` are [database migrations in the place of another](../guide/in-flight.md#parallel-migrations); `in` is a branch name when the other one has merged already.
 
 With `paths`, `{"target":…, "paths":{"src/client.ts":[…who is changing it…]}}`. While the first pass is still running it returns `{"pending": …}`: try again in a few seconds.
 

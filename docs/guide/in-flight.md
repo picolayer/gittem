@@ -81,6 +81,7 @@ The old URL `/forge` redirects here.
 - **Needs a rebase:** work whose target branch already changed the same lines since it started.
 - **Hotspots:** files that three or more pieces of work change, with advice for the kind of file (lockfile, changelog, generated file, registry, migration, plain file).
 - **Breaks:** work that removes or renames a function, class or constant that other work starts using. Both merge cleanly, and the second one doesn't build. Also here: two that add the same new name, and [parallel migrations](#parallel-migrations).
+- **Regenerated on merge** (under Hotspots): generated files several pieces of work change, where [conflicts in them resolve themselves](checks.md#generated-code). They aren't counted as conflicts.
 - **In flight:** every piece of work and the files it changes, so you can see who is editing a file.
 
 A "piece of work" is a worktree (uncommitted edits and untracked files included) or an open pull request whose branch has been fetched. A worktree whose PR is already merged or closed, and that has no new uncommitted changes, is finished and left out. On the monorepo, that removed 17 finished worktrees and dropped "needs a rebase" from 19 to 11.

@@ -55,7 +55,7 @@ const VERSIONS: &[&str] = &[
 
 /// A recognized generator can write into a folder that holds other files (`out: .`): there only
 /// those that say they are generated are its own.
-pub(super) fn owns(root: &Path, r: &Ready, path: &str) -> bool {
+pub fn owns(root: &Path, r: &Ready, path: &str) -> bool {
     r.outputs.is_match(path) && (r.g.declared() || says_generated(root, path))
 }
 

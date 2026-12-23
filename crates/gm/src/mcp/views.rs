@@ -167,6 +167,12 @@ pub(super) fn conflicts_view(r: &Value, with_paths: bool) -> Value {
         out["breaks"] = json!(r["breaks"].as_array().map(|a| a.iter().take(15).map(|b| json!({ "removes": who(b["removes"].as_str().unwrap_or("")), "name": b["name"], "defined_in": b["defined_in"], "used_by": who(b["user"].as_str().unwrap_or("")), "at": b["used_at"] })).collect::<Vec<_>>()));
         out["both_add"] = json!(r["twins"].as_array().map(|a| a.iter().take(15).map(|t| json!({ "name": t["name"], "a": who(t["a"].as_str().unwrap_or("")), "a_at": t["a_at"], "b": who(t["b"].as_str().unwrap_or("")), "b_at": t["b_at"] })).collect::<Vec<_>>()));
         out["migrations"] = json!(r["migrations"].as_array().map(|a| a.iter().take(15).map(|c| json!({ "a": who(c["a"].as_str().unwrap_or("")), "a_at": c["for_a"]["mine"], "a_fix": c["for_a"]["fix"], "b": c["b"].as_str().map_or_else(|| c["target"].clone(), who), "b_at": c["for_a"]["theirs"], "b_fix": c["for_b"]["fix"], "same": c["for_a"]["kind"], "of": c["for_a"]["parent"] })).collect::<Vec<_>>()));
+        // Said only where there are some: most repositories have none.
+        if let Some(a) = r["regenerated"].as_array().filter(|a| !a.is_empty()) {
+            let files: Vec<Value> =
+                a.iter().take(10).map(|g| json!({ "path": g["path"], "generator": g["generator"] })).collect();
+            out["regenerated_on_merge"] = json!(files);
+        }
         out["hotspots"] = json!(r["hotspots"].as_array().map(|a| a.iter().take(10).map(|h| json!({ "path": h["path"], "pieces_of_work": h["work"].as_array().map(|w| w.len()), "kind": h["kind"], "advice": h["advice"] })).collect::<Vec<_>>()));
     }
     out

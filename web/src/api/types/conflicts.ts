@@ -34,6 +34,13 @@ export interface Overlap {
   files: FileOverlap[]
 }
 
+/** A generated file several change: written again after the merge, so no conflict. */
+export interface Regenerated {
+  path: string
+  generator: string
+  work: string[]
+}
+
 export interface Hotspot {
   path: string
   work: string[]
@@ -105,6 +112,7 @@ export interface ConflictReport {
   work: ConflictWork[]
   overlaps: Overlap[]
   hotspots: Hotspot[]
+  regenerated?: Regenerated[]
   /** Removals other work starts using; older hubs don't send it. */
   breaks?: Break[]
   /** Pairs adding the same new name; older hubs don't send it. */

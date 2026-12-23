@@ -46,7 +46,8 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [ ] **UI tests and performance**: browser end-to-end tests, interaction budgets and flaky-test tracking for your apps (Roadmap preview).
 - [ ] **Proven on large open-source repos**: measure that gittem helps on big public codebases ([#2](https://github.com/picolayer/gittem/issues/2)).
 - [x] **Generated code**: `gm generate` runs the generators a change needs, in order; `--check` and `gm verify` name stale output, and `gm check` names a generated file edited by hand ([checks](guide/checks.md#generated-code)).
-- [ ] **Generated code from the branch's own services**: schemas from a producer started in the worktree (no deploy first), generated files regenerated instead of merged, outputs shared through the cache ([spec](spec/12-generated-code.md)).
+- [x] **Generated files that never conflict**: `gm generate --merges on` has git keep one side and the generator write the file again after a merge or rebase ([generated code](guide/checks.md#generated-code)).
+- [ ] **Generated code from the branch's own services**: schemas from a producer started in the worktree (no deploy first), outputs shared through the cache ([spec](spec/12-generated-code.md)).
 - [x] **Architecture docs checked against the code**: broken references to files, commands and names, references a change breaks (renames fixed), and services no doc names ([architecture docs](guide/architecture-docs.md)).
 - [ ] **Code grouped by flow**: `explore`'s results grouped by execution flow from real entry points, with optional local embeddings ([spec](spec/14-context-engine.md#204-user-stories)).
 - [ ] **Call graph with provenance**: every edge says how it was resolved; type checkers upgrade it; precision against compilers is published ([spec](spec/14-context-engine.md#204-user-stories)).

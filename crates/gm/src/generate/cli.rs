@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::run::{Ask, brief, some_of};
-use super::{CONFIG_FILE, Files, Mode, Outcome, Report, load, run};
+use super::{CONFIG_FILE, Files, Mode, Outcome, Report, load, merges, run};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -18,6 +18,16 @@ pub struct Args {
     /// Run every generator, not only the ones the change needs.
     #[arg(long, conflicts_with_all = ["names", "list"])]
     all: bool,
+    /// Turn on or off, for this repository: conflicts in generated files resolve themselves, and
+    /// their generators run once the merge or rebase is done.
+    #[arg(long, value_name = "on|off", value_parser = ["on", "off"], conflicts_with_all = ["names", "check", "list", "all"])]
+    merges: Option<String>,
+    /// What git runs for a generated file both sides changed.
+    #[arg(long, hide = true, num_args = 4, value_names = ["BASE", "OURS", "THEIRS", "PATH"])]
+    merge_driver: Option<Vec<String>>,
+    /// What the hooks run after a merge or rebase.
+    #[arg(long, hide = true)]
+    after_merge: bool,
     /// Compare with the merge-base of this ref (default: the base branch).
     #[arg(long)]
     base: Option<String>,
@@ -38,6 +48,9 @@ fn top(repo: &Path) -> anyhow::Result<PathBuf> {
 /// The report for a checkout, as whoever asks may see it.
 pub fn report(root: &Path, ask: &Ask, agent: bool, log: &dyn Fn(&str)) -> Result<Report, String> {
     let found = load(root, &Files::read(root), agent)?;
+    if ask.mode == Mode::Write {
+        merges::refresh(root, &found.generators);
+    }
     let mut r = run(root, &found.generators, ask, log)?;
     r.note = found.note;
     Ok(r)
@@ -52,6 +65,9 @@ pub fn main(a: Args) -> anyhow::Result<i32> {
     };
     let ask = Ask { mode, names: &a.names, all: a.all, base: a.base.as_deref() };
     let agent = crate::secrets::detect_agent().is_some();
+    if a.merges.is_some() || a.merge_driver.is_some() || a.after_merge {
+        return merging(&root, &a, agent);
+    }
     let r = report(&root, &ask, agent, &|s| eprintln!("{s}")).map_err(|e| anyhow::anyhow!(e))?;
     if a.json {
         println!("{}", serde_json::to_string_pretty(&r)?);
@@ -59,6 +75,32 @@ pub fn main(a: Args) -> anyhow::Result<i32> {
         print!("{}", text(&r, mode));
     }
     Ok(if r.ok { 0 } else { 1 })
+}
+
+fn merging(root: &Path, a: &Args, agent: bool) -> anyhow::Result<i32> {
+    if agent && a.merges.is_some() {
+        anyhow::bail!("this changes the repository's git configuration and hooks: a person turns it on or off");
+    }
+    if a.merges.as_deref() == Some("off") {
+        merges::off(root)?;
+        println!("Off: git merges generated files as any other. Its configuration and hooks are as they were.");
+        return Ok(0);
+    }
+    let all = load(root, &Files::read(root), agent).map_err(|e| anyhow::anyhow!(e))?.generators;
+    if let Some(d) = &a.merge_driver {
+        let four: [&str; 4] = d.iter().map(String::as_str).collect::<Vec<_>>().try_into().unwrap_or_default();
+        return merges::drive(root, &all, four);
+    }
+    if a.after_merge {
+        merges::after(root, &all)?;
+        return Ok(0);
+    }
+    let left = merges::on(root, &all)?;
+    println!(
+        "On, for this clone and its worktrees: a conflict in a generated file keeps one side, and its generator runs once the merge or rebase is done. `gm generate --merges off` undoes it."
+    );
+    left.iter().for_each(|l| println!("To do: {l}."));
+    Ok(0)
 }
 
 fn list_line(o: &Outcome) -> String {

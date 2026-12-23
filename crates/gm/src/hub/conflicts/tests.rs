@@ -208,3 +208,40 @@ fn migrations_on_one_parent_are_caught_in_flight() {
     assert!(crate::migrations::against_base(&stock, "main").is_empty());
     std::fs::remove_dir_all(&d).ok();
 }
+
+#[test]
+fn generated_files_are_listed_apart_where_merges_regenerate_them() {
+    let d = std::env::temp_dir().join(format!("gm-regenerated-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(d.join(".gittem")).unwrap();
+    let d = d.canonicalize().unwrap();
+    git(&d, &["init", "-q", "-b", "main"]);
+    let yaml =
+        "generators: [{name: titles, run: cp books.txt titles.txt, inputs: [books.txt], outputs: [titles.txt]}]\n";
+    for (f, t) in [(crate::generate::CONFIG_FILE, yaml), (".gitignore", "wt-*\n"), ("titles.txt", "a\n")] {
+        std::fs::write(d.join(f), t).unwrap();
+    }
+    git(&d, &["add", "-A"]);
+    git(&d, &["commit", "-qm", "init"]);
+    for name in ["one", "two", "three"] {
+        let at = d.join(format!("wt-{name}"));
+        git(&d, &["worktree", "add", "-q", "-b", name, at.to_str().unwrap()]);
+        std::fs::write(at.join("titles.txt"), name).unwrap();
+    }
+    let report = |project: &str| {
+        let base = crate::hub::worktrees::default_branch(&d);
+        let wts: Vec<Worktree> = crate::hub::worktrees::list(&d)
+            .iter()
+            .map(|l| crate::hub::worktrees::inspect(l, base.as_deref(), None))
+            .collect();
+        compute(&format!("{project}-{}", d.display()), &d, base.as_deref(), &wts, &[], &|_| 0)
+    };
+    let r = report("off");
+    assert_eq!((r.overlaps.len(), r.regenerated.len()), (3, 0));
+    assert!(r.hotspots[0].advice.contains("generator `titles`"), "{}", r.hotspots[0].advice);
+    let all = crate::generate::load(&d, &crate::generate::Files::read(&d), false).unwrap().generators;
+    crate::generate::merges::on(&d, &all).unwrap();
+    let r = report("on");
+    assert!(r.overlaps.is_empty() && r.hotspots.is_empty(), "{:?}", r.overlaps);
+    assert_eq!((r.regenerated[0].path.as_str(), r.regenerated[0].work.len()), ("titles.txt", 3));
+    std::fs::remove_dir_all(&d).ok();
+}

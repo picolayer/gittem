@@ -672,6 +672,7 @@ The hub does the same continuously for every worktree it watches, with type chec
 
 ```
 gm generate [NAME…] [--all] [--check | --list] [--base REF] [--repo DIR] [--json]
+gm generate --merges on|off
 ```
 
 Runs the generators whose inputs the change touches, each after the ones that write what it reads. They come from [`.gittem/generate.yaml`](config.md#generateyaml) and from the configuration of common ones (buf, sqlc, GraphQL Code Generator, OpenAPI clients, Prisma).
@@ -696,6 +697,16 @@ api-client: `web/src/api.ts` is out of date (the branch changes `api/openapi.jso
 ```
 
 [`gm verify`](#gm-verify) runs it when the change reaches a generator, unless a CI step does. Files git ignores are written but never out of date, since nobody commits them. A recognized generator whose program isn't installed is said not to have run, and doesn't fail the check; a declared one does. A generator that writes something different each time (a timestamp) is always out of date: make it stop.
+
+**`--merges on`** makes conflicts in generated files resolve themselves, in this clone and its worktrees. When both sides of a merge or rebase changed an output, git keeps one side and goes on. Once the merge or rebase is done, `gm generate` writes the file from the merged inputs, stages it, and prints the command that commits it:
+
+```
+gm generate: regenerated `web/src/api.ts` from the merged inputs and staged it. Commit it: `git commit --amend --no-edit`
+```
+
+It is off until a person turns it on; an agent is refused. Nothing is committed to the repository: it writes a marked block in `.git/info/attributes`, the merge driver `gittem-generated` in the clone's git configuration, and a marked block in the `post-merge` and `post-rewrite` hooks, before what they already do. Where `core.hooksPath` sends hooks elsewhere, or a hook isn't a shell script, it prints the line to add. `--merges off` takes out what it wrote and nothing else. The list of files follows the generators each time `gm generate` runs.
+
+What it doesn't do: a file one side deleted still conflicts, as does a conflict in the generator's inputs. After you resolve one of those and commit, git runs no `post-merge` hook: run `gm generate`. Until the generator has run, `gm generate` counts the file as stale and `gm check` fails on it. In a rebase, commits before the last keep one side's version. With recognized generators, only files that say they're generated are treated this way; the others merge as usual.
 
 `gm check` reports a generated file [edited by hand](checks.md#generated-files). The MCP tool is [`generate`](mcp.md#tools-made-of-commands).
 

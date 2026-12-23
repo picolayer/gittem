@@ -280,3 +280,93 @@ fn an_output_edited_by_hand_names_its_generator() {
     let rep = crate::checks::run(&r.0, crate::checks::Mode::Change, Some("main")).unwrap();
     assert!(crate::checks::render(&rep).contains("generated files weren't checked"));
 }
+
+#[test]
+fn conflicts_in_outputs_resolve_themselves_where_it_is_on() {
+    let r = library("merges");
+    r.git(&["checkout", "-q", "main"]);
+    r.write(".git/hooks/post-merge", "#!/bin/sh\nexit 0\n");
+    r.write(".git/info/attributes", "*.bin -diff\n");
+    assert!(merges::on(&r.0, &r.all()).unwrap().is_empty());
+    merges::on(&r.0, &r.all()).unwrap();
+    let hook = r.read(".git/hooks/post-merge");
+    assert_eq!(hook.matches("generate --after-merge").count(), 1, "twice is once: {hook}");
+    assert!(hook.starts_with("#!/bin/sh\n# >>>") && hook.ends_with("exit 0\n"));
+    assert_eq!(r.git(&["check-attr", "merge", "client/api.txt"]).trim(), "client/api.txt: merge: gittem-generated");
+    // The driver itself, as git calls it: ours stays, and the generator is owed a run.
+    assert_eq!(merges::drive(&r.0, &r.all(), ["b", "o", "t", "client/api.txt"]).unwrap(), 0);
+    assert_eq!(r.states(Mode::List), [s("schema", "current"), s("client", "needed")]);
+    let rep = crate::checks::run(&r.0, crate::checks::Mode::Change, Some("main")).unwrap();
+    assert!(rep.checks[0].violations[0].message.contains("a merge took one side"));
+    r.go(Mode::Write, &[]);
+    assert!(merges::pending(&r.0).is_empty());
+    // A file no generator writes is merged as git does it.
+    for (f, t) in [("b", "1\n2\n3\n"), ("o", "one\n2\n3\n"), ("t", "1\n2\nthree\n")] {
+        r.write(f, t);
+    }
+    assert_eq!(merges::drive(&r.0, &r.all(), ["b", "o", "t", "readme.md"]).unwrap(), 0);
+    assert_eq!(r.read("o"), "one\n2\nthree\n");
+    merges::off(&r.0).unwrap();
+    assert_eq!(r.read(".git/hooks/post-merge"), "#!/bin/sh\nexit 0\n");
+    assert_eq!(r.read(".git/info/attributes"), "*.bin -diff\n");
+    assert!(!r.0.join(".git/hooks/post-rewrite").exists() && !merges::installed(&r.0));
+}
+
+/// Not a test: git runs this one as `gm generate …` in the test below.
+#[test]
+fn stands_in_for_gm() {
+    #[derive(clap::Parser)]
+    struct Gm {
+        #[command(flatten)]
+        args: cli::Args,
+    }
+    let Ok(args) = std::env::var("GM_GENERATE_TEST_ARGS") else { return };
+    let args: Vec<&str> = args.split('\n').collect();
+    let code = cli::main(<Gm as clap::Parser>::parse_from(args).args).unwrap();
+    std::process::exit(code);
+}
+
+#[test]
+fn a_merge_and_a_rebase_go_through_and_regenerate() {
+    let r = library("rebase");
+    let exe = std::env::current_exe().unwrap();
+    r.write(
+        ".git/gm",
+        &format!(
+            "#!/bin/sh\nGM_GENERATE_TEST_ARGS=$(printf '%s\\n' \"$@\") exec '{}' --exact generate::tests::stands_in_for_gm\n",
+            exe.display()
+        ),
+    );
+    let gm = format!("sh '{}'", r.0.join(".git/gm").display());
+    // Two branches add a line at the same place of what is generated.
+    let branch = |name: &str, line: &str| {
+        r.git(&["checkout", "-q", "-b", name, "main"]);
+        r.write(&format!("api/{name}.txt"), line);
+        r.write("api/schema.txt", &format!("due\nisbn\n{line}"));
+        r.write("client/api.txt", &format!("client of due\nclient of isbn\nclient of {line}"));
+        r.commit();
+    };
+    let sources = TWO.replace("sort books.txt loans.txt >", "ls *.txt | grep -v schema | xargs sort >");
+    r.git(&["checkout", "-q", "main"]);
+    r.write(CONFIG_FILE, &sources);
+    r.commit();
+    branch("stock", "shelf\n");
+    branch("title", "title\n");
+    r.git(&["branch", "again"]);
+    let both = "client of due\nclient of isbn\nclient of shelf\nclient of title\n";
+    assert!(crate::git::run(&r.0, &["merge", "-q", "--no-edit", "stock"]).is_err(), "it conflicts without");
+    r.git(&["merge", "--abort"]);
+
+    merges::on_with(&r.0, &r.all(), &gm).unwrap();
+    r.git(&["merge", "-q", "--no-edit", "stock"]);
+    assert_eq!(r.read("client/api.txt"), both);
+    assert_eq!(r.git(&["diff", "--name-only"]), "", "what it wrote is staged");
+    r.git(&["commit", "-q", "--amend", "--no-edit"]);
+    assert!(r.go(Mode::Check, &[]).ok && merges::pending(&r.0).is_empty());
+
+    r.git(&["checkout", "-q", "again"]);
+    r.git(&["rebase", "-q", "stock"]);
+    assert_eq!(r.read("client/api.txt"), both);
+    assert_eq!(r.git(&["diff", "--cached", "--name-only"]).lines().count(), 2);
+    merges::off(&r.0).unwrap();
+}

@@ -93,9 +93,12 @@ impl Since {
 
 /// Why a generator has to run; none when its outputs are as it would write them, as far as can
 /// be told without running it.
-fn needs(r: &Ready, files: &Files, done: Option<&Record>, since: &Since) -> Option<String> {
+fn needs(r: &Ready, files: &Files, done: Option<&Record>, since: &Since, merged: &BTreeSet<String>) -> Option<String> {
     if files.matching(&r.outputs).next().is_none() {
         return Some("its outputs aren't there".into());
+    }
+    if merged.iter().any(|p| r.outputs.is_match(p)) {
+        return Some("a merge took one side of its output".into());
     }
     if let Some(d) = done {
         if d.inputs != inputs_hash(files, r) {
@@ -200,6 +203,7 @@ pub fn run(root: &Path, all: &[Ready], ask: &Ask, log: &dyn Fn(&str)) -> Result<
     }
     let wanted = wanted(all, &edges, ask.names);
     let mut since = Since::read(root, ask.base);
+    let merged = super::merges::pending(root);
     let before = (ask.mode == Mode::Check).then(|| Before::read(root, &files));
     let mut done: State = state(root);
     let mut fresh: Vec<(usize, Record)> = Vec::new();
@@ -224,7 +228,7 @@ pub fn run(root: &Path, all: &[Ready], ask: &Ask, log: &dyn Fn(&str)) -> Result<
             ms: None,
         };
         let named = ask.names.contains(&r.g.name);
-        let why = match needs(r, &files, done.get(&r.g.name), &since) {
+        let why = match needs(r, &files, done.get(&r.g.name), &since, &merged) {
             None if named || ask.all => Some("asked for".into()),
             // Nothing has run yet when listing: what an earlier one will write isn't there.
             None if ask.mode == Mode::List => before_it
@@ -279,6 +283,7 @@ pub fn run(root: &Path, all: &[Ready], ask: &Ask, log: &dyn Fn(&str)) -> Result<
                         // At once: a later one that fails doesn't make this one run again.
                         done.insert(r.g.name.clone(), rec);
                         save(root, &done);
+                        super::merges::settled(root, r);
                     } else {
                         fresh.push((i, rec));
                     }

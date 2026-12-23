@@ -15,6 +15,7 @@ pub mod cli;
 mod detect;
 pub mod edited;
 mod files;
+pub mod merges;
 mod order;
 mod run;
 #[cfg(test)]

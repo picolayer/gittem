@@ -382,33 +382,71 @@ function Body({
     )
   }
   if (tab === "hotspots") {
-    if (!r.hotspots.length)
+    const regenerated = r.regenerated ?? []
+    if (!r.hotspots.length && !regenerated.length)
       return (
         <Empty>No file is being changed by three or more pieces of work.</Empty>
       )
     return (
-      <ul className="flex flex-col divide-y rounded-xl border bg-card">
-        {r.hotspots.map((h) => (
-          <li key={h.path} className="flex flex-col gap-1.5 px-4 py-3">
-            <div className="flex min-w-0 items-baseline gap-3">
-              <Link
-                to={fileHref(h.path, 1)}
-                className="min-w-0 truncate font-mono text-[13px] hover:underline"
-              >
-                {h.path}
-              </Link>
-              <Badge variant="outline" className="shrink-0 text-[10px]">
-                {h.kind}
-              </Badge>
-              <span className="flex-1" />
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {h.work.length} pieces of work
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground">{h.advice}</p>
-          </li>
-        ))}
-      </ul>
+      <div className="flex flex-col gap-5">
+        {r.hotspots.length > 0 && (
+          <ul className="flex flex-col divide-y rounded-xl border bg-card">
+            {r.hotspots.map((h) => (
+              <li key={h.path} className="flex flex-col gap-1.5 px-4 py-3">
+                <div className="flex min-w-0 items-baseline gap-3">
+                  <Link
+                    to={fileHref(h.path, 1)}
+                    className="min-w-0 truncate font-mono text-[13px] hover:underline"
+                  >
+                    {h.path}
+                  </Link>
+                  <Badge variant="outline" className="shrink-0 text-[10px]">
+                    {h.kind}
+                  </Badge>
+                  <span className="flex-1" />
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {h.work.length} pieces of work
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">{h.advice}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+        {regenerated.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <SectionTitle>
+              Regenerated on merge · {regenerated.length}
+            </SectionTitle>
+            <p className="text-xs text-muted-foreground">
+              Several pieces of work change these. Git keeps one side and gm
+              generate writes them again from the merged inputs, so they
+              aren&apos;t conflicts.
+            </p>
+            <ul className="flex flex-col divide-y rounded-xl border bg-card">
+              {regenerated.map((g) => (
+                <li
+                  key={g.path}
+                  className="flex min-w-0 items-baseline gap-3 px-4 py-2.5"
+                >
+                  <Link
+                    to={fileHref(g.path, 1)}
+                    className="min-w-0 truncate font-mono text-[13px] hover:underline"
+                  >
+                    {g.path}
+                  </Link>
+                  <span className="text-xs text-muted-foreground">
+                    {g.generator}
+                  </span>
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                    {g.work.length} pieces of work
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
     )
   }
   return (

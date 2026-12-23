@@ -27,11 +27,19 @@ pub(super) fn add(root: &Path, r: &mut CheckReport, base: Option<&str>) {
         Ok(e) => e,
         Err(e) => return r.notes.push(format!("generated files weren't checked: {e}")),
     };
-    if edits.is_empty() || r.checks.iter().any(|c| c.def.id == ID) {
+    let waiting = crate::generate::merges::pending(root);
+    if edits.is_empty() && waiting.is_empty() || r.checks.iter().any(|c| c.def.id == ID) {
         return;
     }
     // A recognized generator may be set up in a way gittem misreads: it warns.
-    let declared = edits.iter().any(|e| e.generator.declared());
+    let declared = !waiting.is_empty() || edits.iter().any(|e| e.generator.declared());
+    let count = edits.len() + waiting.len();
+    let half = waiting.iter().map(|p| Violation {
+        path: p.clone(),
+        line: None,
+        excerpt: None,
+        message: "a merge took one side of it: run `gm generate` and commit what it writes".into(),
+    });
     let severity = if declared { "error" } else { "warn" };
     let mut from: Vec<String> = edits.iter().map(|e| e.generator.from.clone()).collect();
     from.dedup();
@@ -50,12 +58,13 @@ pub(super) fn add(root: &Path, r: &mut CheckReport, base: Option<&str>) {
         },
         status: "fail".into(),
         note: None,
-        files_checked: edits.len(),
-        violation_count: edits.len(),
+        files_checked: count,
+        violation_count: count,
         violations: edits
             .iter()
-            .take(MAX_VIOLATIONS)
             .map(|e| Violation { path: e.path.clone(), line: None, excerpt: None, message: e.say() })
+            .chain(half)
+            .take(MAX_VIOLATIONS)
             .collect(),
         known: None,
         idle: vec![],
@@ -63,7 +72,7 @@ pub(super) fn add(root: &Path, r: &mut CheckReport, base: Option<&str>) {
     });
     r.summary.checks += 1;
     r.summary.failed += 1;
-    r.summary.violations += edits.len();
+    r.summary.violations += count;
     if declared {
         r.summary.errors += 1;
         r.ok = Some(false);
