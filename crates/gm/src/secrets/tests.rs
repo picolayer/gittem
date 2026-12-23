@@ -44,6 +44,25 @@ fn reviewed_policy_is_origins() {
     assert_eq!(reviewed_policy(&work).map(|(_, r)| r).as_deref(), Some("origin/main"));
     sh(&work, &["remote", "set-head", "origin", "main"]);
     assert_eq!(reviewed_policy(&work).map(|(_, r)| r).as_deref(), Some("origin/main"));
+
+    // An agent's own branch, pushed and not reviewed, isn't taken for it: not because the
+    // checkout calls it the default branch, nor by a tag or a local branch named like origin's.
+    let merged = reviewed_policy(&work);
+    sh(&work, &["checkout", "-qb", "mine"]);
+    std::fs::write(work.join(POLICY_FILE), "stages: [production]\n").unwrap();
+    std::fs::write(work.join(".gittem/project.yaml"), "branches: { default: mine }\n").unwrap();
+    sh(&work, &["add", "."]);
+    sh(&work, &["commit", "-qm", "more for me"]);
+    sh(&work, &["push", "-q", "origin", "mine"]);
+    assert_eq!(reviewed_policy(&work), merged);
+    sh(&work, &["tag", "origin/main"]);
+    assert_eq!(reviewed_policy(&work), merged);
+    sh(&work, &["tag", "-d", "origin/main"]);
+    sh(&work, &["branch", "origin/main"]);
+    assert_eq!(reviewed_policy(&work), merged);
+    // The setting counts once it is merged.
+    sh(&work, &["push", "-q", "origin", "mine:main"]);
+    assert_eq!(reviewed_policy(&work).unwrap(), ("stages: [production]\n".to_string(), "origin/mine".to_string()));
     let _ = std::fs::remove_dir_all(&base);
 }
 

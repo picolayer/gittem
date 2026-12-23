@@ -250,6 +250,10 @@ fn an_agent_cant_change_what_runs() {
     s.d.write(MAIN, PROGRAM);
     let u = s.found().usable(&s.place).unwrap();
     assert!(u.from == From::Merged && u.hash != first.hash);
+    // Nor does a tag that looks like the default branch, on a commit with the older one.
+    s.d.git(&["commit", "-qam", "back"]);
+    s.d.git(&["tag", "origin/main"]);
+    assert_eq!(s.found().usable(&s.place).unwrap().hash, u.hash);
 
     assert!(trust::untrust(&s.place, ID).unwrap());
     assert!(s.found().usable(&s.place).is_err());

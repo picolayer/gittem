@@ -113,7 +113,7 @@ Each section is read on its own by the commands that use it, and ignored by the 
 | [`build_cache:`](#build_cache) | what gittem runs: worktree steps, services, jobs, agents, `gm run` | ignored | defaults |
 | [`test:`](#test) | `gm test --affected`, `detect_changes` | ignored | defaults |
 
-The other keys `gm onboard` and `gm init` write (`version`, `name`, `default_branch`, `origin`, `tests`) describe the project for people. No command reads them. To set the default branch, use [`branches: default:`](#branches).
+The other keys `gm onboard` and `gm init` write (`version`, `name`, `default_branch`, `origin`, `tests`) describe the project for people. No command reads them. To set the default branch, use [`branches: default:`](#branches). For what agents may use of [secrets](#secretsyaml) and [extensions](../guide/extensions.md), it counts as merged on `origin`, not as in the checkout.
 
 A full example. Every value here is valid; most are the defaults, shown so you can see where each key goes:
 

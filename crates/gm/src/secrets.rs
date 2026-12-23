@@ -271,11 +271,9 @@ pub enum PolicyFrom {
 }
 
 fn reviewed_policy(root: &Path) -> Option<(String, String)> {
-    let branch = crate::hub::worktrees::default_branch(root).unwrap_or_else(|| "main".into());
     // Only what the remote has: a local branch is something an agent can commit to itself.
-    // (default_branch gives `origin/main` when the remote's HEAD is known, `main` otherwise.)
-    let r = format!("origin/{}", branch.trim_start_matches("origin/"));
-    git::read(root, &["show", &format!("{r}:{POLICY_FILE}")]).map(|text| (text, r))
+    let (r, shown) = crate::branches::reviewed_ref(root)?;
+    git::read(root, &["show", &format!("{r}:{POLICY_FILE}")]).map(|text| (text, shown))
 }
 
 pub fn load_policy(root: &Path, agent: bool) -> Result<(Policy, PolicyFrom)> {

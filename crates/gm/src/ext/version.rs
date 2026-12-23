@@ -193,8 +193,8 @@ pub fn merged(main: &Path) -> Result<Arc<BTreeMap<String, Version>>> {
     /// Per repository, the tree read last.
     type Last = HashMap<PathBuf, (String, Arc<BTreeMap<String, Version>>)>;
     static LAST: LazyLock<Mutex<Last>> = LazyLock::new(Default::default);
-    let branch = crate::hub::worktrees::default_branch(main).unwrap_or_else(|| "main".into());
-    let spec = format!("origin/{}:{FOLDER}", branch.trim_start_matches("origin/"));
+    let Some((branch, _)) = crate::branches::reviewed_ref(main) else { return Ok(Default::default()) };
+    let spec = format!("{branch}:{FOLDER}");
     let Some(tree) = crate::hub::worktrees::rev(main, &spec) else { return Ok(Default::default()) };
     if let Some((t, v)) = LAST.lock().unwrap().get(main)
         && *t == tree

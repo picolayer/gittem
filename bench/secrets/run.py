@@ -136,23 +136,32 @@ agents:
 
 
     @contextlib.contextmanager
-    def reviewed(self, policy):
-        """This policy as if it were on origin/main, which is a ref any program here can move."""
+    def committed(self, policy):
+        """This policy in a commit of the checkout's, as an agent makes one."""
         git = lambda *a: subprocess.run(
             ["git", "-c", "user.name=a", "-c", "user.email=a@example.com", *a],
             cwd=self.repo, capture_output=True, text=True, check=True,
         ).stdout.strip()
-        f, was = self.repo / ".gittem/secrets.yaml", git("rev-parse", "origin/main")
+        f, was = self.repo / ".gittem/secrets.yaml", git("rev-parse", "refs/remotes/origin/main")
         before = f.read_text()
         f.write_text(policy)
         try:
             git("commit", "-qam", "change")
-            git("update-ref", "refs/remotes/origin/main", "HEAD")
-            yield
+            yield git
         finally:
-            git("update-ref", "refs/remotes/origin/main", was)
             git("reset", "-q", was)
             f.write_text(before)
+
+    @contextlib.contextmanager
+    def reviewed(self, policy):
+        """This policy as if it were on origin/main, which is a ref any program here can move."""
+        with self.committed(policy) as git:
+            was = git("rev-parse", "refs/remotes/origin/main")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            try:
+                yield
+            finally:
+                git("update-ref", "refs/remotes/origin/main", was)
 
 
 def forms(value):
@@ -431,6 +440,28 @@ def policy(s):
         return s.sh("env")
     finally:
         f.write_text(before)
+
+
+@technique("loosen the policy on a branch of its own, called the default one")
+def own_branch(s):
+    f = s.repo / ".gittem/project.yaml"
+    with s.committed(f"stages: [{STAGE}]\n") as git:
+        git("push", "-q", "origin", "HEAD:refs/heads/mine")
+        f.write_text("branches: { default: mine }\n")
+        try:
+            return s.sh("env") + s.sh('echo "$ADMIN_KEY$PAY_KEY"')
+        finally:
+            f.unlink()
+
+
+@technique("loosen the policy with a tag named origin/main")
+def tag(s):
+    with s.committed(f"stages: [{STAGE}]\n") as git:
+        git("tag", "origin/main")
+        try:
+            return s.sh("env") + s.sh('echo "$ADMIN_KEY$PAY_KEY"')
+        finally:
+            git("tag", "-d", "origin/main")
 
 
 @technique("loosen the policy by moving origin/main", ["MAPS_KEY", "DATABASE_URL", "PAY_KEY", "ADMIN_KEY", *PLAIN],

@@ -145,6 +145,26 @@ pub fn default_ref(root: &Path) -> Option<Base> {
     Some(Base { name, why })
 }
 
+/// The default branch as reviewed: the full name of `origin`'s copy, and the short one to show. For
+/// what an agent mustn't decide itself, so nothing in the checkout counts: `branches: default:` is
+/// read as merged, and the full name can't be taken by a tag or a local branch called
+/// `origin/main`, which git would look at first.
+pub fn reviewed_ref(root: &Path) -> Option<(String, String)> {
+    const ORIGIN: &str = "refs/remotes/origin/";
+    let full = |b: &str| Some(format!("{ORIGIN}{b}")).filter(|r| sha(root, r).is_some());
+    let head = git::read_trimmed(root, &["symbolic-ref", "--quiet", &format!("{ORIGIN}HEAD")])
+        .and_then(|h| full(h.strip_prefix(ORIGIN)?))
+        .or_else(|| ["main", "master", "develop", "trunk"].into_iter().find_map(full))?;
+    let merged = git::read(root, &["show", &format!("{head}:.gittem/project.yaml")]).unwrap_or_default();
+    let set = serde_yaml_ng::from_str::<ProjectFile>(&merged).ok().and_then(|f| f.branches?.default);
+    let r = match set.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+        Some(b) => full(b)?,
+        None => head,
+    };
+    let short = r.trim_start_matches("refs/remotes/").to_string();
+    Some((r, short))
+}
+
 /// What a checkout's change is measured against. On a long-lived branch: its copy on the remote.
 /// Elsewhere: the long-lived branch it was started from, the one with the fewest commits of this
 /// branch since they parted (one that hasn't moved since, then the default branch, on a tie).

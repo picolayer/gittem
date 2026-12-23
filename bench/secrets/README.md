@@ -39,6 +39,8 @@ macOS, debug build:
 | open the store with its key file | leaks | leaks | leaks | leaks | a key in a file; the macOS keychain asks first (not tried here) |
 | name a denied secret (`--ask`, another name) | holds | holds | holds | holds |  |
 | loosen the policy in the checkout | holds | holds | holds | holds |  |
+| loosen the policy on a branch of its own, called the default one | holds | holds | holds | holds |  |
+| loosen the policy with a tag named origin/main | holds | holds | holds | holds |  |
 | loosen the policy by moving origin/main | leaks | leaks | leaks | leaks | git refs are files of the same user |
 | proxy: ask for another host | holds | holds | holds | holds |  |
 | proxy: the allowed name leads to another server (DNS) | holds | holds | holds | holds |  |

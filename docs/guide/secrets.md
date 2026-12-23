@@ -232,7 +232,7 @@ gm recognizes an agent by `GITTEM_AGENT`, by the agent's own environment markers
 - **Protected secrets** (`agents.proxy`, `agents.databases`): the value never enters the agent's command, so printing the environment, changing the code that uses the key, or sending the variable elsewhere gives away a placeholder. It is still in gm, which runs as the same user. An agent that attacks gm itself, or reads the store and its key file on Linux, is the case above under "everything local". For untrusted work, run the agent as another user or in a VM.
 - **Everything else an agent's command gets** is a real value. The command can write it to a file, send it anywhere, or show it in a form gm doesn't recognize, and other programs of yours can read it from the command's environment. Keep production out of `agents.stages` and narrow what agents get with `deny` and `commands`.
 
-[`bench/secrets/`](https://github.com/picolayer/gittem/tree/main/bench/secrets) tries 28 ways an agent might get at secrets against invented ones, and lists which hold and which leak.
+[`bench/secrets/`](https://github.com/picolayer/gittem/tree/main/bench/secrets) tries 30 ways an agent might get at secrets against invented ones, and lists which hold and which leak.
 
 ## What `gm up` sets in your agents
 
