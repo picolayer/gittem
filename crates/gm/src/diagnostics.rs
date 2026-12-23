@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+use crate::background::How;
 use crate::git;
 use crate::toolchain::{Output, Resolved, ToolDef};
 
@@ -52,7 +53,8 @@ pub struct ToolRun {
     pub lang: String,
     /// Repo-relative folder it ran in.
     pub unit: String,
-    /// ran | missing (no executable) | failed (crashed, no parsable output) | skipped (no files)
+    /// ran | missing (no executable) | failed (crashed, no parsable output) | skipped (no files) |
+    /// stopped (a background check, see `background`)
     pub status: String,
     pub ms: u64,
     pub errors: usize,
@@ -61,13 +63,49 @@ pub struct ToolRun {
     pub detail: Option<String>,
 }
 
-/// Set by the hub: its background cargo runs use their own target folder, so they never hold the
-/// lock a person's `cargo build` waits for.
-pub static SEPARATE_CARGO_TARGET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Set by the hub: tools that compile write to a folder of their own, so a check never holds the
+/// lock a person's `cargo build` waits for, nor replaces files their `dotnet build` or `dotnet
+/// test` reads.
+pub static SEPARATE_OUTPUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Imported by every project of a `dotnet build` before its own settings. The intermediate folder
+/// (`obj/`) is in no commit and no build reads what is below `gittem-check`. The restored packages
+/// (`obj/project.assets.json`) stay shared.
+const DOTNET_PROPS: &str = r#"<Project>
+  <PropertyGroup>
+    <IntermediateOutputPath>$(BaseIntermediateOutputPath)gittem-check/</IntermediateOutputPath>
+    <OutputPath>$(BaseIntermediateOutputPath)gittem-check/bin/</OutputPath>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+</Project>
+"#;
+
+/// Give a tool that compiles its own output folder.
+fn separate_output(cmd: &mut Command, tool: &str, unit_dir: &Path) {
+    match tool {
+        "cargo-check" | "clippy" => {
+            cmd.env("CARGO_TARGET_DIR", unit_dir.join("target/gittem-check"));
+        }
+        "dotnet-build" => {
+            let file = crate::sysdetect::gittem_dir().join("run/dotnet-check.props");
+            let there = std::fs::read(&file).is_ok_and(|t| t == DOTNET_PROPS.as_bytes());
+            let write = || {
+                std::fs::create_dir_all(file.parent()?).ok()?;
+                let new = file.with_extension(format!("{}.new", uuid::Uuid::new_v4().simple()));
+                std::fs::write(&new, DOTNET_PROPS).and_then(|()| std::fs::rename(&new, &file)).ok()
+            };
+            if there || write().is_some() {
+                cmd.arg(format!("-p:CustomAfterMicrosoftCommonProps={}", file.display()));
+            }
+        }
+        _ => {}
+    }
+}
 
 /// Run one tool in one unit. `files`: repo-relative files to check (scoped tools only; `None`
 /// checks the whole unit).
-pub fn run(root: &Path, r: &Resolved, unit: &str, files: Option<&[String]>) -> (ToolRun, Vec<Diag>) {
+pub fn run(root: &Path, r: &Resolved, unit: &str, files: Option<&[String]>, how: How) -> (ToolRun, Vec<Diag>) {
     let def = crate::toolchain::def(r.tool).expect("resolved tool is known");
     let mut tr = ToolRun {
         tool: r.tool.into(),
@@ -113,24 +151,33 @@ pub fn run(root: &Path, r: &Resolved, unit: &str, files: Option<&[String]>) -> (
     let start = Instant::now();
     let mut cmd = Command::new(&bin);
     cmd.env("PATH", crate::toolchain::path_env());
-    cmd.args(&args).current_dir(&unit_dir).envs(def.env.iter().copied()).stdin(Stdio::null());
-    if SEPARATE_CARGO_TARGET.load(std::sync::atomic::Ordering::Relaxed) && matches!(def.name, "cargo-check" | "clippy")
-    {
-        cmd.env("CARGO_TARGET_DIR", unit_dir.join("target/gittem-check"));
+    cmd.args(&args).current_dir(&unit_dir).envs(def.env.iter().copied());
+    if SEPARATE_OUTPUT.load(std::sync::atomic::Ordering::Relaxed) {
+        separate_output(&mut cmd, def.name, &unit_dir);
     }
-    let out = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().and_then(|c| {
-        crate::hub::helpers::end_first(c.id());
-        c.wait_with_output()
-    });
+    if !matches!(how, How::Full) {
+        crate::background::bound(&mut cmd, def.name);
+    }
+    let out = how.output(&mut cmd);
     tr.ms = start.elapsed().as_millis() as u64;
     let out = match out {
-        Ok(o) => o,
+        Ok(Some(o)) => o,
+        Ok(None) => {
+            tr.status = "stopped".into();
+            return (tr, Vec::new());
+        }
         Err(e) => {
             tr.status = "failed".into();
             tr.detail = Some(e.to_string());
             return (tr, Vec::new());
         }
     };
+    if out.status.code().is_none() {
+        // Ended from outside, by the system or `hub::helpers`: what it said so far isn't all.
+        tr.status = "failed".into();
+        tr.detail = Some(format!("`{}` was ended before it finished (memory ran short?)", def.bin));
+        return (tr, Vec::new());
+    }
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let mut diags = parse(def, &text, root, unit);
     fill_text(root, &mut diags);
@@ -690,7 +737,7 @@ fn shared_key(commit: &str, t: &Resolved, unit: &str, version: &str) -> String {
 /// The base commit's diagnostics for these (tool, unit) pairs: each from the cache, or by running
 /// it on a snapshot of the commit. Different tools run at once; one tool's units one at a time
 /// (a type checker can take gigabytes).
-pub fn baseline(root: &Path, commit: &str, pairs: &[(&Resolved, String)]) -> anyhow::Result<Baseline> {
+pub fn baseline(root: &Path, commit: &str, pairs: &[(&Resolved, String)], how: How) -> anyhow::Result<Baseline> {
     let repo = crate::parse_cache::repo_id(root);
     let dir = crate::sysdetect::gittem_dir().join("cache/diag").join(&blake3::hash(repo.as_bytes()).to_hex()[..20]);
     let file = |t: &Resolved, u: &str| {
@@ -739,7 +786,7 @@ pub fn baseline(root: &Path, commit: &str, pairs: &[(&Resolved, String)]) -> any
                 sc.spawn(move || {
                     list.iter()
                         .map(|(t, u)| {
-                            let r = run(snap, t, u, None);
+                            let r = run(snap, t, u, None, how.on_a_commit());
                             // A tool that couldn't run says nothing about the base: don't cache that.
                             if r.0.status == "ran" {
                                 let bytes = serde_json::to_vec(&r).unwrap_or_default();
@@ -810,7 +857,7 @@ pub fn check(
     base: Option<&str>,
     jobs: &[&str],
 ) -> anyhow::Result<Report> {
-    check_with(root, tc, base, jobs, &|_, _| None)
+    check_with(root, tc, base, jobs, &|_, _| None, How::Full)
 }
 
 /// A (tool, unit) result from elsewhere (a resident checker's pass), or None to run the tool.
@@ -823,6 +870,7 @@ pub fn check_with(
     base: Option<&str>,
     jobs: &[&str],
     known: Known,
+    how: How,
 ) -> anyhow::Result<Report> {
     let start = Instant::now();
     let tools: Vec<&Resolved> = tc.tools.iter().filter(|t| jobs.contains(&t.job.as_str())).collect();
@@ -872,7 +920,7 @@ pub fn check_with(
                         );
                     }
                     let def = crate::toolchain::def(t.tool).unwrap();
-                    run(root, t, u, if def.scoped { changed } else { None })
+                    run(root, t, u, if def.scoped { changed } else { None }, how)
                 })
             })
             .collect();
@@ -891,7 +939,7 @@ pub fn check_with(
         .collect();
     match base_commit {
         Some(b) if !ran.is_empty() => {
-            let mut bl = baseline(root, &b, &ran)?;
+            let mut bl = baseline(root, &b, &ran, how)?;
             // Scoped tools ran only on changed files: compare with the base's problems in those files.
             let scoped: std::collections::HashSet<&str> = ran
                 .iter()

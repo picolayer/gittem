@@ -5,6 +5,7 @@
 #![recursion_limit = "256"]
 
 mod ast;
+mod background;
 mod basemove;
 mod branches;
 mod breaking;
