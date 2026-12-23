@@ -108,6 +108,10 @@ pub(super) fn shell_edits(hub: &Hub, req: &Request, root: &Path) -> Vec<String> 
         }
         return vec![];
     }
+    // A `cat` or a `grep` that failed changed nothing: no need to ask git.
+    if req.moment == "failed" && req.command.as_deref().is_some_and(crate::context_cli::only_reads) {
+        return vec![];
+    }
     // git runs outside the lock.
     let now = look(root);
     let (before, since) = {
