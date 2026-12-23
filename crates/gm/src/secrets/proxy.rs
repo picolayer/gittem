@@ -28,6 +28,7 @@ use hyper::header::{self, HeaderValue};
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use rustls::client::danger::ServerCertVerifier;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -40,7 +41,7 @@ use super::protect::{Protected, dns_name};
 type Answer = Response<UnsyncBoxBody<Bytes, hyper::Error>>;
 
 /// Told the secret and the host when one goes to the other for the first time.
-type Log = Box<dyn Fn(&str, &str) + Send + Sync>;
+pub(super) type Log = Box<dyn Fn(&str, &str) + Send + Sync>;
 
 pub(super) struct Proxy {
     env: Vec<(String, String)>,
@@ -188,18 +189,14 @@ fn next_proxy() -> Option<(String, Option<String>)> {
     Some((at, who.map(|w| base64::engine::general_purpose::STANDARD.encode(w))))
 }
 
-fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+pub(super) fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 /// Trust for the real servers: the system's, read without looking at the environment.
-fn system_trust() -> Result<rustls::ClientConfig> {
-    let b = rustls::ClientConfig::builder_with_provider(provider()).with_safe_default_protocol_versions()?;
+pub(super) fn system_verifier() -> Result<Arc<dyn ServerCertVerifier>> {
     #[cfg(target_os = "macos")]
-    {
-        use rustls_platform_verifier::BuilderVerifierExt;
-        Ok(b.with_platform_verifier()?.with_no_client_auth())
-    }
+    return Ok(Arc::new(rustls_platform_verifier::Verifier::new(provider())?));
     #[cfg(not(target_os = "macos"))]
     {
         let files = [
@@ -210,10 +207,24 @@ fn system_trust() -> Result<rustls::ClientConfig> {
             "/etc/ssl/cert.pem",
         ];
         let file = files.iter().map(Path::new).find(|f| f.exists()).context("no system certificates found in /etc")?;
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add_parsable_certificates(rustls_native_certs::load_certs_from_paths(Some(file), None).certs);
-        Ok(b.with_root_certificates(roots).with_no_client_auth())
+        verifier_from(file)
     }
+}
+
+/// Trust for the certificates in one file.
+pub(super) fn verifier_from(file: &Path) -> Result<Arc<dyn ServerCertVerifier>> {
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add_parsable_certificates(rustls_native_certs::load_certs_from_paths(Some(file), None).certs);
+    Ok(rustls::client::WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider()).build()?)
+}
+
+pub(super) fn client_config(v: Arc<dyn ServerCertVerifier>) -> Result<rustls::ClientConfig> {
+    let b = rustls::ClientConfig::builder_with_provider(provider()).with_safe_default_protocol_versions()?;
+    Ok(b.dangerous().with_custom_certificate_verifier(v).with_no_client_auth())
+}
+
+fn system_trust() -> Result<rustls::ClientConfig> {
+    client_config(system_verifier()?)
 }
 
 fn pem(der: &[u8]) -> String {
@@ -223,7 +234,7 @@ fn pem(der: &[u8]) -> String {
 }
 
 /// Valid from yesterday (clocks differ) for a month: longer than any run.
-fn valid_now(p: &mut rcgen::CertificateParams) {
+pub(super) fn valid_now(p: &mut rcgen::CertificateParams) {
     let now = Duration::from_millis(crate::sysdetect::now_ms());
     let day = Duration::from_secs(86_400);
     p.not_before = rcgen::date_time_ymd(1970, 1, 1) + (now - day);

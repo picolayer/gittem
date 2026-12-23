@@ -10,9 +10,16 @@ export type SecretName = {
   agents: boolean
   /** Hosts gm puts the value into requests to; agents' commands get a placeholder. */
   proxy: string[]
+  /** gm logs in to this database for agents' commands, which don't get the password. */
+  database: boolean
 }
 
 export type SecretProxyRule = { name: string; hosts: string[]; url: boolean }
+
+/** The variable with the database's URL, or the variables with its parts. */
+export type SecretDatabaseRule =
+  | { url: string }
+  | { password: string; host: string; port: string; user: string }
 
 export type SecretStage = {
   stage: string
@@ -56,6 +63,7 @@ export type SecretsView =
         deny: string[]
         commands: string[]
         proxy: SecretProxyRule[]
+        databases: SecretDatabaseRule[]
       }
       apps: string[]
       keystore: string

@@ -28,7 +28,7 @@ pub(super) async fn secrets_view(State(hub): State<SharedHub>, Query(q): Query<D
                 .filter_map(|e| {
                     let stage = e.file_name().to_str()?.strip_suffix(".json")?.to_string();
                     let m = s::read_meta(&root, &stage)?;
-                    let names: Vec<serde_json::Value> = m.names.iter().map(|(n, x)| serde_json::json!({ "name": n, "kind": x.kind, "from": x.from, "agents": false, "proxy": [] })).collect();
+                    let names: Vec<serde_json::Value> = m.names.iter().map(|(n, x)| serde_json::json!({ "name": n, "kind": x.kind, "from": x.from, "agents": false, "proxy": [], "database": false })).collect();
                     Some(serde_json::json!({ "stage": stage, "synced_at": m.synced_at, "names": names, "failed": m.failed, "agents": false }))
                 })
                 .collect();
@@ -41,7 +41,7 @@ pub(super) async fn secrets_view(State(hub): State<SharedHub>, Query(q): Query<D
             .iter()
             .map(|st| {
                 let m = s::read_meta(&root, st);
-                let names: Vec<serde_json::Value> = m.as_ref().map(|m| m.names.iter().map(|(n, x)| serde_json::json!({ "name": n, "kind": x.kind, "from": x.from, "agents": !policy.withheld(n), "proxy": policy.proxy_hosts(n) })).collect()).unwrap_or_default();
+                let names: Vec<serde_json::Value> = m.as_ref().map(|m| m.names.iter().map(|(n, x)| serde_json::json!({ "name": n, "kind": x.kind, "from": x.from, "agents": !policy.withheld(n), "proxy": policy.proxy_hosts(n), "database": policy.is_database(n) })).collect()).unwrap_or_default();
                 serde_json::json!({ "stage": st, "synced_at": m.as_ref().and_then(|m| m.synced_at), "names": names, "failed": m.as_ref().map(|m| m.failed.clone()).unwrap_or_default(), "agents": policy.agents.stages.contains(st) || (policy.agents.stages.is_empty() && *st == policy.default_stage()) })
             })
             .collect();

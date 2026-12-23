@@ -267,7 +267,8 @@ function SecretsBody({
 
       {(v.agents.deny.length > 0 ||
         v.agents.commands.length > 0 ||
-        v.agents.proxy.length > 0) && (
+        v.agents.proxy.length > 0 ||
+        v.agents.databases.length > 0) && (
         <section className="flex flex-col gap-2">
           <h2 className="text-sm font-medium">Agent rules</h2>
           <div className="grid gap-2 text-sm sm:grid-cols-3">
@@ -294,6 +295,18 @@ function SecretsBody({
                     <Mono>{r.name}</Mono> → {r.hosts.join(", ")}
                   </div>
                 ))}
+              </Rule>
+            )}
+            {v.agents.databases.length > 0 && (
+              <Rule label="Protected: gm logs in to the database">
+                {v.agents.databases.map((r) => {
+                  const name = "url" in r ? r.url : r.password
+                  return (
+                    <div key={name}>
+                      <Mono>{name}</Mono>
+                    </div>
+                  )
+                })}
               </Rule>
             )}
           </div>
@@ -384,10 +397,14 @@ function NamesTable({ stage }: { stage: SecretStage }) {
                   <Mono>{n.from}</Mono>
                 </TableCell>
                 <TableCell className="text-right">
-                  {n.agents && n.proxy.length > 0 ? (
+                  {n.agents && (n.database || n.proxy.length > 0) ? (
                     <Badge
                       variant="secondary"
-                      title={`Agents' commands get a placeholder; gm sends the value only to ${n.proxy.join(", ")}`}
+                      title={
+                        n.database
+                          ? "Agents' commands get a placeholder; gm logs in to the database for them"
+                          : `Agents' commands get a placeholder; gm sends the value only to ${n.proxy.join(", ")}`
+                      }
                     >
                       Protected
                     </Badge>

@@ -74,6 +74,8 @@ agents:
   deny: ['STRIPE_*', '*_ADMIN_*']   # never given to agents
   proxy:                       # used without being given: see "Protected secrets"
     - { name: PAYMENTS_API_KEY, hosts: [api.payments.example] }
+  databases:                   # gm logs in to these, so the password isn't given
+    - { url: DATABASE_URL }
   commands: []                 # if set: the only commands agents may run with secrets (globs)
 ```
 
@@ -107,7 +109,7 @@ How it works: for the length of the command, gm runs an HTTPS proxy on this mach
 
 `agents.deny` wins over `agents.proxy`. gm refuses to run the command if a listed host isn't a host name, such as `*` or an IP address. List a host only if an agent may do there whatever the key allows: gm hides the key, and doesn't limit what it is used for.
 
-Update gm on every machine before you rely on this: a version without it ignores `agents.proxy` and gives the command the value.
+Update gm on every machine before you rely on this: a version without it ignores `agents.proxy` and `agents.databases`, and gives the command the value.
 
 It works with programs that read their proxy and certificates from the environment. curl, Python, Node 24 or later, git, pip and `gh` do. It doesn't work for:
 
@@ -118,12 +120,36 @@ It works with programs that read their proxy and certificates from the environme
 
 Those requests fail or arrive with the placeholder. They never carry the value.
 
+### Databases without the password
+
+For Postgres, name the variables that say how to reach the database under `agents.databases`: either the one with its URL, or its parts.
+
+```yaml
+agents:
+  databases:
+    - { url: DATABASE_URL }
+    - { password: REPORTS_DB_PASSWORD, host: REPORTS_DB_HOST, port: REPORTS_DB_PORT, user: REPORTS_DB_USER }
+```
+
+An agent's command then gets a `DATABASE_URL` that points at a port gm listens on, with a placeholder for the password. gm checks the placeholder, logs in to the real server and passes everything through from there. `psql`, migrations and your app work as before:
+
+```sh
+gm run -- sh -c 'psql "$DATABASE_URL" -c "select count(*) from orders"'
+```
+
+- **The connection to the server** follows the URL's `sslmode`. With `verify-ca` or `verify-full`, gm checks the certificate and the host name, against `sslrootcert` if the URL has it. gm never sends the password itself over a connection that isn't encrypted and checked, unless the server is on this machine.
+- **The user** is always the one in the URL, whichever one the command asks for.
+- **What it doesn't do:** limit what the user may do in the database. Someone logged in can often change their own password, for example. Give agents a database user with only the rights they need.
+- **The program has to read the port variable.** gm sets it even if you have none stored, because the port on this machine isn't 5432.
+- **Not covered:** other databases, several hosts in one URL, Unix sockets, client certificates, and containers, which can't reach this machine's loopback address. gm leaves such a variable out and says why, rather than give it as it is.
+
 ## What agents can and can't do
 
 | | People | Agents |
 |---|---|---|
 | `gm run` | any stage | only `agents.stages`, minus `agents.deny`; only `agents.commands` if set |
 | Secrets under `agents.proxy` | the value | a placeholder; gm sends the value only to the listed hosts |
+| Databases under `agents.databases` | the password | a placeholder; gm logs in for them |
 | Output | as is (`--redact` to mask) | each value shown as `[secret:NAME]` |
 | Policy used | the working copy | the copy **merged on the default branch**, or one a person approved with `gm secrets trust` |
 | `gm secrets get / set / unset / export / trust` | yes | refused |
@@ -145,8 +171,8 @@ gm recognizes an agent by `GITTEM_AGENT`, by the agent's own environment markers
   - **Recognizing agents.** An agent that runs gm from a detached process with its markers removed looks like a person. The reviewed policy still limits what any agent can get through `gm run`, but this is not a security boundary between programs that run as the same user.
   - **The hub token.** The hub tells agents from people by what the caller says about itself. Anything that can read `~/.gittem/hub.token` can call the hub as a person.
   - **Redaction.** Values, plus their base64 and URL-encoded forms, are masked in output. Values shorter than 6 characters are not masked. A program can still transform a value it was given (reverse it, hash it, send it elsewhere).
-- **Protected secrets** (`agents.proxy`): the value never enters the agent's command, so printing the environment, changing the code that uses the key, or sending the variable elsewhere gives away a placeholder. It is still in gm, which runs as the same user. An agent that attacks gm itself, or reads the store and its key file on Linux, is the case above under "everything local". For untrusted work, run the agent as another user or in a VM.
-- **Planned:** a **database proxy**, so a process connects without holding the password. Until then, keep production out of `agents.stages` and narrow what agents get with `deny` and `commands`.
+- **Protected secrets** (`agents.proxy`, `agents.databases`): the value never enters the agent's command, so printing the environment, changing the code that uses the key, or sending the variable elsewhere gives away a placeholder. It is still in gm, which runs as the same user. An agent that attacks gm itself, or reads the store and its key file on Linux, is the case above under "everything local". For untrusted work, run the agent as another user or in a VM.
+- **Everything else an agent's command gets** is a real value. Keep production out of `agents.stages` and narrow what agents get with `deny` and `commands`.
 
 ## Moving off `.env` files
 

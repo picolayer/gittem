@@ -178,7 +178,7 @@ fn a_copy_under_another_name_is_a_placeholder_too() {
     assert_eq!(given["OTHER"].value, "plain");
     // In the command's output the placeholder shows as it is, and the value doesn't.
     let ph = given["API_KEY"].value.clone();
-    let red = Redactor::new(&super::super::env::with_values(given.clone(), &s));
+    let red = Redactor::new(&super::super::env::with_values(given.clone(), &s, &[]));
     assert_eq!(red.take(&mut format!("{ph} {KEY}").into_bytes(), true), format!("{ph} [secret:API_KEY]").into_bytes());
     let to = |h: &str, p| s[0].target(h, p).is_some();
     assert!(to("api.example.com", 443) && to("a.example.org", 443) && to("a.b.example.org", 443));

@@ -71,6 +71,14 @@ pub(super) fn protect(p: &Policy, all: &BTreeMap<String, Item>, given: &mut BTre
 }
 
 impl Protected {
+    /// A database's password, which goes to no host over HTTPS.
+    pub fn password(name: &str, value: &str) -> Protected {
+        let placeholder = format!("gmsecret{}", uuid::Uuid::new_v4().simple());
+        Protected { name: name.into(), placeholder, to: Vec::new(), value: value.into() }
+    }
+    pub fn value(&self) -> &str {
+        &self.value
+    }
     pub fn item(&self) -> Item {
         Item { value: self.value.clone(), from: "proxy".into(), kind: "proxy".into() }
     }

@@ -13,13 +13,15 @@
 //!   [secret:NAME]. This is best-effort, not a boundary: a program an agent wrote can still
 //!   encode a value it was given.
 //! - A secret under `agents.proxy` never enters the agent's command: it gets a placeholder, and
-//!   gm puts the value into requests to the hosts the policy lists (proxy.rs).
+//!   gm puts the value into requests to the hosts the policy lists (proxy.rs). The same goes for
+//!   the passwords of `agents.databases`, which gm logs in to for the command (database.rs).
 //!
 //! Nothing here prints a value, except `gm secrets get` for a person at a terminal.
 
 mod agent;
 mod audit;
 mod cli;
+mod database;
 mod env;
 mod protect;
 mod proxy;
@@ -139,6 +141,33 @@ pub struct Agents {
     /// Secrets agents use without getting them: their commands get a placeholder, and gm puts
     /// the value into requests to the hosts listed.
     pub proxy: Vec<ProxyRule>,
+    /// Postgres databases agents use without getting the password: gm logs in for them.
+    pub databases: Vec<DatabaseRule>,
+}
+
+/// The variables that say how to reach a database: a URL, or its parts. gm points them at itself.
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(untagged)]
+pub enum DatabaseRule {
+    Url(UrlRule),
+    Parts(PartsRule),
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct UrlRule {
+    /// The variable with a `postgres://` URL (a glob).
+    pub url: String,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct PartsRule {
+    pub password: String,
+    pub host: String,
+    /// gm sets this one even where the database has the usual port, 5432.
+    pub port: String,
+    pub user: String,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
@@ -166,6 +195,14 @@ impl Policy {
     pub fn proxied(&self, name: &str) -> Vec<&ProxyRule> {
         let names = self.names_of(name);
         self.agents.proxy.iter().filter(|r| names.iter().any(|n| env::glob_match(&r.name, n))).collect()
+    }
+    /// Whether the synced secret `name` holds the password of a database gm logs in to for agents.
+    pub fn is_database(&self, name: &str) -> bool {
+        let names = self.names_of(name);
+        self.agents.databases.iter().any(|r| match r {
+            DatabaseRule::Url(r) => names.iter().any(|n| env::glob_match(&r.url, n)),
+            DatabaseRule::Parts(r) => names.contains(&r.password.as_str()),
+        })
     }
     /// The hosts gm puts the synced secret `name` into requests to, when agents get a placeholder.
     pub fn proxy_hosts(&self, name: &str) -> Vec<&str> {

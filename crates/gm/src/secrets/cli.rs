@@ -228,7 +228,7 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
         Cmd::Log { last } => {
             for e in read_audit(root, last) {
                 println!(
-                    "{}  {:<18} {:<6} {:<12} {:>4} names  {}{}",
+                    "{}  {:<18} {:<8} {:<12} {:>4} names  {}{}",
                     crate::sysdetect::fmt_ms_date(e.at),
                     e.who,
                     e.action,

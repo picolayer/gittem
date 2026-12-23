@@ -7,6 +7,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use super::audit::audit;
+use super::database::{self, Database, Databases};
 use super::protect::{Protected, protect};
 use super::proxy::Proxy;
 use super::store::{Item, read_items};
@@ -21,6 +22,10 @@ pub(super) struct Given {
     pub withheld: usize,
     /// Secrets the variables hold only a placeholder for.
     pub protected: Vec<Protected>,
+    /// Databases gm logs in to for the command.
+    pub databases: Vec<Database>,
+    /// Why a variable was left out, for the person or agent to fix.
+    pub notes: Vec<String>,
 }
 
 /// The variables a command run from `cwd` gets in `stage`: the root set, or an app's set when
@@ -36,13 +41,15 @@ pub(super) fn env_for(root: &Path, p: &Policy, stage: &str, cwd: &Path, agent: b
 pub(super) fn given(items: BTreeMap<String, Item>, p: &Policy, stage: &str, rel: &str, agent: bool) -> Given {
     let (all, app) = scope(items.clone(), p, stage, rel);
     if !agent {
-        return Given { items: all, app, withheld: 0, protected: Vec::new() };
+        return Given { items: all, app, withheld: 0, protected: Vec::new(), databases: Vec::new(), notes: Vec::new() };
     }
     let allowed: BTreeMap<String, Item> = items.into_iter().filter(|(k, _)| !p.withheld(k)).collect();
     let (mut kept, app) = scope(allowed.clone(), p, stage, rel);
     kept.retain(|k, _| !p.withheld(k));
+    let withheld = all.len() - kept.len();
+    let (databases, notes) = database::plan(p, &allowed, &mut kept);
     let protected = protect(p, &allowed, &mut kept);
-    Given { withheld: all.len() - kept.len(), items: kept, app, protected }
+    Given { withheld, items: kept, app, protected, databases, notes }
 }
 
 /// The root set, or the set of the app whose folder `rel` is in.
@@ -122,7 +129,8 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
         }
     }
     let cwd = std::env::current_dir()?;
-    let Given { items, app, withheld, protected } = env_for(root, &p, &stage, &cwd, agent.is_some())?;
+    let Given { mut items, app, withheld, protected, databases, notes } =
+        env_for(root, &p, &stage, &cwd, agent.is_some())?;
     if items.is_empty() && withheld == 0 {
         let m = read_meta(root, &stage);
         if m.is_none() {
@@ -132,6 +140,10 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
     let redact = redact || agent.is_some();
     // Before anything runs: a proxy that can't start must not leave the command with less.
     let proxy = if protected.is_empty() { None } else { Some(Proxy::start(root, &agent, &stage, &protected)?) };
+    let serving = if databases.is_empty() { None } else { Some(Databases::start(root, &agent, &stage, &databases)?) };
+    if let Some(s) = &serving {
+        items.extend(s.variables(&databases)?);
+    }
     audit(
         root,
         &agent,
@@ -153,6 +165,12 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
             app.as_ref().map(|a| format!(" for {a}")).unwrap_or_default(),
             if withheld > 0 { format!(", {withheld} withheld from agents") } else { String::new() }
         );
+        for d in &databases {
+            eprintln!("gm: {} goes through gm, which logs in to {} for this command", d.name(), d.server());
+        }
+        for n in &notes {
+            eprintln!("gm: {n}");
+        }
         for s in &protected {
             eprintln!("gm: {} is a placeholder: gm puts the value into HTTPS requests to {}", s.name, s.hosts());
         }
@@ -172,7 +190,7 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
     }
     c.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().with_context(|| format!("running {prog}"))?;
-    let red = std::sync::Arc::new(Redactor::new(&with_values(items, &protected)));
+    let red = std::sync::Arc::new(Redactor::new(&with_values(items, &protected, &databases)));
     let out = child.stdout.take().unwrap();
     let err = child.stderr.take().unwrap();
     let r1 = red.clone();
@@ -186,8 +204,14 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
 }
 
 /// What to redact: the values given, and those behind placeholders. A placeholder is no secret.
-pub(super) fn with_values(mut items: BTreeMap<String, Item>, protected: &[Protected]) -> BTreeMap<String, Item> {
-    items.retain(|_, i| protected.iter().all(|s| s.placeholder != i.value));
+pub(super) fn with_values(
+    mut items: BTreeMap<String, Item>,
+    protected: &[Protected],
+    databases: &[Database],
+) -> BTreeMap<String, Item> {
+    let passwords = || databases.iter().map(|d| &d.password);
+    items.retain(|_, i| protected.iter().chain(passwords()).all(|s| s.placeholder != i.value));
+    items.extend(passwords().map(|s| (s.name.clone(), s.item())));
     items.extend(protected.iter().map(|s| (s.name.clone(), s.item())));
     items
 }
