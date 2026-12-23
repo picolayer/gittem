@@ -140,21 +140,16 @@ pub struct ForgeView {
 /// The forge repo of the project at `path`: its `origin` remote. A clone of a local checkout
 /// (origin is a path) follows that checkout's origin.
 pub fn detect(path: &Path) -> Option<RepoRef> {
-    let mut url = remote_url(path)?;
+    let mut url = crate::gitstate::origin(path)?;
     // A clone of a local checkout: follow its origin, a few hops at most.
     for _ in 0..3 {
         if let Some(r) = parse_remote(&url) {
             return Some(r);
         }
         let local = if url.starts_with('/') { url.clone() } else { url.strip_prefix("file://")?.to_string() };
-        url = remote_url(Path::new(&local))?;
+        url = crate::gitstate::origin(Path::new(&local))?;
     }
     parse_remote(&url)
-}
-
-fn remote_url(path: &Path) -> Option<String> {
-    let out = crate::git::read_command(path).args(["remote", "get-url", "origin"]).output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
 }
 
 /// `git@github.com:o/r.git`, `ssh://git@github.com/o/r`, `https://github.com/o/r.git`.

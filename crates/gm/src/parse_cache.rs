@@ -58,18 +58,7 @@ pub type Pack = HashMap<Key, Arc<Entry>>;
 /// The pack's name: the origin remote normalized (`github.com/org/repo`), so worktrees and
 /// teammates' clones agree; a repo without an origin falls back to its path.
 pub fn repo_id(root: &Path) -> String {
-    let url = std::process::Command::new(crate::sysdetect::git())
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .args(["-c", "core.fsmonitor=false", "-C"])
-        .arg(root)
-        .args(["remote", "get-url", "origin"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    match url {
+    match crate::gitstate::origin(root) {
         Some(u) => normalize_remote(&u),
         None => root.to_string_lossy().into_owned(),
     }

@@ -1,3 +1,5 @@
+//! Kept answers against what git itself says, after every kind of change.
+
 use super::*;
 
 /// A repository with a few files, watched by nothing: each test tells what was written.
@@ -53,6 +55,9 @@ impl Repo {
         };
         let git = self.git(STATUS);
         assert_eq!(sorted(&status(&self.0).unwrap()), sorted(&git), "{when}");
+        let mut git = nul_list(&self.git(&["ls-files", "-z", "--others", "--exclude-standard"]));
+        git.sort();
+        assert_eq!(*files(&self.0, || panic!("the status has them")).unwrap(), git, "{when}");
         assert_eq!(head(&self.0).unwrap(), self.git(&["rev-parse", "HEAD"]).trim(), "{when}");
     }
 }
@@ -100,11 +105,10 @@ fn keeps_the_list_until_the_watcher_sees_a_change() {
 fn a_status_is_kept_until_something_is_written() {
     let r = Repo::new();
     watching(&r.0);
-    let first = status(&r.0).unwrap();
-    // Written, and nobody told: only then can one see that git wasn't asked.
-    std::fs::write(r.0.join("README.md"), "changed\n").unwrap();
-    assert!(Arc::ptr_eq(&first, &status(&r.0).unwrap()));
-    touched(&r.0.join("README.md"), Change::Content);
+    // More than once: the watcher's own test may be running, and slow, or tell all to ask again.
+    let shared = || Arc::ptr_eq(&status(&r.0).unwrap(), &status(&r.0).unwrap());
+    assert!((0..200).any(|_| shared()));
+    r.write("README.md", "changed\n");
     r.agrees("after the edit");
     assert_eq!(&*status(&r.0).unwrap(), " M README.md\0");
 }
@@ -122,6 +126,15 @@ fn what_is_kept_follows_every_kind_of_change() {
     r.agrees("an edit taken back");
     r.write("shop/new.py", "new\n");
     r.agrees("a new file");
+    r.write("notes.md", "new\n");
+    r.agrees("a new file at the top");
+    r.remove("shop/new.py");
+    r.agrees("a new file gone again");
+    r.write("shop/new.py", "new\n");
+    r.write("shop/toys/robot.py", "new\n");
+    r.agrees("a new folder in one git knows");
+    r.write("shop/toys/bear.py", "new\n");
+    r.agrees("another file in it");
     r.write("stock/shelf.py", "new\n");
     r.write("stock/deep/box.py", "new\n");
     r.agrees("a new folder");

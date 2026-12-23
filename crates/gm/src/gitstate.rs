@@ -334,8 +334,8 @@ fn within(rel: &str, at: &str) -> bool {
 }
 
 /// `old`, a status from before `rels` were written and nothing else, brought up to date by asking
-/// git about those paths only. None when that can't be told from them: new untracked files may
-/// fold into a folder, and a rename pairs two paths.
+/// git about those paths only. None when that can't be told from them: git lists a new folder
+/// instead of its files, and pairs the two paths of a rename.
 fn status_after(root: &Path, old: &str, rels: &[String]) -> Option<String> {
     if rels.is_empty() {
         return Some(old.to_string());
@@ -357,8 +357,9 @@ fn status_after(root: &Path, old: &str, rels: &[String]) -> Option<String> {
     let now = entries(&text);
     let mut all: Vec<&Entry> = Vec::with_capacity(before.len() + now.len());
     for e in &before {
-        if e.untracked() && near(e.path) {
-            // Untracked before: the same now, or it (or a part of it) is gone.
+        let asked = rels.iter().any(|r| within(e.path, r));
+        if e.untracked() && near(e.path) && !asked {
+            // A part of a new folder changed: the same now, or maybe there is nothing left in it.
             if !now.contains(e) {
                 return None;
             }
@@ -366,8 +367,16 @@ fn status_after(root: &Path, old: &str, rels: &[String]) -> Option<String> {
             all.push(e);
         }
     }
-    if now.iter().any(|e| e.old.is_some() || (e.untracked() && !before.contains(e))) {
+    if now.iter().any(|e| e.old.is_some()) {
         return None;
+    }
+    // A new file is listed by itself where git tracks something beside it, else as its folder.
+    let new = now.iter().filter(|e| e.untracked() && !before.contains(e));
+    let folders: HashSet<&Path> = new.filter_map(|e| Path::new(e.path).parent()).collect();
+    for f in folders.iter().filter(|f| !f.as_os_str().is_empty()) {
+        if git::read(root, &["--literal-pathspecs", "ls-files", "-z", "--", f.to_str()?])?.is_empty() {
+            return None;
+        }
     }
     all.extend(&now);
     // As git lists them: tracked files by path, then untracked ones.
@@ -385,7 +394,26 @@ fn status_after(root: &Path, old: &str, rels: &[String]) -> Option<String> {
 /// The untracked files of `root`: the kept list when nothing could have changed it, else
 /// `list()`, kept for next time.
 pub fn files(root: &Path, list: impl FnOnce() -> Option<Vec<String>>) -> Option<Arc<Vec<String>>> {
-    keep(root, |c| c.list_at, |c| &mut c.files, || list().map(Arc::new))
+    keep(root, |c| c.list_at, |c| &mut c.files, || untracked(root).or_else(list).map(Arc::new))
+}
+
+/// The untracked files as the status of a watched checkout has them, which costs less than a walk
+/// over all folders. It names a new folder, not the files in it: git lists those.
+fn untracked(root: &Path) -> Option<Vec<String>> {
+    with(&key(root), |_| ())?;
+    let status = status(root)?;
+    let (folders, mut out): (Vec<String>, Vec<String>) =
+        entries(&status).iter().filter(|e| e.untracked()).map(|e| e.path.to_string()).partition(|p| p.ends_with('/'));
+    if folders.len() > MAX_PATHS {
+        return None;
+    }
+    if !folders.is_empty() {
+        let mut args = vec!["--literal-pathspecs", "ls-files", "-z", "--others", "--exclude-standard", "--"];
+        args.extend(folders.iter().map(String::as_str));
+        out.extend(nul_list(&git::read(root, &args)?));
+        out.sort_unstable();
+    }
+    Some(out)
 }
 
 /// The commit checked out at `root`.
@@ -511,6 +539,13 @@ fn shared_git(root: &Path) -> PathBuf {
         dir.parent()?.ends_with("worktrees").then_some(shared)
     });
     linked.unwrap_or(own)
+}
+
+/// The address of the remote called `origin`.
+pub fn origin(root: &Path) -> Option<String> {
+    by_refs(root, "origin's address", || {
+        git::read_trimmed(root, &["remote", "get-url", "origin"]).filter(|s| !s.is_empty())
+    })
 }
 
 /// What `ask` says about the refs of the repository at `root`, kept while no ref changed. Only
