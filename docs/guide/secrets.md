@@ -161,7 +161,7 @@ An agent's command then gets a `DATABASE_URL` that points at a port gm listens o
 gm run -- sh -c 'psql "$DATABASE_URL" -c "select count(*) from orders"'
 ```
 
-- **The connection to the server** follows the URL's `sslmode`. With `verify-ca` or `verify-full`, gm checks the certificate and the host name, against `sslrootcert` if the URL has it. gm never sends the password itself over a connection that isn't encrypted and checked, unless the server is on this machine.
+- **The connection to the server** follows the URL's `sslmode`. With `verify-ca` or `verify-full`, gm checks the certificate and the host name, against `sslrootcert` if the URL has it. gm never sends the password itself over a connection that isn't encrypted and checked. That includes a server on this machine, because any program can listen on its port while it is down. Most servers ask for a proof instead (`scram-sha-256`, `md5`). For one with `password` logins and no certificate the system trusts, change it to `scram-sha-256`.
 - **The user** is always the one in the URL, whichever one the command asks for.
 - **What it doesn't do:** limit what the user may do in the database. Someone logged in can often change their own password, for example. Give agents a database user with only the rights they need.
 - **The program has to read the port variable.** gm sets it even if you have none stored, because the port on this machine isn't 5432.

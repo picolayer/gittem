@@ -466,19 +466,20 @@ impl ServerCertVerifier for Noted {
     }
 }
 
-/// A connection to the server, and whether it is safe to send a password over as it is.
+/// A connection to the server, and whether it is safe to send a password over as it is: only to
+/// one whose certificate the system vouches for. An address of this machine says nothing about who
+/// answers there: any program can listen on the port while the server or its tunnel is down.
 async fn connect(db: &Database) -> Result<(Stream, bool)> {
     let tcp = TcpStream::connect((db.host.as_str(), db.port)).await?;
     let _ = tcp.set_nodelay(true);
-    let local = tcp.peer_addr()?.ip().is_loopback();
     let mut s: Stream = Box::new(tcp);
     if db.tls == Tls::Off {
-        return Ok((s, local));
+        return Ok((s, false));
     }
     send(&mut s, None, &SSL_REQUEST.to_be_bytes()).await?;
     if s.read_u8().await? != b'S' {
         if db.tls == Tls::Prefer {
-            return Ok((s, local));
+            return Ok((s, false));
         }
         bail!("the server has no TLS, and the URL requires it");
     }
@@ -491,7 +492,7 @@ async fn connect(db: &Database) -> Result<(Stream, bool)> {
     let tls = TlsConnector::from(Arc::new(client_config(v.clone())?)).connect(name, s).await?;
     // A file of certificates may be the agent's own.
     let good = v.good.load(Ordering::Relaxed) && db.roots.is_none();
-    Ok((Box::new(tls), good || local))
+    Ok((Box::new(tls), good))
 }
 
 /// The start message with the user the password is for.
@@ -532,7 +533,7 @@ async fn upstream(db: &Database, start: &[u8], down: &mut Stream) -> Result<Opti
             (0, _) => {}
             (3, _) if safe => send(&mut up, Some(b'p'), &[password, b"\0"].concat()).await?,
             (3, _) => bail!(
-                "the server wants the password unencrypted or has a certificate gm can't check, so gm didn't send it"
+                "the server wants the password as it is, over a connection gm can't check, so gm didn't send it (scram-sha-256 on the server avoids that)"
             ),
             (5, _) => {
                 let salt = *rest.first_chunk().context("no salt")?;

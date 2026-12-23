@@ -64,6 +64,34 @@ fn the_user_is_the_one_the_password_is_for() {
     assert_eq!(&as_user(&start, "app")[4..], b"user\0app\0database\0shop\0\0");
 }
 
+/// Any program can listen on a port of this machine and say it is the database.
+#[test]
+fn the_password_itself_never_goes_to_a_server_gm_cant_check() {
+    use std::io::{Read, Write};
+    let fake = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let real = format!("postgres://app:p%40ss%2Fword%2B42@{}/shop?sslmode=disable", fake.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut s, _) = fake.accept().unwrap();
+        let mut start = [0; 1024];
+        let _ = s.read(&mut start).unwrap();
+        s.write_all(b"R\0\0\0\x08\0\0\0\x03").unwrap();
+        let mut got = Vec::new();
+        let _ = s.read_to_end(&mut got);
+        got
+    });
+    let (d, _, _) = planned("    - { url: DB_URL }\n", &[("DB_URL", &real)]);
+    let gm = Databases::with(&d, Arc::new(Box::new(|_: &str, _: &str| {}))).unwrap();
+    let mut c = std::net::TcpStream::connect(("127.0.0.1", gm.ports[0])).unwrap();
+    c.write_all(&message(None, &[&196608u32.to_be_bytes()[..], b"user\0app\0\0"].concat())).unwrap();
+    let mut ask = [0; 9];
+    c.read_exact(&mut ask).unwrap();
+    c.write_all(&message(Some(b'p'), format!("{}\0", d[0].password.placeholder).as_bytes())).unwrap();
+    let mut said = Vec::new();
+    let _ = c.read_to_end(&mut said);
+    assert!(String::from_utf8_lossy(&said).contains("gm didn't send it"), "{}", said.escape_ascii());
+    assert_eq!(server.join().unwrap(), b"", "what the listener got");
+}
+
 fn bin(name: &str) -> Option<PathBuf> {
     let dirs = std::env::split_paths(&std::env::var_os("PATH")?).collect::<Vec<_>>();
     let packaged =
