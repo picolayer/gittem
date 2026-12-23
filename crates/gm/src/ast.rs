@@ -235,27 +235,36 @@ pub fn search_files<T: std::ops::Deref<Target = str>>(
 ) -> AstResult {
     let keep = offset.saturating_add(limit);
     let start = Instant::now();
-    let mut considered = 0;
-    let mut cand: Vec<usize> = Vec::new();
-    for (i, (_, l)) in files.iter().enumerate() {
-        if !c.pats.iter().any(|(pl, _)| pl == l) {
-            continue;
-        }
-        let content = text(i);
-        if c.words.iter().all(|w| content.contains(w.as_str())) {
-            considered += 1;
-            if has_pieces(&content, &c.pieces) {
-                cand.push(i);
+    let source = &text;
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+    // The files that could match, before any is parsed: those with every word of the pattern, then
+    // those with its pieces.
+    let of_lang: Vec<usize> = (0..files.len()).filter(|&i| c.pats.iter().any(|(l, _)| *l == files[i].1)).collect();
+    let sifted: Vec<(usize, Vec<usize>)> = std::thread::scope(|s| {
+        let sift = |part: &[usize]| {
+            let (mut considered, mut cand) = (0, Vec::new());
+            for &i in part {
+                let content = source(i);
+                if c.words.iter().all(|w| content.contains(w.as_str())) {
+                    considered += 1;
+                    if has_pieces(&content, &c.pieces) {
+                        cand.push(i);
+                    }
+                }
             }
-        }
-    }
+            (considered, cand)
+        };
+        let parts = of_lang.chunks(of_lang.len().div_ceil(threads).max(64));
+        let hs: Vec<_> = parts.map(|part| s.spawn(move || sift(part))).collect();
+        hs.into_iter().map(|h| h.join().expect("sifting files doesn't panic")).collect()
+    });
+    let considered = sifted.iter().map(|x| x.0).sum();
+    let mut cand: Vec<usize> = sifted.into_iter().flat_map(|x| x.1).collect();
     // Files in path order, split into runs: each thread's first `keep` matches are then the
     // first of its run, so the first `keep` of all of them are the first in the repository, and
     // a page with an offset neither skips nor repeats a match.
     cand.sort_unstable_by(|&a, &b| files[a].0.cmp(files[b].0));
-    let source = &text;
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(cand.len().max(1));
-    let chunk = cand.len().div_ceil(threads).max(1);
+    let chunk = cand.len().div_ceil(threads.min(cand.len().max(1))).max(1);
     let mut per: Vec<(usize, usize, Vec<AstMatch>)> = std::thread::scope(|s| {
         let hs: Vec<_> = cand
             .chunks(chunk)

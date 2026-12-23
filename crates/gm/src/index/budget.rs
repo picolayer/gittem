@@ -110,8 +110,8 @@ fn an_index_stays_small() {
         per_symbol(warm)
     );
     println!("{said}");
-    // The source is 263 bytes of each. The limits leave a quarter for what the code may come to need.
-    assert!(per_symbol(built) < 650, "an index grew: {said}");
-    assert!(per_symbol(peak) < 800, "building an index takes more: {said}");
-    assert!(per_symbol(warm) < 700, "the search terms grew: {said}");
+    // The source is 263 bytes of each before it is compressed. Of the peak, a part is each core's own.
+    assert!(per_symbol(built) < 400, "an index grew: {said}");
+    assert!(per_symbol(peak) < 600, "building an index takes more: {said}");
+    assert!(per_symbol(warm) < 450, "the search terms grew: {said}");
 }

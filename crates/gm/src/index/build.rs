@@ -13,6 +13,7 @@ use super::link::Links;
 use super::names::Names;
 use super::parse::parse_with;
 use super::parsed::{Raw, pack};
+use super::text::Text;
 use super::{CodeIndex, FileEntry, Lang, LowerNames, Parsed, Skip, git_head, is_test_path, skip_dir};
 
 /// Hand-written code can be big (a 3 MB GraphQL schema module): generated files are skipped by
@@ -494,6 +495,7 @@ fn parse_file(
         pack(&Raw::from(&parse_with(parser, lang, rel, &text).ok_or(Skip::Unparsed)?), rel, names)
     };
     let lines = text.lines().count() as u32;
+    let text = Text::new(text);
     Ok(Parsed { path: rel.to_string(), lang, lines, size, mtime_ns, text, syms, uses, key, terms: Default::default() })
 }
 

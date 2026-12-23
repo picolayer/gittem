@@ -3,11 +3,11 @@
 //! occurrences and hundreds of thousands of symbols, so what one takes is what the hub takes.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use serde::{Serialize, Serializer};
 
 use super::names::{NONE, Names};
+use super::text::{Source, Text};
 use super::{FileParse, Lang, Symbol, explore};
 
 /// One file as the index holds it. Kept between reindexes and reused while the file is unchanged.
@@ -18,7 +18,7 @@ pub struct Parsed {
     pub lines: u32,
     pub(super) size: u64,
     pub(super) mtime_ns: i128,
-    pub(super) text: Arc<str>,
+    pub(super) text: Text,
     pub(super) syms: Symbols,
     pub(super) uses: Uses,
     /// Content key in the parse cache.
@@ -28,9 +28,9 @@ pub struct Parsed {
 }
 
 impl Parsed {
-    /// The file's text when it was indexed.
-    pub fn text(&self) -> Arc<str> {
-        self.text.clone()
+    /// The file's text when it was indexed. Decompressed each time: keep it while reading a file.
+    pub fn text(&self) -> Source {
+        self.text.get()
     }
 }
 

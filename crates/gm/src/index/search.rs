@@ -261,6 +261,9 @@ impl CodeIndex {
             }
             let p = &self.files[fi as usize];
             let syms: Vec<Sym> = self.symbols_of(fi as usize).collect();
+            // Most files of a common name are only counted: read when a line is shown.
+            let read = std::cell::OnceCell::new();
+            let text = || &**read.get_or_init(|| p.text());
             let mut linked = match (imports.get(fi as usize), def_file) {
                 (Some(Some(set)), Some(d)) => Some(
                     fi as usize == d
@@ -278,8 +281,8 @@ impl CodeIndex {
                 && linked != Some(false)
             {
                 let child = self.files[fi as usize].path.starts_with(&module_dir);
-                let text = p.text();
-                linked = Some(path.is_match(&text) || child && up.is_match(&text));
+                let text = text();
+                linked = Some(path.is_match(text) || child && up.is_match(text));
             }
             // A file with its own top-level definition of the name uses that one.
             if sym.container.is_none()
@@ -288,7 +291,6 @@ impl CodeIndex {
             {
                 linked = Some(false);
             }
-            let text = p.text();
             let mut lines: Option<Vec<&str>> = None;
             for (line, col) in p.uses.of(name) {
                 let (line, col) = (line as usize, col as usize);
@@ -306,7 +308,7 @@ impl CodeIndex {
                 if all.len() >= 4 * limit.max(50) {
                     continue;
                 }
-                let ls = lines.get_or_insert_with(|| text.lines().collect());
+                let ls = lines.get_or_insert_with(|| text().lines().collect());
                 let snippet = ls.get(line - 1).copied().unwrap_or("").trim().to_string();
                 let within = enclosing(&syms, line);
                 all.push(Reference {

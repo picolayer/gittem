@@ -22,6 +22,7 @@ mod names;
 mod parse;
 mod parsed;
 mod search;
+mod text;
 pub use build::is_generated;
 pub(crate) use build::read_blobs;
 pub use explore::Options as ExploreOptions;
@@ -625,7 +626,7 @@ impl CodeIndex {
         self.files.iter().map(|f| (f.path.clone(), f.lang.name().to_string())).collect()
     }
 
-    pub fn file_content(&self, path: &str) -> Option<Arc<str>> {
+    pub fn file_content(&self, path: &str) -> Option<text::Source> {
         self.by_path.get(path).map(|&i| self.files[i].text())
     }
 

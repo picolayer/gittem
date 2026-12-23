@@ -383,7 +383,11 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     let settings = rules::settings(root);
     let test_rules =
         rules::Rules::new(root, &settings).with_playwright(idx.files.iter().map(|f| (f.path.as_str(), || f.text())));
-    let runnable = |p: &str| test_rules.runnable(p, idx.file_content(p).as_deref());
+    let runnable = |p: &str| {
+        // Only C# needs the content to tell.
+        let content = p.ends_with(".cs").then(|| idx.file_content(p)).flatten();
+        test_rules.runnable(p, content.as_deref())
+    };
 
     let mut diffs = parse_diff(&diff);
     if req.rev.is_none() {
@@ -656,59 +660,46 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     let ac = aho_corasick::AhoCorasick::new(mentions.iter().map(|m| m.pattern.as_str()))
         .ok()
         .filter(|_| !mentions.is_empty());
-    for f in idx.files.iter().filter(|f| is_test_path(&f.path) && !changed_paths.contains(f.path.as_str())) {
-        let Some(ac) = &ac else { break };
-        let prose = std::cell::OnceCell::new();
-        let text = f.text();
-        let hit = ac
-            .find_iter(text.as_bytes())
-            .find(|m| {
-                let ranges = prose.get_or_init(|| crate::contracts::prose_ranges(&text, f.path.ends_with(".py")));
-                !ranges.iter().any(|&(a, z)| m.start() >= a && m.start() < z)
-            })
-            .map(|m| &mentions[m.pattern().as_usize()]);
-        if let Some(m) = hit {
-            links.entry(f.path.clone()).or_insert(Link { depth: 1, from: m.source.clone(), uses: m.label.clone() });
-            reached.entry(f.path.clone()).or_default().insert("*".into());
-        }
-    }
     //     Tests that mention a distinctive string from the changed lines: an option, a flag, a
     //     setting or a key (`"max_warnings"`, `"--strict-markers"`). Strings in many tests say
     //     nothing about which ones; nor do comments.
     let literals = if req.mentions { changed_literals(idx, &changed) } else { vec![] };
-    if !literals.is_empty()
-        && let Ok(ac) = aho_corasick::AhoCorasick::new(literals.iter().map(|l| l.0.as_str()))
-    {
-        let tests: Vec<&crate::index::FileEntry> =
-            idx.files.iter().filter(|f| is_test_path(&f.path) && !changed_paths.contains(f.path.as_str())).collect();
-        let mut hits: Vec<Vec<usize>> = vec![Vec::new(); literals.len()];
-        for (k, f) in tests.iter().enumerate() {
-            let mut seen = std::collections::HashSet::new();
-            let prose = std::cell::OnceCell::new();
-            let text = f.text();
-            for m in ac.find_overlapping_iter(text.as_bytes()) {
-                let ranges = prose.get_or_init(|| crate::contracts::prose_ranges(&text, f.path.ends_with(".py")));
-                if ranges.iter().any(|&(a, z)| m.start() >= a && m.start() < z) {
-                    continue;
-                }
-                if seen.insert(m.pattern().as_usize()) {
-                    hits[m.pattern().as_usize()].push(k);
-                }
+    let literal =
+        aho_corasick::AhoCorasick::new(literals.iter().map(|l| l.0.as_str())).ok().filter(|_| !literals.is_empty());
+    let mut hits: Vec<Vec<usize>> = vec![Vec::new(); literals.len()];
+    let tests: Vec<&crate::index::FileEntry> =
+        idx.files.iter().filter(|f| is_test_path(&f.path) && !changed_paths.contains(f.path.as_str())).collect();
+    for (k, f) in tests.iter().enumerate().filter(|_| ac.is_some() || literal.is_some()) {
+        let text = f.text();
+        let prose = std::cell::OnceCell::new();
+        let in_prose = |at: usize| {
+            let ranges = prose.get_or_init(|| crate::contracts::prose_ranges(&text, f.path.ends_with(".py")));
+            ranges.iter().any(|&(a, z)| at >= a && at < z)
+        };
+        if let Some(m) = ac.iter().flat_map(|ac| ac.find_iter(text.as_bytes())).find(|m| !in_prose(m.start())) {
+            let m = &mentions[m.pattern().as_usize()];
+            links.entry(f.path.clone()).or_insert(Link { depth: 1, from: m.source.clone(), uses: m.label.clone() });
+            reached.entry(f.path.clone()).or_default().insert("*".into());
+        }
+        let mut seen = std::collections::HashSet::new();
+        for m in literal.iter().flat_map(|ac| ac.find_overlapping_iter(text.as_bytes())) {
+            if !in_prose(m.start()) && seen.insert(m.pattern().as_usize()) {
+                hits[m.pattern().as_usize()].push(k);
             }
         }
-        for (i, files) in hits.iter().enumerate() {
-            if files.len() > MAX_LITERAL_TESTS {
-                continue;
-            }
-            for &k in files {
-                let (lit, source) = &literals[i];
-                links.entry(tests[k].path.clone()).or_insert(Link {
-                    depth: 1,
-                    from: source.clone(),
-                    uses: format!("mentions \"{lit}\""),
-                });
-                reached.entry(tests[k].path.clone()).or_default().insert("*".into());
-            }
+    }
+    for (i, files) in hits.iter().enumerate() {
+        if files.len() > MAX_LITERAL_TESTS {
+            continue;
+        }
+        for &k in files {
+            let (lit, source) = &literals[i];
+            links.entry(tests[k].path.clone()).or_insert(Link {
+                depth: 1,
+                from: source.clone(),
+                uses: format!("mentions \"{lit}\""),
+            });
+            reached.entry(tests[k].path.clone()).or_default().insert("*".into());
         }
     }
 
