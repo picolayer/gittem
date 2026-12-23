@@ -76,6 +76,21 @@ Each call also carries `_meta` with `gittem/caller` (`you`, `agent:<name>`) and,
 - **One that crashes** fails the calls it was answering, with the last lines it wrote to stderr. The next call starts it again, after a wait that grows from 1 second to 1 minute.
 - **Nothing is left behind.** It runs in a process group of its own, which is stopped with gm, also when gm is killed.
 
+### Calls a person approves
+
+`agent.approval` names the tools an agent can't call on its own:
+
+```yaml
+agent:
+  approval: { reorder: required }
+```
+
+When an agent calls `reorder`, the call waits and gittem's GUI shows it above every page: the agent, the tool and the arguments. **Allow** lets that one call through, and **Refuse** ends it. In a terminal, `gm secrets approve` lists what waits and answers it, the same as for [secrets](secrets.md). When nobody answers in 100 seconds the agent is told to ask you and to make the same call again. The request stays open for 15 minutes. You call the same tool without being asked.
+
+Approval is checked when the extension starts: a manifest that asks for it on a tool the extension doesn't have is an error, so a renamed tool can't lose its guard unnoticed.
+
+### The log
+
 `gm ext log` lists every call: who, which tool, how it ended and how long it took. It has the names of the arguments and never their values, which may be secret.
 
 ## What is enforced

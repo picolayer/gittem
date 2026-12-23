@@ -50,6 +50,9 @@ pub struct Request {
     pub every: Every,
     pub command: String,
     pub folder: String,
+    /// The one name is an extension's tool, and `command` the call to it: a yes is for that call.
+    #[serde(default)]
+    pub tool: bool,
     pub state: State,
     pub decided_at: Option<u64>,
 }
@@ -68,7 +71,8 @@ impl Request {
     }
     /// The same question from the same session.
     fn same(&self, o: &Request) -> bool {
-        self.session == o.session
+        self.tool == o.tool
+            && self.session == o.session
             && self.stage == o.stage
             && self.names == o.names
             && self.every == o.every
@@ -100,6 +104,14 @@ pub(super) fn approved(root: &Path, stage: &str) -> BTreeSet<String> {
     mine.flat_map(|r| r.names).collect()
 }
 
+/// Record what was asked or answered: a secret in the secrets audit log. The extensions' own log
+/// has every call of a tool and how it ended (ext/log.rs).
+fn record(root: &Path, r: &Request, who: &Option<String>, action: &str, detail: &str, allowed: bool) {
+    if !r.tool {
+        audit(root, who, action, &r.stage, detail, r.names.len(), allowed);
+    }
+}
+
 /// Answer a request, or end an approval that is in force (`yes` false).
 pub fn decide(root: &Path, id: &str, yes: bool) -> Result<Request> {
     let mut r = requests(root).into_iter().find(|r| r.id == id).ok_or_else(|| anyhow!("no request {id}"))?;
@@ -110,15 +122,7 @@ pub fn decide(root: &Path, id: &str, yes: bool) -> Result<Request> {
     r.decided_at = Some(now_ms());
     write(root, &r)?;
     let names = r.names.iter().cloned().collect::<Vec<_>>().join(", ");
-    audit(
-        root,
-        &None,
-        if yes { "approve" } else { "refuse" },
-        &r.stage,
-        &format!("{names} for {}", r.who),
-        r.names.len(),
-        true,
-    );
+    record(root, &r, &None, if yes { "approve" } else { "refuse" }, &format!("{names} for {}", r.who), true);
     Ok(r)
 }
 
@@ -135,7 +139,7 @@ pub(super) struct Ask<'a> {
 /// counts for the same command run again.
 pub(super) fn ask(root: &Path, a: Ask) -> Result<()> {
     let session = agent_session();
-    let mut mine = Request {
+    let mine = Request {
         id: uuid::Uuid::new_v4().simple().to_string()[..8].to_string(),
         at: now_ms(),
         who: a.who.into(),
@@ -146,19 +150,47 @@ pub(super) fn ask(root: &Path, a: Ask) -> Result<()> {
         session,
         command: a.command.into(),
         folder: a.folder.to_string_lossy().into(),
+        tool: false,
         state: State::Waiting,
         decided_at: None,
     };
+    put(root, mine)
+}
+
+/// Ask whether an agent may make one call of an extension's tool (`agent.approval` in its
+/// manifest), and wait for the answer. The hub asks for agents, so there is no session to tell
+/// apart: a yes is for the same call by an agent of that name.
+pub fn ask_call(root: &Path, who: &str, tool: &str, call: &str, folder: &Path) -> Result<()> {
+    let mine = Request {
+        id: uuid::Uuid::new_v4().simple().to_string()[..8].to_string(),
+        at: now_ms(),
+        who: who.into(),
+        session: Some(format!("agent {who}")),
+        stage: String::new(),
+        names: [tool.to_string()].into(),
+        every: Every::Run,
+        command: call.into(),
+        folder: folder.to_string_lossy().into(),
+        tool: true,
+        state: State::Waiting,
+        decided_at: None,
+    };
+    put(root, mine)
+}
+
+/// Put a request to a person, unless the same one is open or was refused, and wait.
+fn put(root: &Path, mut mine: Request) -> Result<()> {
     let names = mine.names.iter().cloned().collect::<Vec<_>>().join(", ");
-    let agent = Some(a.who.to_string());
+    let agent = Some(mine.who.clone());
     let decided = |r: &Request, within: u64| r.decided_at.is_some_and(|t| now_ms() < t + within);
     let before = requests(root);
     for old in before.iter().filter(|r| r.at + 24 * 60 * MINUTE < now_ms()) {
         let _ = std::fs::remove_file(folder(root).join(format!("{}.json", old.id)));
+        let _ = std::fs::remove_file(folder(root).join(format!("{}.used", old.id)));
     }
     let earlier: Vec<&Request> = before.iter().filter(|r| r.same(&mine)).collect();
     if earlier.iter().any(|r| r.state == State::Refused && decided(r, REFUSED)) {
-        audit(root, &agent, "ask", a.stage, &names, mine.names.len(), false);
+        record(root, &mine, &agent, "ask", &names, false);
         bail!("a person refused {names} a few minutes ago. Don't ask again: do without, or talk to them");
     }
     let open = |r: &&&Request| r.waiting() || (r.state == State::Approved && decided(r, OPEN));
@@ -166,7 +198,7 @@ pub(super) fn ask(root: &Path, a: Ask) -> Result<()> {
         mine = (*r).clone();
     } else {
         write(root, &mine)?;
-        audit(root, &agent, "ask", a.stage, &format!("{names}: {}", a.command), mine.names.len(), true);
+        record(root, &mine, &agent, "ask", &format!("{names}: {}", mine.command), true);
     }
     if mine.state == State::Waiting {
         eprintln!(
@@ -182,6 +214,11 @@ pub(super) fn ask(root: &Path, a: Ask) -> Result<()> {
         match now.state {
             State::Approved => {
                 if now.every == Every::Run {
+                    // Two commands can wait for one answer: the first to make this file has it.
+                    let used = std::fs::File::create_new(folder(root).join(format!("{}.used", now.id)));
+                    if used.is_err() {
+                        bail!("the approval for {names} was used by another run: ask again");
+                    }
                     write(root, &Request { state: State::Used, ..now })?;
                 }
                 return Ok(());
@@ -212,6 +249,7 @@ mod tests {
             every,
             command: "make".into(),
             folder: "/r".into(),
+            tool: false,
             state,
             decided_at: Some(now_ms()),
         }

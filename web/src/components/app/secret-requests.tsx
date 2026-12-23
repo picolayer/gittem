@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { KeyRoundIcon } from "lucide-react"
+import { BlocksIcon, KeyRoundIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/api/client"
@@ -44,12 +44,22 @@ export function RequestRow({ request: r }: { request: SecretRequest }) {
       role="alert"
       className="flex flex-wrap items-start gap-x-4 gap-y-2 border-b border-warning/40 bg-warning/10 px-4 py-2 text-sm"
     >
-      <KeyRoundIcon className="mt-1 size-4 shrink-0 text-warning" />
+      {r.tool ? (
+        <BlocksIcon className="mt-1 size-4 shrink-0 text-warning" />
+      ) : (
+        <KeyRoundIcon className="mt-1 size-4 shrink-0 text-warning" />
+      )}
       <div className="min-w-0 flex-1">
         <div>
-          <span className="font-medium">{r.who}</span> asks to use{" "}
-          <Mono>{r.names.join(", ")}</Mono> ({r.stage}) in {project}{" "}
-          {r.every === "run" ? "for this command" : "until its session ends"}
+          <span className="font-medium">{r.who}</span> asks to{" "}
+          {r.tool ? "call" : "use"} <Mono>{r.names.join(", ")}</Mono>{" "}
+          {!r.tool && `(${r.stage}) `}in{" "}
+          {project}
+          {r.tool
+            ? ", an extension's tool, once"
+            : r.every === "run"
+              ? " for this command"
+              : " until its session ends"}
         </div>
         <div className="mt-0.5 max-h-24 overflow-auto break-all whitespace-pre-wrap text-muted-foreground">
           <Mono>{r.command}</Mono>

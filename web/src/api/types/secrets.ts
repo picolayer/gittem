@@ -16,7 +16,7 @@ export type SecretName = {
   approval: "session" | "run" | null
 }
 
-/** An agent's request to use secrets (/api/secrets/approvals). */
+/** An agent's request to use secrets, or to call an extension's tool (/api/secrets/approvals). */
 export type SecretRequest = {
   id: string
   project: string
@@ -27,6 +27,8 @@ export type SecretRequest = {
   every: "session" | "run"
   command: string
   folder: string
+  /** `names` has an extension's tool, and `command` the call to it. Older hubs leave it out. */
+  tool?: boolean
   /** False: approved, and in force until the agent's session ends. */
   waiting: boolean
 }

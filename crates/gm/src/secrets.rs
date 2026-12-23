@@ -43,7 +43,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 pub use agent::{clear_stale_agent_marks, detect_agent, mark_agent_process};
-pub use approval::{decide, requests};
+pub use approval::{ask_call, decide, requests};
 pub use audit::read_audit;
 pub use cli::{Cmd, cli};
 pub use env::{KEPT_OUTPUT, RunArgs, run};

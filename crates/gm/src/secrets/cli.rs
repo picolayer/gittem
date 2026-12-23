@@ -256,9 +256,16 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
             let all = requests(root);
             let open: Vec<_> = all.iter().filter(|r| r.waiting() || r.active()).collect();
             if open.is_empty() {
-                println!("No agent is waiting for a secret.");
+                println!("No agent is waiting for an answer.");
             }
             for r in open {
+                if r.tool {
+                    println!(
+                        "{}  waiting   {} wants to call an extension's tool once\n          {}\n          in {}",
+                        r.id, r.who, r.command, r.folder
+                    );
+                    continue;
+                }
                 println!(
                     "{}  {}  {} wants {} ({}, for {})\n          {}\n          in {}",
                     r.id,
@@ -277,7 +284,13 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
             person_only("gm secrets approve")?;
             let r = decide(root, &id, !refuse)?;
             let names = r.names.iter().cloned().collect::<Vec<_>>().join(", ");
-            println!("✓ {} {} {names}", r.who, if refuse { "doesn't get" } else { "can use" });
+            let how = match (r.tool, refuse) {
+                (true, false) => "can make this call of",
+                (true, true) => "can't make this call of",
+                (false, false) => "can use",
+                (false, true) => "doesn't get",
+            };
+            println!("✓ {} {how} {names}", r.who);
             Ok(0)
         }
         Cmd::Log { last } => {

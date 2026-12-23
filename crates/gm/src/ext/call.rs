@@ -70,17 +70,23 @@ async fn attempt(
     }
     let known = tools_of(pool, place, &u).await?;
     tools::find(&u, &known, tool)?;
+    let args = if args.is_null() { json!({}) } else { args };
     if let By::Agent(who) = by
         && u.manifest.agent.approval.contains_key(tool)
     {
-        entry.outcome = "refused".into();
-        bail!("{who} can't call {id}.{tool}: it needs a person's approval");
+        let (root, who, name) = (place.main.clone(), who.clone(), format!("{id}.{tool}"));
+        let (asked, folder) = (format!("{name} {args}"), place.checkout.clone());
+        let ask = move || crate::secrets::ask_call(&root, &who, &name, &asked, &folder);
+        tokio::task::spawn_blocking(ask).await?.inspect_err(|_| entry.outcome = "not approved".into())?;
+        // The yes is for the version that asked: a person may have taken trust back meanwhile.
+        if usable(place, id).await.inspect_err(|_| entry.outcome = "not trusted".into())?.hash != u.hash {
+            bail!("{id} changed while a person was asked about this call: call it again");
+        }
     }
     let mut meta = json!({ "gittem/caller": by.name() });
     if u.manifest.permissions.repo != Repo::None {
         meta["gittem/checkout"] = json!(place.checkout);
     }
-    let args = if args.is_null() { json!({}) } else { args };
     let r = pool.call(place, &u, json!({ "name": tool, "arguments": args, "_meta": meta })).await;
     entry.outcome = match &r {
         Ok(v) if v["isError"] == true => "error",

@@ -386,3 +386,42 @@ async fn a_trusted_change_restarts_it() {
     assert_eq!(pool.process(&s.place, ID, &old), Process::Stopped);
     pool.shut_down().await;
 }
+
+/// A person's yes is for one call, a no ends it, and a person isn't asked.
+#[tokio::test]
+async fn an_agents_call_waits_for_a_person() {
+    if !has_python() {
+        return;
+    }
+    let (s, pool) = (Shop::new(), Pool::default());
+    s.trust();
+    assert!(s.call(&pool, "reorder", By::You).await.is_ok());
+    let agent = || By::Agent("test".into());
+    // Two of the same call at once: one answer lets one of them through.
+    let root = s.place.main.clone();
+    let person = |yes: bool| {
+        let root = root.clone();
+        async move {
+            for _ in 0..200 {
+                let open = crate::secrets::requests(&root).into_iter().find(|r| r.waiting());
+                if let Some(r) = open {
+                    assert!(r.tool && r.command == r#"bookshop.orders.reorder {"title":"Dune"}"#, "{r:?}");
+                    crate::secrets::decide(&root, &r.id, yes).unwrap();
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            panic!("nobody asked");
+        }
+    };
+    let (a, b, ()) = tokio::join!(s.call(&pool, "reorder", agent()), s.call(&pool, "reorder", agent()), person(true));
+    assert_eq!([&a, &b].iter().filter(|r| r.is_ok()).count(), 1, "{a:?} {b:?}");
+    // The yes is used up: the next call asks again.
+    let (c, ()) = tokio::join!(s.call(&pool, "reorder", agent()), person(false));
+    assert!(c.unwrap_err().to_string().contains("refused"));
+    pool.shut_down().await;
+    let l = log::read(&s.place, None, 10);
+    let mut ended: Vec<&str> = l.iter().map(|e| e.outcome.as_str()).collect();
+    ended.sort_unstable();
+    assert_eq!(ended, ["not approved", "not approved", "ok", "ok"]);
+}
