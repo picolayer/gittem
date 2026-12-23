@@ -107,25 +107,6 @@ pub fn line(e: &Entry) -> String {
     }
 }
 
-/// A worktree the session added and then removed some other way is gone: close it.
-fn gone(hub: &Hub, e: &Entry) -> bool {
-    if e.effect.kind != "worktree" {
-        return false;
-    }
-    let path = e
-        .effect
-        .undo
-        .as_deref()
-        .and_then(|u| crate::text::shell_commands(u).into_iter().next())
-        .and_then(|c| c.words.last().cloned());
-    let (Some(path), Some(cwd)) = (path, e.cwd.as_deref()) else { return false };
-    if Path::new(cwd).join(&path).exists() {
-        return false;
-    }
-    hub.effects.close(&e.id, "removed");
-    true
-}
-
 /// At a stop: what this session left that is usually only for a session (a container, a
 /// watch, a job), and with it, everything else it made outside the repository. Nothing when
 /// all of the first kind was given before.
@@ -137,12 +118,8 @@ pub(super) fn stop(hub: &Hub, req: &Request, project: &str, root: &Path, items: 
         (ss.started_at, ss.given.keys().cloned().collect::<std::collections::HashSet<_>>())
     };
     hub.effects.close_exited();
-    let mut left: Vec<Entry> = hub
-        .effects
-        .list(|e| e.open() && e.session.as_deref() == Some(session))
-        .into_iter()
-        .filter(|e| !gone(hub, e))
-        .collect();
+    hub.effects.close_gone(Some(session), std::time::Duration::ZERO);
+    let mut left: Vec<Entry> = hub.effects.list(|e| e.open() && e.session.as_deref() == Some(session));
     let branch = crate::git::read_trimmed(root, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD");
     let pr = branch.as_deref().and_then(|b| {
         hub.forge.peek(project).and_then(|v| v.open_pulls.iter().find(|c| c.branch == b).map(|c| c.number))

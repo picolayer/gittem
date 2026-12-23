@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::err;
+use crate::effects::Entry;
 use crate::hub::state::SharedHub;
 
 #[derive(Deserialize, Default)]
@@ -25,8 +26,29 @@ pub(super) struct EffectsQ {
 
 pub(super) async fn effects(State(hub): State<SharedHub>, Query(q): Query<EffectsQ>) -> Response {
     let project = q.project.as_deref().filter(|p| !p.is_empty());
-    let session = q.session.as_deref().filter(|s| !s.is_empty());
-    hub.effects.close_exited();
+    // The text shows the first eight characters of a session: enough to name it.
+    let session = q.session.as_deref().filter(|s| !s.is_empty()).map(|s| {
+        let known = hub.effects.list(|e| e.session.as_deref().is_some_and(|x| s.len() >= 8 && x.starts_with(s)));
+        known.into_iter().next().and_then(|e| e.session).unwrap_or_else(|| s.to_string())
+    });
+    let session = session.as_deref();
+    {
+        // Asks the machine, with commands that can take a second.
+        let hub = hub.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            hub.effects.close_exited();
+            hub.effects.close_gone(None, std::time::Duration::from_secs(30));
+            let pulls: Vec<_> = hub
+                .projects()
+                .iter()
+                .filter_map(|p| hub.forge.peek(&p.id))
+                .flat_map(|v| v.recent_pulls)
+                .map(|c| (c.url, c.state))
+                .collect();
+            hub.effects.close_pulls(|url| pulls.iter().find(|(u, _)| u == url).map(|(_, s)| s.clone()));
+        })
+        .await;
+    }
     let mut list = hub.effects.list(|e| {
         (q.all || e.open())
             && project.is_none_or(|p| e.project.as_deref() == Some(p))
@@ -41,8 +63,20 @@ pub(super) async fn effects(State(hub): State<SharedHub>, Query(q): Query<Effect
     let total = list.len();
     list.truncate(q.limit.unwrap_or(50).clamp(1, 500));
     let mut text = String::new();
-    for (open, head) in [(true, "Still there:"), (false, "Undone or handled:")] {
-        let part: Vec<_> = list.iter().filter(|e| e.open() == open).collect();
+    let group = |e: &Entry| match () {
+        _ if !e.open() => 3,
+        _ if crate::effects::leftover(&e.effect.kind) => 0,
+        _ if e.effect.undo.is_some() => 1,
+        _ => 2,
+    };
+    let heads = [
+        "Still there:",
+        "Made outside the repository, and can be undone:",
+        "Done outside the repository, with nothing to undo:",
+        "Undone or handled:",
+    ];
+    for (n, head) in heads.iter().enumerate() {
+        let part: Vec<_> = list.iter().filter(|e| group(e) == n).collect();
         if part.is_empty() {
             continue;
         }
@@ -50,7 +84,8 @@ pub(super) async fn effects(State(hub): State<SharedHub>, Query(q): Query<Effect
         text.push('\n');
         for e in part {
             let by = e.closed_by.as_deref().map(|b| format!(" (by `{b}`)")).unwrap_or_default();
-            text.push_str(&format!("- [{}] {}{by}\n", e.id, crate::hub::context::effect_line(e)));
+            let whose = if session.is_some() { String::new() } else { whose(e) };
+            text.push_str(&format!("- [{}] {}{by}{whose}\n", e.id, crate::hub::context::effect_line(e)));
         }
     }
     if text.is_empty() {
@@ -63,10 +98,18 @@ pub(super) async fn effects(State(hub): State<SharedHub>, Query(q): Query<Effect
         .map(|e| {
             let mut v = json!(e);
             v["open"] = json!(e.open());
+            v["leftover"] = json!(crate::effects::leftover(&e.effect.kind));
             v
         })
         .collect();
     Json(json!({ "effects": effects, "total": total, "text": text.trim_end() })).into_response()
+}
+
+/// Which agent and session made it, in a list of several sessions' effects.
+fn whose(e: &Entry) -> String {
+    let session = e.session.as_deref().map(|s| format!("session {}", s.chars().take(8).collect::<String>()));
+    let who: Vec<String> = e.agent.clone().into_iter().chain(session).collect();
+    if who.is_empty() { String::new() } else { format!(" ({})", who.join(", ")) }
 }
 
 /// Mark one handled. A watch is removed and a job cancelled, since they're the hub's own.

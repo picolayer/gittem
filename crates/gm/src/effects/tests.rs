@@ -181,3 +181,77 @@ fn a_graphql_query_is_a_read() {
     // REST is still read by its method.
     assert_eq!(one("gh api -X DELETE repos/o/r/labels/x", "").what, "changed GitHub: DELETE `repos/o/r/labels/x`");
 }
+
+#[test]
+fn stopping_a_container_that_removes_itself_undoes_it() {
+    let store = Store::open(None);
+    let who = Who { session: Some("s1".into()), ..Default::default() };
+    store.record(&who, recognize("docker run -d --rm --name soup redis", ""));
+    store.record(&who, recognize("docker run -d --name bread redis", ""));
+    assert_eq!(store.undone_by(&who, "docker stop bread"), 0, "it is still there, stopped");
+    assert_eq!(store.undone_by(&who, "docker stop -t 2 soup"), 1);
+}
+
+#[test]
+fn a_downloaded_image_is_an_effect() {
+    let out = "Unable to find image 'redis:7' locally\n7: Pulling from library/redis\n\
+               Status: Downloaded newer image for redis:7\n";
+    let run = recognize("docker run --rm redis:7 redis-cli --version", out);
+    assert_eq!(run.len(), 1, "{run:?}");
+    assert_eq!((run[0].kind.as_str(), run[0].undo.as_deref()), ("image", Some("docker rmi redis:7")));
+    assert_eq!(undo("docker pull -q redis:7", "docker.io/library/redis:7\n"), "docker rmi redis:7");
+    assert!(recognize("docker pull redis:7", "Status: Image is up to date for redis:7\n").is_empty());
+    assert!(!leftover("image") && may_undo("docker rmi redis:7"));
+}
+
+#[test]
+fn fills_in_the_variables_a_command_line_sets() {
+    let e = one("P=jobs/lunch.plist; launchctl load \"$P\"", "");
+    assert_eq!(e.what, "loaded `jobs/lunch.plist` into launchd");
+    assert_eq!(e.undo.as_deref(), Some("launchctl unload jobs/lunch.plist"));
+    assert!(undoes("P=jobs/lunch.plist; launchctl unload ${P}", "launchctl unload jobs/lunch.plist"));
+    let post = one("export R=repos/acme/menu\ngh api -X POST $R/issues/3/comments -f body=ok", "");
+    assert_eq!(post.what, "changed GitHub: POST `repos/acme/menu/issues/3/comments`");
+    // Set somewhere else: said, and no undo that means nothing in another shell.
+    let e = one("docker run -d --name $NAME redis", "");
+    assert!(e.undo.is_none() && e.what.ends_with("(`$NAME`: set elsewhere, value not known)"), "{e:?}");
+    let e = one("D=$(mktemp -d); git worktree add $D", "");
+    assert!(e.undo.is_none() && e.what.contains("`$D`: set elsewhere"), "{e:?}");
+    assert_eq!(
+        undo("launchctl load $HOME/Library/LaunchAgents/lunch.plist", ""),
+        "launchctl unload \"$HOME/Library/LaunchAgents/lunch.plist\""
+    );
+}
+
+#[test]
+fn closes_what_is_gone_from_the_machine() {
+    let dir = std::env::temp_dir().join(format!("gm-gone-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(dir.join("app")).unwrap();
+    std::fs::create_dir_all(dir.join("kept")).unwrap();
+    let store = Store::open(None);
+    let who = |cwd: &std::path::Path| Who {
+        session: Some("s1".into()),
+        cwd: Some(cwd.display().to_string()),
+        ..Default::default()
+    };
+    store.record(&who(&dir.join("app")), recognize("git worktree add ../kept", ""));
+    store.record(&who(&dir.join("app")), recognize("git worktree add ../removed", ""));
+    // Another machine's paths say nothing here.
+    store.record(&who(std::path::Path::new("/no-such-machine/app")), recognize("git worktree add ../far", ""));
+    store.close_gone(Some("s1"), std::time::Duration::ZERO);
+    let closed: Vec<_> = store.list(|e| !e.open()).into_iter().filter_map(|e| e.effect.undo).collect();
+    assert_eq!(closed, ["git worktree remove ../removed"]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_merged_pull_request_is_no_longer_open() {
+    let store = Store::open(None);
+    for n in [4, 5] {
+        let out = format!("https://github.com/acme/menu/pull/{n}\n");
+        store.record(&Who::default(), recognize("gh pr create --fill", &out));
+    }
+    store.close_pulls(|url| Some(if url.ends_with("/4") { "merged" } else { "open" }.into()));
+    let open: Vec<_> = store.list(Entry::open).into_iter().filter_map(|e| e.effect.url).collect();
+    assert_eq!(open, ["https://github.com/acme/menu/pull/5"]);
+}

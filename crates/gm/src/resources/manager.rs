@@ -193,7 +193,7 @@ pub struct Manager {
 
 /// `PATH` for the resources' commands: the hub's own, and where the engines' CLIs install, in
 /// case the hub runs as a service with a short one.
-pub(super) fn path_env() -> String {
+pub(crate) fn path_env() -> String {
     let mut p = std::env::var("PATH").unwrap_or_default();
     let home = std::env::var("HOME").unwrap_or_default();
     for d in [

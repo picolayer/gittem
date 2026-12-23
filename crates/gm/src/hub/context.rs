@@ -625,7 +625,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
             ss.turn_hints += a.items.iter().filter(|i| is_hint(i)).count();
         }
     }
-    a.text = render(&a);
+    a.text = render(&a, req.session.as_deref());
     if req.moment == "stop" && !a.items.is_empty() {
         a.block = Some(a.text.clone());
     }
@@ -634,7 +634,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
     a
 }
 
-fn render(a: &Answer) -> String {
+fn render(a: &Answer, session: Option<&str>) -> String {
     if a.items.is_empty() {
         return String::new();
     }
@@ -649,7 +649,8 @@ fn render(a: &Answer) -> String {
     }
     if !left.is_empty() {
         out.push_str(if rest.is_empty() { "gittem: before you stop, " } else { "And " });
-        out.push_str("this session leaves these outside the repository. Undo what was only for the session; tell the user what stays and how to remove it (`gm effects` lists them all):\n");
+        let only = session.map(|s| format!(" --session {s}")).unwrap_or_default();
+        out.push_str(&format!("this session leaves these outside the repository. Undo what was only for the session; tell the user what stays and how to remove it (`gm effects{only}` lists them all):\n"));
         for i in &left {
             out.push_str(&format!("- {} [{}]\n", i.text.trim_end(), i.reason));
         }

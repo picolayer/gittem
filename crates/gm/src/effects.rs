@@ -6,7 +6,10 @@
 //! still there.
 
 mod background;
+mod docker;
+mod exists;
 mod store;
+mod vars;
 
 use std::sync::LazyLock;
 
@@ -19,7 +22,7 @@ pub use store::{Entry, Store, Who};
 /// Something done outside the repository.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Effect {
-    /// pull_request, issue, release, tag, branch, container, compose, database, kept_data,
+    /// pull_request, issue, release, tag, branch, container, image, compose, database, kept_data,
     /// install, deploy, cluster, cloud, github, background, schedule, worktree, watch or job.
     pub kind: String,
     /// What was created or changed, in a few words.
@@ -42,6 +45,21 @@ pub struct Effect {
     /// The command sent to the background, to find its process by.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub argv: Vec<String>,
+    /// A container that is removed when it stops (`docker run --rm`): stopping it undoes it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_remove: bool,
+}
+
+impl Effect {
+    /// Whether `command` undoes this.
+    fn undone_by(&self, command: &str) -> bool {
+        let Some(undo) = self.undo.as_deref() else { return false };
+        undoes(command, undo)
+            || (self.auto_remove
+                && undo.split_once(" rm -f ").is_some_and(|(prog, name)| {
+                    ["stop", "kill"].iter().any(|verb| undoes(command, &format!("{prog} {verb} {name}")))
+                }))
+    }
 }
 
 /// How a background effect's text starts, and how much of its command follows.
@@ -56,6 +74,9 @@ fn effect(kind: &str, what: String, undo: Option<String>) -> Effect {
 fn quote(w: &str) -> String {
     if !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || "-_./:@=,+%".contains(c)) {
         w.to_string()
+    } else if w.contains('$') && w.chars().all(|c| c.is_ascii_alphanumeric() || "-_./:@=,+%${} ".contains(c)) {
+        // A variable the shell that reads it back knows too, such as `$HOME`.
+        format!("\"{w}\"")
     } else {
         format!("'{}'", w.replace('\'', "'\\''"))
     }
@@ -86,7 +107,7 @@ static CREATE_DB: LazyLock<Regex> =
 /// What a shell command line did outside the repository, read from its words and its output.
 pub fn recognize(command: &str, output: &str) -> Vec<Effect> {
     let mut out = Vec::new();
-    for c in crate::text::shell_commands(command) {
+    for c in vars::expand(crate::text::shell_commands(command)) {
         let words: Vec<&str> = c.words.iter().map(String::as_str).collect();
         let peeled = crate::text::peel(&words, c.background);
         // `FOO=1 cmd`: a flag that keeps test data is an effect of its own.
@@ -127,6 +148,7 @@ pub fn recognize(command: &str, output: &str) -> Vec<Effect> {
     // A command line's output is all its commands': two pushes read the same new refs.
     let mut unique: Vec<Effect> = Vec::new();
     for e in out {
+        let e = vars::unknown(e);
         if !unique.contains(&e) {
             unique.push(e);
         }
@@ -354,63 +376,7 @@ fn one(prog: &str, a: &[&str], output: &str, out: &mut Vec<Effect>) {
         }
         "docker" | "podman" if sub(0) == "compose" => compose(prog, &a[1..], out),
         "docker-compose" => compose(prog, a, out),
-        "docker" | "podman" => match sub(0) {
-            "run"
-                if a.iter()
-                    .any(|w| *w == "--detach" || (w.starts_with('-') && !w.starts_with("--") && w.contains('d'))) =>
-            {
-                let who = option(a, &["--name"])
-                    .map(String::from)
-                    .or_else(|| find(&CONTAINER_ID, output).map(|id| id[..12].to_string()));
-                let image = positional(
-                    &a[1..],
-                    &[
-                        "--name",
-                        "-p",
-                        "--publish",
-                        "-e",
-                        "--env",
-                        "-v",
-                        "--volume",
-                        "--network",
-                        "--env-file",
-                        "-w",
-                        "--workdir",
-                        "--entrypoint",
-                        "-u",
-                        "--user",
-                        "--platform",
-                        "--restart",
-                        "-l",
-                        "--label",
-                        "--mount",
-                        "--hostname",
-                        "-h",
-                    ],
-                );
-                let image = image.first().copied().unwrap_or("a container");
-                out.push(effect(
-                    "container",
-                    format!(
-                        "started container {}`{image}`",
-                        who.as_deref().map(|w| format!("`{w}` of ")).unwrap_or_default()
-                    ),
-                    who.map(|w| format!("{prog} rm -f {}", quote(&w))),
-                ));
-            }
-            "volume" | "network" if sub(1) == "create" => {
-                if let Some(name) =
-                    positional(&a[2..], &["-d", "--driver", "--label", "-o", "--opt", "--subnet"]).first()
-                {
-                    out.push(effect(
-                        "container",
-                        format!("created {} `{name}`", sub(0)),
-                        Some(format!("{prog} {} rm {}", sub(0), quote(name))),
-                    ));
-                }
-            }
-            _ => {}
-        },
+        "docker" | "podman" => docker::one(prog, a, output, out),
         "createdb" => {
             if let Some(db) = positional(
                 a,
@@ -742,6 +708,7 @@ pub fn may_undo(command: &str) -> bool {
         "--delete",
         "-d",
         "rm",
+        "rmi",
         "rb",
         "remove",
         "uninstall",
@@ -773,7 +740,7 @@ pub fn undoes(command: &str, undo: &str) -> bool {
     let Some(u) = crate::text::shell_commands(undo).into_iter().next() else { return false };
     let needed: Vec<&str> = u.words.iter().map(String::as_str).filter(|w| !w.starts_with('-')).collect();
     let Some((prog, rest)) = needed.split_first() else { return false };
-    crate::text::shell_commands(command).iter().any(|c| {
+    vars::expand(crate::text::shell_commands(command)).iter().any(|c| {
         let w: Vec<&str> =
             c.words.iter().map(String::as_str).skip_while(|w| crate::text::is_assignment(w) || *w == "sudo").collect();
         w.first().is_some_and(|p| p.rsplit('/').next() == Some(prog))

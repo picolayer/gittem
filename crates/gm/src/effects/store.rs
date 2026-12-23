@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +55,8 @@ pub struct Who {
 pub struct Store {
     file: Option<PathBuf>,
     entries: Mutex<Vec<Entry>>,
+    /// When everything open was last looked for on this machine.
+    looked: Mutex<Option<Instant>>,
 }
 
 impl Store {
@@ -71,7 +74,7 @@ impl Store {
                 e.effect.argv = super::background::argv_of(&e.effect.what);
             }
         }
-        Store { file, entries: Mutex::new(entries) }
+        Store { file, entries: Mutex::new(entries), looked: Mutex::new(None) }
     }
 
     fn save(&self, entries: &[Entry]) {
@@ -124,7 +127,7 @@ impl Store {
                 Some(s) => e.session.as_ref() == Some(s),
                 None => e.cwd.is_some() && e.cwd == who.cwd,
             };
-            if mine && e.effect.undo.as_deref().is_some_and(|u| super::undoes(command, u)) {
+            if mine && e.effect.undone_by(command) {
                 e.closed_at = Some(now);
                 e.closed_by = Some(command.chars().take(200).collect());
                 n += 1;
@@ -155,6 +158,37 @@ impl Store {
         let effects: Vec<Effect> = open.iter().map(|e| e.effect.clone()).collect();
         for (e, _) in open.iter().zip(super::exited(&effects)).filter(|(_, ended)| *ended) {
             self.close(&e.id, "exited");
+        }
+    }
+
+    /// Close what is no longer on this machine: containers, volumes, images, worktrees, pushed
+    /// branches. For one session now; for all of them, not again within `every`. Runs commands,
+    /// so never on an async thread.
+    pub fn close_gone(&self, session: Option<&str>, every: Duration) {
+        if session.is_none() {
+            let mut looked = self.looked.lock().unwrap();
+            if looked.is_some_and(|t| t.elapsed() < every) {
+                return;
+            }
+            *looked = Some(Instant::now());
+        }
+        let open = self.list(|e| {
+            e.open()
+                && super::exists::can_tell(&e.effect.kind)
+                && (session.is_none() || e.session.as_deref() == session)
+        });
+        for id in super::exists::gone(&open) {
+            self.close(&id, "gone");
+        }
+    }
+
+    /// Close the pull requests that were merged or closed since: `state` gives one's state by its
+    /// address.
+    pub fn close_pulls(&self, state: impl Fn(&str) -> Option<String>) {
+        for e in self.list(|e| e.open() && e.effect.kind == "pull_request") {
+            if let Some(s) = e.effect.url.as_deref().and_then(&state).filter(|s| s == "merged" || s == "closed") {
+                self.close(&e.id, &s);
+            }
         }
     }
 

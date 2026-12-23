@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 mod catalog;
 mod manager;
+pub(crate) use manager::path_env;
 #[cfg(test)]
 mod tests;
 

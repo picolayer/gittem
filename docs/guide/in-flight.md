@@ -249,7 +249,7 @@ Jobs run in the project selected in the top bar.
 
 **Question:** what did agents start, publish or hold that's still there?
 
-**What you see:** every lasting effect of an agent's commands, newest first: servers and containers still running, ports held, packages installed, branches pushed, pull requests opened, messages sent, and the hub's watches and jobs agents started. Each shows who did it, in which session and folder, and the command that undoes it; leftovers (still running or holding something) are marked and counted at the top. **Mark done**, **Remove watch** or **Cancel job** closes one. **Still there** and **With what was undone** switch between what's still open and everything. The CLI shows the same with [`gm effects`](../reference/cli.md#gm-effects), and an agent is told at its stop what it left running.
+**What you see:** every lasting effect of an agent's commands, newest first: servers and containers still running, ports held, packages installed, branches pushed, pull requests opened, messages sent, and the hub's watches and jobs agents started. Each shows who did it, in which session and folder, and the command that undoes it; leftovers (still running or holding something) are marked and counted at the top. **Mark done**, **Remove watch** or **Cancel job** closes one, and gittem closes a container, worktree or branch it finds gone. **Open** and **With what was undone** switch between what's still open and everything. The CLI shows the same with [`gm effects`](../reference/cli.md#gm-effects), and an agent is told at its stop what it left running.
 
 ## CI wait
 

@@ -1,5 +1,6 @@
 //! What needs the person, read from what the hub holds in memory: no request to GitHub and no
-//! git command is made for it.
+//! git command is made for it, except to look every ten minutes whether what agents left behind
+//! is still there.
 //!
 //! "Yours" is a pull request opened by the login the hub reads GitHub with. When a GitHub App
 //! reads it, or for a branch without one, it is a branch checked out on this machine.
@@ -21,6 +22,8 @@ const AWAY: u64 = 2 * MINUTE;
 const FORGOTTEN: u64 = 7 * DAY;
 /// A leftover is one when its session has been silent this long.
 const SILENT: u64 = 30 * MINUTE;
+/// How often leftovers are looked for on the machine.
+const LOOK: std::time::Duration = std::time::Duration::from_secs(600);
 /// Work nobody touched for this long isn't waiting for anyone.
 const STALE: u64 = 14 * DAY;
 
@@ -378,6 +381,10 @@ fn left_behind(hub: &SharedHub, now: u64, f: &mut Found) {
     if open.iter().any(|e| e.effect.kind == "background") {
         // Asked of the system only when there is one to ask about.
         hub.effects.close_exited();
+        open = left(hub);
+    }
+    if !open.is_empty() {
+        hub.effects.close_gone(None, LOOK);
         open = left(hub);
     }
     let mut per: BTreeMap<Option<String>, Vec<crate::effects::Entry>> = BTreeMap::new();

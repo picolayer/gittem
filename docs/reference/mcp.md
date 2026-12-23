@@ -1003,12 +1003,12 @@ What agents did outside the repository, each with the command that undoes it: co
 
 | Parameter | Type | |
 |---|---|---|
-| `session` | string | only this agent session's |
+| `session` | string | only this agent session's (its first eight characters are enough) |
 | `all` | boolean | undone and handled ones too |
 | `done` | string | an id: mark it handled; a watch (`w-…`) is removed and a job (`job-…`) cancelled |
 | `project` | string | optional |
 
-Returns `effects` (each with `id`, `kind`, `what`, `undo`, `url`, `session`, `cwd`, `at`, `open`, `closed_by`) and `text`. CLI: [`gm effects`](cli.md#gm-effects).
+Returns `effects` (each with `id`, `kind`, `what`, `undo`, `url`, `session`, `cwd`, `at`, `open`, `leftover`, `closed_by`) and `text`. CLI: [`gm effects`](cli.md#gm-effects).
 
 ### `worktrees`
 

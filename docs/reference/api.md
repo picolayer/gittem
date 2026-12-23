@@ -887,7 +887,7 @@ What agents did outside their repositories ([`gm effects`](cli.md#gm-effects)).
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/effects?project=&session=&all=&limit=` | Open entries (with `all`, closed ones too), newest first, with the hub's watches and jobs agents started that are still there: `effects` (`id`, `kind`, `what`, `undo`, `url`, `here`, `session`, `agent`, `project`, `cwd`, `at`, `open`, `closed_at`, `closed_by`), `total` and `text` |
+| GET | `/api/effects?project=&session=&all=&limit=` | Open entries (with `all`, closed ones too), newest first, with the hub's watches and jobs agents started that are still there: `effects` (`id`, `kind`, `what`, `undo`, `url`, `here`, `session`, `agent`, `project`, `cwd`, `at`, `open`, `leftover` (usually only for a session, so it should probably go), `closed_at`, `closed_by`), `total` and `text` |
 | POST | `/api/effects/{id}/done` | Mark one handled; a watch (`w-…`) is removed and a job (`job-…`) cancelled |
 
 A process left in the background also has its `pid` and `started`, and is closed (`exited`) once that process has ended. Its undo is `kill <pid>`; when others run the same command line and the hook can't tell which is the session's, there is no undo and `what` says so.

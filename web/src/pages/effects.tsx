@@ -53,6 +53,7 @@ const LABEL: Record<string, string> = {
   job: "job",
   background: "background process",
   container: "container",
+  image: "image",
   compose: "compose stack",
   database: "database",
   kept_data: "kept data",
@@ -222,7 +223,8 @@ export function EffectsPage() {
   const v = res.data
   const open = v?.effects.filter((e) => e.open) ?? []
   const closed = v?.effects.filter((e) => !e.open) ?? []
-  const leftovers = open.filter((e) => LEFTOVER.has(e.kind)).length
+  const leftovers = open.filter((e) => LEFTOVER.has(e.kind))
+  const lasting = open.filter((e) => !LEFTOVER.has(e.kind))
   const agents = new Set(open.map((e) => e.agent ?? e.session).filter(Boolean))
 
   return (
@@ -240,13 +242,13 @@ export function EffectsPage() {
         <Stat
           label="Still running or holding"
           icon={FootprintsIcon}
-          tone={leftovers > 0 ? "warning" : "default"}
-          value={v ? num(leftovers) : "—"}
+          tone={leftovers.length > 0 ? "warning" : "default"}
+          value={v ? num(leftovers.length) : "—"}
           hint="containers, servers, databases, watches, jobs…"
         />
         <Stat
           label="Lasting"
-          value={v ? num(open.length - leftovers) : "—"}
+          value={v ? num(lasting.length) : "—"}
           hint="pull requests, installs, deploys, cloud changes"
         />
         <Stat
@@ -259,7 +261,7 @@ export function EffectsPage() {
 
       <Tabs value={show} onValueChange={(x) => setShow(x as "open" | "all")}>
         <TabsList>
-          <TabsTrigger value="open">Still there</TabsTrigger>
+          <TabsTrigger value="open">Open</TabsTrigger>
           <TabsTrigger value="all">With what was undone</TabsTrigger>
         </TabsList>
       </Tabs>
@@ -278,11 +280,23 @@ export function EffectsPage() {
         </EmptyState>
       )}
 
-      {open.length > 0 && (
+      {leftovers.length > 0 && (
         <>
-          <SectionTitle>Still there ({num(open.length)})</SectionTitle>
+          <SectionTitle>Still there ({num(leftovers.length)})</SectionTitle>
           <ul className="flex flex-col divide-y rounded-xl border bg-card">
-            {open.map((e) => (
+            {leftovers.map((e) => (
+              <Row key={e.id} e={e} onDone={res.reload} />
+            ))}
+          </ul>
+        </>
+      )}
+      {lasting.length > 0 && (
+        <>
+          <SectionTitle>
+            Made outside the repository ({num(lasting.length)})
+          </SectionTitle>
+          <ul className="flex flex-col divide-y rounded-xl border bg-card">
+            {lasting.map((e) => (
               <Row key={e.id} e={e} onDone={res.reload} />
             ))}
           </ul>
@@ -303,10 +317,11 @@ export function EffectsPage() {
       <p className="max-w-3xl text-xs leading-relaxed text-muted-foreground">
         The context hooks read each shell command an agent runs and record what
         it leaves outside the repository, with the command that undoes it. A
-        later command that runs the undo closes the entry. The watches and jobs
-        an agent started on this hub are listed while they run. At its first
-        stop after leaving something running, the agent is asked once to clean
-        up or to tell you what stays. Agents and the CLI read the same list with{" "}
+        later command that runs the undo closes the entry, and so does finding
+        that a container, worktree or branch is gone. The watches and jobs an
+        agent started on this hub are listed while they run. At its first stop
+        after leaving something running, the agent is asked once to clean up or
+        to tell you what stays. Agents and the CLI read the same list with{" "}
         <Mono>effects</Mono> and <Mono>gm effects</Mono>.
       </p>
     </Page>
