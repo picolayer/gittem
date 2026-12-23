@@ -5,6 +5,7 @@ gittem claims to make shipping faster and agents cheaper. This directory checks 
 - [`stories.md`](stories.md): 23 stories across 6 personas, each with its status (measurable today, partially, or blocked on a named feature)
 - [`run.py`](run.py): the harness. Python 3 standard library only.
 - [`worktrees.md`](worktrees.md): gittem's worktrees against clove, worktrunk, gtr, wtp and rift on clove's benchmark, with the problems it found
+- [`build-cache.md`](build-cache.md): compile caches shared between worktrees (sccache, ccache), and where they don't pay off
 - [`context/`](context/README.md): gittem's code index and context against sgx, codegraph, codebase-memory-mcp, Graphify, GitNexus, repowise, gortex and Serena (spec §20.5, B1–B6)
 - [`features/`](features/README.md): newer features on 17 pinned public repositories
 - [`../perf/ast/bench.py`](../perf/ast/bench.py): what reading code by symbol puts in an agent's context, against ripgrep and file reads, on five public repositories
