@@ -312,7 +312,13 @@ async fn static_files(req: Request) -> Response {
     let builder = Response::builder()
         .header(header::CONTENT_TYPE, mime.as_ref())
         .header(header::CACHE_CONTROL, cache)
-        .header(header::VARY, "accept-encoding");
+        .header(header::VARY, "accept-encoding")
+        // A page that frames the GUI could have a person press Allow without knowing, and a link
+        // out of it has no business with the address, which has the token when first opened.
+        .header(header::CONTENT_SECURITY_POLICY, "frame-ancestors 'self'")
+        .header(header::X_FRAME_OPTIONS, "SAMEORIGIN")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::REFERRER_POLICY, "no-referrer");
     if accepts_gzip && compressible && file.data.len() > 1024 {
         return builder.header(header::CONTENT_ENCODING, "gzip").body(Body::from(gzipped(name, &file.data))).unwrap();
     }
@@ -356,5 +362,20 @@ pub fn context_quality_inputs(
             Ok(((*rules).clone(), checks))
         }
         None => Ok((serde_json::to_value(crate::rules::scan(&p.path)?)?, None)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn another_site_cant_frame_the_gui() {
+        for path in ["/", "/secrets", "/favicon.svg"] {
+            let r = static_files(Request::get(path).body(Body::empty()).unwrap()).await;
+            let h = |n: &str| r.headers().get(n).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+            assert_eq!(h("content-security-policy"), "frame-ancestors 'self'", "{path}");
+            assert_eq!((h("x-frame-options"), h("referrer-policy")), ("SAMEORIGIN".into(), "no-referrer".into()));
+        }
     }
 }
