@@ -174,7 +174,7 @@ pub(super) async fn context(c: &Client, args: &Value) -> anyhow::Result<Value> {
             (Some(d), false) => d.join(p).to_string_lossy().into_owned(),
             _ => p.to_string(),
         });
-    let mut body = json!({ "moment": args["moment"], "cwd": cwd, "path": path, "prompt": args["prompt"], "pattern": args["pattern"], "command": args["command"], "repeat": true, "agent": "mcp" });
+    let mut body = json!({ "moment": args["moment"], "cwd": cwd, "path": path, "prompt": args["prompt"], "pattern": args["pattern"], "command": args["command"], "output": args["output"], "repeat": true, "agent": "mcp" });
     if let Some(p) = args.get("project").and_then(|v| v.as_str()).filter(|p| !p.is_empty()) {
         body["project"] = json!(p);
     }

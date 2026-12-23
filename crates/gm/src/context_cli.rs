@@ -67,6 +67,12 @@ pub enum Cmd {
         /// The prompt, for `prompt` (`-` reads stdin).
         #[arg(long)]
         prompt: Option<String>,
+        /// The command, for `failed` and `tests`.
+        #[arg(long)]
+        command: Option<String>,
+        /// What the command printed, for `failed` (`-` reads stdin).
+        #[arg(long)]
+        output: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -183,19 +189,16 @@ pub async fn run(cmd: Cmd, hub: String, token_arg: Option<String>) -> anyhow::Re
             }
             Ok(0)
         }
-        Cmd::Show { moment, path, prompt, json: as_json } => {
+        Cmd::Show { moment, path, prompt, command, output, json: as_json } => {
             let t = token(token_arg).ok_or_else(|| anyhow::anyhow!("no token: pass --token or set GITTEM_TOKEN"))?;
-            let prompt = match prompt.as_deref() {
-                Some("-") => {
-                    let mut s = String::new();
-                    std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)?;
-                    Some(s)
-                }
-                p => p.map(String::from),
+            let given = |a: Option<String>| match a.as_deref() {
+                Some("-") => std::io::read_to_string(std::io::stdin()).map(Some),
+                _ => Ok(a),
             };
+            let (prompt, output) = (given(prompt)?, given(output)?);
             let cwd = std::env::current_dir()?;
             let path = path.map(|p| absolute(&cwd, &p));
-            let body = json!({ "moment": moment_name(&moment), "cwd": cwd, "path": path, "prompt": prompt, "repeat": true, "agent": "cli" });
+            let body = json!({ "moment": moment_name(&moment), "cwd": cwd, "path": path, "prompt": prompt, "command": command, "output": output, "repeat": true, "agent": "cli" });
             let a = ask(&hub, &t, &body, Duration::from_secs(30))
                 .await
                 .ok_or_else(|| anyhow::anyhow!("no answer from the hub at {hub}"))?;

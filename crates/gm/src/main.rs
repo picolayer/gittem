@@ -14,6 +14,7 @@ mod cifail;
 mod cireport;
 mod citimes;
 mod cli;
+mod cmdfail;
 mod comments;
 mod commit_hooks;
 mod commits;

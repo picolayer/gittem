@@ -242,6 +242,7 @@ What gittem puts in front of an agent at a moment of its work, each item with th
 | `edited` | Notes whose code just changed; the test files that use what changed; other agents' work in flight on the same file (other worktrees, open pull requests), and whether it changes the same lines, with them; when the edit removed or renamed a definition the branch started with, who still uses it where this checkout can't show it (other worktrees, open pull requests, the target branch since it branched). The hooks ask the same, as moment `did`, after a shell command that changed files (`sed -i`, a script, a formatter, a commit) |
 | `tests` | The tests in what `command` runs that are [known to be flaky](cli.md#flaky-tests); and it records that the session started a test command (the Claude Code hook sends it for `pytest`, `cargo test`, `pnpm test`, `go test`, `gm test` and the like) |
 | `tested` | Hooks and the API only, as it carries the run's output. Records which tests failed and passed in the run's `output`, and [labels each failure](cli.md#gm-failures): this change's, failing on the base too (with the run), flaky (here, in CI or quarantined), or this machine's setup. When nothing is known about any of them, it says once a session how to find out. A test that passed right after failing on the same code is reported as flaky |
+| `failed` | For a shell command that failed (`command`, and what it printed in `output`): [the one thing that helps](../guide/context.md#when-a-command-fails), such as what ended the same failure before, what holds the port, the folder that has the script, or how this repository runs the tool. Nothing when gittem knows nothing specific |
 | `search` | For a search pattern (`pattern`) naming a function, class or method the index defines at most three times: where it's defined, the files that use it (the ones an import backs, then those matched by name, each counted apart), the notes on it. Regex escapes and words like `def`, `class` and `fn` are read past, so `def flush\(` and `Batcher\.flush` work |
 | `stop` | That the base branch moved since the branch started and changed the same lines as the change, so merging it conflicts, with the rebase command to run now; new type and lint errors in the change, code the session edited after its last test command (with the tests that use it), failing enforced rules, a missing or wrong changelog entry, doc references the change broke, notes on changed code that need a look, unread messages; and what the session [left outside the repository](#effects) (a container, a background server, a watch, a job still running, with what else it made there), each with its undo, once |
 
@@ -253,7 +254,8 @@ Once a session has edited files, every moment also carries the new type and lint
 | `path` | string | the file, for `read`, `edit` and `edited`; relative to where the agent runs, or absolute |
 | `prompt` | string | the text, for `prompt` |
 | `pattern` | string | the search pattern, for `search` |
-| `command` | string | the test command, for `tests` |
+| `command` | string | the test command, for `tests`; the one that failed, for `failed` |
+| `output` | string | what the command printed, for `failed` |
 
 Selection is by rules and the code graph, no model. Each moment has a budget in characters: 2,500 at session start and before an edit, 3,000 for a prompt and before stopping, 2,000 before a read and around a test run, 1,500 for a search and after an edit. What didn't fit is listed by name.
 

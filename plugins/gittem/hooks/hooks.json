@@ -1,5 +1,5 @@
 {
-  "description": "gittem's context at each moment: session start, prompt, read, search, edit, test run and stop",
+  "description": "gittem's context at each moment: session start, prompt, read, search, edit, test run, failed command and stop",
   "hooks": {
     "SessionStart": [
       {
@@ -38,6 +38,18 @@
     "PostToolUse": [
       {
         "matcher": "Edit|MultiEdit|Write|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/gm\" context hook",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",

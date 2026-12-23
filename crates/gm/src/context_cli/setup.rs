@@ -16,6 +16,8 @@ fn hooks_for(d: Dialect) -> &'static [(&'static str, Option<&'static str>, u64)]
             ("UserPromptSubmit", None, 10),
             ("PreToolUse", Some("Read|Edit|MultiEdit|Write|NotebookEdit|Grep|Bash"), 5),
             ("PostToolUse", Some("Edit|MultiEdit|Write|Bash"), 5),
+            // A command that exits with an error isn't a PostToolUse in Claude Code.
+            ("PostToolUseFailure", Some("Bash"), 5),
             ("Stop", None, 30),
         ],
         Dialect::Codex => &[

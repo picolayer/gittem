@@ -1342,7 +1342,7 @@ The [context engine](../guide/agents.md#context-without-asking) from a shell: in
 ```
 gm context install [claude|codex|gemini] [--project] [--remove]
 gm context check [PATH] [--all] [--json]
-gm context show <MOMENT> [--path FILE] [--prompt TEXT] [--json]
+gm context show <MOMENT> [--path FILE] [--prompt TEXT] [--command CMD] [--output TEXT] [--json]
 gm context ledger [--session ID] [--limit N] [--json]
 gm context hook [--agent codex|gemini]   # what the hooks run
 ```
@@ -1358,9 +1358,9 @@ gittem doesn't change git's configuration or the files itself. `--all` adds ever
 
 | Command | What it does |
 |---|---|
-| `install` | Adds the hooks to the agent's settings: Claude Code's `~/.claude/settings.json`, Codex's `~/.codex/hooks.json` (`$CODEX_HOME`) or Gemini CLI's `~/.gemini/settings.json`; the repository's `.claude/settings.json`, `.codex/hooks.json` or `.gemini/settings.json` with `--project`. Moments: session start, prompt, before reading or editing a file, after an edit, before and after a test command, and before stopping. Running it again doesn't add them twice, and brings an older install up to date. `--remove` takes out only gittem's |
+| `install` | Adds the hooks to the agent's settings: Claude Code's `~/.claude/settings.json`, Codex's `~/.codex/hooks.json` (`$CODEX_HOME`) or Gemini CLI's `~/.gemini/settings.json`; the repository's `.claude/settings.json`, `.codex/hooks.json` or `.gemini/settings.json` with `--project`. Moments: session start, prompt, before reading or editing a file, after an edit, before and after a test command, after a command that fails, and before stopping. Running it again doesn't add them twice, and brings an older install up to date. `--remove` takes out only gittem's |
 | `check` | Rules that never load and commit hooks that don't run, with the fix for each. Exits 1 when it finds any |
-| `show` | What an agent would be given at a moment: `session-start`, `prompt`, `read`, `edit`, `edited`. Shows everything, even what a session was already given. `--prompt -` reads stdin. What's left before stopping depends on what a session edited, so `stop` has nothing to show; the ledger has the stops sessions were held at |
+| `show` | What an agent would be given at a moment: `session-start`, `prompt`, `read`, `edit`, `edited`, `failed`. Shows everything, even what a session was already given. `--prompt -` and `--output -` read stdin. What's left before stopping depends on what a session edited, so `stop` has nothing to show; the ledger has the stops sessions were held at |
 | `ledger` | What agents were told, latest last: the moment, the items, their size and the hub's time |
 | `hook` | Reads the hook's JSON on stdin and prints the answer in the agent's format (Claude Code's unless `--agent`). It finds the symbols an edit touches in the agent's own copy of the file. With no hub, or a slow one, it prints nothing and exits 0, so it never stops the agent |
 

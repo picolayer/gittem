@@ -31,7 +31,7 @@ gm context install claude --remove   # take gittem's hooks out again
 | Codex | `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`) | `.codex/hooks.json` | `gm context hook --agent codex` |
 | Gemini CLI | `~/.gemini/settings.json` | `.gemini/settings.json` | `gm context hook --agent gemini` |
 
-In your own settings the command is `gm`'s full path, so an agent started from a launcher with a short `PATH` still finds it; in a project file it's plain `gm` when `gm` is on your `PATH`, so it works on every teammate's machine. For Claude Code, `install` adds five hooks:
+In your own settings the command is `gm`'s full path, so an agent started from a launcher with a short `PATH` still finds it; in a project file it's plain `gm` when `gm` is on your `PATH`, so it works on every teammate's machine. For Claude Code, `install` adds six hooks:
 
 ```json
 {
@@ -40,6 +40,7 @@ In your own settings the command is `gm`'s full path, so an agent started from a
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/gm context hook", "timeout": 10 }] }],
     "PreToolUse":  [{ "matcher": "Read|Edit|MultiEdit|Write|NotebookEdit|Grep|Bash", "hooks": [{ "type": "command", "command": "/usr/local/bin/gm context hook", "timeout": 5 }] }],
     "PostToolUse": [{ "matcher": "Edit|MultiEdit|Write|Bash", "hooks": [{ "type": "command", "command": "/usr/local/bin/gm context hook", "timeout": 5 }] }],
+    "PostToolUseFailure": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "/usr/local/bin/gm context hook", "timeout": 5 }] }],
     "Stop":             [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/gm context hook", "timeout": 30 }] }]
   }
 }
@@ -62,6 +63,7 @@ The Claude Code plugin brings the same hooks. Use the plugin or `gm context inst
 | `did` | after a shell command that may write (anything but a plain read such as `cat`, `grep`, `sed -n` or `git diff`) | same | same | 2,000 |
 | `tests` | before a shell test command (`pytest`, `cargo test`, `go test`, `pnpm test`, `gm test` and the like) | same | same | 2,000 |
 | `tested` | after a shell test command, with its output | same | same | 2,000 |
+| `failed` | after a shell command that exits with an error (`PostToolUseFailure`) | after one, when its result has the exit code | after one | 2,000 |
 | `stop` | `Stop` | `Stop` | `AfterAgent` | 3,000 |
 
 Budgets are in characters. Agents edit through the shell too (`sed -i`, `perl -pi`, a script, a formatter): after such a command the hub looks at which of the checkout's files it changed, a commit made in the same command included. It counts them as the session's edits, as it does with an edit tool's. Gemini CLI can't be told anything before a tool runs, so what it would be told before a read, search or edit comes with that tool's result. A command that needs Docker gets one more check before it runs: when the engine isn't running, gittem starts it ([resources on demand](resources.md)).
@@ -77,9 +79,37 @@ What each moment can contain, in brief:
 | `edit` | the notes on what's changing; who uses it; a revert that changed the same function; a flaky test in the file; the files that usually change with it; the enforced rules for the path. An edit to a generated file is refused |
 | `edited`, `did` | notes whose code the edit changed; the tests that use what changed; other agents' work on the same file, and whether it's the same lines; names the edit removes that other work still uses; new type and lint errors, with the next step, once the checkers have run |
 | `tests`, `tested` | tests known to be flaky; then whether each failure is the change's, fails on the base too, is flaky, or comes from this machine's setup |
+| `failed` | the one thing that helps with [a command that failed](#when-a-command-fails), when gittem knows it |
 | `stop` | for a session that edited files: the base moved and changed the same lines (with the rebase command), new type and lint errors, code edited since the last test run, failing rules, a changelog entry, broken doc references, notes that need a look; for any session, what it left outside the repository |
 
 Every item in full: [the agent's view](agents.md#context-without-asking) and the [`context` tool](../reference/mcp.md#context).
+
+## When a command fails
+
+After a shell command fails, the agent gets at most one line, the one thing gittem knows about it:
+
+| The failure | What gittem says |
+|---|---|
+| A failure that went away before | what ran between that failure and the same command passing: ``The same failure went away 2 days ago after `make migrate`.`` |
+| A port that's taken | which program holds it, its pid and folder, and whether to use it, stop it or take another port |
+| A package script that isn't there | the folder whose `package.json` has it, or this one's scripts with a close name |
+| No `Cargo.toml`, `package.json`, `pyproject.toml` or the like where the command ran | the folder that has it |
+| A path that doesn't exist, written from the wrong folder | the path from where the command ran, or where the only file with that name is |
+| A program that isn't found | how this repository runs it (`uv run pytest`, `pnpm exec vite`), or the install that's missing |
+| A module or package that isn't found | the environment to run in, or the install that's missing |
+| Nothing answers on a port | the service of `.gittem/services.yaml` or the compose file that has that port, and the command to start it |
+| The wrong package manager | the one the lockfile is for |
+
+```text
+gittem context (each item says why it's here):
+- The `build` script is in `web/package.json`: `cd web && pnpm run build`. [read from the repository's package.json files]
+```
+
+Any other failure gets nothing: the command's own output says more. The same line isn't given twice in a session, not even after a compaction. A test command whose tests ran and failed gets the [label of each failure](tests.md) instead.
+
+To know what ended a failure, the hub keeps, per repository in `~/.gittem/cmdfail/`, a hash of the failure and the commands that ran before the same command passed: two at most, and only when no code was edited in between, as then the edit was the fix. Commands that look like they hold a secret are never kept, nor is what a command printed. It stays on your machine.
+
+`gm context show failed --command 'npm run build' --output -` answers for any command, with what it printed on stdin.
 
 ## A session, moment by moment
 
@@ -164,7 +194,7 @@ gittem context (each item says why it's here):
 (3 ms)
 ```
 
-Use it to check what a new note or rule adds before an agent meets it. It takes `session-start`, `prompt` (with `--prompt TEXT`, or `-` for stdin), `read`, `edit` and `edited`. What's left before stopping depends on what a session edited, so `show stop` has nothing to say; the ledger shows the stops sessions were held at.
+Use it to check what a new note or rule adds before an agent meets it. It takes `session-start`, `prompt` (with `--prompt TEXT`, or `-` for stdin), `read`, `edit`, `edited` and `failed` (with `--command` and `--output`). What's left before stopping depends on what a session edited, so `show stop` has nothing to say; the ledger shows the stops sessions were held at.
 
 ## Agents without hooks
 

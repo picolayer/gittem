@@ -62,6 +62,8 @@ struct Ask {
     pattern: Option<String>,
     command: Option<String>,
     output: Option<String>,
+    /// Whether the shell command failed, when the agent's hook says.
+    failed: Option<bool>,
     /// What a shell command did outside the repository.
     effects: Vec<crate::effects::Effect>,
 }
@@ -89,17 +91,32 @@ fn shell_before(cmd: &str, cwd: &Path, reads: bool) -> Option<Ask> {
 }
 
 /// A shell command after it ran: a test run's output, what it did outside the repository (a
-/// container started, a pull request opened) or undid, and, unless it only read, which of the
-/// checkout's files it changed (the hub looks): agents edit through the shell too.
-fn shell_after(cmd: &str, cwd: &Path, response: &Value) -> Option<Ask> {
-    let output = run_output(response);
-    let effects = crate::effects::locate(crate::effects::recognize(cmd, &output), cmd, cwd);
+/// container started, a pull request opened) or undid, how it failed, and, unless it only read,
+/// which of the checkout's files it changed (the hub looks): agents edit through the shell too.
+fn shell_after(cmd: &str, cwd: &Path, ended: Ended) -> Option<Ask> {
+    let Ended { failed, output } = ended;
+    // One command that failed made nothing; of several, the ones before it may have.
+    let one = failed == Some(true) && crate::text::shell_commands(cmd).len() == 1;
+    let effects = if one { vec![] } else { crate::effects::recognize(cmd, &output) };
+    let effects = crate::effects::locate(effects, cmd, cwd);
     if is_test_command(cmd) {
         return Some(Ask {
             moment: "tested",
             limit: 4,
             command: Some(cmd.into()),
             output: Some(output),
+            failed,
+            effects,
+            ..Default::default()
+        });
+    }
+    if failed == Some(true) {
+        return Some(Ask {
+            moment: "failed",
+            limit: 3,
+            command: Some(cmd.into()),
+            output: Some(ends(&output)),
+            failed,
             effects,
             ..Default::default()
         });
@@ -108,6 +125,9 @@ fn shell_after(cmd: &str, cwd: &Path, response: &Value) -> Option<Ask> {
         moment: "did",
         limit: 2,
         command: Some(cmd.into()),
+        // What the agent's hook doesn't call a success may still have failed.
+        output: failed.is_none().then(|| ends(&output)),
+        failed,
         effects,
         ..Default::default()
     })
@@ -155,7 +175,9 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
                 ("PostToolUse", "Edit" | "MultiEdit" | "Write") => {
                     file_ask("edited", 3, file, edit_texts(tool, input, false))
                 }
-                ("PostToolUse", "Bash") => shell_after(&command()?, &cwd, &v["tool_response"]),
+                ("PostToolUse", "Bash") => shell_after(&command()?, &cwd, ended(d, v)?),
+                // Claude Code's own event for a call that failed: a command that exits with an error.
+                ("PostToolUseFailure", "Bash") => shell_after(&command()?, &cwd, ended(d, v)?),
                 ("Stop", _) => lifecycle("stop", 25),
                 _ => None,
             }
@@ -173,7 +195,7 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
                     Some(Ask { moment: if before { "edit" } else { "edited" }, limit: 3, files, ..Default::default() })
                 }
                 ("PreToolUse", "Bash") => shell_before(&command()?, &cwd, true),
-                ("PostToolUse", "Bash") => shell_after(&command()?, &cwd, &v["tool_response"]),
+                ("PostToolUse", "Bash") => shell_after(&command()?, &cwd, ended(d, v)?),
                 ("Stop", _) => lifecycle("stop", 25),
                 _ => None,
             }
@@ -214,7 +236,7 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
                 path("file_path"),
                 input["new_string"].as_str().map(|s| vec![s.to_string()]).unwrap_or_default(),
             ),
-            ("AfterTool", "run_shell_command") => shell_after(&command()?, &cwd, &v["tool_response"]),
+            ("AfterTool", "run_shell_command") => shell_after(&command()?, &cwd, ended(d, v)?),
             ("AfterAgent", _) => lifecycle("stop", 25),
             _ => None,
         },
@@ -338,6 +360,7 @@ async fn answer(
             "symbols": symbols,
             "command": a.command,
             "output": a.output,
+            "failed": a.failed,
             "reset": reset,
             "mcp": mcp,
             "effects": a.effects,
@@ -378,7 +401,7 @@ pub(super) async fn hook(hub: &str, token: Option<String>, d: Dialect) -> i32 {
         let Some(cmd) = super::needs::shell_command(&v) else { return (None, Vec::new()) };
         match event {
             "PreToolUse" | "BeforeTool" => super::needs::before(hub, &token, d, &v, &cmd).await,
-            "PostToolUse" | "AfterTool" => {
+            "PostToolUse" | "PostToolUseFailure" | "AfterTool" => {
                 super::needs::after(hub, &token, &v, &cmd).await;
                 (None, Vec::new())
             }
@@ -440,13 +463,63 @@ pub(super) async fn hook(hub: &str, token: Option<String>, d: Dialect) -> i32 {
     0
 }
 
+/// How a shell command ended.
+struct Ended {
+    /// None: neither the agent's hook nor the output says.
+    failed: Option<bool>,
+    output: String,
+}
+
+/// How the call's shell command ended, as each agent's hook says it. None when a person stopped it.
+fn ended(d: Dialect, v: &Value) -> Option<Ended> {
+    static EXIT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let exit = EXIT
+        .get_or_init(|| regex::Regex::new(r"(?m)^(?:Exit [Cc]ode:? |Process exited with code )(-?\d+)\s*$").unwrap());
+    let code = |s: &str| exit.captures(s).and_then(|c| c[1].parse::<i32>().ok());
+    if v["hook_event_name"] == "PostToolUseFailure" {
+        if v["is_interrupt"] == true {
+            return None;
+        }
+        let e = last_part(v["error"].as_str().unwrap_or("").to_string());
+        let output = match e.split_once('\n') {
+            Some((first, rest)) if code(first).is_some() => rest.to_string(),
+            _ => e,
+        };
+        return Some(Ended { failed: Some(true), output });
+    }
+    let r = &v["tool_response"];
+    // Codex has also sent its result as JSON in a string.
+    let inner = r.as_str().filter(|s| s.starts_with('{')).and_then(|s| serde_json::from_str::<Value>(s).ok());
+    if let Some(i) = inner.filter(|i| i["output"].is_string()) {
+        let failed = i["metadata"]["exit_code"].as_i64().map(|c| c != 0);
+        return Some(Ended { failed, output: last_part(i["output"].as_str().unwrap_or("").to_string()) });
+    }
+    let output = run_output(r);
+    let failed = match d {
+        // It succeeded, or this would be the event for a failure. Through a pipe, the status is the
+        // last command's (`make | tail`).
+        Dialect::Claude => {
+            let cmd = v["tool_input"]["command"].as_str().unwrap_or("");
+            let piped = crate::text::shell_commands(cmd).last().is_some_and(|c| c.piped);
+            (!piped).then_some(false)
+        }
+        // Its result says so in a line before or after the output.
+        Dialect::Codex => code(&output).map(|c| c != 0),
+        Dialect::Gemini => Some(code(&output).is_some_and(|c| c != 0)),
+    };
+    Some(Ended { failed, output })
+}
+
 /// A shell command's output, from the hook's `tool_response`: stdout then stderr, the last 2 MB.
 fn run_output(r: &Value) -> String {
-    let mut s = match r {
+    last_part(match r {
         Value::String(s) => s.clone(),
         _ if r["llmContent"].is_string() => r["llmContent"].as_str().unwrap_or("").to_string(),
         _ => format!("{}\n{}", r["stdout"].as_str().unwrap_or(""), r["stderr"].as_str().unwrap_or("")),
-    };
+    })
+}
+
+fn last_part(mut s: String) -> String {
     const MAX: usize = 2 << 20;
     if s.len() > MAX {
         let mut cut = s.len() - MAX;
@@ -456,6 +529,16 @@ fn run_output(r: &Value) -> String {
         s.drain(..cut);
     }
     s
+}
+
+/// The first and last lines of a long output: where a command says how it failed.
+fn ends(s: &str) -> String {
+    let (head, tail) = (100, 300);
+    let lines: Vec<&str> = s.lines().map(|l| l.char_indices().nth(2000).map_or(l, |(i, _)| &l[..i])).collect();
+    if lines.len() <= head + tail {
+        return lines.join("\n");
+    }
+    [&lines[..head], &lines[lines.len() - tail..]].concat().join("\n")
 }
 
 #[cfg(test)]
@@ -521,6 +604,44 @@ mod tests {
         assert_eq!(unstash(&v), "note");
         assert_eq!(unstash(&v), "", "once");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reads_how_each_agents_command_ended() {
+        let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+        let call = |d: Dialect, event: &str, cmd: &str, more: Value| {
+            let tool = if d == Dialect::Gemini { "run_shell_command" } else { "Bash" };
+            let mut v =
+                json!({ "hook_event_name": event, "tool_name": tool, "cwd": cwd, "tool_input": { "command": cmd } });
+            v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            ask_for(d, &v)
+        };
+        let failure = "PostToolUseFailure";
+        let a =
+            call(Dialect::Claude, failure, "cat a.txt", json!({ "error": "Exit code 1\ncat: a.txt: No such file" }))
+                .unwrap();
+        assert_eq!((a.moment, a.failed, a.output.as_deref()), ("failed", Some(true), Some("cat: a.txt: No such file")));
+        assert!(call(Dialect::Claude, failure, "make", json!({ "error": "x", "is_interrupt": true })).is_none());
+        let a = call(Dialect::Claude, failure, "pytest -q", json!({ "error": "Exit code 1\n1 failed" })).unwrap();
+        assert_eq!((a.moment, a.failed, a.output.as_deref()), ("tested", Some(true), Some("1 failed")));
+        let ok = json!({ "tool_response": { "stdout": "done", "stderr": "" } });
+        assert_eq!(call(Dialect::Claude, "PostToolUse", "make", ok.clone()).unwrap().failed, Some(false));
+        let a = call(Dialect::Claude, "PostToolUse", "make 2>&1 | tail -5", ok).unwrap();
+        assert_eq!((a.failed, a.output.as_deref()), (None, Some("done")), "the status is tail's");
+
+        let codex = |out: &str| call(Dialect::Codex, "PostToolUse", "make", json!({ "tool_response": out })).unwrap();
+        assert_eq!(codex("Exit code: 2\nWall time: 0.1 seconds\nOutput:\nno").moment, "failed");
+        assert_eq!(codex("Wall time: 1\nProcess exited with code 0\nOutput:\nyes").failed, Some(false));
+        assert_eq!(codex(r#"{"output":"no","metadata":{"exit_code":1}}"#).output.as_deref(), Some("no"));
+        assert_eq!(codex("just output").failed, None);
+        let gemini = |out: &str| {
+            call(Dialect::Gemini, "AfterTool", "make", json!({ "tool_response": { "llmContent": out } })).unwrap()
+        };
+        assert_eq!(gemini("Output: no\nExit Code: 2").moment, "failed");
+        assert_eq!(gemini("Output: yes").failed, Some(false));
+        let long = (0..900).map(|i| i.to_string()).collect::<Vec<_>>().join("\n");
+        let kept = ends(&long);
+        assert!(kept.starts_with("0\n") && kept.ends_with("899") && kept.lines().count() == 400);
     }
 
     #[test]

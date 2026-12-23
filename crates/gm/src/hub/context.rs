@@ -9,6 +9,7 @@
 //! - `edit`: who uses what the edit touches, the enforced rules for the path; a generated file
 //!   marked "do not edit" is refused;
 //! - `edited`: the tests that use what changed;
+//! - `failed`: the one thing that helps with a shell command that failed, when there is one;
 //! - `stop`: what is left: failing rules, a missing changelog entry, doc references the change
 //!   breaks, unread messages.
 //!
@@ -36,6 +37,7 @@ mod why;
 
 // ---- moments ----
 mod change;
+mod failed;
 mod files;
 mod inbox;
 mod left;
@@ -101,7 +103,8 @@ pub fn settings(root: &Path) -> Settings {
 #[derive(Deserialize, Default, Clone)]
 pub struct Request {
     /// session_start | prompt | read | edit | edited | search | tests (a test command is about
-    /// to run) | tested (it ran: `command` and `output`) | stop
+    /// to run) | tested (it ran: `command` and `output`) | did (another command ran) | failed (it
+    /// failed) | stop
     pub moment: String,
     #[serde(default)]
     pub session: Option<String>,
@@ -123,9 +126,13 @@ pub struct Request {
     /// The test command, for `tests` and `tested`.
     #[serde(default)]
     pub command: Option<String>,
-    /// What it printed, stdout and stderr, for `tested`.
+    /// What it printed, stdout and stderr, for `tested` and `failed`.
     #[serde(default)]
     pub output: Option<String>,
+    /// Whether the command failed, for `tested`, `did` and `failed`. None: the agent's hook
+    /// doesn't say.
+    #[serde(default)]
+    pub failed: Option<bool>,
     #[serde(default)]
     pub project: Option<String>,
     /// Whether gittem's MCP tools are connected to the agent, when the caller knows: replies to
@@ -233,6 +240,11 @@ struct Session {
     started_at: u64,
     /// The checkout as last looked at: to tell what a shell command changed.
     look: Option<overlap::Look>,
+    /// Its commands that failed and haven't passed since.
+    failing: Vec<crate::cmdfail::seen::Open>,
+    /// Hints given about failed commands, by key: once in a session, whatever happens to its
+    /// context.
+    failed_hints: Vec<(String, String)>,
 }
 
 /// The session `s`, noted when it is new. The ones seen longest ago make room for it.
@@ -437,14 +449,15 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
     left::record(hub, req, located.as_ref().map(|(p, _)| p.id.as_str()));
     // The files a shell command changed count as the session's edits, as an edit tool's do.
     let ran = match (&located, req.moment.as_str()) {
-        (Some((_, root)), "session_start" | "did" | "tested" | "stop" | "edited") => {
+        (Some((_, root)), "session_start" | "did" | "tested" | "failed" | "stop" | "edited") => {
             overlap::shell_edits(hub, req, root)
         }
         _ => vec![],
     };
+    let fail_hint = located.as_ref().and_then(|(_, root)| failed::command(hub, req, root));
     // A command that made or undid something outside the repository and changed no file here:
     // recorded, nothing to say.
-    if req.moment == "did" && ran.is_empty() {
+    if matches!(req.moment.as_str(), "did" | "failed") && ran.is_empty() && fail_hint.is_none() {
         a.ms = t.elapsed().as_millis() as u64;
         return a;
     }
@@ -467,6 +480,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
             let ss = sessions.entry(s.to_string()).or_default();
             if let (true, Some(r)) = (req.moment == "edited", &rel) {
                 ss.edited.insert(root.join(r), crate::sysdetect::now_ms());
+                crate::cmdfail::seen::edited(&mut ss.failing, r);
             }
             if req.moment == "tests" {
                 ss.tests_at = crate::sysdetect::now_ms();
@@ -519,10 +533,11 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
             }
         }
         "tests" => flaky_before(&root, req, &mut items),
-        "tested" | "did" => {
+        "tested" | "did" | "failed" => {
             if req.moment == "tested" {
                 tested(&p.path, &root, req, &mut items);
             }
+            failed::add(fail_hint, &mut items);
             // What the command changed, as after an edit (no symbols: the whole file).
             for rel in ran.iter().take(5) {
                 edited(hub, &idx, &root, rel, &[], &mut items);
@@ -583,6 +598,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
             if req.moment == "prompt" {
                 ss.turn_hints = 0;
             }
+            items.retain(|i| i.kind != "failed" || !ss.failed_hints.iter().any(|(k, _)| *k == i.key));
             if !req.repeat {
                 let before = items.len();
                 items.retain(|i| match ss.given.get(&i.key) {
@@ -620,6 +636,9 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
         let ss = sessions.entry(s.clone()).or_default();
         for i in &a.items {
             ss.given.insert(i.key.clone(), hash(&i.text));
+            if i.kind == "failed" {
+                ss.failed_hints.push((i.key.clone(), i.text.clone()));
+            }
         }
         if !req.repeat {
             ss.turn_hints += a.items.iter().filter(|i| is_hint(i)).count();
