@@ -278,7 +278,7 @@ impl RustModules {
                 .collect(),
             reexports: vec![HashSet::new(); files.len()],
             use_re: Regex::new(r"(?s)\buse\s+([^;]+);").unwrap(),
-            path_re: Regex::new(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*::").unwrap(),
+            path_re: Regex::new(r"\b[A-Za-z_]\w*(?:\s*::\s*[A-Za-z_]\w*)*\s*::").unwrap(),
         };
         if !m.is_rust.iter().any(|&r| r) {
             return m;
@@ -395,17 +395,75 @@ impl RustModules {
         }
     }
 
+    /// The files a path that says where it starts (`crate::`, `super::`, `self::`, a crate's name)
+    /// goes through, with each one's module name: several modules can share a name, and only the
+    /// path tells which it is. Empty when it names no module file.
+    fn walk(&self, i: usize, path: &[&str]) -> Vec<(String, usize)> {
+        let Some((first, mut rest)) = path.split_first() else { return vec![] };
+        let mut at = match *first {
+            "crate" => self.crate_root(i),
+            "self" => Some(i),
+            "super" => self.parent(i),
+            name => self.crates.get(name).copied(),
+        };
+        while let ["super", tail @ ..] = rest {
+            at = at.and_then(|a| self.parent(a));
+            rest = tail;
+        }
+        let Some(at) = at else { return vec![] };
+        let p = &self.paths[at];
+        let file = p.rsplit('/').next().unwrap_or(p);
+        let mut dir = if file == "mod.rs" || RUST_ROOTS.contains(&file) {
+            Self::dir(p).to_string()
+        } else {
+            p.trim_end_matches(".rs").to_string()
+        };
+        let mut out = Vec::new();
+        for seg in rest {
+            dir = if dir.is_empty() { seg.to_string() } else { format!("{dir}/{seg}") };
+            let Some(f) = self.file(&format!("{dir}.rs")).or_else(|| self.file(&format!("{dir}/mod.rs"))) else {
+                break;
+            };
+            out.push((seg.to_string(), f));
+        }
+        out
+    }
+
     fn links(&self, i: usize, content: &str) -> HashSet<usize> {
         let mut out = HashSet::new();
+        // Module names this file's full paths settle: `effects` after `use crate::effects;`.
+        let mut settled: HashSet<String> = HashSet::new();
+        let mut loose = String::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut follow = |path: &str, loose: &mut String| {
+            if !seen.insert(path.to_string()) {
+                return;
+            }
+            let segs: Vec<&str> = path.split("::").map(str::trim).filter(|s| !s.is_empty()).collect();
+            let found = self.walk(i, &segs);
+            if found.is_empty() {
+                loose.push_str(path);
+            } else {
+                // Where the path starts, as before: an item of the crate root, or of the parent.
+                loose.push_str(segs[0]);
+                for (name, f) in found {
+                    settled.insert(name);
+                    out.insert(f);
+                }
+            }
+            loose.push(' ');
+        };
         for c in self.use_re.captures_iter(content) {
-            self.names_in(i, &c[1], &mut out);
+            for path in use_paths(&c[1]) {
+                follow(&path, &mut loose);
+            }
         }
-        let mut heads = String::new();
-        for c in self.path_re.captures_iter(content) {
-            heads.push_str(&c[1]);
-            heads.push(' ');
+        for m in self.path_re.find_iter(content) {
+            follow(m.as_str(), &mut loose);
         }
-        self.names_in(i, &heads, &mut out);
+        let loose: Vec<&str> =
+            loose.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !settled.contains(*w)).collect();
+        self.names_in(i, &loose.join(" "), &mut out);
         let direct: Vec<usize> = out.iter().copied().collect();
         for m in direct {
             out.extend(self.reexports[m].iter().copied());
@@ -413,6 +471,41 @@ impl RustModules {
         out.retain(|&f| f != i && self.is_rust[f]);
         out
     }
+}
+
+/// The paths a `use` brings in: `crate::hub::{procs::{self, key}, state as st}` →
+/// `crate::hub::procs::self`, `crate::hub::procs::key`, `crate::hub::state`.
+fn use_paths(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    // What stands before each open brace.
+    let mut before: Vec<String> = vec![String::new()];
+    let mut path = String::new();
+    let mut end = |before: &[String], path: &mut String| {
+        let p = path.split(" as ").next().unwrap_or("").trim();
+        if !p.is_empty() {
+            out.push(format!("{}{p}", before.last().map(String::as_str).unwrap_or("")));
+        }
+        path.clear();
+    };
+    for c in text.chars() {
+        match c {
+            '{' => {
+                let base = format!("{}{}", before.last().map(String::as_str).unwrap_or(""), path.trim());
+                before.push(base);
+                path.clear();
+            }
+            '}' => {
+                end(&before, &mut path);
+                if before.len() > 1 {
+                    before.pop();
+                }
+            }
+            ',' => end(&before, &mut path),
+            c => path.push(c),
+        }
+    }
+    end(&before, &mut path);
+    out
 }
 
 /// `a/b/button.tsx` → `a/b/button`; `a/b/index.ts` and `a/b/__init__.py` → `a/b`.
@@ -491,6 +584,47 @@ mod tests {
         assert_eq!(uses("key"), vec![("src/b.rs".into(), Some(true)), ("src/c.rs".into(), Some(false))]);
         // A private function is seen nowhere else, whatever else shares its name.
         assert!(uses("helper").iter().all(|(_, l)| *l == Some(false)), "{:?}", uses("helper"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_use_lists_its_paths() {
+        assert_eq!(
+            use_paths("crate::hub::{procs::{self, key}, state as st}"),
+            ["crate::hub::procs::self", "crate::hub::procs::key", "crate::hub::state"]
+        );
+        assert_eq!(use_paths("super::store"), ["super::store"]);
+    }
+
+    /// Modules that share a name are told apart by the path, not by which is nearer.
+    #[test]
+    fn a_full_rust_path_names_one_of_several_modules() {
+        let d = std::env::temp_dir().join(format!("gm-rust-same-name-{}", uuid::Uuid::new_v4().simple()));
+        let w = |p: &str, s: &str| {
+            let f = d.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, s).unwrap();
+        };
+        w("Cargo.toml", "[package]\nname = \"demo\"\n");
+        w("src/main.rs", "mod paint;\nmod shop;\nfn main() {}\n");
+        w("src/paint.rs", "pub fn dry() {}\npub fn mix() {}\n");
+        w("src/shop.rs", "mod api;\nmod shelf;\nmod till;\n");
+        w("src/shop/api.rs", "mod paint;\n");
+        w("src/shop/api/paint.rs", "pub fn dry() {}\n");
+        w("src/shop/shelf.rs", "pub fn a() {\n    crate::paint::dry();\n}\n");
+        w("src/shop/till.rs", "use crate::{paint, shop};\npub fn b() {\n    paint::mix();\n}\n");
+        w("src/shop/api/till.rs", "use super::paint;\npub fn c() {\n    paint::dry();\n}\n");
+        let idx = crate::index::CodeIndex::build(&d).unwrap();
+        let linked = |file: &str, name: &str| -> Vec<String> {
+            let i = idx.symbol_at(file, name, None).unwrap();
+            let refs = idx.references(i, 100, false).0;
+            let mut v: Vec<String> = refs.into_iter().map(|r| r.path).filter(|p| p != file).collect();
+            v.dedup();
+            v
+        };
+        assert_eq!(linked("src/paint.rs", "dry"), ["src/shop/shelf.rs"]);
+        assert_eq!(linked("src/paint.rs", "mix"), ["src/shop/till.rs"]);
+        assert_eq!(linked("src/shop/api/paint.rs", "dry"), ["src/shop/api/till.rs"]);
         let _ = std::fs::remove_dir_all(&d);
     }
 
