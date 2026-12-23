@@ -2,126 +2,129 @@
 //! Linux) and keeps what the GUI and agents read up to date, so no request has to rescan.
 //!
 //! - A change in a project's checkout (not ignored: no node_modules, build output, gitignored
-//!   files) reindexes it once the writes go quiet: 0.15 s after a save (a few events), 0.8 s
+//!   files) reindexes it once the writes go quiet: 0.15 s after a save (a few files), 0.8 s
 //!   after a burst such as a checkout or a formatter run, and 5 s at most during a long one.
 //!   Reindexing rebuilds the code index incrementally and, with it, the derived results (rules,
 //!   checks, design system, services map), then announces them on the event stream.
-//! - A change in a worktree, or in git state (HEAD, index, refs), refreshes that worktree's status.
-//! - The worktree list is re-read every 30 s and whenever git's worktree folder changes.
+//! - A change in a worktree, or in git state (HEAD, index, refs), refreshes that worktree's
+//!   status; one that moves the base, every worktree's.
+//! - The worktree list is read again when git's worktree folder or a HEAD changes, and every
+//!   5 minutes in case an event was missed (30 s where the git folder isn't watched).
+//!
+//! Nothing here asks git about a checkout nobody wrote to: see [`crate::gitstate`].
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::rc::Rc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
-use notify::EventKind;
+use notify::{Config, EventKindMask, Watcher};
 
 use super::projects::Project;
 use super::state::SharedHub;
-use super::watch_tree::{Trees, keep_git};
-use super::worktrees::{self, ACTIVE_MS, Worktree};
+use super::watch_tree::Trees;
+use super::worktrees::{self, ACTIVE_MS, Listed as Wt, Worktree};
+use crate::gitstate::{self, Marks};
 use crate::sysdetect::now_ms;
 
+mod ignores;
+mod route;
+#[cfg(test)]
+mod tests;
+
+use ignores::{Ignores, Parsed, Tracked};
+use route::Pending;
+
 const QUIET: Duration = Duration::from_millis(800);
-/// A save writes a file and maybe a backup or a rename: up to this many events.
+/// A save writes a file and maybe a backup or a rename: up to this many paths.
 const SAVE_EVENTS: u32 = 3;
 const SAVE_QUIET: Duration = Duration::from_millis(150);
 const MAX_WAIT: Duration = Duration::from_secs(5);
 const WT_QUIET: Duration = Duration::from_millis(1500);
-const RELIST: Duration = Duration::from_secs(30);
 const DIAG_QUIET: Duration = Duration::from_millis(400);
+/// The worktree list is read again this often where events say when it changes, and elsewhere.
+const RELIST: Duration = Duration::from_secs(300);
+const RELIST_BLIND: Duration = Duration::from_secs(30);
+/// Pull requests are linked again this often.
+const RELINK: Duration = Duration::from_secs(30);
+/// A worktree nothing was heard from is looked at after this long, in case an event was missed.
+const RECHECK: Duration = Duration::from_secs(30 * 60);
+/// The longest sleep: new projects are noticed after it.
+const TICK: Duration = Duration::from_secs(1);
+/// While events keep coming, they are taken this far apart.
+const GATHER: Duration = Duration::from_millis(15);
 
-fn skip_component(name: &str) -> bool {
-    matches!(
-        name,
-        "node_modules"
-            | "target"
-            | "dist"
-            | "build"
-            | ".next"
-            | ".venv"
-            | "venv"
-            | "__pycache__"
-            | "coverage"
-            | ".turbo"
-            | ".cache"
-            | ".pytest_cache"
-            | ".mypy_cache"
-            | ".ruff_cache"
-            | "storybook-static"
-            | ".DS_Store"
-            | ".idea"
-            | "bin"
-            | "obj"
-    )
-}
-
-use worktrees::Listed as Wt;
-
-/// The project's .gitignore files: the root one (plus .git/info/exclude) and nested ones, each
-/// matching paths below its own folder.
-struct Ignores {
-    root: Gitignore,
-    nested: Vec<(PathBuf, Gitignore)>,
-}
-
-impl Ignores {
-    /// Whether changes in this folder of a checkout matter (see [`classify`]).
-    fn keep(&self, rel: &Path) -> bool {
-        if rel.starts_with(".git") {
-            return keep_git(rel);
-        }
-        let skipped = rel.file_name().and_then(|n| n.to_str()).is_some_and(skip_component);
-        !skipped && !self.ignored(rel)
-    }
-
-    /// `rel`: relative to the project root (or to a worktree, which has the same layout).
-    fn ignored(&self, rel: &Path) -> bool {
-        // The changed path may be a folder, or already gone: try it both as a file and as a
-        // folder, so `test-results/` rules match the folder's own create/delete events.
-        let hit = |gi: &Gitignore, p: &Path| {
-            gi.matched_path_or_any_parents(p, false).is_ignore() || gi.matched(p, true).is_ignore()
-        };
-        hit(&self.root, rel)
-            || self
-                .nested
-                .iter()
-                .any(|(dir, gi)| rel.strip_prefix(dir).is_ok_and(|sub| !sub.as_os_str().is_empty() && hit(gi, sub)))
-    }
+/// What the loop wakes up for.
+enum Msg {
+    Event(notify::Event),
+    /// A project's worktree list, read again.
+    Listed(String, Vec<Wt>),
+    /// Files git tracks in a checkout: (project, checkout, paths).
+    Tracks(String, PathBuf, Vec<String>),
 }
 
 struct Proj {
     id: String,
     handle: Arc<Project>,
     root: PathBuf,
-    ignore: Ignores,
-    base: Option<String>,
+    /// Per checkout, the project's own included.
+    ignores: HashMap<PathBuf, Ignores>,
+    parsed: Rc<Parsed>,
+    tracked: RefCell<Tracked>,
+    /// Checkouts whose ignore rules changed: the folders to watch did too (Linux).
+    rewatch: RefCell<HashSet<PathBuf>>,
     wts: Vec<Wt>,
     listed_at: Instant,
+    /// The list is being read.
+    listing: bool,
+    relinked_at: Instant,
+    /// When each worktree was last inspected.
+    inspected: HashMap<PathBuf, Instant>,
+    /// The base branch and its commit when the worktrees were last measured against it.
+    base: Arc<Mutex<Option<Base>>>,
 }
 
-fn gitignore(root: &Path) -> Ignores {
-    let mut b = GitignoreBuilder::new(root);
-    b.add(root.join(".gitignore"));
-    b.add(root.join(".git/info/exclude"));
-    let root_gi = b.build().unwrap_or_else(|_| Gitignore::empty());
-    // Nested .gitignore files (the walk itself skips ignored folders, so this stays quick).
-    let mut nested = Vec::new();
-    for e in ignore::WalkBuilder::new(root)
-        .hidden(false)
-        .filter_entry(|e| !e.file_name().to_str().is_some_and(|n| n == ".git" || skip_component(n)))
-        .build()
-        .flatten()
-    {
-        if e.file_name() == ".gitignore" && e.depth() > 1 {
-            let dir = e.path().parent().unwrap_or(root);
-            let (gi, _) = Gitignore::new(e.path());
-            nested.push((dir.strip_prefix(root).unwrap_or(dir).to_path_buf(), gi));
+type Base = (String, Option<String>);
+
+impl Proj {
+    fn new(p: Arc<Project>) -> Proj {
+        let root = p.path.canonicalize().unwrap_or_else(|_| p.path.clone());
+        let parsed = Rc::<Parsed>::default();
+        let past = Instant::now() - Duration::from_secs(3600);
+        Proj {
+            id: p.id.clone(),
+            handle: p,
+            ignores: HashMap::from([(root.clone(), Ignores::new(&root, &root, parsed.clone()))]),
+            parsed,
+            tracked: RefCell::new(Tracked::read(&root)),
+            rewatch: RefCell::default(),
+            root,
+            wts: Vec::new(),
+            listed_at: past,
+            listing: false,
+            relinked_at: past,
+            inspected: HashMap::new(),
+            base: Arc::default(),
         }
     }
-    Ignores { root: root_gi, nested }
+
+    fn roots(&self) -> impl Iterator<Item = &PathBuf> {
+        self.ignores.keys()
+    }
+
+    /// Whether to watch the folder `rel` of the checkout at `root`. A checkout inside another is
+    /// watched for itself.
+    fn keep(&self, root: &Path, rel: &Path) -> bool {
+        let own = |i: &Ignores| i.keep(rel, &self.tracked.borrow());
+        !self.ignores.contains_key(&root.join(rel)) && self.ignores.get(root).is_some_and(own)
+    }
+
+    fn has_git_folder(&self) -> bool {
+        self.root.join(".git").is_dir()
+    }
 }
 
 /// The project's checkouts with their paths resolved, so they compare with the watcher's events.
@@ -161,40 +164,39 @@ fn pulls(
     hub.forge.known_pulls(project)
 }
 
+fn branches(wts: &[Wt]) -> Vec<String> {
+    wts.iter().filter(|w| !w.main).filter_map(|w| w.branch.clone()).collect()
+}
+
 /// Inspects worktrees in the background, one refresh per project at a time.
 struct WtRefresher {
     hub: SharedHub,
     rt: tokio::runtime::Handle,
+    tx: Sender<Msg>,
     /// Projects with a refresh running.
     busy: Arc<Mutex<HashSet<String>>>,
 }
 
 impl WtRefresher {
-    /// Starts a refresh of `project`, unless one is running. Returns whether it started.
-    fn claim(&self, project: &str) -> bool {
-        self.busy.lock().unwrap().insert(project.to_string())
+    fn busy(&self, project: &str) -> bool {
+        self.busy.lock().unwrap().contains(project)
     }
 
-    fn release(&self, project: &str) {
-        self.busy.lock().unwrap().remove(project);
-    }
-
-    /// Inspect `targets` (worktrees of `project`, claimed first), store the results and announce them.
-    /// `activity`: each worktree's last watcher write.
-    fn refresh(
-        &self,
-        project: &str,
-        root: &Path,
-        base: Option<String>,
-        targets: Vec<Wt>,
-        activity: HashMap<PathBuf, u64>,
-    ) {
-        let (hub, rt, busy) = (self.hub.clone(), self.rt.clone(), self.busy.clone());
-        let root = root.to_path_buf();
-        let project = project.to_string();
+    /// Inspect the worktrees `want` of a project (all of them when the base moved since the last
+    /// time), store the results and announce them. `activity`: each worktree's last watcher write.
+    fn refresh(&self, p: &Proj, want: HashSet<PathBuf>, activity: HashMap<PathBuf, u64>) {
+        self.busy.lock().unwrap().insert(p.id.clone());
+        let (hub, rt, tx, busy) = (self.hub.clone(), self.rt.clone(), self.tx.clone(), self.busy.clone());
+        let (project, root, wts, seen) = (p.id.clone(), p.root.clone(), p.wts.clone(), p.base.clone());
         std::thread::spawn(move || {
+            let name = worktrees::default_branch(&root);
+            let sha = name.as_deref().and_then(|b| worktrees::tip(&root, b));
+            let base: Option<Base> = name.map(|n| (n, sha));
+            let moved = std::mem::replace(&mut *seen.lock().unwrap(), base.clone()) != base;
+            let targets: Vec<Wt> = wts.into_iter().filter(|w| moved || want.contains(&w.path)).collect();
             let jobs = Mutex::new(targets.into_iter());
             let results = Mutex::new(Vec::new());
+            let base = base.map(|(n, _)| n);
             // At most 3 git processes at once: a large monorepo has dozens of worktrees.
             std::thread::scope(|sc| {
                 for _ in 0..3 {
@@ -202,6 +204,11 @@ impl WtRefresher {
                         loop {
                             let Some(t) = jobs.lock().unwrap().next() else { break };
                             let w = worktrees::inspect(&t, base.as_deref(), activity.get(&t.path).copied());
+                            let tracked = w.files.iter().filter(|f| f.status != "untracked").map(|f| f.path.clone());
+                            let tracked: Vec<String> = tracked.chain(w.committed.iter().cloned()).collect();
+                            if !tracked.is_empty() {
+                                let _ = tx.send(Msg::Tracks(project.clone(), t.path.clone(), tracked));
+                            }
                             results.lock().unwrap().push(w);
                         }
                     });
@@ -210,289 +217,176 @@ impl WtRefresher {
             let mut fresh = results.into_inner().unwrap();
             let branches = fresh.iter().filter(|w| !w.main).filter_map(|w| w.branch.clone()).collect();
             worktrees::link_prs(&mut fresh, &pulls(&hub, &rt, &project, &root, branches));
-            for w in &fresh {
-                hub.upsert_worktree(&project, w.clone());
+            for w in fresh {
+                hub.upsert_worktree(&project, w);
             }
             busy.lock().unwrap().remove(&project);
         });
     }
 }
 
+/// How long until something is due that isn't held up already.
+fn next_wake(todo: &Pending) -> Duration {
+    let now = Instant::now();
+    let src = todo.src.values().map(|&(first, last, n)| (last + src_quiet(n)).min(first + MAX_WAIT));
+    let wt = todo.wt.values().chain(todo.base.values()).map(|&(first, last)| (last + WT_QUIET).min(first + MAX_WAIT));
+    let diag = todo.diag.values().map(|&last| last + DIAG_QUIET);
+    // One that was due and is still here waits for a run in progress.
+    let left = |at: Instant| {
+        let left = at.saturating_duration_since(now);
+        if left.is_zero() { Duration::from_millis(50) } else { left }
+    };
+    src.chain(wt).chain(diag).map(left).min().unwrap_or(TICK).min(TICK)
+}
+
+/// Wait for messages, and take all there are together.
+fn gather(rx: &Receiver<Msg>, wait: Duration, last: Instant) -> Option<Vec<Msg>> {
+    let first = match rx.recv_timeout(wait) {
+        Ok(m) => m,
+        Err(RecvTimeoutError::Timeout) => return Some(Vec::new()),
+        Err(RecvTimeoutError::Disconnected) => return None,
+    };
+    if last.elapsed() < GATHER {
+        std::thread::sleep(GATHER);
+    }
+    Some(std::iter::once(first).chain(rx.try_iter()).collect())
+}
+
 fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
     super::diag::share_through_team_cache(&hub, rt.clone());
     super::diag::reap_leftovers();
-    let (tx, rx) = channel::<notify::Event>();
-    let watcher = match notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+    let (tx, rx) = channel::<Msg>();
+    let events = tx.clone();
+    // Not who opens or closes a file: `git status` alone opens every folder of a checkout, and
+    // inotify would report each.
+    let config = Config::default().with_event_kinds(EventKindMask::CORE);
+    let handler = move |res: notify::Result<notify::Event>| {
         if let Ok(e) = res {
-            let _ = tx.send(e);
+            let _ = events.send(Msg::Event(e));
         }
-    }) {
+    };
+    let watcher = match notify::RecommendedWatcher::new(handler, config) {
         Ok(w) => w,
         Err(e) => {
             tracing::warn!("file watching unavailable: {e}; projects reindex only on request");
             return;
         }
     };
-    let mut watcher = Trees::new(watcher);
-    let mut watched: HashSet<PathBuf> = HashSet::new();
-    let mut cant_watch: HashSet<PathBuf> = HashSet::new();
+    let mut trees = Trees::new(watcher);
+    let marks = Marks::new(&super::diag::pid_file_named("watch-marks").with_extension("d"))
+        .ok()
+        .filter(|m| trees.watch_folder(m.dir()).is_ok());
+    if let Some(m) = &marks {
+        Marks::install(m.clone());
+    }
+    let mut w =
+        Watching { hub: hub.clone(), trees, watched: HashSet::new(), cant_watch: HashSet::new(), tx: tx.clone() };
     let mut projects: HashMap<String, Proj> = HashMap::new();
-    // project → (first event, last event, events)
-    let mut pending_src: HashMap<String, (Instant, Instant, u32)> = HashMap::new();
-    let mut pending_wt: HashMap<(String, PathBuf), (Instant, Instant)> = HashMap::new();
-    let mut relist: HashSet<String> = HashSet::new();
-    // Worktrees with file edits, for diagnostics: (last edit), on their own short debounce so a
-    // slow worktree refresh never delays a type check.
-    let mut pending_diag: HashMap<(String, PathBuf), Instant> = HashMap::new();
-    let mut activity: HashMap<PathBuf, u64> = HashMap::new();
+    let mut todo = Pending::default();
     let reindexing: Arc<Mutex<HashSet<String>>> = Default::default();
-    let refresher = WtRefresher { hub: hub.clone(), rt: rt.clone(), busy: Default::default() };
-    let mut last_sync = Instant::now() - Duration::from_secs(3600);
+    let refresher = WtRefresher { hub: hub.clone(), rt: rt.clone(), tx, busy: Default::default() };
     let mut last_active_sweep = Instant::now();
+    let mut last_batch = Instant::now();
 
     loop {
         // ---- keep the watched set in step with the hub's projects ----
-        if last_sync.elapsed() >= Duration::from_secs(3) {
-            last_sync = Instant::now();
-            let live: Vec<Arc<Project>> = hub.projects();
-            let ids: HashSet<String> = live.iter().map(|p| p.id.clone()).collect();
-            projects.retain(|id, p| {
-                let keep = ids.contains(id);
-                if !keep {
-                    for w in &p.wts {
-                        if watched.remove(&w.path) {
-                            watcher.unwatch(&w.path);
-                        }
-                    }
-                }
-                keep
-            });
-            for p in live {
-                if projects.contains_key(&p.id) {
-                    continue;
-                }
-                let root = p.path.canonicalize().unwrap_or_else(|_| p.path.clone());
-                projects.insert(
-                    p.id.clone(),
-                    Proj {
-                        id: p.id.clone(),
-                        handle: p.clone(),
-                        ignore: gitignore(&root),
-                        base: worktrees::default_branch(&root),
-                        root,
-                        wts: Vec::new(),
-                        listed_at: Instant::now() - RELIST,
-                    },
-                );
-                relist.insert(p.id.clone());
+        let live: Vec<Arc<Project>> = hub.projects();
+        projects.retain(|id, p| {
+            let keep = live.iter().any(|x| x.id == *id);
+            if !keep {
+                p.roots().for_each(|r| w.unwatch(r));
             }
+            keep
+        });
+        for p in live {
+            projects.entry(p.id.clone()).or_insert_with(|| Proj::new(p));
         }
         for p in projects.values_mut() {
-            if p.listed_at.elapsed() >= RELIST {
-                relist.insert(p.id.clone());
+            let every = if p.has_git_folder() && w.watched.contains(&p.root) { RELIST } else { RELIST_BLIND };
+            if !p.listing && (todo.list.remove(&p.id) || p.listed_at.elapsed() >= every) {
+                w.list(p);
             }
-        }
-        // ---- (re)list worktrees: watch new ones, drop removed ones, inspect what changed ----
-        for id in std::mem::take(&mut relist) {
-            let Some(p) = projects.get_mut(&id) else { continue };
-            p.listed_at = Instant::now();
-            let fresh = read_wts(&p.root);
-            let old: HashMap<PathBuf, (String, Option<String>)> =
-                p.wts.iter().map(|w| (w.path.clone(), (w.head.clone(), w.branch.clone()))).collect();
-            let new_paths: HashSet<PathBuf> = fresh.iter().map(|w| w.path.clone()).collect();
-            for w in &p.wts {
-                if !new_paths.contains(&w.path) && watched.remove(&w.path) {
-                    watcher.unwatch(&w.path);
-                    crate::untracked::unwatched(&w.path);
-                    cant_watch.clear(); // there may be room for another now
-                }
-            }
-            if p.wts.iter().any(|w| !new_paths.contains(&w.path)) {
-                hub.retain_worktrees(&id, &new_paths);
-            }
-            if !watched.contains(&p.root) {
-                if watcher.watch(&p.root, &|rel| p.ignore.keep(rel)).is_ok() {
-                    watched.insert(p.root.clone());
-                    crate::untracked::watching(&p.root);
-                    p.handle.watched_at.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
-                    // An index whose walk began before the watch may have missed edits made in
-                    // between: catch up with an incremental build (one not begun yet will see them).
-                    if p.handle.index().is_some() || p.handle.status() == "indexing" {
-                        let now = Instant::now();
-                        pending_src.entry(id.clone()).or_insert((now, now, 1));
-                    }
-                } else if cant_watch.insert(p.root.clone()) {
-                    tracing::warn!(
-                        "can't watch {}: edits there are picked up only when it's reindexed",
-                        p.root.display()
-                    );
-                }
-            }
-            let mut targets = Vec::new();
-            // The ones worked in last come first, in case they don't all fit.
-            let mut unwatched: Vec<&Wt> = fresh
-                .iter()
-                .filter(|w| !w.main && !watched.contains(&w.path) && !cant_watch.contains(&w.path) && w.path.is_dir())
-                .collect();
-            unwatched.sort_by_cached_key(|w| {
-                let index = w.admin.as_ref().map(|a| p.root.join(".git/worktrees").join(a).join("index"));
-                std::cmp::Reverse(index.and_then(|i| i.metadata().ok()).and_then(|m| m.modified().ok()))
-            });
-            let mut left_out = 0;
-            for w in unwatched {
-                match watcher.watch(&w.path, &|rel| p.ignore.keep(rel)) {
-                    Ok(()) => {
-                        watched.insert(w.path.clone());
-                        crate::untracked::watching(&w.path);
-                    }
-                    Err(e) if Trees::is_full(&e) => {
-                        cant_watch.insert(w.path.clone());
-                        left_out += 1;
-                    }
-                    Err(_) => {}
-                }
-            }
-            if left_out > 0 {
-                tracing::warn!(
-                    "{id}: {left_out} worktrees aren't watched for edits: together they need more than half of this \
-                     machine's file watches (raise fs.inotify.max_user_watches to watch them too)"
-                );
-            }
-            for w in &fresh {
-                let changed = old.get(&w.path).is_none_or(|(h, b)| *h != w.head || *b != w.branch);
-                if changed || !hub.has_worktree(&id, &w.path) {
-                    targets.push(w.clone());
-                }
-            }
-            p.wts = fresh;
-            if !targets.is_empty() && refresher.claim(&id) {
-                refresher.refresh(&id, &p.root, p.base.clone(), targets, activity.clone());
-            } else {
+            if p.relinked_at.elapsed() >= RELINK && !p.wts.is_empty() {
                 // Nothing changed on disk; PRs may have on GitHub (merged, checks finished).
-                let (h, rt, id, root) = (hub.clone(), rt.clone(), id.clone(), p.root.clone());
-                let branches: Vec<String> = p.wts.iter().filter(|w| !w.main).filter_map(|w| w.branch.clone()).collect();
-                std::thread::spawn(move || {
-                    let known = pulls(&h, &rt, &id, &root, branches);
-                    h.relink_prs(&id, &known);
-                });
+                p.relinked_at = Instant::now();
+                let (h, rt, id, root, br) = (hub.clone(), rt.clone(), p.id.clone(), p.root.clone(), branches(&p.wts));
+                std::thread::spawn(move || h.relink_prs(&id, &pulls(&h, &rt, &id, &root, br)));
             }
         }
 
         // ---- events ----
-        // Wake at the next reindex that falls due, so a save isn't held for a whole tick.
-        let next_src = pending_src.values().map(|&(first, last, n)| (last + src_quiet(n)).min(first + MAX_WAIT)).min();
-        let deadline = next_src.map_or(Instant::now() + Duration::from_millis(250), |d| {
-            d.min(Instant::now() + Duration::from_millis(250))
-        });
-        let mut lsp_changed: HashSet<PathBuf> = HashSet::new();
-        // Files found in folders that just appeared, as the events nobody sent.
-        let mut found: Vec<notify::Event> = Vec::new();
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let ev = match found.pop().map_or_else(|| rx.recv_timeout(left), Ok) {
-                Ok(e) => e,
-                Err(RecvTimeoutError::Timeout) => break,
-                Err(RecvTimeoutError::Disconnected) => return,
-            };
-            if matches!(ev.kind, EventKind::Access(_)) {
-                continue;
-            }
-            for p in projects.values() {
-                let linked = p.wts.iter().filter(|w| !w.main).map(|w| &w.path);
-                for root in linked.chain([&p.root]) {
-                    let files = watcher.follow(&ev, root, &|rel| p.ignore.keep(rel));
-                    let created = EventKind::Create(notify::event::CreateKind::File);
-                    found.extend(files.into_iter().map(|f| notify::Event::new(created).add_path(f)));
-                }
-            }
-            untracked_change(&ev, &projects);
-            let now = Instant::now();
-            for path in &ev.paths {
-                classify(path, &projects, now, &mut pending_src, &mut pending_wt, &mut relist, &mut activity);
-                // Source and config files only: checkers write their own state (tsbuildinfo, caches).
-                let source = crate::diagnostics::file_lang(&path.to_string_lossy()).is_some()
-                    || path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                        matches!(e, "json" | "jsonc" | "toml" | "yaml" | "yml" | "cfg" | "ini" | "csproj" | "props")
-                    });
-                if source && !path.components().any(|c| c.as_os_str() == ".git") {
-                    if crate::index::Lang::from_path(path).is_some() {
-                        lsp_changed.insert(path.clone());
+        let Some(batch) = gather(&rx, next_wake(&todo), last_batch) else { return };
+        if !batch.is_empty() {
+            last_batch = Instant::now();
+        }
+        let mut events = Vec::new();
+        for m in batch {
+            match m {
+                Msg::Event(e) => events.push(e),
+                Msg::Listed(id, wts) => {
+                    if let Some(p) = projects.get_mut(&id) {
+                        w.listed(p, wts, &mut todo);
                     }
-                    for (k, (_, last)) in pending_wt.iter() {
-                        if *last == now && !k.1.as_os_str().is_empty() && path.starts_with(&k.1) {
-                            pending_diag.insert(k.clone(), now);
-                        }
+                }
+                Msg::Tracks(id, root, files) => {
+                    if let Some(p) = projects.get(&id)
+                        && let Some(i) = p.ignores.get(&root)
+                        && i.learn(&files, &mut p.tracked.borrow_mut())
+                    {
+                        p.ignores.values().for_each(Ignores::forget);
+                        p.rewatch.borrow_mut().insert(root);
                     }
                 }
             }
         }
-
-        if !lsp_changed.is_empty() && hub.lsp.running() {
-            let (h, paths) = (hub.clone(), lsp_changed.into_iter().collect::<Vec<_>>());
-            std::thread::spawn(move || super::lsp::files_changed(&h, &paths));
+        let now = Instant::now();
+        if events.iter().any(notify::Event::need_rescan) {
+            lost_events(&projects, now, &mut todo);
+        }
+        let mut mark = None;
+        for (path, change) in route::paths(&events, &projects, &mut w.trees) {
+            match marks.as_ref().and_then(|m| m.number(&path)) {
+                Some(n) => mark = mark.max(Some(n)),
+                None => route::route(&path, change, &projects, now, &mut todo),
+            }
+        }
+        if let (Some(m), Some(n)) = (&marks, mark) {
+            m.seen(n);
+        }
+        for p in projects.values() {
+            for root in std::mem::take(&mut *p.rewatch.borrow_mut()) {
+                w.trees.rewatch(&root, &|rel| p.keep(&root, rel));
+            }
+        }
+        let lsp = std::mem::take(&mut todo.lsp);
+        if !lsp.is_empty() && hub.lsp.running() {
+            let h = hub.clone();
+            std::thread::spawn(move || super::lsp::files_changed(&h, &lsp.into_iter().collect::<Vec<_>>()));
         }
 
         // ---- due work ----
         let now = Instant::now();
-        let due_diag: Vec<(String, PathBuf)> =
-            pending_diag.iter().filter(|(_, last)| now - **last >= DIAG_QUIET).map(|(k, _)| k.clone()).collect();
-        for k in due_diag {
-            pending_diag.remove(&k);
+        for (k, _) in todo.diag.extract_if(|_, last| now - *last >= DIAG_QUIET) {
             if let Some(p) = projects.get(&k.0)
                 && super::diag::auto_enabled(&p.root)
             {
                 super::diag::changed(&hub, &k.0, &k.1);
             }
         }
-        let due: Vec<String> = pending_src
-            .iter()
-            .filter(|(_, (first, last, n))| now - *last >= src_quiet(*n) || now - *first >= MAX_WAIT)
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in due {
-            if !reindexing.lock().unwrap().insert(id.clone()) {
-                continue; // one at a time per project; the pending mark stays for the next round
-            }
-            pending_src.remove(&id);
-            let Ok(p) = hub.project(Some(&id)) else {
-                reindexing.lock().unwrap().remove(&id);
-                continue;
-            };
-            let (h, busy) = (hub.clone(), reindexing.clone());
-            std::thread::spawn(move || {
-                let t = Instant::now();
-                if h.reindex_project(&p).is_ok() {
-                    tracing::info!("files changed in {}: reindexed in {} ms", p.id, t.elapsed().as_millis());
-                }
-                busy.lock().unwrap().remove(&p.id);
-            });
-        }
-        let due_wt: Vec<(String, PathBuf)> = pending_wt
-            .iter()
-            .filter(|(_, (first, last))| now - *last >= WT_QUIET || now - *first >= MAX_WAIT)
-            .map(|(k, _)| k.clone())
-            .collect();
-        let mut per_project: HashMap<String, Vec<PathBuf>> = HashMap::new();
-        for k in due_wt {
-            per_project.entry(k.0.clone()).or_default().push(k.1);
-        }
-        for (id, paths) in per_project {
-            if !refresher.claim(&id) {
+        due_reindex(&hub, &reindexing, &mut todo, now);
+        let due = |&(first, last): &(Instant, Instant)| now - last >= WT_QUIET || now - first >= MAX_WAIT;
+        for p in projects.values_mut() {
+            // HEAD or a branch moved: the list says where to, and its answer wakes the loop.
+            if refresher.busy(&p.id) || p.listing || todo.list.contains(&p.id) {
                 continue;
             }
-            for path in &paths {
-                pending_wt.remove(&(id.clone(), path.clone()));
+            let want: HashSet<PathBuf> =
+                todo.wt.extract_if(|k, t| k.0 == p.id && due(t)).map(|((_, path), _)| path).collect();
+            let base = todo.base.extract_if(|id, t| *id == p.id && due(t)).next().is_some();
+            if base || !want.is_empty() {
+                p.inspected.extend(want.iter().map(|path| (path.clone(), now)));
+                refresher.refresh(p, want, todo.activity.clone());
             }
-            let Some(p) = projects.get(&id) else {
-                refresher.release(&id);
-                continue;
-            };
-            let want: HashSet<&PathBuf> = paths.iter().collect();
-            let all = paths.iter().any(|x| x.as_os_str().is_empty());
-            // HEAD/branch may have moved: read them fresh for the targets.
-            let fresh = read_wts(&p.root);
-            let targets: Vec<_> = fresh.iter().filter(|w| all || want.contains(&w.path)).cloned().collect();
-            refresher.refresh(&id, &p.root, p.base.clone(), targets, activity.clone());
         }
 
         // ---- worktrees going quiet: active → idle without running git ----
@@ -503,39 +397,163 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
     }
 }
 
-/// Tell the kept lists of untracked files what an event may have changed (see
-/// [`crate::untracked`]): a file created, removed or renamed that git doesn't ignore, a
-/// `.gitignore` written, or git's index or excludes written.
-fn untracked_change(ev: &notify::Event, projects: &HashMap<String, Proj>) {
-    use notify::event::ModifyKind;
-    if ev.need_rescan() {
-        crate::untracked::touched_all();
-        return;
+/// The system dropped events: anything may have changed anywhere.
+fn lost_events(projects: &HashMap<String, Proj>, now: Instant, todo: &mut Pending) {
+    tracing::debug!("file events were lost: looking at every checkout again");
+    gitstate::touched_all();
+    gitstate::refs_touched();
+    for p in projects.values() {
+        p.ignores.values().for_each(Ignores::forget);
+        todo.list.insert(p.id.clone());
+        todo.src.insert(p.id.clone(), (now, now, SAVE_EVENTS + 1));
+        p.wts.iter().for_each(|w| todo.worktree(&p.id, &w.path, now));
     }
-    let content_only = matches!(ev.kind, EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Metadata(_)));
-    for path in &ev.paths {
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if path.components().any(|c| c.as_os_str() == ".git") {
-            // A file added to or removed from git's index (any worktree's), or new excludes.
-            if name == "index" || name == "exclude" {
-                crate::untracked::touched_all();
+}
+
+fn due_reindex(hub: &SharedHub, reindexing: &Arc<Mutex<HashSet<String>>>, todo: &mut Pending, now: Instant) {
+    let due = |(first, last, n): &(Instant, Instant, u32)| now - *last >= src_quiet(*n) || now - *first >= MAX_WAIT;
+    let ids: Vec<String> = todo.src.iter().filter(|(_, t)| due(t)).map(|(id, _)| id.clone()).collect();
+    for id in ids {
+        if !reindexing.lock().unwrap().insert(id.clone()) {
+            continue; // one at a time per project; the pending mark stays for the next round
+        }
+        todo.src.remove(&id);
+        let Ok(p) = hub.project(Some(&id)) else {
+            reindexing.lock().unwrap().remove(&id);
+            continue;
+        };
+        let (h, busy) = (hub.clone(), reindexing.clone());
+        std::thread::spawn(move || {
+            let t = Instant::now();
+            if h.reindex_project(&p).is_ok() {
+                tracing::info!("files changed in {}: reindexed in {} ms", p.id, t.elapsed().as_millis());
             }
-            continue;
-        }
-        if content_only && name != ".gitignore" {
-            continue;
-        }
-        let ignored = projects.values().any(|p| {
-            let rel = p
-                .wts
-                .iter()
-                .filter(|w| !w.main)
-                .find_map(|w| path.strip_prefix(&w.path).ok())
-                .or_else(|| path.strip_prefix(&p.root).ok());
-            rel.is_some_and(|r| !r.as_os_str().is_empty() && name != ".gitignore" && p.ignore.ignored(r))
+            busy.lock().unwrap().remove(&p.id);
         });
-        if !ignored {
-            crate::untracked::touched(path);
+    }
+}
+
+/// The checkouts watched, and those that don't fit.
+struct Watching {
+    hub: SharedHub,
+    trees: Trees,
+    watched: HashSet<PathBuf>,
+    cant_watch: HashSet<PathBuf>,
+    tx: Sender<Msg>,
+}
+
+impl Watching {
+    fn unwatch(&mut self, root: &Path) {
+        if self.watched.remove(root) {
+            self.trees.unwatch(root);
+            gitstate::unwatched(root);
+            self.cant_watch.clear(); // there may be room for another now
+        }
+    }
+
+    /// Read the project's worktree list; [`Msg::Listed`] brings it.
+    fn list(&self, p: &mut Proj) {
+        p.listing = true;
+        p.listed_at = Instant::now();
+        let (tx, id, root) = (self.tx.clone(), p.id.clone(), p.root.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Listed(id, read_wts(&root)));
+        });
+    }
+
+    /// Take a new worktree list: watch new ones, drop removed ones, inspect what changed.
+    fn listed(&mut self, p: &mut Proj, fresh: Vec<Wt>, todo: &mut Pending) {
+        p.listing = false;
+        let now = Instant::now();
+        let paths: HashSet<PathBuf> = fresh.iter().map(|w| w.path.clone()).collect();
+        let gone: Vec<PathBuf> = p.wts.iter().map(|w| w.path.clone()).filter(|w| !paths.contains(w)).collect();
+        for root in gone.iter().filter(|r| **r != p.root) {
+            self.unwatch(root);
+            p.ignores.remove(root);
+            p.inspected.remove(root);
+            todo.activity.remove(root);
+        }
+        if !gone.is_empty() {
+            self.hub.retain_worktrees(&p.id, &paths);
+        }
+        for w in &fresh {
+            if !p.ignores.contains_key(&w.path) {
+                p.ignores.insert(w.path.clone(), Ignores::new(&w.path, &p.root, p.parsed.clone()));
+            }
+        }
+        self.watch_project(p, todo, now);
+        self.watch_worktrees(p, &fresh);
+        // It is due at once.
+        let past = now.checked_sub(MAX_WAIT).unwrap_or(now);
+        for w in &fresh {
+            let same = p.wts.iter().any(|o| {
+                (&o.path, &o.head, &o.branch, o.locked, o.prunable)
+                    == (&w.path, &w.head, &w.branch, w.locked, w.prunable)
+            });
+            let known = self.hub.has_worktree(&p.id, &w.path);
+            let old = p.inspected.get(&w.path).is_none_or(|t| t.elapsed() >= RECHECK);
+            if !same || !known || old {
+                todo.wt.insert((p.id.clone(), w.path.clone()), (past, past));
+            }
+        }
+        p.wts = fresh;
+    }
+
+    fn watch_project(&mut self, p: &Proj, todo: &mut Pending, now: Instant) {
+        if self.watched.contains(&p.root) {
+            return;
+        }
+        if self.trees.watch(&p.root, &|rel| p.keep(&p.root, rel)).is_ok() {
+            self.watched.insert(p.root.clone());
+            if p.has_git_folder() {
+                gitstate::watching(&p.root);
+            }
+            p.handle.watched_at.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
+            // An index whose walk began before the watch may have missed edits made in
+            // between: catch up with an incremental build (one not begun yet will see them).
+            if p.handle.index().is_some() || p.handle.status() == "indexing" {
+                todo.src.entry(p.id.clone()).or_insert((now, now, 1));
+            }
+        } else if self.cant_watch.insert(p.root.clone()) {
+            tracing::warn!("can't watch {}: edits there are picked up only when it's reindexed", p.root.display());
+        }
+    }
+
+    fn watch_worktrees(&mut self, p: &Proj, fresh: &[Wt]) {
+        // The ones worked in last come first, in case they don't all fit.
+        let mut unwatched: Vec<&Wt> = fresh
+            .iter()
+            .filter(|w| {
+                !w.main && !self.watched.contains(&w.path) && !self.cant_watch.contains(&w.path) && w.path.is_dir()
+            })
+            .collect();
+        unwatched.sort_by_cached_key(|w| {
+            let index = w.admin.as_ref().map(|a| p.root.join(".git/worktrees").join(a).join("index"));
+            std::cmp::Reverse(index.and_then(|i| i.metadata().ok()).and_then(|m| m.modified().ok()))
+        });
+        let mut left_out = 0;
+        for w in unwatched {
+            match self.trees.watch(&w.path, &|rel| p.keep(&w.path, rel)) {
+                Ok(()) => {
+                    self.watched.insert(w.path.clone());
+                    // Its index and HEAD are in the project's git folder.
+                    if w.admin.is_some() && p.has_git_folder() && self.watched.contains(&p.root) {
+                        gitstate::watching(&w.path);
+                    }
+                }
+                Err(e) if Trees::is_full(&e) => {
+                    self.cant_watch.insert(w.path.clone());
+                    left_out += 1;
+                }
+                Err(_) => {}
+            }
+        }
+        if left_out > 0 {
+            tracing::warn!(
+                "{}: {left_out} worktrees aren't watched for edits: together they need more than half of this \
+                 machine's file watches (raise fs.inotify.max_user_watches to watch them too)",
+                p.id
+            );
         }
     }
 }
@@ -543,112 +561,6 @@ fn untracked_change(ev: &notify::Event, projects: &HashMap<String, Proj>) {
 /// How long the writes to a checkout must stay quiet before it's reindexed.
 fn src_quiet(events: u32) -> Duration {
     if events <= SAVE_EVENTS { SAVE_QUIET } else { QUIET }
-}
-
-/// Route one changed path to the work it causes.
-fn classify(
-    path: &Path,
-    projects: &HashMap<String, Proj>,
-    now: Instant,
-    pending_src: &mut HashMap<String, (Instant, Instant, u32)>,
-    pending_wt: &mut HashMap<(String, PathBuf), (Instant, Instant)>,
-    relist: &mut HashSet<String>,
-    activity: &mut HashMap<PathBuf, u64>,
-) {
-    let mark = |m: &mut HashMap<(String, PathBuf), (Instant, Instant)>, id: &str, wt: PathBuf| {
-        m.entry((id.to_string(), wt)).and_modify(|e| e.1 = now).or_insert((now, now));
-    };
-    for p in projects.values() {
-        // Linked worktrees first: they may live inside the project folder (.claude/worktrees).
-        if let Some(w) = p.wts.iter().filter(|w| !w.main).find(|w| path.starts_with(&w.path)) {
-            let rel = path.strip_prefix(&w.path).unwrap_or(path);
-            let first =
-                rel.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
-            if first == ".git" || rel.components().any(|c| skip_component(&c.as_os_str().to_string_lossy())) {
-                return;
-            }
-            if p.ignore.ignored(rel) {
-                return;
-            }
-            if !pending_wt.contains_key(&(p.id.clone(), w.path.clone())) {
-                tracing::debug!("{}: worktree write {}", p.id, path.display());
-            }
-            activity.insert(w.path.clone(), now_ms());
-            mark(pending_wt, &p.id, w.path.clone());
-            return;
-        }
-        let Ok(rel) = path.strip_prefix(&p.root) else { continue };
-        let mut comps = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned());
-        let first = comps.next().unwrap_or_default();
-        if first == ".git" {
-            let rest: Vec<String> = comps.collect();
-            let r0 = rest.first().map(String::as_str).unwrap_or("");
-            match r0 {
-                "HEAD" | "index" | "MERGE_HEAD" | "REBASE_HEAD" => {
-                    if let Some(m) = p.wts.iter().find(|w| w.main) {
-                        mark(pending_wt, &p.id, m.path.clone());
-                    }
-                }
-                "worktrees" => {
-                    // .git/worktrees/<name>/{HEAD,index}: that worktree; the folder itself: the list.
-                    match rest.get(1).and_then(|n| p.wts.iter().find(|w| w.admin.as_deref() == Some(n.as_str()))) {
-                        Some(w) if rest.len() > 2 => mark(pending_wt, &p.id, w.path.clone()),
-                        _ => {
-                            relist.insert(p.id.clone());
-                        }
-                    }
-                }
-                "refs" => {
-                    // refs/heads/<branch>: the worktree on it; remote refs move everyone's behind count.
-                    let branch = rest.get(1..).map(|r| r.join("/")).unwrap_or_default();
-                    if let Some(b) = branch.strip_prefix("heads/") {
-                        if let Some(w) = p.wts.iter().find(|w| w.branch.as_deref() == Some(b)) {
-                            mark(pending_wt, &p.id, w.path.clone());
-                        }
-                    } else if branch.starts_with("remotes/") {
-                        mark(pending_wt, &p.id, PathBuf::new()); // all
-                    }
-                }
-                "packed-refs" | "FETCH_HEAD" => mark(pending_wt, &p.id, PathBuf::new()),
-                _ => {}
-            }
-            return;
-        }
-        if first.is_empty()
-            || std::iter::once(first.as_str())
-                .chain(rel.components().skip(1).map(|c| c.as_os_str().to_str().unwrap_or("")))
-                .any(skip_component)
-        {
-            return;
-        }
-        if p.ignore.ignored(rel) {
-            return;
-        }
-        if crate::index::Lang::from_path(rel).is_some() {
-            let r = rel.to_string_lossy().replace('\\', "/");
-            // FSEvents reports a save again after it was indexed: nothing to do for a code file
-            // the index already has as it is on disk.
-            if p.handle.index().is_some_and(|i| i.disk_differs(&r) == Some(false)) {
-                return;
-            }
-            p.handle.note_changed(r);
-        }
-        pending_src
-            .entry(p.id.clone())
-            .and_modify(|e| {
-                e.1 = now;
-                e.2 += 1;
-            })
-            .or_insert_with(|| {
-                tracing::debug!("{}: {} changed", p.id, rel.display());
-                (now, now, 1)
-            });
-        if let Some(m) = p.wts.iter().find(|w| w.main) {
-            activity.insert(m.path.clone(), now_ms());
-            mark(pending_wt, &p.id, m.path.clone());
-        }
-        return;
-    }
 }
 
 /// For callers that only hold a worktree list (tests, MCP): the active ones.

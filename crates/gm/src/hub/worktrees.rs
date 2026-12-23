@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::Serialize;
 
@@ -126,7 +127,14 @@ pub fn list(repo: &Path) -> Vec<Listed> {
 
 /// The default branch as a ref (e.g. `origin/develop`): see [`crate::branches::default_ref`].
 pub fn default_branch(repo: &Path) -> Option<String> {
-    crate::branches::default_ref(repo).map(|b| b.name)
+    let set = crate::branches::settings(repo).default.unwrap_or_default();
+    let ask = || crate::branches::default_ref(repo).map(|b| b.name);
+    crate::gitstate::by_refs(repo, &format!("default branch {set}"), ask)
+}
+
+/// The commit a branch (`origin/main`, `main`) points at, asked again when a ref changed.
+pub fn tip(repo: &Path, branch: &str) -> Option<String> {
+    crate::gitstate::by_refs(repo, branch, || rev(repo, branch))
 }
 
 /// The commit a ref points at.
@@ -168,6 +176,52 @@ fn status_code(c: char) -> &'static str {
     }
 }
 
+/// What a worktree's commits say, which only changes with its HEAD or the base.
+#[derive(Clone, Default)]
+struct Commits {
+    subject: String,
+    time: u64,
+    ahead: u32,
+    behind: u32,
+    committed: Vec<String>,
+    dropped: Option<crate::dropped::Report>,
+}
+
+fn commits(path: &Path, head: &str, base: Option<&str>) -> Commits {
+    type Seen = HashMap<(String, Option<(String, String)>), Commits>;
+    static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+    let base = base.and_then(|b| Some((b.to_string(), tip(path, b)?)));
+    let k = (head.to_string(), base);
+    if let Some(c) = SEEN.lock().unwrap().get_or_insert_default().get(&k) {
+        return c.clone();
+    }
+    let mut c = Commits::default();
+    let Some(l) = git::read(path, &["log", "-1", "--format=%ct%x00%s", head]) else { return c };
+    let (time, subject) = l.trim_end().split_once('\0').unwrap_or_default();
+    c.time = time.parse::<u64>().unwrap_or(0) * 1000;
+    c.subject = subject.to_string();
+    if let Some((name, sha)) = &k.1 {
+        let range = format!("{sha}...{head}");
+        let Some(n) = git::read(path, &["rev-list", "--left-right", "--count", &range]) else { return c };
+        let mut it = n.split_whitespace().filter_map(|n| n.parse::<u32>().ok());
+        c.behind = it.next().unwrap_or(0);
+        c.ahead = it.next().unwrap_or(0);
+        if c.ahead > 0 {
+            let names = git::read(path, &["diff", "--name-only", "--no-renames", "-z", &range]).unwrap_or_default();
+            c.committed = names.split('\0').filter(|f| !f.is_empty()).take(200).map(String::from).collect();
+            c.dropped =
+                crate::dropped::cached(path, name, head).filter(|r| !r.files.is_empty() || r.not_checked.is_some());
+        }
+    }
+    let mut g = SEEN.lock().unwrap();
+    let m = g.get_or_insert_default();
+    if m.len() >= 1000 {
+        m.clear();
+    }
+    m.insert(k, c.clone());
+    c
+}
+
 /// Full status of one worktree. `activity`: last watcher write, if any.
 pub fn inspect(l: &Listed, base: Option<&str>, activity: Option<u64>) -> Worktree {
     let Listed { path, head, branch, detached, locked, prunable, main, .. } = l.clone();
@@ -203,38 +257,14 @@ pub fn inspect(l: &Listed, base: Option<&str>, activity: Option<u64>) -> Worktre
         w.error = Some("missing on disk (prunable)".into());
         return w;
     }
-    if let Some(l) = git::read(path, &["log", "-1", "--format=%ct%x00%s"]) {
-        let mut it = l.trim_end().splitn(2, '\0');
-        w.head_time = it.next().and_then(|t| t.parse::<u64>().ok()).unwrap_or(0) * 1000;
-        w.head_subject = it.next().unwrap_or("").to_string();
-    }
-    if let Some(b) = base
-        && let Some(c) = git::read(path, &["rev-list", "--left-right", "--count", &format!("{b}...HEAD")])
-    {
-        let mut it = c.split_whitespace().filter_map(|n| n.parse::<u32>().ok());
-        w.behind = it.next().unwrap_or(0);
-        w.ahead = it.next().unwrap_or(0);
-        if w.ahead > 0 {
-            let range = format!("{b}...HEAD");
-            let names = git::read(path, &["diff", "--name-only", "--no-renames", "-z", &range]).unwrap_or_default();
-            w.committed = names.split('\0').filter(|f| !f.is_empty()).take(200).map(String::from).collect();
-            w.dropped =
-                crate::dropped::cached(path, b, &head).filter(|r| !r.files.is_empty() || r.not_checked.is_some());
-        }
-    }
-    match git::read(path, &["status", "--porcelain=v1", "-z", "--untracked-files=normal"]) {
+    let c = commits(path, &head, base);
+    (w.head_subject, w.head_time, w.ahead, w.behind) = (c.subject, c.time, c.ahead, c.behind);
+    (w.committed, w.dropped) = (c.committed, c.dropped);
+    match crate::gitstate::status(path) {
         Some(s) => {
             let mut newest = 0u64;
-            let mut entries = s.split('\0').filter(|e| !e.is_empty());
-            while let Some(e) = entries.next() {
-                if e.len() < 4 {
-                    continue;
-                }
-                let (x, y) = (e.as_bytes()[0] as char, e.as_bytes()[1] as char);
-                let file = e[3..].to_string();
-                if x == 'R' || x == 'C' {
-                    entries.next(); // the original path
-                }
+            for e in crate::gitstate::entries(&s) {
+                let (x, y) = (e.code.as_bytes()[0] as char, e.code.as_bytes()[1] as char);
                 let (status, staged) = if x == '?' {
                     w.untracked += 1;
                     ("untracked", false)
@@ -250,13 +280,13 @@ pub fn inspect(l: &Listed, base: Option<&str>, activity: Option<u64>) -> Worktre
                 w.changed += 1;
                 if activity.is_none()
                     && w.files.len() < 200
-                    && let Ok(m) = std::fs::metadata(path.join(&file)).and_then(|m| m.modified())
+                    && let Ok(m) = std::fs::metadata(path.join(e.path)).and_then(|m| m.modified())
                 {
                     let t = m.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
                     newest = newest.max(t);
                 }
                 if w.files.len() < 50 {
-                    w.files.push(ChangedFile { status, path: file, staged });
+                    w.files.push(ChangedFile { status, path: e.path.to_string(), staged });
                 }
             }
             if w.last_activity.is_none() && newest > 0 {

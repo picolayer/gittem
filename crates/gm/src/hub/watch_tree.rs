@@ -24,6 +24,8 @@ pub struct Trees {
     budget: usize,
     /// The folders watched, by checkout.
     folders: HashMap<PathBuf, HashSet<PathBuf>>,
+    /// How many that is.
+    count: usize,
 }
 
 impl Trees {
@@ -36,7 +38,13 @@ impl Trees {
             per_folder: cfg!(target_os = "linux"),
             budget: limit.map_or(usize::MAX, |n| n / 2),
             folders: HashMap::new(),
+            count: 0,
         }
+    }
+
+    /// Watch one folder, without what is below it.
+    pub fn watch_folder(&mut self, dir: &Path) -> notify::Result<()> {
+        self.watcher.watch(dir, RecursiveMode::NonRecursive)
     }
 
     /// Watch a checkout. When it doesn't fit in the budget, none of it is watched and the error is
@@ -58,7 +66,37 @@ impl Trees {
             return;
         }
         for dir in self.folders.remove(root).unwrap_or_default() {
+            self.count -= 1;
             let _ = self.watcher.unwatch(&dir);
+        }
+    }
+
+    /// `keep` answers differently now (an ignore file changed): watch what it adds, and leave
+    /// what it drops.
+    pub fn rewatch(&mut self, root: &Path, keep: Keep) {
+        let Some(old) = self.folders.get(root).cloned() else { return };
+        for dir in old.iter().filter(|d| *d != root) {
+            let rel = dir.strip_prefix(root).unwrap_or(dir);
+            if !kept(rel, keep) {
+                self.drop_folder(root, dir);
+            }
+        }
+        // Only the folders not watched yet are new to the watcher.
+        let _ = self.add(root, root, keep, &mut Vec::new());
+    }
+
+    fn drop_below(&mut self, root: &Path, dir: &Path) {
+        let Some(set) = self.folders.get(root).filter(|s| s.contains(dir)) else { return };
+        let old: Vec<PathBuf> = set.iter().filter(|d| d.starts_with(dir)).cloned().collect();
+        for d in old {
+            self.drop_folder(root, &d);
+        }
+    }
+
+    fn drop_folder(&mut self, root: &Path, dir: &Path) {
+        if self.folders.get_mut(root).is_some_and(|s| s.remove(dir)) {
+            self.count -= 1;
+            let _ = self.watcher.unwatch(dir);
         }
     }
 
@@ -80,20 +118,14 @@ impl Trees {
         let (there, gone): (Vec<&PathBuf>, Vec<&PathBuf>) =
             ev.paths.iter().filter(|p| p.starts_with(root)).partition(|p| p.symlink_metadata().is_ok());
         for path in gone {
-            let Some(set) = self.folders.get_mut(root) else { break };
-            if set.contains(path) {
-                let old: Vec<PathBuf> = set.iter().filter(|d| d.starts_with(path)).cloned().collect();
-                for d in old {
-                    set.remove(&d);
-                    let _ = self.watcher.unwatch(&d);
-                }
-            }
+            self.drop_below(root, path);
         }
         for path in there {
             let dir = path.symlink_metadata().is_ok_and(|m| m.is_dir());
             let rel = path.strip_prefix(root).unwrap_or(path);
-            // Every folder above it has to be kept too: `node_modules/x` is not worth it.
-            if dir && rel.ancestors().filter(|a| !a.as_os_str().is_empty()).all(keep) {
+            if dir && kept(rel, keep) {
+                // Made again under the same name: the old folder's watch went with it.
+                self.drop_below(root, path);
                 let _ = self.add(root, path, keep, &mut files);
             }
         }
@@ -104,16 +136,19 @@ impl Trees {
     fn add(&mut self, root: &Path, dir: &Path, keep: Keep, files: &mut Vec<PathBuf>) -> notify::Result<()> {
         let mut todo = vec![dir.to_path_buf()];
         while let Some(d) = todo.pop() {
-            if self.folders.values().map(HashSet::len).sum::<usize>() >= self.budget {
-                return Err(notify::Error::new(ErrorKind::MaxFilesWatch));
+            if !self.folders.get(root).is_some_and(|s| s.contains(&d)) {
+                if self.count >= self.budget {
+                    return Err(notify::Error::new(ErrorKind::MaxFilesWatch));
+                }
+                // The watch comes before the listing, so nothing written in between is missed.
+                match self.watch_folder(&d) {
+                    Ok(()) => {}
+                    Err(e) if d == root || Self::is_full(&e) => return Err(e),
+                    Err(_) => continue, // removed meanwhile, or not readable
+                }
+                self.folders.entry(root.to_path_buf()).or_default().insert(d.clone());
+                self.count += 1;
             }
-            // The watch comes before the listing, so nothing written in between is missed.
-            match self.watcher.watch(&d, RecursiveMode::NonRecursive) {
-                Ok(()) => {}
-                Err(e) if d == root || Self::is_full(&e) => return Err(e),
-                Err(_) => continue, // removed meanwhile, or not readable
-            }
-            self.folders.entry(root.to_path_buf()).or_default().insert(d.clone());
             for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
                 let path = e.path();
                 // Links aren't followed: the code index doesn't either.
@@ -128,14 +163,19 @@ impl Trees {
     }
 }
 
+/// `keep` for a folder and every folder above it: `node_modules/x` is not worth it either.
+fn kept(rel: &Path, keep: Keep) -> bool {
+    rel.ancestors().filter(|a| !a.as_os_str().is_empty()).all(keep)
+}
+
 /// The parts of `.git` that say something changed: HEAD and the index, refs, and each worktree's
 /// own HEAD and index. Not the objects, which have hundreds of folders.
 pub fn keep_git(rel: &Path) -> bool {
     let parts: Vec<_> = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect();
     match parts.get(1).map(|p| p.as_ref()) {
         None | Some("refs") => true,
-        Some("info") => parts.len() == 2,
-        Some("worktrees") => parts.len() <= 3,
+        Some("info" | "reftable") => parts.len() == 2,
+        Some("worktrees") => parts.len() <= 3 || (parts.len() == 4 && parts[3] == "reftable"),
         _ => false,
     }
 }
@@ -237,6 +277,18 @@ mod tests {
         std::fs::create_dir(&inside).unwrap();
         assert!(t.follow(&event(made, &[inside]), &root, &keep).is_empty());
         assert!(!watched(&t, &root).iter().any(|d| d.starts_with("node_modules")));
+    }
+
+    #[test]
+    fn an_ignore_file_that_changed_moves_the_watches() {
+        let (_tmp, root, mut t, _rx) = setup();
+        t.watch(&root, &keep).unwrap();
+        t.rewatch(&root, &|rel: &Path| rel.starts_with(".git") && keep(rel) || rel.starts_with("node_modules"));
+        let now = watched(&t, &root);
+        assert!(now.contains(&"node_modules/x/y".to_string()) && !now.iter().any(|d| d.starts_with("src")), "{now:?}");
+        assert_eq!(t.count, now.len());
+        t.unwatch(&root);
+        assert_eq!(t.count, 0);
     }
 
     #[test]

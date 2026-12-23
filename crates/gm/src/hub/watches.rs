@@ -743,7 +743,7 @@ fn tick(
 
         // The default branch moved (fetched, or merged into locally).
         if let Some(base) = super::worktrees::default_branch(&p.path)
-            && let Some(head) = super::worktrees::rev(&p.path, &base)
+            && let Some(head) = super::worktrees::tip(&p.path, &base)
         {
             let (prev, first) = {
                 let mut g = hub.watches.inner.lock().unwrap();
@@ -927,7 +927,7 @@ pub fn spawn_conflicts(hub: SharedHub) {
                     let pulls = hub.forge.peek(&p.id).map(|v| v.open_pulls).unwrap_or_default();
                     // Looked up each time: a remote can appear, and the default branch be renamed.
                     let base = super::worktrees::default_branch(&p.path);
-                    let base_head = base.as_deref().and_then(|b| super::worktrees::rev(&p.path, b)).unwrap_or_default();
+                    let base_head = base.as_deref().and_then(|b| super::worktrees::tip(&p.path, b)).unwrap_or_default();
                     let sig = format!(
                         "{}@{base_head}#{}",
                         base.as_deref().unwrap_or_default(),

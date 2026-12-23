@@ -16,6 +16,8 @@ These pages answer "what is being changed, by whom, and is any of it about to go
 
 The hub keeps all of this current on its own. It watches every project and its git worktrees for file changes (FSEvents / inotify), and reindexes once writes go quiet. Git always runs read-only (`GIT_OPTIONAL_LOCKS=0`, fsmonitor off), so watching someone's checkout never touches it.
 
+A worktree nobody writes to costs nothing: git is asked about a checkout only after something in it changed, and only about the changed files. Files git ignores don't count.
+
 ## Worktrees
 
 **Question:** what is every checkout of this repo doing right now?

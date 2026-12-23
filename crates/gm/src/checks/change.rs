@@ -67,7 +67,7 @@ pub fn changed_files(root: &Path, base: &BaseInfo) -> Option<Vec<String>> {
         None => return None,
     }
     // Kept between asks while the hub's watcher sees nothing that could change it.
-    let untracked = crate::untracked::files(root, || {
+    let untracked = crate::gitstate::files(root, || {
         git::read(root, &["ls-files", "-z", "--others", "--exclude-standard"]).map(|o| nul_list(&o))
     })?;
     set.extend(untracked.iter().cloned());

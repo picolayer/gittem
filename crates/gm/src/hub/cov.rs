@@ -182,15 +182,10 @@ pub fn patch(hub: &SharedHub, project: &str, wt: &Path, wait: Duration) -> Patch
 }
 
 fn last_edit_ms(wt: &Path) -> u64 {
-    let Ok(out) = crate::git::read_command(wt).args(["status", "--porcelain", "-uall"]).output() else {
-        return u64::MAX;
-    };
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter_map(|l| l.get(3..))
-        .filter_map(|p| {
-            std::fs::metadata(wt.join(p.rsplit(" -> ").next().unwrap_or(p))).and_then(|m| m.modified()).ok()
-        })
+    let Some(dirty) = crate::gitstate::dirty(wt) else { return u64::MAX };
+    dirty
+        .iter()
+        .filter_map(|p| std::fs::metadata(wt.join(p)).and_then(|m| m.modified()).ok())
         .map(|t| t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64)
         .max()
         .unwrap_or(0)

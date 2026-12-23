@@ -30,6 +30,7 @@ pub use breaks::{Break, Uses};
 use super::worktrees::Worktree;
 use crate::forge::ChangeRequest;
 use crate::git;
+use crate::gitstate;
 use crate::text::hash;
 
 /// Above this many changed files a piece of work is a mass change (a rename, a reformat): it's
@@ -281,6 +282,16 @@ fn diff_range(dir: &Path, from: &str, to: Option<&str>, paths: &[String]) -> Dif
     d
 }
 
+/// What the checkout at `dir` changed since `from`, uncommitted changes included. Git is asked
+/// about the changed files only: else it looks at every file of the checkout, twice.
+fn diff_checkout(dir: &Path, from: &str) -> Diff {
+    match gitstate::changed_since(dir, from) {
+        Some(files) if files.is_empty() => Diff::default(),
+        Some(files) if files.len() <= MAX_FILES_FOR_HUNKS => diff_range(dir, from, None, &files),
+        _ => diff_range(dir, from, None, &[]),
+    }
+}
+
 fn near(a: Range, b: Range) -> bool {
     a.0 <= b.1 + NEAR && b.0 <= a.1 + NEAR
 }
@@ -463,7 +474,7 @@ pub fn compute(
     let long_lived = crate::branches::important(root, &crate::branches::settings(root));
     for b in long_lived.iter().map(String::as_str).chain(["main", "master", "release"]).map(|b| format!("{remote}/{b}"))
     {
-        if !targets.contains(&b) && git::read(root, &["rev-parse", "--verify", "--quiet", &b]).is_some() {
+        if !targets.contains(&b) && super::worktrees::tip(root, &b).is_some() {
             targets.push(b);
         }
     }
@@ -568,7 +579,8 @@ pub fn compute(
                         out.lock().unwrap()[i] = Some(d.clone());
                         continue;
                     }
-                    let head = it.from_head.as_deref().unwrap_or("HEAD");
+                    let own_head = it.from_head.clone().or_else(|| gitstate::head(&it.dir));
+                    let head = own_head.as_deref().unwrap_or("HEAD");
                     // The target, and the merge base with it.
                     let chosen: Option<(String, String)> = match &it.pr_target {
                         Some(t) => {
@@ -577,12 +589,12 @@ pub fn compute(
                         None => targets
                             .iter()
                             .filter_map(|t| {
-                                let mb = git::read(&it.dir, &["merge-base", head, t])?.trim().to_string();
+                                let tip = super::worktrees::tip(root, t)?;
+                                let mb = gitstate::fixed(&it.dir, &["merge-base", head, &tip])?.trim().to_string();
                                 // Fewest commits of our own on top: the branch we started from.
-                                let n: u64 = git::read(&it.dir, &["rev-list", "--count", &format!("{mb}..{head}")])?
-                                    .trim()
-                                    .parse()
-                                    .ok()?;
+                                let own = format!("{mb}..{head}");
+                                let n: u64 =
+                                    gitstate::fixed(&it.dir, &["rev-list", "--count", &own])?.trim().parse().ok()?;
                                 Some((n, t.clone(), mb))
                             })
                             .min_by_key(|(n, t, _)| (*n, t != base))
@@ -590,7 +602,10 @@ pub fn compute(
                     };
                     let mut d = match chosen {
                         Some((t, mb)) => {
-                            let mut d = diff_range(&it.dir, &mb, it.from_head.as_deref(), &[]);
+                            let mut d = match &it.from_head {
+                                Some(h) => diff_range(&it.dir, &mb, Some(h), &[]),
+                                None => diff_checkout(&it.dir, &mb),
+                            };
                             d.merge_base = Some(mb);
                             d.target = Some(t);
                             d
@@ -599,8 +614,12 @@ pub fn compute(
                     };
                     if it.from_head.is_none() {
                         // Untracked new files count as added.
-                        if let Some(u) = git::read(&it.dir, &["ls-files", "--others", "--exclude-standard"]) {
-                            for (k, f) in u.lines().take(MAX_FILES_FOR_HUNKS).enumerate() {
+                        let list = || {
+                            let u = git::read(&it.dir, &["ls-files", "-z", "--others", "--exclude-standard"])?;
+                            Some(u.split('\0').filter(|f| !f.is_empty()).map(String::from).collect())
+                        };
+                        if let Some(u) = gitstate::files(&it.dir, list) {
+                            for (k, f) in u.iter().take(MAX_FILES_FOR_HUNKS).enumerate() {
                                 d.files.entry(f.to_string()).or_default();
                                 // Unknown content: hash the path with the worktree, so two never match.
                                 d.added.insert(f.to_string(), hash(&format!("{}:{f}", it.work.id)));
@@ -628,13 +647,9 @@ pub fn compute(
 
     // Against the base: what the default branch changed since each work's merge base, in its files.
     // Only the files the work changes, so an old merge base doesn't mean diffing half the repo.
-    // Cached by (merge base, target commit, work state); 3 git processes at a time.
-    let target_sha: HashMap<String, String> = targets
-        .iter()
-        .filter_map(|t| {
-            Some((t.clone(), git::read(root, &["rev-parse", "--verify", "--quiet", t])?.trim().to_string()))
-        })
-        .collect();
+    // Cached by (merge base, target commit, those files); 3 git processes at a time.
+    let target_sha: HashMap<String, String> =
+        targets.iter().filter_map(|t| Some((t.clone(), super::worktrees::tip(root, t)?))).collect();
     let keys: Vec<Option<String>> = items
         .iter()
         .zip(&diffs)
@@ -644,7 +659,11 @@ pub fn compute(
                 return None;
             }
             let t = d.target.as_deref().unwrap_or(base);
-            Some(format!("{mb}..{}|{}|{}", target_sha.get(t).map(String::as_str).unwrap_or(t), it.work.id, it.sig))
+            // Which files, not what is in them: that is all the base's side depends on.
+            let mut files: Vec<&str> = d.files.keys().map(String::as_str).collect();
+            files.sort_unstable();
+            let to = target_sha.get(t).map(String::as_str).unwrap_or(t);
+            Some(format!("{mb}..{to}|{}|{:x}", it.work.id, hash(&files.join("\n"))))
         })
         .collect();
     let mut base_cache = BASE_CACHE.lock().unwrap().get_or_insert_default().remove(project).unwrap_or_default();

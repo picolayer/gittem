@@ -8,6 +8,7 @@ use std::path::Path;
 
 use super::{Hub, Item, Project, Request, canon, list, relative};
 use crate::git;
+use crate::gitstate;
 use crate::hub::conflicts::now::{self, Now};
 use crate::text::hash;
 
@@ -30,11 +31,10 @@ fn stamp(path: &Path) -> (u64, u64) {
 }
 
 pub(super) fn look(root: &Path) -> Look {
-    let out = git::read(root, &["status", "--porcelain=v1", "-z", "--untracked-files=normal", "--no-renames"])
-        .unwrap_or_default();
-    let files =
-        out.split('\0').filter(|e| e.len() > 3).map(|e| (e[3..].to_string(), stamp(&root.join(&e[3..])))).collect();
-    Look { head: git::read_trimmed(root, &["rev-parse", "HEAD"]).unwrap_or_default(), files }
+    let status = gitstate::status(root).unwrap_or_default();
+    let paths = gitstate::entries(&status).into_iter().flat_map(|e| [Some(e.path), e.old]).flatten();
+    let files = paths.map(|p| (p.to_string(), stamp(&root.join(p)))).collect();
+    Look { head: gitstate::head(root).unwrap_or_default(), files }
 }
 
 /// The look after an edit tool wrote `rel`: so the next shell command isn't said to have changed it.
