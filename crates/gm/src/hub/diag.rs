@@ -321,7 +321,9 @@ fn check(hub: &SharedHub, project: &str, wt: &Path, asked: bool) {
                 }
             } else {
                 s.stale = true;
+                // One that still waits for its turn has read nothing yet.
                 if let Some(b) = &r.background
+                    && r.since.is_some()
                     && r.cuts < MAX_CUTS
                 {
                     b.edited();
@@ -504,6 +506,9 @@ fn fingerprint(wt: &Path) -> Option<String> {
 
 /// Wait a little for memory to come free; why not, when it doesn't.
 fn wait_for_memory(hub: &SharedHub, check: &Background) -> Option<String> {
+    if cfg!(test) {
+        return None; // tests don't depend on what the machine has left
+    }
     let mut why = None;
     for _ in 0..12 {
         why = super::helpers::short_of_memory(hub.diag.running.lock().unwrap().0 > 0);

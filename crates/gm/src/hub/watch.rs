@@ -253,8 +253,11 @@ fn gather(rx: &Receiver<Msg>, wait: Duration, last: Instant) -> Option<Vec<Msg>>
 }
 
 fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
-    super::diag::share_through_team_cache(&hub, rt.clone());
-    super::diag::reap_leftovers();
+    // Both reach beyond this hub: other tests have their own, and outlive it.
+    if !cfg!(test) {
+        super::diag::share_through_team_cache(&hub, rt.clone());
+        super::diag::reap_leftovers();
+    }
     let (tx, rx) = channel::<Msg>();
     let events = tx.clone();
     // Not who opens or closes a file: `git status` alone opens every folder of a checkout, and

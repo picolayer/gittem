@@ -86,21 +86,23 @@ impl Drop for World {
 
 #[test]
 fn a_check_gives_way_repeats_nothing_and_stops_when_it_is_out_of_date() {
-    // Memory is what it is on the machine that runs the tests.
-    if crate::hub::helpers::short_of_memory(false).is_some() {
-        return;
-    }
     let w = World::new();
     w.edit("a = 1\nbad = 1\n");
     assert_eq!(w.settled(), ["bad = 1"]);
     let nice = w.runs()[0];
     assert_eq!(nice, 15, "nobody waits for it");
-    assert_eq!(w.runs().len(), 1);
+    assert_eq!(w.runs().len(), 1, "{:?}", w.hub.diag.get(&w.wt));
 
     // Saved again without a change, or changed and taken back before the check starts.
     w.edit("a = 1\nbad = 1\n");
     assert_eq!(w.settled(), ["bad = 1"]);
-    assert_eq!(w.runs().len(), 1, "the same files aren't checked twice");
+    assert_eq!(
+        w.runs().len(),
+        1,
+        "the same files aren't checked twice: {:?} {:?}",
+        w.hub.diag.get(&w.wt),
+        fingerprint(&w.wt)
+    );
 
     // Edited while it runs: that check ends, and the next one sees the edit.
     w.write("slow", "50");
@@ -129,15 +131,12 @@ fn a_check_gives_way_repeats_nothing_and_stops_when_it_is_out_of_date() {
 
 #[test]
 fn whoever_edits_without_a_pause_still_gets_reports() {
-    if crate::hub::helpers::short_of_memory(false).is_some() {
-        return;
-    }
     let w = World::new();
     w.write("slow", "1");
     let t = Instant::now();
     let mut n = 0;
     while w.hub.diag.get(&w.wt).is_none_or(|s| s.report.is_none()) {
-        assert!(t.elapsed() < Duration::from_secs(60), "no report while editing");
+        assert!(t.elapsed() < Duration::from_secs(60), "no report while editing: {:?}", w.hub.diag.get(&w.wt));
         n += 1;
         w.edit(&format!("a = {n}\n"));
         std::thread::sleep(Duration::from_millis(300));
