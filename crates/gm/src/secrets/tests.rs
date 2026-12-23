@@ -188,6 +188,11 @@ fn apps_split_and_sealing() {
     assert!(open(&[8u8; 32], "development", &blob).is_none());
 }
 
+/// `name` as a sync of development stores it.
+fn synced(name: &str, value: &str) -> Item {
+    Item { value: value.into(), from: format!("DEVELOPMENT_{name}"), kind: "stage".into() }
+}
+
 /// A denied secret stays withheld inside the app that sees it under a shorter name.
 #[test]
 fn denied_names_are_withheld_under_any_name() {
@@ -198,9 +203,8 @@ fn denied_names_are_withheld_under_any_name() {
         share: vec!["API_KEY".into()],
         ..Default::default()
     };
-    let it = |v: &str| Item { value: v.into(), from: "x".into(), kind: "stage".into() };
     let items: BTreeMap<String, Item> =
-        ["WEB_ADMIN_TOKEN", "WEB_URL", "API_KEY"].map(|n| (n.to_string(), it(n))).into_iter().collect();
+        ["WEB_ADMIN_TOKEN", "WEB_URL", "API_KEY"].map(|n| (n.to_string(), synced(n, n))).into_iter().collect();
     let names = |p: &Policy, agent: bool| {
         let g = env::given(items.clone(), p, "development", "web", agent.then_some(&Default::default()));
         (g.items.into_keys().collect::<Vec<_>>(), g.withheld)
@@ -221,10 +225,9 @@ fn what_needs_approval_is_held_back_under_every_name() {
     let p: Policy =
         serde_yaml_ng::from_str("agents:\n  approve:\n    - { name: 'PAY_*' }\n    - { name: PAY_LIVE, every: run }\n")
             .unwrap();
-    let item = |v: &str| Item { value: v.into(), from: "x".into(), kind: "stage".into() };
     let all: BTreeMap<String, Item> =
         [("PAY_LIVE", "live-value-1"), ("PAY_TEST", "test-value-1"), ("COPY", "live-value-1"), ("OTHER", "x")]
-            .map(|(k, v)| (k.to_string(), item(v)))
+            .map(|(k, v)| (k.to_string(), synced(k, v)))
             .into();
     let g = env::given(all.clone(), &p, "development", "", Some(&Default::default()));
     assert_eq!(g.items.keys().collect::<Vec<_>>(), ["OTHER"]);
@@ -239,10 +242,9 @@ fn what_needs_approval_is_held_back_under_every_name() {
 /// `gm run --only`: the names asked for and nothing else, or why not.
 #[test]
 fn a_command_can_be_given_only_some_secrets() {
-    let item = |v: &str| Item { value: v.into(), from: "x".into(), kind: "stage".into() };
     let items: BTreeMap<String, Item> =
         [("API_KEY", "key-1"), ("MAIL_KEY", "key-2"), ("PAYMENTS_KEY", "key-3"), ("ASK_KEY", "key-4")]
-            .map(|(k, v)| (k.to_string(), item(v)))
+            .map(|(k, v)| (k.to_string(), synced(k, v)))
             .into();
     let p = Policy {
         agents: serde_yaml_ng::from_str("{deny: ['PAYMENTS_*'], approve: [{name: ASK_KEY}]}").unwrap(),
@@ -273,6 +275,39 @@ fn a_command_with_a_secret_stays_out_of_the_compile_cache() {
         assert!(!env::no_secrets(&set(&["value", kind]), &[], &[]), "{kind}");
     }
 }
+
+/// The store is shared by every checkout. One synced under a policy nobody reviewed (an agent's
+/// worktree) can hold a secret under a harmless name.
+#[test]
+fn a_store_filled_under_another_policy_gives_agents_nothing_more() {
+    let mut p = policy();
+    p.stages.push("staging".into());
+    p.cross_stage =
+        serde_yaml_ng::from_str("development: [{ from: staging, name: METRICS_HOST, as: METRICS_HOST_2 }]").unwrap();
+    let from = |from: &str, kind: &str| Item { value: "v".into(), from: from.into(), kind: kind.into() };
+    let items: BTreeMap<String, Item> = [
+        ("API_KEY", from("DEVELOPMENT_API_KEY", "stage")),
+        ("SENTRY_ORG", from("SENTRY_ORG", "shared")),
+        ("METRICS_HOST_2", from("STAGING_METRICS_HOST", "cross")),
+        ("DB_ADMIN_EMPLOYEE_PASSWORD", from("DEVELOPMENT_DB_ADMIN_PASSWORD_ana_example_com", "personal")),
+        ("LOCAL", from("local", "local")),
+        ("PORT", from("policy", "value")),
+        // Production under another name, a denied one renamed, one that only looks shared, and
+        // someone else's.
+        ("COLOR", from("PRODUCTION_API_KEY", "cross")),
+        ("SHAPE", from("DEVELOPMENT_PAYMENTS_KEY", "cross")),
+        ("PRODUCTION_API_KEY", from("PRODUCTION_API_KEY", "shared")),
+        ("DB_ADMIN_PASSWORD_BOB_EXAMPLE_COM", from("DEVELOPMENT_DB_ADMIN_PASSWORD_bob_example_com", "stage")),
+    ]
+    .map(|(k, i)| (k.to_string(), i))
+    .into();
+    let g = env::given(items.clone(), &p, "development", "", Some(&Default::default()));
+    let names: Vec<&str> = g.items.keys().map(String::as_str).collect();
+    assert_eq!(names, ["API_KEY", "DB_ADMIN_EMPLOYEE_PASSWORD", "LOCAL", "METRICS_HOST_2", "PORT", "SENTRY_ORG"]);
+    assert!(g.notes.len() == 1 && g.notes[0].contains("COLOR") && g.notes[0].contains("gm secrets sync"));
+    assert_eq!(env::given(items, &p, "development", "", None).items.len(), 10, "a person gets what is stored");
+}
+
 /// A rule that can't apply is an error, not ignored.
 #[test]
 fn a_policy_with_a_broken_rule_is_refused() {

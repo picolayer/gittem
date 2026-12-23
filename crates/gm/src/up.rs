@@ -105,12 +105,11 @@ pub async fn run(a: UpArgs) -> anyhow::Result<()> {
 
     // Secrets: synced into the encrypted store, used through `gm run` (no .env files).
     if root.join(crate::secrets::POLICY_FILE).is_file() && !a.no_install {
-        match crate::secrets::load_policy(&root, false) {
+        let agent = crate::secrets::detect_agent();
+        match crate::secrets::load_policy(&root, agent.is_some()) {
             Ok((p, _)) => {
                 let stage = p.default_stage();
-                match crate::secrets::sync(&root, &p, std::slice::from_ref(&stage), crate::secrets::detect_agent())
-                    .await
-                {
+                match crate::secrets::sync(&root, &p, std::slice::from_ref(&stage), agent).await {
                     Ok(r) => step(
                         true,
                         &format!(

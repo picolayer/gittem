@@ -58,7 +58,7 @@ pub(super) fn place(
         // load_policy refuses a rule that isn't a regex.
         let Ok(re) = rule.regex(stage) else { return Place::Skip("someone else's") };
         if let Some(c) = re.captures(name) {
-            let owner = c.name("user").map(|m| m.as_str().to_lowercase().replace('-', "_"));
+            let owner = c.name("user").map(|m| user_of(m.as_str()));
             if owner.is_none() || owner.as_deref() != user {
                 return Place::Skip("someone else's");
             }
@@ -77,6 +77,37 @@ pub(super) fn place(
     }
     let env = if ours && p.naming.stage_prefix { up[prefix.len()..].to_string() } else { up };
     Place::Keep { name: env, kind, alias }
+}
+
+/// Whether `p` itself puts the stored item under `name` in `stage`. A store filled under another
+/// policy (one in a worktree nobody reviewed, or an earlier one) can hold a secret under a name
+/// that says nothing of what it is, which `agents.deny` and the like then don't match.
+pub(super) fn places(p: &Policy, stage: &str, name: &str, i: &Item) -> bool {
+    match i.kind.as_str() {
+        // A person's `gm secrets set`, and plain text from a policy.
+        "local" | "value" => true,
+        "cross" => {
+            let rules = p.cross_stage.get(stage).into_iter().flatten();
+            rules.into_iter().any(|c| c.alias == name && format!("{}_{}", c.from.to_uppercase(), c.name) == i.from)
+        }
+        // The sync read only the caller's own, so whoever a personal one names is them. Tags
+        // aren't stored: `skip_tags` counts when syncing.
+        _ => match place(p, stage, &i.from, &BTreeMap::new(), owner(p, stage, &i.from).as_deref(), true) {
+            Place::Keep { name: n, kind, alias } => kind == i.kind && (n == name || alias.as_deref() == Some(name)),
+            Place::Skip(_) => false,
+        },
+    }
+}
+
+/// Whose a personal secret is.
+fn owner(p: &Policy, stage: &str, name: &str) -> Option<String> {
+    let rules = p.personal.iter().filter_map(|r| r.regex(stage).ok());
+    let found = rules.into_iter().find_map(|re| re.captures(name).map(|c| c.name("user").map(|m| user_of(m.as_str()))));
+    found.flatten()
+}
+
+fn user_of(m: &str) -> String {
+    m.to_lowercase().replace('-', "_")
 }
 
 /// Whether a shared name has another stage's name inside it, as `STRIPE_TEST_KEY` has `test`'s:

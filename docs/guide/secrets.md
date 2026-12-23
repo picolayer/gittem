@@ -213,7 +213,9 @@ This works together with [protected secrets](#protected-secrets-use-an-api-key-w
 | `gm secrets get / set / unset / export / trust` | yes | refused |
 | Every use | logged | logged, including refusals |
 
-An agent that edits `.gittem/secrets.yaml` to give itself more gets nothing until the change is merged on `origin`. A local commit to `main` doesn't count.
+An agent that edits `.gittem/secrets.yaml` to give itself more gets nothing until the change is merged on `origin`. A local commit to `main` doesn't count, and neither does a branch it pushed and calls the default one: `branches: default:` in `.gittem/project.yaml` counts as merged, too.
+
+The store is shared by every checkout, so what is in it can come from a sync under another policy, such as the one in a worktree. A sync an agent starts always uses the reviewed policy, and agents get a stored secret only under the name the reviewed policy gives it. gm names what it leaves out for that reason: sync again once the policy is merged.
 
 gm recognizes an agent by `GITTEM_AGENT`, by the agent's own environment markers (`CLAUDECODE`, `CODEX_SANDBOX` and others), by an agent among its parent processes (`claude`, `codex`, `cursor-agent`, `aider`, `gemini`, `opencode`, `goose`, `amp`), or by a parent process that a gittem node or hub started for an agent.
 

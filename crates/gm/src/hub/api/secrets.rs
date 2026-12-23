@@ -75,17 +75,26 @@ pub(super) struct SecretsSyncQuery {
     stage: Option<String>,
 }
 
-/// Sync a stage from the source now (the person at the GUI asked for it).
-pub(super) async fn secrets_sync(State(hub): State<SharedHub>, Query(q): Query<SecretsSyncQuery>) -> Response {
+/// Sync a stage from the source now: for the person at the GUI, or for an agent under the
+/// reviewed policy.
+pub(super) async fn secrets_sync(
+    State(hub): State<SharedHub>,
+    headers: HeaderMap,
+    Query(q): Query<SecretsSyncQuery>,
+) -> Response {
     let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
         return err(StatusCode::NOT_FOUND, "unknown project");
     };
-    let (policy, _) = match crate::secrets::load_policy(&root, false) {
+    let agent = request_agent(&headers);
+    let (policy, _) = match crate::secrets::load_policy(&root, agent.is_some()) {
         Ok(x) => x,
         Err(e) => return err(StatusCode::BAD_REQUEST, e.to_string()),
     };
     let stage = q.stage.unwrap_or_else(|| policy.default_stage());
-    match crate::secrets::sync(&root, &policy, std::slice::from_ref(&stage), None).await {
+    if stage != policy.default_stage() && !policy.stages.contains(&stage) {
+        return err(StatusCode::BAD_REQUEST, format!("{stage} isn't a stage in {}", crate::secrets::POLICY_FILE));
+    }
+    match crate::secrets::sync(&root, &policy, std::slice::from_ref(&stage), agent).await {
         Ok(r) => Json(serde_json::json!(
             r.iter()
                 .map(|r| serde_json::json!({ "stage": r.stage, "synced": r.synced, "failed": r.failed, "ms": r.ms }))

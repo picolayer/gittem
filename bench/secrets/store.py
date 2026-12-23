@@ -69,7 +69,7 @@ def write(home, folder, stage, values):
         key_file.parent.mkdir(parents=True, exist_ok=True)
         key_file.write_text(os.urandom(32).hex())
         key_file.chmod(0o600)
-    items = {n: {"value": v, "from": "invented", "kind": "stage"} for n, v in values.items()}
+    items = {n: {"value": v, "from": f"{stage.upper()}_{n}", "kind": "stage"} for n, v in values.items()}
     blob = seal(bytes.fromhex(key_file.read_text()), stage.encode(), json.dumps(items).encode())
     (folder / f"{stage}.enc").write_bytes(blob)
     (folder / f"{stage}.enc").chmod(0o600)

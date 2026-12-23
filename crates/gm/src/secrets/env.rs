@@ -13,6 +13,7 @@ use super::protect::{Protected, protect};
 use super::proxy::Proxy;
 use super::redact::Redactor;
 use super::store::{Item, read_items};
+use super::sync::places;
 use super::{Every, POLICY_FILE, Policy, PolicyFrom, detect_agent, load_policy, read_meta};
 use anyhow::{Context, Result, anyhow, bail};
 
@@ -68,12 +69,21 @@ pub(super) fn given(
             notes: Vec::new(),
         };
     };
+    let (items, strange): (BTreeMap<_, _>, BTreeMap<_, _>) =
+        items.into_iter().partition(|(k, i)| places(p, stage, k, i));
     let allowed: BTreeMap<String, Item> = items.into_iter().filter(|(k, _)| !p.withheld(k)).collect();
     let (mut kept, app) = scope(allowed.clone(), p, stage, rel);
     kept.retain(|k, _| !p.withheld(k));
     let withheld = all.len() - kept.len();
     let waiting = hold_back(p, &allowed, &mut kept, approved);
-    let (databases, notes) = database::plan(p, &allowed, &mut kept);
+    let (databases, mut notes) = database::plan(p, &allowed, &mut kept);
+    if !strange.is_empty() {
+        let names = strange.into_keys().collect::<Vec<_>>().join(", ");
+        notes.push(format!(
+            "left out, because the reviewed policy doesn't put them in {stage} under these names: {names}. \
+             If it should now, run gm secrets sync --stage {stage}"
+        ));
+    }
     let protected = protect(p, &allowed, &mut kept);
     Given { withheld, items: kept, app, protected, databases, waiting, notes }
 }
