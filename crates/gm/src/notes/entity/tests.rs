@@ -1,3 +1,5 @@
+//! Tables, routes, units, packages and variables, found in small checkouts.
+
 use super::*;
 
 /// A checkout with these files, indexed; removed at the end of the test.

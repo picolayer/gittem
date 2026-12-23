@@ -1,3 +1,5 @@
+//! What each kind of failure is told, and what is left alone.
+
 use super::ports::{Holder, taken_by};
 use super::*;
 
