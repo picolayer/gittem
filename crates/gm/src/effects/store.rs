@@ -34,6 +34,9 @@ pub struct Entry {
     /// What closed it: the command that undid it, or `marked done`.
     #[serde(default)]
     pub closed_by: Option<String>,
+    /// Its session was told of it at a stop. Kept here, so a hub that restarts doesn't ask again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub told: bool,
 }
 
 impl Entry {
@@ -74,6 +77,10 @@ impl Store {
                 e.effect.argv = super::background::argv_of(&e.effect.what);
             }
         }
+        // Earlier versions kept a variable's name as if it were what was made.
+        for e in entries.iter_mut().filter(|e| e.closed_at.is_none() && !e.effect.what.contains("value not known")) {
+            e.effect = super::vars::unknown(std::mem::take(&mut e.effect));
+        }
         Store { file, entries: Mutex::new(entries), looked: Mutex::new(None) }
     }
 
@@ -104,6 +111,7 @@ impl Store {
                 effect,
                 closed_at: None,
                 closed_by: None,
+                told: false,
             };
             g.push(e.clone());
             added.push(e);
@@ -150,6 +158,19 @@ impl Store {
         let out = e.clone();
         self.save(&g);
         Some(out)
+    }
+
+    /// Note that the session was told of these.
+    pub fn told(&self, ids: &[&str]) {
+        let mut g = self.entries.lock().unwrap();
+        let mut any = false;
+        for e in g.iter_mut().filter(|e| !e.told && ids.contains(&e.id.as_str())) {
+            e.told = true;
+            any = true;
+        }
+        if any {
+            self.save(&g);
+        }
     }
 
     /// Close the background processes that have ended.

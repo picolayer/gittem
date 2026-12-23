@@ -46,6 +46,7 @@ pub(super) fn live(
         effect,
         closed_at: None,
         closed_by: None,
+        told: false,
     };
     let mut out = Vec::new();
     // `gm wait` removes its own watch when it ends.
@@ -132,12 +133,14 @@ pub(super) fn stop(hub: &Hub, req: &Request, project: &str, root: &Path, items: 
     };
     left.extend(live(hub, Some(project), since.max(1), &mine));
     let key = |e: &Entry| format!("left:{}", e.id);
-    if !left.iter().any(|e| crate::effects::leftover(&e.effect.kind) && !given.contains(&key(e))) {
+    if !left.iter().any(|e| crate::effects::leftover(&e.effect.kind) && !e.told && !given.contains(&key(e))) {
         return;
     }
     // Things to clean up first, then what the work was for.
     left.sort_by_key(|e| (!crate::effects::leftover(&e.effect.kind), e.at));
-    for e in left.iter().take(12) {
+    let shown = &left[..left.len().min(12)];
+    hub.effects.told(&shown.iter().map(|e| e.id.as_str()).collect::<Vec<_>>());
+    for e in shown {
         items.push(Item {
             key: key(e),
             kind: "left",

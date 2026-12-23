@@ -255,3 +255,22 @@ fn a_merged_pull_request_is_no_longer_open() {
     let open: Vec<_> = store.list(Entry::open).into_iter().filter_map(|e| e.effect.url).collect();
     assert_eq!(open, ["https://github.com/acme/menu/pull/5"]);
 }
+
+#[test]
+fn what_a_session_was_told_outlives_the_hub() {
+    let dir = std::env::temp_dir().join(format!("gm-told-{}", uuid::Uuid::new_v4().simple()));
+    let file = dir.join("hub-effects.json");
+    let store = Store::open(Some(file.clone()));
+    let who = Who { session: Some("s1".into()), ..Default::default() };
+    let first = store.record(&who, recognize("docker run -d --name soup redis", ""));
+    store.record(&who, recognize("docker run -d --name bread redis", ""));
+    store.told(&[&first[0].id]);
+    let told: Vec<_> = Store::open(Some(file.clone())).list(|e| e.told).into_iter().map(|e| e.id).collect();
+    assert_eq!(told, [first[0].id.clone()]);
+    // An entry of an earlier version, with a variable for a name.
+    let old = std::fs::read_to_string(&file).unwrap().replace("bread", "$NAME");
+    std::fs::write(&file, old).unwrap();
+    let e = Store::open(Some(file)).list(|e| !e.told).remove(0);
+    assert!(e.effect.undo.is_none() && e.effect.what.contains("value not known"), "{e:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
