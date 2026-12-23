@@ -119,6 +119,10 @@ fn group(all: impl Iterator<Item = (String, Result<File, &'static str>)>) -> BTr
             (None, Ok(_)) => continue,
         };
         let e = by.entry(folder.to_string()).or_default();
+        // git makes no such path, but a tree written by hand can have one: it would be unpacked
+        // outside the copy.
+        let inside = std::path::Path::new(&path).components().all(|c| matches!(c, std::path::Component::Normal(_)));
+        let file = if inside && !path.contains('\\') { file } else { Err("isn't a path inside its folder") };
         match file {
             Ok(f) => drop(e.0.insert(rest.to_string(), f)),
             Err(why) => e.1.push(problem("", format!("`{path}` {why}"))),
@@ -272,5 +276,21 @@ pub fn in_folder(folder: &Path) -> Result<Version> {
     match group(files.into_iter()).remove(&name) {
         Some(v) => Ok(v),
         None => bail!("no files in {}", folder.display()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_that_leaves_the_folder_is_refused() {
+        let file = |p: &str| (p.to_string(), Ok(File { bytes: b"x".to_vec(), executable: false }));
+        for bad in ["a.b/../../evil", "a.b/x/../y", "a.b//etc/hosts/..", "a.b/..\\evil"] {
+            let v = group([file("a.b/main.py"), file(bad)].into_iter()).remove("a.b").unwrap();
+            assert!(!v.files.contains_key(bad.split_once('/').unwrap().1), "{bad}");
+            let problems = v.manifest.unwrap_err();
+            assert!(problems.iter().any(|p| p.to_string().contains("isn't a path inside")), "{bad}: {problems:?}");
+        }
     }
 }

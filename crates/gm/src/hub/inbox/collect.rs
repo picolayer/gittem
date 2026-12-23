@@ -67,13 +67,22 @@ fn approvals(hub: &SharedHub, f: &mut Found) {
             kind: Kind::SecretApproval,
             priority: Priority::Urgent,
             project: Some(s("project")),
-            title: format!("{} asks to use {}", s("who"), some(&names, 2)),
-            detail: format!(
-                "{} secrets, {}. Its command waits: `gm secrets approve {}`",
-                s("stage"),
-                if r["every"] == "run" { "for one command" } else { "until its session ends" },
-                s("id")
+            title: format!(
+                "{} asks to {} {}",
+                s("who"),
+                if r["tool"] == true { "call" } else { "use" },
+                some(&names, 2)
             ),
+            detail: if r["tool"] == true {
+                format!("An extension's tool, once. Its call waits: `gm secrets approve {}`", s("id"))
+            } else {
+                format!(
+                    "{} secrets, {}. Its command waits: `gm secrets approve {}`",
+                    s("stage"),
+                    if r["every"] == "run" { "for one command" } else { "until its session ends" },
+                    s("id")
+                )
+            },
             link: "/inbox".into(),
             url: None,
             branches: branch.into_iter().collect(),
