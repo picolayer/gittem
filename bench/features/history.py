@@ -116,6 +116,13 @@ def headline(feature, x):
             "extra": len(x.get("extra") or []),
             "answer_ms": x.get("ms"),
         }
+    if feature == "env_import":
+        return {
+            "examples": x.get("examples", 0),
+            "scripts": x.get("scripts", 0),
+            "wrong": len(x.get("missed") or []) + len(x.get("false") or []) + len(x.get("crashed") or []),
+            "answer_ms": x.get("ms"),
+        }
     if feature == "dropped":
         return {
             "branches": x.get("branches", 0),
@@ -241,6 +248,12 @@ VIEWS = {
         ("findings, all read by hand", lambda s: f"{s['findings']} ({s['false']} false)"),
         ("planted gaps found", lambda s: f"{s['planted']} of {s['of']}"),
         ("other findings from planting", lambda s: f"{s['extra']}"),
+        ("time to answer, median", lambda s: f"{s['answer_ms']:g} ms"),
+    ]),
+    "env_import": ("Secrets policy from scripts and examples", [
+        ("example env files read", lambda s: f"{s['examples']}"),
+        ("scripts read", lambda s: f"{s['scripts']}"),
+        ("missed, false or crashed", lambda s: f"{s['wrong']}"),
         ("time to answer, median", lambda s: f"{s['answer_ms']:g} ms"),
     ]),
     "dropped": ("Changes a merge would drop", [

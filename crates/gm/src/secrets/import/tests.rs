@@ -1,3 +1,5 @@
+//! Scripts, mapping files and examples invented for the tests, and what gm proposes from them.
+
 use super::*;
 
 /// The policy proposed for a script, what couldn't be worked out, and the YAML.

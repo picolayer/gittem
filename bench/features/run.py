@@ -59,7 +59,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "dropped", "ci", "references", "deploys", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "dropped", "ci", "env-import", "references", "deploys", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -1535,6 +1535,44 @@ def check_ci(gm, work, name, r):
             "not_checked": d["not_checked"], "planted": len(new & want), "of": len(want), "extra": sorted(new - want), "ms": ms, "pass": new == want}
 
 
+def check_env_import(gm, work, name, r, scripts_max=60):
+    """`gm secrets import` on the example env files, which must give every variable set in them, and
+    on the repository's own scripts. None of those reads a secret manager's API unless it says so, so
+    a proposal from any other script is a false one. Only reads."""
+    src = pristine(work, name, r)
+    tracked = [f for f in git(src, "ls-files").split("\n") if f and (src / f).is_file() and not (src / f).is_symlink()]
+    env = dict(os.environ, GITTEM_HOME=str(work / "run" / STAMP / name / "env-import"), GITTEM_HUB="http://127.0.0.1:9", RUST_LOG="warn")
+    took = []
+
+    def ask(f):
+        t = time.time()
+        o = subprocess.run([gm, "secrets", "import", str(src / f)], cwd=src, env=env, capture_output=True, text=True, timeout=60)
+        took.append((time.time() - t) * 1000)
+        return o
+
+    examples, missed, false, crashed = 0, [], [], []
+    for f in [f for f in tracked if re.search(r"(^|/)\.?env[.\w-]*\.(example|sample|template|dist)$", f)]:
+        names = set(re.findall(r"^(?:export )?([A-Z][A-Z0-9_]*)=", (src / f).read_text(errors="replace"), re.M))
+        if not names:
+            continue
+        examples += 1
+        o = ask(f)
+        said = o.stdout + o.stderr
+        crashed += [f] if "panicked" in said else []
+        missed += [f"{f}: {n}" for n in sorted(names) if not re.search(rf"\b{n}\b", said)]
+    scripts = [f for f in tracked if re.search(r"\.(sh|bash|py|js|mjs|cjs|ts)$", f) and (src / f).stat().st_size < 200_000]
+    # Scripts by name and folder first: they are what someone would pass.
+    scripts.sort(key=lambda f: (not re.search(r"(^|/)(scripts?|bin|tools?|ci|deploy|\.github)/|\.sh$", f), f))
+    for f in scripts[:scripts_max]:
+        o = ask(f)
+        if "panicked" in o.stdout + o.stderr:
+            crashed.append(f)
+        elif o.returncode == 0 and not re.search(r"secrets?-?manager", (src / f).read_text(errors="replace"), re.I):
+            false.append(f)
+    return {"repo": name, "examples": examples, "scripts": len(scripts[:scripts_max]), "missed": missed, "false": false, "crashed": crashed,
+            "ms": statistics.median(took) if took else 0, "pass": not missed and not false and not crashed}
+
+
 # Findings on the pinned commits that turned out wrong when read, as (repo, rule, file, about).
 CI_FALSE = set()
 CI_PLANTED = """on:
@@ -1788,6 +1826,12 @@ def md_summary(results):
         for x in cc:
             L.append(f"| {x['repo']} | {x['workflows']} | {x['checked']} of {x['files']} | {len(x['findings'])} | {len(x['false']) or 'none'} | {x['planted']} of {x['of']} | {len(x['extra']) or 'none'} | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
         L.append("")
+    ei = [x for x in results.get("env_import", []) if x]
+    if ei:
+        L += ["### Secrets policy from scripts and examples", "", "| repo | example env files | variables missed | scripts | false proposals | crashes | time | pass |", "|---|---|---|---|---|---|---|---|"]
+        for x in ei:
+            L.append(f"| {x['repo']} | {x['examples']} | {len(x['missed']) or 'none'} | {x['scripts']} | {len(x['false']) or 'none'} | {len(x['crashed']) or 'none'} | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
+        L.append("")
     rf = [x for x in results.get("references", []) if x]
     if rf:
         L += ["### References", "", "| repo | find_references p50 | string uses listed / scanned | outside code listed / scanned | answers with qualified callers | wrong argument refused | check_changes without config | long-line files / minified now |",
@@ -1834,7 +1878,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "dropped", "ci", "references", "deploys", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "dropped", "ci", "env_import", "references", "deploys", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -1857,7 +1901,7 @@ def main():
     feats = args.feature or FEATURES
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
-    results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "code": [], "incidents": [], "dropped": [], "ci": [], "references": [],
+    results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "code": [], "incidents": [], "dropped": [], "ci": [], "env_import": [], "references": [],
                "deploys": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
@@ -1903,6 +1947,8 @@ def main():
             steps.append(("dropped", lambda p: check_dropped(gm, work, name, r)))
         if "ci" in feats:
             steps.append(("ci", lambda p: check_ci(gm, work, name, r)))
+        if "env-import" in feats:
+            steps.append(("env_import", lambda p: check_env_import(gm, work, name, r)))
         if "rules" in feats:
             steps.append(("rules", lambda p: check_rules(gm, work, name, r)))
         if "code" in feats:
