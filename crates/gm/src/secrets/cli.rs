@@ -148,7 +148,10 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
                     );
                 }
             }
-            println!("Run commands with them: gm run -- <command>   (stored encrypted, key in the {})", keystore());
+            println!(
+                "Run commands with them: gm run -- <command>   (stored encrypted, key in the {})",
+                keystore().replace('-', " ")
+            );
             Ok(0)
         }
         Cmd::List { stage, json } => {

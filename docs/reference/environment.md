@@ -34,7 +34,7 @@ When neither `--token` nor `GITTEM_TOKEN` is given, the commands above read `$GI
 | `GITTEM_VERIFY_SLOTS` | the hub | a whole number above 0 | a quarter of the cores, at least 1 | How many recorded verifications (`gm verify --record`, `verify`) the hub runs at once. The others wait their turn |
 | `GITTEM_WORKTREE_STORE` | `gm worktree`, the hub | `image` or `dir` | `image` for a checkout of 10,000 files or more | macOS: keep worktrees on a disk image or in plain folders. Wins over `store:` in [`worktrees.yaml`](config.md#worktreesyaml) |
 | `GITTEM_IMAGE_SIZE` | `gm worktree`, the hub | a size such as `500G` | `500G` | macOS: how large a worktree disk image may grow |
-| `GITTEM_SECRETS_KEYSTORE` | `gm secrets`, `gm run` | `file` | macOS: the Keychain | macOS: keep the key that encrypts the secrets store in a file (`$GITTEM_HOME/secrets/store.key`) instead of the Keychain. Other systems always use the file |
+| `GITTEM_SECRETS_KEYSTORE` | `gm secrets`, `gm run` | `file` | macOS: the Keychain; Linux: the Secret Service when one is running, else the file | Keep the key that encrypts the secrets store in a file (`$GITTEM_HOME/secrets/store.key`) instead. After changing it, run `gm secrets sync` again. Other systems always use the file |
 
 ### Who is running
 

@@ -3,8 +3,8 @@
 //!
 //! What it guarantees, and what it doesn't:
 //! - No plaintext secret files: values live encrypted (XChaCha20-Poly1305); the key is in the
-//!   macOS keychain (readable by gm without a prompt, by other programs only with one) or, where
-//!   there is no keychain, a 0600 key file.
+//!   macOS keychain (readable by gm without a prompt, by other programs only with one), on Linux
+//!   in the Secret Service when one is running, or else in a 0600 key file.
 //! - Agents get secrets only as the reviewed policy allows: the policy is read from the default
 //!   branch as merged (or a copy a human trusted with `gm secrets trust`), so an agent can't grant
 //!   itself more by editing .gittem/secrets.yaml. Denied names are left out of its environment,
@@ -27,6 +27,8 @@ mod env;
 mod envfile;
 mod harness;
 mod import;
+#[cfg(any(target_os = "linux", test))]
+mod keyring;
 mod protect;
 mod proxy;
 mod redact;

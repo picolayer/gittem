@@ -221,6 +221,7 @@ gm recognizes an agent by `GITTEM_AGENT`, by the agent's own environment markers
   - No plaintext secret files, except the one `gm run --env-file` makes for as long as its command runs, and what a person writes with `gm secrets export`.
   - Values are encrypted at rest with XChaCha20-Poly1305. Each stage's file is bound to its stage.
   - The key is in the macOS keychain. gm reads it without a prompt, and any other program needs your approval.
+  - On Linux the key is in the Secret Service (GNOME Keyring, KWallet, KeePassXC) when one is running the first time gm needs it, and otherwise in a file only you can read, `~/.gittem/secrets/store.key`. A key file from before moves in. The service keeps the key off the disk in the clear; it doesn't ask before another program of yours reads it. If the service can't be reached later, for example over SSH, gm says so and makes no new key.
   - On Linux the key is a `0600` file in `~/.gittem/secrets/`. Anything running as you can read that file, so it protects the store no better than file permissions. Secret Service support is planned.
 - **Best-effort:**
   - **Everything local.** Anything that runs as you can rewrite local files and git refs: the store, the trust record, `origin/main`. Against an agent that sets out to get around them, these checks slow it down rather than stop it. They reliably stop the usual ways secrets leak: `.env` files, values in output and logs, and agents casually reaching for production.

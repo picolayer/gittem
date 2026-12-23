@@ -211,11 +211,19 @@ function SecretsBody({
         />
         <Stat
           label="Key"
-          value={v.keystore === "keychain" ? "Keychain" : "Key file"}
+          value={
+            v.keystore === "keychain"
+              ? "Keychain"
+              : v.keystore === "secret-service"
+                ? "Secret Service"
+                : "Key file"
+          }
           hint={
             v.keystore === "keychain"
               ? "macOS keychain"
-              : "~/.gittem/secrets/store.key (0600)"
+              : v.keystore === "secret-service"
+                ? "GNOME Keyring, KWallet or similar"
+                : "~/.gittem/secrets/store.key (0600)"
           }
         />
       </div>

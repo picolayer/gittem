@@ -67,13 +67,42 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
         .then(|| (0..s.len()).step_by(2).filter_map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect())
 }
 
-/// Which keystore holds the store key: "keychain" (macOS) or "file".
+/// Which keystore holds the store key: "keychain" (macOS), "secret-service" (Linux) or "file".
 pub fn keystore() -> &'static str {
-    if cfg!(target_os = "macos") && std::env::var("GITTEM_SECRETS_KEYSTORE").map_or(true, |v| v != "file") {
-        "keychain"
-    } else {
-        "file"
+    if std::env::var("GITTEM_SECRETS_KEYSTORE").is_ok_and(|v| v == "file") {
+        return "file";
     }
+    #[cfg(target_os = "macos")]
+    return "keychain";
+    #[cfg(target_os = "linux")]
+    return super::keyring::chosen(&key_path());
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    "file"
+}
+
+fn key_path() -> PathBuf {
+    crate::sysdetect::gittem_dir().join("secrets").join("store.key")
+}
+
+pub(super) fn parse_key(hex: &str) -> Option<[u8; 32]> {
+    unhex(hex).and_then(|v| v.try_into().ok())
+}
+
+/// The key in the file, if there is one.
+pub(super) fn key_file(path: &Path) -> Result<Option<[u8; 32]>> {
+    match std::fs::read_to_string(path) {
+        Ok(h) => parse_key(&h).map(Some).ok_or_else(|| anyhow!("{} is malformed", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(anyhow!("can't read {}: {e}", path.display())),
+    }
+}
+
+/// A new key, in a file only the user may read.
+pub(super) fn new_key(path: &Path) -> Result<[u8; 32]> {
+    let mut k = [0u8; 32];
+    getrandom::fill(&mut k).map_err(|e| anyhow!("{e}"))?;
+    crate::files::write_private(path, hex(&k).as_bytes())?;
+    Ok(k)
 }
 
 fn store_key() -> Result<[u8; 32]> {
@@ -84,9 +113,7 @@ fn store_key() -> Result<[u8; 32]> {
         let entry = keyring_core::Entry::new_in_store(&store, "gittem-secrets", "store-key")?;
         match entry.get_password() {
             Ok(h) => {
-                return unhex(&h)
-                    .and_then(|v| v.try_into().ok())
-                    .ok_or_else(|| anyhow!("the keychain's gittem key is malformed"));
+                return parse_key(&h).ok_or_else(|| anyhow!("the keychain's gittem key is malformed"));
             }
             Err(keyring_core::Error::NoEntry) => {
                 let mut k = [0u8; 32];
@@ -97,15 +124,12 @@ fn store_key() -> Result<[u8; 32]> {
             Err(e) => return Err(anyhow!("reading gittem's key from the keychain: {e}")),
         }
     }
-    let path = crate::sysdetect::gittem_dir().join("secrets").join("store.key");
-    if let Ok(h) = std::fs::read_to_string(&path) {
-        return unhex(&h).and_then(|v| v.try_into().ok()).ok_or_else(|| anyhow!("{} is malformed", path.display()));
+    let path = key_path();
+    #[cfg(target_os = "linux")]
+    if std::env::var("GITTEM_SECRETS_KEYSTORE").map_or(true, |v| v != "file") {
+        return super::keyring::key(&path, super::keyring::desktop::running);
     }
-    let mut k = [0u8; 32];
-    getrandom::fill(&mut k).map_err(|e| anyhow!("{e}"))?;
-    std::fs::create_dir_all(path.parent().unwrap())?;
-    crate::files::write_private(&path, hex(&k).as_bytes())?;
-    Ok(k)
+    key_file(&path)?.map_or_else(|| new_key(&path), Ok)
 }
 
 pub fn read_meta(root: &Path, stage: &str) -> Option<Meta> {

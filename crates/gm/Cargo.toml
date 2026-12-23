@@ -78,6 +78,12 @@ keyring-core = "1"
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
 rustls-platform-verifier = "0.7"
 
+# The Secret Service (GNOME Keyring, KWallet) for the store's key: the same family as the keychain's.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring-core = "1"
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+zbus-secret-service-keyring-store = { version = "1.0.1", default-features = false, features = ["rt-tokio-crypto-rust"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
