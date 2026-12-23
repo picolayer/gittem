@@ -1,3 +1,5 @@
+//! Tests for what counts as a breaking change to a contract, and who it breaks.
+
 use std::path::PathBuf;
 
 use super::*;
