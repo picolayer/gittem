@@ -114,7 +114,9 @@ pub struct Matcher {
 
 impl Matcher {
     pub fn covers(&self, path: &str) -> bool {
-        self.glob.as_ref().is_none_or(|g| g.is_match(path))
+        // A note names its own pattern, which isn't a place that has it.
+        !path.starts_with(super::DIR)
+            && self.glob.as_ref().is_none_or(|g| g.is_match(path))
             && (!matches!(self.what, What::Code(_)) || Lang::from_path(Path::new(path)).is_some())
     }
 

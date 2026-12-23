@@ -157,6 +157,14 @@ def headline(feature, x):
             "opened": x.get("opened", 0),
             "answer_ms": x.get("ms"),
         }
+    if feature == "notes":
+        return {
+            "told": x.get("told", 0),
+            "asked": x.get("asked", 0),
+            "silent": x.get("silent", 0),
+            "quiet": x.get("quiet", 0),
+            "answer_ms": x.get("ms"),
+        }
     if feature == "deploys":
         rows = x.get("rows") or []
         return {
@@ -243,6 +251,11 @@ VIEWS = {
         ("shown once on opening the file", lambda s: f"{s['shown']} of {s['opened']}"),
         ("time to import, median", lambda s: f"{s['answer_ms']:g} ms"),
     ]),
+    "notes": ("Notes on patterns, packages, variables and tables", [
+        ("told on opening a file it applies to", lambda s: f"{s['told']} of {s['asked']}"),
+        ("silent on other files", lambda s: f"{s['silent']} of {s['quiet']}"),
+        ("time to add one, median", lambda s: f"{s['answer_ms']:g} ms"),
+    ]),
     "ci": ("Gaps in CI", [
         ("workflows read", lambda s: f"{s['workflows']}"),
         ("findings, all read by hand", lambda s: f"{s['findings']} ({s['false']} false)"),
@@ -287,6 +300,7 @@ CHARTS = {
     "dropped": ("Merged branches asked about (a few is right)", lambda s: pct(s["flagged"], s["branches"]), "{:g}%", 10),
     "code": ("Findings the same as ast-grep's (higher is better)", lambda s: pct(s["scan"] - s["differ"], s["scan"]), "{:g}%", 100),
     "incidents": ("Write-ups handled right (higher is better)", lambda s: pct(s["right"], s["of"]), "{:g}%", 100),
+    "notes": ("Files told the notes that apply to them (higher is better)", lambda s: pct(s["told"], s["asked"]), "{:g}%", 100),
     "rules": ("Steps right (higher is better)", lambda s: pct(s["right"], s["steps"]), "{:g}%", 100),
 }
 # Runs over fewer repositories than this were trials of the harness: not drawn.

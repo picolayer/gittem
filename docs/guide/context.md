@@ -325,7 +325,7 @@ It enforces nothing until a person commits it with `enabled: true`.
 
 Without `--write` it only prints the draft. With it, the [check](../reference/checks.md) goes in with `enabled: false`, and the rest of the file stays as it was. Nothing is enforced until someone turns it on in a change that's reviewed like any other. `source` links the check to its note, so the same note isn't drafted twice. In the GUI, open the note and choose **Make it a check**.
 
-A `text:` or `regex:` note becomes a `forbid_pattern`, which reads lines. A `code:` note becomes a `code` check, in the languages the pattern is found in. A note on a file, a function or a table has no pattern to check.
+A `text:` or `regex:` note becomes a `forbid_pattern`, which reads lines, those of the notes themselves aside. A `code:` note becomes a `code` check, in the languages the pattern is found in. A note on a file, a function or a table has no pattern to check.
 
 ### Notes on tables, routes and packages
 

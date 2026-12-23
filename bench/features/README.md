@@ -21,7 +21,7 @@ python3 bench/features/history.py                   # add the new runs to the hi
 | option | what it does |
 |---|---|
 | `--repo NAME` | Only this repository. Repeatable. |
-| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `own-checks`, `setup`, `rules`, `code`, `incidents`, `dropped`, `ci`, `env-import`, `references`, `deploys`, `ready`, `failures`. Repeatable. |
+| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `own-checks`, `setup`, `rules`, `code`, `incidents`, `notes`, `dropped`, `ci`, `env-import`, `references`, `deploys`, `ready`, `failures`. Repeatable. |
 | `--gm-commit SHA` | The commit `--gm` was built from, for the history. A binary inside this checkout is recorded as `HEAD`, with `+` when the tree has changes. |
 | `--gm PATH` | The `gm` binary to drive. |
 | `--work DIR` | Where clones and checkouts go (default `$GM_FEATURES_DIR`, else `$TMPDIR/gm-features`). Each run gets its own `run/<time>/` folder; clones under `src/` are reused. |
@@ -58,6 +58,8 @@ python3 bench/features/history.py                   # add the new runs to the hi
 **`incidents`.** Lessons from incidents. Four write-ups are added to a copy, about code picked in it: a function named in one, a file in another, a fix linked by its pull request in the third, and no code in the last. `gm notes import --from incidents` must put the first three on that code and leave the last out, importing again must add nothing, and opening each file must show its lesson once in a session.
 
 **`env-import`.** `gm secrets import` on a repository's example env files, where every variable set must be in the proposal, and on up to 60 of its scripts, where a proposal from one that never names a secret manager is a false one. It only reads.
+
+**`notes`.** Notes on what is in many files. A scan of the copy picks a word (`TODO` or the like) and, where the repository has them, a package it imports, an environment variable it reads and a table it creates, and `gm notes add` puts a note on each. Opening up to six files the scan has for a name must show its note; three files without the name must not. The word's number of places must be the scan's, and the check `gm notes to-check` makes of it must be off and find the same lines, less those in folders checks never read (`vendor`, `build`).
 
 **`dropped`.** Changes a merge would drop. In five repositories that merge pull requests with merge commits, the last 700 merged branches are judged as they were just before their merge. A scan with plain git finds the ones that delete or rewrite a file their base had changed since they started; `gm base` is asked about each of those and the 40 most recent others, and must name the same files. It's rare, so the share of branches asked about should stay well under 1%. This one clones those repositories with their history (about 400 MB).
 

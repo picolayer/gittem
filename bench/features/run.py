@@ -21,6 +21,8 @@ Checks (see README.md for what each one asserts):
             `ast-grep scan`'s (when ast-grep is on the PATH), and the time with and without them
   incidents write-ups in three layouts about code the repository has: each lesson on the right code,
             shown when the file is opened, and one that names no code left out
+  notes     notes on a pattern, a package, a variable and a table the repository has, against a scan of
+            our own: told on opening the files that have them and no others, and the pattern as a check
   dropped   real merged pull requests, judged as they were just before their merge: how many delete or
             rewrite a file their base had changed since they started (the repositories in HISTORY)
   ci        gaps in the repository's own workflows, then four gaps planted in a copy: each must be found
@@ -64,7 +66,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "dropped", "ci", "env-import", "references", "deploys", "migrations", "generate", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env-import", "references", "deploys", "migrations", "generate", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -1366,6 +1368,98 @@ def check_incidents(gm, work, name, r, port, rng):
     return {"repo": name, "right": 4 - len(wrong), "of": 4, "wrong": wrong, "shown": shown, "opened": 3, "ms": ms, "pass": not wrong and shown == 3}
 
 
+# How code names a package it imports and a variable it reads, strictly: what a note on one must reach.
+IMPORTS = {".py": r"^(?:from|import) ([a-z]\w{2,})", ".ts": r"from ['\"]([a-z@][\w@/.-]{2,})['\"]", ".go": r"^\s+\"([a-z][\w.-]+\.\w+/[\w./-]+)\"",
+           ".rs": r"^use ([a-z]\w{2,})::", ".rb": r"^require ['\"]([a-z][\w-]{2,})['\"]"}
+IMPORTS.update({".tsx": IMPORTS[".ts"], ".js": IMPORTS[".ts"], ".jsx": IMPORTS[".ts"]})
+READS = re.compile(r"""(?:process\.env\.|os\.environ(?:\.get\(|\[)['"]|os\.getenv\(['"]|os\.Getenv\("|env::var\("|ENV(?:\.fetch\(|\[)['"])([A-Z][A-Z0-9_]{4,})\b""")
+TABLES = re.compile(r"""(?:^|\n)\s*(?:create_table ["':](?=\w+["',\s])|CREATE TABLE (?:IF NOT EXISTS )?["`]?(?=\w+["`]?\s*\())([a-z]\w{3,})""")
+
+
+def check_notes(gm, work, name, r, port, rng):
+    """A note on a pattern, and on a package, a variable and a table the repository has. Each is
+    picked by a scan of our own, whose files must be told it when opened, and files that don't have
+    the name must not. The pattern's count, and what breaks the check made of it, must be the scan's."""
+    run = work / "run" / STAMP / name / "notes"
+    run.mkdir(parents=True, exist_ok=True)
+    co = run / "co"
+    sh(["git", "clone", "-q", "--shared", str(pristine(work, name, r)), str(co)])
+    env = dict(os.environ, GITTEM_HOME=str(run / "home"), GITTEM_HUB="http://127.0.0.1:9", GITTEM_FETCH="off", RUST_LOG="warn")
+    text = {}
+    for f in git(co, "ls-files", "-z").split("\0"):
+        if f and (co / f).is_file() and not (co / f).is_symlink() and (co / f).stat().st_size <= 512 * 1024:
+            try:
+                text[f] = (co / f).read_bytes().decode()
+            except UnicodeDecodeError:
+                pass
+    wrong, picked, told, asked, quiet, silent = [], [], 0, 0, 0, 0
+
+    def files(rx, exts):
+        """For each name the expression catches, the files it's caught in."""
+        by = {}
+        for f, t in text.items():
+            if not exts or Path(f).suffix in exts:
+                for m in (rx or re.compile(IMPORTS[Path(f).suffix], re.M)).finditer(t):
+                    by.setdefault(m[1], set()).add(f)
+        return by
+
+    listed = "\n".join(t for f, t in text.items() if re.search(r"(^|/)(package\.json|pyproject\.toml|Cargo\.toml|go\.mod|Gemfile|requirements\.txt)$", f))
+    deps = {k: v for k, v in files(None, set(IMPORTS)).items() if 2 <= len(v) and re.search(rf"[\"'\s]{re.escape(k)}[\"'\s=<>~]", listed)}
+    code = {".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".rb"}
+    todo = next((w for w in ("TODO", "FIXME", "deprecated", "Copyright") if 1 <= sum(w in t for t in text.values()) <= 200), None)
+    wants = [("text: " + todo, {f for f, t in text.items() if todo in t}, todo)] if todo else []
+    for kind, by in (("dep", deps), ("env", files(READS, code)), ("table", files(TABLES, code | {".sql"}))):
+        if by:
+            k = rng.choice(sorted(by))
+            wants.append((f"{kind}:{k}", by[k], k))
+    ms = []
+    for anchor, _, _ in wants:
+        t = time.time()
+        out = sh([gm, "notes", "add", anchor, "-m", f"gm-bench {anchor}", "--repo", str(co)], env=env, check=False)
+        ms.append((time.time() - t) * 1000)
+        if "note on" not in out:
+            wrong.append(f"{anchor} wasn't found")
+        picked.append(anchor)
+    if todo:
+        lines = sum(todo in l for t in text.values() for l in t.splitlines())
+        n = re.search(r"(\d+) places? in", sh([gm, "notes", "add", f"text: {todo}", "--dry-run", "--repo", str(co)], env=env, check=False))
+        if not n or int(n[1]) != lines:
+            wrong.append(f"{todo}: {n[1] if n else 'no'} places, the scan has {lines}")
+        note = next(p.stem for p in (co / ".gittem/notes").glob("*.md") if f"gm-bench text: {todo}" in p.read_text())
+        chk = json.loads(sh([gm, "notes", "to-check", note, "--write", "--json", "--repo", str(co)], env=env))
+        # A check leaves out folders such as `vendor` and `build`, which a note doesn't.
+        if not 0 <= lines - chk["violations"] <= max(3, lines // 3):
+            wrong.append(f"the check finds {chk['violations']} of {lines}")
+        if "1 skipped" not in sh([gm, "check", "--all", "--repo", str(co)], env=env, check=False):
+            wrong.append("the check was on")
+    hub = Hub(gm, port, co, run / "home", name + "-notes").start(timeout=1800)
+    ready = 0
+    try:
+        def shown(f, anchor, n=[0]):
+            n[0] += 1
+            a = hub.post("/api/context", {"moment": "read", "cwd": str(co), "path": str(co / f), "session": f"gm-notes-{n[0]}", "agent": "claude"})
+            return f"gm-bench {anchor}" in json.dumps(a["items"])
+        for anchor, want, word in wants:
+            some = rng.sample(sorted(want), min(6, len(want)))
+            t = time.time()
+            # The hub looks for packages, variables and tables in the background.
+            while not shown(some[0], anchor) and time.time() - t < 60:
+                time.sleep(0.5)
+            ready = max(ready, time.time() - t)
+            missed = [f for f in some if not shown(f, anchor)]
+            without = [f for f, x in text.items() if Path(f).suffix in code and word.lower() not in x.lower() and word.replace("-", "_").lower() not in x.lower()]
+            others = rng.sample(without, min(3, len(without))) if not anchor.startswith("table:") else []
+            loud = [f for f in others if shown(f, anchor)]
+            asked, told = asked + len(some), told + len(some) - len(missed)
+            quiet, silent = quiet + len(others), silent + len(others) - len(loud)
+            wrong += [f"{anchor} not told in {f}" for f in missed] + [f"{anchor} told in {f}" for f in loud]
+    finally:
+        hub.stop()
+    shutil.rmtree(co, ignore_errors=True)
+    return {"repo": name, "anchors": picked, "told": told, "asked": asked, "silent": silent, "quiet": quiet, "ready_s": round(ready, 1),
+            "ms": statistics.median(ms) if ms else 0, "wrong": wrong, "pass": bool(wants) and not wrong}
+
+
 def check_rules(gm, work, name, r):
     """A rule about code that is there (`TODO` and `FIXME`), switched on as an error. Its count must be
     a scan's own; recorded, the repository passes; one more and one fewer both fail, in that file."""
@@ -1975,6 +2069,12 @@ def md_summary(results):
         for x in ic:
             L.append(f"| {x['repo']} | {x['right']} of {x['of']} | {'; '.join(x['wrong']) or 'none'} | {x['shown']} of {x['opened']} | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
         L.append("")
+    nt = [x for x in results.get("notes", []) if x]
+    if nt:
+        L += ["### Notes on patterns, packages, variables and tables", "", "| repo | notes on | told where it applies | silent elsewhere | wrong | time to add, median | pass |", "|---|---|---|---|---|---|---|"]
+        for x in nt:
+            L.append(f"| {x['repo']} | {', '.join(f'`{a}`' for a in x['anchors']) or '-'} | {x['told']} of {x['asked']} | {x['silent']} of {x['quiet']} | {'; '.join(x['wrong']) or 'none'} | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
+        L.append("")
     dr = [x for x in results.get("dropped", []) if x]
     if dr:
         L += ["### Changes a merge would drop", "", "| repo | merged branches | asked about | files | wrong | missed | gm base p50 | pass |", "|---|---|---|---|---|---|---|---|"]
@@ -2051,7 +2151,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "dropped", "ci", "env_import", "references", "deploys", "migrations", "generate", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env_import", "references", "deploys", "migrations", "generate", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -2074,7 +2174,7 @@ def main():
     feats = args.feature or FEATURES
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
-    results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "code": [], "incidents": [], "dropped": [], "ci": [], "env_import": [], "references": [],
+    results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "code": [], "incidents": [], "notes": [], "dropped": [], "ci": [], "env_import": [], "references": [],
                "deploys": [], "migrations": [], "generate": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
@@ -2128,6 +2228,8 @@ def main():
             steps.append(("code", lambda p: check_code(gm, work, name, r)))
         if "incidents" in feats:
             steps.append(("incidents", lambda p: check_incidents(gm, work, name, r, p, rng)))
+        if "notes" in feats:
+            steps.append(("notes", lambda p: check_notes(gm, work, name, r, p, rng)))
         if "references" in feats:
             steps.append(("references", lambda p: check_references(gm, work, name, r, p, rng)))
         if "deploys" in feats:

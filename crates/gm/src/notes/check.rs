@@ -69,6 +69,10 @@ pub fn propose(root: &Path, note: &Note, places: &Places, write: bool) -> Result
         }
     };
     body.extend(p.within.as_ref().map(|g| ("paths", q(g))));
+    if kind == "forbid_pattern" {
+        // The notes name the pattern themselves.
+        body.push(("except", q(&format!("{DIR}/**"))));
+    }
     let text = note.text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut yaml = checks::suggest::item(&id, &note.title(), kind, &body, Some(&source));
     if text != note.title() {
@@ -160,6 +164,9 @@ mod tests {
             "no-now",
             &format!("---\nanchor: '{anchor}'\nkind: rule\n---\nUse `utc_now()`.\n\nIt's local time.\n"),
         )?;
+        // As it is on disk, where the note has its own pattern in it.
+        std::fs::create_dir_all(t.join(DIR))?;
+        std::fs::write(t.join(DIR).join("no-now.md"), format!("---\nanchor: '{anchor}'\n---\nUse `utc_now()`.\n"))?;
         let places = match n.anchor() {
             Anchor::Pattern(p) => p.matcher()?.everywhere(t),
             _ => Places::default(),
