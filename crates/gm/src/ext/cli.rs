@@ -146,7 +146,7 @@ pub async fn cli(repo: &Path, cmd: Cmd) -> Result<i32> {
 fn list(place: &Place, as_json: bool) -> Result<i32> {
     let v = view::view(place, None)?;
     if as_json {
-        println!("{}", serde_json::to_string_pretty(&v)?);
+        println!("{}", serde_json::to_string_pretty(&short(&v))?);
         return Ok(0);
     }
     let all = v["extensions"].as_array().cloned().unwrap_or_default();
@@ -175,6 +175,27 @@ fn list(place: &Place, as_json: bool) -> Result<i32> {
         }
     }
     Ok(0)
+}
+
+/// The list for an agent or a script: what it can call, and what to do about the rest. The hub's
+/// API has everything.
+fn short(v: &serde_json::Value) -> serde_json::Value {
+    let one = |e: &serde_json::Value| {
+        let id = e["id"].as_str().unwrap_or("");
+        let mut o = serde_json::json!({ "id": id, "state": e["state"], "description": e["description"] });
+        for k in ["runs", "tools", "problems"] {
+            if !e[k].is_null() {
+                o[k] = e[k].clone();
+            }
+        }
+        match e["state"].as_str() {
+            Some("trusted") => {}
+            Some("invalid") => o["next"] = format!("fix the manifest: gm ext validate {id}").into(),
+            _ => o["next"] = format!("ask a person to run `gm ext trust {id}`").into(),
+        }
+        o
+    };
+    v["extensions"].as_array().into_iter().flatten().map(one).collect()
 }
 
 async fn trust_one(place: &Place, id: &str, merged: bool, yes: bool) -> Result<i32> {

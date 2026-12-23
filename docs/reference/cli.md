@@ -938,7 +938,7 @@ gm ext trust <ID> [--merged] [--yes]         let it run as it is now; a change a
 gm ext untrust <ID>                          no version of it runs any more (people only)
 ```
 
-All take `--repo <PATH>` (default `.`), before the tool's flags for `run`. `run` without a tool prints the tools and their flags, `run <ID> <TOOL> --help` one tool's. `run <ID> <TOOL> … --json` prints MCP's whole result, and exits with 1 when the tool reports an error. `validate` exits with 1 when a manifest has a problem. `trust --merged` trusts the version on the default branch instead of this checkout's.
+`list --json` has each extension's state, tools and what to do next; [`GET /api/extensions`](api.md#extensions-apiextensions) has everything. All take `--repo <PATH>` (default `.`), before the tool's flags for `run`. `run` without a tool prints the tools and their flags, `run <ID> <TOOL> --help` one tool's. `run <ID> <TOOL> … --json` prints MCP's whole result, and exits with 1 when the tool reports an error. `validate` exits with 1 when a manifest has a problem. `trust --merged` trusts the version on the default branch instead of this checkout's.
 
 ## `gm services`
 

@@ -216,6 +216,18 @@ function TrustButton({
                   Asks for
                 </div>
                 <Permissions e={shown} />
+                {shown.approval && shown.approval.length > 0 && (
+                  <p>
+                    Asks you each time an agent calls{" "}
+                    <Mono>{shown.approval.join(", ")}</Mono>.
+                  </p>
+                )}
+                {shown.hooks?.map((h) => (
+                  <p key={h.on + h.tool}>
+                    Runs <Mono>{h.tool}</Mono> on <Mono>{h.on}</Mono> without
+                    asking.
+                  </p>
+                ))}
               </div>
               <Alert>
                 <ShieldAlertIcon />
