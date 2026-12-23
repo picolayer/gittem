@@ -30,6 +30,7 @@ mod deps;
 mod design;
 mod design_issues;
 mod diagnostics;
+mod disk;
 mod docs;
 mod down;
 mod dropped;

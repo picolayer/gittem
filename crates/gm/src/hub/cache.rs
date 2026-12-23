@@ -96,7 +96,8 @@ impl Cache {
         if !valid_hash(h) {
             return None;
         }
-        tokio::fs::read(self.cas_path(h)).await.ok()
+        let file = self.cas_path(h);
+        tokio::fs::read(&file).await.ok().inspect(|_| crate::disk::touch(&file))
     }
 
     pub fn cas_has_local(&self, h: &str) -> bool {

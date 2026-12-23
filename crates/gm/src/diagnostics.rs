@@ -628,7 +628,7 @@ pub fn snapshot(root: &Path, commit: &str) -> anyhow::Result<std::path::PathBuf>
 /// every file of the commit (tests read data files and fixtures).
 pub fn snapshot_in(root: &Path, commit: &str, name: &str, code_only: bool) -> anyhow::Result<std::path::PathBuf> {
     let dir = base_dir(root).join(name);
-    let marker = dir.join(".gittem-snapshot");
+    let marker = dir.join(crate::disk::SNAPSHOT_MARKER);
     let at = std::fs::read_to_string(&marker).ok().map(|s| s.trim().to_string());
     match at {
         Some(c) if c == commit => {}
@@ -729,7 +729,7 @@ fn tool_version(root: &Path, unit: &str, def: &ToolDef) -> String {
 }
 
 fn shared_key(commit: &str, t: &Resolved, unit: &str, version: &str) -> String {
-    blake3::hash(format!("gittem-diag-base-v1\0{commit}\0{}\0{unit}\0{version}", t.tool).as_bytes())
+    blake3::hash(format!("gittem-diag-base-v2\0{commit}\0{}\0{unit}\0{version}", t.tool).as_bytes())
         .to_hex()
         .to_string()
 }
@@ -746,7 +746,7 @@ pub fn baseline(root: &Path, commit: &str, pairs: &[(&Resolved, String)], how: H
     let mut b = Baseline { commit: commit.into(), ..Default::default() };
     let mut todo: Vec<(&Resolved, String)> = Vec::new();
     for (t, u) in pairs {
-        let local = std::fs::read(file(t, u)).ok();
+        let local = std::fs::read(file(t, u)).ok().inspect(|_| crate::disk::touch(&file(t, u)));
         // Not here: a teammate may have checked this commit already.
         let from_team = || {
             let shared = SHARED.get()?;
@@ -760,7 +760,11 @@ pub fn baseline(root: &Path, commit: &str, pairs: &[(&Resolved, String)], how: H
             );
             Some(x)
         };
-        match local.or_else(from_team).and_then(|x| serde_json::from_slice::<(ToolRun, Vec<Diag>)>(&x).ok()) {
+        match local
+            .or_else(from_team)
+            .and_then(crate::disk::unpack)
+            .and_then(|x| serde_json::from_slice::<(ToolRun, Vec<Diag>)>(&x).ok())
+        {
             Some((mut r, d)) => {
                 r.status = "ran".into();
                 b.runs.push(r);
@@ -789,7 +793,7 @@ pub fn baseline(root: &Path, commit: &str, pairs: &[(&Resolved, String)], how: H
                             let r = run(snap, t, u, None, how.on_a_commit());
                             // A tool that couldn't run says nothing about the base: don't cache that.
                             if r.0.status == "ran" {
-                                let bytes = serde_json::to_vec(&r).unwrap_or_default();
+                                let bytes = crate::disk::pack(&serde_json::to_vec(&r).unwrap_or_default());
                                 let _ = std::fs::write(file(t, u), &bytes);
                                 if let (Some(shared), Some(def)) = (SHARED.get(), crate::toolchain::def(t.tool)) {
                                     (shared.put)(&shared_key(commit, t, u, &tool_version(root, u, def)), &bytes);

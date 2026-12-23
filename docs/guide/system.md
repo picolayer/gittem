@@ -84,4 +84,14 @@ Everything the hub keeps lives in `~/.gittem` (or `$GITTEM_HOME`). The main file
 | `cache/deps/` | Registry lookups for dependencies (refreshed after 12 h) |
 | `node/<name>/snapshots/` | Project snapshots on a node |
 
+Once a day the hub removes what it can make again and nobody used:
+
+| Folder | Kept at most | Removed when unread for |
+|---|---|---|
+| `cache/diag/`: diagnostics of base commits | 256 MB | 14 days |
+| `cache/cas/`: the shared build cache | 1 GB | 14 days |
+| `cache/parse/`: parsed code | 1 GB | 30 days |
+| `cache/github/`: GitHub's answers | 256 MB | no limit |
+| `base/`: snapshots of base commits, with their build output | no limit | 14 days |
+
 The [configuration reference](../reference/config.md#in-gittems-data-folder) lists every file and folder there, and which are safe to delete.

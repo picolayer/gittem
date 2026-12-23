@@ -164,6 +164,7 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     memory::spawn();
     helpers::spawn(hub.clone());
     spawn_own_machine(hub.clone());
+    crate::disk::spawn_upkeep();
     crate::branches::spawn(hub.clone());
     lifecycle::spawn_upkeep(hub.clone());
     lifecycle::spawn_auto_setup(hub.clone());

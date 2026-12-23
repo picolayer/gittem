@@ -3,7 +3,7 @@
 //! that the hub after a restart and the command line use what was read before.
 
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Kept at most; past it, the longest unread go first.
@@ -46,9 +46,7 @@ impl Kept {
         let body = raw.split_off(end + 1);
         raw.truncate(end);
         // Read now: the last to go.
-        if let Ok(f) = std::fs::File::options().append(true).open(&file) {
-            let _ = f.set_modified(std::time::SystemTime::now());
-        }
+        crate::disk::touch(&file);
         Some(Answer { etag: String::from_utf8(raw).ok()?, body })
     }
 
@@ -63,28 +61,7 @@ impl Kept {
             crate::files::save_private(&self.file(account, key), b);
         }
         if self.writes.fetch_add(1, Ordering::Relaxed).is_multiple_of(CHECK_EVERY) {
-            prune(&self.dir, self.most);
-        }
-    }
-}
-
-fn prune(dir: &Path, most: u64) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
-    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = rd
-        .flatten()
-        .filter_map(|e| {
-            let m = e.metadata().ok()?;
-            Some((m.modified().ok()?, m.len(), e.path()))
-        })
-        .collect();
-    let mut total: u64 = files.iter().map(|f| f.1).sum();
-    files.sort();
-    for (_, len, path) in files {
-        if total <= most {
-            break;
-        }
-        if std::fs::remove_file(path).is_ok() {
-            total -= len;
+            crate::disk::trim(&self.dir, self.most, None);
         }
     }
 }
@@ -104,7 +81,7 @@ mod tests {
         k.put("me", "/y", &a);
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
         std::fs::File::options().append(true).open(k.file("me", "/y")).unwrap().set_modified(old).unwrap();
-        prune(&dir, std::fs::metadata(k.file("me", "/x")).unwrap().len());
+        crate::disk::trim(&dir, std::fs::metadata(k.file("me", "/x")).unwrap().len(), None);
         assert!(k.get("me", "/x").is_some() && k.get("me", "/y").is_none());
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -64,8 +64,8 @@ The data folder is `$GITTEM_HOME`, or `~/.gittem` when it isn't set (see [enviro
 | `extensions/` | Per repository: which extensions you trust, the copies that run, their data folders, and the log of their calls | No: use `gm ext` |
 | `agent-processes/` | Processes started for an agent, so `gm run` below them applies agent rules | No |
 | `verified/` | Verified results (`gm verify --record`) | No |
-| `base/` | Snapshots of base commits, for diagnostics and running tests on the base | No |
-| `cache/` | Parse cache (`parse/`), dependency lookups (`deps/`), base diagnostics (`diag/`), the base's CI (`base-ci/`), flaky lists (`ci-flaky/`), and the shared build cache (`cas/`, `ac/`) | It's a cache: deleting it costs time, not settings |
+| `base/` | Snapshots of base commits, for diagnostics and running tests on the base. The hub removes those unused for 14 days | No |
+| `cache/` | Parse cache (`parse/`), dependency lookups (`deps/`), base diagnostics (`diag/`), the base's CI (`base-ci/`), flaky lists (`ci-flaky/`), and the shared build cache (`cas/`, `ac/`) | It's a cache: deleting it costs time, not settings. The hub [keeps it small](../guide/system.md#data-on-disk) |
 | `ci-logs/` | Downloaded CI logs | It's a cache |
 | `coverage/` | Coverage results per repository | No |
 | `testruns/` | Test runs gittem saw, per repository, for flaky tests and `gm failures`. Those an older gittem kept without knowing which checkout they ran in only count for how long tests take | No |
