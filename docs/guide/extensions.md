@@ -21,6 +21,8 @@ $ gm ext new bookshop.orders --description "Orders and stock of the bookshop"
 
 `--lang typescript` makes one that Node runs as it is (22.18 or newer). Neither installs anything. To have an agent write it, tell it what the tool should do and which API it is for: `AGENTS.md` in the folder has the steps and the rules, and ends with asking you to trust it.
 
+There is a whole one in [examples/extensions/bookshop.orders](https://github.com/picolayer/gittem/tree/main/examples/extensions/bookshop.orders): a REST API's dashboard and orders, with a secret, a tool a person approves, and a stand-in for the API to try it against.
+
 ## The manifest
 
 ```yaml
@@ -82,6 +84,8 @@ The extension is a process gm starts on the first call, in the folder of its cop
 | `GITTEM_EXTENSION_DATA` | A folder of its own that lasts across versions |
 | `GITTEM_REPO` | The repository's main checkout, unless `repo` is `none` |
 | the names in `permissions.secrets` | From the [secrets policy](secrets.md), as an agent gets them: a name the policy withholds, or one that needs approval, keeps the extension from starting, and it says so |
+
+An extension with secrets starts through `gm run`, which also replaces their values in what it answers. When the policy has `agents.commands`, one of its patterns has to match the extension's command, like `"*ext guard*python3 main.py"`.
 
 Each call also carries `_meta` with `gittem/caller` (`you`, `agent:<name>`) and, unless `repo` is `none`, `gittem/checkout`: the checkout it was made from.
 
@@ -150,3 +154,5 @@ A worktree event has `worktree`, its folder, and a job event has `job`, its id. 
 | `repo` | No | gittem doesn't limit which files it reads or changes |
 | `secrets` | Yes | gittem gives it the secrets listed and no others |
 | `events` | Yes | gittem tells it about the events listed and no others |
+
+"Enforced" is about what gittem hands over. Without a sandbox, an extension could start `gm run` itself, and would get what the secrets policy lets any agent have.

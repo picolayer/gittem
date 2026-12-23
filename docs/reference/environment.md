@@ -220,6 +220,17 @@ In a worktree with offset 20, the API gets `PORT=8020`, and the web app gets `PO
 
 Jobs, worktree steps and local services with a `stage` run through `gm run`, so they get the same.
 
+### Extensions
+
+An [extension](../guide/extensions.md#running-it) gets these and a few of gm's own variables: `PATH`, `HOME`, `USER`, `SHELL`, `TMPDIR`, the locale and time zone, proxy and certificate settings, `GITTEM_HOME` and `GITTEM_SECRETS_KEYSTORE`.
+
+| Variable | Meaning |
+|---|---|
+| `GITTEM_EXTENSION` | The extension's id |
+| `GITTEM_EXTENSION_DATA` | A folder of its own that lasts across versions |
+| `GITTEM_REPO` | The repository's main checkout. Not set with `repo: none` |
+| `GITTEM_AGENT` | `extension <id>`: `gm` commands it runs are treated as an agent's |
+
 ### `gm verify` steps
 
 [`gm verify`](cli.md#gm-verify) runs CI's steps on your machine with the variables GitHub Actions steps expect:

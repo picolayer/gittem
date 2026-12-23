@@ -213,7 +213,8 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **Agent workflow guide**: the recommended order for an agent: orient, learn the rules, check for collisions, change, verify, push ([agents](guide/agents.md)).
 - [x] **AGENTS.md template**: written by `gm init` and `gm onboard`, telling agents to use gittem, `gm run` and `gm services` ([agents](guide/agents.md#a-snippet-for-your-agentsmd)).
 - [x] **HTTP API**: everything the GUI shows is available as JSON, with server-sent events ([api](reference/api.md)).
-- [ ] **Extensions**: teams plug their internal tools into gittem as GUI pages, agent tools, CLI commands and hooks ([#3](https://github.com/picolayer/gittem/issues/3)).
+- [x] **Extensions**: a team's own tools as agent tools, CLI commands and hooks on worktree, PR, CI and job events. Nothing runs until a person trusts it, and a change asks again ([extensions](guide/extensions.md)).
+- [ ] **Extension sandbox and pages**: limits on the files and hosts an extension reaches, and pages of its own in the GUI ([#3](https://github.com/picolayer/gittem/issues/3)).
 
 ## GUI
 

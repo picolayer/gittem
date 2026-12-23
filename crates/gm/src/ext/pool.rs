@@ -376,4 +376,19 @@ mod tests {
         let s: Vec<u64> = (1..=9).map(|n| backoff(n).as_secs()).collect();
         assert_eq!(s, [1, 2, 4, 8, 16, 32, 60, 60, 60]);
     }
+
+    /// Through `gm run` from the repository, which has the policy, and only by name.
+    #[test]
+    fn secrets_come_from_gm_run_and_only_those_named() {
+        let text = "id: a.b\nversion: 0.1.0\ndescription: x\nruntime: { command: [python3, main.py] }\npermissions: { secrets: [ONE, TWO], stage: test }\n";
+        let manifest = super::super::manifest::parse(text).unwrap();
+        let (main, dir) = (PathBuf::from("/shop"), PathBuf::from("/copies/a.b/1"));
+        let place = Place { checkout: main.clone(), main: main.clone(), dir: "/none".into() };
+        let u = Usable { id: "a.b".into(), hash: "1".into(), manifest, from: trust::From::Checkout, dir: dir.clone() };
+        let plain = Launch { command: vec!["python3".into()], dir, env: Vec::new(), agent: "extension a.b".into() };
+        let l = with_secrets(&place, &u, plain).unwrap();
+        assert_eq!(l.dir, main);
+        let want = ["run", "--only", "ONE", "--only", "TWO", "--stage", "test", "--", "python3", "main.py"];
+        assert_eq!(l.command[1..], want);
+    }
 }

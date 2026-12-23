@@ -1,0 +1,15 @@
+id: bookshop.orders
+version: 0.1.0
+description: "Orders and stock of the bookshop: look things up, and reorder a book"
+runtime:
+  command: [python3, main.py]
+  timeout: 30
+permissions:
+  # The API's host, as in config.json. Not enforced yet: a person reads it before trusting this.
+  network: ["127.0.0.1:8750"]
+  # Allowed for agents, or not, by the repository's .gittem/secrets.yaml.
+  secrets: [BOOKSHOP_TOKEN]
+  repo: none
+agent:
+  # It spends money, so a person approves each call an agent makes.
+  approval: { reorder: required }

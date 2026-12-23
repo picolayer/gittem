@@ -406,6 +406,8 @@ async fn an_agents_call_waits_for_a_person() {
                 let open = crate::secrets::requests(&root).into_iter().find(|r| r.waiting());
                 if let Some(r) = open {
                     assert!(r.tool && r.command == r#"bookshop.orders.reorder {"title":"Dune"}"#, "{r:?}");
+                    // Long enough for the other call to be waiting for the same answer.
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                     crate::secrets::decide(&root, &r.id, yes).unwrap();
                     return;
                 }
@@ -495,5 +497,23 @@ async fn a_new_extension_works_as_it_is() {
         let r = call(&pool, &place, ID, "greet", json!({}), By::You).await.unwrap();
         assert_eq!(r["isError"], true);
         pool.shut_down().await;
+    }
+}
+
+/// The example in examples/extensions/ is valid, and its own tests pass.
+#[test]
+fn the_example_works() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/extensions/bookshop.orders");
+    let v = in_folder(&dir).unwrap();
+    let m = v.manifest.as_ref().unwrap();
+    assert!(warnings(m).is_empty() && m.agent.approval.contains_key("reorder"));
+    if has_python() {
+        let out = std::process::Command::new("python3")
+            .args(["-m", "unittest"])
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     }
 }
