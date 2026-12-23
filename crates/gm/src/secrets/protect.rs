@@ -7,6 +7,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
 use super::Policy;
+use super::copies;
 use super::store::Item;
 
 /// How every placeholder starts.
@@ -61,9 +62,8 @@ pub(super) fn protect(p: &Policy, all: &BTreeMap<String, Item>, given: &mut BTre
     let mut used = vec![false; found.len()];
     for i in given.values_mut() {
         for (s, used) in found.iter().zip(&mut used) {
-            // A short value would match ordinary text inside others.
-            if i.value == s.value || (s.value.len() >= 8 && i.value.contains(&s.value)) {
-                i.value = i.value.replace(&s.value, &s.placeholder);
+            if let Some(v) = copies::replace(&i.value, &s.value, &s.placeholder) {
+                i.value = v;
                 *used = true;
             }
         }

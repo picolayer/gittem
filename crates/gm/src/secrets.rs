@@ -22,6 +22,7 @@ mod agent;
 mod approval;
 mod audit;
 mod cli;
+mod copies;
 mod database;
 mod env;
 mod envfile;

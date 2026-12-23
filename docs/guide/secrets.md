@@ -126,8 +126,8 @@ gm run -- sh -c 'curl -H "Authorization: Bearer $PAYMENTS_API_KEY" https://api.p
 How it works: for the length of the command, gm runs an HTTPS proxy on this machine and points the command at it through `HTTPS_PROXY`. For the listed hosts it uses a certificate made for this run, which only this command is told to trust. Your system's certificate settings don't change. Other hosts pass through unopened.
 
 - **Where the value goes.** Into the `Authorization` header (Basic too), or another header whose whole value is the placeholder, such as `x-api-key`. With `url: true`, also into the path and query. Never into `User-Agent`, `Cookie`, or the request's body, which a server might store and show later.
-- **What comes back.** If the API repeats the value in its answer, the command sees `[secret:NAME]`.
-- **Copies.** The same value under another name, or inside another variable such as a URL, becomes the placeholder too.
+- **What comes back.** If the API repeats the value in its answer, the command sees `[secret:NAME]`. gm can't recognize it in an answer the server compressed although gm asked for a plain one, or in one with only a part of the value.
+- **Copies.** The same value under another name, or inside another variable such as a URL or JSON, becomes the placeholder too, also where it is percent-encoded or escaped there. A copy in another form, such as base64, isn't found: list that variable as well, or deny it.
 - **The log.** `gm secrets log` shows each secret and host the first time a run uses them together.
 - **People** get the real value, as before. To see what an agent's command gets, run it with `GITTEM_AGENT=test` set.
 

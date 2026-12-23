@@ -18,6 +18,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 use super::audit::audit;
+use super::copies;
 use super::protect::Protected;
 use super::proxy::{Log, client_config, provider, system_verifier, valid_now, verifier_from};
 use super::store::Item;
@@ -138,8 +139,8 @@ pub(super) fn plan(
     for d in &found {
         for i in given.values_mut() {
             for form in d.forms() {
-                if i.value == form || (form.len() >= 8 && i.value.contains(&form)) {
-                    i.value = i.value.replace(&form, &d.password.placeholder);
+                if let Some(v) = copies::replace(&i.value, &form, &d.password.placeholder) {
+                    i.value = v;
                 }
             }
         }

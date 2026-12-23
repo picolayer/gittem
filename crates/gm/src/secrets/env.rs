@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 
 use super::approval::{self, Ask};
 use super::audit::audit;
+use super::copies;
 use super::database::{self, Database, Databases};
 use super::envfile::{EnvFile, ambiguous};
 use super::protect::{Protected, protect};
@@ -103,7 +104,7 @@ fn hold_back(
         .filter_map(|(n, i)| Some((i.value.clone(), p.approval(n)?)))
         .collect();
     let needs = |i: &Item| {
-        let hits = asked.iter().filter(|(v, _)| i.value == *v || (v.len() >= 8 && i.value.contains(v)));
+        let hits = asked.iter().filter(|(v, _)| copies::holds(&i.value, v));
         hits.map(|(_, e)| *e).max()
     };
     let waiting: BTreeMap<String, Every> =

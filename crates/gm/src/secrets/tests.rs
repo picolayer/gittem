@@ -325,3 +325,26 @@ fn a_policy_with_a_broken_rule_is_refused() {
     }
     assert!(why("personal: [{ match: '^{STAGE}_(' }]").contains("personal"));
 }
+
+/// The same value inside a URL or JSON is written differently there.
+#[test]
+fn an_encoded_copy_is_protected_too() {
+    let p = Policy::parse(
+        "agents:\n  proxy: [{ name: PAY_KEY, hosts: [api.pay.example] }]\n  approve: [{ name: ASK_KEY }]\n",
+    )
+    .unwrap();
+    let all: BTreeMap<String, Item> = [
+        ("PAY_KEY", "pay/key+12=="),
+        ("PAY_URL", "https://x:pay%2Fkey%2B12%3D%3D@api.pay.example"),
+        ("PAY_JSON", r#"{"key":"pay\/key+12=="}"#),
+        ("ASK_KEY", "ask/key+34=="),
+        ("ASK_URL", "https://x:ask%2fkey%2b34==@api.ask.example"),
+    ]
+    .map(|(k, v)| (k.to_string(), synced(k, v)))
+    .into();
+    let g = env::given(all, &p, "development", "", Some(&Default::default()));
+    assert_eq!(g.waiting.keys().collect::<Vec<_>>(), ["ASK_KEY", "ASK_URL"]);
+    let ph = &g.protected[0].placeholder;
+    assert_eq!(g.items["PAY_URL"].value, format!("https://x:{ph}@api.pay.example"));
+    assert_eq!(g.items["PAY_JSON"].value, format!(r#"{{"key":"{ph}"}}"#));
+}
