@@ -31,6 +31,7 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
 import { duration, num, timeAgo } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
@@ -289,6 +290,8 @@ function Attention() {
 
 export function OverviewPage() {
   const nodesMap = useHub((s) => s.nodes)
+  // A hub has a machine at least, its own: keep its place, so the page doesn't jump.
+  const waiting = useHub((s) => !s.nodesLoaded && s.connection !== "down")
   const jobsMap = useHub((s) => s.jobs)
   const hasProjects = useHub((s) => s.hub?.projects !== undefined)
   const now = useNow(5000)
@@ -321,7 +324,11 @@ export function OverviewPage() {
           >
             Machines
           </SectionTitle>
-          {nodes.length === 0 ? (
+          {nodes.length === 0 && waiting ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Skeleton className="h-[232px] rounded-xl" />
+            </div>
+          ) : nodes.length === 0 ? (
             <Card className="border-dashed">
               <CardContent className="py-8 text-center text-sm text-muted-foreground">
                 No nodes yet. Join one with{" "}

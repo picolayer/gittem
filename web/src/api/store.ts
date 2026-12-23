@@ -5,7 +5,7 @@ import { notifies, onNotifies } from "@/lib/notify"
 
 import { api, ApiError, setApiHandlers, setApiProject } from "./client"
 import { openEventStream } from "./events"
-import { clearToken, initToken, setToken } from "./token"
+import { clearToken, setToken } from "./token"
 import type {
   CodeSummary,
   HubInfo,
@@ -62,6 +62,8 @@ interface State {
   connection: Connection
   hub: HubInfo | null
   nodes: Record<string, Node>
+  /** The hub has said which nodes there are. */
+  nodesLoaded: boolean
   jobs: Record<string, Job>
   logs: Record<string, JobLogLine[]>
   code: CodeSummary | null
@@ -396,6 +398,7 @@ export const useHub = create<State & Actions>()((set, get) => {
     connection: "connecting",
     hub: null,
     nodes: {},
+    nodesLoaded: false,
     jobs: {},
     logs: {},
     code: null,
@@ -428,7 +431,6 @@ export const useHub = create<State & Actions>()((set, get) => {
     start: () => {
       if (started) return
       started = true
-      initToken()
       set({ selectedProject: initProject() })
       void connect()
       pauseWhenHidden()
@@ -486,7 +488,10 @@ export const useHub = create<State & Actions>()((set, get) => {
       // After the project is known: worktrees are per project.
       loadWorktrees()
       if (nodes.status === "fulfilled") {
-        set({ nodes: Object.fromEntries(nodes.value.map((n) => [n.id, n])) })
+        set({
+          nodes: Object.fromEntries(nodes.value.map((n) => [n.id, n])),
+          nodesLoaded: true,
+        })
       }
       if (jobs.status === "fulfilled") {
         set({ jobs: Object.fromEntries(jobs.value.map((j) => [j.id, j])) })
