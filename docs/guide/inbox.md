@@ -55,6 +55,12 @@ gm inbox done 3f9a1c04
 gm inbox snooze 3f9a1c04 --for 4h
 ```
 
+## Desktop notifications
+
+Turn them on in **Settings → Desktop notifications**; your browser asks you to confirm. Only what is under **Now** makes one. It says what kind of thing it is and in which project, never the name of a secret, a command or a path, since others may see your screen. A click opens the inbox.
+
+They need a gittem tab, or the desktop app's window, to be open; it can be in the background. With several tabs open, one of them notifies. A browser allows them only on `localhost` or over https.
+
 ## What agents see
 
 An agent's [`inbox`](../reference/mcp.md#inbox) call, and `gm inbox` in an agent's shell, show the items about the branch checked out there and nothing else. An agent can't mark items done or snooze them: it fixes the cause, and the item closes.
@@ -63,3 +69,4 @@ An agent's [`inbox`](../reference/mcp.md#inbox) call, and `gm inbox` in an agent
 
 - Reviews others ask of you aren't listed yet: that would make each of the hub's requests to GitHub cost more.
 - The hub keeps 500 open items, and 200 closed ones for a week.
+- Notifications go to the browser and the desktop app only, not to Slack or a phone.

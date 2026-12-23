@@ -1,6 +1,7 @@
 import { create } from "zustand"
 
 import { errorText } from "@/lib/errors"
+import { notifies, onNotifies } from "@/lib/notify"
 
 import { api, ApiError, setApiHandlers, setApiProject } from "./client"
 import { openEventStream } from "./events"
@@ -323,24 +324,28 @@ export const useHub = create<State & Actions>()((set, get) => {
 
   /**
    * A browser allows six connections to a hub, and each tab's stream holds one, so a tab hidden
-   * for a while gives its own back. Shown again, it reconnects and reloads what it missed.
+   * for a while gives its own back. Shown again, it reconnects and reloads what it missed. The
+   * one tab that shows notifications stays connected.
    */
   const pauseWhenHidden = () => {
     let timer: number | undefined
+    const resume = () => {
+      if (!paused) return
+      paused = false
+      void connect()
+    }
+    onNotifies(resume)
     document.addEventListener("visibilitychange", () => {
       window.clearTimeout(timer)
       if (document.hidden) {
         timer = window.setTimeout(() => {
-          if (get().auth !== "ok") return
+          if (get().auth !== "ok" || notifies()) return
           paused = true
           window.clearTimeout(retryTimer)
           es?.close()
           es = null
         }, HIDDEN_MS)
-      } else if (paused) {
-        paused = false
-        void connect()
-      }
+      } else resume()
     })
   }
 

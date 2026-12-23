@@ -2,6 +2,7 @@ import { create } from "zustand"
 
 const HIDE_TESTS = "gittem.hideTests"
 const SHOW_PREVIEWS = "gittem.showPreviews"
+const NOTIFY = "gittem.notify"
 
 interface Prefs {
   /** Leave test files out of the code views (symbols, files, graph). */
@@ -13,6 +14,9 @@ interface Prefs {
    */
   showPreviews: boolean
   setShowPreviews: (v: boolean) => void
+  /** Show desktop notifications for what is urgent in the inbox. */
+  notify: boolean
+  setNotify: (v: boolean) => void
 }
 
 export const usePrefs = create<Prefs>((set) => ({
@@ -25,6 +29,11 @@ export const usePrefs = create<Prefs>((set) => ({
   setShowPreviews: (v) => {
     localStorage.setItem(SHOW_PREVIEWS, v ? "1" : "0")
     set({ showPreviews: v })
+  },
+  notify: localStorage.getItem(NOTIFY) === "1",
+  setNotify: (v) => {
+    localStorage.setItem(NOTIFY, v ? "1" : "0")
+    set({ notify: v })
   },
 }))
 

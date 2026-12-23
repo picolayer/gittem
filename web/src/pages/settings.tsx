@@ -6,6 +6,7 @@ import {
   GitPullRequestIcon,
   LogOutIcon,
 } from "lucide-react"
+import { toast } from "sonner"
 import { Link } from "react-router"
 
 import { useHub } from "@/api/store"
@@ -21,6 +22,7 @@ import { GithubUsageCard } from "@/components/app/github-usage"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { useTheme } from "@/components/theme-provider"
+import { askToNotify, canNotify } from "@/lib/notify"
 import { usePrefs } from "@/lib/prefs"
 import { getToken } from "@/api/token"
 import { Button } from "@/components/ui/button"
@@ -36,6 +38,42 @@ import { SOURCE_URL, VISION_URL } from "@/nav"
 import { cn } from "@/lib/utils"
 import { CONFIG_FILES } from "@/mock/platform"
 import { Pressable } from "@/components/ui/pressable"
+
+/** Off until turned on, and the browser asks too. */
+function NotifySetting() {
+  const on = usePrefs((p) => p.notify)
+  const setOn = usePrefs((p) => p.setNotify)
+  const possible = canNotify()
+  const blocked = possible && Notification.permission === "denied"
+  const change = async (v: boolean) => {
+    if (v && !(await askToNotify())) {
+      toast.error("This browser blocks notifications", {
+        description: "Allow them for this address in the browser's settings.",
+      })
+      return
+    }
+    setOn(v)
+  }
+  return (
+    <Label className="flex cursor-pointer items-start justify-between gap-4 font-normal">
+      <span className="flex flex-col gap-0.5">
+        <span>Desktop notifications</span>
+        <span className="text-xs text-muted-foreground">
+          {!possible
+            ? "This browser can't show them here: they need https or localhost."
+            : blocked
+              ? "Blocked for this address in the browser's settings."
+              : "Only for what is urgent in the Inbox: an agent waiting for your approval, a service that died, a full disk. Shown while a gittem tab is open."}
+        </span>
+      </span>
+      <Switch
+        checked={on && possible && !blocked}
+        disabled={!possible}
+        onCheckedChange={(v) => void change(v)}
+      />
+    </Label>
+  )
+}
 
 export function SettingsPage() {
   const hub = useHub((s) => s.hub)
@@ -107,6 +145,7 @@ export function SettingsPage() {
                 onCheckedChange={(v) => setShowPreviews(v)}
               />
             </Label>
+            <NotifySetting />
           </CardContent>
         </Card>
         <Card size="sm">

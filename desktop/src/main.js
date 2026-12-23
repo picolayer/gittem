@@ -309,8 +309,10 @@ if (!app.requestSingleInstanceLock()) {
   app.setName("gittem");
   app.on("second-instance", showWindow);
   app.whenReady().then(() => {
-    // The GUI needs no device permissions.
-    session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+    // The GUI needs no device permissions. It shows notifications once they are on in Settings.
+    session.defaultSession.setPermissionRequestHandler((_wc, perm, cb, details) =>
+      cb(perm === "notifications" && details.requestingUrl.startsWith(`${HUB}/`)),
+    );
     if (process.platform === "darwin" && !app.isPackaged) {
       const dock = nativeImage.createFromPath(path.join(__dirname, "..", "build", "icon.png"));
       if (!dock.isEmpty()) app.dock?.setIcon(dock);

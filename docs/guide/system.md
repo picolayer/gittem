@@ -50,6 +50,7 @@ A node runs a job in its `--workdir` if that is the project's checkout. Otherwis
 **What you see:**
 - **Hub:** name, version, the project folder, and a hint of the token (its first characters, never the whole token).
 - **Appearance:** light, dark or system theme, and **Show previews**, which turns preview pages and preview-only controls on or off (below).
+- **Desktop notifications:** off until you turn them on; only for what is [urgent in the inbox](inbox.md#desktop-notifications).
 - **Connect a coding agent:** the `claude mcp add gittem …` command for this hub, ready to copy. It includes this browser's token, so don't paste it anywhere public.
 - **Sign out:** forgets the token stored in this browser. You will need the hub URL with `?token=` again, or paste the token.
 
