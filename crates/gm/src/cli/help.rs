@@ -24,7 +24,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     ("CI and pull requests", &["wait", "ci", "github"]),
     ("Work in flight", &["worktree", "team", "inbox", "send"]),
-    ("This machine", &["run", "secrets", "services", "resources", "effects", "cache"]),
+    ("This machine", &["run", "secrets", "ext", "services", "resources", "effects", "cache"]),
     ("The hub", &["hub", "node", "mcp"]),
 ];
 

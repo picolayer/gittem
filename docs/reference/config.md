@@ -15,6 +15,7 @@ Every file under `.gittem/` is committed, so the whole team and every agent shar
 | [`.gittem/worktrees.yaml`](#worktreesyaml) | How a new worktree is set up: steps, copied files, ports, teardown | `gm worktree`, the hub | you |
 | [`.gittem/services.yaml`](#servicesyaml) | Local services: an API, a web app, a worker | `gm services`, `local_services`, the hub | you |
 | [`.gittem/secrets.yaml`](#secretsyaml) | Secrets policy: where secrets come from, stages, names, what agents may use | `gm secrets`, `gm run`, local services and jobs with a stage | you |
+| [`.gittem/extensions/<id>/gittem-extension.yaml`](#gittem-extensionyaml) | An [extension](../guide/extensions.md): a tool of the team's own, plugged into gittem | `gm ext`, `gm mcp`, the hub | you |
 | [`.gittem/quarantine.yaml`](#quarantineyaml) | Flaky tests that still run but don't block | `gm verify`, `gm ci quarantined`, `gm ci`, `ci_failure`, `ci_failed` events | `gm ci quarantine --write`, you |
 | [`.gittem/ci.yaml`](#ciyaml) | Which pull requests may skip CI jobs a verified result covers | `gm ci verified` | you |
 | [`.gittem/verified-keys`](#verified-keys) | Keys of the hubs CI trusts | `gm ci verified` | you, with `gm verified --key` |
@@ -552,6 +553,33 @@ agents:
 ```
 
 Agents use the policy as merged on the default branch, or a working copy a person trusted with `gm secrets trust`. Read by [`gm secrets`](cli.md#gm-secrets), [`gm run`](cli.md#gm-run), and local services, worktree steps and jobs that name a stage. With a policy in place, new worktrees don't copy `.env` files, unless `copy:` in [`worktrees.yaml`](#worktreesyaml) names them.
+
+## gittem-extension.yaml
+
+The manifest of an [extension](../guide/extensions.md), in `.gittem/extensions/<id>/`. `gm ext validate` checks it. Unknown fields are errors.
+
+| Key | Type | Default | |
+|---|---|---|---|
+| `id` | string | required | Lower-case words joined by `.` or `-`, at most 48 characters. The same as the folder's name |
+| `version` | string | required | `x.y.z` |
+| `description` | string | required | What it is for, in a sentence |
+| `runtime.command` | list | required | The program and its arguments. Runs in the extension's folder and speaks MCP over stdio. No argument may leave the folder (`..`) |
+| `runtime.build` | list of lists | none | Commands run once for a new version, before its first start |
+| `runtime.timeout` | integer | 60 | Seconds one call may take, at most 600 |
+| `permissions.network` | list | none | Hosts it talks to: `api.example.com`, `*.example.com`, `api.example.com:8443`. **Not enforced yet** |
+| `permissions.repo` | `none`, `read`, `write` | `none` | What it does with the repository's files. **Not enforced yet** |
+| `permissions.secrets` | list | none | Full names of the secrets it gets as environment variables |
+| `permissions.stage` | string | the policy's default | The stage those secrets are from |
+| `permissions.events` | list | none | Events it is told about |
+| `surfaces.mcp_tools` | boolean | `true` | List its tools among an agent's tools. `false`: agents reach them through the `gittem` tool |
+| `surfaces.hooks` | list of `{on, tool}` | none | The tool to call when an event happens. `on` has to be in `permissions.events` |
+| `agent.approval` | map of tool to `required` | none | Tools an agent's call to waits for a person's yes |
+
+Events: `worktree.created`, `worktree.removed`, `pr.opened`, `pr.merged`, `pr.closed`, `pr.reopened`, `pr.approved`, `pr.changes_requested`, `ci.passed`, `ci.failed`, `ci.finished`, `job.succeeded`, `job.failed`, `job.finished`.
+
+A tool with `approval: required` can't be a hook's: nobody is there to ask when an event happens.
+
+An extension is at most 2,000 files and 20 MB, without symbolic links. Files git ignores aren't part of it.
 
 ## quarantine.yaml
 

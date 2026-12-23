@@ -32,6 +32,7 @@ The pages of [gittem.com/docs](https://gittem.com/docs/), in the order its sideb
 - [Worktrees](guide/worktrees.md)
 - [Local services](guide/local-services.md)
 - [Secrets](guide/secrets.md)
+- [Extensions](guide/extensions.md)
 - [Resources on demand](guide/resources.md)
 - [Codebase map](guide/codebase.md)
 - [Health](guide/health.md)

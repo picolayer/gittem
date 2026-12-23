@@ -41,6 +41,7 @@ const GISTS: &[(&str, &str)] = &[
     ("design_system", "UI components, tokens and rules"),
     ("services", "deployable units and how they connect"),
     ("local_services", "start, stop and read this checkout's local services"),
+    ("extensions", "the team's own tools plugged into gittem: check one"),
     ("resources", "Docker and other software this machine runs for agents: start what you need"),
     ("secrets", "the secrets you can use, by name only"),
     ("worktrees", "make, list and remove worktrees"),

@@ -58,6 +58,7 @@ pub const CLI: &[(&str, Agent)] = {
         ("secrets approve", Only("a person answers what an agent asked for with `gm run --ask`")),
         ("secrets log", Tool("secrets")),
         ("secrets export", Only(VALUES)),
+        ("ext validate", Tool("extensions")),
         ("changelog diff", Tool("changelog")),
         ("changelog check", Tool("changelog")),
         ("changelog add", Tool("changelog")),
@@ -144,6 +145,7 @@ pub const BY_CLI: &[(&str, &str, &[&str])] = &[
     ("init", "", &["init"]),
     ("onboard", "", &["onboard"]),
     ("secrets", "log", &["secrets", "log"]),
+    ("extensions", "validate", &["ext", "validate"]),
     ("changelog", "release", &["changelog", "release"]),
     ("notes", "check", &["notes", "check"]),
     ("notes", "verify", &["notes", "verify"]),
@@ -173,6 +175,10 @@ const NEW: &[(&str, &str)] = &[
     (
         "cache",
         "The shared build cache. action: stats (what it holds and saved), run (run a command unless its outputs for exactly these inputs are already cached).",
+    ),
+    (
+        "extensions",
+        "The team's own tools plugged into gittem (.gittem/extensions/). action: validate (check an extension's manifest; runs nothing).",
     ),
     (
         "project_tools",

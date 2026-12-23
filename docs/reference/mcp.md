@@ -99,6 +99,7 @@ Tools in bold are listed by default.
 | [`verified`](#tools-made-of-commands) | Rules | The signed result `gm verify --record` kept for a commit. |
 | [`failures`](#tools-made-of-commands) | Rules | Your tests fail: whether each failure is your change's, fails on the base too, is flaky, or comes from this machine's setup. |
 | [`project_tools`](#tools-made-of-commands) | Rules | Which type checker, linter, formatter and test runner the project uses. |
+| [`extensions`](#tools-made-of-commands) | System | The team's own tools plugged into gittem: check one. |
 | [`sbom`](#tools-made-of-commands) | Health | A software bill of materials. |
 | [`cache`](#tools-made-of-commands) | System | The shared build cache: what it saved; run a command through it. |
 | [`init`](#tools-made-of-commands), [`onboard`](#tools-made-of-commands) | Hub | Start a project in a folder, or bring an existing repository into gittem. |
@@ -122,6 +123,7 @@ These tools, and some actions of others, run the `gm` command of the same name i
 | `project_tools` | [`gm tools`](cli.md#gm-tools) |
 | `sbom` | [`gm sbom`](cli.md#gm-sbom) |
 | `cache` with `action` `stats`, `run` | [`gm cache …`](cli.md#gm-cache) |
+| `extensions` with `action` `validate` | [`gm ext …`](cli.md#gm-ext) |
 | `init`, `onboard` | [`gm init`](cli.md#gm-init), [`gm onboard`](cli.md#gm-onboard) |
 | `notes` with `action` `check`, `verify`, `import` | [`gm notes …`](cli.md#gm-notes) |
 | `changelog` with `action` `release` | [`gm changelog release`](cli.md#gm-changelog) |

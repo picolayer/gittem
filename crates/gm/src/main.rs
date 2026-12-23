@@ -30,6 +30,7 @@ mod docs;
 mod down;
 mod dropped;
 mod effects;
+mod ext;
 mod failures;
 mod files;
 mod forge;
@@ -377,6 +378,7 @@ async fn run() -> anyhow::Result<()> {
             let root = up::git_root(&repo).unwrap_or(repo);
             std::process::exit(secrets::cli(&root, cmd).await?);
         }
+        Cmd::Ext { cmd, repo } => std::process::exit(ext::cli(&repo, cmd).await?),
         Cmd::Changelog { cmd, repo } => std::process::exit(changelog::run(&repo, cmd)?),
         Cmd::Docs { cmd, repo } => std::process::exit(docs::run(&repo, cmd)?),
         Cmd::Notes { cmd, repo } => std::process::exit(notes::run(&repo, cmd)?),

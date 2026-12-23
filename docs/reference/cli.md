@@ -923,6 +923,16 @@ gm run [--stage <S>] [--redact] [--ask <NAME>]... -- <command> [args...]
 
 For agents, `gm run` uses the policy as merged on the default branch. It refuses stages outside `agents.stages` and commands outside `agents.commands`, leaves out names matching `agents.deny`, and logs every use. The command also gets `GITTEM_SECRETS_STAGE`. A database under `agents.databases` is reached through gm, on a port of this machine. Names under `agents.proxy` hold a placeholder, and the command gets `HTTPS_PROXY` and certificate variables (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS` and others) for gm's [secrets proxy](../guide/secrets.md#protected-secrets-use-an-api-key-without-having-it).
 
+## `gm ext`
+
+The team's own tools, plugged into gittem as [extensions](../guide/extensions.md) in `.gittem/extensions/`.
+
+```
+gm ext validate [<ID or FOLDER>] [--json]    check a manifest: runs nothing. Default: every extension
+```
+
+All take `--repo <PATH>` (default `.`). `validate` exits with 1 when a manifest has a problem.
+
 ## `gm services`
 
 This checkout's local services from `.gittem/services.yaml`, run by the hub with their secrets stage. See [the guide](../guide/local-services.md).

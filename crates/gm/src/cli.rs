@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-use crate::{changelog, context_cli, docs, inbox_cli, mcp, notes, secrets, services_cli, worktree};
+use crate::{changelog, context_cli, docs, ext, inbox_cli, mcp, notes, secrets, services_cli, worktree};
 
 mod args;
 pub(super) mod ci;
@@ -376,6 +376,17 @@ pub(super) enum Cmd {
     Secrets {
         #[command(subcommand)]
         cmd: secrets::Cmd,
+        #[arg(long, default_value = ".", global = true, value_parser = folder)]
+        repo: PathBuf,
+    },
+    /// The team's own tools, plugged into gittem.
+    ///
+    /// Extensions: a folder in .gittem/extensions/ with a manifest and a program that speaks MCP
+    /// over stdio. Its tools reach agents, this command line and the hub's events, once a person
+    /// trusted it.
+    Ext {
+        #[command(subcommand)]
+        cmd: ext::Cmd,
         #[arg(long, default_value = ".", global = true, value_parser = folder)]
         repo: PathBuf,
     },
