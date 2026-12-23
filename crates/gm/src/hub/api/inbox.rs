@@ -32,6 +32,14 @@ pub(super) async fn list(State(hub): State<SharedHub>, headers: HeaderMap, Query
         "all" => None,
         s => return err(StatusCode::BAD_REQUEST, format!("unknown state `{s}`: open, snoozed, done or all")),
     };
+    let mut late = false;
+    for p in hub.projects() {
+        late |= super::work::current_conflicts(&hub, &p.id).await;
+    }
+    if late {
+        let h = hub.clone();
+        let _ = tokio::task::spawn_blocking(move || crate::hub::inbox::refresh(&h)).await;
+    }
     let in_state = |i: &crate::hub::inbox::Item| want.is_none_or(|w| i.state() == w);
     let agent = request_agent(&headers);
     let cwd = q.cwd.as_deref().filter(|c| !c.is_empty());

@@ -265,6 +265,19 @@ impl ForgeCache {
         }
     }
 
+    /// Read the pull requests of these branches again if what is known is older than the hub
+    /// keeps it while someone uses it; 3 s at most. Returns whether they were read.
+    pub async fn catch_up(&self, project: &str, path: &Path, branches: Vec<String>) -> bool {
+        let late = |g: &HashMap<String, BranchPulls>| g.get(project).is_some_and(|(at, ..)| at.elapsed() > TTL * 2);
+        let key = format!("branches:{project}");
+        if !late(&self.branches.lock().unwrap()) || !self.loading.lock().unwrap().insert(key.clone()) {
+            return false;
+        }
+        let (this, project, path) = (self.clone(), project.to_string(), path.to_path_buf());
+        let load = tokio::spawn(async move { this.load_branches(&project, &path, branches, &key).await });
+        tokio::time::timeout(Duration::from_secs(3), load).await.is_ok()
+    }
+
     async fn load_branches(&self, project: &str, path: &Path, branches: Vec<String>, key: &str) {
         if let Ok(m) = pulls_for_branches(path, &branches).await {
             self.branches.lock().unwrap().insert(project.to_string(), (Instant::now(), branches, m));

@@ -461,6 +461,8 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
         return a;
     };
     a.project = Some(p.id.clone());
+    // The first question after a while. Hooks wait 3 s at most.
+    hub.usage.wait_for_conflicts(&p.id, std::time::Duration::from_millis(1500));
     let Some(idx) = p.index() else {
         a.ms = t.elapsed().as_millis() as u64;
         return a;

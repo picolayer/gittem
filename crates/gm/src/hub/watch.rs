@@ -48,7 +48,7 @@ const DIAG_QUIET: Duration = Duration::from_millis(400);
 /// The worktree list is read again this often where events say when it changes, and elsewhere.
 const RELIST: Duration = Duration::from_secs(300);
 const RELIST_BLIND: Duration = Duration::from_secs(30);
-/// Pull requests are linked again this often.
+/// Pull requests are linked again this often while someone uses the hub.
 const RELINK: Duration = Duration::from_secs(30);
 /// A worktree nothing was heard from is looked at after this long, in case an event was missed.
 const RECHECK: Duration = Duration::from_secs(30 * 60);
@@ -306,7 +306,8 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             if !p.listing && (todo.list.remove(&p.id) || p.listed_at.elapsed() >= every) {
                 w.list(p);
             }
-            if p.relinked_at.elapsed() >= RELINK && !p.wts.is_empty() {
+            let every = if hub.in_use(&p.id) { RELINK } else { RELIST };
+            if p.relinked_at.elapsed() >= every && !p.wts.is_empty() {
                 // Nothing changed on disk; PRs may have on GitHub (merged, checks finished).
                 p.relinked_at = Instant::now();
                 let (h, rt, id, root, br) = (hub.clone(), rt.clone(), p.id.clone(), p.root.clone(), branches(&p.wts));

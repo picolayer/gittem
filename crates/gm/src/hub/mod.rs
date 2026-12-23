@@ -24,6 +24,7 @@ pub mod projects;
 pub mod state;
 pub mod team;
 mod team_api;
+mod usage;
 pub mod watch;
 mod watch_tree;
 pub mod watches;
@@ -277,7 +278,10 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
 
 async fn auth(State(hub): State<SharedHub>, req: Request, next: Next) -> Response {
     match authorized(&req, &hub.token) {
-        Ok(()) => next.run(req).await,
+        Ok(()) => {
+            hub.usage.asked();
+            next.run(req).await
+        }
         Err(why) => (StatusCode::UNAUTHORIZED, axum::Json(serde_json::json!({ "error": why }))).into_response(),
     }
 }

@@ -19,7 +19,12 @@ pub(super) async fn worktrees_view(State(hub): State<SharedHub>, Query(q): Query
         Err(e) => return project_err(e),
     };
     let mut wts = hub.worktrees(&p.id);
-    // Pull requests come from the forge cache, which refreshes on its own schedule.
+    // Pull requests come from the forge cache, which refreshes on its own schedule: slowly while
+    // nobody uses the hub.
+    let branches = wts.iter().filter(|w| !w.main).filter_map(|w| w.branch.clone()).collect();
+    if hub.forge.catch_up(&p.id, &p.path, branches).await {
+        crate::hub::worktrees::link_prs(&mut wts, &hub.forge.known_pulls(&p.id));
+    }
     // Pull requests are linked by the watcher; fill gaps from what the forge cache already knows.
     if wts.iter().any(|w| w.pr.is_none()) {
         let mut known = wts.clone();
@@ -46,11 +51,20 @@ pub(super) struct ConflictQ {
     summary: bool,
 }
 
+/// The report isn't kept current while nobody uses the hub: whoever comes back waits for it.
+/// Returns whether it had to be made.
+pub(super) async fn current_conflicts(hub: &SharedHub, project: &str) -> bool {
+    let (h, id) = (hub.clone(), project.to_string());
+    let wait = std::time::Duration::from_secs(10);
+    tokio::task::spawn_blocking(move || h.usage.wait_for_conflicts(&id, wait)).await.unwrap_or(false)
+}
+
 pub(super) async fn conflicts_view(State(hub): State<SharedHub>, Query(q): Query<ConflictQ>) -> Response {
     let p = match hub.project(q.project.as_deref()) {
         Ok(p) => p,
         Err(e) => return project_err(e),
     };
+    current_conflicts(&hub, &p.id).await;
     let Some(rep) = hub.conflicts_for(&p.id) else {
         return Json(json!({ "project": p.id, "pending": true, "computed_at": 0, "work": [], "overlaps": [], "hotspots": [], "in_flight": {} })).into_response();
     };
@@ -153,6 +167,7 @@ pub(super) async fn attention(State(hub): State<SharedHub>, Query(q): Query<Proj
         Err(e) => return project_err(e),
     };
     let id = p.id.clone();
+    current_conflicts(&hub, &id).await;
     let wait = std::time::Duration::from_millis(400);
     let n = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_u64()).unwrap_or(0);
     let len = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_array()).map(|a| a.len()).unwrap_or(0);
@@ -315,6 +330,7 @@ pub(super) async fn elsewhere(State(hub): State<SharedHub>, Query(q): Query<Else
         Ok(p) => p,
         Err(e) => return project_err(e),
     };
+    current_conflicts(&hub, &p.id).await;
     let rep = hub.conflicts.lock().unwrap().get(&p.id).cloned();
     let uses = tokio::task::spawn_blocking(move || {
         crate::hub::conflicts::breaks::elsewhere(rep.as_deref(), std::path::Path::new(&q.path), &q.name)

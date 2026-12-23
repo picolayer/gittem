@@ -901,7 +901,8 @@ pub fn spawn(hub: SharedHub) {
         .ok();
 }
 
-/// Keep each project's conflict report current: recomputed when its inputs change.
+/// Keep each project's conflict report current: recomputed when its inputs change, or, while
+/// nobody uses the hub, when someone comes back (see [`super::usage`]).
 pub fn spawn_conflicts(hub: SharedHub) {
     std::thread::Builder::new()
         .name("gm-conflicts".into())
@@ -909,6 +910,7 @@ pub fn spawn_conflicts(hub: SharedHub) {
             let mut sigs: HashMap<String, String> = HashMap::new();
             std::thread::sleep(Duration::from_secs(5));
             loop {
+                let mut behind = HashSet::new();
                 for p in hub.projects() {
                     // A context-quality snapshot a day, even when nobody opens the page.
                     let today = super::context_quality::day_of(crate::sysdetect::now_ms());
@@ -936,6 +938,11 @@ pub fn spawn_conflicts(hub: SharedHub) {
                     if sigs.get(&p.id) == Some(&sig) {
                         continue;
                     }
+                    // The first report is made in any case: it's what later ones are compared with.
+                    if sigs.contains_key(&p.id) && !hub.in_use(&p.id) {
+                        behind.insert(p.id.clone());
+                        continue;
+                    }
                     let idx = p.index();
                     let defined = |n: &str| idx.as_ref().map_or(0, |i| i.definitions_named(n));
                     let rep = super::conflicts::compute(&p.id, &p.path, base.as_deref(), &wts, &pulls, &defined);
@@ -950,7 +957,8 @@ pub fn spawn_conflicts(hub: SharedHub) {
                     sigs.insert(p.id.clone(), sig);
                     hub.set_conflicts(&p.id, rep);
                 }
-                std::thread::sleep(Duration::from_secs(15));
+                hub.usage.conflicts_behind(behind);
+                hub.usage.sleep(Duration::from_secs(15));
             }
         })
         .ok();

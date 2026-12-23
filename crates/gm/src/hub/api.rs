@@ -304,12 +304,13 @@ fn checkout_for(
 
 async fn events(State(hub): State<SharedHub>) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
     let rx = hub.events.subscribe();
-    let stream = futures_util::stream::unfold(rx, |mut rx| async move {
+    let looking = super::usage::Looking::at(&hub);
+    let stream = futures_util::stream::unfold((rx, looking), |(mut rx, looking)| async move {
         loop {
             match rx.recv().await {
                 Ok(ev) => {
                     let e = SseEvent::default().event(ev.name).data(ev.data.to_string());
-                    return Some((Ok(e), rx));
+                    return Some((Ok(e), (rx, looking)));
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(_) => return None,

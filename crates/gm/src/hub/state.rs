@@ -247,6 +247,8 @@ pub struct Hub {
     pub hooks: super::ext_hooks::Hooks,
     /// The extensions that run.
     pub extensions: crate::ext::Pool,
+    /// Whether anyone looks, for work only worth doing then.
+    pub usage: super::usage::Usage,
 }
 
 pub type SharedHub = Arc<Hub>;
@@ -282,6 +284,7 @@ impl Hub {
             context: Default::default(),
             hooks: Default::default(),
             extensions: Default::default(),
+            usage: Default::default(),
             effects: crate::effects::Store::open(projects_file.as_ref().map(|p| p.with_file_name("hub-effects.json"))),
             inbox: super::inbox::Inbox::open(projects_file.as_ref().map(|p| p.with_file_name("hub-inbox.json"))),
             feedback: super::feedback::Feedback::open(
