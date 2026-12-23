@@ -63,7 +63,7 @@ fn step_path(root: &Path) -> String {
 
 fn run_one(root: &Path, s: &Step, tmp: &Path, timeout: Duration) -> (Option<i32>, bool, String, f64) {
     let t = Instant::now();
-    let script = clean_tree_checks(root, &s.command.clone().unwrap_or_default());
+    let script = clean_tree_checks(root, &super::repo_checks::script(s));
     let mut c = match s.shell.as_str() {
         "sh" => {
             let mut c = Command::new("sh");

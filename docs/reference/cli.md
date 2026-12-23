@@ -18,6 +18,7 @@ gm <COMMAND>
 | [`gm wait`](#gm-wait) | Block until something happens to a PR or branch |
 | [`gm ci`](#gm-ci) | Why CI failed: the failing tests and the log lines around them. `gm ci report`: where the time goes between push and merge. `gm ci flaky`: tests that pass on a re-run. `gm ci times`: where a run's time goes, and uneven shards. `gm ci verified`: skip a CI job a trusted hub verified. `gm ci escapes`: failures on the default branch the PRs' checks missed. `gm ci quarantine`, `gm ci quarantined`: flaky tests that don't block |
 | [`gm github`](#gm-github) | What the hub uses of GitHub's request limits; connect a GitHub App, with a limit of its own |
+| [`gm generate`](#gm-generate) | Regenerate the generated files a change makes stale, in order; `--check` names them |
 | [`gm check`](#gm-check) | Verify the enforced rules in `.gittem/checks.yaml` |
 | [`gm tools`](#gm-tools) | The project's type checker, linter, formatter, tests and coverage per language |
 | [`gm diag`](#gm-diag) | Type-check and lint, showing only the problems the change introduced |
@@ -667,6 +668,37 @@ The base is checked once per commit, in a snapshot under `~/.gittem/base/`, and 
 
 The hub does the same continuously for every worktree it watches, with type checkers kept running (`tsc --watch`, `ty --watch`). After an edit, the new report is ready in 2–3 s instead of minutes. Agents read it with the MCP tool [`diagnostics`](mcp.md#diagnostics).
 
+## `gm generate`
+
+```
+gm generate [NAME…] [--all] [--check | --list] [--base REF] [--repo DIR] [--json]
+```
+
+Runs the generators whose inputs the change touches, each after the ones that write what it reads. They come from [`.gittem/generate.yaml`](config.md#generateyaml) and from the configuration of common ones (buf, sqlc, GraphQL Code Generator, OpenAPI clients, Prisma).
+
+```
+$ gm generate
+api-schema: python3 -m library.export_schema (the branch changes `api/library/books.py`)
+api-client: openapi-typescript ../api/openapi.json -o src/api.ts (the branch changes `api/openapi.json`)
+api-schema: wrote `api/openapi.json` in 0.4s
+api-client: wrote `web/src/api.ts` in 0.8s
+```
+
+What each one read and wrote is recorded in the worktree's git folder, so it runs again only when one of them differs. One that hasn't run in this worktree runs when the branch changed its inputs or outputs since the base. `NAME` runs that one whatever its state, after those it needs; `--all` runs every one. A file it writes that isn't in its `outputs` is named. When one fails, those that read its outputs don't run.
+
+`--list` shows each generator in order, with its command, inputs, outputs, whether it has to run and why, or why gittem can't run it.
+
+**`--check`** changes nothing: it runs what the change needs, compares, puts every file back, and exits 1 naming the stale files and the generator:
+
+```
+$ gm generate --check
+api-client: `web/src/api.ts` is out of date (the branch changes `api/openapi.json`). Run `gm generate` and commit what it writes.
+```
+
+[`gm verify`](#gm-verify) runs it when the change reaches a generator, unless a CI step does. Files git ignores are written but never out of date, since nobody commits them. A recognized generator whose program isn't installed is said not to have run, and doesn't fail the check; a declared one does. A generator that writes something different each time (a timestamp) is always out of date: make it stop.
+
+`gm check` reports a generated file [edited by hand](checks.md#generated-files). The MCP tool is [`generate`](mcp.md#tools-made-of-commands).
+
 ## `gm verify`
 
 Runs what CI would run for this change, in this worktree, before the push. It reads the GitHub Actions workflows and keeps the jobs a pull request with this change would start. Those are workflows that run on pull requests or on pushes to any branch, and whose `paths` filters the change matches. With no changes against the base, there is nothing for CI to check, so it plans and runs nothing.
@@ -680,7 +712,7 @@ Each step is one of these kinds:
 
 | Kind | What happens |
 |---|---|
-| `check` | Lint, format and type checks (`ruff`, `mypy`, `cargo clippy`, `eslint`, `tsc`, `pre-commit`, …). They run as CI writes them. `pre-commit/action` runs on the changed files only. After CI's steps come the repository's own: the `kind: command` checks in [`.gittem/checks.yaml`](checks.md) whose `paths` the change touches, and its pre-commit hooks on the changed files when no workflow runs them (with `prek` when that's the one installed). |
+| `check` | Lint, format and type checks (`ruff`, `mypy`, `cargo clippy`, `eslint`, `tsc`, `pre-commit`, …). They run as CI writes them. `pre-commit/action` runs on the changed files only. After CI's steps come the repository's own: the `kind: command` checks in [`.gittem/checks.yaml`](checks.md) whose `paths` the change touches, its pre-commit hooks on the changed files when no workflow runs them (with `prek` when that's the one installed), and [`gm generate --check`](#gm-generate) when the change reaches a generator. |
 | `test` | Narrowed to the tests the change reaches, as [`gm test --affected`](#gm-test) finds them. `pytest` gets the affected test files under the paths it was given, and coverage floors are dropped. `go test` gets the affected packages, `cargo test` and `cargo nextest` the affected crates, and `vitest` and `jest` the affected test files, including through a package script that runs one of them. `tox` and `nox` get the affected test files after `--` when their config passes `{posargs}` on, and `tox --installpkg` of another job's build is dropped, so tox builds the package itself. A step that reaches no affected test doesn't run. Other runners run as written. When the change can affect every test (dependencies, test config), the step runs whole. |
 | `build`, `run` | Run as written. |
 | `setup` | Installs, checkouts, caches, toolchains and version managers (`nvm use`, `pnpm runtime set`). Left out: this worktree is assumed ready. `--setup` runs the install commands too. |

@@ -43,6 +43,7 @@ pub const CLI: &[(&str, Agent)] = {
         ("verify", Tool("verify")),
         ("verified", Tool("verified")),
         ("base", Tool("base")),
+        ("generate", Tool("generate")),
         ("check", Tool("check_changes")),
         ("tools", Tool("project_tools")),
         ("diag", Tool("diagnostics")),
@@ -144,6 +145,7 @@ pub const BY_CLI: &[(&str, &str, &[&str])] = &[
     ("verified", "", &["verified"]),
     ("failures", "", &["failures"]),
     ("base", "", &["base"]),
+    ("generate", "", &["generate"]),
     ("sbom", "", &["sbom"]),
     ("cache", "stats", &["cache", "stats"]),
     ("cache", "run", &["cache", "run"]),
@@ -175,6 +177,10 @@ const NEW: &[(&str, &str)] = &[
     (
         "base",
         "How far your branch is behind its base (the branch it started from; the hub keeps it fetched), the files changed on both sides, and whether to rebase now, with the command. flags: [\"--refresh\"] fetches first; a ref measures against it instead.",
+    ),
+    (
+        "generate",
+        "Bring generated files up to date with your change: run it after you change a schema, a .proto, an API definition or anything else a generator reads, instead of editing what it writes. It runs only the generators whose inputs changed, in order, and says which files they wrote. flags: [\"--list\"] shows the generators, their inputs, outputs and state; [\"--check\"] changes nothing and names what is out of date; a generator's name runs that one.",
     ),
     ("verified", "The signed result `gm verify --record` kept for a commit, and whether its signature checks out."),
     (

@@ -446,6 +446,47 @@ teardown: ["docker compose down"]
 
 Agents read this file from the default branch on `origin`, as does the hub for `setup_new`. People read the working copy.
 
+## generate.yaml
+
+The generators of the repository: commands that write files others read (API clients, protobuf code, database models). [`gm generate`](cli.md#gm-generate) runs the ones a change needs.
+
+```yaml
+# .gittem/generate.yaml
+generators:
+  - name: api-schema                      # unique
+    run: python3 -m library.export_schema # runs with sh, in `dir`
+    dir: api                              # default: the repository's root
+    inputs: ['library/**/*.py']           # files, folders or globs, relative to `dir`; `!` leaves some out
+    outputs: [openapi.json]               # the same
+  - name: api-client
+    run: openapi-typescript ../api/openapi.json -o src/api.ts
+    dir: web
+    inputs: [../api/openapi.json]         # another one's output: this one runs after it
+    outputs: [src/api.ts]
+    stage: dev                            # optional: run with this secrets stage
+detect: true                              # default: also use the ones recognized below
+skip: [buf]                               # recognized ones to leave out, by name
+```
+
+- **Order** comes from the files: a generator that reads what another writes runs after it. A cycle is an error that names the files.
+- **What counts as an input** besides `inputs`: the command itself, and any file it names (`python3 scripts/gen.py`). A generator's own outputs never count.
+- **`node_modules/.bin` and `.venv/bin`** of `dir` and the folders above it come first on `PATH`.
+- **Agents** use the file as it is on the default branch, as with [worktrees.yaml](#worktreesyaml): a branch can't give itself a command to run. `gm generate` says when the checkout's differs.
+
+**Recognized without the file**, from their own configuration:
+
+| Generator | Found by |
+|---|---|
+| buf | `buf.gen.yaml`, and each plugin's `out` |
+| sqlc | `sqlc.yaml` or `sqlc.json`, versions 1 and 2 |
+| GraphQL Code Generator | `codegen.yml`, `codegen.ts` and their kin, in a package that depends on `@graphql-codegen/cli` |
+| OpenAPI Generator | the generators in `openapitools.json` |
+| openapi-typescript | a script in `package.json` that runs it with `-o` |
+| Prisma | a schema whose generator has an `output` in the repository |
+| sqlacodegen | a line that runs it in a Makefile, justfile, Taskfile or `pyproject.toml`. It reads a running database, so it's listed and not run |
+
+One that reads its schema from a URL, or whose outputs aren't written out in its configuration, is listed with the reason and not run: declare it here. Folders of tests, fixtures, examples and vendored code are left out. A declared generator takes the place of a recognized one with the same name or the same output.
+
 ## services.yaml
 
 Local services the hub runs for a checkout. Unknown keys are errors, so a typo doesn't turn into a service without its secrets. The [local services guide](../guide/local-services.md) shows them in use.

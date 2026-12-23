@@ -182,8 +182,9 @@ pub(super) fn edit(
     let Here { hub, p, idx, root } = here;
     if let Some((line, do_not_edit)) = generated(root, rel) {
         if do_not_edit {
+            let writer = crate::generate::edited::writer(root, rel).map(|w| format!(" Here {w}.")).unwrap_or_default();
             return Some(format!(
-                "`{rel}` is generated and says not to edit it (\"{line}\"). Change what it's generated from and run its generator instead. If it really must be edited by hand, ask the user."
+                "`{rel}` is generated and says not to edit it (\"{line}\"). Change what it's generated from and run its generator instead.{writer} If it really must be edited by hand, ask the user."
             ));
         }
         items.push(Item {

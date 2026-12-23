@@ -29,6 +29,8 @@ Checks (see README.md for what each one asserts):
             refused, check_changes without a checks file, and files a long line used to drop
   migrations  two branches that add a migration after the same one, planted and told to both; nothing
             said of the repository's own history or of timestamped migrations
+  generate  two generators planted, one reading the other's output: run in order, only when a
+            change needs them, named when stale or edited by hand, the tree put back by a check
   ready     whether open pull requests are ready to merge (AS16; GitHub, read-only)
   failures  whether failing tests are the change's (AS12; GitHub Actions, read-only)
 
@@ -62,7 +64,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "dropped", "ci", "env-import", "references", "deploys", "migrations", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "dropped", "ci", "env-import", "references", "deploys", "migrations", "generate", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -1599,6 +1601,70 @@ def check_migrations(gm, work, name, r, port):
     return res
 
 
+GENERATE = ["django", "gin", "vite", "mastodon", "vscode"]
+GENERATORS = """generators:
+  - name: contents
+    run: sort gm-bench/names.txt > gm-bench/contents.md
+    inputs: [gm-bench/names.txt]
+    outputs: [gm-bench/contents.md]
+  - name: names
+    run: grep -v '^#' README* | wc -l | tr -d ' ' > gm-bench/names.txt; ls README* >> gm-bench/names.txt
+    inputs: ['README*']
+    outputs: [gm-bench/names.txt]
+"""
+
+
+def check_generate(gm, work, name, r):
+    """`contents` is declared first and reads what `names` writes from the repository's README."""
+    src = pristine(work, name, r)
+    run = work / "run" / STAMP / name / "generate"
+    run.mkdir(parents=True, exist_ok=True)
+    main = run / "main"
+    sh(["git", "clone", "-q", "--shared", str(src), str(main)])
+    env = dict(os.environ, GITTEM_HOME=str(run / "home"), GITTEM_HUB="http://127.0.0.1:9", GITTEM_FETCH="off", RUST_LOG="warn")
+
+    def go(*args):
+        t = time.time()
+        p = subprocess.run([gm, *args, "--json"], cwd=main, env=env, capture_output=True, text=True)
+        return json.loads(p.stdout), p.returncode, (time.time() - t) * 1000
+
+    states = lambda v: {g["name"]: g["status"] for g in v["generators"]}
+    recognized, _, ms = go("generate", "--list")
+    (main / ".gittem").mkdir(exist_ok=True)
+    (main / "gm-bench").mkdir()
+    (main / ".gittem/generate.yaml").write_text(GENERATORS + "detect: false\n")
+    # An agent may be running this: it gets the default branch's file, so that is where it goes.
+    git(main, "checkout", "-q", "-B", r["branch"])
+    for cmd in re.findall(r"run: (.*)", GENERATORS)[::-1]:
+        sh(["sh", "-c", cmd], cwd=main)
+    git(main, "add", "-f", ".gittem/generate.yaml", "gm-bench")
+    git(main, "-c", "user.name=gm bench", "-c", "user.email=bench@example.invalid", "commit", "-q", "-m", "bench: generators")
+    git(main, "update-ref", f"refs/remotes/origin/{r['branch']}", "HEAD")
+    git(main, "checkout", "-q", "-b", "gm-work")
+    steps = {}
+    readme = sorted(p for p in main.glob("README*") if p.is_file())[0]
+    other = next(main / f for f in git(main, "ls-files").splitlines() if not f.startswith(("README", "gm-bench", ".gittem")) and (main / f).is_file())
+    with open(other, "a") as f:
+        f.write("\n")
+    steps["nothing for an unrelated edit"] = states(go("generate", "--list")[0]) == {"names": "current", "contents": "current"}
+    with open(readme, "a") as f:
+        f.write("\ngm bench\n")
+    before = git(main, "status", "--porcelain")
+    v, code, check_ms = go("generate", "--check")
+    steps["stale named"] = code == 1 and states(v) == {"names": "stale", "contents": "stale"}
+    steps["tree put back"] = git(main, "status", "--porcelain") == before
+    v, code, _ = go("generate")
+    steps["in order"] = code == 0 and [g["name"] for g in v["generators"]] == ["names", "contents"] and states(v) == {"names": "generated", "contents": "generated"}
+    steps["then current"] = go("generate", "--check")[1] == 0
+    git(main, "checkout", "-q", "--", str(readme.relative_to(main)), "gm-bench")
+    with open(main / "gm-bench/contents.md", "a") as f:
+        f.write("by hand\n")
+    hits = [v["path"] for c in go("check")[0]["checks"] if c["id"] == "generated-files" for v in c["violations"]]
+    steps["hand edit named"] = hits == ["gm-bench/contents.md"]
+    return {"repo": name, "recognized": [g["name"] for g in recognized["generators"]], "list_ms": ms, "check_ms": check_ms,
+            "failed": [k for k, ok in steps.items() if not ok], "pass": all(steps.values())}
+
+
 def check_ci(gm, work, name, r):
     """`gm ci check` on the repository's own workflows, then on a copy with one gap of each kind
     planted. Every finding on the pinned commit was read by hand: CI_FALSE has the ones that are wrong."""
@@ -1921,6 +1987,12 @@ def md_summary(results):
         for x in mg:
             L.append(f"| {x['repo']} | {x['migrations']} ({x['folders']}) | {len(x['said'])} | {len(x['wrong']) or 'none'} | {'none planted, ' if not x['planted'] else ''}{len(x['found'])} found | {x['told']} | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
         L.append("")
+    gg = [x for x in results.get("generate", []) if x]
+    if gg:
+        L += ["### Generated code", "", "| repo | recognized | gm generate --list | --check, two stale | went wrong | pass |", "|---|---|---|---|---|---|"]
+        for x in gg:
+            L.append(f"| {x['repo']} | {', '.join(x['recognized']) or 'none'} | {x['list_ms']:.0f} ms | {x['check_ms']:.0f} ms | {', '.join(x['failed']) or 'nothing'} | {'yes' if x['pass'] else '**no**'} |")
+        L.append("")
     cc = [x for x in results.get("ci", []) if x]
     if cc:
         L += ["### Gaps in CI", "", "| repo | workflows | files a job checks | findings | false | planted found | extra | time | pass |", "|---|---|---|---|---|---|---|---|---|"]
@@ -1979,7 +2051,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "dropped", "ci", "env_import", "references", "deploys", "migrations", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "dropped", "ci", "env_import", "references", "deploys", "migrations", "generate", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -2003,7 +2075,7 @@ def main():
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
     results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "code": [], "incidents": [], "dropped": [], "ci": [], "env_import": [], "references": [],
-               "deploys": [], "migrations": [], "forge": [], "errors": []}
+               "deploys": [], "migrations": [], "generate": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
     free = list(ports)
@@ -2060,6 +2132,8 @@ def main():
             steps.append(("references", lambda p: check_references(gm, work, name, r, p, rng)))
         if "deploys" in feats:
             steps.append(("deploys", lambda p: check_deploys(gm, work, name, r, rng)))
+        if "generate" in feats and name in GENERATE:
+            steps.append(("generate", lambda p: check_generate(gm, work, name, r)))
         if "migrations" in feats and name in MIGRATIONS:
             steps.append(("migrations", lambda p: check_migrations(gm, work, name, r, p)))
         fz = [f for f in ("ready", "failures") if f in feats]

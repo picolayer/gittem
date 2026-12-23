@@ -20,7 +20,12 @@ pub fn render(r: &CheckReport) -> String {
                 }
             }
         }
-        return o;
+        if r.checks.is_empty() {
+            for n in &r.notes {
+                let _ = writeln!(o, "note: {n}");
+            }
+            return o;
+        }
     }
     let scope = match (r.mode, &r.changed_files) {
         (Mode::Change, Some(ch)) => {

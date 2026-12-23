@@ -14,6 +14,7 @@ export type CheckKind =
   | "commit_message"
   | "change_together"
   | "code"
+  | "generated"
 
 export interface CheckDef {
   id: string
@@ -112,6 +113,21 @@ export interface SuggestedCheck {
 }
 
 /** The known violations a check has left (/api/checks/known). */
+/** A code generator, from /api/generators. Paths are from the repository's root. */
+export interface Generator {
+  name: string
+  run: string
+  dir: string
+  /** The file that sets it up. */
+  from: string
+  inputs: string[]
+  outputs: string[]
+  /** Generators that write what it reads. */
+  after: string[]
+  status: "current" | "needed" | "cannot"
+  why?: string
+}
+
 export interface KnownViolations {
   id: string
   count: number

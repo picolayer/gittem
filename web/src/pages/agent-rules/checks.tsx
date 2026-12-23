@@ -38,6 +38,7 @@ import { duration, num } from "@/lib/format"
 import { useCopy } from "@/lib/copy"
 import { cn } from "@/lib/utils"
 import { Pressable } from "@/components/ui/pressable"
+import { Generators } from "./generated"
 
 const KIND_LABEL: Record<CheckResult["kind"], string> = {
   forbid_pattern: "forbidden pattern",
@@ -51,6 +52,7 @@ const KIND_LABEL: Record<CheckResult["kind"], string> = {
   commit_message: "commit message",
   change_together: "comes with",
   code: "code shape",
+  generated: "generated files",
 }
 
 const HOOK = `#!/bin/sh
@@ -533,7 +535,7 @@ export function ChecksTab({
         </div>
       )}
 
-      {r && !r.config_found && (
+      {r && !r.config_found && r.checks.length === 0 && (
         <EmptyState icon={ShieldCheckIcon} title="No enforced rules yet">
           Agents can skip a sentence in CLAUDE.md; they can't skip a check. Add{" "}
           <Mono>.gittem/checks.yaml</Mono> to verify rules like "no console.log
@@ -579,7 +581,7 @@ export function ChecksTab({
         </div>
       )}
 
-      {r && r.config_found && (
+      {r && (r.config_found || r.checks.length > 0) && (
         <div className="flex flex-col gap-3">
           <SectionTitle
             right={
@@ -634,6 +636,8 @@ export function ChecksTab({
           ))}
         </ul>
       )}
+
+      <Generators projectId={projectId} nonce={nonce} />
 
       {!!known.data?.known.length && <Known items={known.data.known} />}
 

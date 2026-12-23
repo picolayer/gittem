@@ -179,6 +179,24 @@ pub(super) async fn run_checks(State(hub): State<SharedHub>, body: Option<Json<s
 }
 
 /// The known violations each check has left, file by file, with their history.
+/// The generators of the main checkout, in the order they run, and which have to.
+pub(super) async fn generators(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Response {
+    let p = match hub.project(q.project.as_deref()) {
+        Ok(p) => p,
+        Err(e) => return project_err(e),
+    };
+    let list = move || {
+        let ask = crate::generate::Ask { mode: crate::generate::Mode::List, names: &[], all: false, base: None };
+        crate::generate::cli::report(&p.path, &ask, false, &|_| {})
+    };
+    match tokio::task::spawn_blocking(list).await {
+        Ok(Ok(r)) => Json(json!({ "project": q.project, "generators": r.generators, "error": null })).into_response(),
+        // A mistake in the file, or a cycle: for the page to show.
+        Ok(Err(e)) => Json(json!({ "project": q.project, "generators": [], "error": e })).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
 pub(super) async fn known_violations(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Response {
     let p = match hub.project(q.project.as_deref()) {
         Ok(p) => p,

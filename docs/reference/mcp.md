@@ -100,6 +100,7 @@ Tools in bold are listed by default.
 | [`inbox`](#inbox) | Team | Read messages for you, and what gittem found for your branch; `wait_for ["message"]` to be woken by the next one. |
 | [`list_nodes`](#list_nodes) | System | Which machines can run jobs. |
 | [`run_job`](#run_job) | System | Run a command, or only the affected tests, on the best machine. |
+| [`generate`](#tools-made-of-commands) | Your change | After changing a schema, a .proto or an API definition: regenerate what's written from it. |
 | [`base`](#tools-made-of-commands) | In flight | Is my branch far enough behind its base to rebase now? |
 | [`ci`](#tools-made-of-commands) | In flight | CI over time: run report, job times, flaky tests, quarantine, escapes, gaps in the workflows. |
 | [`verified`](#tools-made-of-commands) | Rules | The signed result `gm verify --record` kept for a commit. |
@@ -123,6 +124,7 @@ These tools, and some actions of others, run the `gm` command of the same name i
 | Tool or action | Runs |
 |---|---|
 | `base` | [`gm base`](cli.md#gm-base) |
+| `generate` | [`gm generate`](cli.md#gm-generate) |
 | `ci` with `action` `report`, `times`, `verified`, `flaky`, `quarantined`, `quarantine`, `escapes`, `check` | [`gm ci …`](cli.md#gm-ci) |
 | `verified` | [`gm verified`](cli.md#gm-verified) |
 | `failures` | [`gm failures`](cli.md#gm-failures): whether your failing tests are your change's |

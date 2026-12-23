@@ -102,6 +102,7 @@ interface Symbol {
 | POST | `/api/projects/:id/reindex` | `Project` after reindexing |
 | GET | `/api/rules?project=` | `RulesReport`: agent instruction files, per-agent coverage, findings, unified rules (see below) |
 | GET | `/api/checks?project=&cwd=&mode=tree\|change&base=` | `CheckReport`: runs the enforced rules in `.gittem/checks.yaml` (see below). With `cwd`, in the checkout or worktree that holds that folder; `400` when no project of this hub holds it, or for another mode. |
+| GET | `/api/generators?project=` | `{ generators: { name, run, dir, from, inputs, outputs, after, status, why? }[], error }`: the [generators](config.md#generateyaml) in the order they run. `status` is `current`, `needed` or `cannot`; `error` says what is wrong with the file, or a cycle |
 | GET | `/api/checks/known?project=` | `{ known: { id, count, files: [path, count][], trend: [ms, count][] }[] }`: the [known violations](checks.md#known-violations) each check has left, and its record's history in git, oldest first |
 | POST | `/api/checks/run` | body `{ project?, cwd?, mode?, base? }` → `CheckReport`, and sends a `checks` event |
 | GET | `/api/mcp?project=` | `McpReport`: MCP servers configured per agent. Env and header **values are never returned**, only names. |

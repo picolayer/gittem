@@ -18,6 +18,7 @@ import type {
   TeamTask,
   TeamLease,
   CheckReport,
+  Generator,
   KnownViolations,
   CodeFile,
   CodeFileInfo,
@@ -579,6 +580,10 @@ export const api = {
   knownViolations: (project?: string | null) =>
     request<{ known: KnownViolations[] }>(
       scoped("/api/checks/known", project ?? currentProject)
+    ),
+  generators: (project?: string | null) =>
+    request<{ generators: Generator[]; error: string | null }>(
+      scoped("/api/generators", project ?? currentProject)
     ),
   checks: (opts: {
     project?: string | null

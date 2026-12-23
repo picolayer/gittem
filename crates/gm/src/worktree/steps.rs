@@ -430,8 +430,8 @@ pub fn run(root: &Path, s: &Step, why: &str, env: &BTreeMap<String, String>) -> 
         }
     };
     cmd.current_dir(&cwd)
-        .envs(env)
         .env("PATH", crate::toolchain::path_env())
+        .envs(env)
         .env("CI", "true")
         .env(crate::secrets::KEPT_OUTPUT, "1")
         .stdin(Stdio::null());

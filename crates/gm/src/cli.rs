@@ -275,6 +275,12 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Regenerate the generated files your change makes stale.
+    ///
+    /// Run the generators whose inputs the change touches, in the order their inputs and outputs
+    /// give. They come from `.gittem/generate.yaml`, and from the configuration of common ones
+    /// (buf, sqlc, GraphQL Code Generator, OpenAPI clients, Prisma).
+    Generate(crate::generate::cli::Args),
     /// Check the change against the project's enforced rules.
     ///
     /// Verify the enforced rules in .gittem/checks.yaml. Exits 1 on failing `error` checks,

@@ -57,7 +57,7 @@ use nodes::{cancel_job, create_job, job, jobs, node_connect, nodes};
 use projects::{add_project, projects, reindex_project, remove_project};
 use repo::{repo_snapshot, repo_sync};
 use resources::{need as resource_need, ran as resource_ran, resources};
-use rules::{checks, comments, deadcode, known_violations, mcp_configs, rules, run_checks};
+use rules::{checks, comments, deadcode, generators, known_violations, mcp_configs, rules, run_checks};
 use secrets::{secrets_sync, secrets_view};
 use verify::{base_impact, verified_get, verify_record};
 use watches::{add_watch, list_watches, ready, remove_watch, watch_events};
@@ -75,6 +75,7 @@ pub fn router() -> Router<SharedHub> {
         .route("/mcp", get(mcp_configs))
         .route("/checks", get(checks))
         .route("/checks/known", get(known_violations))
+        .route("/generators", get(generators))
         .route("/checks/run", post(run_checks))
         .route("/nodes", get(nodes))
         .route("/nodes/connect", get(node_connect))

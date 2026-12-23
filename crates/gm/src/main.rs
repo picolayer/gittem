@@ -34,6 +34,7 @@ mod ext;
 mod failures;
 mod files;
 mod forge;
+mod generate;
 mod git;
 mod github;
 mod github_cli;
@@ -377,6 +378,7 @@ async fn run() -> anyhow::Result<()> {
             };
             std::process::exit(code);
         }
+        Cmd::Generate(a) => std::process::exit(generate::cli::main(a)?),
         Cmd::Tools { repo, json } => quality::tools(repo, json),
         Cmd::Diag { repo, base, jobs, json } => quality::diag(repo, base, jobs, json),
         Cmd::Secrets { cmd, repo } => {

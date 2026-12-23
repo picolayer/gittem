@@ -311,3 +311,13 @@ A job is skipped only when the record is for the pull request's head and its sig
 - The signature shows which hub made a result and that nobody edited it since. It doesn't stop a process running as the same OS user from reading the hub's key.
 
 Worked examples: [from an issue to a merged pull request](../walkthroughs/fix-a-bug.md), and [keep agent instructions true](../walkthroughs/agent-instructions.md).
+
+## Generated code
+
+An API client, protobuf code or database models are written by a generator, from a schema someone changes. Forget to run it and CI fails; edit the output by hand and the next run undoes it.
+
+- **`gm generate`** runs the generators your change needs and no others, each after the ones whose output it reads, and says which files they wrote. It recognizes buf, sqlc, GraphQL Code Generator, OpenAPI clients and Prisma from their configuration; declare the rest in [`.gittem/generate.yaml`](../reference/config.md#generateyaml) with a command, inputs and outputs.
+- **`gm generate --check`** changes nothing and names what's out of date, with the generator. Use it in CI. [`gm verify`](../reference/cli.md#gm-verify) runs it before the push when the change reaches a generator.
+- **`gm check`** names a [generated file edited by hand](../reference/checks.md#generated-files), its generator and what to change instead.
+
+Agents have the MCP tool `generate`. One that tries to edit a file marked "do not edit" is told which generator writes it. In the GUI, **Agent context → Checks** lists the generators in order, with what each reads and writes and whether it has to run.

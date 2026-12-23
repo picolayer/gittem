@@ -10,9 +10,23 @@ use super::{Plan, Step, Vars, filters};
 /// Where the steps come from, as their "workflow".
 const CHECKS: &str = ".gittem/checks.yaml";
 
+/// The check that generated files are what their generators write.
+const GENERATED: &str = "generated files";
+
+/// The step's script, where `gm` is the one running: another on PATH may be older, or missing.
+pub(super) fn script(s: &Step) -> String {
+    let run = s.command.clone().unwrap_or_default();
+    match std::env::current_exe() {
+        Ok(exe) if s.workflow == GENERATED => {
+            format!("gm() {{ {} \"$@\"; }}\n{run}", crate::impact::shell_quote(&exe.to_string_lossy()))
+        }
+        _ => run,
+    }
+}
+
 /// Whether a step is one of the repository's own checks rather than a CI job's.
 pub(super) fn is_own(s: &Step) -> bool {
-    s.workflow == CHECKS || s.workflow.starts_with(".pre-commit-config")
+    s.workflow == CHECKS || s.workflow == GENERATED || s.workflow.starts_with(".pre-commit-config")
 }
 
 pub(super) fn add(root: &Path, changes: &[filters::Change], plan: &mut Plan) {
@@ -39,6 +53,17 @@ pub(super) fn add(root: &Path, changes: &[filters::Change], plan: &mut Plan) {
             continue;
         }
         plan.steps.push(step(CHECKS, &c.id, &c.id, run.to_string()));
+    }
+
+    let changed: Vec<String> = changes.iter().map(|(p, _)| p.clone()).collect();
+    let touched = crate::generate::edited::touched(root, &changed);
+    if !touched.is_empty()
+        && !plan.steps.iter().any(|s| s.command.as_deref().is_some_and(|c| c.contains("gm generate")))
+    {
+        let base = plan.base_sha.as_ref().map(|b| format!(" --base {b}")).unwrap_or_default();
+        let mut s = step(GENERATED, GENERATED, "generated files are up to date", format!("gm generate --check{base}"));
+        s.note = Some(format!("the change reaches {}", touched.join(", ")));
+        plan.steps.push(s);
     }
 
     let Some(file) = [".pre-commit-config.yaml", ".pre-commit-config.yml"].into_iter().find(|f| root.join(f).is_file())

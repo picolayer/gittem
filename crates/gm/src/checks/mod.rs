@@ -18,6 +18,7 @@ mod comments;
 mod engine;
 mod existing;
 mod files;
+mod generated;
 mod imports;
 pub mod known;
 mod parse;
@@ -71,6 +72,8 @@ pub enum Kind {
     CommitMessage,
     ChangeTogether,
     Code,
+    /// gittem's own: generated files edited by hand. Not written in the checks file.
+    Generated,
 }
 
 impl Kind {
@@ -347,5 +350,7 @@ pub fn run(root: &Path, mode: Mode, base: Option<&str>) -> anyhow::Result<CheckR
 pub fn run_with(root: &Path, mode: Mode, base: Option<&str>, body: Option<&str>) -> anyhow::Result<CheckReport> {
     let root = root.canonicalize()?;
     let cfg = load(&root);
-    Ok(run_config(&root, &cfg, mode, base, body))
+    let mut report = run_config(&root, &cfg, mode, base, body);
+    generated::add(&root, &mut report, base);
+    Ok(report)
 }

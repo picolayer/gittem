@@ -340,6 +340,8 @@ pub fn parse(text: &str) -> Config {
                 }
                 Spec::Immutable
             }
+            // `Kind::parse` has no name for it.
+            Kind::Generated => continue,
             Kind::Command => {
                 params.insert("run".into(), json!(rc.run));
                 Spec::Command

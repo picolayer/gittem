@@ -236,3 +236,14 @@ The hub runs each draft on the whole repository and gives what it found as `toda
 Each draft is a YAML item to review and paste. A prose rule counts as enforced (`enforced_by` on each rule) when a check's `source` names its file and line, or when the check's `description` says the same thing.
 
 This repository has its own `.gittem/checks.yaml` as a working example.
+
+## Generated files
+
+`generated-files` is a check of gittem's own, with nothing to write in the file. When a change edits an output of a [generator](config.md#generateyaml) and none of what the generator reads, the edit was made by hand, and the next run undoes it. The check names the generator, its inputs and the command:
+
+```
+FAIL  generated-files  Generated files are changed by their generators, not by hand  (1 violation)
+      web/src/api.ts  written by the generator `api-client` from `api/openapi.json`, none of which changed: change those, then run `gm generate api-client`
+```
+
+It fails for declared generators, and warns for recognized ones, where only files that say they're generated count. What a generator wrote in this worktree is never reported, nor is a change that also touches a lockfile: a new version of a generator writes something new. It runs on changes, not on the whole tree.
