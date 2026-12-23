@@ -53,8 +53,7 @@ export function RequestRow({ request: r }: { request: SecretRequest }) {
         <div>
           <span className="font-medium">{r.who}</span> asks to{" "}
           {r.tool ? "call" : "use"} <Mono>{r.names.join(", ")}</Mono>{" "}
-          {!r.tool && `(${r.stage}) `}in{" "}
-          {project}
+          {!r.tool && `(${r.stage}) `}in {project}
           {r.tool
             ? ", an extension's tool, once"
             : r.every === "run"
