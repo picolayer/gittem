@@ -172,6 +172,18 @@ pub struct RunArgs {
     command: Vec<String>,
 }
 
+/// The stages stored for this repository, whatever its policy says.
+fn stored_stages(root: &Path) -> Vec<String> {
+    let files = std::fs::read_dir(super::store::dir(root)).into_iter().flatten().flatten();
+    files.filter_map(|f| Some(f.file_name().to_str()?.strip_suffix(".enc")?.to_string())).collect()
+}
+
+/// A command line for the log, without the values of these stages.
+fn no_values(root: &Path, stages: &[String], line: &str) -> String {
+    let read = |s: &String| read_items(root, s).unwrap_or_default();
+    stages.iter().fold(line.to_string(), |l, s| Redactor::new(&read(s)).text(&l))
+}
+
 /// Run a command with the stage's secrets in its environment. Agents: only stages and commands
 /// the reviewed policy allows, denied names left out, output redacted.
 pub fn run(root: &Path, args: &RunArgs) -> Result<i32> {
@@ -180,17 +192,17 @@ pub fn run(root: &Path, args: &RunArgs) -> Result<i32> {
     let (p, from) = match load_policy(root, agent.is_some()) {
         Ok(x) => x,
         Err(e) => {
-            audit(root, &agent, "run", "", &cmd.join(" "), 0, false);
+            audit(root, &agent, "run", "", &no_values(root, &stored_stages(root), &cmd.join(" ")), 0, false);
             return Err(e);
         }
     };
     let stage = stage.clone().unwrap_or_else(|| p.default_stage());
     let typed = cmd.join(" ");
     // A shell may have put a value into the command, and the log and requests are shown to others.
-    let line = Redactor::new(&read_items(root, &stage).unwrap_or_default()).text(&typed);
+    let line = no_values(root, std::slice::from_ref(&stage), &typed);
     if agent.is_some() {
         let deny = |why: String| -> Result<i32> {
-            audit(root, &agent, "run", &stage, &line, 0, false);
+            audit(root, &agent, "run", &stage, &no_values(root, &stored_stages(root), &typed), 0, false);
             bail!("{why}")
         };
         if !p.agent_stages().contains(&stage) {
