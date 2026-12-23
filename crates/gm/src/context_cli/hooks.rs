@@ -151,11 +151,13 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
         let typed = v["prompt"].as_str().is_none_or(|p| crate::hub::context::human_text(p).is_some());
         if typed { lifecycle("prompt", 8) } else { None }
     };
+    // Its context was just summarized: what the task needs, not the session's start again.
+    let start = || lifecycle(if v["source"] == "compact" { "compacted" } else { "session_start" }, 8);
     match d {
         Dialect::Claude => {
             let file = input["file_path"].as_str().or(input["notebook_path"].as_str()).map(String::from);
             match (event, tool) {
-                ("SessionStart", _) => lifecycle("session_start", 8),
+                ("SessionStart", _) => start(),
                 ("UserPromptSubmit", _) => prompt(),
                 ("PreToolUse", "Grep")
                     if !elsewhere(&cwd, &input["path"].as_str().map(|p| vec![p.to_string()]).unwrap_or_default()) =>
@@ -187,7 +189,7 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
         Dialect::Codex => {
             let patch = command().filter(|c| tool == "apply_patch" || c.contains("*** Begin Patch"));
             match (event, tool) {
-                ("SessionStart", _) => lifecycle("session_start", 8),
+                ("SessionStart", _) => start(),
                 ("UserPromptSubmit", _) => prompt(),
                 ("PreToolUse" | "PostToolUse", _) if patch.is_some() => {
                     let before = event == "PreToolUse";
@@ -201,7 +203,9 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
             }
         }
         Dialect::Gemini => match (event, tool) {
-            ("SessionStart", _) => lifecycle("session_start", 8),
+            ("SessionStart", _) => start(),
+            // It can't be told anything as it summarizes: the hook keeps it for the next call.
+            ("PreCompress", _) => lifecycle("compacted", 8),
             ("BeforeAgent", _) => prompt(),
             ("BeforeTool", "read_file") => file_ask("read", 3, path("file_path"), vec![]),
             ("BeforeTool", "grep_search" | "search_file_content")
@@ -326,7 +330,7 @@ async fn answer(
     let event = v["hook_event_name"].as_str().unwrap_or("");
     let source = v["source"].as_str();
     // After a compaction or a clear the agent no longer has what it was given.
-    let reset = event == "SessionStart" && matches!(source, Some("compact" | "clear"));
+    let reset = a.moment == "compacted" || (event == "SessionStart" && source == Some("clear"));
     let files: Vec<Option<&(String, Vec<String>)>> =
         if a.files.is_empty() { vec![None] } else { a.files.iter().map(Some).collect() };
     let (mut deny, mut texts, mut block, mut any) = (None, Vec::new(), None, false);
@@ -388,7 +392,13 @@ pub(super) async fn hook(hub: &str, token: Option<String>, d: Dialect) -> i32 {
     let Ok(v) = serde_json::from_str::<Value>(&raw) else { return 0 };
     let Some(token) = token else { return 0 };
     let event = v["hook_event_name"].as_str().unwrap_or("");
-    let held = if d == Dialect::Gemini && event == "AfterTool" { unstash(&v) } else { String::new() };
+    let mut held = Vec::new();
+    if d == Dialect::Gemini && matches!(event, "BeforeAgent" | "AfterTool") {
+        held.push(unstash(&json!({ "session_id": v["session_id"] })));
+    }
+    if d == Dialect::Gemini && event == "AfterTool" {
+        held.push(unstash(&v));
+    }
     // What a shell command needs (a container engine) is made sure of before it runs, and what it
     // started is read after. That runs alongside the context, so both fit in the hook's time limit.
     let asked = async {
@@ -414,6 +424,8 @@ pub(super) async fn hook(hub: &str, token: Option<String>, d: Dialect) -> i32 {
     if !notes.is_empty() {
         text = [notes.join("\n"), text].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
     }
+    held.push(text);
+    let text = held.into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
     let context = |e: &str, t: &str| json!({ "hookSpecificOutput": { "hookEventName": e, "additionalContext": t } });
     let again = v["stop_hook_active"] != true;
     let out = match (d, event) {
@@ -439,17 +451,11 @@ pub(super) async fn hook(hub: &str, token: Option<String>, d: Dialect) -> i32 {
                 return 0;
             }
         }
-        (Dialect::Gemini, "AfterTool") => {
-            let all = [held.as_str(), text.as_str()]
-                .iter()
-                .filter(|t| !t.is_empty())
-                .copied()
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            if all.is_empty() {
-                return 0;
+        (Dialect::Gemini, "PreCompress") => {
+            if !text.is_empty() {
+                stash(&json!({ "session_id": v["session_id"] }), &text);
             }
-            context(event, &all)
+            return 0;
         }
         // Gemini's way to have the agent go on: deny its stop, with the reason as the next prompt.
         (Dialect::Gemini, "AfterAgent") => match block {
@@ -591,6 +597,14 @@ mod tests {
         for (e, m) in [("SessionStart", "session_start"), ("BeforeAgent", "prompt"), ("AfterAgent", "stop")] {
             let v = json!({ "hook_event_name": e, "cwd": cwd, "prompt": "Why does `Batcher.flush` fail?" });
             assert_eq!(ask_for(Dialect::Gemini, &v).unwrap().moment, m);
+        }
+        let v = json!({ "hook_event_name": "PreCompress", "trigger": "auto", "cwd": cwd });
+        assert_eq!(ask_for(Dialect::Gemini, &v).unwrap().moment, "compacted");
+        for (source, m) in [("compact", "compacted"), ("clear", "session_start"), ("resume", "session_start")] {
+            let v = json!({ "hook_event_name": "SessionStart", "source": source, "cwd": cwd });
+            for d in [Dialect::Claude, Dialect::Codex] {
+                assert_eq!(ask_for(d, &v).unwrap().moment, m, "{source}");
+            }
         }
         // A background task's notification is a user turn nobody typed: nothing to ask.
         let note = "<task-notification>\n<task-id>b1</task-id>\n<summary>done: `Batcher.flush`</summary>\n</task-notification>";

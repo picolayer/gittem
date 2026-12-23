@@ -40,6 +40,7 @@ fn hooks_for(d: Dialect) -> &'static [(&'static str, Option<&'static str>, u64)]
                 Some("^(write_file|replace|run_shell_command|read_file|grep_search|search_file_content)$"),
                 10_000,
             ),
+            ("PreCompress", None, 10_000),
             ("AfterAgent", None, 30_000),
         ],
     }

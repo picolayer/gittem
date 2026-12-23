@@ -244,9 +244,9 @@ fn own_tools() -> Value {
         },
         {
             "name": "context",
-            "description": "What gittem would put in front of you at a moment of your work, with the reason for each item: `session_start` (where you are, other work on your files, your PR's CI, messages), `prompt` (the files and symbols a text names), `read` (docs that name a file, whether it's generated), `edit` (who uses what you're about to change, the enforced rules for the path), `edited` (tests that use what you changed), `failed` (what helps with a command that failed), `stop` (failing rules, a missing changelog entry, doc references you broke). Agents with hooks get this without asking.",
+            "description": "What gittem would put in front of you at a moment of your work, with the reason for each item: `session_start` (where you are, other work on your files, your PR's CI, messages), `compacted` (where the work stands, after your context was summarized), `prompt` (the files and symbols a text names), `read` (docs that name a file, whether it's generated), `edit` (who uses what you're about to change, the enforced rules for the path), `edited` (tests that use what you changed), `failed` (what helps with a command that failed), `stop` (failing rules, a missing changelog entry, doc references you broke). Agents with hooks get this without asking.",
             "inputSchema": { "type": "object", "properties": {
-                "moment": { "type": "string", "enum": ["session_start", "prompt", "read", "edit", "edited", "search", "tests", "failed", "stop"] },
+                "moment": { "type": "string", "enum": ["session_start", "compacted", "prompt", "read", "edit", "edited", "search", "tests", "failed", "stop"] },
                 "path": { "type": "string", "description": "The file, for read, edit and edited." },
                 "prompt": { "type": "string", "description": "The text, for prompt." },
                 "pattern": { "type": "string", "description": "The search pattern, for search." },

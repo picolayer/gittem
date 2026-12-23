@@ -50,6 +50,18 @@
         ]
       }
     ],
+    "PreCompress": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${extensionPath}/scripts/gm\" context hook --agent gemini",
+            "timeout": 10000,
+            "name": "gittem context"
+          }
+        ]
+      }
+    ],
     "AfterAgent": [
       {
         "hooks": [

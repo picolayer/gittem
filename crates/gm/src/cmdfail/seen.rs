@@ -54,6 +54,12 @@ fn secretish(command: &str) -> bool {
         })
 }
 
+/// The commands still failing, without those that shouldn't be repeated.
+pub fn still(open: &[Open]) -> Vec<String> {
+    let shown = |o: &&Open| o.command.len() <= MAX_COMMAND && !o.command.contains('\n') && !secretish(&o.command);
+    open.iter().filter(shown).map(|o| o.command.trim().to_string()).collect()
+}
+
 /// What a failure is known by: the program with its subcommand, and its first error line without
 /// numbers and paths, hashed. None when no line says what went wrong.
 pub fn sign(command: &str, output: &str) -> Option<String> {

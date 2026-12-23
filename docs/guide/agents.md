@@ -42,14 +42,16 @@ gm context install codex             # Codex: ~/.codex/hooks.json (or .codex/hoo
 gm context install gemini            # Gemini CLI: ~/.gemini/settings.json (or .gemini/settings.json)
 ```
 
-The same moments work in all three, with three differences:
+The same moments work in all three, with four differences:
 - Codex has no read or search tools of its own. A `cat`, `sed -n`, `head`, `tail` or `nl` of one file through its shell counts as reading that file, and a `grep` or `rg` as a search. Its edits are patches, and each file a patch changes (three at most) gets its edit moment. Codex runs the hooks once you trust them with `/hooks`.
 - Gemini CLI can't be told anything before a tool runs. What it would be told before reading, searching or editing comes with that tool's result instead. An edit to a generated file is still refused before it happens.
+- After a compaction, Claude Code and Codex start the session again, so where the work stands comes right away. Gemini CLI doesn't, so it comes with the next prompt or tool result.
 - Claude Code's hooks have been used in gittem's benchmarks. The Codex and Gemini CLI hooks are tested against the payloads their documentation describes, not yet with the agents themselves.
 
 | Moment | What the agent is told |
 |---|---|
 | Session start | The project, branch and files changed so far; how far the branch is behind its base, with the rebase command when it's time ([`gm base`](../reference/cli.md#gm-base)); other agents' work on the same files; its pull request's CI; teammates' unread messages sent to its branch or about files it changes, each with the hub it came from and how to reply (`gm send`, or `send_message` when gittem's MCP tools are connected) |
+| After a compaction | [Where the work stands](context.md#after-a-compaction): the branch, the files the session edited, the tests and commands that still fail, the notes on that work |
 | Prompt | Where the files and functions the prompt names are, and the notes on them; when the prompt names code, other files that match it. A prompt that names no code gets nothing, and neither does a turn nobody typed (a background task's notification). Teammates on other machines whose work changes a file it names. That the base moved far enough to rebase, when it did |
 | Before reading a file | The [notes](#notes) on it, on what's in it, on the folders holding it and on the code it uses; the architecture docs that name it; that it's generated, if it is; the repository's own [agent rules for its path](#the-repositorys-own-rules); a teammate's message from the last two weeks about it |
 | Before a search | When the Grep tool or a `grep`, `rg` or `git grep` command looks for a name of code the index defines: where it's defined, the files that import and use it and the notes on it. A search of files outside the repository, plain words (`impact`, `Fix\|Bug`), a phrase and other commands get nothing |

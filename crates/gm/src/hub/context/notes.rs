@@ -1,13 +1,45 @@
 //! Notes in the context engine: listing a checkout's notes and writing one, and the items that
 //! put a note in front of an agent (on what it reads or edits, or on code that changed).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Hub, Item, NotesRequest, NotesView, notes_place, relative};
+use super::{Hub, Item, NotesView, Project, Request, locate, relative};
 use crate::index::CodeIndex;
 use crate::notes::{Anchor, Note, Relation, State};
+
+/// A request about notes: which checkout (by `cwd`), and for a list, which path; for a new
+/// note, its anchor and text.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NotesRequest {
+    #[serde(default)]
+    pub cwd: Option<String>,
+    #[serde(default)]
+    pub project: Option<String>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub anchor: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub watch: Option<String>,
+}
+
+pub(in crate::hub) fn notes_place(
+    hub: &Hub,
+    q: &NotesRequest,
+) -> Result<(Arc<Project>, PathBuf, Arc<CodeIndex>), String> {
+    let req = Request { cwd: q.cwd.clone(), project: q.project.clone(), ..Default::default() };
+    let (p, root) = locate(hub, &req).ok_or("no project of this hub holds that folder")?;
+    let idx = p.index().ok_or("the project isn't indexed yet")?;
+    Ok((p, root, idx))
+}
 
 /// The notes of a checkout (all, or those for a path: on it, holding it, or inside it), each
 /// with where it stands against the code.

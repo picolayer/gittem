@@ -55,6 +55,7 @@ The Claude Code plugin brings the same hooks. Use the plugin or `gm context inst
 | Moment | Claude Code | Codex | Gemini CLI | Budget |
 |---|---|---|---|---|
 | `session_start` | `SessionStart` | `SessionStart` | `SessionStart` | 2,500 |
+| `compacted` | `SessionStart` after a compaction | same | `PreCompress`, given with the next prompt or tool result | 1,500 |
 | `prompt` | `UserPromptSubmit` | `UserPromptSubmit` | `BeforeAgent` | 3,000 |
 | `read` | before `Read` | before a shell `cat`, `head`, `tail`, `nl`, `sed`, `bat` or `less` of one file | `read_file` | 2,000 |
 | `search` | before `Grep`, or a shell `grep`, `rg`, `git grep`, `ag` or `ack` | before a shell search | `grep_search`, `search_file_content`, or a shell search | 1,500 |
@@ -73,6 +74,7 @@ What each moment can contain, in brief:
 | Moment | What it can say |
 |---|---|
 | `session_start` | the project, branch and files changed against the base; how far behind the base it is; other agents' work on the same files; the branch's pull request and its CI; unread messages for the branch; that the repository's commit hooks don't run here, with the command that fixes it |
+| `compacted` | [where the work stands](#after-a-compaction) |
 | `prompt` | where the files and functions the prompt names are, and the notes on them; if the best match is exact and leads the rest, other files that match |
 | `read` | the notes on the file, inside it, on its folders and on code it uses; the architecture docs that name it; that it's generated; the repository's own agent rules for its path |
 | `search` | for a search for a name the index defines: where it's defined, who uses it, the notes on it |
@@ -110,6 +112,22 @@ Any other failure gets nothing: the command's own output says more. The same lin
 To know what ended a failure, the hub keeps, per repository in `~/.gittem/cmdfail/`, a hash of the failure and the commands that ran before the same command passed: two at most, and only when no code was edited in between, as then the edit was the fix. Commands that look like they hold a secret are never kept, nor is what a command printed. It stays on your machine.
 
 `gm context show failed --command 'npm run build' --output -` answers for any command, with what it printed on stdin.
+
+## After a compaction
+
+When a long session's context is summarized, details go missing, and what the summary says may be out of date. Right after it, the agent gets the task's state as gittem knows it:
+
+```text
+gittem: your context was summarized. Where the work stands now:
+- Branch `prices`: 3 files changed against `origin/main`, 1 not committed. This session edited `src/books.py`, `tests/test_books.py`. [read from git just now]
+- The last test run (`uv run pytest`) failed: `tests/test_books.py::test_price`; files were edited since. [run 4 min ago, and no run after it passed]
+- Notes on this work:
+  - `src/books.py` (rule, needs a look: its code changed): Prices are in cents. [in `.gittem/notes/`; each comes whole when you next read or edit its code]
+```
+
+It also names other commands that failed and haven't passed since, and repeats what the session was told about [failed commands](#when-a-command-fails), as that's said once. It leaves out what the agent keeps on its own: its instruction files, the plan and the conversation's summary. A session that changed nothing gets nothing. Everything else gittem told it before starts over, and comes again when the agent next reads or edits that code.
+
+What each agent allows differs. Claude Code and Codex start the session again after a compaction (`SessionStart` with `source: compact`), and the hook answers there. Their `PreCompact` and `PostCompact` hooks can't add context. Gemini CLI has only `PreCompress`, which can't add any either: gittem asks the hub then, keeps the answer, and gives it with the next prompt or tool result.
 
 ## A session, moment by moment
 
@@ -151,7 +169,7 @@ gittem: before you stop, this change still has:
 - **Each moment has a budget** (the table above). Items are ranked, and what doesn't fit is named at the end: ``(Left out for space: …. The `context` tool returns them.)``
 - **An item is given once per session**, unless its text changes. A note that's shown before a read isn't shown again before the edit.
 - **Hints about named code** (a file, a function, files that match a prompt) are given once per session even if they change, and at most three from one prompt to the next.
-- **A cleared or compacted session starts over**: the agent forgot what it was told, so it's told again.
+- **A cleared or compacted session starts over**: the agent forgot what it was told, so it's told again, except about [failed commands](#when-a-command-fails). After a compaction it first gets [where the work stands](#after-a-compaction).
 - **Stopping is held once.** When the agent goes on because of the hook, the next stop isn't held again; it's held later only if the list changed. A session that only read isn't held.
 - **A prompt nobody typed** (a background task's notification) gets nothing.
 

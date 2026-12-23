@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::{Item, Request, list, relative};
 use crate::index::CodeIndex;
+use crate::testruns::Run;
 use crate::text::hash;
 
 /// Code the session edited after its last test command, and the tests that use it (X12): no
@@ -117,9 +118,9 @@ pub(super) fn flaky_before(root: &Path, req: &Request, items: &mut Vec<Item>) {
 }
 
 /// After a test run: record it; a failure of a test that passed on this same code is flakiness,
-/// not the change.
-pub(super) fn tested(project: &Path, root: &Path, req: &Request, items: &mut Vec<Item>) {
-    let (Some(cmd), Some(out)) = (req.command.as_deref(), req.output.as_deref()) else { return };
+/// not the change. The run, when its output said something about a test.
+pub(super) fn tested(project: &Path, root: &Path, req: &Request, items: &mut Vec<Item>) -> Option<Run> {
+    let (cmd, out) = (req.command.as_deref()?, req.output.as_deref()?);
     let cwd = req.cwd.as_deref().map(PathBuf::from).unwrap_or_else(|| root.to_path_buf());
     let r = crate::testruns::record(root, &cwd, cmd, out, req.agent.as_deref().unwrap_or("agent"));
     let at = r.run.as_ref().map(|x| x.at).unwrap_or(0);
@@ -131,8 +132,14 @@ pub(super) fn tested(project: &Path, root: &Path, req: &Request, items: &mut Vec
             reason: "flaky: its failure on this code wasn't caused by the code".into(),
         });
     }
-    // Whether each failure is this change's: said before the agent starts on it.
-    let Some(run) = r.run.as_ref().filter(|x| !x.failed.is_empty()) else { return };
+    if let Some(run) = r.run.as_ref().filter(|x| !x.failed.is_empty()) {
+        whose(project, root, run, items);
+    }
+    r.run
+}
+
+/// Whether each failure is this change's: said before the agent starts on it.
+fn whose(project: &Path, root: &Path, run: &Run, items: &mut Vec<Item>) {
     let rep = crate::failures::report_now(root, project, &run.failed, &run.environment);
     let against = rep.base.as_ref().map(|b| format!("against `{}`", b.name)).unwrap_or_default();
     let unknown = rep.failures.iter().filter(|f| f.label == crate::failures::Label::Unknown).count();

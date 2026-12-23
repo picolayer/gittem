@@ -9,6 +9,7 @@
 //! - `edit`: who uses what the edit touches, the enforced rules for the path; a generated file
 //!   marked "do not edit" is refused;
 //! - `edited`: the tests that use what changed;
+//! - `compacted`: the task's state, once the agent's context was summarized;
 //! - `failed`: the one thing that helps with a shell command that failed, when there is one;
 //! - `stop`: what is left: failing rules, a missing changelog entry, doc references the change
 //!   breaks, unread messages.
@@ -37,6 +38,7 @@ mod why;
 
 // ---- moments ----
 mod change;
+mod compacted;
 mod failed;
 mod files;
 mod inbox;
@@ -53,7 +55,8 @@ use change::{edited, problems, stop};
 use files::{agent_rules, edit, read};
 pub use inbox::Messages;
 use inbox::{messages_on, reply_path};
-pub use notes::{notes_add, notes_list};
+pub(super) use notes::notes_place;
+pub use notes::{NotesRequest, notes_add, notes_list};
 use prompt::prompt;
 use search::search;
 use session::{behind, session_start};
@@ -245,6 +248,8 @@ struct Session {
     /// Hints given about failed commands, by key: once in a session, whatever happens to its
     /// context.
     failed_hints: Vec<(String, String)>,
+    /// Its last test run that said something about a test.
+    last_run: Option<crate::testruns::Run>,
 }
 
 /// The session `s`, noted when it is new. The ones seen longest ago make room for it.
@@ -278,6 +283,7 @@ fn budget_for(moment: &str) -> usize {
     match moment {
         "session_start" => 2500,
         "prompt" => 3000,
+        "compacted" => 1500,
         "read" => 2000,
         "edit" => 2500,
         "search" => 1500,
@@ -404,33 +410,6 @@ pub fn docs_for(cache: &DocsCache, id: &str, root: &Path, at: u64) -> Arc<crate:
     d
 }
 
-/// A request about notes: which checkout (by `cwd`), and for a list, which path; for a new
-/// note, its anchor and text.
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct NotesRequest {
-    #[serde(default)]
-    pub cwd: Option<String>,
-    #[serde(default)]
-    pub project: Option<String>,
-    #[serde(default)]
-    pub path: Option<String>,
-    #[serde(default)]
-    pub anchor: Option<String>,
-    #[serde(default)]
-    pub text: Option<String>,
-    #[serde(default)]
-    pub kind: Option<String>,
-    #[serde(default)]
-    pub watch: Option<String>,
-}
-
-pub(super) fn notes_place(hub: &Hub, q: &NotesRequest) -> Result<(Arc<Project>, PathBuf, Arc<CodeIndex>), String> {
-    let req = Request { cwd: q.cwd.clone(), project: q.project.clone(), ..Default::default() };
-    let (p, root) = locate(hub, &req).ok_or("no project of this hub holds that folder")?;
-    let idx = p.index().ok_or("the project isn't indexed yet")?;
-    Ok((p, root, idx))
-}
-
 /// Answer one moment. Blocking: git and file reads; call from `spawn_blocking`.
 pub fn answer(hub: &Hub, req: &Request) -> Answer {
     crate::git::memoized(|| answer_now(hub, req))
@@ -449,7 +428,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
     left::record(hub, req, located.as_ref().map(|(p, _)| p.id.as_str()));
     // The files a shell command changed count as the session's edits, as an edit tool's do.
     let ran = match (&located, req.moment.as_str()) {
-        (Some((_, root)), "session_start" | "did" | "tested" | "failed" | "stop" | "edited") => {
+        (Some((_, root)), "session_start" | "compacted" | "did" | "tested" | "failed" | "stop" | "edited") => {
             overlap::shell_edits(hub, req, root)
         }
         _ => vec![],
@@ -504,6 +483,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
                 crate::rules::warm_scoped(&root, &|| idx.file_paths().into_iter().map(|(p, _)| p).collect());
             }
         }
+        "compacted" => compacted::compacted(Here { hub, p: &p, idx: &idx, root: &root }, req, &mut items),
         "prompt" => {
             let notes = hub.context.notes(&idx, &root);
             let on = prompt(&idx, &notes, prompt_text.as_deref().unwrap_or(""), settings(&root).hints, &mut items);
@@ -535,7 +515,10 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
         "tests" => flaky_before(&root, req, &mut items),
         "tested" | "did" | "failed" => {
             if req.moment == "tested" {
-                tested(&p.path, &root, req, &mut items);
+                let run = tested(&p.path, &root, req, &mut items);
+                if let (Some(run), Some(s)) = (run, req.session.as_deref().filter(|s| !s.is_empty())) {
+                    hub.context.sessions.lock().unwrap().entry(s.to_string()).or_default().last_run = Some(run);
+                }
             }
             failed::add(fail_hint, &mut items);
             // What the command changed, as after an edit (no symbols: the whole file).
@@ -661,6 +644,7 @@ fn render(a: &Answer, session: Option<&str>) -> String {
     let mut out = String::from(match a.moment.as_str() {
         "stop" if rest.is_empty() => "",
         "stop" => "gittem: before you stop, this change still has:\n",
+        "compacted" => "gittem: your context was summarized. Where the work stands now:\n",
         _ => "gittem context (each item says why it's here):\n",
     });
     for i in &rest {
