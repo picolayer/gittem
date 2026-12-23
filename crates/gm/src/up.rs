@@ -5,7 +5,8 @@
 //! 3. The toolchain: what type-checks, lints, formats, tests and measures coverage per language,
 //!    written to project.yaml so the team shares it; dependencies installed with the project's own
 //!    command; tools the project lacks added (with --yes) from gittem's fast defaults.
-//! 4. Agents: the gittem MCP server in .mcp.json (no secret: it reads ~/.gittem/hub.token).
+//! 4. Agents: the gittem MCP server in .mcp.json (no secret: it reads ~/.gittem/hub.token). In a
+//!    project with secrets, also the agents' own settings (`secrets::protect_from_agents`).
 //! 5. Warm-up: checkers and indexes start, so the first question an agent asks is fast.
 
 use std::path::{Path, PathBuf};
@@ -122,6 +123,7 @@ pub async fn run(a: UpArgs) -> anyhow::Result<()> {
             }
             Err(e) => step(false, &format!("secrets: {e}")),
         }
+        crate::secrets::protect_from_agents(a.yes);
     }
 
     // 4. Agents.

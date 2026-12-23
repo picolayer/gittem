@@ -99,6 +99,17 @@ pub async fn run(a: DownArgs) -> anyhow::Result<()> {
         }
     }
 
+    if projects.is_some() && others.is_empty() {
+        for (file, done) in crate::secrets::stop_protecting() {
+            match done {
+                Ok(()) => println!("✓ took gm's settings for secrets out of {}", file.display()),
+                Err(e) => println!("· {} is left as it is: {e:#}", file.display()),
+            }
+        }
+    } else if crate::secrets::protects() {
+        println!("· gm's settings for secrets stay in your agents' settings: other projects may use them");
+    }
+
     let mut left: Vec<(String, String)> = Vec::new();
     if settings.is_dir() {
         if a.purge {

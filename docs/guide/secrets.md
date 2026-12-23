@@ -232,6 +232,19 @@ gm recognizes an agent by `GITTEM_AGENT`, by the agent's own environment markers
 - **Protected secrets** (`agents.proxy`, `agents.databases`): the value never enters the agent's command, so printing the environment, changing the code that uses the key, or sending the variable elsewhere gives away a placeholder. It is still in gm, which runs as the same user. An agent that attacks gm itself, or reads the store and its key file on Linux, is the case above under "everything local". For untrusted work, run the agent as another user or in a VM.
 - **Everything else an agent's command gets** is a real value. Keep production out of `agents.stages` and narrow what agents get with `deny` and `commands`.
 
+## What `gm up` sets in your agents
+
+In a project with secrets, `gm up` offers two changes to the settings of the agents on this machine. It shows each as a diff and asks first (`--yes` agrees, and without a terminal it only shows them). It adds to the file and leaves the rest as it is, comments included. `gm down` in your last project takes out exactly what it added.
+
+| Agent | File | Added | What it does |
+|---|---|---|---|
+| Claude Code | `~/.claude/settings.json` | `Read(~/.gittem/secrets/**)` and `Edit(~/.gittem/secrets/**)` under `permissions.deny` | Its file tools, and file commands it recognizes in Bash such as `cat`, don't open the store. A program it runs still can. |
+| Codex | `~/.codex/config.toml` | `ignore_default_excludes = false` under `[shell_environment_policy]` | Commands don't get variables with `KEY`, `SECRET` or `TOKEN` in their name from the shell Codex was started in. Commands under `gm run` get theirs as before. |
+
+Codex's setting also holds back tokens you want it to have, such as `GH_TOKEN`: say no, or allow them in `config.toml` ([its settings](https://learn.chatgpt.com/docs/config-file/config-reference.md)). gm changes nothing when you have already chosen what Codex passes on, when a file can't be read, or when it is a link to your dotfiles.
+
+These keep agents from meeting a value by accident. They don't stop one that looks for a way around them.
+
 ## Moving off `.env` files
 
 1. Let gm propose `.gittem/secrets.yaml` from what you have today:

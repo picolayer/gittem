@@ -25,6 +25,7 @@ mod cli;
 mod database;
 mod env;
 mod envfile;
+mod harness;
 mod import;
 mod protect;
 mod proxy;
@@ -44,6 +45,7 @@ pub use approval::{decide, requests};
 pub use audit::read_audit;
 pub use cli::{Cmd, cli};
 pub use env::{KEPT_OUTPUT, RunArgs, run};
+pub use harness::{protect_from_agents, protects, stop_protecting};
 pub use store::{dir, keystore, read_meta};
 pub use sync::sync;
 

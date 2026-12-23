@@ -81,12 +81,12 @@ gm up [PATH] [--yes] [--no-install] [--hub <URL>]
 3. **Toolchain.** Resolves the type checker, linter, formatter, test runner and coverage tool per language (see [`gm tools`](#gm-tools)) and records them as `tools:` in `.gittem/project.yaml`, so teammates and agents use the same ones. A `tools:` section already there is kept.
 4. **Language toolchains.** For each language the repository uses, the package manager or SDK it needs, if missing: uv (Python), pnpm and Node.js (the version from `.nvmrc`, `.node-version` or `engines.node`), the .NET SDK (the channel from `global.json` or the projects' target frameworks), rustup. With `--yes` they are installed with their official installers, for your user only. gm finds them in their standard folders (`~/.local/bin`, `~/.dotnet`, `~/.cargo/bin`, pnpm's home) even before your shell's `PATH` includes them.
 5. **Install.** Tools the project declares but hasn't installed are installed with the project's own command for that language (`uv sync`, `cd dashboard && pnpm install`, `dotnet restore`, `cargo fetch`). Nothing in the project's files changes. With `--yes`, tools the project doesn't have yet are added from gittem's defaults, one command per folder (`uv add --dev ty ruff pytest pytest-cov`). Commands run without a shell. `--no-install` skips this step.
-6. **Agents.** Adds the gittem MCP server to `.mcp.json` (read by Claude Code, Cursor and others), merging with the servers already there. No token is written: `gm mcp` reads it from `~/.gittem/hub.token`.
+6. **Agents.** Adds the gittem MCP server to `.mcp.json` (read by Claude Code, Cursor and others), merging with the servers already there. No token is written: `gm mcp` reads it from `~/.gittem/hub.token`. In a project with secrets, it also offers [settings for Claude Code and Codex](../guide/secrets.md#what-gm-up-sets-in-your-agents), shown as a diff first; not with `--no-install`.
 7. **Warm-up.** Asks the hub to start the resident type checkers for this checkout, so an agent's first `diagnostics` call is fast.
 
 | Flag | Meaning |
 |---|---|
-| `--yes` | Also add the tools the project doesn't have yet, from gittem's defaults |
+| `--yes` | Also add the tools the project doesn't have yet, from gittem's defaults, and agree to the agents' settings for secrets |
 | `--no-install` | Install nothing; only report what is missing |
 | `--hub <URL>` | Hub to use or start (default `GITTEM_HUB`, else `http://127.0.0.1:7420`) |
 
@@ -117,7 +117,7 @@ gm down [PATH] [--purge [--yes]] [--hub <URL>]
 ```
 
 1. The hub forgets the project. If it has no other one, it stops, and no longer starts at login.
-2. gittem's entries come out of `.mcp.json` and the repository's agent settings (`.claude/settings.json`, `.codex/hooks.json`, `.gemini/settings.json`). Other tools' entries stay, and a file with nothing else in it is removed.
+2. gittem's entries come out of `.mcp.json` and the repository's agent settings (`.claude/settings.json`, `.codex/hooks.json`, `.gemini/settings.json`). Other tools' entries stay, and a file with nothing else in it is removed. In the last project, so do the settings `gm up` added to Claude Code and Codex for secrets.
 3. What holds your settings or data stays, and is listed with the command that removes each: `.gittem/`, hooks installed for every repository, the hub's data folder, and `gm` itself.
 
 | Flag | Meaning |
