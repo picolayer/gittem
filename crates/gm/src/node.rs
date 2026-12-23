@@ -216,12 +216,12 @@ async fn run_job(
     };
 
     // With a stage, gm run starts the command with that stage's secrets (and, for an agent,
-    // applies the agent rules and redacts the output).
+    // applies the agent rules). The log is kept, and agents can read it: values never go in.
     let mut cmd = match &stage {
         Some(st) => {
             let gm = std::env::current_exe().unwrap_or_else(|_| "gm".into());
             let mut c = Command::new(gm);
-            c.args(["run", "--stage", st, "--", "sh", "-c", &command]);
+            c.args(["run", "--redact", "--stage", st, "--", "sh", "-c", &command]);
             c
         }
         None => {
@@ -235,6 +235,7 @@ async fn run_job(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env("GITTEM_JOB_ID", &job_id)
+        .env(crate::secrets::KEPT_OUTPUT, "1")
         .kill_on_drop(true);
     if let Some(r) = &repo {
         // Snapshots have no git remote: name the repo whose secrets store to use.

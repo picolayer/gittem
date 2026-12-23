@@ -46,7 +46,9 @@ Keep the link's name in `.gitignore`, as you would for a real `.env.local`.
 ## Jobs and local services
 
 - **Jobs.** Pick a stage under **Jobs** (or pass `stage` to `POST /api/jobs` or the `run_job` MCP tool), and the node runs the command through `gm run --stage`.
-- **Local services.** Give a service a `stage` in [`.gittem/services.yaml`](local-services.md) and the hub runs it with those secrets. Its output is always redacted.
+- **Local services.** Give a service a `stage` in [`.gittem/services.yaml`](local-services.md) and the hub runs it with those secrets.
+
+The logs of jobs, services and [worktree setup steps](worktrees.md) are kept, and agents can read them. So `gm run` always redacts in them, for people too, also when the command itself starts another `gm run`.
 
 Either way, the rules follow whoever asked:
 
@@ -204,7 +206,7 @@ This works together with [protected secrets](#protected-secrets-use-an-api-key-w
 | Secrets under `agents.proxy` | the value | a placeholder; gm sends the value only to the listed hosts |
 | Databases under `agents.databases` | the password | a placeholder; gm logs in for them |
 | Secrets under `agents.approve` | the value | left out until a person approves |
-| Output | as is (`--redact` to mask) | each value shown as `[secret:NAME]` |
+| Output | as is in a terminal (`--redact` to mask); redacted in jobs, services and worktree setup | each value shown as `[secret:NAME]` |
 | Policy used | the working copy | the copy **merged on the default branch**, or one a person approved with `gm secrets trust` |
 | `gm secrets get / set / unset / export / trust` | yes | refused |
 | Every use | logged | logged, including refusals |
@@ -225,7 +227,8 @@ gm recognizes an agent by `GITTEM_AGENT`, by the agent's own environment markers
   - **Recognizing agents.** An agent that runs gm from a detached process with its markers removed looks like a person. The reviewed policy still limits what any agent can get through `gm run`, but this is not a security boundary between programs that run as the same user.
   - **Approvals.** A request and its answer are files beside the store, and the hub takes an answer from anything that has its token. They stop an agent from using a secret unasked. They don't stop one that forges the answer.
   - **The hub token.** The hub tells agents from people by what the caller says about itself. Anything that can read `~/.gittem/hub.token` can call the hub as a person.
-  - **Redaction.** Values, plus their base64 and URL-encoded forms, are masked in output. Values shorter than 6 characters are not masked. A program can still transform a value it was given (reverse it, hash it, send it elsewhere).
+  - **Redaction.** Values are masked in output, however it is split into writes, and so are the forms they turn up in by accident: base64 (also inside a longer text, URL-safe, or broken into lines), hex, URL encoding and JSON. The password in a URL, the lines of a key and the passwords, tokens and keys in a JSON secret are masked on their own too. Left as they are, because they would match ordinary text: values shorter than 6 characters, numbers shorter than 8, and everyday words and addresses such as `postgres`, `password`, `eu-west-1` or `http://localhost:3000`. A program can still show a value it was given in a form of its own (reversed, one character per line) or send it elsewhere.
+  - **Only gm's own output.** Redaction covers what goes through `gm run`. A file a command writes a value to, and output an agent reads some other way, are not covered.
 - **Protected secrets** (`agents.proxy`, `agents.databases`): the value never enters the agent's command, so printing the environment, changing the code that uses the key, or sending the variable elsewhere gives away a placeholder. It is still in gm, which runs as the same user. An agent that attacks gm itself, or reads the store and its key file on Linux, is the case above under "everything local". For untrusted work, run the agent as another user or in a VM.
 - **Everything else an agent's command gets** is a real value. Keep production out of `agents.stages` and narrow what agents get with `deny` and `commands`.
 

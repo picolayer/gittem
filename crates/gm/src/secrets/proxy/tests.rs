@@ -24,7 +24,7 @@ fn protected(rules: &str, vars: &[(&str, &str)]) -> (Vec<Protected>, BTreeMap<St
 }
 
 /// Answers each request with its head and body as the server saw them; the head also comes back
-/// in hex under `x-seen`, so a test can see through the masking.
+/// as separate bytes in hex under `x-seen`, so a test can see through the masking.
 async fn echo_server() -> (u16, rustls::ClientConfig) {
     let key = rcgen::KeyPair::generate().unwrap();
     let cert = rcgen::CertificateParams::new(vec!["localhost".to_string()]).unwrap().self_signed(&key).unwrap();
@@ -48,7 +48,7 @@ async fn echo_server() -> (u16, rustls::ClientConfig) {
                     let head = format!("{} {:?}", req.uri(), req.headers());
                     let auth = req.headers().get("authorization").cloned().unwrap_or(HeaderValue::from_static("none"));
                     let body = req.into_body().collect().await?.to_bytes();
-                    let hex: String = head.bytes().map(|b| format!("{b:02x}")).collect();
+                    let hex: String = head.bytes().map(|b| format!("{b:02x}.")).collect();
                     let text = format!("{} body={}", auth.to_str().unwrap(), String::from_utf8_lossy(&body));
                     let r = Response::builder().header("x-seen", hex).header("x-auth", auth);
                     Ok::<_, hyper::Error>(r.body(Full::new(Bytes::from(text))).unwrap())
@@ -77,7 +77,7 @@ fn client(p: &Proxy) -> reqwest::Client {
 
 fn seen(r: &reqwest::Response) -> String {
     let hex = r.headers()["x-seen"].to_str().unwrap();
-    let bytes = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let bytes = hex.split_terminator('.').map(|b| u8::from_str_radix(b, 16).unwrap()).collect();
     String::from_utf8(bytes).unwrap()
 }
 

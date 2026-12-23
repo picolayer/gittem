@@ -130,6 +130,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **Env files for programs that need one**: `gm run --env-file` makes one outside the repository for as long as the command runs, with only what the command may have ([secrets](guide/secrets.md#programs-that-only-read-a-file)).
 - [x] **Agents use secrets without seeing them**: agents get only the stages the reviewed policy allows, never withheld names, and see each value as `[secret:NAME]` ([secrets](guide/secrets.md#what-agents-can-and-cant-do)).
 - [x] **Reviewed policy for agents**: agents follow the policy as merged on `origin`, or a copy a person trusted, never their own edits ([secrets](guide/secrets.md#what-agents-can-and-cant-do)).
+- [x] **Redaction**: secret values in the output of commands, jobs, services and worktree setup show as `[secret:NAME]`, also in base64, hex, URLs and JSON ([secrets](guide/secrets.md#limits-what-is-guaranteed-and-what-is-best-effort)).
 - [x] **Audit log**: every sync, run, get, set and trust is logged, refusals included ([secrets](guide/secrets.md#day-to-day)).
 - [x] **Secrets page**: names per stage, what agents may use, sync, and activity, never values ([secrets](guide/secrets.md)).
 - [x] **API proxy**: an agent's command gets a placeholder, and gittem adds the real credential only to requests for allowed hosts ([secrets](guide/secrets.md#protected-secrets-use-an-api-key-without-having-it)).

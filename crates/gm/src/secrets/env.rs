@@ -2,7 +2,6 @@
 //! to a command with what agents may not have left out and its output redacted.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -12,6 +11,7 @@ use super::database::{self, Database, Databases};
 use super::envfile::{EnvFile, ambiguous};
 use super::protect::{Protected, protect};
 use super::proxy::Proxy;
+use super::redact::Redactor;
 use super::store::{Item, read_items};
 use super::{Every, POLICY_FILE, Policy, PolicyFrom, detect_agent, load_policy, read_meta};
 use anyhow::{Context, Result, anyhow, bail};
@@ -148,6 +148,10 @@ pub(super) fn glob_match(pat: &str, s: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Set for what gittem runs and keeps the output of (jobs, services, worktree steps): agents can
+/// read it later, so every `gm run` in there redacts, whoever asked for it.
+pub const KEPT_OUTPUT: &str = "GITTEM_REDACT";
+
 #[derive(clap::Args)]
 pub struct RunArgs {
     /// Stage (default: the policy's default_stage).
@@ -181,7 +185,9 @@ pub fn run(root: &Path, args: &RunArgs) -> Result<i32> {
         }
     };
     let stage = stage.clone().unwrap_or_else(|| p.default_stage());
-    let line = cmd.join(" ");
+    let typed = cmd.join(" ");
+    // A shell may have put a value into the command, and the log and requests are shown to others.
+    let line = Redactor::new(&read_items(root, &stage).unwrap_or_default()).text(&typed);
     if agent.is_some() {
         let deny = |why: String| -> Result<i32> {
             audit(root, &agent, "run", &stage, &line, 0, false);
@@ -193,7 +199,7 @@ pub fn run(root: &Path, args: &RunArgs) -> Result<i32> {
                 p.agent_stages().join(", ")
             ));
         }
-        if !p.agents.commands.is_empty() && !p.agents.commands.iter().any(|g| glob_match(g, &line)) {
+        if !p.agents.commands.is_empty() && !p.agents.commands.iter().any(|g| glob_match(g, &typed)) {
             return deny(format!(
                 "this command isn't one agents may run with secrets (agents.commands in {POLICY_FILE}): ask a person to add it, through review"
             ));
@@ -221,7 +227,8 @@ pub fn run(root: &Path, args: &RunArgs) -> Result<i32> {
             bail!("no {stage} secrets on this machine yet: run gm secrets sync --stage {stage}");
         }
     }
-    let redact = *redact || agent.is_some();
+    let kept = std::env::var_os(KEPT_OUTPUT).is_some_and(|v| !v.is_empty());
+    let redact = *redact || agent.is_some() || kept;
     // Before anything runs: a proxy that can't start must not leave the command with less.
     let proxy = if protected.is_empty() { None } else { Some(Proxy::start(root, &agent, &stage, &protected)?) };
     let serving = if databases.is_empty() { None } else { Some(Databases::start(root, &agent, &stage, &databases)?) };
@@ -315,117 +322,4 @@ pub(super) fn with_values(
     items.extend(passwords().map(|s| (s.name.clone(), s.item())));
     items.extend(protected.iter().map(|s| (s.name.clone(), s.item())));
     items
-}
-
-/// Replaces secret values (and each line of multi-line ones) in text. Values shorter than 6
-/// characters are left alone: they'd match ordinary text (ports, "true").
-pub struct Redactor {
-    ac: Option<aho_corasick::AhoCorasick>,
-    /// (value, the secret's name), longest value first.
-    pats: Vec<(String, String)>,
-}
-
-impl Redactor {
-    pub fn new(items: &BTreeMap<String, Item>) -> Self {
-        let mut pats: Vec<(String, String)> = Vec::new();
-        for (k, i) in items {
-            if i.kind == "value" {
-                continue;
-            }
-            let v = i.value.trim();
-            let mut add = |s: &str| {
-                if s.len() >= 6 {
-                    pats.push((s.to_string(), k.clone()));
-                }
-            };
-            add(v);
-            // Encoded forms that turn up by accident: Basic-auth headers, URLs in logs.
-            if v.len() >= 8 {
-                use base64::Engine;
-                let b = base64::engine::general_purpose::STANDARD.encode(v);
-                add(b.trim_end_matches('='));
-                let u: String = v
-                    .bytes()
-                    .map(|c| {
-                        if c.is_ascii_alphanumeric() || b"-_.~".contains(&c) {
-                            (c as char).to_string()
-                        } else {
-                            format!("%{c:02X}")
-                        }
-                    })
-                    .collect();
-                if u != v {
-                    add(&u);
-                }
-            }
-            if v.contains('\n') {
-                v.lines().map(str::trim).for_each(&mut add);
-            }
-        }
-        // Longest first, so a value containing another is replaced whole.
-        pats.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
-        pats.dedup_by(|a, b| a.0 == b.0);
-        let ac = (!pats.is_empty())
-            .then(|| {
-                aho_corasick::AhoCorasick::builder()
-                    .match_kind(aho_corasick::MatchKind::LeftmostLongest)
-                    .build(pats.iter().map(|p| &p.0))
-                    .ok()
-            })
-            .flatten();
-        Redactor { ac, pats }
-    }
-
-    /// Take what can be written from `pending`, values replaced and every other byte as it was. A
-    /// tail that could be the start of a value stays there, unless this is the `end`.
-    pub fn take(&self, pending: &mut Vec<u8>, end: bool) -> Vec<u8> {
-        let Some(ac) = &self.ac else { return std::mem::take(pending) };
-        let longest = self.pats.first().map_or(0, |p| p.0.len());
-        // Where the rest of `pending` is the start of a value, and more of it could come.
-        let mut open = (pending.len().saturating_sub(longest)..pending.len()).filter(|at| {
-            let rest = &pending[*at..];
-            !end && self.pats.iter().any(|(v, _)| v.len() > rest.len() && v.as_bytes().starts_with(rest))
-        });
-        let mut hold = open.next().unwrap_or(pending.len());
-        let mut out = Vec::with_capacity(pending.len());
-        let mut last = 0;
-        for m in ac.find_iter(pending.as_slice()) {
-            // One that starts at or after the hold could still turn out longer, or be another.
-            if m.start() >= hold {
-                break;
-            }
-            out.extend_from_slice(&pending[last..m.start()]);
-            out.extend_from_slice(format!("[secret:{}]", self.pats[m.pattern().as_usize()].1).as_bytes());
-            last = m.end();
-            while hold < last {
-                hold = open.next().unwrap_or(pending.len());
-            }
-        }
-        out.extend_from_slice(&pending[last..hold]);
-        pending.drain(..hold);
-        out
-    }
-
-    /// Copy `r` to `w` as it comes, redacted.
-    pub(super) fn pipe<R: Read, W: Write>(&self, mut r: R, mut w: W) {
-        let mut chunk = vec![0; 64 << 10];
-        let mut pending = Vec::new();
-        loop {
-            let n = match r.read(&mut chunk) {
-                Ok(n) => n,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => 0,
-            };
-            pending.extend_from_slice(&chunk[..n]);
-            let out = self.take(&mut pending, n == 0);
-            if !out.is_empty() {
-                // A reader that went away doesn't stop the command: keep draining its output.
-                let _ = w.write_all(&out);
-                let _ = w.flush();
-            }
-            if n == 0 {
-                break;
-            }
-        }
-    }
 }

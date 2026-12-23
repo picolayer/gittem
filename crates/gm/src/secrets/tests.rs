@@ -3,7 +3,8 @@
 
 use std::process::{Command, Stdio};
 
-use super::env::{Redactor, scope};
+use super::env::scope;
+use super::redact::Redactor;
 use super::store::{Item, open, seal};
 use super::sync::{Place, names_other_stage, place};
 use super::*;
@@ -119,6 +120,8 @@ fn redacting() {
     );
     assert_eq!(redact("line AAAABBBBCCCCDDDD\n"), "line [secret:KEY]\n");
     assert_eq!(redact("Basic dG9rXzEyMzQ1Njc4OTA="), "Basic [secret:TOKEN]=");
+    // The first line of a key is every key's.
+    assert_eq!(redact("-----BEGIN KEY-----"), "-----BEGIN KEY-----");
 
     // Any bytes come through as they were, however the output is split into reads.
     struct Reads(Vec<u8>, usize);

@@ -420,7 +420,7 @@ pub fn run(root: &Path, s: &Step, why: &str, env: &BTreeMap<String, String>) -> 
         Some(stage) => {
             let gm = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("gm"));
             let mut c = Command::new(gm);
-            c.args(["run", "--stage", stage, "--", "sh", "-c", &s.run]);
+            c.args(["run", "--redact", "--stage", stage, "--", "sh", "-c", &s.run]);
             c
         }
         None => {
@@ -429,7 +429,12 @@ pub fn run(root: &Path, s: &Step, why: &str, env: &BTreeMap<String, String>) -> 
             c
         }
     };
-    cmd.current_dir(&cwd).envs(env).env("PATH", crate::toolchain::path_env()).env("CI", "true").stdin(Stdio::null());
+    cmd.current_dir(&cwd)
+        .envs(env)
+        .env("PATH", crate::toolchain::path_env())
+        .env("CI", "true")
+        .env(crate::secrets::KEPT_OUTPUT, "1")
+        .stdin(Stdio::null());
     let out = cmd.output();
     let ms = t.elapsed().as_millis() as u64;
     match out {

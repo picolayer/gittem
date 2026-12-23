@@ -917,7 +917,7 @@ gm run [--stage <S>] [--redact] [--ask <NAME>]... -- <command> [args...]
 | Flag | Meaning |
 |---|---|
 | `--stage <S>` | Stage (default: `default_stage` in the policy) |
-| `--redact` | Show each secret value in the output as `[secret:NAME]` (always on for agents) |
+| `--redact` | Show each secret value in the output as `[secret:NAME]` (always on for agents, and in jobs, services and worktree setup steps, whose output is kept) |
 | `--ask <NAME>` | For agents: also use this secret, which [needs a person's approval](../guide/secrets.md#ask-a-person-first). Waits up to 100 seconds for the answer. Repeat it or separate names with commas |
 | `--env-file [<PATH>]` | Also put the variables in a file only you can read, outside the repository, for programs that read only files. `GITTEM_ENV_FILE` says where it is, and `<PATH>` becomes a link to it. Both are removed when the command ends, also if gm is killed. Without a path, put `--` before the command. See [the guide](../guide/secrets.md#programs-that-only-read-a-file) |
 

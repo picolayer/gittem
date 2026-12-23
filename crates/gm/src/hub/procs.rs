@@ -336,6 +336,7 @@ impl Procs {
             .envs(&def.env)
             .env("PATH", crate::toolchain::path_env())
             .env("GITTEM_SERVICE", name)
+            .env(crate::secrets::KEPT_OUTPUT, "1")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

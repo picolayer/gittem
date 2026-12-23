@@ -35,8 +35,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 use super::audit::audit;
-use super::env::Redactor;
 use super::protect::{Protected, dns_name};
+use super::redact::Redactor;
 
 type Answer = Response<UnsyncBoxBody<Bytes, hyper::Error>>;
 

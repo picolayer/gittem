@@ -9,6 +9,9 @@ use base64::engine::general_purpose::STANDARD;
 use super::Policy;
 use super::store::Item;
 
+/// How every placeholder starts.
+pub(super) const PLACEHOLDER: &str = "gmsecret";
+
 /// A secret a command has only a placeholder for.
 #[derive(Clone)]
 pub(super) struct Protected {
@@ -40,7 +43,7 @@ pub(super) fn protect(p: &Policy, all: &BTreeMap<String, Item>, given: &mut BTre
             continue;
         }
         let at = found.iter().position(|s| s.value == i.value).unwrap_or_else(|| {
-            let placeholder = format!("gmsecret{}", uuid::Uuid::new_v4().simple());
+            let placeholder = format!("{PLACEHOLDER}{}", uuid::Uuid::new_v4().simple());
             found.push(Protected { name: name.clone(), placeholder, to: Vec::new(), value: i.value.clone() });
             found.len() - 1
         });
@@ -73,7 +76,7 @@ pub(super) fn protect(p: &Policy, all: &BTreeMap<String, Item>, given: &mut BTre
 impl Protected {
     /// A database's password, which goes to no host over HTTPS.
     pub fn password(name: &str, value: &str) -> Protected {
-        let placeholder = format!("gmsecret{}", uuid::Uuid::new_v4().simple());
+        let placeholder = format!("{PLACEHOLDER}{}", uuid::Uuid::new_v4().simple());
         Protected { name: name.into(), placeholder, to: Vec::new(), value: value.into() }
     }
     pub fn value(&self) -> &str {
