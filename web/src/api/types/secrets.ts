@@ -6,7 +6,7 @@ export type SecretName = {
   kind: string
   /** The source's secret name, or "local" / "policy". */
   from: string
-  /** False when the policy withholds it from agents. */
+  /** Whether agents get it, under the policy they work under. */
   agents: boolean
   /** Hosts gm puts the value into requests to; agents' commands get a placeholder. */
   proxy: string[]
@@ -66,17 +66,28 @@ export type SecretsView =
   | {
       configured: false
       keystore: string
-      /** Stages another checkout of this repo synced; agents can't use them here. */
+      /** Why the checkout's policy can't be read, when it has one. */
+      policy_error?: string | null
+      /** The policy agents work under here, and why they have none. */
+      agent_policy?: SecretPolicyFrom | null
+      agent_policy_error?: string | null
+      /** Stages another checkout of this repo synced. */
       stored?: SecretStage[]
     }
   | {
       configured: true
+      /** The checkout's own policy, and the one agents work under. */
       policy: SecretPolicyFrom
       agent_policy: SecretPolicyFrom | null
       agent_policy_error: string | null
+      /** What a person should know about the checkout's own. */
+      policy_warnings: string[]
+      /** The sections in which the checkout's own differs from the one agents use. */
+      differs: string[]
       source: { kind: string; region?: string; profile?: string }
       default_stage: string
       stages: SecretStage[]
+      /** The rules agents work under; null when they get no secrets. */
       agents: {
         stages: string[]
         deny: string[]
@@ -84,7 +95,7 @@ export type SecretsView =
         proxy: SecretProxyRule[]
         databases: SecretDatabaseRule[]
         approve: { name: string; every: "session" | "run" }[]
-      }
+      } | null
       apps: string[]
       keystore: string
       audit: SecretEvent[]

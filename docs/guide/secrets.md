@@ -23,7 +23,9 @@ gm secrets log                 # who used which secrets, when
 
 For an agent, it is the same `gm run`. The `secrets` MCP tool tells it which names it may use, and the `AGENTS.md` that `gm init` and `gm onboard` write tells it to use `gm run` and not to create `.env` files.
 
-The store belongs to the repository, not the folder: every checkout and worktree of it uses one sync. A checkout without the policy file still shows the synced names on the Secrets page, but uses none of them.
+The store belongs to the repository, not the folder: every checkout and worktree of it uses one sync. A checkout without the policy file still shows the synced names on the Secrets page.
+
+The page shows what agents get under the policy they work under: the reviewed one, or a copy you trusted. When the checkout's own `.gittem/secrets.yaml` says something else, the page names the sections that differ.
 
 ## Programs that only read a file
 

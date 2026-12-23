@@ -83,8 +83,8 @@ export function SecretsPage() {
             <Loader2Icon className="size-4 animate-spin" /> Loading secrets…
           </div>
         )
-      ) : !v.configured && v.stored?.length ? (
-        <Unmanaged stages={v.stored} />
+      ) : !v.configured && (v.stored?.length || v.policy_error) ? (
+        <Unmanaged v={v} stages={v.stored ?? []} />
       ) : !v.configured ? (
         <EmptyState icon={KeyRoundIcon} title="No secrets set up here">
           Add <Mono>.gittem/secrets.yaml</Mono> to say where the project's
@@ -100,50 +100,75 @@ export function SecretsPage() {
   )
 }
 
-/** Synced from another checkout of this repo, but this one has no policy yet. */
-function Unmanaged({ stages }: { stages: SecretStage[] }) {
-  const [stage, setStage] = useState(stages[0].stage)
+function Warning({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-sm">
+      <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
+      <span className="min-w-0 break-words">{children}</span>
+    </div>
+  )
+}
+
+/** Synced from another checkout of this repo; this one has no policy, or one gm can't read. */
+function Unmanaged({
+  v,
+  stages,
+}: {
+  v: Extract<SecretsView, { configured: false }>
+  stages: SecretStage[]
+}) {
+  const [stage, setStage] = useState(stages[0]?.stage)
   const cur = stages.find((s) => s.stage === stage) ?? stages[0]
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
-        <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
-        <span>
-          These were synced from another checkout of this repo. This checkout
-          has no <Mono>.gittem/secrets.yaml</Mono>, so agents can't use them and
-          they can't be synced from here.{" "}
-          <DocsLink path="guide/secrets.md">Add the policy</DocsLink>
-        </span>
-      </div>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat
-          label="On this machine"
-          tone="primary"
-          value={num(cur.names.length)}
-          hint={`${cur.stage} names, encrypted`}
-        />
-        <Stat
-          label="Last sync"
-          value={cur.synced_at ? timeAgo(cur.synced_at) : "Never"}
-        />
-      </div>
-      <section className="flex flex-col gap-3">
-        {stages.length > 1 && (
-          <div className="flex gap-1">
-            {stages.map((s) => (
-              <Button
-                key={s.stage}
-                size="sm"
-                variant={s.stage === cur.stage ? "secondary" : "ghost"}
-                onClick={() => setStage(s.stage)}
-              >
-                {s.stage}
-              </Button>
-            ))}
+      <Warning>
+        {v.policy_error ? (
+          `${v.policy_error}.`
+        ) : (
+          <>
+            These were synced from another checkout of this repo. This checkout
+            has no <Mono>.gittem/secrets.yaml</Mono>, so they can't be synced
+            from here.{" "}
+            <DocsLink path="guide/secrets.md">Add the policy</DocsLink>
+          </>
+        )}{" "}
+        {v.agent_policy
+          ? `Agents here work under another copy of the policy: ${policyLabel(v.agent_policy)}.`
+          : "Agents get no secrets here."}
+      </Warning>
+      {cur && (
+        <>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <Stat
+              label="On this machine"
+              tone="primary"
+              value={num(cur.names.length)}
+              hint={`${cur.stage} names, encrypted`}
+            />
+            <Stat
+              label="Last sync"
+              value={cur.synced_at ? timeAgo(cur.synced_at) : "Never"}
+            />
           </div>
-        )}
-        <NamesTable stage={cur} />
-      </section>
+          <section className="flex flex-col gap-3">
+            {stages.length > 1 && (
+              <div className="flex gap-1">
+                {stages.map((s) => (
+                  <Button
+                    key={s.stage}
+                    size="sm"
+                    variant={s.stage === cur.stage ? "secondary" : "ghost"}
+                    onClick={() => setStage(s.stage)}
+                  >
+                    {s.stage}
+                  </Button>
+                ))}
+              </div>
+            )}
+            <NamesTable stage={cur} />
+          </section>
+        </>
+      )}
     </div>
   )
 }
@@ -206,7 +231,7 @@ function SecretsBody({
           hint={
             v.agent_policy
               ? `${policyLabel(v.agent_policy)}${withheld ? ` · ${withheld} withheld` : ""}`
-              : "policy not reviewed yet"
+              : "no policy they can use"
           }
         />
         <Stat
@@ -228,11 +253,25 @@ function SecretsBody({
         />
       </div>
 
-      {v.agent_policy_error && (
-        <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-sm">
-          <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
-          <span>{v.agent_policy_error}</span>
-        </div>
+      {v.agent_policy_error && <Warning>{v.agent_policy_error}</Warning>}
+      {v.policy_warnings.map((w) => (
+        <Warning key={w}>
+          {w} It is ignored, and agents get no secrets from this copy.
+        </Warning>
+      ))}
+      {v.agent_policy && v.differs.length > 0 && (
+        <Warning>
+          This checkout's <Mono>.gittem/secrets.yaml</Mono> differs from the
+          policy agents use, in {v.differs.join(", ")}. This page shows what
+          agents get under theirs: {policyLabel(v.agent_policy)}. They use this
+          copy once it is merged
+          {v.policy_warnings.length === 0 && (
+            <>
+              , or trusted with <Mono>gm secrets trust</Mono>
+            </>
+          )}
+          .
+        </Warning>
       )}
       {syncError && (
         <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">
@@ -279,20 +318,11 @@ function SecretsBody({
         {cur && <NamesTable stage={cur} />}
       </section>
 
-      {(v.agents.deny.length > 0 ||
-        v.agents.commands.length > 0 ||
-        v.agents.proxy.length > 0 ||
-        v.agents.databases.length > 0 ||
-        v.agents.approve.length > 0) && (
+      {v.agents && (
         <section className="flex flex-col gap-2">
           <h2 className="text-sm font-medium">Agent rules</h2>
           <div className="grid gap-2 text-sm sm:grid-cols-3">
-            <Rule label="Stages">
-              {(v.agents.stages.length
-                ? v.agents.stages
-                : [v.default_stage]
-              ).join(", ")}
-            </Rule>
+            <Rule label="Stages">{v.agents.stages.join(", ")}</Rule>
             <Rule label="Withheld">
               {v.agents.deny.length
                 ? v.agents.deny.map((d) => <Mono key={d}>{d} </Mono>)

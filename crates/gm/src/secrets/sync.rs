@@ -82,18 +82,18 @@ pub(super) fn place(
 /// Whether `p` itself puts the stored item under `name` in `stage`. A store filled under another
 /// policy (one in a worktree nobody reviewed, or an earlier one) can hold a secret under a name
 /// that says nothing of what it is, which `agents.deny` and the like then don't match.
-pub(super) fn places(p: &Policy, stage: &str, name: &str, i: &Item) -> bool {
-    match i.kind.as_str() {
+pub(super) fn places(p: &Policy, stage: &str, name: &str, kind: &str, from: &str) -> bool {
+    match kind {
         // A person's `gm secrets set`, and plain text from a policy.
         "local" | "value" => true,
         "cross" => {
             let rules = p.cross_stage.get(stage).into_iter().flatten();
-            rules.into_iter().any(|c| c.alias == name && format!("{}_{}", c.from.to_uppercase(), c.name) == i.from)
+            rules.into_iter().any(|c| c.alias == name && format!("{}_{}", c.from.to_uppercase(), c.name) == from)
         }
         // The sync read only the caller's own, so whoever a personal one names is them. Tags
         // aren't stored: `skip_tags` counts when syncing.
-        _ => match place(p, stage, &i.from, &BTreeMap::new(), owner(p, stage, &i.from).as_deref(), true) {
-            Place::Keep { name: n, kind, alias } => kind == i.kind && (n == name || alias.as_deref() == Some(name)),
+        _ => match place(p, stage, from, &BTreeMap::new(), owner(p, stage, from).as_deref(), true) {
+            Place::Keep { name: n, kind: k, alias } => k == kind && (n == name || alias.as_deref() == Some(name)),
             Place::Skip(_) => false,
         },
     }

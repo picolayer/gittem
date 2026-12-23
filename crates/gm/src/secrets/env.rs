@@ -72,7 +72,7 @@ pub(super) fn given(
         };
     };
     let (items, strange): (BTreeMap<_, _>, BTreeMap<_, _>) =
-        items.into_iter().partition(|(k, i)| places(p, stage, k, i));
+        items.into_iter().partition(|(k, i)| places(p, stage, k, &i.kind, &i.from));
     let allowed: BTreeMap<String, Item> = items.into_iter().filter(|(k, _)| !p.withheld(k)).collect();
     let (mut kept, app) = scope(allowed.clone(), p, stage, rel);
     kept.retain(|k, _| !p.withheld(k));

@@ -383,3 +383,42 @@ fn a_misspelt_section_stops_agents_only() {
     assert_eq!(super::policy_warnings(&root).len(), 2);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The page shows agents' access by the policy they use, whatever the checkout's own says.
+#[test]
+fn the_page_shows_what_agents_really_get() {
+    let read = |t: &str| Policy::parse(t).unwrap();
+    let used = read("stages: [development]\nagents: { deny: ['PAY_*'], approve: [{ name: ASK }] }");
+    let here = read("stages: [development, production]\nagents: { stages: [development, production] }");
+    let name = |from: &str| super::store::NameMeta { from: from.into(), kind: "stage".into() };
+    let meta = super::store::Meta {
+        names: [("PAY_KEY", "DEVELOPMENT_PAY_KEY"), ("ASK", "DEVELOPMENT_ASK"), ("MAPS", "PRODUCTION_MAPS")]
+            .map(|(n, f)| (n.to_string(), name(f)))
+            .into(),
+        ..Default::default()
+    };
+    let gets = |stage: &str, p: Option<&Policy>| {
+        let v = super::view::stage(stage, Some(&meta), p);
+        let names = v["names"].as_array().unwrap().iter().filter(|n| n["agents"] == true);
+        (v["agents"] == true, names.map(|n| format!("{} {}", n["name"], n["approval"])).collect::<Vec<_>>())
+    };
+    // MAPS is another stage's, stored under a policy that isn't the one agents use.
+    assert_eq!(gets("development", Some(&used)), (true, vec!["\"ASK\" \"session\"".to_string()]));
+    assert_eq!(gets("production", Some(&used)), (false, vec![]));
+    assert_eq!(gets("development", None), (false, vec![]));
+    assert_eq!(super::view::differs(&here, &used), ["stages", "agents"]);
+    assert!(super::view::differs(&used, &used).is_empty());
+
+    // With the working copy changed, trusted by nobody and merged nowhere: agents get nothing.
+    let root = std::env::temp_dir().join(format!("gm-view-{}", std::process::id()));
+    std::fs::create_dir_all(root.join(".gittem")).unwrap();
+    std::fs::write(root.join(POLICY_FILE), "stages: [development]\nagent: {}\n").unwrap();
+    let v = super::view(&root);
+    assert_eq!((&v["configured"], &v["agents"], &v["agent_policy"]), (&true.into(), &().into(), &().into()));
+    assert!(v["agent_policy_error"].as_str().unwrap().contains("reviewed policy"));
+    assert_eq!(v["policy_warnings"].as_array().unwrap().len(), 1);
+    std::fs::write(root.join(POLICY_FILE), "agents: { denied: [] }").unwrap();
+    let v = super::view(&root);
+    assert!(v["configured"] == false && v["policy_error"].as_str().unwrap().contains("denied"));
+    let _ = std::fs::remove_dir_all(&root);
+}

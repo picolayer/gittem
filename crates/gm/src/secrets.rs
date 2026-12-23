@@ -35,6 +35,7 @@ mod proxy;
 mod redact;
 mod store;
 mod sync;
+mod view;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -51,6 +52,7 @@ pub use env::{KEPT_OUTPUT, RunArgs, run, without_values};
 pub use harness::{protect_from_agents, protects, stop_protecting};
 pub use store::{dir, keystore, read_meta};
 pub use sync::sync;
+pub use view::view;
 
 pub const POLICY_FILE: &str = ".gittem/secrets.yaml";
 
