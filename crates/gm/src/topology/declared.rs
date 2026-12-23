@@ -91,16 +91,23 @@ pub fn find(root: &Path, idx: &CodeIndex, manifests: &[String], settings: &Setti
             template(&r, m, &text, &mut out);
         }
     }
-    for f in &idx.files {
-        if matches!(f.lang.name(), "typescript" | "javascript" | "python") {
-            let text = f.text();
-            if ["aws-cdk-lib", "aws_cdk", "aws-cdk/"].iter().any(|m| text.contains(m)) {
-                cdk(&r, &f.path, &text, &mut out);
-            }
+    let cdk_files = uses_cdk(idx);
+    for path in cdk_files.iter().filter_map(|v| v.as_array()).flatten().filter_map(|p| p.as_str()) {
+        if let Some(text) = idx.file_content(path) {
+            cdk(&r, path, &text, &mut out);
         }
     }
     configured(&r, root, &files, settings, &mut out);
     out
+}
+
+/// The files that name the CDK. Looked up once per index: it takes reading every file.
+fn uses_cdk(idx: &CodeIndex) -> Option<std::sync::Arc<serde_json::Value>> {
+    idx.derived("uses-cdk", || {
+        let scripts = idx.files.iter().filter(|f| matches!(f.lang.name(), "typescript" | "javascript" | "python"));
+        let names_it = |text: &str| ["aws-cdk-lib", "aws_cdk", "aws-cdk/"].iter().any(|m| text.contains(m));
+        Some(scripts.filter(|f| names_it(&f.text())).map(|f| f.path.as_str()).collect())
+    })
 }
 
 /// Finds the indexed file a handler string names.
