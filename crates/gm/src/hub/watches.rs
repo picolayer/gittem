@@ -755,12 +755,12 @@ fn tick(
 }
 
 /// A conflict as watches hear about it: who it is between, and the files it is in.
-struct Found {
+pub(super) struct Found {
     /// The two pieces of work, or one and the base.
-    between: String,
+    pub between: String,
     /// Empty for one that isn't about files (a removed definition still used): it is one thing.
-    files: Vec<String>,
-    conflict: super::conflicts::breaks::Conflict,
+    pub files: Vec<String>,
+    pub conflict: super::conflicts::breaks::Conflict,
 }
 
 impl Found {
@@ -789,7 +789,7 @@ impl Found {
 
 /// The conflicts of a report that watches hear about: overlapping lines between two pieces of
 /// work or with the base, and definitions one removes and another uses.
-fn found(rep: &super::conflicts::ConflictReport) -> Vec<Found> {
+pub(super) fn found(rep: &super::conflicts::ConflictReport) -> Vec<Found> {
     let work = |id: &str| rep.work.iter().find(|w| w.id == id);
     let label = |id: &str| work(id).map_or_else(|| id.to_string(), |w| w.label.clone());
     let mut out = Vec::new();

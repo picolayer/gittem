@@ -97,6 +97,9 @@ pub(super) fn tick(hub: &SharedHub, rt: &tokio::runtime::Handle) {
 pub async fn check(hub: SharedHub, w: Watch) {
     let Some(path) = hub.projects().into_iter().find(|p| p.id == w.project).map(|p| p.path.clone()) else { return };
     let r = verdict(&path, w.pr, w.branch.as_deref()).await;
+    if let Ok(Some(v)) = &r {
+        hub.inbox.judged(&w.project, v);
+    }
     let said = hub.watches.ready.per.lock().unwrap().get(&w.id).map(|n| n.said.clone()).unwrap_or_default();
     let mut now_said = said.clone();
     let mut recheck = None;

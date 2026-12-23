@@ -36,13 +36,11 @@ export async function answerRequest(r: SecretRequest, approve: boolean) {
   }
 }
 
-/** Above every page: an agent's command is waiting for the answer. */
-export function SecretRequests() {
-  const waiting = useSecretRequests().filter((r) => r.waiting)
-  const projects = useHub((s) => s.projects)
-  return waiting.map((r) => (
+/** What an agent asks for, with its command, and the answers. */
+export function RequestRow({ request: r }: { request: SecretRequest }) {
+  const project = useHub((s) => s.projects[r.project]?.name ?? r.project)
+  return (
     <div
-      key={r.id}
       role="alert"
       className="flex flex-wrap items-start gap-x-4 gap-y-2 border-b border-warning/40 bg-warning/10 px-4 py-2 text-sm"
     >
@@ -50,8 +48,7 @@ export function SecretRequests() {
       <div className="min-w-0 flex-1">
         <div>
           <span className="font-medium">{r.who}</span> asks to use{" "}
-          <Mono>{r.names.join(", ")}</Mono> ({r.stage}) in{" "}
-          {projects[r.project]?.name ?? r.project}{" "}
+          <Mono>{r.names.join(", ")}</Mono> ({r.stage}) in {project}{" "}
           {r.every === "run" ? "for this command" : "until its session ends"}
         </div>
         <div className="mt-0.5 max-h-24 overflow-auto break-all whitespace-pre-wrap text-muted-foreground">
@@ -74,5 +71,11 @@ export function SecretRequests() {
         </Button>
       </div>
     </div>
-  ))
+  )
+}
+
+/** Above every page: an agent's command is waiting for the answer. */
+export function SecretRequests() {
+  const waiting = useSecretRequests().filter((r) => r.waiting)
+  return waiting.map((r) => <RequestRow key={r.id} request={r} />)
 }

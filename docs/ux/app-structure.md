@@ -4,7 +4,7 @@ The app is organized around the questions people ask, not around what was built.
 
 | Group | Question | Pages today | Previews, shown by Settings → Show previews |
 |---|---|---|---|
-| Home | What needs me? | Home | Inbox |
+| Home | What needs me? | Home, Inbox | |
 | Work | What's happening right now? | Worktrees, Team, Pull requests, Conflicts, Watches | Intents |
 | Agents | What are my agents doing? | Agent context, Left behind | Agents, Memory, Agent evals |
 | Code | What is this code? | Code, Services, Dependencies, Design system, Changelog | Contracts & APIs |
@@ -38,7 +38,7 @@ The **intent page** becomes the core screen, for the unit of work in [§6.1](../
 | # | Step | Status |
 |---|---|---|
 | U1 | The eight groups, with no change to the pages | built |
-| U2 | Home as the inbox, from what the hub already knows | planned |
+| U2 | Home as the inbox, from what the hub already knows | [the Inbox page](../guide/inbox.md) is built; Home still shows the counts |
 | U3 | The intent page, laid out on sample data | planned |
 | U4 | Links between everything that names something else | in part: worktrees, pull requests, conflicts and watches link to each other |
 | U5 | The phone layout for the four jobs | planned |

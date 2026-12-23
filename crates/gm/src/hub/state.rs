@@ -187,6 +187,8 @@ pub struct Hub {
     pub effects: crate::effects::Store,
     /// What this machine runs for agents (a container engine and the like), and who uses it.
     pub resources: crate::resources::Manager,
+    /// What needs the person, and what they did about it.
+    pub inbox: super::inbox::Inbox,
 }
 
 pub type SharedHub = Arc<Hub>;
@@ -221,6 +223,7 @@ impl Hub {
             agents: Default::default(),
             context: Default::default(),
             effects: crate::effects::Store::open(projects_file.as_ref().map(|p| p.with_file_name("hub-effects.json"))),
+            inbox: super::inbox::Inbox::open(projects_file.as_ref().map(|p| p.with_file_name("hub-inbox.json"))),
             resources: crate::resources::Manager::open(
                 projects_file
                     .as_ref()

@@ -65,7 +65,8 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **Wake jobs**: a watch can run a command, such as resuming an agent headlessly, when it fires ([in flight](guide/in-flight.md#watches)).
 - [x] **Attention**: the home page lists what needs you across every area ([api](reference/api.md#attention-apiattention)).
 - [ ] **Intents**: describe the change you want, and track it across branches, agents and PRs (Roadmap preview).
-- [ ] **Notifications inbox**: mentions and notifications from every source in one place (Roadmap preview).
+- [x] **Inbox**: one list over all projects of what needs you, most urgent first: approvals, failed CI, reviews, conflicts, pull requests ready to merge, machines, leftovers and messages. Mark done or snooze; items close by themselves ([inbox](guide/inbox.md)).
+- [ ] **More sources in the inbox**: reviews asked of you, @-mentions, Slack and standing orders ([spec](spec/07-integrations.md#111-events-f1)).
 - [ ] **Layered review**: complexity, duplication and quality ratchets on every change (Roadmap preview).
 
 ## Worktree lifecycle

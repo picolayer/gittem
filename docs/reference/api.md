@@ -142,6 +142,7 @@ interface Symbol {
 | GET | `/api/code/elsewhere?name=&path=&project=` | `{ uses: [{ where, at }] }`: who uses `name` where the checkout at `path` can't show it: other worktrees and open pull requests whose changes start using it, and the target branch since the checkout branched (`at` is `path:line`) |
 | GET | `/api/conflicts?project=&paths=&here=&summary=` | Conflict report, see [Conflicts](#conflicts-before-they-happen-apiconflicts). With `summary=true`, only per-work risk counts (about 10 KB instead of about 500 KB on the monorepo) |
 | GET | `/api/attention?project=` | Counts of what needs attention across features, for Home and the sidebar. See [Attention](#attention-apiattention) |
+| GET / POST | `/api/inbox` | What needs the person, and marking it read, done or snoozed. See [Inbox](#inbox-apiinbox) |
 | GET / POST | `/api/watches?project=` | List watches and recent events, or add one. See [Watches](#watches-wake-an-agent-when-something-happens-apiwatches) |
 | DELETE | `/api/watches/:id` | `{ removed: id }`, or `404` |
 | GET | `/api/watch/events?watch=&since=&wait=` | Long-poll for a watch's events (`wait` up to 600 s) |
@@ -188,6 +189,7 @@ Each SSE event has a name and a JSON payload:
 | `watch` / `watch_removed` | a watch was added (the watch) or removed (`{ id }`) |
 | `watch_event` | an event fired for one or more watches |
 | `effects` | `{ project }`: an agent's command left something behind, or an entry was closed |
+| `inbox` | `{ open, unread, urgent, snoozed }`: the [inbox](#inbox-apiinbox) changed |
 
 ## Change impact (`/api/code/changes`)
 
@@ -853,6 +855,28 @@ Watches are kept in `hub-watches.json` and expire after `hours` (default 24, max
 - 124 on `--timeout`
 
 It survives hub restarts, and what happened while the hub was down fires once it is back. Run it as a background command and the agent is resumed when it exits. Measured: a job failure woke `gm wait` in 0.21 s, and watching an already-merged monorepo PR fired at once.
+
+## Inbox (`/api/inbox`)
+
+What needs the person, over all projects ([the inbox](../guide/inbox.md), [`gm inbox`](cli.md#gm-inbox)). The `inbox` event says it changed.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/inbox?state=&project=` | `{ items, counts: { open, unread, urgent, snoozed } }`, most urgent first. `state` is `open` (the default), `snoozed`, `done` or `all`; `project` leaves out other projects' items |
+| GET | `/api/inbox?cwd=&state=` | `{ project, branch, items }`: only the items about the branch checked out at `cwd` |
+| POST | `/api/inbox` | Body `{ ids, action, until? }`, where `action` is `read`, `done`, `snooze` (until `until`, ms, at most 30 days ahead) or `reopen` → `{ items, counts }`. `404` for an unknown id, and nothing is changed then; `400` for marking a waiting approval done or snoozing it |
+
+A request with an `x-gittem-agent` header has to give `cwd`, and gets `403` for `POST`.
+
+An item: `{ id, kind, priority, state, project, title, detail, link, url, branches, at, changed_at, read, snoozed_until, done_at, closed_at }`.
+
+- `id` stays the same for the same thing.
+- `kind`: `secret_approval`, `service_died`, `disk`, `ci_failed`, `review`, `conflict`, `ready_to_merge`, `node_offline`, `message` or `left_behind`.
+- `priority`: `urgent`, `normal` or `low`.
+- `link`: the GUI page that handles it. `url`: where it is on GitHub, or null.
+- `changed_at`: when it last had news. `closed_at`: when its cause was gone.
+
+Kept in `hub-inbox.json`: at most 500 open items, and 200 closed ones for a week.
 
 ## Side effects (`/api/effects`)
 

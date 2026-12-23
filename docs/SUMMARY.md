@@ -27,6 +27,7 @@ The pages of [gittem.com/docs](https://gittem.com/docs/), in the order its sideb
 - [Checks and verify](guide/checks.md)
 - [Tests a change affects](guide/tests.md)
 - [CI](guide/ci.md)
+- [Inbox: what needs you](guide/inbox.md)
 - [Work in flight](guide/in-flight.md)
 - [Worktrees](guide/worktrees.md)
 - [Local services](guide/local-services.md)

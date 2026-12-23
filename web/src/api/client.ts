@@ -1,5 +1,7 @@
 import { getToken } from "./token"
 import type {
+  InboxAction,
+  InboxItem,
   AgentMode,
   AgentRun,
   WorktreeAgents,
@@ -536,6 +538,13 @@ export const api = {
   effectDone: (id: string) =>
     request<{ closed: string; text: string }>(`/api/effects/${q(id)}/done`, {
       method: "POST",
+    }),
+  /** Items of every state and project: closed ones are few. */
+  inbox: () => request<{ items: InboxItem[] }>("/api/inbox?state=all"),
+  inboxAct: (ids: string[], action: InboxAction, until?: number) =>
+    request<{ items: InboxItem[] }>("/api/inbox", {
+      method: "POST",
+      body: JSON.stringify({ ids, action, until }),
     }),
   resources: () => request<ResourcesView>("/api/resources"),
   /** A person starts or stops one; gittem stops what it started when no session uses it. */

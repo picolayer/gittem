@@ -15,6 +15,7 @@ The list follows the GUI's sidebar.
 **Home:** what needs attention across everything below.
 
 **Work** ([guide](docs/guide/in-flight.md))
+- [Inbox](docs/guide/inbox.md): one list of what needs you, over all projects, most urgent first.
 - [Worktrees](docs/guide/in-flight.md#worktrees): every checkout, which agent made it, whether it is active, and its PR.
 - [Team](docs/guide/team.md): teammates' hubs see each other's work and agents; a shared board with claims, messages that wake agents, path leases, and a shared build and index cache.
 - [Pull requests](docs/guide/in-flight.md#pull-requests): a GitHub mirror of PRs, issues and project boards, with conflict risk on every PR.

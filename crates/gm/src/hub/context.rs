@@ -348,6 +348,11 @@ impl Engine {
         self.sessions.lock().unwrap().get(session).map(|s| s.started_at).filter(|t| *t > 0)
     }
 
+    /// Whether a session's hooks were heard from at `since` (ms) or later.
+    pub fn heard_since(&self, session: &str, since: u64) -> bool {
+        self.sessions.lock().unwrap().get(session).is_some_and(|s| s.seen_at.max(s.started_at) >= since)
+    }
+
     /// The newest agent session the hooks saw working in the checkout `dir` (there or in a folder
     /// of it, but not in another checkout nested in it): (session, agent).
     pub fn session_in(&self, dir: &Path) -> Option<(String, String)> {

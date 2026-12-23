@@ -125,7 +125,10 @@ pub(super) async fn ready(State(hub): State<SharedHub>, Query(q): Query<ReadyQ>)
         Err(e) => return project_err(e),
     };
     match crate::hub::watches::ready::verdict(&p.path, q.pr, q.branch.as_deref()).await {
-        Ok(Some(v)) => Json(json!({ "title": v.title(), "detail": v.detail(), "verdict": v })).into_response(),
+        Ok(Some(v)) => {
+            hub.inbox.judged(&p.id, &v);
+            Json(json!({ "title": v.title(), "detail": v.detail(), "verdict": v })).into_response()
+        }
         Ok(None) => Json(json!({
             "title": format!("no pull request for `{}` yet", q.branch.unwrap_or_default()),
             "verdict": null,

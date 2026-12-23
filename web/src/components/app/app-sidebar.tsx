@@ -26,6 +26,7 @@ import { Kbd } from "@/components/ui/kbd"
 import { useTheme } from "@/components/theme-provider"
 import { useHub } from "@/api/store"
 import { useAttention } from "@/api/use-attention"
+import { isUnread, useInbox } from "@/api/use-inbox"
 import { useShowPreviews } from "@/lib/prefs"
 import {
   ALL_ROADMAP,
@@ -195,6 +196,10 @@ export function AppSidebar({ onOpenPalette }: { onOpenPalette: () => void }) {
       ).length
   )
   const activeWorktrees = useHub((s) => s.activeWorktrees)
+  const unread = useInbox((s) => s.items?.filter(isUnread).length ?? 0)
+  const urgent = useInbox((s) =>
+    s.items?.some((i) => isUnread(i) && i.priority === "urgent")
+  )
 
   const isActive = (to: string) =>
     to === "/"
@@ -267,9 +272,15 @@ export function AppSidebar({ onOpenPalette }: { onOpenPalette: () => void }) {
         <SidebarGroup className="py-1">
           <SidebarMenu>
             <NavLink item={HOME} active={isActive("/")} />
-            {showPreviews && (
-              <NavLink item={INBOX} active={isActive(INBOX.to)} />
-            )}
+            <NavLink
+              item={INBOX}
+              active={isActive(INBOX.to)}
+              badge={{
+                n: unread,
+                tone: urgent ? "bad" : "warn",
+                title: "unread: something needs you",
+              }}
+            />
           </SidebarMenu>
         </SidebarGroup>
         {NAV.map((group) => (

@@ -123,6 +123,9 @@ pub struct ForgeView {
     /// GitHub was read: the lists hold its answer.
     #[serde(skip)]
     pub read: bool,
+    /// Whose sign-in read it: the person's login, None for a GitHub App.
+    #[serde(skip)]
+    pub viewer: Option<String>,
     pub fetched_at: u64,
     pub duration_ms: u64,
     pub open_pulls: Vec<ChangeRequest>,
@@ -282,6 +285,16 @@ impl ForgeCache {
     /// The cached view, without fetching (None until the first fetch finished).
     pub fn peek(&self, project: &str) -> Option<ForgeView> {
         self.entries.lock().unwrap().get(project).map(|(_, v)| v.clone())
+    }
+
+    /// Read the cached view in place, without copying or fetching it.
+    pub fn with<T>(&self, project: &str, f: impl FnOnce(&ForgeView) -> T) -> Option<T> {
+        self.entries.lock().unwrap().get(project).map(|(_, v)| f(v))
+    }
+
+    #[cfg(test)]
+    pub fn put(&self, project: &str, v: ForgeView) {
+        self.entries.lock().unwrap().insert(project.into(), (Instant::now(), v));
     }
 
     pub async fn view(&self, project: &str, path: &Path, refresh: bool) -> ForgeView {
@@ -456,9 +469,10 @@ async fn github(gh: &GitHub) -> Result<ForgeView, String> {
         |body: String| format!("query($o: String!, $n: String!) {{ repository(owner: $o, name: $n) {{ {body} }} }}");
     let vars = &vars;
     let ask = |query: String| async move { gh.graphql(&query, vars).await };
-    let open = ask(q(format!(
-        "open: pullRequests(states: OPEN, first: 100, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ totalCount nodes {{ {PULL_FIELDS} }} }}"
-    )));
+    // Who is asking costs nothing next to the pull requests: the inbox tells yours by it.
+    let open = ask(format!(
+        "query($o: String!, $n: String!) {{ viewer {{ login }} repository(owner: $o, name: $n) {{ open: pullRequests(states: OPEN, first: 100, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ totalCount nodes {{ {PULL_FIELDS} }} }} }} }}"
+    ));
     let recent = ask(q(format!(
         "recent: pullRequests(states: [MERGED, CLOSED], first: 20, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ nodes {{ {PULL_FIELDS} }} }}"
     )));
@@ -478,6 +492,8 @@ async fn github(gh: &GitHub) -> Result<ForgeView, String> {
     ));
     let runs = gh.get_if_allowed("/actions/runs?per_page=50");
     let (open, recent, issues, boards, runs) = tokio::join!(open, recent, issues, boards, runs);
+    let viewer = open.as_ref().ok().and_then(|v| v["data"]["viewer"]["login"].as_str());
+    let viewer = viewer.filter(|l| !l.ends_with("[bot]")).map(String::from);
     let body = |v: Result<Value, String>| -> Result<Value, String> {
         let v = v?;
         if let Some(errs) = v.get("errors").and_then(|e| e.as_array())
@@ -508,6 +524,7 @@ async fn github(gh: &GitHub) -> Result<ForgeView, String> {
     let r = &r;
     let mut view = ForgeView {
         read: true,
+        viewer,
         open_pulls: list(&r["open"]).iter().map(pull).collect(),
         open_pulls_total: n(&r["open"]["totalCount"]),
         recent_pulls: list(&r["recent"]).iter().map(pull).collect(),

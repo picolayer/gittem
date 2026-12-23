@@ -235,7 +235,7 @@ From a review of the product's direction. The app's own steps are in [how the ap
 | # | Item | What it does | Stage | Status |
 |---|---|---|---|---|
 | U1 | **Eight groups, one question each** | The sidebar is organized by what people ask: Home, Work, Agents, Code, Health, Ship, Machines, Settings. | 1 | built |
-| U2 | **Home as an inbox** | One list, most urgent first: approvals, reviews asked of you, failed CI, conflicts, overlapping agents, disks nearly full. The first version uses what the hub already knows. | 1 | planned |
+| U2 | **Home as an inbox** | One list, most urgent first: approvals, reviews asked of you, failed CI, conflicts, overlapping agents, disks nearly full. The first version uses what the hub already knows. | 1 | [Inbox page](../guide/inbox.md) built, without reviews asked of you; Home still shows the counts |
 | U3 | **The intent page** | The core screen for [intents](02-work-and-review.md#61-intents-not-prs-b1), first on sample data. | 1, 2 | planned |
 | U4 | **Everything links** | Error, deploy, intent, pull request, worktree and symbol, each a link to the others. | 1, 2 | built in part |
 | U5 | **Phone layout for four jobs** | Inbox, agents, guided review, deploy or rollback, in the browser until the [mobile app](03-agents-and-devices.md#77-mobile-app-c7). | 1, 2 | planned |

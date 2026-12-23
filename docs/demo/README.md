@@ -17,7 +17,7 @@ Everything in the sidebar by default is real and runs on your repository. Pages 
 
 | Group | Real (your data) | Preview (sample data, hidden by default) |
 |---|---|---|
-| **Home** | What needs attention across everything below | Inbox |
+| **Home** | What needs attention across everything below; Inbox | |
 | **Work** | Worktrees, Team, Pull requests (GitHub PRs, issues, projects), Conflicts, Watches | Intents |
 | **Agents** | Agent context, Left behind | Agents, Memory, Agent evals |
 | **Code** | Code (symbols, files, graph), Services, Dependencies, Design system, Changelog | Contracts & APIs |

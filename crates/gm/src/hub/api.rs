@@ -29,6 +29,7 @@ mod deps;
 mod docs;
 mod effects;
 pub(super) mod github;
+pub(in crate::hub) mod inbox;
 mod local_services;
 mod nodes;
 mod projects;
@@ -144,6 +145,7 @@ pub fn router() -> Router<SharedHub> {
         .route("/watch/events", get(watch_events))
         .route("/ready", get(ready))
         .route("/effects", get(effects))
+        .route("/inbox", get(inbox::list).post(inbox::act))
         .route("/effects/{id}/done", post(effect_done))
         .route("/resources", get(resources))
         .route("/resources/{name}/need", post(resource_need))

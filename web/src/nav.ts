@@ -85,13 +85,12 @@ export const HOME: NavItem = {
   keywords: ["overview", "attention", "dashboard", "home"],
 }
 
-/** Becomes the home page once it lists real work. */
 export const INBOX: NavItem = {
   title: "Inbox",
   to: "/inbox",
+  description: "What needs you, over all projects, most urgent first",
   icon: InboxIcon,
-  preview: true,
-  keywords: ["notifications", "mentions"],
+  keywords: ["notifications", "approvals", "attention", "todo", "snooze"],
 }
 
 /**
@@ -690,12 +689,10 @@ export const ALL_NAV = EVERY_PAGE.filter((n) => !n.preview)
 /** Pages of sample data, for planned areas. */
 export const ALL_ROADMAP = EVERY_PAGE.filter((n) => n.preview)
 /** The previews, by the group each will belong to. */
-export const ROADMAP: NavGroup[] = [
-  { label: "Home", hint: "What needs me?", items: [INBOX] },
-  ...NAV,
-]
-  .map((g) => ({ ...g, items: g.items.filter((n) => n.preview) }))
-  .filter((g) => g.items.length > 0)
+export const ROADMAP: NavGroup[] = NAV.map((g) => ({
+  ...g,
+  items: g.items.filter((n) => n.preview),
+})).filter((g) => g.items.length > 0)
 
 /** What a page is called, for the browser's title: its entry above, by the longest path. */
 export function pageTitle(pathname: string): string | null {

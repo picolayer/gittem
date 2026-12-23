@@ -13,6 +13,7 @@ pub mod diag;
 pub mod edit;
 pub mod fresh;
 pub mod helpers;
+pub mod inbox;
 pub mod lifecycle;
 pub mod lsp;
 mod memory;
@@ -162,6 +163,7 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
         });
     }
     api::secrets::watch_approvals(hub.clone());
+    inbox::spawn(hub.clone());
     // Services a person had running when the hub last stopped.
     {
         let h = hub.clone();

@@ -61,7 +61,7 @@ gittem's GUI includes previews of planned features. They run on **sample data** 
 - Turn on **Settings → Show previews** to add the preview pages to the sidebar, each in the group its finished page will belong to, and the roadmap-only buttons to real pages.
 - **Roadmap** (`/roadmap`) lists every preview page, grouped as in the sidebar, and has the same toggle. It is always the last item in the sidebar, with the number of planned areas.
 
-Preview pages today: Inbox, Intents, Agents, Memory, Agent evals, Contracts & APIs, Review & Health, Security, Benchmarks, UI tests & perf, Environments, Promotion & Flags, Releases & Deploy, Observability, Devices & Logs, Apps & Artifacts, Import CI/CD, Integrations, Event log & Backups.
+Preview pages today: Intents, Agents, Memory, Agent evals, Contracts & APIs, Review & Health, Security, Benchmarks, UI tests & perf, Environments, Promotion & Flags, Releases & Deploy, Observability, Devices & Logs, Apps & Artifacts, Import CI/CD, Integrations, Event log & Backups.
 
 What these are meant to become is described in [VISION.md](../VISION.md) and the area specs in [`docs/spec/`](../spec/).
 

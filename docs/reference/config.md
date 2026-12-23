@@ -50,6 +50,7 @@ The data folder is `$GITTEM_HOME`, or `~/.gittem` when it isn't set (see [enviro
 | `hub-watches.json` | Watches | No |
 | `hub-context-history.json` | Daily snapshots of agent-context quality | No |
 | `hub-effects.json` | What agents started that keeps running (`gm effects`) | No |
+| `hub-inbox.json` | What needs you, and what you marked read, done or snoozed (`gm inbox`) | No |
 | `hub-identity.json` | The hub's signing key and the name it shows teammates | No |
 | `team/` | Paired teammates' hubs, team settings, messages and what was read | No |
 | `services-running.json` | Local services you had running, started again with the hub | No |

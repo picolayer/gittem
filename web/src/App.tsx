@@ -13,6 +13,7 @@ import { currentProjectId, useHub } from "@/api/store"
 import { AppSidebar } from "@/components/app/app-sidebar"
 import { CommandPalette } from "@/components/app/command-palette"
 import { WordmarkSvg } from "@/components/app/logo"
+import { Notifier } from "@/components/app/notifier"
 import { OfflineBanner } from "@/components/app/offline-banner"
 import { TokenScreen } from "@/components/app/token-screen"
 import { Panel, PanelGroup } from "@/components/app/panels"
@@ -27,7 +28,7 @@ import { SecretRequests } from "@/components/app/secret-requests"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { OverviewPage } from "@/pages/overview"
-import { pageTitle, REDIRECTS } from "@/nav"
+import { INBOX, pageTitle, REDIRECTS } from "@/nav"
 
 /**
  * Pages other than the Overview load as separate chunks, so the first screen downloads less.
@@ -178,6 +179,7 @@ function useDocumentTitle() {
 
 function Shell() {
   useDocumentTitle()
+  const { pathname } = useLocation()
   const [paletteOpen, setPaletteOpen] = useState(false)
 
   useEffect(() => {
@@ -201,7 +203,8 @@ function Shell() {
         <PanelGroup>
           <Panel className="min-w-0 flex-1">
             <OfflineBanner />
-            <SecretRequests />
+            {/* The inbox shows them itself. */}
+            {pathname !== INBOX.to && <SecretRequests />}
             <main className="gm-scroll flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
               <Suspense fallback={<PageLoading />}>
                 <Routes>
@@ -262,6 +265,7 @@ function Shell() {
           </Panel>
         </PanelGroup>
       </SidebarInset>
+      <Notifier />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </SidebarProvider>
   )
