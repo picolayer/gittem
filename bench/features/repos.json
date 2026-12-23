@@ -40,5 +40,10 @@
   "koel": {"url": "https://github.com/koel/koel", "branch": "master", "commit": "daaaeb3ae088d6ef664e6a2b3578f6126983e8da", "lang": "php", "checks": ["breaks", "effects", "latency"]},
   "curl": {"url": "https://github.com/curl/curl", "branch": "master", "commit": "ac5605eb80f22a1046c880e64fd2d0c444962323", "lang": "c", "checks": ["breaks", "effects", "latency"]},
   "microservices-demo": {"url": "https://github.com/GoogleCloudPlatform/microservices-demo", "branch": "main", "commit": "a90a1c8ae12a847ede134c2c2731e7af721cd437", "lang": "go", "checks": ["breaks", "effects", "latency"]},
-  "sinatra": {"url": "https://github.com/sinatra/sinatra", "branch": "main", "commit": "2e3f79139154b8bfdaad7ad516f35dcb0e70446a", "lang": "ruby", "checks": ["breaks", "effects", "latency"]}
+  "sinatra": {"url": "https://github.com/sinatra/sinatra", "branch": "main", "commit": "2e3f79139154b8bfdaad7ad516f35dcb0e70446a", "lang": "ruby", "checks": ["breaks", "effects", "latency"]},
+  "temporal-api": {"url": "https://github.com/temporalio/api", "branch": "main", "commit": "13ddbfdd06c1d987be9e07c2820150f6500b5655", "lang": "go", "checks": [], "only": ["contracts"], "since": "2023-01-01", "contracts": ["temporal/*.proto", "openapi/*"]},
+  "otel-proto": {"url": "https://github.com/open-telemetry/opentelemetry-proto", "branch": "main", "commit": "0373fe874d44dc914aff4d7e9bc1e064d4a10a50", "lang": "go", "checks": [], "only": ["contracts"], "since": "2020-01-01", "contracts": ["*.proto"]},
+  "saleor": {"url": "https://github.com/saleor/saleor", "branch": "main", "commit": "30e96205b5ec2045a8f298aea62f831a296eecfe", "lang": "python", "checks": [], "only": ["contracts"], "since": "2026-01-01", "contracts": ["*.graphql"]},
+  "immich": {"url": "https://github.com/immich-app/immich", "branch": "main", "commit": "c1404a48f30751361513a640122b3201df9e4852", "lang": "typescript", "checks": [], "only": ["contracts"], "since": "2026-03-01", "contracts": ["open-api/immich-openapi-specs.json"]},
+  "lakefs": {"url": "https://github.com/treeverse/lakeFS", "branch": "master", "commit": "182c512d6325560a574f49ed2256f56779070198", "lang": "go", "checks": [], "only": ["contracts"], "since": "2025-06-01", "contracts": ["api/*.yml", "*.proto"]}
 }

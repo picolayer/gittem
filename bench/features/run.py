@@ -27,6 +27,8 @@ Checks (see README.md for what each one asserts):
             rewrite a file their base had changed since they started (the repositories in HISTORY)
   ci        gaps in the repository's own workflows, then four gaps planted in a copy: each must be found
             and nothing else new
+  contracts merged commits that touch an OpenAPI, GraphQL or protobuf file, each compared with its
+            parent: how many break the contract, against the ones read by hand (contracts.json)
   references  find_references' string uses against a scan of our own, its time, a wrong argument
             refused, check_changes without a checks file, and files a long line used to drop
   migrations  two branches that add a migration after the same one, planted and told to both; nothing
@@ -67,7 +69,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env-import", "references", "deploys", "migrations", "generate", "build-caches", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env-import", "references", "deploys", "migrations", "generate", "build-caches", "contracts", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -1799,6 +1801,35 @@ def check_generate(gm, work, name, r):
             "failed": [k for k, ok in steps.items() if not ok], "pass": all(steps.values())}
 
 
+def check_contracts(gm, work, name, r):
+    """The commits of the default branch that touch a contract file, each compared with its parent.
+    contracts.json has the ones read by hand: true for a break, which gm must find; false for one
+    that isn't, which it may not name; a text for a false alarm it still gives, and why."""
+    src = work / "history" / name
+    if not src.exists():
+        src.parent.mkdir(parents=True, exist_ok=True)
+        sh(["git", "clone", "-q", "--no-checkout", "--single-branch", f"--shallow-since={r['since']}", r["url"], str(src)])
+    # The oldest commit of a shallow clone has no parent to compare with.
+    shas = [l.split() for l in git(src, "log", "--first-parent", "--format=%H %P", r["commit"], "--", *r["contracts"]).splitlines()]
+    env = dict(os.environ, GITTEM_HOME=str(work / "run" / STAMP / name / "home"), GITTEM_HUB="http://127.0.0.1:9", GITTEM_FETCH="off", RUST_LOG="warn")
+
+    def ask(sha):
+        t = time.time()
+        d = json.loads(sh([gm, "changelog", "diff", "--rev", sha, "--json", "--repo", str(src)], env=env))
+        found = [f"{i['path']}: {i['before']}" for i in d["items"] if i["kind"] == "contract"]
+        return sha, found, (time.time() - t) * 1000
+
+    with concurrent.futures.ThreadPoolExecutor(3) as ex:
+        asked = list(ex.map(ask, [s[0] for s in shas if len(s) > 1]))
+    flagged = {sha[:10]: found for sha, found, _ in asked if found}
+    judged = json.loads((HERE / "contracts.json").read_text()).get(name, {})
+    wrong = sorted(s for s, right in judged.items() if right is False and s in flagged)
+    known = sorted(s for s, right in judged.items() if isinstance(right, str) and s in flagged)
+    missed = sorted(s for s, right in judged.items() if right is True and s not in flagged)
+    return {"repo": name, "commits": len(asked), "flagged": flagged, "judged": len([s for s in flagged if s in judged]), "wrong": wrong, "known_false": known, "missed": missed,
+            "ms": statistics.median(ms for _, _, ms in asked) if asked else 0, "pass": bool(asked) and not wrong and not missed}
+
+
 def check_ci(gm, work, name, r):
     """`gm ci check` on the repository's own workflows, then on a copy with one gap of each kind
     planted. Every finding on the pinned commit was read by hand: CI_FALSE has the ones that are wrong."""
@@ -2140,6 +2171,12 @@ def md_summary(results):
         for x in gg:
             L.append(f"| {x['repo']} | {', '.join(x['recognized']) or 'none'} | {x['list_ms']:.0f} ms | {x['check_ms']:.0f} ms | {', '.join(x['failed']) or 'nothing'} | {'yes' if x['pass'] else '**no**'} |")
         L.append("")
+    ct = [x for x in results.get("contracts", []) if x]
+    if ct:
+        L += ["### Breaking changes to contracts", "", "| repo | commits that touch a contract | called breaking | of them read by hand | false alarms | missed | a commit | pass |", "|---|---|---|---|---|---|---|---|"]
+        for x in ct:
+            L.append(f"| {x['repo']} | {x['commits']} | {len(x['flagged'])} | {x['judged']} | {len(x['wrong']) + len(x['known_false']) or 'none'} | {len(x['missed']) or 'none'} | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
+        L.append("")
     cc = [x for x in results.get("ci", []) if x]
     if cc:
         L += ["### Gaps in CI", "", "| repo | workflows | files a job checks | findings | false | planted found | extra | time | pass |", "|---|---|---|---|---|---|---|---|---|"]
@@ -2198,7 +2235,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env_import", "references", "deploys", "migrations", "generate", "build_caches", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env_import", "references", "deploys", "migrations", "generate", "build_caches", "contracts", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -2218,11 +2255,11 @@ def main():
     (work / "src").mkdir(parents=True, exist_ok=True)
     repos = load_repos()
     names = args.repo or list(repos)
-    feats = args.feature or FEATURES
+    wanted = args.feature or FEATURES
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
     results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "code": [], "incidents": [], "notes": [], "dropped": [], "ci": [], "env_import": [], "references": [],
-               "deploys": [], "migrations": [], "generate": [], "build_caches": [], "forge": [], "errors": []}
+               "deploys": [], "migrations": [], "generate": [], "build_caches": [], "contracts": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
     free = list(ports)
@@ -2243,8 +2280,13 @@ def main():
     def one(name):
         r = repos[name]
         rng = random.Random(f"{args.seed}-{name}")
+        # A repository with `only` is there for its history: the other checks leave it out.
+        feats = [f for f in wanted if f in r.get("only", FEATURES)]
+        if not feats:
+            return
         try:
-            pristine(work, name, r)
+            if "only" not in r:
+                pristine(work, name, r)
         except Exception as e:  # noqa: BLE001 - one repository's failure shouldn't stop the rest
             results["errors"].append({"repo": name, "step": "clone", "error": str(e)[:500]})
             return
@@ -2283,6 +2325,8 @@ def main():
             steps.append(("deploys", lambda p: check_deploys(gm, work, name, r, rng)))
         if "generate" in feats and name in GENERATE:
             steps.append(("generate", lambda p: check_generate(gm, work, name, r)))
+        if "contracts" in feats and r.get("contracts"):
+            steps.append(("contracts", lambda p: check_contracts(gm, work, name, r)))
         if "migrations" in feats and name in MIGRATIONS:
             steps.append(("migrations", lambda p: check_migrations(gm, work, name, r, p)))
         if "build-caches" in feats:

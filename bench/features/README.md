@@ -1,6 +1,6 @@
 # bench/features: new features on public repositories
 
-Does a feature built and tested on one repository work on others? This harness runs gittem's newer features on 41 pinned public repositories in 12 languages, and records what works, what doesn't, and how fast it is. Run it before calling a feature done, and add a check here for each new feature.
+Does a feature built and tested on one repository work on others? This harness runs gittem's newer features on 41 pinned public repositories in 12 languages (and five more for their history alone), and records what works, what doesn't, and how fast it is. Run it before calling a feature done, and add a check here for each new feature.
 
 - [`run.py`](run.py): the harness. Python 3 standard library only.
 - [`repos.json`](repos.json): the repositories, each pinned to a commit. Nine pins are the context benchmark's (`bench/context/data/r3/repos.json`); the rest were each default branch's tip on 2026-12-19 (17) or 2026-12-21 (24 more: web frameworks in Python, JavaScript, Go, Rust, Java, Kotlin, Ruby and PHP, and services such as gitea, mastodon and eShop).
@@ -21,7 +21,7 @@ python3 bench/features/history.py                   # add the new runs to the hi
 | option | what it does |
 |---|---|
 | `--repo NAME` | Only this repository. Repeatable. |
-| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `own-checks`, `setup`, `rules`, `code`, `incidents`, `notes`, `dropped`, `ci`, `env-import`, `references`, `deploys`, `build-caches`, `ready`, `failures`. Repeatable. |
+| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `own-checks`, `setup`, `rules`, `code`, `incidents`, `notes`, `dropped`, `ci`, `env-import`, `references`, `deploys`, `build-caches`, `contracts`, `ready`, `failures`. Repeatable. |
 | `--gm-commit SHA` | The commit `--gm` was built from, for the history. A binary inside this checkout is recorded as `HEAD`, with `+` when the tree has changes. |
 | `--gm PATH` | The `gm` binary to drive. |
 | `--work DIR` | Where clones and checkouts go (default `$GM_FEATURES_DIR`, else `$TMPDIR/gm-features`). Each run gets its own `run/<time>/` folder; clones under `src/` are reused. |
@@ -70,6 +70,8 @@ python3 bench/features/history.py                   # add the new runs to the hi
 **`migrations`.** Two migrations after the same one. In django, celery, mastodon and koel, the last migration of every folder is taken out of the base and added back by a branch: `gm base` may only name folders that have two ends at the pin, by a count of our own (django's tests keep some on purpose). Then two worktrees add one after the same migration and a third adds one elsewhere: the hub must report that pair and nothing else, and the after-edit hook must tell each side the other's name. Rails and Laravel run timestamped migrations in any order, so there nothing may be said.
 
 **`generate`.** Two generators planted in django, gin, vite, mastodon and vscode, the one that reads the other's output declared first. An unrelated edit must ask for neither. A README edit must make `gm generate --check` name both and leave the tree as it was; `gm generate` must run them in order and leave nothing stale; and an output edited by hand must be the one file `gm check` names. The generators gittem recognizes in the repository itself are listed.
+
+**`contracts`.** Breaking changes to contracts. The merged commits of five projects that touch their OpenAPI, GraphQL or protobuf files (the Temporal and OpenTelemetry APIs, saleor, immich and lakeFS) are each compared with their parent, as an agent's change would be. The table says how many break the contract. [`contracts.json`](contracts.json) has the ones read by hand against the diff: every break must still be found, and no commit that isn't one named, apart from the false alarms listed there with their reason. These repositories are cloned with part of their history (`since` in `repos.json`), and no other check runs on them.
 
 **`references`.** Up to six functions or methods per repository, sampled as `breaks` samples them (defined once, at least 6 letters, not in a test), through `gm tool find_references` from the clone. For each, the lines it lists under "Named in strings" must equal the lines a scan of our own finds: lines of tracked code files where a string literal is the name, alone or ending a dotted path, leaving out lock files (`package-lock.json`, `pnpm-lock.yaml` and `go.sum` too), minified, map and SVG files, and generated files by the index's rule. The lines under "Named outside code" must equal the scan's lines in templates, config and SQL that name it as a word, not joined to another by a hyphen (`normalize-url` isn't `normalize`). It records the answer's time and the callers named through a nested function. Then: `why` with a wrong argument must be refused; `check_changes`, with no checks file in any of these repositories, must not answer `ok: true`, and lists the checks it found; and the files of the index's languages with a line over 2,000 characters (all left out as minified before) against those the index leaves out now.
 
