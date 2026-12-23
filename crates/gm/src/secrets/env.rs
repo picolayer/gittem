@@ -336,10 +336,7 @@ pub fn run(root: &Path, args: &RunArgs) -> Result<i32> {
     if let Some(f) = &file {
         c.env("GITTEM_ENV_FILE", f.path());
     }
-    // A crate that compiles a secret in (`env!`) would leave it in the shared compile cache.
-    let bare =
-        file.is_none() && items.values().all(|i| i.kind == "value") && protected.is_empty() && databases.is_empty();
-    if bare {
+    if no_secrets(&items, &protected, &databases) && file.is_none() {
         c.envs(crate::build_cache::env(&std::env::current_dir().unwrap_or_default()));
     } else {
         crate::build_cache::without(&mut c);
@@ -361,6 +358,12 @@ pub fn run(root: &Path, args: &RunArgs) -> Result<i32> {
     let _ = t1.join();
     let _ = t2.join();
     Ok(st.code().unwrap_or(1))
+}
+
+/// Whether a command is given no secret at all: only then may it use the shared compile cache. A
+/// crate that compiles a secret in (`env!`) would leave it there for every worktree.
+pub(super) fn no_secrets(items: &BTreeMap<String, Item>, protected: &[Protected], databases: &[Database]) -> bool {
+    items.values().all(|i| i.kind == "value") && protected.is_empty() && databases.is_empty()
 }
 
 /// What to redact: the values given, and those behind placeholders. A placeholder is no secret.

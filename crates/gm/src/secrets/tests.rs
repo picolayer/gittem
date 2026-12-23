@@ -242,3 +242,15 @@ fn a_command_can_be_given_only_some_secrets() {
     assert!(why(&["NO_SUCH"]).contains("no NO_SUCH"));
     assert!(why(&["ASK_KEY"]).contains("approval"));
 }
+
+#[test]
+fn a_command_with_a_secret_stays_out_of_the_compile_cache() {
+    let set = |kinds: &[&str]| -> std::collections::BTreeMap<String, Item> {
+        let item = |k: &str| Item { value: "v".into(), from: "x".into(), kind: k.into() };
+        kinds.iter().map(|k| (k.to_uppercase(), item(k))).collect()
+    };
+    assert!(env::no_secrets(&set(&[]), &[], &[]) && env::no_secrets(&set(&["value"]), &[], &[]));
+    for kind in ["stage", "shared", "personal", "cross", "local"] {
+        assert!(!env::no_secrets(&set(&["value", kind]), &[], &[]), "{kind}");
+    }
+}
