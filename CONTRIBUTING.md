@@ -18,6 +18,17 @@ gm check                          # the rules in .gittem/checks.yaml, for your c
 
 [Getting started](docs/guide/getting-started.md) shows how to run a hub against your clone.
 
+### Compile dependencies once for all worktrees
+
+Optional, for people with several checkouts of gittem. With [sccache](https://github.com/mozilla/sccache) installed (`brew install sccache`, or `cargo install sccache --locked`):
+
+```sh
+gm cache on sccache        # for what gittem runs, such as worktree setup
+eval "$(gm cache env)"     # for this shell: in each checkout, or in a direnv .envrc
+```
+
+The dependencies are then compiled once, and gittem's own crate stays incremental. A worktree from `gm worktree new` starts with a copy of `target/`, which is faster still. [Build caches](docs/guide/build-caches.md) has the measurements. Nothing about it is checked in, so a checkout without sccache builds as before, and CI keeps its own cache.
+
 ### Every feature in the GUI
 
 What agents and the CLI can see, a person can see in the GUI. `pnpm lint` runs `web/scripts/gui-coverage.ts`, which fails when a hub route under `/api` has no caller in `web/src` and isn't in its `AGENT_ONLY` list. That list is for routes only agents need (an agent's edit primitive, a long-poll the GUI gets from its event stream), each with the reason.
