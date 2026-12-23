@@ -132,6 +132,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **Reviewed policy for agents**: agents follow the policy as merged on `origin`, or a copy a person trusted, never their own edits ([secrets](guide/secrets.md#what-agents-can-and-cant-do)).
 - [x] **Redaction**: secret values in the output of commands, jobs, services and worktree setup show as `[secret:NAME]`, also in base64, hex, URLs and JSON ([secrets](guide/secrets.md#limits-what-is-guaranteed-and-what-is-best-effort)).
 - [x] **Agents' own settings**: `gm up` offers rules that keep Claude Code out of the store and shell keys out of Codex's commands, shown as a diff; `gm down` takes them out ([secrets](guide/secrets.md#what-gm-up-sets-in-your-agents)).
+- [x] **Red-team harness**: 28 ways an agent might get at secrets, tried on invented ones, with what holds and what leaks ([bench/secrets](../bench/secrets/README.md)).
 - [x] **Audit log**: every sync, run, get, set and trust is logged, refusals included ([secrets](guide/secrets.md#day-to-day)).
 - [x] **Secrets page**: names per stage, what agents may use, sync, and activity, never values ([secrets](guide/secrets.md)).
 - [x] **API proxy**: an agent's command gets a placeholder, and gittem adds the real credential only to requests for allowed hosts ([secrets](guide/secrets.md#protected-secrets-use-an-api-key-without-having-it)).
