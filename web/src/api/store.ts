@@ -206,6 +206,10 @@ export const useHub = create<State & Actions>()((set, get) => {
       })
 
     on<Node>("node", (n) => set({ nodes: { ...get().nodes, [n.id]: n } }))
+    on<{ id: string }>("node_removed", ({ id }) => {
+      const { [id]: _, ...nodes } = get().nodes
+      set({ nodes })
+    })
     on<Job>("job", (j) => get().upsertJob(j))
     on<{ job_id: string; line: JobLogLine }>("job_log", (p) =>
       appendLog(p.job_id, p.line)

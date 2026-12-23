@@ -538,6 +538,20 @@ impl Hub {
         }
     }
 
+    /// Forget a node that is offline. One that connects again is back.
+    pub fn remove_node(&self, id: &str) -> Result<NodeView, String> {
+        let mut st = self.state.lock().unwrap();
+        let n = st.nodes.get(id).ok_or_else(|| format!("unknown node `{id}`"))?;
+        if n.view.status == "online" {
+            return Err(format!("node `{}` is online: stop its gm node first", n.view.name));
+        }
+        let view = st.nodes.remove(id).unwrap().view;
+        drop(st);
+        self.emit("node_removed", &serde_json::json!({ "id": id }));
+        self.save_state();
+        Ok(view)
+    }
+
     pub fn node_heartbeat(&self, id: &str, m: Metrics) {
         let mut st = self.state.lock().unwrap();
         if let Some(n) = st.nodes.get_mut(id) {
@@ -856,6 +870,7 @@ mod tests {
         assert!(hub.place("ls", None, false).is_err());
         let run = |hub: &Hub| hub.create_job("ls".into(), "studio", None, None, None, JobWho::default());
         assert!(run(&hub).unwrap_err().contains("start `gm node`"));
+        assert!(hub.remove_node("studio").unwrap_err().contains("online"));
 
         // A node on the same machine takes over, and the hub's own samples stop counting.
         let (tx, _rx) = mpsc::unbounded_channel();
@@ -869,5 +884,17 @@ mod tests {
         hub.own_machine(&hello, metrics(302));
         let n = one(&hub);
         assert!(n.status == "online" && !n.runs_jobs && n.gittem_mem_mb == Some(302));
+    }
+
+    #[test]
+    fn a_node_that_is_gone_can_be_removed() {
+        let hub = Hub::new("t".into(), "t".into(), None);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let hello = crate::machine::hello("old-box".into(), Some("server".into()), None, Vec::new());
+        let (id, conn) = hub.node_connected(hello, tx);
+        assert!(hub.remove_node(&id).is_err());
+        hub.node_disconnected(&id, conn);
+        assert_eq!(hub.remove_node(&id).unwrap().name, "old-box");
+        assert!(hub.nodes().is_empty() && hub.remove_node(&id).unwrap_err().contains("unknown"));
     }
 }

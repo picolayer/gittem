@@ -29,6 +29,8 @@ The machine the hub runs on shows up by itself, marked **hub**. It takes jobs on
 - **This machine:** install `gm` (`cargo install --path crates/gm` from the gittem repo) and run `gm node --hub <url> --token <token>`.
 - **Cloud (Docker):** build `deploy/cloud-node/Dockerfile` and run it anywhere Docker runs. Cloud nodes don't need a checkout: they pull a snapshot of the project from the hub for each job.
 
+**Remove** on an offline node takes it off the page. It comes back if its `gm node` connects again.
+
 To let other machines join, start the hub with `--listen 0.0.0.0:7420`. Anyone with the token can run commands on your nodes, so only share it on networks you trust.
 
 ### Where jobs run
@@ -44,7 +46,7 @@ The reason is stored on the job and shown in the GUI, for example "auto: mac-min
 
 A node runs a job in its `--workdir` if that is the project's checkout. Otherwise it syncs the project into `~/.gittem/node/<name>/snapshots/<project>`: only changed files move, and files deleted on the hub are deleted on the node.
 
-**Agent and CLI:** MCP `list_nodes`, `run_job`. CLI `gm node`. API: `GET /api/nodes`.
+**Agent and CLI:** MCP `list_nodes`, `run_job`. CLI `gm node`. API: `GET /api/nodes`, `DELETE /api/nodes/{id}`.
 
 **Limits:** no wake-on-LAN or remote shutdown; a node that is asleep is offline. Jobs are single shell commands.
 

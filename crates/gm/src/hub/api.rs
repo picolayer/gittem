@@ -82,6 +82,7 @@ pub fn router() -> Router<SharedHub> {
         .route("/checks/run", post(run_checks))
         .route("/nodes", get(nodes))
         .route("/nodes/connect", get(node_connect))
+        .route("/nodes/{id}", delete(nodes::remove_node))
         .route("/jobs", get(jobs).post(create_job))
         .route("/jobs/{id}", get(job))
         .route("/jobs/{id}/cancel", post(cancel_job))

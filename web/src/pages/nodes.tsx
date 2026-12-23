@@ -21,8 +21,11 @@ import {
   RouteIcon,
   ShieldIcon,
   WrenchIcon,
+  XIcon,
 } from "lucide-react"
+import { toast } from "sonner"
 
+import { api } from "@/api/client"
 import { sortNodes, useHub } from "@/api/store"
 import type { Node, NodeKind } from "@/api/types"
 import { GithubIcon } from "@/components/app/brand-icons"
@@ -67,6 +70,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { showError } from "@/lib/errors"
 import { disk, timeAgo } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
@@ -167,6 +171,17 @@ function AddNodeDialog() {
       </DialogContent>
     </Dialog>
   )
+}
+
+async function remove(n: Node) {
+  try {
+    await api.removeNode(n.id)
+    toast(`Removed ${n.name}`, {
+      description: "It comes back if its gm node connects again.",
+    })
+  } catch (e) {
+    showError("Couldn't remove the node", e)
+  }
 }
 
 function NodeCard({
@@ -317,7 +332,9 @@ function NodeCard({
               </span>
             )
           ) : (
-            <span className="text-muted-foreground">—</span>
+            <Button size="xs" variant="ghost" onClick={() => void remove(n)}>
+              <XIcon /> Remove
+            </Button>
           )}
         </div>
       </CardContent>

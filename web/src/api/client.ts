@@ -173,6 +173,8 @@ function scoped(path: string, project = currentProject): string {
 export const api = {
   hub: () => request<HubInfo>("/api/hub"),
   nodes: () => request<Node[]>("/api/nodes"),
+  removeNode: (id: string) =>
+    request<Node>(`/api/nodes/${q(id)}`, { method: "DELETE" }),
   jobs: () => request<Job[]>("/api/jobs"),
   job: (id: string) =>
     request<{ job: Job; logs: JobLogLine[] }>(`/api/jobs/${q(id)}`),

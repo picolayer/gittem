@@ -25,6 +25,15 @@ pub(super) async fn nodes(State(hub): State<SharedHub>) -> Response {
     Json(hub.nodes()).into_response()
 }
 
+/// Forget a node that is gone for good.
+pub(super) async fn remove_node(State(hub): State<SharedHub>, Path(id): Path<String>) -> Response {
+    let known = hub.nodes().iter().any(|n| n.id == id);
+    match hub.remove_node(&id) {
+        Ok(n) => Json(n).into_response(),
+        Err(e) => err(if known { StatusCode::CONFLICT } else { StatusCode::NOT_FOUND }, e),
+    }
+}
+
 // ---- node websocket ----
 
 pub(super) async fn node_connect(State(hub): State<SharedHub>, ws: WebSocketUpgrade) -> Response {

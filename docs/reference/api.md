@@ -111,6 +111,7 @@ interface Symbol {
 | POST | `/api/checks/run` | body `{ project?, cwd?, mode?, base? }` → `CheckReport`, and sends a `checks` event |
 | GET | `/api/mcp?project=` | `McpReport`: MCP servers configured per agent. Env and header **values are never returned**, only names. |
 | GET | `/api/nodes` | `Node[]` (online first), with the hub's own machine |
+| DELETE | `/api/nodes/{id}` | Forgets an offline node → `Node`; `409` while it is online. It is back when it connects again |
 | GET | `/api/jobs` | `Job[]` (newest first) |
 | POST | `/api/jobs` | body `{ command: string, node: "auto" \| <node id>, sync?: boolean, project?: string, stage?: string }` → `Job`, or `400 { error }`. `stage` runs the command through `gm run --stage`. A request with an `x-gittem-agent: <name>` header (sent by `gm mcp` and agent-run `gm` commands) is an agent's: the `Job` carries `agent`, and the node runs it under agent rules for secrets (see [secrets](../guide/secrets.md#jobs-and-local-services)). The job runs in the node's `--workdir` only if that is the project's path; otherwise the node syncs the project into `~/.gittem/node/<name>/snapshots/<project>` with `/api/repo/sync` (only changed files move; files deleted on the hub are deleted on the node). `git` commands need a node whose workdir is the project. With `affected: true` (or `{ base?, depth? }`) the hub runs [change impact](#change-impact-apicodechanges) on the project and the job runs only the affected tests: `command` is then optional, a template where `{tests}` becomes the selected paths (e.g. `uv run pytest -q {tests}`); without it the suggested commands run in turn. The `Job` carries `selection`. When nothing is affected no job is created: `200 { skipped: true, reason, selection }`. |
 | GET | `/api/jobs/:id?wait=` | `{ job: Job, logs: JobLogLine[] }`. With `wait=N` (seconds, max 60) the request is held until the job finishes or N seconds pass (long-poll). |
@@ -183,6 +184,7 @@ Each SSE event has a name and a JSON payload:
 | Event | Payload |
 |---|---|
 | `node` | `Node` (any change, including going offline) |
+| `node_removed` | `{ id }` |
 | `job` | `Job` |
 | `job_log` | `{ job_id, line: JobLogLine }` |
 | `code` | the summary plus `project` (id), sent after a reindex |
