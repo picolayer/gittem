@@ -6,7 +6,7 @@ use std::path::Path;
 
 use super::commands::{Packages, Planned, shell_quote};
 use super::{ChangedFile, Impacted};
-use crate::index::CodeIndex;
+use crate::index::{CodeIndex, FileEntry};
 
 /// Above this many packages the command names the whole module: the list would be longer than it
 /// is useful, and most of the module runs anyway.
@@ -84,15 +84,11 @@ pub(super) fn packages(
         paths.push((format!("\"{import}\""), d.clone()));
     }
     if !paths.is_empty() {
-        for f in idx.files.iter().filter(|f| f.path.ends_with(".go")) {
-            let d = folder(&f.path);
-            if why.contains_key(d) {
-                continue;
-            }
-            let text = f.text();
-            if let Some((_, of)) = paths.iter().find(|(p, _)| text.contains(p.as_str())) {
-                why.insert(d.to_string(), format!("imports `{}`", shown(of)));
-            }
+        let unknown = |f: &&FileEntry| f.path.ends_with(".go") && !why.contains_key(folder(&f.path));
+        let others: Vec<&FileEntry> = idx.files.iter().filter(unknown).collect();
+        for (f, of) in importers(&others, &paths) {
+            let reason = || format!("imports `{}`", shown(of));
+            why.entry(folder(&f.path).to_string()).or_insert_with(reason);
         }
     }
     let mut out: BTreeMap<String, Vec<GoPackage>> = BTreeMap::new();
@@ -103,6 +99,21 @@ pub(super) fn packages(
         }
     }
     out
+}
+
+/// Those of `files` that import one of `paths` (as (`"import/path"`, its folder)), each with the
+/// folder of the first it does. Reads every file, so on several threads.
+fn importers<'a>(files: &[&'a FileEntry], paths: &'a [(String, String)]) -> Vec<(&'a FileEntry, &'a str)> {
+    let look = |part: &[&'a FileEntry]| -> Vec<(&'a FileEntry, &'a str)> {
+        let first = |text: &str| paths.iter().find(|(p, _)| text.contains(p.as_str()));
+        part.iter().filter_map(|f| first(&f.text()).map(|(_, of)| (*f, of.as_str()))).collect()
+    };
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
+    std::thread::scope(|s| {
+        let parts = files.chunks(files.len().div_ceil(threads).max(64));
+        let hs: Vec<_> = parts.map(|part| s.spawn(move || look(part))).collect();
+        hs.into_iter().flat_map(|h| h.join().expect("reading a file doesn't panic")).collect()
+    })
 }
 
 fn module_name(dir: &Path) -> Option<String> {
