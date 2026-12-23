@@ -929,10 +929,15 @@ For agents, `gm run` uses the policy as merged on the default branch. It refuses
 The team's own tools, plugged into gittem as [extensions](../guide/extensions.md) in `.gittem/extensions/`.
 
 ```
+gm ext list [--json]                         each extension: whether you trust it, what it may do, its tools
+gm ext run <ID> [<TOOL>] [flags...]          call a tool, with flags from its JSON schema, or one JSON object
+gm ext log [<ID>] [--last <N>] [--json]      who called which tool, when, and how it ended (never argument values)
 gm ext validate [<ID or FOLDER>] [--json]    check a manifest: runs nothing. Default: every extension
+gm ext trust <ID> [--merged] [--yes]         let it run as it is now; a change asks again (people only)
+gm ext untrust <ID>                          no version of it runs any more (people only)
 ```
 
-All take `--repo <PATH>` (default `.`). `validate` exits with 1 when a manifest has a problem.
+All take `--repo <PATH>` (default `.`), before the tool's flags for `run`. `run` without a tool prints the tools and their flags, `run <ID> <TOOL> --help` one tool's. `run <ID> <TOOL> … --json` prints MCP's whole result, and exits with 1 when the tool reports an error. `validate` exits with 1 when a manifest has a problem. `trust --merged` trusts the version on the default branch instead of this checkout's.
 
 ## `gm services`
 

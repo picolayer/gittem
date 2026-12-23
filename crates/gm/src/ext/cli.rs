@@ -1,13 +1,18 @@
-//! `gm ext`: validate.
+//! `gm ext`: check, trust, list and run extensions, and read their log.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use serde_json::json;
 
+use super::call::{self, By};
+use super::log::Entry;
 use super::manifest::warnings;
+use super::pool::Pool;
+use super::trust::{self, State};
 use super::version::{self, Version};
-use super::{FOLDER, MANIFEST, Place, permissions};
+use super::{FOLDER, MANIFEST, Place, guard, log, permissions, tools, view};
+use crate::secrets::detect_agent;
 
 #[derive(clap::Subcommand)]
 pub enum Cmd {
@@ -18,12 +23,225 @@ pub enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// The repository's extensions: whether you trust them, what they may do, their tools.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Let an extension run, as it is now (people only). Shows what it runs and asks for, and what
+    /// changed since you last trusted it. A later change asks again.
+    Trust {
+        id: String,
+        /// Trust the version merged on the default branch, not this checkout's.
+        #[arg(long)]
+        merged: bool,
+        /// Don't ask.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Take trust back: no version of the extension runs (people only).
+    Untrust { id: String },
+    /// Call a tool, with flags from its JSON schema. Without a tool: the tools and their flags.
+    #[command(disable_help_flag = true)]
+    Run {
+        id: String,
+        tool: Option<String>,
+        /// The tool's flags, or one JSON object. `--json` prints the whole result.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Who called which tool, when, and how it ended. Argument names, never their values.
+    Log {
+        id: Option<String>,
+        #[arg(long, default_value_t = 30)]
+        last: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// The parent of an extension's process: stops it when gm goes away.
+    #[command(hide = true)]
+    Guard {
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        command: Vec<String>,
+    },
+}
+
+fn person_only(what: &str) -> Result<()> {
+    if let Some(a) = detect_agent() {
+        bail!("{what} is for people, not agents ({a} detected): ask the person you work for to run it");
+    }
+    Ok(())
 }
 
 pub async fn cli(repo: &Path, cmd: Cmd) -> Result<i32> {
     match cmd {
         Cmd::Validate { extension, json } => validate(repo, extension, json),
+        Cmd::List { json } => list(&Place::of(repo)?, json),
+        Cmd::Trust { id, merged, yes } => {
+            person_only("gm ext trust")?;
+            trust_one(&Place::of(repo)?, &id, merged, yes).await
+        }
+        Cmd::Untrust { id } => {
+            person_only("gm ext untrust")?;
+            let place = Place::of(repo)?;
+            if !trust::untrust(&place, &id)? {
+                bail!("{id} isn't trusted here");
+            }
+            log::write(&place, &Entry::new("you".into(), &id, "", "untrust", "ok"));
+            println!("✓ no version of {id} runs any more");
+            Ok(0)
+        }
+        Cmd::Run { id, tool, args } => run(&Place::of(repo)?, &id, tool, args).await,
+        Cmd::Log { id, last, json } => {
+            let entries = log::read(&Place::of(repo)?, id.as_deref(), last);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&entries)?);
+                return Ok(0);
+            }
+            if entries.is_empty() {
+                println!("No calls yet.");
+            }
+            for e in entries.iter().rev() {
+                let what = format!("{}.{}({})", e.extension, e.action, e.args.join(", "));
+                let at = crate::sysdetect::fmt_ms_date(e.at);
+                println!("{at}  {:<20} {:<11} {:>6} ms  {what}  {}", e.who, e.outcome, e.ms, e.version);
+            }
+            Ok(0)
+        }
+        Cmd::Guard { dir, command } => guard::run(dir, &command).await,
     }
+}
+
+fn list(place: &Place, as_json: bool) -> Result<i32> {
+    let v = view::view(place, None)?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&v)?);
+        return Ok(0);
+    }
+    let all = v["extensions"].as_array().cloned().unwrap_or_default();
+    if all.is_empty() {
+        println!("No extensions in {FOLDER}. https://gittem.com/docs/guide/extensions/ says how to write one.");
+    }
+    let s = |v: &serde_json::Value| v.as_str().unwrap_or("").to_string();
+    for e in &all {
+        let state = match (s(&e["state"]).as_str(), e["runs"].is_null()) {
+            ("trusted", _) => "trusted".to_string(),
+            ("new", _) => format!("not trusted: a person runs `gm ext trust {}`", s(&e["id"])),
+            ("invalid", _) => format!("its manifest has problems: `gm ext validate {}`", s(&e["id"])),
+            (_, true) => format!("changed since it was trusted: a person runs `gm ext trust {}`", s(&e["id"])),
+            (_, false) => format!(
+                "changed since it was trusted: {} runs, as merged on the default branch",
+                s(&e["runs"]["version"])
+            ),
+        };
+        println!("{} {}  {state}", s(&e["id"]), s(&e["version"]));
+        println!("    {}", s(&e["description"]));
+        if let Some(t) = e["tools"].as_array().filter(|t| !t.is_empty()) {
+            let name = |t: &serde_json::Value| {
+                s(&t["name"]) + if t["approval"] == true { " (a person approves an agent's call)" } else { "" }
+            };
+            println!("    tools: {}", t.iter().map(name).collect::<Vec<_>>().join(", "));
+        }
+    }
+    Ok(0)
+}
+
+async fn trust_one(place: &Place, id: &str, merged: bool, yes: bool) -> Result<i32> {
+    let f = trust::find(place, id)?;
+    let v = if merged { f.merged.as_ref() } else { f.version() };
+    let Some(v) = v else { bail!("{id} isn't on the default branch") };
+    let m = match &v.manifest {
+        Ok(m) => m,
+        Err(p) => bail!("{id} can't be trusted, its manifest has problems: {}", p[0]),
+    };
+    println!("{id} {}: {}", m.version, m.description);
+    match f.changes(v) {
+        Some(c) => print!("\nChanged since you trusted it:\n{}\nNow:\n", c.render()),
+        None if f.state() == State::Trusted => println!("You trust this version already."),
+        None => {}
+    }
+    print!("{}", trust::summary(m));
+    warnings(m).iter().for_each(|w| println!("  note: {w}"));
+    println!("  {} files in {FOLDER}/{id}", v.files.len());
+    println!("\n{}", permissions::NO_SANDBOX);
+    if !yes {
+        use std::io::{BufRead, IsTerminal, Write};
+        if !std::io::stdin().is_terminal() {
+            bail!("nobody to ask: run this in a terminal, or pass --yes");
+        }
+        print!("Let it run? [y/N] ");
+        std::io::stdout().flush()?;
+        let mut line = String::new();
+        std::io::stdin().lock().read_line(&mut line)?;
+        if !matches!(line.trim().to_lowercase().as_str(), "y" | "yes") {
+            println!("Not trusted.");
+            return Ok(1);
+        }
+    }
+    trust::trust(place, id, &v.hash)?;
+    log::write(place, &Entry::new("you".into(), id, &v.hash, "trust", "ok"));
+    println!("✓ {id} {} can run, until it changes", m.version);
+    // Once now, so its tools are known and a broken one shows while a person is looking.
+    let pool = Pool::default();
+    let started = match call::usable(place, id).await {
+        Ok(u) => pool.tools(place, &u).await.map_err(|e| anyhow::anyhow!("{e}")),
+        Err(e) => Err(e),
+    };
+    pool.shut_down().await;
+    match started {
+        Ok(t) => {
+            let names: Vec<&str> = t.iter().filter_map(|t| t["name"].as_str()).collect();
+            println!("  tools: {}", names.join(", "));
+            Ok(0)
+        }
+        Err(e) => {
+            println!("  it doesn't start: {e}");
+            Ok(1)
+        }
+    }
+}
+
+async fn run(place: &Place, id: &str, tool: Option<String>, mut args: Vec<String>) -> Result<i32> {
+    let pool = Pool::default();
+    let r = run_in(&pool, place, id, tool, &mut args).await;
+    pool.shut_down().await;
+    r
+}
+
+async fn run_in(pool: &Pool, place: &Place, id: &str, tool: Option<String>, args: &mut Vec<String>) -> Result<i32> {
+    let by = detect_agent().map_or(By::You, By::Agent);
+    let u = call::usable(place, id).await.inspect_err(|_| {
+        let tool = tool.as_deref().unwrap_or("");
+        log::write(place, &Entry::new(by.name(), id, "", tool, "not trusted"));
+    })?;
+    let all = call::tools_of(pool, place, &u).await?;
+    let Some(name) = tool.filter(|t| !t.starts_with('-')) else {
+        println!("{id}: {}\n", u.manifest.description);
+        all.iter().for_each(|t| println!("{}\n", tools::usage(t)));
+        return Ok(0);
+    };
+    let tool = tools::find(&u, &all, &name)?;
+    let takes = |n: &str| tool["inputSchema"]["properties"].get(n).is_some();
+    if args.iter().any(|a| a == "--help") && !takes("help") {
+        println!("{}", tools::usage(tool));
+        return Ok(0);
+    }
+    let as_json = !takes("json") && args.iter().any(|a| a == "--json");
+    if as_json {
+        args.retain(|a| a != "--json");
+    }
+    let given = tools::arguments(tool, args)?;
+    let v = call::call(pool, place, id, &name, given, by).await?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&v)?);
+    } else if v["isError"] == true {
+        eprintln!("{}", call::text(&v));
+    } else {
+        println!("{}", call::text(&v));
+    }
+    Ok(i32::from(v["isError"] == true))
 }
 
 fn validate(repo: &Path, which: Option<String>, as_json: bool) -> Result<i32> {

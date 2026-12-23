@@ -33,6 +33,51 @@ bookshop.orders: 1 problem
 
 A field gittem doesn't know is an error, not ignored: a misspelt permission or approval would otherwise look as if it applied.
 
+## Trust: nothing runs until you say so
+
+Code in a repository runs on your machine only after you looked at it. Until then an extension is listed and does nothing:
+
+```
+$ gm ext list
+bookshop.orders 0.1.0  not trusted: a person runs `gm ext trust bookshop.orders`
+    Orders and stock of the bookshop
+```
+
+`gm ext trust <id>` shows what it runs and what it asks for, asks you, and starts it once to read its tools. It is for people: an agent that runs it is refused.
+
+- **Trust is for one exact content.** It covers every file in the extension's folder that git doesn't ignore. When one changes, the extension has to be trusted again, and you're shown what changed: first what it may do, then its files.
+- **What runs is gm's own copy** of what you trusted, in gittem's data folder. Editing the folder changes nothing until you trust the edit.
+- **A checkout runs its own version** when that is the one you trusted last. Otherwise it gets the version merged on the default branch of `origin`, when you trusted that one. So an agent can't change what runs by editing the files, or by putting back an older version that asked for less approval.
+- `gm ext untrust <id>` takes it back.
+
+Trust covers the extension's folder and nothing else. A manifest can't point outside it with `..`, but a program can start others: what it downloads, or a script it finds elsewhere, isn't covered. And like all of gittem's own files, the record of what you trusted can be written by any program that runs as you. Trust keeps code from running unasked; it doesn't stop a program that is already running from forging the answer.
+
+## Running it
+
+```
+$ gm ext run bookshop.orders                          # its tools and their flags
+$ gm ext run bookshop.orders stock --title Dune       # flags come from the tool's JSON schema
+```
+
+`--max-age` sets `maxAge` or `max_age`. A flag for a list can be repeated. `--json` prints MCP's whole result.
+
+The extension is a process gm starts on the first call, in the folder of its copy. It gets a small environment, not yours: `PATH`, `HOME` and the locale, proxy settings, and
+
+| Variable | |
+|---|---|
+| `GITTEM_EXTENSION` | Its id |
+| `GITTEM_EXTENSION_DATA` | A folder of its own that lasts across versions |
+| `GITTEM_REPO` | The repository's main checkout, unless `repo` is `none` |
+| the names in `permissions.secrets` | From the [secrets policy](secrets.md), as an agent gets them: a name the policy withholds, or one that needs approval, keeps the extension from starting, and it says so |
+
+Each call also carries `_meta` with `gittem/caller` (`you`, `agent:<name>`) and, unless `repo` is `none`, `gittem/checkout`: the checkout it was made from.
+
+- **Every call has a deadline**: `runtime.timeout`, 60 seconds unless the manifest says otherwise. An extension that then doesn't answer a ping either is stopped.
+- **One that crashes** fails the calls it was answering, with the last lines it wrote to stderr. The next call starts it again, after a wait that grows from 1 second to 1 minute.
+- **Nothing is left behind.** It runs in a process group of its own, which is stopped with gm, also when gm is killed.
+
+`gm ext log` lists every call: who, which tool, how it ended and how long it took. It has the names of the arguments and never their values, which may be secret.
+
 ## What is enforced
 
 **There is no sandbox yet.** An extension runs as you, and can read, change and send what you can. Trust it as you would any program you run. The manifest says what it needs, and `gm ext validate` says which of it gittem holds it to:

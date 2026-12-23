@@ -58,6 +58,7 @@ The data folder is `$GITTEM_HOME`, or `~/.gittem` when it isn't set (see [enviro
 | `run/` | Process ids of programs a hub started, for clean-up after a crash | No |
 | `worktrees/` | Per repository: the worktree template, spare copy, port slots, trash and setup state | No |
 | `secrets/` | Per repository: the synced secrets (encrypted), their audit log, and the trusted policy | No: use `gm secrets` |
+| `extensions/` | Per repository: which extensions you trust, the copies that run, their data folders, and the log of their calls | No: use `gm ext` |
 | `agent-processes/` | Processes started for an agent, so `gm run` below them applies agent rules | No |
 | `verified/` | Verified results (`gm verify --record`) | No |
 | `base/` | Snapshots of base commits, for diagnostics and running tests on the base | No |
@@ -77,6 +78,7 @@ The data folder is `$GITTEM_HOME`, or `~/.gittem` when it isn't set (see [enviro
 |---|---|
 | `ready:` in `project.yaml` | The base branch, its remote copy first |
 | `secrets.yaml`, for agents | The default branch on `origin`, or a working copy a person trusted with `gm secrets trust` |
+| An extension, for everyone | The checkout, when that content is what a person trusted last; else the default branch on `origin`, when a person trusted that one |
 | `worktrees.yaml`, for agents and for `setup_new` | The default branch on `origin` |
 | `quarantine.yaml` | The default branch on `origin`; in CI, the base commit |
 | `ci.yaml`, `verified-keys` | The pull request's base commit |

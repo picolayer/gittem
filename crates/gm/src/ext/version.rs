@@ -2,8 +2,11 @@
 //! What a person trusts and what gm runs are both made from these bytes, so a file changed in
 //! between can't slip in.
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, HashMap};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use anyhow::{Context, Result, bail};
 
@@ -29,6 +32,29 @@ pub struct Version {
 }
 
 impl Version {
+    /// Write the files to `to`, unless they are there. A half-written copy never has that name.
+    pub fn unpack(&self, to: &Path) -> Result<()> {
+        if to.is_dir() {
+            return Ok(());
+        }
+        let tmp = to.with_extension(format!("tmp-{}", uuid::Uuid::new_v4().simple()));
+        for (path, f) in &self.files {
+            let p = tmp.join(path);
+            std::fs::create_dir_all(p.parent().unwrap_or(&tmp))?;
+            std::fs::write(&p, &f.bytes)?;
+            #[cfg(unix)]
+            if f.executable {
+                std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+            }
+        }
+        if let Err(e) = std::fs::rename(&tmp, to) {
+            let _ = std::fs::remove_dir_all(&tmp);
+            // Another gm wrote the same version a moment ago.
+            anyhow::ensure!(to.is_dir(), "writing {}: {e}", to.display());
+        }
+        Ok(())
+    }
+
     /// `folder` is the name of the extension's folder, which has to be its id.
     pub fn new(folder: &str, files: BTreeMap<String, File>, mut problems: Vec<Problem>) -> Version {
         let mut h = blake3::Hasher::new_derive_key("gittem extension version 1");
@@ -64,6 +90,17 @@ impl Version {
                 }
             }
             Err(p) => problems.extend(p.iter().cloned()),
+        }
+        // A script named in the command and missing here would only show as a crash later.
+        if let Ok(m) = &manifest
+            && m.runtime.build.is_empty()
+        {
+            for (i, a) in m.runtime.command.iter().enumerate().skip(1) {
+                let script = [".py", ".js", ".mjs", ".ts", ".rb", ".sh"].iter().any(|e| a.ends_with(e));
+                if script && !a.starts_with(['/', '-']) && !files.contains_key(a.trim_start_matches("./")) {
+                    problems.push(problem(format!("runtime.command[{i}]"), format!("no file `{a}` here")));
+                }
+            }
         }
         let manifest = if problems.is_empty() { manifest } else { Err(problems) };
         Version { hash: h.finalize().to_hex().to_string(), files, manifest }
@@ -144,6 +181,76 @@ pub fn working(checkout: &Path) -> Result<BTreeMap<String, Version>> {
         let inside = p.trim_end_matches('/').strip_prefix(FOLDER)?.strip_prefix('/')?;
         Some((inside.to_string(), read_file(&checkout.join(p))?))
     })))
+}
+
+/// The extensions as merged: on the default branch of `origin`, which an agent can't commit to
+/// by itself. Empty when there is no remote.
+pub fn merged(main: &Path) -> Result<Arc<BTreeMap<String, Version>>> {
+    /// Per repository, the tree read last.
+    type Last = HashMap<PathBuf, (String, Arc<BTreeMap<String, Version>>)>;
+    static LAST: LazyLock<Mutex<Last>> = LazyLock::new(Default::default);
+    let branch = crate::hub::worktrees::default_branch(main).unwrap_or_else(|| "main".into());
+    let spec = format!("origin/{}:{FOLDER}", branch.trim_start_matches("origin/"));
+    let Some(tree) = crate::hub::worktrees::rev(main, &spec) else { return Ok(Default::default()) };
+    if let Some((t, v)) = LAST.lock().unwrap().get(main)
+        && *t == tree
+    {
+        return Ok(v.clone());
+    }
+    let list = crate::git::try_read(main, &["ls-tree", "-r", "-z", &tree])?;
+    // `<mode> <type> <id>\t<path>`
+    let entries: Vec<(&str, &str, &str)> = list
+        .split('\0')
+        .filter_map(|l| {
+            let (head, path) = l.split_once('\t')?;
+            let mut h = head.split(' ');
+            Some((h.next()?, h.nth(1)?, path))
+        })
+        .collect();
+    let blobs = blobs(main, entries.iter().filter(|e| e.0.starts_with("100")).map(|e| e.1).collect())?;
+    let v = Arc::new(group(entries.iter().map(|(mode, id, path)| {
+        let file = match *mode {
+            "120000" => Err(LINK),
+            "160000" => Err("is a git repository of its own"),
+            _ => Ok(File { bytes: blobs.get(*id).cloned().unwrap_or_default(), executable: *mode == "100755" }),
+        };
+        (path.to_string(), file)
+    })));
+    LAST.lock().unwrap().insert(main.to_path_buf(), (tree, v.clone()));
+    Ok(v)
+}
+
+/// The content of each blob, by id.
+fn blobs(repo: &Path, ids: Vec<&str>) -> Result<HashMap<String, Vec<u8>>> {
+    let mut child = crate::git::read_command(repo)
+        .args(["cat-file", "--batch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut stdin = child.stdin.take().context("git cat-file")?;
+    let asked: String = ids.iter().map(|i| format!("{i}\n")).collect();
+    let writer = std::thread::spawn(move || stdin.write_all(asked.as_bytes()));
+    let mut out = BufReader::new(child.stdout.take().context("git cat-file")?);
+    let mut all = HashMap::new();
+    for id in ids {
+        // `<id> blob <size>`, the content, and a newline.
+        let mut head = String::new();
+        out.read_line(&mut head)?;
+        let size: usize = head
+            .trim()
+            .rsplit(' ')
+            .next()
+            .and_then(|s| s.parse().ok())
+            .with_context(|| format!("git cat-file: {head}"))?;
+        let mut bytes = vec![0; size + 1];
+        out.read_exact(&mut bytes)?;
+        bytes.pop();
+        all.insert(id.to_string(), bytes);
+    }
+    drop(out);
+    let _ = writer.join();
+    child.wait()?;
+    Ok(all)
 }
 
 /// The one extension in `folder`, wherever it is (`gm ext validate <folder>`).

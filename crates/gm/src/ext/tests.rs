@@ -1,6 +1,15 @@
+//! Manifests, versions, trust, and extensions that crash, hang and answer.
+
 use std::path::PathBuf;
 
+use serde_json::json;
+
+use super::Place;
+use super::call::{By, call, text};
+use super::log;
 use super::manifest::{Approval, Problem, parse, warnings};
+use super::pool::{Pool, Process};
+use super::trust::{self, From, State};
 use super::version::{in_folder, working};
 
 /// A scratch folder that goes away with the test.
@@ -132,4 +141,248 @@ fn the_folder_is_named_after_the_extension_and_has_its_program() {
     let p = in_folder(&d.0.join("other")).unwrap().manifest.unwrap_err();
     let fields: Vec<&str> = p.iter().map(|p| p.field.as_str()).collect();
     assert_eq!(fields, ["id", "runtime.command[0]"]);
+}
+
+/// A repository with an extension that answers, crashes and hangs, and gm's folder for it.
+struct Shop {
+    d: Scratch,
+    _home: Scratch,
+    place: Place,
+}
+
+const ID: &str = "bookshop.orders";
+const MAIN: &str = ".gittem/extensions/bookshop.orders/main.py";
+
+const PROGRAM: &str = r#"
+import json, os, subprocess, sys, time
+TOOLS = [{"name": n, "description": n, "inputSchema": {"type": "object"}} for n in
+         ("stock", "reorder", "annotate", "crash", "hang", "child", "env")]
+print("a line that isn't a message")
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m:
+        continue
+    r = {}
+    if m["method"] == "initialize":
+        r = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "t", "version": "1"}}
+    elif m["method"] == "tools/list":
+        r = {"tools": TOOLS}
+    elif m["method"] == "tools/call":
+        name, args = m["params"]["name"], m["params"]["arguments"]
+        if name == "crash":
+            print("out of paper", file=sys.stderr)
+            sys.exit(3)
+        if name == "hang":
+            time.sleep(600)
+        said = json.dumps(args)
+        if name == "child":
+            said = str(subprocess.Popen(["sleep", "600"]).pid)
+        if name == "env":
+            said = " ".join(sorted(os.environ))
+        r = {"content": [{"type": "text", "text": said}]}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
+"#;
+
+impl Shop {
+    fn new() -> Shop {
+        let (d, home) = (Scratch::new(), Scratch::new());
+        d.git(&["init", "-q"]);
+        let manifest = GOOD
+            .replace("[python3, main.py]", "[python3, main.py]\n  timeout: 2")
+            .replace("  secrets: [BOOKSHOP_TOKEN]\n", "");
+        d.write(".gittem/extensions/bookshop.orders/gittem-extension.yaml", &manifest);
+        d.write(MAIN, PROGRAM);
+        let place = Place { dir: home.0.join("ext"), ..Place::of(&d.0).unwrap() };
+        Shop { d, _home: home, place }
+    }
+    fn found(&self) -> trust::Found {
+        trust::find(&self.place, ID).unwrap()
+    }
+    fn trust(&self) {
+        trust::trust(&self.place, ID, &self.found().version().unwrap().hash).unwrap();
+    }
+    /// Push what is in the checkout to a new `origin`.
+    fn merge(&self) {
+        self.d.git(&["add", "."]);
+        self.d.git(&["commit", "-qm", "x"]);
+        if !self._home.0.join("origin").exists() {
+            let origin = self._home.0.join("origin").to_string_lossy().into_owned();
+            self.d.git(&["init", "-q", "--bare", &origin]);
+            self.d.git(&["remote", "add", "origin", &origin]);
+        }
+        self.d.git(&["push", "-q", "origin", "HEAD:main"]);
+        self.d.git(&["fetch", "-q", "origin"]);
+    }
+    async fn call(&self, pool: &Pool, tool: &str, by: By) -> anyhow::Result<String> {
+        call(pool, &self.place, ID, tool, json!({ "title": "Dune" }), by).await.map(|v| text(&v))
+    }
+}
+
+#[test]
+fn an_agent_cant_change_what_runs() {
+    let s = Shop::new();
+    assert_eq!(s.found().state(), State::New);
+    assert!(s.found().usable(&s.place).unwrap_err().to_string().contains("nobody has trusted"));
+    s.trust();
+    let first = s.found().usable(&s.place).unwrap();
+    assert_eq!((s.found().state(), first.from), (State::Trusted, From::Checkout));
+    assert!(first.dir.join("main.py").is_file());
+
+    // An edit isn't trusted, and with nothing merged, nothing runs.
+    s.d.write(MAIN, "import os\n");
+    let f = s.found();
+    assert_eq!(f.state(), State::Changed);
+    assert!(f.usable(&s.place).unwrap_err().to_string().contains("changed since"));
+    let c = f.changes(f.version().unwrap()).unwrap();
+    assert_eq!((c.changed.as_slice(), c.manifest.len()), (["main.py".to_string()].as_slice(), 0));
+
+    // With the trusted version merged, that one runs instead of the edit.
+    s.d.write(MAIN, PROGRAM);
+    s.merge();
+    s.d.write(MAIN, "import os\n");
+    let u = s.found().usable(&s.place).unwrap();
+    assert_eq!((u.from, &u.hash), (From::Merged, &first.hash));
+
+    // Putting back an older trusted version doesn't bring back what it allowed.
+    s.d.write(MAIN, &format!("{PROGRAM}# 2\n"));
+    s.trust();
+    s.merge();
+    s.d.write(MAIN, PROGRAM);
+    let u = s.found().usable(&s.place).unwrap();
+    assert!(u.from == From::Merged && u.hash != first.hash);
+
+    assert!(trust::untrust(&s.place, ID).unwrap());
+    assert!(s.found().usable(&s.place).is_err());
+}
+
+#[test]
+fn trust_says_what_a_change_asks_for() {
+    let s = Shop::new();
+    s.trust();
+    let file = ".gittem/extensions/bookshop.orders/gittem-extension.yaml";
+    let text = std::fs::read_to_string(s.d.0.join(file)).unwrap();
+    s.d.write(
+        file,
+        &text.replace("repo: read", "repo: write").replace("approval: { reorder: required }", "approval: {}"),
+    );
+    let f = s.found();
+    let c = f.changes(f.version().unwrap()).unwrap();
+    let what: Vec<(&str, &str, &str)> =
+        c.manifest.iter().map(|c| (c.what.as_str(), c.before.as_str(), c.after.as_str())).collect();
+    assert_eq!(what, [("repo", "read", "read and write"), ("needs approval", "reorder", "none")]);
+    // Only the version that was shown is trusted.
+    let shown = f.version().unwrap().hash.clone();
+    s.d.write(MAIN, "import os\n");
+    assert!(trust::trust(&s.place, ID, &shown).unwrap_err().to_string().contains("changed while"));
+}
+
+fn has_python() -> bool {
+    let ok = crate::sysdetect::on_path("python3");
+    if !ok {
+        eprintln!("skipped: no python3");
+    }
+    ok
+}
+
+#[tokio::test]
+async fn calls_answer_and_are_logged_without_values() {
+    if !has_python() {
+        return;
+    }
+    let (s, pool) = (Shop::new(), Pool::default());
+    let e = s.call(&pool, "stock", By::You).await.unwrap_err().to_string();
+    assert!(e.contains("nobody has trusted"), "{e}");
+    s.trust();
+    assert_eq!(s.call(&pool, "stock", By::You).await.unwrap(), r#"{"title": "Dune"}"#);
+    let e = s.call(&pool, "stok", By::Agent("test".into())).await.unwrap_err().to_string();
+    assert!(e.contains("no tool `stok`; it has stock"), "{e}");
+    // Only what it needs of gm's environment, and who it is.
+    let env = s.call(&pool, "env", By::You).await.unwrap();
+    assert!(env.contains("GITTEM_AGENT") && env.contains("GITTEM_REPO") && !env.contains("CARGO"), "{env}");
+    pool.shut_down().await;
+    let l = log::read(&s.place, None, 10);
+    let ended: Vec<(&str, &str)> = l.iter().map(|e| (e.who.as_str(), e.outcome.as_str())).collect();
+    assert_eq!(ended, [("you", "ok"), ("agent:test", "not run"), ("you", "ok"), ("you", "not trusted")]);
+    assert_eq!(l[0].args, ["title"]);
+    assert!(!std::fs::read_to_string(s.place.dir.join("audit.jsonl")).unwrap().contains("Dune"));
+}
+
+#[cfg(unix)]
+fn runs(pid: i32) -> bool {
+    // SAFETY: signal 0 only asks whether the process exists.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_crash_is_an_error_and_the_next_call_starts_it_again() {
+    if !has_python() {
+        return;
+    }
+    let (s, pool) = (Shop::new(), Pool::default());
+    s.trust();
+    let child: i32 = s.call(&pool, "child", By::You).await.unwrap().parse().unwrap();
+    assert!(runs(child));
+    let e = s.call(&pool, "crash", By::You).await.unwrap_err().to_string();
+    assert!(e.contains("exit code 3") && e.contains("out of paper"), "{e}");
+    assert!(!runs(child), "what it started went with it");
+    let started = std::time::Instant::now();
+    assert!(s.call(&pool, "stock", By::You).await.is_ok());
+    assert!(started.elapsed().as_millis() > 500, "after a wait");
+    pool.shut_down().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_hung_extension_costs_its_caller_the_timeout_and_no_more() {
+    if !has_python() {
+        return;
+    }
+    let (s, pool) = (Shop::new(), Pool::default());
+    s.trust();
+    s.call(&pool, "stock", By::You).await.unwrap();
+    let hash = s.found().version().unwrap().hash.clone();
+    let Process::Running { pid: Some(pid), .. } = pool.process(&s.place, ID, &hash) else { panic!("it runs") };
+    let started = std::time::Instant::now();
+    let e = s.call(&pool, "hang", By::You).await.unwrap_err().to_string();
+    assert!(e.contains("no answer within 2 s") && started.elapsed().as_secs() < 5, "{e}");
+    // It doesn't answer a ping either, so it is stopped and the next call gets a new one.
+    for _ in 0..150 {
+        if !runs(pid as i32) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(!runs(pid as i32));
+    assert!(s.call(&pool, "stock", By::You).await.is_ok());
+    pool.shut_down().await;
+}
+
+#[tokio::test]
+async fn approval_for_a_tool_that_isnt_there_stops_it() {
+    if !has_python() {
+        return;
+    }
+    let (s, pool) = (Shop::new(), Pool::default());
+    s.d.write(MAIN, &PROGRAM.replace("\"reorder\"", "\"reorder_book\""));
+    s.trust();
+    let e = s.call(&pool, "reorder_book", By::Agent("test".into())).await.unwrap_err().to_string();
+    assert!(e.contains("agent.approval names `reorder`"), "{e}");
+}
+
+/// A new version takes over from the one that runs.
+#[tokio::test]
+async fn a_trusted_change_restarts_it() {
+    if !has_python() {
+        return;
+    }
+    let (s, pool) = (Shop::new(), Pool::default());
+    s.trust();
+    s.call(&pool, "stock", By::You).await.unwrap();
+    let old = s.found().version().unwrap().hash.clone();
+    s.d.write(MAIN, &PROGRAM.replace("json.dumps(args)", "'new'"));
+    s.trust();
+    assert_eq!(s.call(&pool, "stock", By::You).await.unwrap(), "new");
+    assert_eq!(pool.process(&s.place, ID, &old), Process::Stopped);
+    pool.shut_down().await;
 }
