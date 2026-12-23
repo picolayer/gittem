@@ -491,3 +491,45 @@ fn warm_runs_in_template_builds_but_not_the_first_one_or_worktrees() {
     assert!(t.hashes.contains_key("deps"));
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn ignored_generated_files_come_with_a_worktree() {
+    let (base, repo) = fixture("generated");
+    let nolog = |_: &str| {};
+    std::fs::create_dir_all(repo.main.join(".gittem")).unwrap();
+    std::fs::create_dir_all(repo.main.join("api")).unwrap();
+    let write = |f: &str, t: &str| std::fs::write(repo.main.join(f), t).unwrap();
+    write("api/books.txt", "isbn\n");
+    let ignore = std::fs::read_to_string(repo.main.join(".gitignore")).unwrap_or_default();
+    write(".gitignore", &format!("{ignore}\ngen/\napi/titles.txt\n"));
+    // Declared before the one it reads; `committed` comes with the checkout, so it is no step.
+    write(
+        ".gittem/generate.yaml",
+        "generators:
+  - {name: client, run: mkdir -p gen && cp api/titles.txt gen/client.txt, inputs: [api/titles.txt], outputs: [gen]}
+  - {name: titles, run: cp books.txt titles.txt, dir: api, inputs: ['*.txt'], outputs: [titles.txt]}
+  - {name: committed, run: exit 1, inputs: [api/books.txt], outputs: [docs.md]}
+",
+    );
+    sh(&repo.main, &["add", "-A"]);
+    sh(&repo.main, &["commit", "-qm", "generators"]);
+    sh(&repo.main, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let (cfg, _) = repo.config(true).unwrap();
+    let names: Vec<&str> = cfg.steps.iter().map(|s| s.name.as_str()).filter(|n| n.starts_with("generate")).collect();
+    assert_eq!(names, ["generate titles", "generate client"]);
+    build_template(&repo, &cfg, &nolog).unwrap();
+    let of = |c: &Created| std::fs::read_to_string(Path::new(&c.path).join("gen/client.txt")).unwrap();
+    let c = new(&repo, &NewOpts { branch: "same".into(), ..Default::default() }, &nolog).unwrap();
+    assert_eq!(of(&c), "isbn\n");
+    if c.how == "copy" {
+        assert!(c.steps.is_empty(), "the template's are current: {:?}", c.steps);
+    }
+    // A branch with other inputs gets its own.
+    sh(&repo.main, &["checkout", "-qb", "other"]);
+    write("api/books.txt", "title\n");
+    sh(&repo.main, &["commit", "-qam", "title"]);
+    sh(&repo.main, &["checkout", "-q", "main"]);
+    let c = new(&repo, &NewOpts { branch: "other".into(), ..Default::default() }, &nolog).unwrap();
+    assert_eq!(of(&c), "title\n");
+    let _ = std::fs::remove_dir_all(&base);
+}

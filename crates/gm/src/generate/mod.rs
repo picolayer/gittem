@@ -176,6 +176,21 @@ fn parse(text: &str) -> Result<Config, String> {
     Ok(cfg)
 }
 
+/// With its paths from the repository's root.
+fn from_entry(e: Entry) -> Generator {
+    let at = |ps: &[String]| ps.iter().filter_map(|p| join_pattern(&e.dir, p)).collect();
+    Generator {
+        inputs: at(&e.inputs),
+        outputs: at(&e.outputs),
+        dir: join("", &e.dir).unwrap_or_default(),
+        name: e.name,
+        run: e.run,
+        stage: e.stage,
+        from: CONFIG_FILE.into(),
+        cannot: None,
+    }
+}
+
 /// The generators of a checkout, and where their configuration was read.
 pub struct Found {
     pub generators: Vec<Ready>,
@@ -205,23 +220,69 @@ pub fn load(root: &Path, files: &Files, agent: bool) -> Result<Found, String> {
     let mut all: Vec<Generator> = if cfg.detect.unwrap_or(true) { detect::detect(root, files) } else { vec![] };
     all.retain(|g| !cfg.skip.contains(&g.name));
     for e in cfg.generators {
-        let at = |ps: &[String]| ps.iter().filter_map(|p| join_pattern(&e.dir, p)).collect();
-        let g = Generator {
-            inputs: at(&e.inputs),
-            outputs: at(&e.outputs),
-            dir: join("", &e.dir).unwrap_or_default(),
-            name: e.name,
-            run: e.run,
-            stage: e.stage,
-            from: CONFIG_FILE.into(),
-            cannot: None,
-        };
+        let g = from_entry(e);
         // A declared one takes the place of the recognized one that writes the same files.
         all.retain(|d| d.name != g.name && !d.outputs.iter().any(|o| g.outputs.contains(o)));
         all.push(g);
     }
     let generators = all.into_iter().map(Ready::new).collect::<Result<_, _>>()?;
     Ok(Found { generators, note })
+}
+
+/// Declared generators whose outputs git ignores, as steps that set up a worktree: git brings the
+/// committed ones, and nothing brings these. In the order they run. A mistake in the file is
+/// `gm generate`'s to say.
+pub fn worktree_steps(root: &Path, text: &str) -> Vec<crate::worktree::steps::Step> {
+    let Ok(cfg) = parse(text) else { return vec![] };
+    let ignored = |p: &String| {
+        // With nothing written yet, `gen/` in .gitignore matches only a name that says it's a folder.
+        let name = p.replace("**/", "").replace('*', "x");
+        [name.clone(), format!("{name}/")]
+            .iter()
+            .any(|n| crate::git::read(root, &["check-ignore", "-q", "--no-index", "--", n]).is_some())
+    };
+    let all: Vec<Ready> = cfg
+        .generators
+        .into_iter()
+        .filter_map(|e| Ready::new(from_entry(e)).ok())
+        .filter(|r| r.g.outputs.iter().any(ignored))
+        .collect();
+    if all.is_empty() {
+        return vec![];
+    }
+    let Ok((seq, edges)) = order(&Files::read(root), &all) else { return vec![] };
+    // A worktree compares every step's inputs before it runs any: a step has those of the ones
+    // before it too, or it would miss what they are about to write.
+    let mut inputs: Vec<Vec<String>> = all.iter().map(|r| r.g.inputs.clone()).collect();
+    for &i in &seq {
+        for e in edges.iter().filter(|e| e.to == i) {
+            let earlier = inputs[e.from].clone();
+            inputs[i].extend(earlier);
+        }
+    }
+    seq.into_iter()
+        .map(|i| {
+            let g = &all[i].g;
+            let below = |p: &String| [p.clone(), format!("{p}/**")];
+            let from_dir = |p: &String| {
+                if g.dir.is_empty() {
+                    Some(p.clone())
+                } else {
+                    p.strip_prefix(&format!("{}/", g.dir)).map(String::from)
+                }
+            };
+            crate::worktree::steps::Step {
+                name: format!("generate {}", g.name),
+                run: g.run.clone(),
+                dir: g.dir.clone(),
+                inputs: inputs[i].iter().filter(|p| !p.starts_with('!')).flat_map(below).collect(),
+                // Those it can look for by name.
+                outputs: g.outputs.iter().filter(|p| !p.contains(['*', '!', '{'])).filter_map(from_dir).collect(),
+                stage: g.stage.clone(),
+                ..Default::default()
+            }
+        })
+        .collect()
 }
 
 /// What a generator read and wrote the last time it ran here, by name.

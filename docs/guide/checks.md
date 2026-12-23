@@ -320,6 +320,8 @@ An API client, protobuf code or database models are written by a generator, from
 - **`gm generate --check`** changes nothing and names what's out of date, with the generator. Use it in CI. [`gm verify`](../reference/cli.md#gm-verify) runs it before the push when the change reaches a generator.
 - **`gm check`** names a [generated file edited by hand](../reference/checks.md#generated-files), its generator and what to change instead.
 
+**New worktrees** start with the generated files git ignores: declared generators that write some run in the worktree template, and again only where the branch's inputs differ.
+
 **Conflicts in generated files.** Two branches that change the same schema conflict in everything written from it, and resolving that by hand is pointless: the right content is whatever the generator writes from the merged schema. `gm generate --merges on`, once per clone, has git keep one side and gittem run the generator when the merge or rebase is done. The result is staged for you to commit. The Conflicts page then lists those files apart. `gm generate --merges off` [takes it all out](../reference/cli.md#gm-generate).
 
 Agents have the MCP tool `generate`. One that tries to edit a file marked "do not edit" is told which generator writes it. In the GUI, **Agent context → Checks** lists the generators in order, with what each reads and writes and whether it has to run.

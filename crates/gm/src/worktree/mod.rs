@@ -182,17 +182,27 @@ impl Repo {
 
     /// The configuration, and where it came from. For agents: the remote's default branch.
     pub fn config(&self, agent: bool) -> Result<(Config, String)> {
+        let generators;
         let text = if agent {
             let b = crate::hub::worktrees::default_branch(&self.main).unwrap_or_else(|| "main".into());
             let r = format!("origin/{}", b.trim_start_matches("origin/"));
+            generators = git::read(&self.main, &["show", &format!("{r}:{}", crate::generate::CONFIG_FILE)]);
             git::run(&self.main, &["show", &format!("{r}:{}", steps::CONFIG_FILE)]).ok().map(|t| (t, r))
         } else {
+            generators = std::fs::read_to_string(self.main.join(crate::generate::CONFIG_FILE)).ok();
             std::fs::read_to_string(self.main.join(steps::CONFIG_FILE)).ok().map(|t| (t, "working copy".to_string()))
         };
-        match text {
-            Some((t, from)) => Ok((steps::parse(&t).map_err(|e| anyhow!(e))?, from)),
-            None => Ok((Config::default(), "defaults".into())),
+        let (mut cfg, from) = match text {
+            Some((t, from)) => (steps::parse(&t).map_err(|e| anyhow!(e))?, from),
+            None => (Config::default(), "defaults".into()),
+        };
+        // After the installs, and unless the file has a step of that name.
+        for s in generators.map(|t| crate::generate::worktree_steps(&self.main, &t)).unwrap_or_default() {
+            if !cfg.skip.contains(&s.name) && !cfg.steps.iter().any(|x| x.name == s.name) {
+                cfg.steps.push(s);
+            }
         }
+        Ok((cfg, from))
     }
 
     /// Where new worktrees go by default.

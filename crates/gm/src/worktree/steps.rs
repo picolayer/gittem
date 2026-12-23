@@ -377,7 +377,8 @@ pub fn output_dirs(root: &Path, s: &Step) -> Vec<PathBuf> {
 /// stops at the first one found (`output_dirs` walks the whole tree).
 pub fn has_outputs(root: &Path, s: &Step) -> bool {
     let base = root.join(&s.dir);
-    if s.outputs.iter().any(|o| base.join(o).is_dir()) {
+    // A generator's output can be a file.
+    if s.outputs.iter().any(|o| base.join(o).exists()) {
         return true;
     }
     fn walk(dir: &Path, names: &[String], depth: usize) -> bool {

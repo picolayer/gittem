@@ -473,6 +473,8 @@ skip: [buf]                               # recognized ones to leave out, by nam
 - **`node_modules/.bin` and `.venv/bin`** of `dir` and the folders above it come first on `PATH`.
 - **Agents** use the file as it is on the default branch, as with [worktrees.yaml](#worktreesyaml): a branch can't give itself a command to run. `gm generate` says when the checkout's differs.
 
+- **New worktrees** come with the outputs git ignores: a declared generator that writes some is a [setup step](#worktreesyaml) named `generate <name>`, after the installs. It runs in the template, and again only in a worktree whose branch has other inputs. `skip: [generate api-client]` in `worktrees.yaml` leaves one out. Committed outputs come with the checkout.
+
 **Recognized without the file**, from their own configuration:
 
 | Generator | Found by |
