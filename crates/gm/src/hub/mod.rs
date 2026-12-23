@@ -164,6 +164,19 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     }
     api::secrets::watch_approvals(hub.clone());
     inbox::spawn(hub.clone());
+    // Extensions nobody has called for a while, or trusts any more, stop.
+    {
+        let h = hub.clone();
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+            loop {
+                every.tick().await;
+                if h.extensions.tidy() {
+                    api::extensions::changed(&h);
+                }
+            }
+        });
+    }
     // Services a person had running when the hub last stopped.
     {
         let h = hub.clone();
@@ -232,6 +245,8 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
         on_stop.diag.stop_all();
         on_stop.lsp.stop_all();
         on_stop.procs.stop_all();
+        // The guard over each process stops it if this takes too long.
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(4), on_stop.extensions.shut_down()).await;
         std::process::exit(0);
     });
     axum::serve(listener, app).await?;

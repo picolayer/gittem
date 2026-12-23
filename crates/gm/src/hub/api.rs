@@ -28,6 +28,7 @@ mod context;
 mod deps;
 mod docs;
 mod effects;
+pub(in crate::hub) mod extensions;
 pub(super) mod github;
 pub(in crate::hub) mod inbox;
 mod local_services;
@@ -101,6 +102,10 @@ pub fn router() -> Router<SharedHub> {
         .route("/coverage/patch", get(coverage_patch))
         .route("/secrets", get(secrets_view))
         .route("/secrets/sync", post(secrets_sync))
+        .route("/extensions", get(extensions::list))
+        .route("/extensions/log", get(extensions::log))
+        .route("/extensions/{id}/trust", post(extensions::trust).delete(extensions::untrust))
+        .route("/extensions/{id}/call", post(extensions::call))
         .route("/secrets/approvals", get(secrets::approvals))
         .route("/secrets/approvals/{id}", post(secrets::approve))
         .route("/tools", get(tools))

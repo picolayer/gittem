@@ -212,8 +212,14 @@ pub fn untrust(place: &Place, id: &str) -> Result<bool> {
     let had = s.remove(id).is_some();
     if had {
         save(place, &s)?;
+        super::log::write(place, &super::log::Entry::new("you".into(), id, "", "untrust", "ok"));
     }
     Ok(had)
+}
+
+/// Whether this version may still run, for one that is running.
+pub fn is_trusted(place: &Place, id: &str, hash: &str) -> bool {
+    load(place).get(id).is_some_and(|l| l.iter().any(|t| t.hash == hash))
 }
 
 fn file_hash(f: &version::File) -> String {

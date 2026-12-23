@@ -5,7 +5,8 @@ use serde_json::{Map, Value, json};
 
 use anyhow::{Result, bail};
 
-use super::trust::Usable;
+use super::Place;
+use super::trust::{self, Usable};
 
 /// Remember the tools a version had when it last started.
 pub fn keep(u: &Usable, tools: &[Value]) {
@@ -16,6 +17,35 @@ pub fn keep(u: &Usable, tools: &[Value]) {
 /// The tools remembered for a version. None: it never started.
 pub fn known(u: &Usable) -> Option<Vec<Value>> {
     serde_json::from_slice(&std::fs::read(u.dir.with_extension("tools.json")).ok()?).ok()
+}
+
+/// A tool an agent can call, as its extension describes it.
+#[derive(Clone, Debug)]
+pub struct Offered {
+    pub id: String,
+    pub tool: Value,
+    /// Whether the manifest wants it among the agent's own tools.
+    pub listed: bool,
+    pub approval: bool,
+}
+
+/// The tools of every extension that may run here. Starts nothing: one whose tools aren't known
+/// yet is left out.
+pub fn offered(place: &Place) -> Vec<Offered> {
+    // Nothing was ever trusted in most repositories: say so without asking git anything.
+    if !place.dir.join("trust.json").exists() {
+        return Vec::new();
+    }
+    let all = trust::all(place).unwrap_or_default();
+    let usable = all.iter().filter_map(|f| f.usable(place).ok());
+    let mut out = Vec::new();
+    for u in usable {
+        for tool in known(&u).unwrap_or_default() {
+            let approval = tool["name"].as_str().is_some_and(|n| u.manifest.agent.approval.contains_key(n));
+            out.push(Offered { id: u.id.clone(), tool, listed: u.manifest.surfaces.mcp_tools, approval });
+        }
+    }
+    out
 }
 
 pub fn find<'a>(u: &Usable, tools: &'a [Value], name: &str) -> Result<&'a Value> {

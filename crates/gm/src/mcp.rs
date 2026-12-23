@@ -20,6 +20,7 @@ mod checkout;
 mod cli;
 mod code;
 mod dispatch;
+mod extensions;
 mod references;
 mod views;
 mod workdir;
@@ -150,6 +151,14 @@ pub async fn run_tool(
         told_unparsed: Default::default(),
         home: Default::default(),
     };
+    if !is_tool(name)
+        && let Some(r) = extensions::call(&client, name, &args).await
+    {
+        extensions::stop().await;
+        let v = r?;
+        let text = crate::ext::text(&v);
+        return if v["isError"] == true { Err(anyhow::anyhow!("{text}")) } else { Ok((json!(text), None)) };
+    }
     let note = client.scope(name, &mut args).await;
     match (call(&client, name, &args).await, note) {
         (Ok(v), note) => Ok((v, note)),
@@ -157,6 +166,11 @@ pub async fn run_tool(
         (Err(e), Some(note)) => Err(anyhow::anyhow!("{e}\n{note}")),
         (Err(e), None) => Err(e),
     }
+}
+
+/// Whether gittem itself has a tool of that name: an extension's can't stand in for it.
+fn is_tool(name: &str) -> bool {
+    tool_names().iter().any(|n| n == name)
 }
 
 /// `?project=` / `&project=` suffix for the optional project argument.
@@ -245,6 +259,7 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
     // Whoever talks MCP is an agent; name it if we can tell which.
     let agent = crate::secrets::detect_agent().unwrap_or_else(|| "agent".into());
     let only = selected(args.tools.as_deref());
+    let named = args.tools.as_deref().is_some_and(|t| !matches!(t.trim(), "" | "default" | "all"));
     // `--repo` is where the agent works: every tool that reads the checkout reads it there.
     if let Some(repo) = &args.repo {
         std::env::set_current_dir(repo).map_err(|e| anyhow::anyhow!("--repo {}: {e}", repo.display()))?;
@@ -293,7 +308,14 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
                 "instructions": "gittem: code intelligence over the hub's projects, and jobs on the user's machines. Find code with explore, read_symbol and find_references before grepping, and call check_changes before finishing. Other tools (worktrees, conflicts, CI watches, team, services) are one call away through the gittem tool. Tools answer for the hub project that holds your checkout; pass `project` for another repository."
             })),
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({ "tools": listed(&only) })),
+            "tools/list" => {
+                let mut tools = listed(&only);
+                // `--tools` with names lists those and nothing else.
+                if !named {
+                    extensions::list(&mut tools).await;
+                }
+                Ok(json!({ "tools": tools }))
+            }
             "tools/call" => {
                 let mut name = req["params"]["name"].as_str().unwrap_or("").to_string();
                 let mut args = req["params"]["arguments"].clone();
@@ -315,7 +337,24 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
                 let other_project = client.scope(&name, &mut args).await;
                 *client.index.lock().unwrap() = None;
                 let res = if name == "help" {
-                    help(args["name"].as_str().unwrap_or(""))
+                    let of = args["name"].as_str().unwrap_or("");
+                    match help(of) {
+                        Err(e) => extensions::help(of).await.ok_or(e),
+                        ok => ok,
+                    }
+                } else if !is_tool(&name)
+                    && let Some(r) = extensions::call(&client, &name, &args).await
+                {
+                    // Already an MCP result: images and all.
+                    match r {
+                        Ok(v) => {
+                            let resp = json!({ "jsonrpc": "2.0", "id": id, "result": v });
+                            stdout.write_all(format!("{resp}\n").as_bytes()).await?;
+                            stdout.flush().await?;
+                            continue;
+                        }
+                        Err(e) => Err(e),
+                    }
                 } else {
                     call(&client, &name, &args).await
                 };
@@ -354,5 +393,6 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
         stdout.write_all(format!("{resp}\n").as_bytes()).await?;
         stdout.flush().await?;
     }
+    extensions::stop().await;
     Ok(())
 }

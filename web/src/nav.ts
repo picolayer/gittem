@@ -4,6 +4,7 @@ import {
   BellRingIcon,
   MessageSquareTextIcon,
   ActivityIcon,
+  BlocksIcon,
   BotIcon,
   BookCheckIcon,
   AppWindowIcon,
@@ -647,6 +648,21 @@ export const NAV: NavGroup[] = [
           "1password",
           "doppler",
           "rotation",
+        ],
+      },
+      {
+        title: "Extensions",
+        to: "/extensions",
+        description:
+          "Your team's own tools, for agents and people: what each may do, and who called it",
+        icon: BlocksIcon,
+        keywords: [
+          "plugins",
+          "internal tools",
+          "mcp",
+          "trust",
+          "permissions",
+          "gm ext",
         ],
       },
       {

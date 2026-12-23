@@ -425,3 +425,25 @@ async fn an_agents_call_waits_for_a_person() {
     ended.sort_unstable();
     assert_eq!(ended, ["not approved", "not approved", "ok", "ok"]);
 }
+
+/// Agents are offered what a person trusted, and an extension nobody calls or trusts stops.
+#[tokio::test]
+async fn offers_trusted_tools_and_stops_idle_ones() {
+    if !has_python() {
+        return;
+    }
+    let (s, pool) = (Shop::new(), Pool::default());
+    assert!(super::offered(&s.place).is_empty());
+    s.trust();
+    super::start(&pool, &s.place, ID).await.unwrap();
+    let o = super::offered(&s.place);
+    assert_eq!((o.len(), o[0].approval, o[1].approval), (7, false, true));
+    let hash = s.found().version().unwrap().hash.clone();
+    assert!(!pool.tidy(), "used a moment ago");
+    assert!(pool.tidy_after(std::time::Duration::ZERO));
+    assert_eq!(pool.process(&s.place, ID, &hash), Process::Stopped);
+    super::start(&pool, &s.place, ID).await.unwrap();
+    trust::untrust(&s.place, ID).unwrap();
+    assert!(pool.tidy());
+    assert!(super::offered(&s.place).is_empty());
+}

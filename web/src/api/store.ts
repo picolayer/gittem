@@ -26,6 +26,7 @@ type Version =
   | "worktreeLifecycleVersion"
   | "localServicesVersion"
   | "resourcesVersion"
+  | "extensionsVersion"
   | "approvalsVersion"
   | "inboxVersion"
   | "watchVersion"
@@ -82,6 +83,7 @@ interface State {
   /** Bumped when a local service starts, becomes ready, stops or exits. */
   localServicesVersion: number
   resourcesVersion: number
+  extensionsVersion: number
   /** Bumped when an agent asks to use a secret, or a request is answered or ends. */
   approvalsVersion: number
   /** Bumped when what needs the person changes. */
@@ -216,6 +218,7 @@ export const useHub = create<State & Actions>()((set, get) => {
     on("worktree_lifecycle", () => increment("worktreeLifecycleVersion"))
     on("local_service", () => increment("localServicesVersion"))
     on("resources", () => increment("resourcesVersion"))
+    on("extensions", () => increment("extensionsVersion"))
     on("approvals", () => increment("approvalsVersion"))
     on("inbox", () => increment("inboxVersion"))
     for (const kind of ["watch_event", "watch", "watch_removed"])
@@ -397,6 +400,7 @@ export const useHub = create<State & Actions>()((set, get) => {
     effectsVersion: 0,
     localServicesVersion: 0,
     resourcesVersion: 0,
+    extensionsVersion: 0,
     approvalsVersion: 0,
     inboxVersion: 0,
     worktreeLifecycleVersion: 0,

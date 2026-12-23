@@ -12,10 +12,12 @@ use anyhow::{Result, bail};
 use serde_json::Value;
 use tokio::sync::watch;
 
-use super::Place;
 use super::session::{Failure, Launch, Session};
 use super::trust::Usable;
+use super::{Place, trust};
 
+/// How long a process nobody calls keeps running.
+const IDLE: Duration = Duration::from_secs(10 * 60);
 const BUILD: Duration = Duration::from_secs(10 * 60);
 const MAX_WAIT: Duration = Duration::from_secs(60);
 /// A call waits this long for a crashed extension's turn; a longer wait is an error.
@@ -35,6 +37,7 @@ enum State {
 
 struct Slot {
     state: State,
+    place: Place,
     crashes: u32,
     since: Instant,
     used: Instant,
@@ -135,7 +138,10 @@ impl Pool {
                     });
                     let (tx, rx) = watch::channel(None);
                     let state = State::Starting(rx);
-                    slots.insert(key.clone(), Slot { state, crashes, since: now, used: now, busy: 0 });
+                    slots.insert(
+                        key.clone(),
+                        Slot { state, place: place.clone(), crashes, since: now, used: now, busy: 0 },
+                    );
                     tokio::spawn(self.clone().start(key.clone(), place.clone(), u.clone(), tx));
                 }
                 match &slots[&key].state {
@@ -204,14 +210,36 @@ impl Pool {
         }
     }
 
+    /// Stop what nobody has called for a while, and what a person no longer trusts. True when
+    /// something was stopped.
+    pub fn tidy(&self) -> bool {
+        self.tidy_after(IDLE)
+    }
+
+    pub(super) fn tidy_after(&self, idle: Duration) -> bool {
+        let mut stopped = false;
+        self.slots.lock().unwrap().retain(|(_, id, hash), slot| {
+            let State::Running(s) = &slot.state else { return true };
+            // One that crashed stays, for its record and the wait before the next start.
+            let unused = slot.busy == 0 && slot.used.elapsed() >= idle && s.is_alive();
+            if unused || !trust::is_trusted(&slot.place, id, hash) {
+                s.stop();
+                stopped = true;
+                return false;
+            }
+            true
+        });
+        stopped
+    }
+
     /// Stop everything and wait until it's gone.
     pub async fn shut_down(&self) {
         let all: Vec<Slot> = self.slots.lock().unwrap().drain().map(|(_, s)| s).collect();
-        for s in all {
-            if let State::Running(s) = s.state {
-                s.stopped().await;
-            }
-        }
+        let ends = all.iter().filter_map(|s| match &s.state {
+            State::Running(s) => Some(s.stopped()),
+            _ => None,
+        });
+        futures_util::future::join_all(ends).await;
     }
 }
 

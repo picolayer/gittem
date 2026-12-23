@@ -29,6 +29,12 @@ The `gittem` tool runs any tool that isn't listed. Its description names each on
 
 `help` returns a tool's description and parameters. Every tool also answers when called by its own name, listed or not, so scripts that call tools directly keep working.
 
+### Tools of the repository's extensions
+
+The tools of each [extension](../guide/extensions.md) a person trusted are listed too, as `<id>.<tool>` (`bookshop.orders.stock`), with the extension's own parameters. After the first 20, and for an extension with `surfaces.mcp_tools: false`, the `gittem` tool's description names them instead, and it calls them the same way. A client that sends the dots as `_` is understood. `--tools` with a list of names lists no extension's tools.
+
+A tool that needs approval says so in its description, and the call waits for a person's answer. The text of an answer is cut at 40,000 characters. The hub runs the extension, and `gm mcp` does when no hub answers or the hub doesn't have the repository.
+
 ## Common parameter: `project`
 
 Every tool that reads a project takes an optional `project`: a project id from `list_projects`. Without it, the tool answers for the agent's own repository: the hub project that holds the checkout `gm mcp` works in (its directory, `--repo`, or the client's MCP roots), also from a linked worktree of it. When no hub project holds it, the hub's default project answers, and a line under the answer says so and how to add the repository. `list_projects`, `list_nodes` take no project. `gm tool` does the same from the directory it runs in, with that line on stderr.

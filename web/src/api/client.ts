@@ -59,6 +59,8 @@ import type {
   LocalServiceStatus,
   LocalServicesView,
   EffectsView,
+  ExtensionLogEntry,
+  ExtensionsView,
   ResourcesView,
   ReadyView,
   DiagnosticsState,
@@ -545,6 +547,20 @@ export const api = {
     request<{ items: InboxItem[] }>("/api/inbox", {
       method: "POST",
       body: JSON.stringify({ ids, action, until }),
+    }),
+  extensions: () => request<ExtensionsView>(scoped("/api/extensions")),
+  /** The newest first. */
+  extensionLog: () =>
+    request<ExtensionLogEntry[]>(scoped("/api/extensions/log?last=100")),
+  /** `hash`: the version the person looked at. The hub refuses another one. */
+  trustExtension: (id: string, hash: string) =>
+    request<{ ok: boolean }>(scoped(`/api/extensions/${q(id)}/trust`), {
+      method: "POST",
+      body: JSON.stringify({ hash }),
+    }),
+  untrustExtension: (id: string) =>
+    request<{ ok: boolean }>(scoped(`/api/extensions/${q(id)}/trust`), {
+      method: "DELETE",
     }),
   resources: () => request<ResourcesView>("/api/resources"),
   /** A person starts or stops one; gittem stops what it started when no session uses it. */

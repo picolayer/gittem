@@ -1011,6 +1011,18 @@ The hub rechecks a worktree 400 ms after its source or config files change, with
 | `GET /api/secrets/approvals` | Over all projects, what agents asked for with `gm run --ask` and nobody has answered, and the approvals in force: `[{id, project, at, who, stage, names, every, command, folder, tool, waiting}]`. `tool`: `names` has an extension's tool instead of a secret, and `command` the call to it. The `approvals` event on `/api/events` says the list changed. |
 | `POST /api/secrets/approvals/{id}` | Body `{project, approve}`. Answer a request, or end an approval in force with `approve: false`. `403` for a request with an `x-gittem-agent` header, `409` when it was answered or is too old. |
 
+## Extensions (`/api/extensions`)
+
+A repository's [extensions](../guide/extensions.md). `GET` and trust take `project=` or `path=<a folder in the checkout>`. The `extensions` event on `/api/events` says trust, a process or the log changed.
+
+| Route | |
+|---|---|
+| `GET /api/extensions` | `{extensions, note}`. Each: `{id, state, version, description, hash, in_checkout, problems, warnings, command, build, files, permissions:[{kind, asks, enforced, note}], hooks, approval, changes, trusted_at, runs, process, tools}`. `state` is `trusted`, `changed`, `new` or `invalid`, for the checkout's version. `runs` is the version that runs, `{version, hash, from}` with `from` `checkout` or `merged`, or `null`. `process`: `{state}`, one of `stopped`, `starting`, `running` (with `pid`, `seconds`) or `crashed` (with `error`, `crashes`). `tools`: `[{name, description, approval}]`, `null` until it has started once. `note` says what isn't enforced. |
+| `GET /api/extensions/log?extension=&last=` | The calls, newest first: `[{at, who, extension, version, action, args, outcome, ms}]`. `args` has names, never values. `last` is 100 by default, at most 1,000. |
+| `POST /api/extensions/{id}/trust` | Body `{hash}`: trust the version with this hash, and start it once to read its tools. `403` for a request with an `x-gittem-agent` header, `409` when the version is another one by now. |
+| `DELETE /api/extensions/{id}/trust` | No version of it runs any more. `403` for an agent. |
+| `POST /api/extensions/{id}/call` | Body `{path, tool, args}` → `{result}`, the tool's MCP result, or `{served: false}` when no project of this hub holds `path`. With an `x-gittem-agent` header, a tool in `agent.approval` waits for a person. `502 {error}` when it isn't trusted, is refused, times out or crashes. |
+
 ## Local services (`/api/local-services`)
 
 All take `path=<a folder in the checkout>` or `project=`. Start, stop and restart take the `x-gittem-agent` header like `POST /api/jobs`.

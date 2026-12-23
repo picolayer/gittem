@@ -99,6 +99,10 @@ const CommentsPage = page(() => import("@/pages/comments"), "CommentsPage")
 const ConflictsPage = page(() => import("@/pages/conflicts"), "ConflictsPage")
 const WatchesPage = page(() => import("@/pages/watches"), "WatchesPage")
 const EffectsPage = page(() => import("@/pages/effects"), "EffectsPage")
+const ExtensionsPage = page(
+  () => import("@/pages/extensions"),
+  "ExtensionsPage"
+)
 const ResourcesPage = page(() => import("@/pages/resources"), "ResourcesPage")
 const ChangelogPage = page(() => import("@/pages/changelog"), "ChangelogPage")
 const TeamPage = page(() => import("@/pages/team"), "TeamPage")
@@ -239,6 +243,7 @@ function Shell() {
                     element={<ObservabilityPage />}
                   />
                   <Route path="/apps" element={<AppsPage />} />
+                  <Route path="/extensions" element={<ExtensionsPage />} />
                   <Route path="/secrets" element={<SecretsPage />} />
                   <Route path="/integrations" element={<IntegrationsPage />} />
                   <Route path="/settings" element={<SettingsPage />} />

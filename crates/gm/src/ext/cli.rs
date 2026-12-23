@@ -85,11 +85,9 @@ pub async fn cli(repo: &Path, cmd: Cmd) -> Result<i32> {
         }
         Cmd::Untrust { id } => {
             person_only("gm ext untrust")?;
-            let place = Place::of(repo)?;
-            if !trust::untrust(&place, &id)? {
+            if !trust::untrust(&Place::of(repo)?, &id)? {
                 bail!("{id} isn't trusted here");
             }
-            log::write(&place, &Entry::new("you".into(), &id, "", "untrust", "ok"));
             println!("✓ no version of {id} runs any more");
             Ok(0)
         }
@@ -180,15 +178,11 @@ async fn trust_one(place: &Place, id: &str, merged: bool, yes: bool) -> Result<i
             return Ok(1);
         }
     }
-    trust::trust(place, id, &v.hash)?;
-    log::write(place, &Entry::new("you".into(), id, &v.hash, "trust", "ok"));
+    super::trust(place, id, &v.hash)?;
     println!("✓ {id} {} can run, until it changes", m.version);
     // Once now, so its tools are known and a broken one shows while a person is looking.
     let pool = Pool::default();
-    let started = match call::usable(place, id).await {
-        Ok(u) => pool.tools(place, &u).await.map_err(|e| anyhow::anyhow!("{e}")),
-        Err(e) => Err(e),
-    };
+    let started = super::start(&pool, place, id).await;
     pool.shut_down().await;
     match started {
         Ok(t) => {

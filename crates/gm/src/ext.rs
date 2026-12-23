@@ -28,7 +28,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow};
 
+pub use call::{By, call, text};
 pub use cli::{Cmd, cli};
+pub use log::read as log;
+pub use pool::Pool;
+pub use tools::{Offered, offered};
+pub use trust::untrust;
+pub use view::view;
 
 pub const FOLDER: &str = ".gittem/extensions";
 pub const MANIFEST: &str = "gittem-extension.yaml";
@@ -52,6 +58,24 @@ impl Place {
         let dir = crate::sysdetect::gittem_dir().join("extensions").join(repo);
         Ok(Place { checkout, main, dir })
     }
+}
+
+/// Whether the checkout or the default branch has an extension of that name.
+pub fn exists(place: &Place, id: &str) -> bool {
+    trust::find(place, id).is_ok()
+}
+
+/// Trust exactly the version with this hash.
+pub fn trust(place: &Place, id: &str, hash: &str) -> Result<()> {
+    trust::trust(place, id, hash)?;
+    log::write(place, &log::Entry::new("you".into(), id, hash, "trust", "ok"));
+    Ok(())
+}
+
+/// Start an extension if it isn't running, for its tools or the reason it doesn't start.
+pub async fn start(pool: &Pool, place: &Place, id: &str) -> Result<Vec<serde_json::Value>> {
+    let u = call::usable(place, id).await?;
+    pool.tools(place, &u).await.map_err(|e| anyhow!("{e}"))
 }
 
 #[cfg(test)]

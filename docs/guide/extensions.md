@@ -76,6 +76,12 @@ Each call also carries `_meta` with `gittem/caller` (`you`, `agent:<name>`) and,
 - **One that crashes** fails the calls it was answering, with the last lines it wrote to stderr. The next call starts it again, after a wait that grows from 1 second to 1 minute.
 - **Nothing is left behind.** It runs in a process group of its own, which is stopped with gm, also when gm is killed.
 
+### From an agent
+
+An agent has the tools of the extensions you trusted among its own, as `bookshop.orders.stock`, through [`gm mcp`](../reference/mcp.md#tools-of-the-repositorys-extensions). There is nothing to add to the agent's settings. `gm tool bookshop.orders.stock title=Dune` makes the same call.
+
+With a hub running, the hub runs the extension, and stops it when nobody has called it for 10 minutes. The **Extensions** page shows each one: whether you trust it, what it asks for, its tools, whether it runs, and the recent calls. You can trust one there too, after reading what it asks for and what changed. The page is about the project's main checkout: trust a version that is only in a worktree with `gm ext trust`, in that worktree.
+
 ### Calls a person approves
 
 `agent.approval` names the tools an agent can't call on its own:
