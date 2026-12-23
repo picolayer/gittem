@@ -258,16 +258,6 @@ pub(super) fn twins(hub: &Hub, p: &Project, root: &Path, rels: Option<&[String]>
     let Some(r) = hub.conflicts.lock().unwrap().get(&p.id).cloned() else { return };
     let me = canon(root);
     let is_me = |id: &str| canon(Path::new(id)) == me;
-    let label = |id: &str| {
-        r.work.iter().find(|w| w.id == id).map_or_else(
-            || format!("`{id}`"),
-            |w| match w.pr {
-                Some(n) => format!("`{}` (PR #{n})", w.label),
-                None if w.kind == "worktree" => format!("`{}` (in `{}`)", w.label, w.id),
-                None => format!("`{}`", w.label),
-            },
-        )
-    };
     for t in r.twins.iter().take(20) {
         let (mine, other, theirs) = if is_me(&t.a) {
             (&t.a_at, &t.b, &t.b_at)
@@ -285,12 +275,54 @@ pub(super) fn twins(hub: &Hub, p: &Project, root: &Path, rels: Option<&[String]>
             kind: "overlap",
             text: format!(
                 "{} also adds `{}`, at `{theirs}`; yours is at `{mine}`. Whichever merges second defines it twice: use one, and agree which.",
-                label(other),
+                who(&r, other),
                 t.name
             ),
             reason: "two definitions of one name don't build in one package, or leave two copies to drift apart; the `conflicts` tool lists them".into(),
         });
     }
+}
+
+/// Another migration in the place of one this checkout adds: in other work in flight (from the
+/// conflict report), after an edit to one of `rels` or, with None, any; in the base, read now.
+pub(super) fn migrations(hub: &Hub, p: &Project, root: &Path, rels: Option<&[String]>, items: &mut Vec<Item>) {
+    let about = |path: &str| rels.is_none_or(|rels| rels.iter().any(|r| r == path));
+    let mut say = |f: &crate::migrations::Fork, other: &str, merged: bool| {
+        if about(&f.mine) {
+            items.push(Item {
+                key: format!("migration:{}:{}", f.mine, f.theirs),
+                kind: "overlap",
+                text: f.say(other, merged),
+                reason: "each branch passes CI on its own; the `conflicts` tool lists these".into(),
+            });
+        }
+    };
+    if rels.is_none_or(|rels| rels.iter().any(|r| crate::migrations::candidate(r)))
+        && let Some(base) = crate::branches::base(root)
+    {
+        for f in crate::migrations::against_base(root, &base.name).iter().take(3) {
+            say(f, &format!("`{}`", base.name), true);
+        }
+    }
+    let Some(r) = hub.conflicts.lock().unwrap().get(&p.id).cloned() else { return };
+    let me = canon(root);
+    for c in r.migrations.iter().filter(|c| c.b.is_some()).take(20) {
+        if let Some((f, Some(other))) = c.seen_by(&|id| canon(Path::new(id)) == me) {
+            say(f, &who(&r, other), false);
+        }
+    }
+}
+
+/// A piece of work as a sentence names it.
+fn who(r: &crate::hub::conflicts::ConflictReport, id: &str) -> String {
+    r.work.iter().find(|w| w.id == id).map_or_else(
+        || format!("`{id}`"),
+        |w| match w.pr {
+            Some(n) => format!("`{}` (PR #{n})", w.label),
+            None if w.kind == "worktree" => format!("`{}` (in `{}`)", w.label, w.id),
+            None => format!("`{}`", w.label),
+        },
+    )
 }
 
 /// The first `n`, which name their branches in backticks already.

@@ -152,7 +152,11 @@ pub(super) fn conflicts_view(r: &Value, with_paths: bool) -> Value {
                 let (mine, other, theirs) = if t["a"] == me { (&t["a_at"], &t["b"], &t["b_at"]) } else { (&t["b_at"], &t["a"], &t["a_at"]) };
                 json!({ "name": t["name"], "yours_at": mine, "with": who(other.as_str().unwrap_or("")), "theirs_at": theirs })
             }).collect::<Vec<_>>()),
-            "advice": if you["work"]["base_conflicts"].as_array().is_some_and(|a| !a.is_empty()) { "Your target changed the same lines: rebase onto it now, while the conflict is small." } else if overlaps.iter().any(|o| o["risk"] == "high") { "Other work changes the same lines. Coordinate: land the smaller change first, or keep your edits out of those ranges." } else { "No line conflicts with other in-flight work." },
+            "migrations": r["migrations"].as_array().map(|a| a.iter().filter(|c| c["a"] == me || c["b"] == me).take(10).map(|c| {
+                let (f, other) = if c["a"] == me { (&c["for_a"], &c["b"]) } else { (&c["for_b"], &c["a"]) };
+                json!({ "yours": f["mine"], "theirs": f["theirs"], "in": other.as_str().map_or_else(|| c["target"].clone(), who), "same": f["kind"], "of": f["parent"], "fix_if_you_merge_second": f["fix"] })
+            }).collect::<Vec<_>>()),
+            "advice": if you["work"]["base_conflicts"].as_array().is_some_and(|a| !a.is_empty()) { "Your target changed the same lines: rebase onto it now, while the conflict is small." } else if r["migrations"].as_array().is_some_and(|a| a.iter().any(|c| c["a"] == me || c["b"] == me)) { "Another migration wants the place of yours: see `migrations`. Agree who merges first; the other makes its fix." } else if overlaps.iter().any(|o| o["risk"] == "high") { "Other work changes the same lines. Coordinate: land the smaller change first, or keep your edits out of those ranges." } else { "No line conflicts with other in-flight work." },
         });
     }
     if with_paths {
@@ -162,6 +166,7 @@ pub(super) fn conflicts_view(r: &Value, with_paths: bool) -> Value {
         out["likely_conflicts"] = json!(high);
         out["breaks"] = json!(r["breaks"].as_array().map(|a| a.iter().take(15).map(|b| json!({ "removes": who(b["removes"].as_str().unwrap_or("")), "name": b["name"], "defined_in": b["defined_in"], "used_by": who(b["user"].as_str().unwrap_or("")), "at": b["used_at"] })).collect::<Vec<_>>()));
         out["both_add"] = json!(r["twins"].as_array().map(|a| a.iter().take(15).map(|t| json!({ "name": t["name"], "a": who(t["a"].as_str().unwrap_or("")), "a_at": t["a_at"], "b": who(t["b"].as_str().unwrap_or("")), "b_at": t["b_at"] })).collect::<Vec<_>>()));
+        out["migrations"] = json!(r["migrations"].as_array().map(|a| a.iter().take(15).map(|c| json!({ "a": who(c["a"].as_str().unwrap_or("")), "a_at": c["for_a"]["mine"], "a_fix": c["for_a"]["fix"], "b": c["b"].as_str().map_or_else(|| c["target"].clone(), who), "b_at": c["for_a"]["theirs"], "b_fix": c["for_b"]["fix"], "same": c["for_a"]["kind"], "of": c["for_a"]["parent"] })).collect::<Vec<_>>()));
         out["hotspots"] = json!(r["hotspots"].as_array().map(|a| a.iter().take(10).map(|h| json!({ "path": h["path"], "pieces_of_work": h["work"].as_array().map(|w| w.len()), "kind": h["kind"], "advice": h["advice"] })).collect::<Vec<_>>()));
     }
     out

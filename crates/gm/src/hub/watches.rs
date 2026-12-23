@@ -823,11 +823,8 @@ pub(super) fn found(rep: &super::conflicts::ConflictReport) -> Vec<Found> {
             ),
         });
     }
-    out.extend(super::conflicts::breaks::events(rep).into_iter().map(|(between, conflict)| Found {
-        between,
-        files: vec![],
-        conflict,
-    }));
+    let whole = super::conflicts::breaks::events(rep).into_iter().chain(super::conflicts::migrations::events(rep));
+    out.extend(whole.map(|(between, conflict)| Found { between, files: vec![], conflict }));
     out
 }
 

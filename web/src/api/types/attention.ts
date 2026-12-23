@@ -15,6 +15,8 @@ export interface Attention {
     breaks?: number
     /** Pairs of work adding a definition of the same new name; older hubs don't send it. */
     twins?: number
+    /** Migrations in flight in the place of another; older hubs don't send it. */
+    migrations?: number
     work: number
     computed_at: number
   } | null

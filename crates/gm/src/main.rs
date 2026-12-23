@@ -47,6 +47,7 @@ mod index;
 mod licenses;
 mod mcp;
 mod mcp_cli;
+mod migrations;
 mod node;
 mod nohub;
 mod notes;
@@ -271,11 +272,12 @@ async fn run() -> anyhow::Result<()> {
             let kept = branches::refresh(&repo, &s, refresh);
             let b = branches::behind(&repo, &s, base.as_deref());
             let dropped = b.as_ref().and_then(|b| dropped::check(&repo, &b.base, None));
+            let forks = b.as_ref().map(|b| migrations::against_base(&repo, &b.base)).unwrap_or_default();
             if json {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(
-                        &serde_json::json!({ "branch": b, "dropped": dropped, "important": kept })
+                        &serde_json::json!({ "branch": b, "dropped": dropped, "migrations": forks, "important": kept })
                     )?
                 );
                 return Ok(());
@@ -294,6 +296,9 @@ async fn run() -> anyhow::Result<()> {
                     Some(b) => println!("Nothing to compare with: the base is `{}` itself ({}).", b.name, b.why),
                     None => println!("No base found: this checkout has no commits, or none of the important branches."),
                 },
+            }
+            if let Some(b) = &b {
+                forks.iter().for_each(|f| println!("{}", f.say(&format!("`{}`", b.base), true)));
             }
             if let Some(d) = &dropped {
                 d.lines().iter().for_each(|l| println!("{l}"));

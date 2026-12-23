@@ -18,6 +18,7 @@ mod graph;
 mod parse;
 mod search;
 pub use build::is_generated;
+pub(crate) use build::read_blobs;
 pub use explore::Options as ExploreOptions;
 pub(crate) use parse::is_ident;
 use parse::parse_with;

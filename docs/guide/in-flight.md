@@ -80,7 +80,7 @@ The old URL `/forge` redirects here.
 - **Likely conflicts:** pairs of work that change the same lines (risk high), or both add the same file with different content.
 - **Needs a rebase:** work whose target branch already changed the same lines since it started.
 - **Hotspots:** files that three or more pieces of work change, with advice for the kind of file (lockfile, changelog, generated file, registry, migration, plain file).
-- **Breaks:** work that removes or renames a function, class or constant that other work starts using. Both merge cleanly, and the second one doesn't build.
+- **Breaks:** work that removes or renames a function, class or constant that other work starts using. Both merge cleanly, and the second one doesn't build. Also here: two that add the same new name, and [parallel migrations](#parallel-migrations).
 - **In flight:** every piece of work and the files it changes, so you can see who is editing a file.
 
 A "piece of work" is a worktree (uncommitted edits and untracked files included) or an open pull request whose branch has been fetched. A worktree whose PR is already merged or closed, and that has no new uncommitted changes, is finished and left out. On the monorepo, that removed 17 finished worktrees and dropped "needs a rebase" from 19 to 11.
@@ -111,6 +111,25 @@ Each pass is cached per piece of work and per target diff, and reruns only when 
 **Before removing something:** after an edit removes or renames a definition the branch started with, the agent is told who still uses it where its checkout can't show it: other worktrees and open pull requests that start using it, and the uses the target branch gained since the checkout branched. `find_references` ends with the same list. A watch with the `conflict` event fires for a new break, and an agent's session starts with the breaks its work is part of.
 
 **Two agents writing the same helper:** when two pieces of work aimed at the same branch each add a definition of one new name in the same folder (two agents each writing `parseRows` next to each other), whichever merges second defines it twice, or keeps a second copy. The Conflicts page lists the pair under **Breaks**, each agent is told after the edit that adds it (and at session start), with where the other one's is, and a watch's `conflict` event fires.
+
+### Parallel migrations
+
+Two branches each add a database migration after the one that was last when they started. Git merges both without a conflict and each passes CI, but together the history has two heads, and the deploy fails. gittem reads the migrations each piece of work adds, uncommitted ones included, and says so while both are in flight:
+
+> `add-stock` (PR #41) also adds an Alembic migration after `b2`: `db/versions/d3_stock.py`; yours is `db/versions/c3_isbn.py`. […] Whichever merges second changes its own; if it's yours: in `db/versions/c3_isbn.py`, set `down_revision = "d3"` (it is `"b2"`).
+
+Once one has merged, the other is told the same about its base, before and after it rebases, until its migration is moved. gittem names the change and doesn't make it.
+
+| Migrations | Two in one place |
+|---|---|
+| Alembic | The same `down_revision`, single or in a tuple; an environment's `versions` folders count as one history |
+| Django | The same dependency within the app |
+| Numbered SQL files (`0042_isbn.sql`, `V42__isbn.sql`, `000042_isbn.up.sql`), Drizzle, goose's Go files | The same number in one folder |
+| Timestamped files run by Flyway, goose, golang-migrate or the Supabase CLI | A timestamp earlier than one the base already has, which these tools refuse or skip |
+
+Several heads are often fine, so these aren't reported: branches that add after different heads; a branch started with `branch_labels`; a change that joins the heads with a merge migration or squashes the ones it replaces; a history whose base already has a fork nobody joined; and timestamped migrations that run in any order (Rails, Laravel, Prisma, plain SQL). A parent worked out in code (`down_revision = latest()`) isn't guessed.
+
+The pair is on the Conflicts page under **Breaks**, with each side's change. Agents hear it after the edit that adds the migration, at session start and before they stop, and the `conflicts` tool lists it under `migrations`. A watch's `conflict` event fires for both branches. [`gm base`](../reference/cli.md#gm-base) says it for the base, with no hub running.
 
 **While the agent works:** after each edit, by an edit tool or a shell command, the agent is told when other work in flight changes the same file and whether it's the same lines. Before it stops, it's told when the branch it merges into moved and changed the same lines as its change, with the rebase command, so the conflict is resolved now, by the agent that made the change.
 

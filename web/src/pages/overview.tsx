@@ -113,6 +113,7 @@ function Attention() {
   const dead = a?.dead_code
   const cm = a?.comments
   const last = a?.watches.last
+  const breaks = (c?.breaks ?? 0) + (c?.twins ?? 0) + (c?.migrations ?? 0)
   const fx = a?.effects
   return (
     <div className="flex flex-col gap-3">
@@ -127,13 +128,11 @@ function Attention() {
           missing={missing("conflicts")}
           icon={GitMergeIcon}
           value={c ? num(c.high) : null}
-          tone={c?.high || c?.breaks || c?.twins ? "warn" : "ok"}
+          tone={c?.high || breaks ? "warn" : "ok"}
           hint={
             c
               ? [
-                  c.breaks || c.twins
-                    ? plural((c.breaks ?? 0) + (c.twins ?? 0), "break")
-                    : "",
+                  breaks ? plural(breaks, "break") : "",
                   `${plural(c.rebase, "needs", "need")} a rebase`,
                   plural(c.hotspots, "hotspot"),
                 ]

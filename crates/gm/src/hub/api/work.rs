@@ -63,12 +63,15 @@ pub(super) async fn conflicts_view(State(hub): State<SharedHub>, Query(q): Query
                 let high = mine.iter().filter(|o| o.risk == "high").count();
                 let breaks = rep.breaks.iter().filter(|b| b.removes == w.id || b.user == w.id).count();
                 let twins = rep.twins.iter().filter(|t| t.a == w.id || t.b == w.id).count();
-                if mine.is_empty() && w.base_conflicts.is_empty() && breaks == 0 && twins == 0 {
+                let migrations =
+                    rep.migrations.iter().filter(|c| c.a == w.id || c.b.as_ref() == Some(&w.id)).count();
+                if mine.is_empty() && w.base_conflicts.is_empty() && breaks + twins + migrations == 0 {
                     return None;
                 }
                 Some(json!({
                     "id": w.id, "kind": w.kind, "pr": w.pr, "branch": w.branch,
                     "high": high, "low": mine.len() - high, "rebase": w.base_conflicts.len(), "breaks": breaks, "twins": twins,
+                    "migrations": migrations,
                 }))
             })
             .collect();
@@ -215,6 +218,7 @@ pub(super) async fn attention(State(hub): State<SharedHub>, Query(q): Query<Proj
             "hotspots": r.hotspots.len(),
             "breaks": r.breaks.len(),
             "twins": r.twins.len(),
+            "migrations": r.migrations.len(),
             "work": r.work.len(),
             "computed_at": r.computed_at,
         })

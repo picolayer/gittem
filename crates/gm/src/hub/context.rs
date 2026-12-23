@@ -483,6 +483,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
         "session_start" => {
             session_start(hub, &p, &root, &mut items);
             overlap::twins(hub, &p, &root, None, &mut items);
+            overlap::migrations(hub, &p, &root, None, &mut items);
             base_red(&p.path, &root, &mut items);
             if settings(&root).agent_rules {
                 // Read the rule files now, so the first file read only matches paths.
@@ -530,6 +531,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
             overlap::in_flight(hub, &p, &root, &ran, &mut items);
             overlap::teammates(hub, &p, &ran, &mut items);
             overlap::twins(hub, &p, &root, Some(&ran), &mut items);
+            overlap::migrations(hub, &p, &root, Some(&ran), &mut items);
         }
         "edited" => {
             if let Some(rel) = &rel {
@@ -538,6 +540,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
                 overlap::in_flight(hub, &p, &root, std::slice::from_ref(rel), &mut items);
                 overlap::teammates(hub, &p, std::slice::from_ref(rel), &mut items);
                 overlap::twins(hub, &p, &root, Some(std::slice::from_ref(rel)), &mut items);
+                overlap::migrations(hub, &p, &root, Some(std::slice::from_ref(rel)), &mut items);
             }
         }
         "search" => search(hub, &idx, &root, req.pattern.as_deref().unwrap_or(""), settings(&root).hints, &mut items),
@@ -547,6 +550,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
             stop(hub, &p, &idx, &root, &session_edits, &mut items);
             untested(&idx, &root, &session_edits, tests_at, &mut items);
             overlap::base_moved(&root, &mut items);
+            overlap::migrations(hub, &p, &root, None, &mut items);
             let since = req.session.as_deref().and_then(|s| hub.context.started(s)).unwrap_or(u64::MAX);
             lesson::offer(&root, history.as_deref(), &session_edits, since, &mut items);
         }

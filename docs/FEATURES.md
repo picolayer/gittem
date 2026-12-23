@@ -50,7 +50,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [ ] **Code grouped by flow**: `explore`'s results grouped by execution flow from real entry points, with optional local embeddings ([spec](spec/14-context-engine.md#204-user-stories)).
 - [ ] **Call graph with provenance**: every edge says how it was resolved; type checkers upgrade it; precision against compilers is published ([spec](spec/14-context-engine.md#204-user-stories)).
 - [ ] **Architecture docs that stay true**: docs bound to the code they describe, generated inventories, diagrams checked against the services map, and comparisons with deployed infrastructure ([spec](spec/13-architecture-docs.md)).
-- [ ] **Parallel migrations**: branches that add migrations on the same parent are caught while both are in flight ([spec](spec/12-generated-code.md#182-user-stories)).
+- [x] **Parallel migrations**: branches that add Alembic, Django or SQL migrations in the same place are caught while both are in flight, with the change to make ([in flight](guide/in-flight.md#parallel-migrations)).
 
 ## Work in flight
 

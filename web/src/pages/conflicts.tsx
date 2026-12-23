@@ -16,7 +16,12 @@ import {
 
 import { api } from "@/api/client"
 import { currentProjectId, useHub } from "@/api/store"
-import type { ConflictReport, ConflictWork, FileOverlap } from "@/api/types"
+import type {
+  ConflictReport,
+  ConflictWork,
+  FileOverlap,
+  MigrationClash,
+} from "@/api/types"
 import { useApi } from "@/api/use-api"
 import {
   EmptyState,
@@ -26,6 +31,7 @@ import {
   SectionTitle,
   Stat,
 } from "@/components/app/page"
+import { Ticks } from "@/components/app/ticks"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { num, timeAgo } from "@/lib/format"
@@ -111,6 +117,56 @@ function FileRow({ f }: { f: FileOverlap }) {
   )
 }
 
+/** What two migrations share, as the end of "… and … each have". */
+const FORK_LABEL = {
+  parent: "each have a migration after",
+  number: "each have a migration numbered",
+  late: "has a later migration than the first adds:",
+} as const
+
+function MigrationRow({
+  c,
+  byId,
+}: {
+  c: MigrationClash
+  byId: Map<string, ConflictWork>
+}) {
+  const sides = c.for_b ? [c.for_a, c.for_b] : [c.for_a]
+  return (
+    <li className="flex flex-col gap-2 px-4 py-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+        <WorkChip w={byId.get(c.a)} />
+        <span className="text-muted-foreground">and</span>
+        {c.b ? (
+          <WorkChip w={byId.get(c.b)} />
+        ) : (
+          <Mono className="text-[12px]">{c.target}</Mono>
+        )}
+        <span className="text-muted-foreground">
+          {FORK_LABEL[c.for_a.kind]}
+        </span>
+        <Mono className="text-[12px]">{c.for_a.parent}</Mono>
+        <Badge variant="outline" className="shrink-0 text-[10px]">
+          {c.for_a.tool}
+        </Badge>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Git merges both, and the deploy fails on the second.{" "}
+        {c.b
+          ? "Whichever merges second makes its change:"
+          : "Once this work has the target's migration:"}
+      </p>
+      <ul className="flex flex-col gap-1 text-[12px]">
+        {sides.map((f) => (
+          <li key={f.mine} className="min-w-0 break-words">
+            <Ticks text={f.fix} />
+          </li>
+        ))}
+      </ul>
+    </li>
+  )
+}
+
 function Body({
   r,
   tab,
@@ -182,15 +238,26 @@ function Body({
     const twins = (r.twins ?? []).filter(
       (t) => !focus || t.a === focus || t.b === focus
     )
-    if (!items.length && !twins.length)
+    const migrations = (r.migrations ?? []).filter(
+      (c) => !focus || c.a === focus || c.b === focus
+    )
+    if (!items.length && !twins.length && !migrations.length)
       return (
         <Empty>
           No work removes a function, class or constant that other work starts
-          using, or adds one that other work adds too.
+          using, adds one that other work adds too, or adds a database migration
+          where another goes.
         </Empty>
       )
     return (
       <ul className="flex flex-col divide-y rounded-xl border bg-card">
+        {migrations.map((c) => (
+          <MigrationRow
+            key={`migration|${c.a}|${c.b}|${c.for_a.mine}`}
+            c={c}
+            byId={byId}
+          />
+        ))}
         {twins.map((t) => (
           <li
             key={`twin|${t.a}|${t.b}|${t.name}`}
@@ -433,7 +500,10 @@ export function ConflictsPage() {
   const high = r?.overlaps.filter((o) => o.risk === "high").length ?? 0
   const rebase = r?.work.filter((w) => w.base_conflicts.length).length ?? 0
   const prs = r?.work.filter((w) => w.kind === "pull_request").length ?? 0
-  const breaks = (r?.breaks?.length ?? 0) + (r?.twins?.length ?? 0)
+  const breaks =
+    (r?.breaks?.length ?? 0) +
+    (r?.twins?.length ?? 0) +
+    (r?.migrations?.length ?? 0)
 
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "likely", label: "Likely conflicts", count: r ? high : undefined },
@@ -474,7 +544,7 @@ export function ConflictsPage() {
           icon={UnlinkIcon}
           tone={breaks > 0 ? "warning" : "default"}
           value={r ? num(breaks) : "—"}
-          hint="removes what other work uses, or adds it too"
+          hint="merges cleanly, fails after"
         />
         <Stat
           label="Needs a rebase"
@@ -540,9 +610,10 @@ export function ConflictsPage() {
             lines conflict; the same edit on both sides doesn't. A break is work
             that stops defining a name (four letters or more, defined once in
             the project) that other work starts using, or two pieces of work
-            that each add a definition of one new name in the same folder.
-            Agents are told after their edits; they can also ask through the MCP
-            tool <Mono>conflicts</Mono> before they edit, and be woken by a{" "}
+            that each add a definition of one new name in the same folder, or a
+            database migration in the same place. Agents are told after their
+            edits; they can also ask through the MCP tool <Mono>conflicts</Mono>{" "}
+            before they edit, and be woken by a{" "}
             <Link to="/watches" className="underline">
               watch
             </Link>{" "}

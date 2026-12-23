@@ -47,14 +47,15 @@ export function useConflictRisk() {
 
 /** "2 conflicts" / "breaks" / "rebase" chip linking to the Conflicts page, focused on this work. */
 export function ConflictBadge({ risk }: { risk: Risk | undefined }) {
-  const breaks = (risk?.breaks ?? 0) + (risk?.twins ?? 0)
+  const breaks =
+    (risk?.breaks ?? 0) + (risk?.twins ?? 0) + (risk?.migrations ?? 0)
   if (!risk || (!risk.high && !risk.rebase && !breaks)) return null
   const parts = [
     risk.high
       ? `${risk.high} likely conflict${risk.high === 1 ? "" : "s"}`
       : "",
     breaks
-      ? `${breaks} break${breaks === 1 ? "" : "s"}: removes what other work uses, uses what it removes, or adds a name it adds too`
+      ? `${breaks} break${breaks === 1 ? "" : "s"}: removes what other work uses, uses what it removes, or adds a name or a migration it adds too`
       : "",
     risk.rebase
       ? `${risk.rebase} file${risk.rebase === 1 ? "" : "s"} to rebase`

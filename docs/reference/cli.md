@@ -744,6 +744,16 @@ Up to date with `origin/main`, 2 ahead.
 
 git asks once, as a conflict, and whoever settles it by keeping the deletion hears nothing more: this still says so after the base is merged in. It is a question, not a failure, since the change often isn't needed any more. The branch starts at the parent of its oldest own commit, so a rebase starts it over. Renames are followed; files the base deleted too, lockfiles and generated files are left out. In a shallow clone it says it wasn't checked. The same question comes before an agent stops, in the [`conflicts`](mcp.md#conflicts) tool, in the [ready to merge](#ready-to-merge) answer and on the worktree's row in the GUI.
 
+**Migrations in the same place.** When the branch adds a database migration where the base already has another, `gm base` says so, with the change to make:
+
+```
+$ gm base
+Up to date with `origin/main`, 1 ahead.
+`origin/main` already has an Alembic migration after `b2`: `db/versions/c3_isbn.py`; yours is `db/versions/d3_stock.py`. Git merges both without a conflict and leaves two heads, which fails when it's deployed. Once your branch has it (`git rebase origin/main`): in `db/versions/d3_stock.py`, set `down_revision = "c3"` (it is `"b2"`).
+```
+
+It keeps saying it after a rebase, until the migration is moved. [Parallel migrations](../guide/in-flight.md#parallel-migrations) lists the tools it reads and what it leaves alone.
+
 Below the answer are the important branches and where each stands against the remote: `current`, `behind`, `checked-out` (behind, but in use), `ahead` (commits not pushed), `diverged`, `no-local` or `not-on-remote`.
 
 `--refresh` fetches the important branches first and fast-forwards the local ones that are only behind and checked out nowhere. The hub does this for every project every 5 minutes: it fetches only those branches, with no tags and no prompt for credentials, updates only the remote's copies (`origin/main`), and moves a local branch only when it's checked out nowhere and has no commits of its own. A working tree is never touched. When the default branch moves, each worktree with a change of its own is told what the new commits mean for it ([base moves](../guide/in-flight.md#the-base-moved-does-it-matter)). `fetch: false` in `branches:`, or `GITTEM_FETCH=off`, turns the hub's fetching off; `--refresh` still fetches when asked.

@@ -199,7 +199,10 @@ impl CodeIndex {
 
 /// The contents of these blobs, in order, from one `git cat-file --batch` (None: missing, or not
 /// UTF-8 text).
-fn read_blobs<'a>(root: &Path, oids: impl Iterator<Item = &'a str>) -> anyhow::Result<Vec<Option<Arc<str>>>> {
+pub(crate) fn read_blobs<'a>(
+    root: &Path,
+    oids: impl Iterator<Item = &'a str>,
+) -> anyhow::Result<Vec<Option<Arc<str>>>> {
     use std::io::{BufRead, Read, Write};
     let input: String = oids.map(|o| format!("{o}\n")).collect();
     let n = input.lines().count();

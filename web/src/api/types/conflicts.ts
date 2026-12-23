@@ -71,6 +71,33 @@ export interface Twin {
   b_at: string
 }
 
+/** Two migrations that want the same place in a database's history, as one side sees it. */
+export interface MigrationFork {
+  /** Alembic, Django, SQL, Flyway, … */
+  tool: string
+  /** parent: both come after it; number: both have it; late: the other has a later one. */
+  kind: "parent" | "number" | "late"
+  parent: string
+  /** Paths of its own migration and the other one. */
+  mine: string
+  theirs: string
+  /** What to change in its own once the other is in. */
+  fix: string
+}
+
+/**
+ * Work whose new migration takes the place of another's: git merges both and the database's
+ * history has two heads, which fails when it's deployed.
+ */
+export interface MigrationClash {
+  a: string
+  /** Null when the other migration is in the target already. */
+  b: string | null
+  target: string
+  for_a: MigrationFork
+  for_b: MigrationFork | null
+}
+
 export interface ConflictReport {
   project: string
   pending?: boolean
@@ -82,6 +109,8 @@ export interface ConflictReport {
   breaks?: Break[]
   /** Pairs adding the same new name; older hubs don't send it. */
   twins?: Twin[]
+  /** Migrations in one place of the history; older hubs don't send it. */
+  migrations?: MigrationClash[]
   in_flight: Record<string, string[]>
   computed_at: number
   duration_ms: number
@@ -107,5 +136,7 @@ export interface ConflictSummary {
     breaks?: number
     /** Pairs it is part of that add the same new name. */
     twins?: number
+    /** Migrations it adds in the place of another's. */
+    migrations?: number
   }[]
 }

@@ -27,6 +27,8 @@ Checks (see README.md for what each one asserts):
             and nothing else new
   references  find_references' string uses against a scan of our own, its time, a wrong argument
             refused, check_changes without a checks file, and files a long line used to drop
+  migrations  two branches that add a migration after the same one, planted and told to both; nothing
+            said of the repository's own history or of timestamped migrations
   ready     whether open pull requests are ready to merge (AS16; GitHub, read-only)
   failures  whether failing tests are the change's (AS12; GitHub Actions, read-only)
 
@@ -36,6 +38,7 @@ Run:
   python3 bench/features/run.py --gm target/release/gm --work /some/scratch/dir
 """
 import argparse
+import ast
 import concurrent.futures
 import atexit
 import datetime
@@ -59,7 +62,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "dropped", "ci", "env-import", "references", "deploys", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "dropped", "ci", "env-import", "references", "deploys", "migrations", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -1504,6 +1507,98 @@ def check_dropped(gm, work, name, r, merges=700, recent=40):
             "missed": missed, "ms": statistics.median(took) if took else 0, "pass": bool(ask) and not wrong and not missed}
 
 
+# Repositories with database migrations: Django's, which name their parents, and Rails' and Laravel's,
+# which run in any order.
+MIGRATIONS = ["django", "celery", "mastodon", "koel"]
+STAMPED = re.compile(r"(^|/)(db/(post_)?migrate|migrations)/(\d{14}|\d{4}_\d\d_\d\d_\d{6})_\w+\.(rb|php)$")
+
+
+def django_leaves(root, folder, files):
+    """The migrations of one folder nothing in it comes after, read apart from gm. Python's own
+    parser finds `dependencies` and `replaces`."""
+    after, replaced = set(), set()
+    for f in files:
+        for n in ast.walk(ast.parse((root / f).read_text())):
+            if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") in ("dependencies", "replaces"):
+                names = {e.elts[1].value for e in getattr(n.value, "elts", []) if isinstance(e, ast.Tuple) and isinstance(e.elts[1], ast.Constant)}
+                (after if n.targets[0].id == "dependencies" else replaced).update(names)
+    return sorted(Path(f).stem for f in files if Path(f).stem not in after | replaced)
+
+
+def check_migrations(gm, work, name, r, port):
+    """The last migration of every folder is taken out of the base and added back by a branch, as
+    each once was: `gm base` may only name folders that have two ends at the pin. Then three
+    worktrees add one each: two after the same one, one elsewhere."""
+    src = pristine(work, name, r)
+    run = work / "run" / STAMP / name / "migrations"
+    run.mkdir(parents=True, exist_ok=True)
+    main = run / "main"
+    sh(["git", "clone", "-q", "--shared", str(src), str(main)])
+    ident = ["-c", "user.name=gm bench", "-c", "user.email=bench@example.invalid"]
+    folders = {}
+    for f in git(main, "ls-files").splitlines():
+        django = re.search(r"/migrations/\d{4}_\w+\.py$", f)
+        if (django and "class Migration" in (main / f).read_text(errors="replace")) or STAMPED.search(f):
+            folders.setdefault(str(Path(f).parent), []).append(f)
+    named = {d for d, fs in folders.items() if fs[0].endswith(".py")}
+    leaves = {d: django_leaves(main, d, folders[d]) for d in named}
+    git(main, "checkout", "-q", "-b", "gm-before")
+    git(main, "rm", "-q", *[sorted(fs)[-1] for fs in folders.values()])
+    git(main, *ident, "commit", "-q", "-m", "bench: before the last migrations")
+    git(main, "checkout", "-q", "-b", "gm-after")
+    git(main, "checkout", f"origin/{r['branch']}", "--", ".")
+    git(main, *ident, "commit", "-q", "-m", "bench: the last migrations")
+    env = dict(os.environ, GITTEM_HOME=str(run / "home"), GITTEM_HUB="http://127.0.0.1:9", GITTEM_FETCH="off", RUST_LOG="warn")
+    t = time.time()
+    said = json.loads(sh([gm, "base", "gm-before", "--json", "--repo", str(main)], env=env))["migrations"]
+    res = {"repo": name, "folders": len(folders), "migrations": sum(map(len, folders.values())), "ms": (time.time() - t) * 1000,
+           "said": [f["mine"] for f in said], "wrong": [f["mine"] for f in said if len(leaves.get(str(Path(f["mine"]).parent), [])) < 2]}
+    git(main, "checkout", "-q", r["branch"])
+    single = sorted(d for d, l in leaves.items() if len(l) == 1)
+    new = {}
+    if single:
+        # An app's own label can differ from its folder: take it from a migration that names one.
+        text = lambda d, dep: f"from django.db import migrations\n\n\nclass Migration(migrations.Migration):\n\n    dependencies = [({Path(d).parent.name!r}, {dep!r})]\n    operations = []\n"
+        d = single[0]
+        for wt in ("a", "b"):
+            new[wt] = (f"{d}/0999_gm_bench_{wt}.py", text(d, leaves[d][0]))
+        other = single[-1]
+        new["c"] = (f"{other}/0998_gm_bench_c.py", text(other, leaves[other][0]) if other != d else "")
+    else:
+        d = sorted(folders)[0]
+        ext = Path(folders[d][0]).suffix
+        for i, wt in enumerate("abc"):
+            stamp = f"2027_01_0{i + 1}_000000" if ext == ".php" else f"2027010{i + 1}000000"
+            new[wt] = (f"{d}/{stamp}_gm_bench_{wt}{ext}", "# gm bench\n")
+    for wt, (f, body) in new.items():
+        git(main, "worktree", "add", "-q", "-b", f"gm-{wt}", str(run / wt), f"origin/{r['branch']}")
+        if body:
+            (run / wt / f).write_text(body)
+            # celery ignores files whose names start with a digit; its own migration was forced in too.
+            git(run / wt, "add", "-f", f)
+    hub = Hub(gm, port, main, run / "hub", name).start()
+    try:
+        t0, rep = time.time(), {}
+        # All three compared, whatever is found.
+        while time.time() - t0 < 180 and sum(1 for w in rep.get("work", []) if w["files"]) < sum(1 for _, b in new.values() if b):
+            time.sleep(2)
+            rep = hub.get("/api/conflicts", project=hub.project)
+        found = rep.get("migrations", [])
+        res["planted"] = bool(single)
+        res["found"] = [[c["for_a"]["mine"], c["for_a"]["theirs"]] for c in found]
+        told = 0
+        for me, them in (("a", "b"), ("b", "a")):
+            ctx, _ = hub.hook({"session_id": f"gmb-{me}", "cwd": str(run / me), "hook_event_name": "PostToolUse", "tool_name": "Edit",
+                               "tool_input": {"file_path": str(run / me / new[me][0]), "old_string": "x", "new_string": "y"}}, run / me)
+            told += f"0999_gm_bench_{them}\")" in ctx
+        res["told"] = told
+    finally:
+        hub.stop()
+    pair = [{new["a"][0], new["b"][0]}] if single else []
+    res["pass"] = not res["wrong"] and [set(x) for x in res["found"]] == pair and told == (2 if single else 0)
+    return res
+
+
 def check_ci(gm, work, name, r):
     """`gm ci check` on the repository's own workflows, then on a copy with one gap of each kind
     planted. Every finding on the pinned commit was read by hand: CI_FALSE has the ones that are wrong."""
@@ -1820,6 +1915,12 @@ def md_summary(results):
         for x in dr:
             L.append(f"| {x['repo']} | {x['branches']} | {x['flagged']} | {len(x['files'])} | {len(x['wrong']) or 'none'} | {len(x['missed']) or 'none'} | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
         L.append("")
+    mg = [x for x in results.get("migrations", []) if x]
+    if mg:
+        L += ["### Parallel migrations", "", "| repo | migrations (folders) | said of its own history | wrong | planted pair | told to both | gm base | pass |", "|---|---|---|---|---|---|---|---|"]
+        for x in mg:
+            L.append(f"| {x['repo']} | {x['migrations']} ({x['folders']}) | {len(x['said'])} | {len(x['wrong']) or 'none'} | {'none planted, ' if not x['planted'] else ''}{len(x['found'])} found | {x['told']} | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
+        L.append("")
     cc = [x for x in results.get("ci", []) if x]
     if cc:
         L += ["### Gaps in CI", "", "| repo | workflows | files a job checks | findings | false | planted found | extra | time | pass |", "|---|---|---|---|---|---|---|---|---|"]
@@ -1878,7 +1979,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "dropped", "ci", "env_import", "references", "deploys", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "dropped", "ci", "env_import", "references", "deploys", "migrations", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -1902,7 +2003,7 @@ def main():
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
     results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "code": [], "incidents": [], "dropped": [], "ci": [], "env_import": [], "references": [],
-               "deploys": [], "forge": [], "errors": []}
+               "deploys": [], "migrations": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
     free = list(ports)
@@ -1959,6 +2060,8 @@ def main():
             steps.append(("references", lambda p: check_references(gm, work, name, r, p, rng)))
         if "deploys" in feats:
             steps.append(("deploys", lambda p: check_deploys(gm, work, name, r, rng)))
+        if "migrations" in feats and name in MIGRATIONS:
+            steps.append(("migrations", lambda p: check_migrations(gm, work, name, r, p)))
         fz = [f for f in ("ready", "failures") if f in feats]
         if fz and r.get("forge"):
             steps.append(("forge", lambda p: check_forge(gm, work, name, r, p, fz)))
