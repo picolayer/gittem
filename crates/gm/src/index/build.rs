@@ -121,6 +121,9 @@ impl CodeIndex {
             }
         }
 
+        // By path, as git lists a commit's: a folder's own order differs between file systems.
+        slots.sort_by(|a, b| a.path().cmp(b.path()));
+
         let prev_none = prev.is_none();
         drop(old);
         finish(root, slots, skipped, Built { start, started_at, commit, branch, tree: None, docs: None }, prev_none)
@@ -240,6 +243,15 @@ fn read_blobs<'a>(root: &Path, oids: impl Iterator<Item = &'a str>) -> anyhow::R
 enum Slot<'a> {
     Reuse(&'a Arc<Parsed>),
     Parse(ToParse),
+}
+
+impl Slot<'_> {
+    fn path(&self) -> &str {
+        match self {
+            Slot::Reuse(p) => &p.path,
+            Slot::Parse(p) => &p.rel,
+        }
+    }
 }
 
 /// How a build began: what it saw, and when.
