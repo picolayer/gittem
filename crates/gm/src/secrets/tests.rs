@@ -273,3 +273,20 @@ fn a_command_with_a_secret_stays_out_of_the_compile_cache() {
         assert!(!env::no_secrets(&set(&["value", kind]), &[], &[]), "{kind}");
     }
 }
+/// A rule that can't apply is an error, not ignored.
+#[test]
+fn a_policy_with_a_broken_rule_is_refused() {
+    let why = |t: &str| format!("{:#}", Policy::parse(t).unwrap_err());
+    assert!(why("agents: { denied: ['ADMIN_*'] }").contains("unknown field `denied`"));
+    for rule in [
+        "deny: ['ADMIN_[*']",
+        "commands: ['make {a']",
+        "approve: [{ name: 'PAY_[*' }]",
+        "proxy: [{ name: 'PAY_[*', hosts: [a.example] }]",
+        "databases: [{ url: 'PAY_[*' }]",
+    ] {
+        let key = rule.split(':').next().unwrap();
+        assert!(why(&format!("agents: {{ {rule} }}")).contains(&format!("agents.{key}")), "{rule}");
+    }
+    assert!(why("personal: [{ match: '^{STAGE}_(' }]").contains("personal"));
+}

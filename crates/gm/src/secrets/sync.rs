@@ -55,7 +55,8 @@ pub(super) fn place(
     let mut alias = None;
     let mut kind = if ours { "stage" } else { "shared" };
     for rule in &p.personal {
-        let Ok(re) = regex::Regex::new(&rule.pattern.replace("{STAGE}", &st)) else { continue };
+        // load_policy refuses a rule that isn't a regex.
+        let Ok(re) = rule.regex(stage) else { return Place::Skip("someone else's") };
         if let Some(c) = re.captures(name) {
             let owner = c.name("user").map(|m| m.as_str().to_lowercase().replace('-', "_"));
             if owner.is_none() || owner.as_deref() != user {

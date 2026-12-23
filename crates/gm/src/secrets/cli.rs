@@ -245,7 +245,7 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
         Cmd::Trust => {
             person_only("gm secrets trust")?;
             let text = std::fs::read_to_string(root.join(POLICY_FILE)).context("no .gittem/secrets.yaml")?;
-            serde_yaml_ng::from_str::<Policy>(&text).context("reading .gittem/secrets.yaml")?;
+            Policy::parse(&text)?;
             std::fs::create_dir_all(dir(root))?;
             crate::files::write_private(&dir(root).join("trusted-policy"), hash(&text).as_bytes())?;
             audit(root, &None, "trust", "", &hash(&text), 0, true);

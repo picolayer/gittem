@@ -140,12 +140,13 @@ pub(super) fn scope(
     }
 }
 
+pub(super) fn glob(pat: &str) -> Result<globset::Glob, globset::Error> {
+    globset::GlobBuilder::new(pat).literal_separator(false).build()
+}
+
+/// `Policy::parse` refuses a pattern that isn't one.
 pub(super) fn glob_match(pat: &str, s: &str) -> bool {
-    globset::GlobBuilder::new(pat)
-        .literal_separator(false)
-        .build()
-        .map(|g| g.compile_matcher().is_match(s))
-        .unwrap_or(false)
+    glob(pat).is_ok_and(|g| g.compile_matcher().is_match(s))
 }
 
 /// Set for what gittem runs and keeps the output of (jobs, services, worktree steps): agents can

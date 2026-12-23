@@ -101,6 +101,8 @@ agents:
   commands: []                 # if set: the only commands agents may run with secrets (globs)
 ```
 
+gm refuses a policy with a key it doesn't know under `agents`, or a pattern that isn't one, rather than run without that rule.
+
 `personal` reads who you are from AWS. With IAM Identity Center, the caller's `UserId` ends in their email, which is lowercased with `@ . -` turned into `_`. A secret that matches a `personal` rule but belongs to someone else is never read.
 
 ## Protected secrets: use an API key without having it

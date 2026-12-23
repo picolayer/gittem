@@ -117,6 +117,12 @@ pub struct Personal {
     pub alias: Option<String>,
 }
 
+impl Personal {
+    fn regex(&self, stage: &str) -> Result<regex::Regex, regex::Error> {
+        regex::Regex::new(&self.pattern.replace("{STAGE}", &stage.to_uppercase()))
+    }
+}
+
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct Cross {
     pub from: String,
@@ -138,8 +144,9 @@ pub struct App {
     pub values: BTreeMap<String, BTreeMap<String, String>>,
 }
 
+/// A key gm doesn't know is an error: a misspelt `deny` would otherwise look as if it applied.
 #[derive(Deserialize, Serialize, Clone, Debug, Default)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Agents {
     /// Stages agents may run with (default: only the default stage).
     pub stages: Vec<String>,
@@ -212,6 +219,28 @@ pub struct ProxyRule {
 }
 
 impl Policy {
+    /// Read a policy, and refuse one with a pattern that can't match anything: a rule that is
+    /// there and does nothing gives agents what it was meant to keep from them.
+    pub fn parse(text: &str) -> Result<Policy> {
+        let p: Policy = serde_yaml_ng::from_str(text).with_context(|| format!("reading {POLICY_FILE}"))?;
+        let a = &p.agents;
+        let globs = (a.deny.iter().map(|g| ("deny", g)))
+            .chain(a.commands.iter().map(|g| ("commands", g)))
+            .chain(a.proxy.iter().map(|r| ("proxy", &r.name)))
+            .chain(a.approve.iter().map(|r| ("approve", &r.name)))
+            .chain(a.databases.iter().filter_map(|r| match r {
+                DatabaseRule::Url(r) => Some(("databases", &r.url)),
+                DatabaseRule::Parts(_) => None,
+            }));
+        for (key, g) in globs {
+            env::glob(g).with_context(|| format!("{POLICY_FILE}, agents.{key}: `{g}` isn't a pattern"))?;
+        }
+        for r in &p.personal {
+            r.regex("stage")
+                .with_context(|| format!("{POLICY_FILE}, personal: `{}` isn't a regular expression", r.pattern))?;
+        }
+        Ok(p)
+    }
     pub fn default_stage(&self) -> String {
         self.default_stage.clone().or_else(|| self.stages.first().cloned()).unwrap_or_else(|| "development".into())
     }
@@ -278,7 +307,7 @@ fn reviewed_policy(root: &Path) -> Option<(String, String)> {
 
 pub fn load_policy(root: &Path, agent: bool) -> Result<(Policy, PolicyFrom)> {
     let working = std::fs::read_to_string(root.join(POLICY_FILE)).ok();
-    let parse = |t: &str| serde_yaml_ng::from_str::<Policy>(t).context("reading .gittem/secrets.yaml");
+    let parse = Policy::parse;
     if agent {
         if let Some(w) = &working
             && trusted_hash(root).as_deref() == Some(&hash(w))
