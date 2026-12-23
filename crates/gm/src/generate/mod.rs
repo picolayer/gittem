@@ -1,4 +1,4 @@
-//! Generated code: the generators a repository has (`.gittem/generate.yaml`, and the common ones
+//! Generated code: the generators a repository has (`gittem.toml`, and the common ones
 //! it can recognize), which of them a change needs, and running those in order.
 //!
 //! A generator is a command with inputs and outputs. One whose inputs changed runs, after the
@@ -25,7 +25,8 @@ pub use files::Files;
 pub use order::{Edge, order};
 pub use run::{Ask, Mode, Outcome, Report, run};
 
-pub const CONFIG_FILE: &str = ".gittem/generate.yaml";
+/// How messages name the declared generators.
+pub const CONFIG: &str = "`generate` in gittem.toml";
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,7 +65,7 @@ pub struct Generator {
     pub outputs: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
-    /// The file that says so: `.gittem/generate.yaml`, or the tool's own.
+    /// The file that says so: `gittem.toml`, or the tool's own.
     pub from: String,
     /// Recognized, but gittem can't run it as it stands.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -73,7 +74,7 @@ pub struct Generator {
 
 impl Generator {
     pub fn declared(&self) -> bool {
-        self.from == CONFIG_FILE
+        self.from == CONFIG
     }
 }
 
@@ -159,10 +160,10 @@ fn join_pattern(dir: &str, p: &str) -> Option<String> {
 }
 
 fn parse(text: &str) -> Result<Config, String> {
-    let cfg: Config = serde_yaml_ng::from_str(text).map_err(|e| format!("{CONFIG_FILE}: {e}"))?;
+    let cfg: Config = crate::config::yaml(text).map_err(|e| format!("{CONFIG}: {e}"))?;
     let mut seen = HashSet::new();
     for e in &cfg.generators {
-        let bad = |why: &str| Err(format!("{CONFIG_FILE}: generator `{}`: {why}", e.name));
+        let bad = |why: &str| Err(format!("{CONFIG}: generator `{}`: {why}", e.name));
         if !seen.insert(e.name.as_str()) {
             return bad("two have this name");
         }
@@ -186,7 +187,7 @@ fn from_entry(e: Entry) -> Generator {
         name: e.name,
         run: e.run,
         stage: e.stage,
-        from: CONFIG_FILE.into(),
+        from: CONFIG.into(),
         cannot: None,
     }
 }
@@ -201,20 +202,20 @@ pub struct Found {
 /// The generators of the checkout at `root`. Agents get the ones the default branch declares, as
 /// with worktree steps: a branch can't give itself a command to run.
 pub fn load(root: &Path, files: &Files, agent: bool) -> Result<Found, String> {
-    let here = std::fs::read_to_string(root.join(CONFIG_FILE)).ok();
+    use crate::config::{Section, section};
+    let here = section(root, None, Section::Generate);
     let (text, note) = if agent {
         let branch = crate::hub::worktrees::default_branch(root).unwrap_or_else(|| "main".into());
         let branch = branch.trim_start_matches("origin/").to_string();
-        let show = |r: &str| crate::git::read(root, &["show", &format!("{r}:{CONFIG_FILE}")]);
         let has = |r: &str| crate::git::read(root, &["rev-parse", "--verify", "-q", r]).is_some();
         let from = format!("origin/{branch}");
         let from = if has(&from) { from } else { branch };
-        let theirs = show(&from);
-        let differs = theirs != here;
-        let note = format!("agents use `{CONFIG_FILE}` as it is on `{from}`; this checkout's differs");
+        let theirs = section(root, Some(&from), Section::Generate)?;
+        let differs = here.map_or(true, |here| !same(theirs.as_deref(), here.as_deref()));
+        let note = format!("agents use {CONFIG} as it is on `{from}`; this checkout's differs");
         (theirs, differs.then_some(note))
     } else {
-        (here, None)
+        (here?, None)
     };
     let cfg = text.as_deref().map(parse).transpose()?.unwrap_or_default();
     let mut all: Vec<Generator> = if cfg.detect.unwrap_or(true) { detect::detect(root, files) } else { vec![] };
@@ -227,6 +228,26 @@ pub fn load(root: &Path, files: &Files, agent: bool) -> Result<Found, String> {
     }
     let generators = all.into_iter().map(Ready::new).collect::<Result<_, _>>()?;
     Ok(Found { generators, note })
+}
+
+/// Whether two texts of the section say the same.
+fn same(a: Option<&str>, b: Option<&str>) -> bool {
+    let read = |t: Option<&str>| t.map(|t| serde_yaml_ng::from_str::<serde_yaml_ng::Value>(t).ok());
+    a == b || read(a) == read(b)
+}
+
+/// Whether the change to `changed` files is also one to the declared generators: `gittem.toml` has
+/// other settings in it, so what it said at the base counts.
+fn redeclared(root: &Path, changed: &[String]) -> bool {
+    use crate::config::{Section, section};
+    if !changed.iter().any(|p| crate::config::is_file(p)) {
+        return false;
+    }
+    let Some(base) = crate::checks::resolve_base(root, None, None).base_sha else { return true };
+    match (section(root, Some(&base), Section::Generate), section(root, None, Section::Generate)) {
+        (Ok(then), Ok(now)) => !same(then.as_deref(), now.as_deref()),
+        _ => true,
+    }
 }
 
 /// Declared generators whose outputs git ignores, as steps that set up a worktree: git brings the

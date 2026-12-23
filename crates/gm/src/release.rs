@@ -1,5 +1,5 @@
 //! What a release changes besides its CHANGELOG.md section: the version in the project's
-//! manifests (`release: files:` in .gittem/project.yaml), the compare links at the end of
+//! manifests (`release: files:` in gittem.toml), the compare links at the end of
 //! CHANGELOG.md, and whether the commits since the last release (read as Conventional Commits)
 //! ask for a bigger version than the entries do.
 
@@ -16,7 +16,7 @@ struct ProjectFile {
     release: Option<Settings>,
 }
 
-/// `release:` in .gittem/project.yaml.
+/// `[release]` in gittem.toml.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
@@ -30,9 +30,11 @@ pub struct Settings {
 }
 
 pub fn settings(root: &Path) -> Result<Settings> {
-    let path = root.join(".gittem/project.yaml");
-    let Ok(y) = std::fs::read_to_string(&path) else { return Ok(Settings::default()) };
-    let f: ProjectFile = serde_yaml_ng::from_str(&y).with_context(|| format!("{}: `release:`", path.display()))?;
+    let bad = |e: String| anyhow::anyhow!("{e}").context("`release` in gittem.toml");
+    let Some(y) = crate::config::try_project(root, None, "release").map_err(bad)? else {
+        return Ok(Settings::default());
+    };
+    let f: ProjectFile = crate::config::yaml(&y).map_err(bad)?;
     Ok(f.release.unwrap_or_default())
 }
 

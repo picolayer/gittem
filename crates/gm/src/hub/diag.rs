@@ -260,14 +260,13 @@ pub fn share_through_team_cache(hub: &SharedHub, rt: tokio::runtime::Handle) {
     });
 }
 
-/// Whether edits trigger checks: on unless `.gittem/project.yaml` says `diagnostics: off`
+/// Whether edits trigger checks: on unless `gittem.toml` says `diagnostics: off`
 /// (or GITTEM_DIAGNOSTICS=off for the whole hub).
 pub fn auto_enabled(root: &Path) -> bool {
     if std::env::var("GITTEM_DIAGNOSTICS").is_ok_and(|v| v == "off") {
         return false;
     }
-    let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
-    !crate::text::yaml_switch(&y, "diagnostics", "off")
+    !crate::config::switch(root, "diagnostics", "off")
 }
 
 /// The report for a worktree, checking it first if there is none or edits came after it.

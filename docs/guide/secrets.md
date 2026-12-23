@@ -25,7 +25,7 @@ For an agent, it is the same `gm run`. The `secrets` MCP tool tells it which nam
 
 The store belongs to the repository, not the folder: every checkout and worktree of it uses one sync. A checkout without the policy file still shows the synced names on the Secrets page.
 
-The page shows what agents get under the policy they work under: the reviewed one, or a copy you trusted. When the checkout's own `.gittem/secrets.yaml` says something else, the page names the sections that differ.
+The page shows what agents get under the policy they work under: the reviewed one, or a copy you trusted. When `[secrets]` in the checkout's own `gittem.toml` says something else, the page names the sections that differ.
 
 ## Programs that only read a file
 
@@ -48,7 +48,7 @@ Keep the link's name in `.gitignore`, as you would for a real `.env.local`.
 ## Jobs and local services
 
 - **Jobs.** Pick a stage under **Jobs** (or pass `stage` to `POST /api/jobs` or the `run_job` MCP tool), and the node runs the command through `gm run --stage`.
-- **Local services.** Give a service a `stage` in [`.gittem/services.yaml`](local-services.md) and the hub runs it with those secrets.
+- **Local services.** Give a service a `stage` in [`gittem.toml`](local-services.md) and the hub runs it with those secrets.
 
 The logs of jobs, services and [worktree setup steps](worktrees.md) are kept, and agents can read them. So `gm run` always redacts in them, for people too, also when the command itself starts another `gm run`.
 
@@ -59,65 +59,79 @@ Either way, the rules follow whoever asked:
 - **Old nodes are refused.** A node running an older gm can't apply these rules, so the hub won't give it an agent's job or a job with secrets. Restart the node with the current gm.
 - **The whole job stops together.** Cancelling a job stops everything it started. A job also takes anything it left running in the background with it when it ends.
 
-## Setting it up: `.gittem/secrets.yaml`
+## Setting it up: `[secrets]` in `gittem.toml`
 
 The policy is committed with the code and holds no values. It says where secrets come from, how their names map to variables, and what agents may use.
 
-```yaml
-source:
-  kind: aws-secrets-manager
-  region: us-east-1
-  profile: myteam              # AWS_PROFILE wins when set
-stages: [development, test, production]
-default_stage: development
-naming:
-  stage_prefix: true           # DEVELOPMENT_API_KEY is API_KEY in development
-  shared: true                 # names without a stage prefix go to every stage
-skip_tags:
-  PullScope: ci-only           # synced in CI (CI=true) only, never to laptops
-personal:                      # one person's secrets: only the caller's own are fetched
-  - match: '^{STAGE}_DB_(?P<cluster>ADMIN|METRICS)_(?P<field>USERNAME|PASSWORD)_(?P<user>[a-z0-9_-]+)$'
-    as: 'DB_{cluster}_EMPLOYEE_{field}'
-cross_stage:                   # another stage's secret under a name of its own
-  production:
-    - { from: development, name: METRICS_HOST, as: METRICS_DEV_HOST }
-values:                        # plain values that win over synced ones (placeholders, local URLs)
-  test:
-    PAYMENTS_TOKEN: test-placeholder
-apps:                          # folders with a set of their own
-  - path: dashboard
-    strip_prefix: DASHBOARD_   # DASHBOARD_X moves to the dashboard as X
-    take: [NEXT_PUBLIC_API_URL, RESEND_WEBHOOK_SECRET]   # optional: only these
-    share: [RESEND_API_KEY]    # also given to the dashboard, kept in the root set
-    values:
-      development: { APP_URL: "http://localhost:3000" }
-agents:
-  stages: [development, test]  # default: only default_stage
-  deny: ['STRIPE_*', '*_ADMIN_*']   # never given to agents
-  proxy:                       # used without being given: see "Protected secrets"
-    - { name: PAYMENTS_API_KEY, hosts: [api.payments.example] }
-  databases:                   # gm logs in to these, so the password isn't given
-    - { url: DATABASE_URL }
-  approve:                     # left out until a person says yes
-    - { name: PROD_DATABASE_URL, every: run }
-  commands: []                 # if set: the only commands agents may run with secrets (globs)
+```toml
+# gittem.toml
+[secrets]
+stages = ["development", "test", "production"]
+default_stage = "development"
+
+[secrets.source]
+kind = "aws-secrets-manager"
+region = "us-east-1"
+profile = "myteam" # AWS_PROFILE wins when set
+
+[secrets.naming]
+stage_prefix = true # DEVELOPMENT_API_KEY is API_KEY in development
+shared = true # names without a stage prefix go to every stage
+
+[secrets.skip_tags]
+PullScope = "ci-only" # synced in CI (CI=true) only, never to laptops
+
+# one person's secrets: only the caller's own are fetched
+[[secrets.personal]]
+match = "^{STAGE}_DB_(?P<cluster>ADMIN|METRICS)_(?P<field>USERNAME|PASSWORD)_(?P<user>[a-z0-9_-]+)$"
+as = "DB_{cluster}_EMPLOYEE_{field}"
+
+# another stage's secret under a name of its own
+[secrets.cross_stage]
+production = [{ from = "development", name = "METRICS_HOST", as = "METRICS_DEV_HOST" }]
+
+# plain values that win over synced ones (placeholders, local URLs)
+[secrets.values]
+test = { PAYMENTS_TOKEN = "test-placeholder" }
+
+# folders with a set of their own
+[[secrets.apps]]
+path = "dashboard"
+strip_prefix = "DASHBOARD_" # DASHBOARD_X moves to the dashboard as X
+take = ["NEXT_PUBLIC_API_URL", "RESEND_WEBHOOK_SECRET"] # optional: only these
+share = ["RESEND_API_KEY"] # also given to the dashboard, kept in the root set
+
+[secrets.apps.values]
+development = { APP_URL = "http://localhost:3000" }
+
+[secrets.agents]
+stages = ["development", "test"] # default: only default_stage
+deny = ["STRIPE_*", "*_ADMIN_*"] # never given to agents
+# used without being given: see "Protected secrets"
+proxy = [{ name = "PAYMENTS_API_KEY", hosts = ["api.payments.example"] }]
+databases = [{ url = "DATABASE_URL" }] # gm logs in to these, so the password isn't given
+approve = [{ name = "PROD_DATABASE_URL", every = "run" }] # left out until a person says yes
+commands = [] # if set: the only commands agents may run with secrets (globs)
 ```
 
 gm refuses a policy with a key it doesn't know under `agents`, or a pattern that isn't one, rather than run without that rule.
 
-A section gm doesn't know, such as `agent:` for `agents:`, could be a rule for agents with a typo. Agents get no secrets until it is fixed. For people the policy keeps working without it, and `gm run`, `gm secrets` and `gm up` warn and name the nearest key gm knows.
+A section gm doesn't know, such as `agent` for `agents`, could be a rule for agents with a typo. Agents get no secrets until it is fixed. For people the policy keeps working without it, and `gm run`, `gm secrets` and `gm up` warn and name the nearest key gm knows.
 
 `personal` reads who you are from AWS. With IAM Identity Center, the caller's `UserId` ends in their email, which is lowercased with `@ . -` turned into `_`. A secret that matches a `personal` rule but belongs to someone else is never read.
 
 ## Protected secrets: use an API key without having it
 
-By default a command an agent runs gets the real value, and code the agent writes could print it or send it away. List a secret under `agents.proxy` and the command gets a placeholder instead. gm puts the value into the request on its way to the API, and only for the hosts you list:
+By default a command an agent runs gets the real value, and code the agent writes could print it or send it away. List a secret under `secrets.agents.proxy` and the command gets a placeholder instead. gm puts the value into the request on its way to the API, and only for the hosts you list:
 
-```yaml
-agents:
-  proxy:
-    - { name: PAYMENTS_API_KEY, hosts: [api.payments.example] }
-    - { name: 'MAPS_*', hosts: ['*.maps.example'], url: true }   # url: the API takes its key in the URL
+```toml
+# gittem.toml
+[secrets.agents]
+# url: the API takes its key in the URL
+proxy = [
+  { name = "PAYMENTS_API_KEY", hosts = ["api.payments.example"] },
+  { name = "MAPS_*", hosts = ["*.maps.example"], url = true },
+]
 ```
 
 The command runs as before. Nothing in it has to change:
@@ -135,9 +149,9 @@ How it works: for the length of the command, gm runs an HTTPS proxy on this mach
 - **The log.** `gm secrets log` shows each secret and host the first time a run uses them together.
 - **People** get the real value, as before. To see what an agent's command gets, run it with `GITTEM_AGENT=test` set.
 
-`agents.deny` wins over `agents.proxy`. gm refuses to run the command if a listed host isn't a host name, such as `*` or an IP address. List a host only if an agent may do there whatever the key allows: gm hides the key, and doesn't limit what it is used for.
+`agents.deny` wins over `secrets.agents.proxy`. gm refuses to run the command if a listed host isn't a host name, such as `*` or an IP address. List a host only if an agent may do there whatever the key allows: gm hides the key, and doesn't limit what it is used for.
 
-Update gm on every machine before you rely on this: a version without it ignores `agents.proxy`, `agents.databases` and `agents.approve`, and gives the command the value.
+Update gm on every machine before you rely on this: a version without it ignores `secrets.agents.proxy`, `secrets.agents.databases` and `secrets.agents.approve`, and gives the command the value.
 
 It works with programs that read their proxy and certificates from the environment. curl, Python, Node 24 or later, git, pip and `gh` do. It doesn't work for:
 
@@ -150,13 +164,18 @@ Those requests fail or arrive with the placeholder. They never carry the value.
 
 ### Databases without the password
 
-For Postgres, name the variables that say how to reach the database under `agents.databases`: either the one with its URL, or its parts.
+For Postgres, name the variables that say how to reach the database under `secrets.agents.databases`: either the one with its URL, or its parts.
 
-```yaml
-agents:
-  databases:
-    - { url: DATABASE_URL }
-    - { password: REPORTS_DB_PASSWORD, host: REPORTS_DB_HOST, port: REPORTS_DB_PORT, user: REPORTS_DB_USER }
+```toml
+# gittem.toml
+[[secrets.agents.databases]]
+url = "DATABASE_URL"
+
+[[secrets.agents.databases]]
+password = "REPORTS_DB_PASSWORD"
+host = "REPORTS_DB_HOST"
+port = "REPORTS_DB_PORT"
+user = "REPORTS_DB_USER"
 ```
 
 An agent's command then gets a `DATABASE_URL` that points at a port gm listens on, with a placeholder for the password. gm checks the placeholder, logs in to the real server and passes everything through from there. `psql`, migrations and your app work as before:
@@ -173,13 +192,14 @@ gm run -- sh -c 'psql "$DATABASE_URL" -c "select count(*) from orders"'
 
 ## Ask a person first
 
-A secret under `agents.approve` stays out of an agent's commands until a person says yes:
+A secret under `secrets.agents.approve` stays out of an agent's commands until a person says yes:
 
-```yaml
-agents:
-  approve:
-    - { name: 'PAYMENTS_*' }              # one yes lasts for the agent's session
-    - { name: PROD_DATABASE_URL, every: run }   # asked for every command
+```toml
+# gittem.toml
+[secrets.agents]
+# one yes lasts for the agent's session
+# asked for every command
+approve = [{ name = "PAYMENTS_*" }, { name = "PROD_DATABASE_URL", every = "run" }]
 ```
 
 The agent's commands run without these, and gm says which were left out. When a command needs one, the agent asks by name:
@@ -211,15 +231,15 @@ This works together with [protected secrets](#protected-secrets-use-an-api-key-w
 | | People | Agents |
 |---|---|---|
 | `gm run` | any stage | only `agents.stages`, minus `agents.deny`; only `agents.commands` if set |
-| Secrets under `agents.proxy` | the value | a placeholder; gm sends the value only to the listed hosts |
-| Databases under `agents.databases` | the password | a placeholder; gm logs in for them |
-| Secrets under `agents.approve` | the value | left out until a person approves |
+| Secrets under `secrets.agents.proxy` | the value | a placeholder; gm sends the value only to the listed hosts |
+| Databases under `secrets.agents.databases` | the password | a placeholder; gm logs in for them |
+| Secrets under `secrets.agents.approve` | the value | left out until a person approves |
 | Output | as is in a terminal (`--redact` to mask); redacted in jobs, services and worktree setup | each value shown as `[secret:NAME]` |
 | Policy used | the working copy | the copy **merged on the default branch**, or one a person approved with `gm secrets trust` |
 | `gm secrets get / set / unset / export / trust` | yes | refused |
 | Every use | logged | logged, including refusals |
 
-An agent that edits `.gittem/secrets.yaml` to give itself more gets nothing until the change is merged on `origin`. A local commit to `main` doesn't count, and neither does a branch it pushed and calls the default one: `branches: default:` in `.gittem/project.yaml` counts as merged, too.
+An agent that edits `gittem.toml` to give itself more gets nothing until the change is merged on `origin`. A local commit to `main` doesn't count, and neither does a branch it pushed and calls the default one: `default` under `[branches]` in `gittem.toml` counts as merged, too.
 
 The store is shared by every checkout, so what is in it can come from a sync under another policy, such as the one in a worktree. A sync an agent starts always uses the reviewed policy, and agents get a stored secret only under the name the reviewed policy gives it. gm names what it leaves out for that reason: sync again once the policy is merged.
 
@@ -240,7 +260,7 @@ gm recognizes an agent by `GITTEM_AGENT`, by the agent's own environment markers
   - **The hub token.** The hub tells agents from people by what the caller says about itself. Anything that can read `~/.gittem/hub.token` can call the hub as a person.
   - **Redaction.** Values are masked in output, however it is split into writes, and so are the forms they turn up in by accident: base64 (also inside a longer text, URL-safe, or broken into lines), hex, URL encoding and JSON. The password in a URL, the lines of a key and the passwords, tokens and keys in a JSON secret are masked on their own too. Left as they are, because they would match ordinary text: values shorter than 6 characters, numbers shorter than 8, and everyday words and addresses such as `postgres`, `password`, `eu-west-1` or `http://localhost:3000`. A program can still show a value it was given in a form of its own (reversed, one character per line) or send it elsewhere.
   - **Only gm's own output.** Redaction covers what goes through `gm run`. A file a command writes a value to, and output an agent reads some other way, are not covered.
-- **Protected secrets** (`agents.proxy`, `agents.databases`): the value never enters the agent's command, so printing the environment, changing the code that uses the key, or sending the variable elsewhere gives away a placeholder. It is still in gm, which runs as the same user. An agent that attacks gm itself, or reads the store and its key file on Linux, is the case above under "everything local". For untrusted work, run the agent as another user or in a VM.
+- **Protected secrets** (`secrets.agents.proxy`, `secrets.agents.databases`): the value never enters the agent's command, so printing the environment, changing the code that uses the key, or sending the variable elsewhere gives away a placeholder. It is still in gm, which runs as the same user. An agent that attacks gm itself, or reads the store and its key file on Linux, is the case above under "everything local". For untrusted work, run the agent as another user or in a VM.
 - **Everything else an agent's command gets** is a real value. The command can write it to a file, send it anywhere, or show it in a form gm doesn't recognize, and other programs of yours can read it from the command's environment. Keep production out of `agents.stages` and narrow what agents get with `deny` and `commands`.
 
 [`bench/secrets/`](https://github.com/picolayer/gittem/tree/main/bench/secrets) tries 30 ways an agent might get at secrets against invented ones, and lists which hold and which leak.
@@ -260,11 +280,11 @@ These keep agents from meeting a value by accident. They don't stop one that loo
 
 ## Moving off `.env` files
 
-1. Let gm propose `.gittem/secrets.yaml` from what you have today:
+1. Let gm propose the policy from what you have today:
 
    ```sh
    gm secrets import scripts/pull-env.sh            # prints the proposal, and what it couldn't work out
-   gm secrets import scripts/pull-env.sh --write    # writes .gittem/secrets.yaml, if there is none
+   gm secrets import scripts/pull-env.sh --write    # adds [secrets] to gittem.toml, if there is none
    gm secrets import .env.example web/.env.example  # only names: you add where they come from
    ```
 

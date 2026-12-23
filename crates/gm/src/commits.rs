@@ -2,7 +2,7 @@
 //! (<https://www.conventionalcommits.org/en/v1.0.0/>): reading one, saying what is wrong with it in
 //! words an agent can act on, listing a range of commits, and the version bump they ask for.
 //!
-//! The `commit_message` check (`.gittem/checks.yaml`) runs this on a change's commits, and on the
+//! The `commit_message` check (`gittem.toml`) runs this on a change's commits, and on the
 //! message being written when `gm check --message-file` is the `commit-msg` git hook.
 
 use std::path::Path;

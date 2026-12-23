@@ -137,7 +137,7 @@ pub(super) fn unreachable(f: &Failure) -> Option<Hint> {
     let services = crate::hub::procs::load(&f.root).unwrap_or_default();
     if let Some((name, p)) = services.iter().find_map(|(n, d)| Some((n, d.port.filter(|p| ports.contains(p))?))) {
         let text = format!("Port {p} is the service `{name}`'s, and it isn't answering: `gm services start {name}`.");
-        return Some(Hint::new("service", name, text, "it's in .gittem/services.yaml"));
+        return Some(Hint::new("service", name, text, "it's in gittem.toml"));
     }
     for file in ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"] {
         for dir in f.folders_with(file).into_iter().take(10) {

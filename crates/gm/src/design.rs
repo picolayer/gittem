@@ -29,7 +29,7 @@ const MAX_THEME_TOKENS: usize = 400;
 /// Component libraries that keep their theme in code (a theme object), not in CSS.
 const THEME_IN_CODE: &[&str] = &["MUI", "Chakra UI", "Mantine", "Ant Design", "styled-components", "Emotion", "HeroUI"];
 
-/// `design:` in .gittem/project.yaml: where an app's own system is when the usual places miss it.
+/// `[design]` in gittem.toml: where an app's own system is when the usual places miss it.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -48,7 +48,7 @@ struct ProjectFile {
 }
 
 pub fn settings(root: &Path) -> Settings {
-    let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
+    let y = crate::config::project(root, "design");
     serde_yaml_ng::from_str::<ProjectFile>(&y).ok().and_then(|f| f.design).unwrap_or_default()
 }
 
@@ -248,7 +248,7 @@ fn read_app(
             .filter(|r| !r.is_empty() && dir.join(r).exists())
             .collect()
     };
-    // The folder set in project.yaml, the shadcn ui alias (@/components/ui), else the usual places.
+    // The folder set in gittem.toml, the shadcn ui alias (@/components/ui), else the usual places.
     let ui_dir = in_app(&set.primitives)
         .into_iter()
         .next()
@@ -491,10 +491,10 @@ fn read_app(
         .flatten()
         .map(|lib| match &theme_file {
             Some(t) => format!(
-                "unsupported design system: {lib} keeps its tokens in code, and `{t}` has no literal colors, radii or fonts; name the modules that do in .gittem/project.yaml (design.theme)"
+                "unsupported design system: {lib} keeps its tokens in code, and `{t}` has no literal colors, radii or fonts; name the modules that do in gittem.toml (design.theme)"
             ),
             None => format!(
-                "unsupported design system: {lib} keeps its tokens in code, and no theme module was found; name it in .gittem/project.yaml (design.theme)"
+                "unsupported design system: {lib} keeps its tokens in code, and no theme module was found; name it in gittem.toml (design.theme)"
             ),
         });
     let mut guidance: Vec<String> = [

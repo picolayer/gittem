@@ -1,5 +1,5 @@
 //! Project-wide scans served from the index snapshot (agent rules, comments, dead code, MCP
-//! configs), and the enforced rules of `.gittem/checks.yaml`.
+//! configs), and the enforced rules of `gittem.toml`.
 
 use axum::{
     Json,
@@ -110,7 +110,7 @@ pub(super) async fn mcp_configs(State(hub): State<SharedHub>, Query(q): Query<Pr
     scan_project(&hub, q, "mcp", |p, _| crate::rules::scan_mcp(p)).await
 }
 
-// ---- enforced rules (.gittem/checks.yaml) ----
+// ---- enforced rules (gittem.toml) ----
 
 #[derive(Deserialize, Default)]
 pub(super) struct ChecksQ {

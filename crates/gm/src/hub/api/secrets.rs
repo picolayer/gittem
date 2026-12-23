@@ -46,7 +46,7 @@ pub(super) async fn secrets_sync(
     };
     let stage = q.stage.unwrap_or_else(|| policy.default_stage());
     if stage != policy.default_stage() && !policy.stages.contains(&stage) {
-        return err(StatusCode::BAD_REQUEST, format!("{stage} isn't a stage in {}", crate::secrets::POLICY_FILE));
+        return err(StatusCode::BAD_REQUEST, format!("{stage} isn't a stage in {}", crate::secrets::POLICY));
     }
     match crate::secrets::sync(&root, &policy, std::slice::from_ref(&stage), agent).await {
         Ok(r) => Json(serde_json::json!(

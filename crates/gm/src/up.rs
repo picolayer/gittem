@@ -1,9 +1,9 @@
 //! `gm up`: everything a developer (or their agent) needs in a repository, in one command.
 //!
-//! 1. The project's gittem settings (onboarding writes .gittem/project.yaml when missing).
+//! 1. The project's gittem settings (onboarding writes gittem.toml when missing).
 //! 2. A hub: reuse the running one, or start one in the background.
 //! 3. The toolchain: what type-checks, lints, formats, tests and measures coverage per language,
-//!    written to project.yaml so the team shares it; dependencies installed with the project's own
+//!    written to gittem.toml so the team shares it; dependencies installed with the project's own
 //!    command; tools the project lacks added (with --yes) from gittem's fast defaults.
 //! 4. Agents: the gittem MCP server in .mcp.json (no secret: it reads ~/.gittem/hub.token). In a
 //!    project with secrets, also the agents' own settings (`secrets::protect_from_agents`).
@@ -48,14 +48,14 @@ pub async fn run(a: UpArgs) -> anyhow::Result<()> {
 
     // 1. Project settings, and the project added to the hub.
     let target = crate::onboard::hub_target(a.hub.clone(), Some(token.clone()), false);
-    let fresh = !root.join(crate::onboard::PROJECT_FILE).exists();
+    let fresh = !crate::config::any(&root);
     let (_, report) = crate::onboard::init(&root, None, &target).await?;
     step(
         true,
         &format!(
             "project {}{}: {}",
             report.name,
-            if fresh { " (settings written to .gittem/project.yaml)" } else { "" },
+            if fresh { " (settings written to gittem.toml)" } else { "" },
             report.hub.as_deref().unwrap_or("")
         ),
     );
@@ -64,7 +64,7 @@ pub async fn run(a: UpArgs) -> anyhow::Result<()> {
     let langs = languages(&root);
     let tc = crate::toolchain::resolve(&root, &langs);
     if write_tools(&root, &tc)? {
-        step(true, "toolchain recorded in .gittem/project.yaml (tools:), so teammates and agents use the same ones");
+        step(true, "toolchain recorded in gittem.toml ([tools]), so teammates and agents use the same ones");
     }
     let mut tc = tc;
     if !a.no_install {
@@ -104,7 +104,7 @@ pub async fn run(a: UpArgs) -> anyhow::Result<()> {
     }
 
     // Secrets: synced into the encrypted store, used through `gm run` (no .env files).
-    if root.join(crate::secrets::POLICY_FILE).is_file() && !a.no_install {
+    if crate::config::has(&root, crate::config::Section::Secrets) && !a.no_install {
         let agent = crate::secrets::detect_agent();
         match crate::secrets::load_policy(&root, agent.is_some()) {
             Ok((p, _)) => {
@@ -323,29 +323,31 @@ fn runtimes(root: &Path, tc: &Toolchain) -> Vec<Runtime> {
     out
 }
 
-/// Record the resolved toolchain as `tools:` in project.yaml, unless the file already has one.
+/// Record the resolved toolchain as `[tools]`, unless the repository has one.
 fn write_tools(root: &Path, tc: &Toolchain) -> anyhow::Result<bool> {
-    let path = root.join(crate::onboard::PROJECT_FILE);
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    if text.lines().any(|l| l.starts_with("tools:")) || tc.tools.is_empty() {
+    let bad = |e: String| anyhow::anyhow!("{e}");
+    // An older gittem's file: `gm up` doesn't rewrite it.
+    if tc.tools.is_empty() || root.join(crate::config::project_file()).exists() {
         return Ok(false);
     }
-    let mut s = String::from(
-        "# The tools gittem and agents use per language (gm tools). Change one, or set it to off.\ntools:\n",
-    );
+    let (name, text) = crate::config::to_write(root, crate::config::project_file()).map_err(bad)?;
+    if text.parse::<toml::Table>().is_ok_and(|t| t.contains_key("tools")) {
+        return Ok(false);
+    }
+    let mut s =
+        String::from("# The tools gittem and agents use per language (gm tools). Change one, or set it to \"off\".\n");
     for lang in tc.languages.keys() {
         let mine: Vec<&Resolved> = tc.tools.iter().filter(|t| &t.lang == lang).collect();
         if mine.is_empty() {
             continue;
         }
-        s += &format!("  {lang}:\n");
+        s += &format!("[tools.{lang}]\n");
         for t in mine {
-            s += &format!("    {}: {}\n", t.job, t.tool);
+            s += &format!("{} = {}\n", t.job, crate::config::quoted(t.tool));
         }
+        s.push('\n');
     }
-    let body = if text.is_empty() || text.ends_with('\n') { format!("{text}{s}") } else { format!("{text}\n{s}") };
-    std::fs::create_dir_all(path.parent().unwrap())?;
-    std::fs::write(&path, body)?;
+    crate::config::write(root, name, &crate::config::with(&text, &format!("{}\n", s.trim_end()))).map_err(bad)?;
     Ok(true)
 }
 
@@ -456,15 +458,15 @@ mod tests {
 
         std::fs::write(dir.join("pyproject.toml"), "[project]\nname='x'\n").unwrap();
         std::fs::write(dir.join("a.py"), "x = 1\n").unwrap();
-        std::fs::write(dir.join(".gittem/project.yaml"), "version: 1\nname: x\n").unwrap();
+        std::fs::write(dir.join(crate::config::FILE), "name = \"x\"\n").unwrap();
         let tc = crate::toolchain::resolve(&dir, &languages(&dir));
         assert!(write_tools(&dir, &tc).unwrap());
-        let y = std::fs::read_to_string(dir.join(".gittem/project.yaml")).unwrap();
+        let y = std::fs::read_to_string(dir.join(crate::config::FILE)).unwrap();
         assert!(
-            y.contains("tools:\n  python:\n") && y.contains("    typecheck: ty\n") && y.contains("    lint: ruff\n"),
+            y.contains("[tools.python]\n") && y.contains("typecheck = \"ty\"\n") && y.contains("lint = \"ruff\"\n"),
             "{y}"
         );
-        assert!(!write_tools(&dir, &tc).unwrap(), "an existing tools: section is kept");
+        assert!(!write_tools(&dir, &tc).unwrap(), "an existing [tools] section is kept");
         // What was written reads back as configured.
         let again = crate::toolchain::resolve(&dir, &languages(&dir));
         assert!(again.tools.iter().all(|t| t.source == "configured"));

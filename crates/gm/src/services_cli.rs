@@ -97,7 +97,7 @@ pub async fn run(hub: String, token: Option<String>, cmd: Option<Cmd>) -> Result
             }
             let svcs = list["services"].as_array().cloned().unwrap_or_default();
             if svcs.is_empty() {
-                println!("No services here. Declare them in .gittem/services.yaml (see docs/guide/local-services.md).");
+                println!("No services here. Declare them in gittem.toml (see docs/guide/local-services.md).");
             }
             for s in &svcs {
                 println!("{}", line(s));

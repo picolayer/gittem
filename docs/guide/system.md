@@ -64,7 +64,7 @@ A node runs a job in its `--workdir` if that is the project's checkout. Otherwis
 
 **Question:** how much of this machine's memory may gittem use, and what does it do with it?
 
-Most of what the hub holds is the code index of each project. You say how much memory the hub may use, on **Settings → Memory**, with `gm resources memory 2GB`, or in the machine's [`resources.yaml`](../reference/config.md#resourcesyaml). gittem then chooses how to store the indexes:
+Most of what the hub holds is the code index of each project. You say how much memory the hub may use, on **Settings → Memory**, with `gm resources memory 2GB`, or in [your own `gittem.toml`](../reference/config.md#hub-and-resources). gittem then chooses how to store the indexes:
 
 | | What gittem does | What you notice |
 |---|---|---|

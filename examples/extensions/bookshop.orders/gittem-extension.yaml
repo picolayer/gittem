@@ -7,7 +7,7 @@ runtime:
 permissions:
   # The API's host, as in config.json. Not enforced yet: a person reads it before trusting this.
   network: ["127.0.0.1:8750"]
-  # Allowed for agents, or not, by the repository's .gittem/secrets.yaml.
+  # Allowed for agents, or not, by the repository's gittem.toml.
   secrets: [BOOKSHOP_TOKEN]
   repo: none
 agent:

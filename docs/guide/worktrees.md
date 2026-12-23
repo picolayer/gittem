@@ -41,7 +41,7 @@ removed /src/app.worktrees/feat-login (gm worktree restore feat-login-1797452657
 **A copy, not a checkout.** A new worktree is a copy-on-write copy of the template. Files take no extra disk space until they change.
 
 - **macOS, 10,000 files or more: a disk image.** The template lives in an APFS disk image (ASIF on macOS 26 and later, a sparse image before). A new worktree is a clone of that one file, mounted at the worktree's path. The clone takes a few milliseconds and the mount half a second to a second, whatever the number of files: 300,000 installed files cost the same as 300. Every file keeps its inode and times, so git's index from the template is right as it is.
-- **Smaller repositories, and Linux: a folder.** The template is a folder, and a new worktree is a copy of it, cloned file by file on Btrfs and XFS and folder by folder on APFS, on several threads. The filesystem makes an entry for each file, about 50 µs each: below 10,000 files that's quicker than a mount, but it takes about 15 seconds for a JavaScript monorepo with 300,000 installed files. `store: image` or `store: dir` in `.gittem/worktrees.yaml` picks one whatever the size. On APFS a big tree is cloned in pieces of up to 2,000 files: one clone of the whole tree would hold up every file creation and rename on the disk until it finished, stalling editors and `git` for seconds.
+- **Smaller repositories, and Linux: a folder.** The template is a folder, and a new worktree is a copy of it, cloned file by file on Btrfs and XFS and folder by folder on APFS, on several threads. The filesystem makes an entry for each file, about 50 µs each: below 10,000 files that's quicker than a mount, but it takes about 15 seconds for a JavaScript monorepo with 300,000 installed files. `store = "image"` or `store = "dir"` in `gittem.toml` picks one whatever the size. On APFS a big tree is cloned in pieces of up to 2,000 files: one clone of the whole tree would hold up every file creation and rename on the disk until it finished, stalling editors and `git` for seconds.
 
 gittem also keeps one spare copy ready, so `new` only has to take it: a rename. On macOS the spare is a mounted copy of the image, in a hidden `.gm-spare-*` folder next to the worktrees, since a mounted volume can only be renamed within its folder. It runs `git status` once when it's made, so the first one in your worktree doesn't have to read every file's metadata from the image. The next spare is made in the background, starting two seconds after `new` returns so it doesn't slow the first commands in the new worktree. A `new` that comes while the spare is being made waits for it, and starts it at once if it hasn't started. `GITTEM_SPARE=0` turns the spare off. Then `new`:
 
@@ -78,59 +78,69 @@ For Cargo, Go, Bundler and Gradle, only the topmost lockfile of each tool down a
 
 **Build caches.** A step's `warm` command runs only when the template is built, after the step itself. It fills the build cache that every copy inherits: a Rust worktree starts with the template's `target/`, so `cargo build` there should compile the workspace's own crates, not its dependencies. Go's caches are per user, so warming builds the dependencies once for every worktree. A worktree never runs `warm`, so `gm worktree new` stays as fast as a copy. When the template is first built for a `new`, warming is left for the hub to do in the background a few minutes later. A warm command that fails is noted, and copies get whatever it built. For worktrees that don't start from the template, a [compile cache](build-caches.md) shares the dependencies.
 
-Steps run with the project's toolchain on `PATH` and `CI=true`, plus `GITTEM_WORKTREE` (its path), `GITTEM_WORKTREE_NAME` (its folder name), `GITTEM_WORKTREE_ID` (8 hex characters, stable for that path: handy for a database or container name), `GITTEM_MAIN_CHECKOUT` and `GITTEM_PORT_OFFSET`. Every key of `.gittem/worktrees.yaml` is in the [configuration reference](../reference/config.md#worktreesyaml). A failed step doesn't stop the worktree from being made. `new` prints the step's last lines, and the next `new` tries the step again.
+Steps run with the project's toolchain on `PATH` and `CI=true`, plus `GITTEM_WORKTREE` (its path), `GITTEM_WORKTREE_NAME` (its folder name), `GITTEM_WORKTREE_ID` (8 hex characters, stable for that path: handy for a database or container name), `GITTEM_MAIN_CHECKOUT` and `GITTEM_PORT_OFFSET`. Every key of `[worktrees]` is in the [configuration reference](../reference/config.md#worktrees). A failed step doesn't stop the worktree from being made. `new` prints the step's last lines, and the next `new` tries the step again.
 
-To add steps, replace detected ones or change anything else, commit `.gittem/worktrees.yaml`:
+To add steps, replace detected ones or change anything else, commit `[worktrees]` in `gittem.toml`:
 
-```yaml
-# .gittem/worktrees.yaml
-steps:
-  - name: codegen                 # a step of your own
-    run: make generate
-    inputs: [api/openapi.yaml]    # files whose content decides the result (globs allowed)
-    outputs: [gen]                # folders it produces, copied into worktrees other tools made
-  - name: migrate
-    run: ./manage.py migrate
-    stage: development            # run with this secrets stage (through gm run)
-  - name: restore
-    run: dotnet restore
-    dir: services/billing         # folder it runs in (default: the worktree root)
-    always: true                  # run in every worktree: its output holds the worktree's path
-  - name: cargo                   # replaces the detected step of that name
-    run: cargo fetch --locked
-    outputs: [target]
-    warm: cargo build --locked --release   # template only: fills the cache copies inherit
-skip: [dashboard]                 # detected steps to leave out, by name or folder
-copy: ["**/.env", "certs/*.pem"]  # untracked files to copy from the main checkout
-teardown: ["docker compose down"] # run in a worktree before it's removed
-port_stride: 10                   # ports shift by this much per worktree
-trash_days: 3
-setup_new: true                   # the hub sets up worktrees other tools make (default false)
+```toml
+# gittem.toml
 # root: "{repo}.worktrees"        # where new worktrees go, next to the repository
 # detect: false                   # no detected steps
 # store: dir                      # macOS: `image` or `dir` whatever the size (default: by size)
+[worktrees]
+skip = ["dashboard"] # detected steps to leave out, by name or folder
+copy = ["**/.env", "certs/*.pem"] # untracked files to copy from the main checkout
+teardown = ["docker compose down"] # run in a worktree before it's removed
+port_stride = 10 # ports shift by this much per worktree
+trash_days = 3
+setup_new = true # the hub sets up worktrees other tools make (default false)
+
+# a step of your own
+[[worktrees.steps]]
+name = "codegen"
+run = "make generate"
+inputs = ["api/openapi.yaml"] # files whose content decides the result (globs allowed)
+outputs = ["gen"] # folders it produces, copied into worktrees other tools made
+
+[[worktrees.steps]]
+name = "migrate"
+run = "./manage.py migrate"
+stage = "development" # run with this secrets stage (through gm run)
+
+[[worktrees.steps]]
+name = "restore"
+run = "dotnet restore"
+dir = "services/billing" # folder it runs in (default: the worktree root)
+always = true # run in every worktree: its output holds the worktree's path
+
+# replaces the detected step of that name
+[[worktrees.steps]]
+name = "cargo"
+run = "cargo fetch --locked"
+outputs = ["target"]
+warm = "cargo build --locked --release" # template only: fills the cache copies inherit
 ```
 
 Unknown keys are rejected, so a typo doesn't pass silently.
 
 **Local files.** By default `.env`, `.env.local`, `.env.*.local`, `.envrc` and `.dev.vars` are copied from the main checkout. Finding them means searching folders git ignores; gittem remembers each folder's modification time, so later searches only list folders that changed. A repository that keeps its [secrets](secrets.md) in gittem copies nothing by default: commands get their secrets through `gm run`, so no `.env` file is handed to an agent's worktree.
 
-**Agents get the committed configuration.** When an agent makes a worktree, gittem reads `.gittem/worktrees.yaml` from the remote's default branch, not from the working copy, as it does for the [secrets policy](secrets.md#what-agents-can-and-cant-do). An agent can't add a step to its own setup by editing the file. People get the working copy, so you can try a change before you commit it.
+**Agents get the committed configuration.** When an agent makes a worktree, gittem reads `gittem.toml` from the remote's default branch, not from the working copy, as it does for the [secrets policy](secrets.md#what-agents-can-and-cant-do). An agent can't add a step to its own setup by editing the file. People get the working copy, so you can try a change before you commit it.
 
 ## Ports
 
-Each worktree gets a slot: the main checkout is 0, then 1, 2, and so on. Its [local services](local-services.md) run on their declared port plus slot × `port_stride`. With `api` on 8000 and the default stride of 10, the second worktree's `api` runs on 8020. In `.gittem/services.yaml`, `{port}` and `{port:NAME}` in `run` and `env` are filled with the shifted ports, so a web app finds its own worktree's API:
+Each worktree gets a slot: the main checkout is 0, then 1, 2, and so on. Its [local services](local-services.md) run on their declared port plus slot × `port_stride`. With `api` on 8000 and the default stride of 10, the second worktree's `api` runs on 8020. In `gittem.toml`, `{port}` and `{port:NAME}` in `run` and `env` are filled with the shifted ports, so a web app finds its own worktree's API:
 
-```yaml
-services:
-  api:
-    run: uv run uvicorn app.main:app --port {port}
-    port: 8000
-  web:
-    run: pnpm dev --port {port}
-    port: 3000
-    env:
-      API_URL: http://localhost:{port:api}
+```toml
+# gittem.toml
+[services.api]
+run = "uv run uvicorn app.main:app --port {port}"
+port = 8000
+
+[services.web]
+run = "pnpm dev --port {port}"
+port = 3000
+env = { API_URL = "http://localhost:{port:api}" }
 ```
 
 Services also get `GITTEM_PORT_OFFSET` and `GITTEM_PORT_<NAME>` for each service. A removed worktree gives its slot back. A restored one gets a slot again.
@@ -148,9 +158,9 @@ Services also get `GITTEM_PORT_OFFSET` and `GITTEM_PORT_<NAME>` for each service
 | `codex` | `[setup]` and `[cleanup]` scripts in `.codex/environments/environment.toml` (the Codex app's local environment), and `[setup.macos]` or `[setup.linux]` when the file has them. gittem's line goes first. The rest of the file is kept as it was. | as for Orca, with `$CODEX_WORKTREE_PATH` |
 | `cursor` | `setup-worktree` in `.cursor/worktrees.json`, and `setup-worktree-unix` when the file has it. gittem's command goes first. For Grok Build (formerly Cursor), which reads the same file. | Grok Build still makes the worktree, and gittem sets it up. It runs nothing before it deletes one, so the hub stops that worktree's services within 2 seconds of the folder going away. |
 
-**Setting up a worktree another tool made.** `gm worktree setup` in a worktree made by Orca, Conductor, Codex, Cursor or anything else clones the template's installed folders (`node_modules`, `.venv`) into it in parallel. It then moves the virtualenvs, copies local files and runs the steps that still differ. That takes a few seconds instead of a full install. On macOS, where the template is a disk image, its folders can't be shared with a folder on another volume, so `setup` runs the steps instead. Tools that let gittem make the worktree (Claude Code, T3 Code) don't have this cost; for the others, `store: dir` keeps the template in a folder. `gm worktree teardown` runs the teardown commands and stops local services, for a tool that deletes the folder itself.
+**Setting up a worktree another tool made.** `gm worktree setup` in a worktree made by Orca, Conductor, Codex, Cursor or anything else clones the template's installed folders (`node_modules`, `.venv`) into it in parallel. It then moves the virtualenvs, copies local files and runs the steps that still differ. That takes a few seconds instead of a full install. On macOS, where the template is a disk image, its folders can't be shared with a folder on another volume, so `setup` runs the steps instead. Tools that let gittem make the worktree (Claude Code, T3 Code) don't have this cost; for the others, `store = "dir"` keeps the template in a folder. `gm worktree teardown` runs the teardown commands and stops local services, for a tool that deletes the folder itself.
 
-**Without a hook.** With `setup_new: true` committed in `.gittem/worktrees.yaml`, the hub sets up worktrees that other tools make, such as `git worktree add`, an editor or an agent app, with no hook or setup script in the tool. It notices a new worktree within 2 seconds and waits until it has stood for 8 seconds with no checkout under way, so the tool has finished writing it. It then sets it up as `gm worktree setup` would, with about 10 seconds from `git worktree add` to set up in a small repository. It leaves alone worktrees gittem made, ones the tool's own script already set up or is setting up, and ones that were there before the hub started. Only the committed setting on the remote's default branch counts, as for agents, so a working copy can't turn it on. The Worktrees page shows these as made by "hub (a new worktree)".
+**Without a hook.** With `setup_new = true` committed in `gittem.toml`, the hub sets up worktrees that other tools make, such as `git worktree add`, an editor or an agent app, with no hook or setup script in the tool. It notices a new worktree within 2 seconds and waits until it has stood for 8 seconds with no checkout under way, so the tool has finished writing it. It then sets it up as `gm worktree setup` would, with about 10 seconds from `git worktree add` to set up in a small repository. It leaves alone worktrees gittem made, ones the tool's own script already set up or is setting up, and ones that were there before the hub started. Only the committed setting on the remote's default branch counts, as for agents, so a working copy can't turn it on. The Worktrees page shows these as made by "hub (a new worktree)".
 
 Every worktree shows on the Worktrees page either way. Ones gittem made or set up also show who asked for them and their port offset.
 
@@ -189,12 +199,12 @@ Agents use the `worktrees` MCP tool instead of `git worktree add`. `new` returns
 
 ## Limits
 
-- On Linux, and with `store: dir`, a copy without the spare takes time in proportion to the number of files, installed packages included. Btrfs snapshots would make it constant-time there; gittem doesn't use them yet.
+- On Linux, and with `store = "dir"`, a copy without the spare takes time in proportion to the number of files, installed packages included. Btrfs snapshots would make it constant-time there; gittem doesn't use them yet.
 - On a disk image, a reinstall inside a worktree (its lockfile changed) copies packages from caches on the main disk instead of cloning them. pnpm is the exception: it keeps its store inside the image.
 - Bind mounts of a worktree into Docker Desktop containers haven't been tried on a disk image yet.
 - Copy-on-write needs APFS, Btrfs or XFS with reflinks. On Linux the worktree must be on the same disk as the template. Elsewhere `new` falls back to a plain checkout plus every step, which is as slow as doing it by hand. The timings above are from macOS; [Linux's are below](#how-fast).
 - Disk images and the template are kept out of Time Machine backups.
-- Steps are detected for Node, Python, Cargo, Go, Bundler and Gradle. Others (Maven, sbt, Mix, Swift) need a step in `.gittem/worktrees.yaml`. Warmed build caches haven't been timed on large public repositories yet.
+- Steps are detected for Node, Python, Cargo, Go, Bundler and Gradle. Others (Maven, sbt, Mix, Swift) need a step in `gittem.toml`. Warmed build caches haven't been timed on large public repositories yet.
 - Grok Build cleans up worktrees on a timer, keeping the newest 25 on the machine by default. Its documentation says this doesn't look at git status and that worktrees it didn't make, such as `git worktree add`'s, can be removed too. If you use it on a project with gittem worktrees, raise `cursor.worktreeMaxCount` in its settings.
 - The trash lives on the same disk as the worktrees. A worktree full of build output takes space there until it is purged.
 - Bare repositories aren't supported: gittem needs a main checkout.

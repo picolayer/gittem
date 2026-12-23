@@ -27,7 +27,8 @@ export function DocsTab({ projectId }: { projectId: string | null }) {
         Architecture docs tell agents how the system fits together, and gittem
         checks what they name against the code. It looks for ARCHITECTURE.md,
         architecture/, docs/architecture/ and adr/; list others as{" "}
-        <Mono>docs:</Mono> globs in <Mono>.gittem/docs.yaml</Mono>.
+        <Mono>files</Mono> globs under <Mono>[docs]</Mono> in{" "}
+        <Mono>gittem.toml</Mono>.
       </EmptyState>
     )
   return (

@@ -266,5 +266,5 @@ fn exceptions_need_a_reason_and_a_use() {
     assert!(a.notes.iter().any(|n| n.contains("injection covers nothing now")), "{:?}", a.notes);
     r.write(".gittem/project.yaml", &project(""));
     let a = audit(&r.0);
-    assert!(a.exit() == 1 && a.notes.iter().any(|n| n.contains("gives no `reason:`")), "{a:?}");
+    assert!(a.exit() == 1 && a.notes.iter().any(|n| n.contains("gives no `reason`")), "{a:?}");
 }

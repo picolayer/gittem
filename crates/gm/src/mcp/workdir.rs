@@ -83,7 +83,7 @@ pub(super) async fn notes(c: &Client, args: &Value) -> anyhow::Result<Value> {
                 "Lessons with the same cause: `{}`. Suggest a rule to the user: \"{}\"{}\n",
                 ids.join("`, `"),
                 r["rule"].as_str().unwrap_or(""),
-                r["check"].as_str().map_or(String::new(), |c| format!(", and a check for .gittem/checks.yaml:\n{c}"))
+                r["check"].as_str().map_or(String::new(), |c| format!(", and a check for gittem.toml:\n{c}"))
             ));
         }
     }

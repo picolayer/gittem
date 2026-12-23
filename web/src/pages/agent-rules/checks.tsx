@@ -283,16 +283,13 @@ function Scope({ r }: { r: CheckReport }) {
 /** The checks the repository runs without gittem, each as a `kind: command` draft. */
 function RepositoryChecks({ items }: { items: ExistingCheck[] }) {
   const { copied, copy } = useCopy()
-  const all = `checks:\n${items
-    .flatMap((e) => e.yaml.trimEnd().split("\n"))
-    .map((l) => `  ${l}`)
-    .join("\n")}\n`
+  const all = items.map((e) => e.toml).join("\n")
   return (
     <div data-slot="repository-checks" className="flex flex-col gap-3">
       <SectionTitle
         right={
           <Button size="xs" variant="outline" onClick={() => void copy(all)}>
-            {copied ? <CheckIcon /> : <CopyIcon />} Copy as checks.yaml
+            {copied ? <CheckIcon /> : <CopyIcon />} Copy as checks.toml
           </Button>
         }
       >
@@ -300,9 +297,9 @@ function RepositoryChecks({ items }: { items: ExistingCheck[] }) {
       </SectionTitle>
       <p className="-mt-1 text-xs text-muted-foreground">
         Found in its config files and scripts. Nothing runs them for a change
-        yet: pasted into <Mono>.gittem/checks.yaml</Mono> as{" "}
-        <Mono>kind: command</Mono> checks, <Mono>gm verify</Mono> runs them with
-        CI's steps.
+        yet: pasted into <Mono>.gittem/checks.toml</Mono> as{" "}
+        <Mono>command</Mono> checks, <Mono>gm verify</Mono> runs them with CI's
+        steps.
       </p>
       <ul className="flex flex-col divide-y rounded-xl border bg-card">
         {items.map((e) => (
@@ -400,7 +397,7 @@ function Suggestions({
   hasFile: boolean
 }) {
   const { copied, copy } = useCopy()
-  const all = items.map((s) => s.yaml).join("\n")
+  const all = items.map((s) => s.toml).join("\n")
   return (
     <div className="flex flex-col gap-3">
       <SectionTitle
@@ -416,7 +413,7 @@ function Suggestions({
       </SectionTitle>
       <p className="-mt-1 text-xs text-muted-foreground">
         Drafted from your agent instruction files. Review the paths, then paste
-        under <Mono>checks:</Mono> in <Mono>.gittem/checks.yaml</Mono>
+        under <Mono>checks:</Mono> in <Mono>.gittem/checks.toml</Mono>
         {hasFile ? "" : " (create it)"}. Once a check names the rule in{" "}
         <Mono>source</Mono> or says the same thing, the rule shows as enforced.
       </p>
@@ -458,7 +455,7 @@ function Suggestions({
                 <span className="text-muted-foreground">{s.today.advice}</span>
               </div>
             )}
-            <CopyBlock text={s.yaml.trimEnd()} />
+            <CopyBlock text={s.toml.trimEnd()} />
           </div>
         ))}
       </div>
@@ -539,7 +536,7 @@ export function ChecksTab({
       {r && !r.config_found && r.checks.length === 0 && (
         <EmptyState icon={ShieldCheckIcon} title="No enforced rules yet">
           Agents can skip a sentence in CLAUDE.md; they can't skip a check. Add{" "}
-          <Mono>.gittem/checks.yaml</Mono> to verify rules like "no console.log
+          <Mono>.gittem/checks.toml</Mono> to verify rules like "no console.log
           in src" or "never edit migrations" on every change, by every agent and
           person.
           {suggestions.length > 0 || r.existing?.length

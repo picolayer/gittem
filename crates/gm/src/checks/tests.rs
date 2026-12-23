@@ -547,23 +547,23 @@ fn change_together_mistakes_have_messages() {
 fn prose_about_what_goes_together_is_drafted() {
     let d = |t: &str, paths| together::draft(t, "", paths, Some("AGENTS.md:4"));
     for (text, paths, when, need) in [
-        ("When you change `schema.graphql`, regenerate `clients/`", None, "any: 'schema.graphql'", "'clients/**'"),
+        ("When you change `schema.graphql`, regenerate `clients/`", None, "any = \"schema.graphql\"", "\"clients/**\""),
         (
             "If you add a file under `migrations/`, also add `migrations/rollback/`",
             None,
-            "added: 'migrations/**'",
+            "added = \"migrations/**\"",
             "rollback",
         ),
         (
             "Update `docs/api.md` too",
             Some("src/api/**/*.{ts,tsx}, src/routes/**"),
-            "['src/api/**/*.{ts,tsx}', 'src/routes/**']",
+            "[\"src/api/**/*.{ts,tsx}\", \"src/routes/**\"]",
             "docs/api.md",
         ),
     ] {
-        let y = d(text, paths).unwrap_or_else(|| panic!("no draft for {text}")).yaml;
+        let y = d(text, paths).unwrap_or_else(|| panic!("no draft for {text}")).toml;
         assert!(y.contains(when) && y.contains(need), "{y}");
-        let cfg = parse(&format!("checks:\n{}", y.lines().map(|l| format!("  {l}\n")).collect::<String>()));
+        let cfg = parse_toml(&y);
         assert!(cfg.errors.is_empty(), "{y}\n{:?}", cfg.errors);
     }
     assert!(d("Update `docs/api.md` too", None).is_none(), "nothing says when");

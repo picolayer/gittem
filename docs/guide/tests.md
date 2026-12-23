@@ -54,7 +54,7 @@ How it falls back when a trace can't say more:
 | Code that reaches every test file of the suite | the full suite, with the runner's own defaults |
 | Code in a Cargo crate, with no test file selected | that crate's own tests, such as `cargo test -p gm` |
 | Go code | `go test` on the changed packages, those whose code uses the change and those that import a changed package: `go test ./doc ./cmd` (more than 60: the whole module) |
-| A JavaScript package whose `test` script isn't one vitest or jest command | the whole package's script, unless `test.commands` gives its command |
+| A JavaScript package whose `test` script isn't one vitest or jest command | the whole package's script, unless `commands` under `[test]` gives its command |
 | Code in a language the index doesn't parse (Swift, Java, …) | nothing; listed under `uncovered`, to run its suite yourself |
 | Vendored or generated files | nothing; listed under `vendored` |
 
@@ -71,17 +71,19 @@ The full rules are in the [change impact reference](../reference/api.md#change-i
 
 ### Commands per package
 
-gittem picks the command: pytest for Python, `cargo test -p` for a crate, `go test` on the Go packages the change reaches, `dotnet test` filtered to the selected classes, a JavaScript package's test script with its selected files when that script is one vitest or jest command. When it can't run the selected files, set the package's command, by folder, in [`.gittem/project.yaml`](../reference/cli.md#project-settings-gittemprojectyaml). `{tests}` becomes its selected files, relative to that folder. The plan above came from the `perf` line; without it, the plan ran the `perf` package's whole test script and said to set one:
+gittem picks the command: pytest for Python, `cargo test -p` for a crate, `go test` on the Go packages the change reaches, `dotnet test` filtered to the selected classes, a JavaScript package's test script with its selected files when that script is one vitest or jest command. When it can't run the selected files, set the package's command, by folder, in [`gittem.toml`](../reference/cli.md#project-settings). `{tests}` becomes its selected files, relative to that folder. The plan above came from the `perf` line; without it, the plan ran the `perf` package's whole test script and said to set one:
 
-```yaml
-test:
-  commands:
-    perf: pnpm exec playwright test {tests}
-    .: uv run pytest -q {tests}           # `.` is the root
-  python_files: [test_*.py, check_*.py]   # what pytest collects, when its own config doesn't say
-  infrastructure: [tests/support/**]      # test code that is never a test itself
-  vendored: [ios/ThirdParty/**]           # not your code: a change there needs no suite
-  shortlist: 5                            # how many of the most relevant tests the plan names
+```toml
+# gittem.toml
+[test]
+python_files = ["test_*.py", "check_*.py"] # what pytest collects, when its own config doesn't say
+infrastructure = ["tests/support/**"] # test code that is never a test itself
+vendored = ["ios/ThirdParty/**"] # not your code: a change there needs no suite
+shortlist = 5 # how many of the most relevant tests the plan names
+
+[test.commands]
+perf = "pnpm exec playwright test {tests}"
+"." = "uv run pytest -q {tests}" # `.` is the root
 ```
 
 ## For agents: `detect_changes`
@@ -98,13 +100,13 @@ test:
  "directly_impacted":["web/src/components/app/ci.tsx (uses duration)","web/src/pages/jobs.tsx (uses duration)",…],
  "infrastructure":["perf/tests/flows.ts","perf/tests/lib.ts"],
  "shortlist":{"tests":[{"ids":null,"path":"perf/tests/site.perf.ts","why":"perf/tests/lib.ts:scrollJank → perf/tests/site.perf.ts"},…],"commands":[],"more":0},
- "commands":[{"command":"npm --prefix perf test","why":"the whole package: its test script isn't one vitest or jest command (set `test.commands` for `perf` in .gittem/project.yaml to run only the selected files); …"}],
+ "commands":[{"command":"npm --prefix perf test","why":"the whole package: its test script isn't one vitest or jest command (set `commands` under `[test]` for `perf` in `gittem.toml` to run only the selected files); …"}],
  "tests":[{"path":"perf/tests/gui.perf.ts","why":"perf/tests/lib.ts:scrollJank → perf/tests/flows.ts:idleLiveUpdates → perf/tests/gui.perf.ts"},…],
  "tests_selected":3,"tests_total":4,
  "omitted":"Left out to stay within 8 KB: 2 more directly impacted files. Pass detail: true for more, or offset and limit to page the tests."}
 ```
 
-This answer came from the hub's checkout, which had no `test.commands` yet, so `commands` runs the `perf` package whole. `directly_impacted` is the blast radius. Here `duration` is used by nine files of the web GUI, and no test reaches any of them: the selected tests cover only the `scrollJank` half of the change. That is worth knowing before saying a change is safe.
+This answer came from the hub's checkout, which had no `commands` under `[test]` yet, so `commands` runs the `perf` package whole. `directly_impacted` is the blast radius. Here `duration` is used by nine files of the web GUI, and no test reaches any of them: the selected tests cover only the `scrollJank` half of the change. That is worth knowing before saying a change is safe.
 
 ## What a change ships in: `gm deploy --affected`
 
@@ -142,7 +144,7 @@ Before debugging a failing test, `gm failures` says whose it is. Each failing te
 | Label | When |
 |---|---|
 | this machine | its output says this machine lacks something the run needs: a service it connects to, Docker, a free port, a program, Playwright's browsers, an environment variable, an installed package, or a GNU tool where this machine has BSD's |
-| flaky | it failed and passed on the same code here or in CI, or it's in `.gittem/quarantine.yaml` |
+| flaky | it failed and passed on the same code here or in CI, or it's quarantined in `gittem.toml` |
 | fails on the base too | it failed on an unchanged checkout of the base commit here, or the base branch's newest CI run failed it. Never for a test the base doesn't have |
 | this change's | it passed on the base commit here; or, from CI alone, every run on the base commit passed |
 | not checked on the base yet | nothing says yet |
@@ -185,7 +187,7 @@ Branch `fix/check-render` is 40 commits behind `origin/main`. Changed on both si
   main: current
 ```
 
-It advises a rebase when the branch is 30 commits behind or more, misses a commit 3 days old or more, changed a file the base changed too, or the base changed the agents' instruction files. `branches:` in `.gittem/project.yaml` changes the numbers. The hub fetches the important branches every 5 minutes, so the answer is current; `--refresh` fetches first. An agent is told the same at the start of a session and again when it gets worse. When the base moves, a watch on the worktree is told whether what came in reaches the change's tests, and which to run again ([the base moved](in-flight.md#the-base-moved-does-it-matter)). The MCP tool is `base`.
+It advises a rebase when the branch is 30 commits behind or more, misses a commit 3 days old or more, changed a file the base changed too, or the base changed the agents' instruction files. `[branches]` in `gittem.toml` changes the numbers. The hub fetches the important branches every 5 minutes, so the answer is current; `--refresh` fetches first. An agent is told the same at the start of a session and again when it gets worse. When the base moves, a watch on the worktree is told whether what came in reaches the change's tests, and which to run again ([the base moved](in-flight.md#the-base-moved-does-it-matter)). The MCP tool is `base`.
 
 ## In the GUI
 

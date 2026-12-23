@@ -1,6 +1,6 @@
 //! Functions declared in infrastructure code, and the files that hold their handlers:
 //! `serverless.yml`, SAM and CloudFormation templates, CDK stacks (TypeScript and Python),
-//! Terraform, and `topology.deployables` in `.gittem/project.yaml` for layouts none of these
+//! Terraform, and `topology.deployables` in `gittem.toml` for layouts none of these
 //! describe.
 
 use std::collections::HashMap;
@@ -23,7 +23,7 @@ pub struct Declared {
     pub from: String,
 }
 
-/// `topology:` in .gittem/project.yaml: where a repository declares what it deploys, when
+/// `[topology]` in gittem.toml: where a repository declares what it deploys, when
 /// gittem can't read it from Dockerfiles, compose files, serverless.yml, templates or CDK code.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -50,7 +50,7 @@ pub fn settings(root: &Path) -> Settings {
         #[serde(default)]
         topology: Option<Settings>,
     }
-    let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
+    let y = crate::config::project(root, "topology");
     serde_yaml_ng::from_str::<ProjectFile>(&y).ok().and_then(|f| f.topology).unwrap_or_default()
 }
 
@@ -335,7 +335,7 @@ fn block_after(text: &str, open: usize, o: char, c: char) -> &str {
 fn configured(r: &Resolver, root: &Path, files: &[&str], s: &Settings, out: &mut Vec<Declared>) {
     for d in &s.deployables {
         if let Some(name) = &d.name {
-            push(out, vec![name.clone()], r.file(&d.entry.replace("{name}", name), ""), ".gittem/project.yaml");
+            push(out, vec![name.clone()], r.file(&d.entry.replace("{name}", name), ""), "gittem.toml");
             continue;
         }
         let Some(glob) = &d.declared else { continue };

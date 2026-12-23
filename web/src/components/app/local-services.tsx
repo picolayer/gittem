@@ -46,7 +46,7 @@ const live = (s: LocalServiceStatus["state"]) =>
   s === "stopping" ||
   s === "restarting"
 
-/** This checkout's local services (`.gittem/services.yaml`): run, stop, follow output. */
+/** This checkout's local services (`gittem.toml`): run, stop, follow output. */
 export function LocalServices() {
   const project = useHub(currentProjectId)
   const version = useHub((s) => s.localServicesVersion)

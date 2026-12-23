@@ -106,6 +106,7 @@ Tools in bold are listed by default.
 | [`ci`](#tools-made-of-commands) | In flight | CI over time: run report, job times, flaky tests, quarantine, escapes, gaps in the workflows. |
 | [`verified`](#tools-made-of-commands) | Rules | The signed result `gm verify --record` kept for a commit. |
 | [`failures`](#tools-made-of-commands) | Rules | Your tests fail: whether each failure is your change's, fails on the base too, is flaky, or comes from this machine's setup. |
+| [`config`](#tools-made-of-commands) | Rules | The settings files, what is wrong with them, and moving older ones into `gittem.toml`. |
 | [`project_tools`](#tools-made-of-commands) | Rules | Which type checker, linter, formatter and test runner the project uses. |
 | [`extensions`](#tools-made-of-commands) | System | The team's own tools plugged into gittem: list, call, write and check them. |
 | [`sbom`](#tools-made-of-commands) | Health | A software bill of materials. |
@@ -130,6 +131,7 @@ These tools, and some actions of others, run the `gm` command of the same name i
 | `verified` | [`gm verified`](cli.md#gm-verified) |
 | `failures` | [`gm failures`](cli.md#gm-failures): whether your failing tests are your change's |
 | `project_tools` | [`gm tools`](cli.md#gm-tools) |
+| `config` | [`gm config`](cli.md#gm-config) (`action: "migrate"` runs `gm config migrate`) |
 | `sbom` | [`gm sbom`](cli.md#gm-sbom) |
 | `cache` with `action` `stats`, `run`, `builds` | [`gm cache …`](cli.md#gm-cache) |
 | `extensions` with `action` `list`, `run`, `new`, `validate`, `log` | [`gm ext …`](cli.md#gm-ext) |
@@ -318,7 +320,7 @@ How files are ranked, with no model involved:
 - **What the question names exactly:** a file path (also one from another machine's traceback or a link to a code host), a dotted module, `Class.method`, an identifier written as code (a `camelCase` API field also finds its `snake_case` resolver). A file that defines it ranks higher. So does the file serving an HTTP route the question gives (`GET /api/orders/{id}`), and the code of a deployable it names by kind ("the invoices Lambda", "the billing worker"), as [`gm index --services`](cli.md#gm-index) finds them.
 - **The best symbol:** a function that matches several of the words counts for more than the same words spread over a long file.
 - **The dependency graph:** files that use or are used by the best matches move up a little; a file most of the code uses gains as little from each as it gives.
-- **One app:** when the first file stands out, files of other apps and packages that neither use its app nor are used by it move down. Apps are the folders of package manifests, or `explore.apps` in [project settings](cli.md#project-settings-gittemprojectyaml).
+- **One app:** when the first file stands out, files of other apps and packages that neither use its app nor are used by it move down. Apps are the folders of package manifests, or `explore.apps` in [project settings](cli.md#project-settings).
 - **Tests come after code**, unless `tests` is true or the question is about how the tests run (their fixtures, conftest files, test database or session): then conftest files and test helpers rank like code.
 
 The answer starts with `Low confidence: …` when nothing stands out: the first files score about the same and none is a name the question gives. It says what to try instead, and names the deployables a vague mention could be.
@@ -735,7 +737,7 @@ The team's agent instructions unified across CLAUDE.md, AGENTS.md, `.cursor/rule
 
 ### `check_changes`
 
-Verify the change against the enforced rules in `.gittem/checks.yaml`. By default it checks the files changed against the base branch (committed, staged, unstaged and untracked).
+Verify the change against the enforced rules in `gittem.toml`. By default it checks the files changed against the base branch (committed, staged, unstaged and untracked).
 
 | Parameter | Type | |
 |---|---|---|
@@ -761,7 +763,7 @@ With `message`, the answer is about that message alone:
  "hint":"Rewrite the message as `type(scope): description` (e.g. `fix(hub): keep the token out of logs`) and check it again."}
 ```
 
-`ok` is false when an `error` check fails. Fix those; `warn` ones are advisory. For a deliberate exception, put `gittem-allow: <check id>` in a comment on or above the line. Without a checks file nothing is checked, which isn't a pass: it returns `"ok": null`, `"checked": 0`, and under `repository_checks` the checks the repository already runs some other way, each with the command that runs it and `yaml`, a `kind: command` check that runs it (pre-commit hooks; ty, mypy, pyright or ruff from `pyproject.toml`, through `uv run` when `uv.lock` is there; a `package.json`'s `lint` and `typecheck` scripts; clippy; golangci-lint; `make lint`; and scripts named `check_*`, `lint_*` or `verify_*` at the top level or in `scripts/`, `tools/`, `bin/` or `ci/`). Run them yourself, or paste the drafts under `checks:` in the checks file: [`gm verify`](cli.md#gm-verify) runs command checks, `check_changes` doesn't. `gm check` and the GUI's Checks page show the same list and drafts. The file format is in [checks.md](checks.md).
+`ok` is false when an `error` check fails. Fix those; `warn` ones are advisory. For a deliberate exception, put `gittem-allow: <check id>` in a comment on or above the line. Without a checks file nothing is checked, which isn't a pass: it returns `"ok": null`, `"checked": 0`, and under `repository_checks` the checks the repository already runs some other way, each with the command that runs it and `yaml`, a `kind = "command"` check that runs it (pre-commit hooks; ty, mypy, pyright or ruff from `pyproject.toml`, through `uv run` when `uv.lock` is there; a `package.json`'s `lint` and `typecheck` scripts; clippy; golangci-lint; `make lint`; and scripts named `check_*`, `lint_*` or `verify_*` at the top level or in `scripts/`, `tools/`, `bin/` or `ci/`). Run them yourself, or paste the drafts under `checks:` in the checks file: [`gm verify`](cli.md#gm-verify) runs command checks, `check_changes` doesn't. `gm check` and the GUI's Checks page show the same list and drafts. The file format is in [checks.md](checks.md).
 
 It also reports [breaking changes to contracts](checks.md#breaking-changes-to-contracts), with or without a checks file: `failing` names each break, who uses it and what to do instead, `contracts_unclear` lists changes it isn't sure about, and `contracts_hint` says how to record a break that's meant.
 

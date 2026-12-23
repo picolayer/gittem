@@ -4,7 +4,7 @@ An agent that fixes a bug in a web app needs the app running: its API, its datab
 
 ## Scenario
 
-You work on a shop: a Python API for orders and billing, a storefront web app, a worker that sends receipts and retries failed charges, and Postgres in Docker. The secrets (a Stripe test key, the email provider's token, the database password) live in AWS Secrets Manager. Two agents work on it at once: one fixes refund rounding in the main checkout, the other a storefront page in a worktree. At the start, a hub serves the repository and the agents are connected with gittem's hooks, but the repository has no `.gittem/services.yaml` or `.gittem/secrets.yaml` and every developer keeps a `.env` file.
+You work on a shop: a Python API for orders and billing, a storefront web app, a worker that sends receipts and retries failed charges, and Postgres in Docker. The secrets (a Stripe test key, the email provider's token, the database password) live in AWS Secrets Manager. Two agents work on it at once: one fixes refund rounding in the main checkout, the other a storefront page in a worktree. At the start, a hub serves the repository and the agents are connected with gittem's hooks, but the repository has no `gittem.toml`, and every developer keeps a `.env` file.
 
 ## What you need first
 
@@ -18,41 +18,40 @@ You work on a shop: a Python API for orders and billing, a storefront web app, a
 
 A person commits what runs, where, with which secrets stage, and on which port. No values go in this file.
 
-```yaml
-# .gittem/services.yaml
-services:
-  db:
-    description: Postgres for orders and billing
-    run: docker compose up db
-    port: 5432
-    env:
-      PG_PORT: "{port}"            # docker-compose.yml maps "${PG_PORT}:5432"
-  api:
-    description: Orders and billing API
-    cwd: api
-    run: uv run uvicorn shop.main:app --port {port}
-    stage: development
-    port: 8000
-    depends_on: [db]
-    env:
-      DATABASE_URL: postgresql://shop@localhost:{port:db}/shop
-  web:
-    description: Storefront
-    cwd: web
-    run: pnpm dev --port {port}
-    stage: development
-    port: 3000
-    depends_on: [api]
-    env:
-      API_URL: http://localhost:{port:api}
-  worker:
-    description: Sends receipts and retries failed charges
-    cwd: worker
-    run: uv run python -m shop.worker
-    stage: development
-    depends_on: [db]
-    env:
-      DATABASE_URL: postgresql://shop@localhost:{port:db}/shop
+```toml
+# gittem.toml
+[services.db]
+description = "Postgres for orders and billing"
+run = "docker compose up db"
+port = 5432
+# docker-compose.yml maps "${PG_PORT}:5432"
+env = { PG_PORT = "{port}" }
+
+[services.api]
+description = "Orders and billing API"
+cwd = "api"
+run = "uv run uvicorn shop.main:app --port {port}"
+stage = "development"
+port = 8000
+depends_on = ["db"]
+env = { DATABASE_URL = "postgresql://shop@localhost:{port:db}/shop" }
+
+[services.web]
+description = "Storefront"
+cwd = "web"
+run = "pnpm dev --port {port}"
+stage = "development"
+port = 3000
+depends_on = ["api"]
+env = { API_URL = "http://localhost:{port:api}" }
+
+[services.worker]
+description = "Sends receipts and retries failed charges"
+cwd = "worker"
+run = "uv run python -m shop.worker"
+stage = "development"
+depends_on = ["db"]
+env = { DATABASE_URL = "postgresql://shop@localhost:{port:db}/shop" }
 ```
 
 `{port}` is the service's own port and `{port:api}` another's. In a worktree both shift together (step 7), so the storefront always finds its own checkout's API. Check what the hub read:
@@ -74,19 +73,23 @@ Each key is in [Local services](../guide/local-services.md#declaring-them). Unkn
 
 The policy says where secrets come from, how names map to variables, and what agents may use. It holds no values.
 
-```yaml
-# .gittem/secrets.yaml
-source:
-  kind: aws-secrets-manager
-  region: us-east-1
-stages: [development, test, production]
-default_stage: development
-naming:
-  stage_prefix: true             # DEVELOPMENT_STRIPE_KEY is STRIPE_KEY in development
-  shared: true
-agents:
-  stages: [development, test]    # never production
-  deny: ['STRIPE_LIVE_*', '*_ADMIN_*']
+```toml
+# gittem.toml
+[secrets]
+stages = ["development", "test", "production"]
+default_stage = "development"
+
+[secrets.source]
+kind = "aws-secrets-manager"
+region = "us-east-1"
+
+[secrets.naming]
+stage_prefix = true # DEVELOPMENT_STRIPE_KEY is STRIPE_KEY in development
+shared = true
+
+[secrets.agents]
+stages = ["development", "test"] # never production
+deny = ["STRIPE_LIVE_*", "*_ADMIN_*"]
 ```
 
 Until the policy is merged on the default branch on `origin`, agents can't use it. That is what you see before the merge:
@@ -202,7 +205,7 @@ web              stopped   http://localhost:3010  development secrets
 worker           stopped    development secrets
 ```
 
-Everything moved up by 10, the `{port:…}` references with it: this worktree's `api` gets `DATABASE_URL` on 5442 and `web` gets `API_URL` on 8010. Both agents run the whole shop at once. The stride is `port_stride` in `.gittem/worktrees.yaml` ([ports](../guide/worktrees.md#ports)).
+Everything moved up by 10, the `{port:…}` references with it: this worktree's `api` gets `DATABASE_URL` on 5442 and `web` gets `API_URL` on 8010. Both agents run the whole shop at once. The stride is `port_stride` in `gittem.toml` ([ports](../guide/worktrees.md#ports)).
 
 ### 9. Clean up
 
@@ -249,8 +252,8 @@ Docker needs nothing from you. When no session has used it for 15 minutes, gitte
 
 | Tool or command | For | Feature | Reference |
 |---|---|---|---|
-| `.gittem/services.yaml`, `gm services`, `local_services` | Declare, start, stop and read services | [Local services](../guide/local-services.md) | [CLI](../reference/cli.md#gm-services), [MCP](../reference/mcp.md#local_services), [API](../reference/api.md#local-services-apilocal-services) |
-| `.gittem/secrets.yaml`, `gm secrets sync`, `gm secrets list`, `gm secrets log` | The policy, syncing, names and the audit log | [Secrets](../guide/secrets.md) | [CLI](../reference/cli.md#gm-secrets), [API](../reference/api.md#secrets-apisecrets) |
+| `gittem.toml`, `gm services`, `local_services` | Declare, start, stop and read services | [Local services](../guide/local-services.md) | [CLI](../reference/cli.md#gm-services), [MCP](../reference/mcp.md#local_services), [API](../reference/api.md#local-services-apilocal-services) |
+| `gittem.toml`, `gm secrets sync`, `gm secrets list`, `gm secrets log` | The policy, syncing, names and the audit log | [Secrets](../guide/secrets.md) | [CLI](../reference/cli.md#gm-secrets), [API](../reference/api.md#secrets-apisecrets) |
 | `secrets` | The names an agent may use | [Secrets](../guide/secrets.md#what-agents-can-and-cant-do) | [MCP](../reference/mcp.md#secrets) |
 | `gm run` | A command with a stage's secrets | [Secrets](../guide/secrets.md) | [CLI](../reference/cli.md#gm-run) |
 | `resources`, `gm resources` | Docker started on demand | [Resources on demand](../guide/resources.md) | [CLI](../reference/cli.md#gm-resources), [MCP](../reference/mcp.md#resources), [API](../reference/api.md#resources-apiresources) |
@@ -259,12 +262,12 @@ Docker needs nothing from you. When no session has used it for 15 minutes, gitte
 
 ## When things go differently
 
-- **`secrets` answers "No secrets for agents here: agents use secrets only under a reviewed policy: merge .gittem/secrets.yaml into the default branch on origin, or ask a person to run `gm secrets trust`".** The policy isn't merged yet. Merge it, or have a person run `gm secrets trust` in that checkout to let agents use the working copy until it changes.
+- **`secrets` answers "No secrets for agents here: agents use secrets only under a reviewed policy: merge `[secrets]` in gittem.toml into the default branch on origin, or ask a person to run `gm secrets trust`".** The policy isn't merged yet. Merge it, or have a person run `gm secrets trust` in that checkout to let agents use the working copy until it changes.
 - **A stage says "not synced on this machine; a person runs gm secrets sync --stage test (or gm up)".** Nobody has synced that stage here. A person runs the command it gives.
-- **`gm run` refuses: "agents may not use production secrets here (.gittem/secrets.yaml, agents.stages: development, test)".** The policy keeps that stage from agents. That's the point: ask a person, and change `agents.stages` only through review.
+- **`gm run` refuses: "agents may not use production secrets here (gittem.toml, agents.stages: development, test)".** The policy keeps that stage from agents. That's the point: ask a person, and change `agents.stages` only through review.
 - **A service ends right after it starts.** Its state is `failed` or `exited` and its output says why. A crash is retried after 1, 2, 4, 8 and 16 s; after 5 crashes in 2 minutes the output says "ended 5 times in 2 minutes: not starting it again (gm services start api)". Fix the cause, then start it again.
 - **`db` can't reach the Docker daemon.** The engine wasn't running when the hub started `db`. Call `resources` with `need`, then `local_services` with `restart` for `db`.
 - **An agent's own `docker` command is refused: "Docker (Docker Desktop) wasn't running, so gittem is starting it, and it isn't ready yet. Run `gm resources need docker`, which waits until it is, then run the command again."** The engine took longer than the hook's time limit (3 s for Claude Code). Do what it says.
 - **The output says "port 8000 is already in use (another checkout's api?): this one may fail to bind".** Another process holds the port, such as an API someone started by hand in a terminal. Stop it, and start the service through the hub so it gets its checkout's port.
-- **Docker stays on after everyone stopped.** `gm resources` says why: it was "started outside gittem: gittem doesn't stop it", or your own containers run in it. Stop it yourself with `gm resources stop docker`. To have gittem stop it even when you started it, set `manage: always` for it in `~/.gittem/resources.yaml` ([settings](../guide/resources.md#settings-and-resources-of-your-own)).
+- **Docker stays on after everyone stopped.** `gm resources` says why: it was "started outside gittem: gittem doesn't stop it", or your own containers run in it. Stop it yourself with `gm resources stop docker`. To have gittem stop it even when you started it, set `manage = "always"` for it in `~/.config/gittem/gittem.toml` ([settings](../guide/resources.md#settings-and-resources-of-your-own)).
 - **A service an agent started keeps running after the session.** Services aren't in the side effects ledger. The service list shows who started each one; stop it with `gm services stop NAME` or **Stop** on the Services page. When the hub restarts, it doesn't start agents' services again.

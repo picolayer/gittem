@@ -140,7 +140,7 @@ When a flaky test keeps blocking merges, someone owns it and it stops blocking:
 
 ```text
 $ gm ci quarantine
-# Add to .gittem/quarantine.yaml (owners from CODEOWNERS, else who changed the test most; `?` when unknown):
+# For gittem.toml (owners from CODEOWNERS, else who changed the test most; `?` when unknown):
 tests:
   - test: hub::tests::a_watch_outlives_a_restart
     owner: '?'

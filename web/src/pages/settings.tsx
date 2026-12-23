@@ -20,6 +20,7 @@ import {
 import { CopyBlock } from "@/components/app/copy"
 import { GithubUsageCard } from "@/components/app/github-usage"
 import { MemoryCard } from "@/components/app/memory-card"
+import { SettingsFilesCard } from "@/components/app/settings-files-card"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { useTheme } from "@/components/theme-provider"
@@ -180,6 +181,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
         <MemoryCard />
+        <SettingsFilesCard />
         <GithubUsageCard />
         <Card size="sm">
           <CardHeader>

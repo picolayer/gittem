@@ -70,11 +70,11 @@ fn either_side_can_refuse_and_either_can_ask() {
 
 #[test]
 fn a_file_with_a_mistake_turns_the_caches_off() {
-    let t = Tmp::new("settings", &[(FILE, "sccache: true\nsize: 20GB\n")]);
+    let t = Tmp::new("settings", &[("build-cache.yaml", "sccache: true\nsize: 20GB\n")]);
     let (s, e) = load(&t.0);
     assert!(e.unwrap().contains("20GB"));
     assert!(!wanted(Tool::Sccache, &s, &RepoSettings { sccache: Some(true), ccache: None }));
-    std::fs::write(t.0.join(FILE), "scache: true\n").unwrap();
+    std::fs::write(t.0.join("build-cache.yaml"), "scache: true\n").unwrap();
     assert!(load(&t.0).1.unwrap().contains("scache"));
     let good = Settings { sccache: Some(true), size: Some("20G".into()), ..Default::default() };
     save(&t.0, &good).unwrap();

@@ -1,7 +1,7 @@
 //! The branches a team builds on, kept current, and how far a branch has fallen behind its base.
 //!
 //! The hub fetches the important branches (the default branch, `develop`, `dev` and `staging`
-//! when the remote has them, or `branches: keep_current:` in .gittem/project.yaml) every few
+//! when the remote has them, or `branches: keep_current:` in gittem.toml) every few
 //! minutes, and fast-forwards a local copy that is only behind and checked out nowhere: a
 //! working tree is never touched. A checkout's branch is then measured against its base:
 //! commits behind, how long it has been behind, and files changed on both sides. Past a
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use crate::git;
 use serde::{Deserialize, Serialize};
 
-/// `branches:` in .gittem/project.yaml.
+/// `[branches]` in gittem.toml.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -72,7 +72,7 @@ struct ProjectFile {
 }
 
 pub fn settings(root: &Path) -> Settings {
-    let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
+    let y = crate::config::project(root, "branches");
     let mut s = serde_yaml_ng::from_str::<ProjectFile>(&y).ok().and_then(|f| f.branches).unwrap_or_default();
     if std::env::var("GITTEM_FETCH").is_ok_and(|v| matches!(v.as_str(), "off" | "0" | "false" | "no")) {
         s.fetch = false;
@@ -107,7 +107,7 @@ pub fn remote(root: &Path) -> Option<String> {
 /// remote's HEAD, else the first of main, master, develop and trunk that exists.
 fn default_branch(root: &Path, remote: Option<&str>, s: &Settings) -> Option<(String, String)> {
     if let Some(d) = s.default.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
-        return Some((d.to_string(), "the default branch set in .gittem/project.yaml".into()));
+        return Some((d.to_string(), "the default branch set in gittem.toml".into()));
     }
     if let Some(r) = remote
         && let Some(h) = git::read_trimmed(root, &["symbolic-ref", "--quiet", &format!("refs/remotes/{r}/HEAD")])
@@ -121,7 +121,7 @@ fn default_branch(root: &Path, remote: Option<&str>, s: &Settings) -> Option<(St
     let why = match remote {
         Some(r) => format!(
             "assumed: `{r}/HEAD` isn't set (`git remote set-head {r} --auto`, or `branches: default:` in \
-             .gittem/project.yaml)"
+             gittem.toml)"
         ),
         None => "assumed: the repository has no remote".into(),
     };
@@ -155,7 +155,7 @@ pub fn reviewed_ref(root: &Path) -> Option<(String, String)> {
     let head = git::read_trimmed(root, &["symbolic-ref", "--quiet", &format!("{ORIGIN}HEAD")])
         .and_then(|h| full(h.strip_prefix(ORIGIN)?))
         .or_else(|| ["main", "master", "develop", "trunk"].into_iter().find_map(full))?;
-    let merged = git::read(root, &["show", &format!("{head}:.gittem/project.yaml")]).unwrap_or_default();
+    let merged = crate::config::try_project(root, Some(&head), "branches").ok().flatten().unwrap_or_default();
     let set = serde_yaml_ng::from_str::<ProjectFile>(&merged).ok().and_then(|f| f.branches?.default);
     let r = match set.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
         Some(b) => full(b)?,
@@ -748,7 +748,7 @@ mod tests {
         assert!(assumed.name == "origin/main" && assumed.why.starts_with("assumed"), "{assumed:?}");
         std::fs::create_dir_all(me.join(".gittem")).unwrap();
         std::fs::write(me.join(".gittem/project.yaml"), "branches:\n  default: develop\n").unwrap();
-        assert_eq!(base_of(&me), ("origin/develop".into(), "the default branch set in .gittem/project.yaml".into()));
+        assert_eq!(base_of(&me), ("origin/develop".into(), "the default branch set in gittem.toml".into()));
         assert_eq!(crate::hub::worktrees::default_branch(&me).as_deref(), Some("origin/develop"));
         let _ = std::fs::remove_dir_all(&d);
     }

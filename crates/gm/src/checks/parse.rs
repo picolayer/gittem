@@ -1,4 +1,4 @@
-//! Reading `.gittem/checks.yaml`: each check parsed and compiled (globs, patterns, module
+//! Reading the checks of `gittem.toml` (or of an older `.gittem/checks.yaml`): each check parsed and compiled (globs, patterns, module
 //! matchers), with errors that point at the line they are about.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -131,16 +131,54 @@ fn item_lines(text: &str) -> Vec<usize> {
     out
 }
 
-/// Line of `field:` within an item (lines `from..to`, 1-based, `to` exclusive).
+/// The same for the entries of `[[checks]]` in TOML.
+fn entry_lines(text: &str) -> Vec<usize> {
+    text.lines().enumerate().filter(|(_, l)| l.trim_start().starts_with("[[checks]]")).map(|(i, _)| i + 1).collect()
+}
+
+/// Line of `field:` (or `field =`) within an item (lines `from..to`, 1-based, `to` exclusive).
 fn field_line(text: &str, from: usize, to: usize, field: &str) -> Option<usize> {
     text.lines().enumerate().skip(from.saturating_sub(1)).take(to.saturating_sub(from)).find_map(|(i, l)| {
         let t = l.trim_start().trim_start_matches("- ").trim_start();
-        t.strip_prefix(field).filter(|r| r.trim_start().starts_with(':')).map(|_| i + 1)
+        t.strip_prefix(field).filter(|r| r.trim_start().starts_with([':', '='])).map(|_| i + 1)
     })
 }
 
+/// The checks of a `gittem.toml`; not `found` when it has none.
+pub fn parse_toml(text: &str) -> Config {
+    let mut cfg = Config::none();
+    let t = match text.parse::<toml::Table>() {
+        Ok(t) => t,
+        Err(e) => {
+            cfg.found = true;
+            let line = e.span().map(|s| text[..s.start.min(text.len())].matches('\n').count() + 1);
+            let message = e.message().lines().collect::<Vec<_>>().join(", ");
+            cfg.errors.push(ParseError { line, column: None, check: None, message });
+            return cfg;
+        }
+    };
+    cfg.base = t.get("branches").and_then(|b| b.get("checks_base")?.as_str()).map(String::from);
+    match t.get("checks") {
+        None => {}
+        Some(toml::Value::Array(items)) => {
+            cfg.found = true;
+            read(&mut cfg, text, items.iter().map(crate::config::value).collect(), &entry_lines(text));
+        }
+        Some(_) => {
+            cfg.found = true;
+            cfg.errors.push(ParseError {
+                line: text.lines().position(|l| l.trim_start().starts_with("[checks")).map(|i| i + 1),
+                column: None,
+                check: None,
+                message: "each check is an entry of a list: `[[checks]]`, with two brackets".into(),
+            });
+        }
+    }
+    cfg
+}
+
 pub fn parse(text: &str) -> Config {
-    let mut cfg = Config { found: true, base: None, checks: vec![], errors: vec![], notes: vec![] };
+    let mut cfg = Config { found: true, path: crate::config::Section::Checks.old(), ..Config::none() };
     if text.lines().all(|l| l.trim().is_empty() || l.trim_start().starts_with('#')) {
         return cfg;
     }
@@ -166,9 +204,14 @@ pub fn parse(text: &str) -> Config {
         });
     }
     cfg.base = raw.base;
-    let starts = item_lines(text);
+    read(&mut cfg, text, raw.checks.unwrap_or_default(), &item_lines(text));
+    cfg
+}
+
+/// Reads each check into `cfg`; `starts`: the line each begins on in `text`.
+fn read(cfg: &mut Config, text: &str, items: Vec<serde_yaml_ng::Value>, starts: &[usize]) {
     let mut seen = BTreeSet::new();
-    for (i, item) in raw.checks.unwrap_or_default().into_iter().enumerate() {
+    for (i, item) in items.into_iter().enumerate() {
         let line = starts.get(i).copied();
         let end = starts.get(i + 1).copied().unwrap_or(usize::MAX);
         let id_hint = item.get("id").and_then(|v| v.as_str()).map(String::from);
@@ -463,5 +506,4 @@ pub fn parse(text: &str) -> Config {
             spec,
         });
     }
-    cfg
 }

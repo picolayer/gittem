@@ -429,8 +429,6 @@ pub fn strmap(v: &Value) -> BTreeMap<String, String> {
 
 /// Where a record travels with its commit: a commit with no parent whose tree holds `record.json`.
 pub const REF_PREFIX: &str = "refs/gittem/verified/";
-/// The keys of the hubs CI trusts, one per line (`<hex key>  label`), read from the base branch.
-pub const KEYS_FILE: &str = ".gittem/verified-keys";
 
 fn git_in(root: &Path, args: &[&str], stdin: Option<&[u8]>) -> Result<String, String> {
     use std::io::Write;
@@ -538,8 +536,8 @@ pub struct CiCheck {
 
 /// In a GitHub Actions job of a pull request: whether a trusted, passing verified result covers
 /// this job for exactly the tree CI checked out. (verified, why).
-/// Where CI may skip what's verified, from `.gittem/ci.yaml` on the base branch.
-pub const POLICY_FILE: &str = ".gittem/ci.yaml";
+/// How messages name where CI may skip what's verified, which is read from the base branch.
+const POLICY: &str = "`ci` in gittem.toml";
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -558,19 +556,19 @@ pub struct CiPolicy {
 /// parse skips nothing.
 pub fn policy_allows(text: Option<&str>, branch: &str) -> Result<(), String> {
     let Some(text) = text.filter(|t| !t.trim().is_empty()) else { return Ok(()) };
-    let p: CiPolicy = serde_yaml_ng::from_str(text)
-        .map_err(|e| format!("{POLICY_FILE} on the base branch doesn't parse, so everything runs: {e}"))?;
+    let p: CiPolicy = crate::config::yaml(text)
+        .map_err(|e| format!("{POLICY} on the base branch doesn't parse, so everything runs: {e}"))?;
     let matches = |globs: &[String]| {
         globs.iter().any(|g| globset::Glob::new(g).map(|g| g.compile_matcher().is_match(branch)).unwrap_or(g == branch))
     };
     if matches(&p.full_suite) {
-        return Err(format!("the policy in {POLICY_FILE} runs the full suite for pull requests into {branch}"));
+        return Err(format!("the policy in {POLICY} runs the full suite for pull requests into {branch}"));
     }
     if let Some(allowed) = &p.verified_skips
         && !matches(allowed)
     {
         return Err(format!(
-            "the policy in {POLICY_FILE} lets only pull requests into {} skip verified jobs, not into {branch}",
+            "the policy in {POLICY} lets only pull requests into {} skip verified jobs, not into {branch}",
             allowed.join(", ")
         ));
     }
@@ -616,12 +614,16 @@ pub fn ci_check(root: &Path, o: &CiCheck) -> (bool, String) {
         .map(str::to_string)
         .or_else(|| std::env::var("GITHUB_BASE_REF").ok().filter(|b| !b.is_empty()));
     if let Some(into) = &into {
-        let policy = git_in(root, &["show", &format!("{base}:{POLICY_FILE}")], None).ok();
-        if let Err(why) = policy_allows(policy.as_deref(), into) {
+        let allowed = crate::config::section(root, Some(&base), crate::config::Section::Ci)
+            .map_err(|e| format!("the base branch's settings don't parse, so everything runs: {e}"))
+            .and_then(|policy| policy_allows(policy.as_deref(), into));
+        if let Err(why) = allowed {
             return (false, why);
         }
     }
-    let keys: Vec<String> = git_in(root, &["show", &format!("{base}:{KEYS_FILE}")], None)
+    let keys: Vec<String> = crate::config::section(root, Some(&base), crate::config::Section::Keys)
+        .ok()
+        .flatten()
         .unwrap_or_default()
         .lines()
         .filter_map(|l| l.split_whitespace().next())
@@ -629,7 +631,10 @@ pub fn ci_check(root: &Path, o: &CiCheck) -> (bool, String) {
         .map(str::to_lowercase)
         .collect();
     if keys.is_empty() {
-        return (false, format!("no hub is trusted: the base branch has no keys in {KEYS_FILE}"));
+        return (
+            false,
+            "no hub is trusted: the base branch has no `trusted_keys` under `[ci]` in gittem.toml".to_string(),
+        );
     }
     let name = format!("{REF_PREFIX}{head}");
     let mut found = read_ref(root, &name);

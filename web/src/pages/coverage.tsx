@@ -143,7 +143,7 @@ function CoverageBody({ v, running }: { v: CoverageView; running: boolean }) {
           hint={
             v.tracking
               ? "a full run each time main moves"
-              : "coverage: track in project.yaml"
+              : 'coverage = "track" in gittem.toml'
           }
         />
       </div>

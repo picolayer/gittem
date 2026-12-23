@@ -242,7 +242,7 @@ gm wait --pr 57 --until ready
 …
 ```
 
-Ready means what `ready:` in `.gittem/project.yaml` on the base branch says ([ready to merge](../guide/ci.md#ready-to-merge)); this issue was about that section. Exit `2` lists what needs you: answer it, push, and wait again. Exit `0` means ready, and a person merges. Then `gm worktree rm fix/within-spaces -d` moves the worktree to the trash and deletes the branch, or `gm worktree clean` removes every worktree whose work has landed.
+Ready means what `[ready]` in `gittem.toml` on the base branch says ([ready to merge](../guide/ci.md#ready-to-merge)); this issue was about that section. Exit `2` lists what needs you: answer it, push, and wait again. Exit `0` means ready, and a person merges. Then `gm worktree rm fix/within-spaces -d` moves the worktree to the trash and deletes the branch, or `gm worktree clean` removes every worktree whose work has landed.
 
 ## In the GUI
 

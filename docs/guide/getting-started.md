@@ -35,14 +35,14 @@ gm up
 ```text
 $ gm up
 ✓ started a hub at http://127.0.0.1:7420 (log: ~/.gittem/hub.log)
-✓ project shop (settings written to .gittem/project.yaml): added to http://127.0.0.1:7420
-✓ toolchain recorded in .gittem/project.yaml (tools:), so teammates and agents use the same ones
+✓ project shop (settings written to gittem.toml): added to http://127.0.0.1:7420
+✓ toolchain recorded in gittem.toml ([tools]), so teammates and agents use the same ones
 …
 ✓ agents: gittem's MCP tools added to .mcp.json (Claude Code, Cursor and others read it)
 ✓ warming up: type checkers and the code index start in the background
 ```
 
-Commit `.gittem/project.yaml` and `.mcp.json` so teammates and their agents get the same setup.
+Commit `gittem.toml` and `.mcp.json` so teammates and their agents get the same setup.
 
 ## 3. Connect your agent
 
@@ -141,8 +141,8 @@ A hub can serve several projects (repositories). Add them in any of these ways:
 
 | You have | Run | What happens |
 |---|---|---|
-| An empty folder | `gm init [path]` | `git init -b main`, `.gittem/project.yaml`, an empty `.gittem/checks.yaml` with an example, `AGENTS.md`, `CLAUDE.md` (which imports `AGENTS.md`) and `.gitignore`, then adds the project to the hub. Existing files are never overwritten. |
-| An existing repository | `gm onboard [path]` | Indexes it and reports git, the GitHub origin and sign-in, languages, test files and runners, CI/CD, agent rule files and gaps, checks (and how many prose rules could become checks), and the services map. Writes only `.gittem/project.yaml` (if missing) and adds the project to the hub. `--dry-run` writes nothing. |
+| An empty folder | `gm init [path]` | `git init -b main`, `gittem.toml` with an example check, `AGENTS.md`, `CLAUDE.md` (which imports `AGENTS.md`) and `.gitignore`, then adds the project to the hub. Existing files are never overwritten. |
+| An existing repository | `gm onboard [path]` | Indexes it and reports git, the GitHub origin and sign-in, languages, test files and runners, CI/CD, agent rule files and gaps, checks (and how many prose rules could become checks), and the services map. Writes only `gittem.toml` (if missing) and adds the project to the hub. `--dry-run` writes nothing. |
 | A path, and a running hub | `gm hub --repo PATH` | Adds PATH if needed and makes it the default project. |
 
 `gm init` on a folder that already has code onboards it instead. Projects are remembered in `~/.gittem/hub-projects.json`. Switch between them in the GUI's top bar.

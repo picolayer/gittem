@@ -71,11 +71,12 @@ pub fn edited(root: &Path, changed: &[String]) -> Result<Vec<Edit>, String> {
     }
     let read = Files::read(root);
     let found = load(root, &read, false)?;
+    let declared = super::redeclared(root, changed);
     let suspects: Vec<&Ready> = found
         .generators
         .iter()
         .filter(|r| changed.iter().any(|p| r.outputs.is_match(p)))
-        .filter(|r| !changed.iter().any(|p| r.reads(p) || r.g.declared() && p == super::CONFIG_FILE))
+        .filter(|r| !(r.g.declared() && declared || changed.iter().any(|p| r.reads(p))))
         .collect();
     if suspects.is_empty() {
         return Ok(vec![]);
@@ -105,9 +106,10 @@ pub fn edited(root: &Path, changed: &[String]) -> Result<Vec<Edit>, String> {
 pub fn touched(root: &Path, changed: &[String]) -> Vec<String> {
     // The check fails with the mistake: nothing to run is no pass.
     let Ok(found) = load(root, &Files::read(root), false) else {
-        return vec![format!("`{}`, which has a mistake", super::CONFIG_FILE)];
+        return vec![format!("{}, which has a mistake", super::CONFIG)];
     };
-    let hit = |r: &Ready, p: &String| r.reads(p) || r.outputs.is_match(p) || r.g.declared() && p == super::CONFIG_FILE;
+    let declared = super::redeclared(root, changed);
+    let hit = |r: &Ready, p: &String| r.reads(p) || r.outputs.is_match(p) || r.g.declared() && declared;
     let hits = found.generators.iter().filter(|r| r.g.cannot.is_none() && changed.iter().any(|p| hit(r, p)));
     hits.map(|r| r.g.name.clone()).collect()
 }

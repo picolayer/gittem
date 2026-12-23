@@ -859,7 +859,7 @@ function GuideView({ app }: { app: DesignApp }) {
         </div>
         {data.checks && (
           <div className="flex flex-col gap-2">
-            <SectionTitle>Enforce it: add to .gittem/checks.yaml</SectionTitle>
+            <SectionTitle>Enforce it: add to gittem.toml</SectionTitle>
             <CopyBlock text={data.checks} />
           </div>
         )}

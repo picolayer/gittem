@@ -66,7 +66,7 @@ pub fn switch(root: &Path, tool: Option<&str>, on: bool, size: Option<String>) -
     let home = crate::sysdetect::gittem_dir();
     let (mut s, error) = load(&home);
     if let Some(e) = error {
-        anyhow::bail!("{e}. Fix or remove {} first", home.join(super::FILE).display());
+        anyhow::bail!("{e}. Fix or remove {} first", crate::config::user_file(&home).display());
     }
     if let Some(size) = &size {
         anyhow::ensure!(valid_size(size), "`{size}` isn't a size: a whole number with K, M, G or T, such as 5G");
@@ -94,7 +94,7 @@ pub fn switch(root: &Path, tool: Option<&str>, on: bool, size: Option<String>) -
         *field = Some(on);
     }
     s.size = size.or(s.size);
-    save(&home, &s)?;
+    save(&home, &s).map_err(|e| anyhow::anyhow!("{e}"))?;
     Ok(said(&tools, on, &s, &repo_settings(root)))
 }
 
@@ -104,7 +104,7 @@ fn said(tools: &[Tool], on: bool, s: &Settings, repo: &RepoSettings) -> String {
         return format!("{names}: off for you, in every repository. `gm cache builds` shows what's left on disk.");
     }
     if let Some(t) = tools.iter().find(|t| !wanted(**t, s, repo)) {
-        return format!("{} is on for you, but this repository turns it off in .gittem/project.yaml.", t.name());
+        return format!("{} is on for you, but this repository turns it off in gittem.toml.", t.name());
     }
     format!(
         "{names}: on, at most {} each, for worktree setup, local services, jobs and agents gittem starts, and `gm run` without secrets.\nFor this shell: eval \"$(gm cache env)\"",

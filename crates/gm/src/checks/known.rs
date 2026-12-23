@@ -85,10 +85,10 @@ pub(super) fn compare(
 pub fn record(root: &Path, id: &str, shrink: bool) -> anyhow::Result<String> {
     let root = root.canonicalize()?;
     let mut cfg = super::load(&root);
-    anyhow::ensure!(cfg.found, "no {} in {}", super::CONFIG_PATH, root.display());
+    anyhow::ensure!(cfg.found, "no checks in {} of {}", super::CONFIG_PATH, root.display());
     cfg.checks.retain(|c| c.id == id);
     let Some(check) = cfg.checks.first() else { anyhow::bail!("no check `{id}` in {}", super::CONFIG_PATH) };
-    anyhow::ensure!(check.enabled, "`{id}` is off (`enabled: false`)");
+    anyhow::ensure!(check.enabled, "`{id}` is off (`enabled = false`)");
     anyhow::ensure!(
         check.counts_per_file(),
         "`{id}` can't have known violations: a check of its kind looks at the change, not at files"

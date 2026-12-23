@@ -84,7 +84,7 @@ thread_local! {
 pub const MIN_FILES: usize = 10_000;
 
 /// Whether a template goes into a disk image: on macOS, when the repository's checkout holds at
-/// least [`MIN_FILES`] files. `GITTEM_WORKTREE_STORE` (or `store:` in `.gittem/worktrees.yaml`)
+/// least [`MIN_FILES`] files. `GITTEM_WORKTREE_STORE` (or `[store]` in `gittem.toml`)
 /// set to `image` or `dir` decides instead.
 pub fn wanted(store: Option<&str>, checkout: &Path) -> bool {
     #[cfg(test)]

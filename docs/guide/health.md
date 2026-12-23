@@ -54,7 +54,7 @@ Problems in the instructions, each with the lines it comes from:
 
 ### Checks
 
-The rules that are machine-checked, from `.gittem/checks.yaml`, with their latest result and every violation (`file:line`, excerpt). An agent can skip a sentence in `AGENTS.md`; it can't skip a check. The same engine runs in three places:
+The rules that are machine-checked, from `gittem.toml`, with their latest result and every violation (`file:line`, excerpt). An agent can skip a sentence in `AGENTS.md`; it can't skip a check. The same engine runs in three places:
 - `gm check` on the command line, as a git hook or in CI;
 - this tab (`GET /api/checks`), rerun after each reindex;
 - the MCP tool `check_changes`, which agents call before they say they are done.
@@ -85,7 +85,7 @@ The MCP servers configured per agent, from `.mcp.json` (Claude Code), `.cursor/m
 
 ### Docs
 
-The architecture docs (`ARCHITECTURE.md`, `architecture/`, `docs/architecture/`, `adr/`, or the `docs:` globs in `.gittem/docs.yaml`) checked against the code: each file, command and name they mention that doesn't exist, and the services, apps and Lambdas no doc names. Agents check the docs their change touches with `architecture_docs` (`gm docs check`).
+The architecture docs (`ARCHITECTURE.md`, `architecture/`, `docs/architecture/`, `adr/`, or the `files` globs under `[docs]` in `gittem.toml`) checked against the code: each file, command and name they mention that doesn't exist, and the services, apps and Lambdas no doc names. Agents check the docs their change touches with `architecture_docs` (`gm docs check`).
 
 ### Notes, Told, Toolchain
 
@@ -106,7 +106,7 @@ The architecture docs (`ARCHITECTURE.md`, `architecture/`, `docs/architecture/`,
 
 **How it's measured:** with the project's own coverage tool (pytest-cov, cargo llvm-cov, vitest, coverlet; see [`gm tools`](../reference/cli.md#gm-tools)). Only code lines count, so changed blank lines and comments are never "untested".
 
-**Keeping it current:** **Run the full suite** measures now. With `coverage: track` in `.gittem/project.yaml`, the hub runs the suite each time the default branch moves. Every `gm coverage` run, and every agent's `coverage` call, adds a point.
+**Keeping it current:** **Run the full suite** measures now. With `coverage = "track"` in `gittem.toml`, the hub runs the suite each time the default branch moves. Every `gm coverage` run, and every agent's `coverage` call, adds a point.
 
 **Agent and CLI:** MCP `coverage`, `gm coverage [--affected] [--history]`. API: `GET /api/coverage`, `POST /api/coverage/run`, `GET /api/coverage/patch` ([reference](../reference/api.md#toolchain-diagnostics-and-coverage)).
 

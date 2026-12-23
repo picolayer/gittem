@@ -1,4 +1,4 @@
-//! `gm secrets import`: a first `.gittem/secrets.yaml` from the script, `.env.example` or mapping
+//! `gm secrets import`: a first `gittem.toml` from the script, `.env.example` or mapping
 //! file a team has today. It only reads the text: nothing is run, no secret manager is asked, and
 //! neither a `.env` file nor a value written in a script is repeated.
 
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-use super::{POLICY_FILE, Policy};
+use super::{POLICY, Policy};
 use text::{Lang, rx};
 
 /// One variable, and the secret it comes from: `{STAGE}_API_KEY` is each stage's own.
@@ -61,22 +61,23 @@ pub(super) fn cli(root: &Path, files: &[PathBuf], write: bool) -> Result<i32> {
             eprintln!("· couldn't work out {n}");
         }
         bail!(
-            "no secret and the variable it goes to found there: write {POLICY_FILE} by hand (https://gittem.com/docs/guide/secrets/)"
+            "no secret and the variable it goes to found there: write {POLICY} by hand (https://gittem.com/docs/guide/secrets/)"
         );
     }
     let names: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
     let p = propose::propose(&found, &names.join(", "));
-    serde_yaml_ng::from_str::<Policy>(&p.yaml).context("the proposal isn't a valid policy: please report this")?;
-    let path = root.join(POLICY_FILE);
+    Policy::parse(&p.yaml).context("the proposal isn't a valid policy: please report this")?;
+    let bad = |e: String| anyhow::anyhow!("{e}");
+    let toml = crate::config::cli::as_toml(crate::config::Section::Secrets, &p.yaml).map_err(bad)?;
     if write {
-        if path.exists() {
-            bail!("{POLICY_FILE} exists: run without --write and merge what you need by hand");
+        if crate::config::has(root, crate::config::Section::Secrets) {
+            bail!("{POLICY} is there already: run without --write and merge what you need by hand");
         }
-        std::fs::create_dir_all(root.join(".gittem"))?;
-        std::fs::write(&path, &p.yaml)?;
-        println!("✓ wrote {POLICY_FILE}: {}", p.summary);
+        let (name, text) = crate::config::to_write(root, crate::config::Section::Secrets.old()).map_err(bad)?;
+        crate::config::write(root, name, &crate::config::with(&text, &toml)).map_err(bad)?;
+        println!("✓ wrote the policy to {name}: {}", p.summary);
     } else {
-        print!("{}", p.yaml);
+        print!("{toml}");
         eprintln!("\n{}", p.summary);
     }
     if !p.notes.is_empty() {

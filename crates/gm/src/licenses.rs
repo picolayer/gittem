@@ -1,5 +1,5 @@
 //! Licenses: normalize declared licenses to SPDX, classify them, detect a license from its text,
-//! and check dependencies against the project's license and policy (`.gittem/licenses.yaml`).
+//! and check dependencies against the project's license and policy (`gittem.toml`).
 //!
 //! This is guidance, not legal advice: it flags combinations that commonly need a lawyer's look
 //! (copyleft in a closed or permissive project, network copyleft, non-commercial terms, unknown).
@@ -458,7 +458,7 @@ pub struct ProjectLicense {
     /// SPDX expression, or None when the project declares no license (all rights reserved).
     pub spdx: Option<String>,
     pub class: Class,
-    /// Where it was found (a file path, or `.gittem/licenses.yaml`).
+    /// Where it was found (a file path, or `gittem.toml`).
     pub source: Option<String>,
 }
 
@@ -471,7 +471,7 @@ pub fn project_license(root: &Path, policy: &Policy) -> ProjectLicense {
     if let Some(p) = &policy.project
         && let Some(s) = normalize(p)
     {
-        return mk(s, ".gittem/licenses.yaml".into());
+        return mk(s, "gittem.toml".into());
     }
     for name in
         ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "LICENCE.md", "COPYING", "COPYING.md", "LICENSE-MIT"]
@@ -511,7 +511,7 @@ pub fn project_license(root: &Path, policy: &Policy) -> ProjectLicense {
 
 // ---- policy ----
 
-/// `.gittem/licenses.yaml`
+/// `gittem.toml`
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
@@ -532,11 +532,10 @@ pub struct Policy {
 }
 
 pub fn load_policy(root: &Path) -> anyhow::Result<Policy> {
-    let p = root.join(".gittem/licenses.yaml");
-    if !p.exists() {
-        return Ok(Policy::default());
-    }
-    serde_yaml_ng::from_str(&std::fs::read_to_string(&p)?).map_err(|e| anyhow::anyhow!(".gittem/licenses.yaml: {e}"))
+    let text =
+        crate::config::section(root, None, crate::config::Section::Licenses).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let Some(text) = text else { return Ok(Policy::default()) };
+    crate::config::yaml(&text).map_err(|e| anyhow::anyhow!("`licenses` in gittem.toml: {e}"))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -597,11 +596,11 @@ pub fn check(project: &ProjectLicense, policy: &Policy, deps: &[Dep]) -> Vec<Fin
         let lic = d.license.unwrap_or("?");
         if let Some(l) = d.license {
             if ids_in(l, &policy.deny) {
-                push("error", "denied", format!("{lic} is on the deny list in .gittem/licenses.yaml"));
+                push("error", "denied", format!("{lic} is on the deny list in gittem.toml"));
                 continue;
             }
             if !policy.allow.is_empty() && !satisfies(l, &policy.allow) {
-                push("error", "not-allowed", format!("{lic} is not on the allow list in .gittem/licenses.yaml"));
+                push("error", "not-allowed", format!("{lic} is not on the allow list in gittem.toml"));
                 continue;
             }
         }

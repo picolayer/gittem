@@ -104,9 +104,9 @@ impl Patterns {
         let own = extra
             .iter()
             .filter_map(|p| match Regex::new(p) {
-                Ok(r) => Some((r, format!("matches `{p}` (side_effects in .gittem/project.yaml)"))),
+                Ok(r) => Some((r, format!("matches `{p}` (side_effects in gittem.toml)"))),
                 Err(e) => {
-                    eprintln!("gm verify: side_effects pattern `{p}` in .gittem/project.yaml: {e}");
+                    eprintln!("gm verify: side_effects pattern `{p}` in gittem.toml: {e}");
                     None
                 }
             })

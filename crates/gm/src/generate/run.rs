@@ -81,13 +81,16 @@ pub(super) fn some_of(files: &[String]) -> String {
 /// What the branch changed since it started, for a generator that has never run here.
 struct Since {
     changed: Option<HashSet<String>>,
+    /// The declared generators themselves.
+    declared: bool,
 }
 
 impl Since {
     fn read(root: &Path, base: Option<&str>) -> Since {
         let b = crate::checks::resolve_base(root, base, None);
         let changed = b.base_sha.is_some().then(|| crate::checks::changed_files(root, &b)).flatten();
-        Since { changed: changed.map(|c| c.into_iter().collect()) }
+        let declared = changed.as_ref().is_some_and(|c| super::redeclared(root, c));
+        Since { changed: changed.map(|c| c.into_iter().collect()), declared }
     }
 }
 
@@ -119,8 +122,7 @@ fn needs(r: &Ready, files: &Files, done: Option<&Record>, since: &Since, merged:
     if !wrote.is_empty() {
         return Some(format!("the branch changes its output {}", some_of(&wrote)));
     }
-    (r.g.declared() && changed.contains(super::CONFIG_FILE))
-        .then(|| format!("the branch changes `{}`", super::CONFIG_FILE))
+    (r.g.declared() && since.declared).then(|| format!("the branch changes {}", super::CONFIG))
 }
 
 /// The files a check puts back: what a generator may overwrite and git doesn't have.

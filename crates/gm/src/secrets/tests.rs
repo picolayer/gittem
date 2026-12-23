@@ -33,36 +33,39 @@ fn reviewed_policy_is_origins() {
     sh(&base, &["init", "-q", "--bare", origin.to_str().unwrap()]);
     sh(&work, &["init", "-q"]);
     std::fs::create_dir_all(work.join(".gittem")).unwrap();
-    std::fs::write(work.join(POLICY_FILE), "stages: [development]\n").unwrap();
+    std::fs::write(work.join(".gittem/secrets.yaml"), "stages: [development]\n").unwrap();
     sh(&work, &["add", "."]);
     sh(&work, &["commit", "-qm", "policy"]);
     // Only local so far: not reviewed.
-    assert!(reviewed_policy(&work).is_none());
+    assert!(reviewed_policy(&work).unwrap().is_none());
     sh(&work, &["remote", "add", "origin", origin.to_str().unwrap()]);
     sh(&work, &["push", "-q", "origin", "main"]);
     sh(&work, &["fetch", "-q", "origin"]);
-    assert_eq!(reviewed_policy(&work).map(|(_, r)| r).as_deref(), Some("origin/main"));
+    assert_eq!(reviewed_policy(&work).unwrap().map(|(_, r)| r).as_deref(), Some("origin/main"));
     sh(&work, &["remote", "set-head", "origin", "main"]);
-    assert_eq!(reviewed_policy(&work).map(|(_, r)| r).as_deref(), Some("origin/main"));
+    assert_eq!(reviewed_policy(&work).unwrap().map(|(_, r)| r).as_deref(), Some("origin/main"));
 
     // An agent's own branch, pushed and not reviewed, isn't taken for it: not because the
     // checkout calls it the default branch, nor by a tag or a local branch named like origin's.
-    let merged = reviewed_policy(&work);
+    let merged = reviewed_policy(&work).unwrap();
     sh(&work, &["checkout", "-qb", "mine"]);
-    std::fs::write(work.join(POLICY_FILE), "stages: [production]\n").unwrap();
+    std::fs::write(work.join(".gittem/secrets.yaml"), "stages: [production]\n").unwrap();
     std::fs::write(work.join(".gittem/project.yaml"), "branches: { default: mine }\n").unwrap();
     sh(&work, &["add", "."]);
     sh(&work, &["commit", "-qm", "more for me"]);
     sh(&work, &["push", "-q", "origin", "mine"]);
-    assert_eq!(reviewed_policy(&work), merged);
+    assert_eq!(reviewed_policy(&work).unwrap(), merged);
     sh(&work, &["tag", "origin/main"]);
-    assert_eq!(reviewed_policy(&work), merged);
+    assert_eq!(reviewed_policy(&work).unwrap(), merged);
     sh(&work, &["tag", "-d", "origin/main"]);
     sh(&work, &["branch", "origin/main"]);
-    assert_eq!(reviewed_policy(&work), merged);
+    assert_eq!(reviewed_policy(&work).unwrap(), merged);
     // The setting counts once it is merged.
     sh(&work, &["push", "-q", "origin", "mine:main"]);
-    assert_eq!(reviewed_policy(&work).unwrap(), ("stages: [production]\n".to_string(), "origin/mine".to_string()));
+    assert_eq!(
+        reviewed_policy(&work).unwrap().unwrap(),
+        ("stages: [production]\n".to_string(), "origin/mine".to_string())
+    );
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -378,7 +381,7 @@ fn a_misspelt_section_stops_agents_only() {
 
     let root = std::env::temp_dir().join(format!("gm-misspelt-{}", std::process::id()));
     std::fs::create_dir_all(root.join(".gittem")).unwrap();
-    std::fs::write(root.join(POLICY_FILE), text).unwrap();
+    std::fs::write(root.join(".gittem/secrets.yaml"), text).unwrap();
     assert!(super::load_policy(&root, false).is_ok());
     assert_eq!(super::policy_warnings(&root).len(), 2);
     let _ = std::fs::remove_dir_all(&root);
@@ -412,12 +415,12 @@ fn the_page_shows_what_agents_really_get() {
     // With the working copy changed, trusted by nobody and merged nowhere: agents get nothing.
     let root = std::env::temp_dir().join(format!("gm-view-{}", std::process::id()));
     std::fs::create_dir_all(root.join(".gittem")).unwrap();
-    std::fs::write(root.join(POLICY_FILE), "stages: [development]\nagent: {}\n").unwrap();
+    std::fs::write(root.join(".gittem/secrets.yaml"), "stages: [development]\nagent: {}\n").unwrap();
     let v = super::view(&root);
     assert_eq!((&v["configured"], &v["agents"], &v["agent_policy"]), (&true.into(), &().into(), &().into()));
     assert!(v["agent_policy_error"].as_str().unwrap().contains("reviewed policy"));
     assert_eq!(v["policy_warnings"].as_array().unwrap().len(), 1);
-    std::fs::write(root.join(POLICY_FILE), "agents: { denied: [] }").unwrap();
+    std::fs::write(root.join(".gittem/secrets.yaml"), "agents: { denied: [] }").unwrap();
     let v = super::view(&root);
     assert!(v["configured"] == false && v["policy_error"].as_str().unwrap().contains("denied"));
     let _ = std::fs::remove_dir_all(&root);

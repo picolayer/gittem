@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use super::comments::strip_comments;
-use super::{ALLOW_MARKER, CONFIG_PATH, Check, Spec, Violation, imports, join_norm};
+use super::{ALLOW_MARKER, Check, Spec, Violation, imports, join_norm};
 
 /// What a check says about one file.
 #[derive(Default)]
@@ -175,14 +175,14 @@ fn example_path(c: &Check) -> String {
 }
 
 /// The check's own examples that it gets wrong.
-pub(super) fn wrong_examples(c: &Check, ids: &HashSet<&str>) -> Vec<Violation> {
+pub(super) fn wrong_examples(c: &Check, ids: &HashSet<&str>, config: &str) -> Vec<Violation> {
     let path = example_path(c);
     let breaks = |text: &str| match &c.spec {
         Spec::ForbidFile => c.include.is_match(text.trim()) && !c.exclude.is_match(text.trim()),
         _ => check(c, &path, text, ids).is_some_and(|f| !f.violations.is_empty()),
     };
     let wrong = |text: &String, message: &str| Violation {
-        path: CONFIG_PATH.into(),
+        path: config.into(),
         line: c.line,
         excerpt: text.lines().find(|l| !l.trim().is_empty()).map(|l| truncate(l, 200)),
         message: message.into(),

@@ -1,5 +1,5 @@
 //! Quarantined tests (L10): flaky tests that still run but don't block, each with an owner. The
-//! list is `.gittem/quarantine.yaml`, and it counts only as it is on the default branch (or, in CI,
+//! list is `[[quarantine]]` in `gittem.toml`, and it counts only as it is on the default branch (or, in CI,
 //! the base commit): a change can't quarantine its own failing test.
 
 use std::path::Path;
@@ -7,7 +7,8 @@ use std::path::Path;
 use crate::git;
 use serde::{Deserialize, Serialize};
 
-pub const FILE: &str = ".gittem/quarantine.yaml";
+/// How messages name the list.
+const LIST: &str = "`quarantine` in gittem.toml";
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -36,15 +37,23 @@ pub fn parse(text: &str) -> Result<Quarantine, String> {
     if text.trim().is_empty() {
         return Ok(Quarantine::default());
     }
-    serde_yaml_ng::from_str(text).map_err(|e| format!("{FILE} doesn't parse: {e}"))
+    crate::config::yaml(text).map_err(|e| format!("{LIST} doesn't parse: {e}"))
+}
+
+/// An entry as it's written in the file.
+fn entry(e: &Entry) -> String {
+    let q = crate::checks::suggest::q;
+    let mut o = format!("[[quarantine]]\ntest = {}\nowner = {}\n", q(&e.test), q(&e.owner));
+    for (k, v) in [("issue", &e.issue), ("since", &e.since), ("why", &e.why)] {
+        o.extend(v.as_ref().map(|v| format!("{k} = {}\n", q(v))));
+    }
+    o
 }
 
 /// The list at `rev`. None when the file isn't there; an error when it doesn't parse.
 pub fn at(root: &Path, rev: &str) -> Result<Option<Quarantine>, String> {
-    match git::read(root, &["show", &format!("{rev}:{FILE}")]) {
-        Some(t) => parse(&t).map(Some),
-        None => Ok(None),
-    }
+    let text = crate::config::section(root, Some(rev), crate::config::Section::Quarantine)?;
+    text.map(|t| parse(&t)).transpose()
 }
 
 /// The list as it is on the remote's default branch, and where it was read from. Empty when there
@@ -216,7 +225,7 @@ pub fn ci_quarantined(root: &Path, log: &Path, base: Option<String>) -> (bool, S
     let rev = ci_trusted_rev(root, base);
     let q = match at(root, &rev) {
         Ok(Some(q)) => q,
-        Ok(None) => return (false, format!("nothing is quarantined: {rev} has no {FILE}")),
+        Ok(None) => return (false, format!("nothing is quarantined: {rev} has no {LIST}")),
         Err(e) => return (false, e),
     };
     if q.covers(&failing) {
@@ -243,7 +252,7 @@ pub fn ci_quarantined(root: &Path, log: &Path, base: Option<String>) -> (bool, S
 }
 
 /// `gm ci quarantine --propose`: entries for tests on the CI flaky list that aren't quarantined
-/// yet, as YAML; with `write`, added to the working copy's file.
+/// yet; with `write`, added to the working copy's file.
 pub async fn propose_cli(hub: &str, token: &str, root: &Path, days: u64, min: u64, write: bool) -> anyhow::Result<i32> {
     let url = format!(
         "{}/api/ci/flaky?days={days}&cwd={}",
@@ -258,8 +267,8 @@ pub async fn propose_cli(hub: &str, token: &str, root: &Path, days: u64, min: u6
         eprintln!("gm ci quarantine: {}", v["error"].as_str().unwrap_or("the hub refused"));
         return Ok(1);
     }
-    let path = root.join(FILE);
-    let current = std::fs::read_to_string(&path).unwrap_or_default();
+    let current =
+        crate::config::section(root, None, crate::config::Section::Quarantine).ok().flatten().unwrap_or_default();
     let have = parse(&current).unwrap_or_default();
     let (trusted, _) = trusted(root);
     let today = crate::cireport::date(
@@ -285,32 +294,18 @@ pub async fn propose_cli(hub: &str, token: &str, root: &Path, days: u64, min: u6
         );
         return Ok(0);
     }
-    let yaml = serde_yaml_ng::to_string(&new)?;
-    // Match the file's own indentation of list items.
-    let indent = current
-        .lines()
-        .find(|l| l.trim_start().starts_with("- test:"))
-        .map(|l| l.len() - l.trim_start().len())
-        .unwrap_or(2);
-    let block: String = yaml.lines().map(|l| format!("{}{l}\n", " ".repeat(indent))).collect();
+    let block = new.iter().map(entry).collect::<Vec<_>>().join("\n");
     if !write {
         println!(
-            "# Add to {FILE} (owners from CODEOWNERS, else who changed the test most; `?` when unknown):\ntests:\n{block}"
+            "# For gittem.toml (owners from CODEOWNERS, else who changed the test most; `?` when unknown):\n{block}"
         );
         return Ok(0);
     }
-    let mut text = if current.trim().is_empty() { "tests:\n".to_string() } else { current };
-    if !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str(&block);
-    parse(&text).map_err(|e| anyhow::anyhow!("the result wouldn't parse, so {FILE} is unchanged: {e}"))?;
-    if let Some(p) = path.parent() {
-        std::fs::create_dir_all(p)?;
-    }
-    std::fs::write(&path, text)?;
+    let bad = |e: String| anyhow::anyhow!("{e}");
+    let (name, text) = crate::config::to_write(root, crate::config::Section::Quarantine.old()).map_err(bad)?;
+    crate::config::write(root, name, &crate::config::with_entry(&text, "quarantine", &block)).map_err(bad)?;
     println!(
-        "Added {} test{} to {FILE}. They count once the change is on the default branch: review the owners and add issues.",
+        "Added {} test{} to {name}. They count once the change is on the default branch: review the owners and add issues.",
         new.len(),
         if new.len() == 1 { "" } else { "s" }
     );

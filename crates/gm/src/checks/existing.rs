@@ -1,5 +1,5 @@
 //! The checks a repository already runs without gittem: pre-commit hooks, type checkers, linters,
-//! package scripts and its own check scripts. Named when `.gittem/checks.yaml` is missing, so "no
+//! package scripts and its own check scripts. Named when `gittem.toml` has no checks, so "no
 //! checks configured" doesn't read as a pass, each with a draft `kind: command` check that runs it
 //! (`gm verify` runs those, with CI's steps).
 
@@ -15,8 +15,8 @@ pub struct Existing {
     pub run: String,
     /// The file it was found in.
     pub from: String,
-    /// A `kind: command` check that runs it, to paste under `checks:` in `.gittem/checks.yaml`.
-    pub yaml: String,
+    /// A `kind: command` check that runs it, to paste into `gittem.toml`.
+    pub toml: String,
 }
 
 /// A check id for it: a script's name without its folder and extension, or the name in words.
@@ -42,14 +42,14 @@ pub fn existing(root: &Path) -> Vec<Existing> {
     let mut out: Vec<Existing> = Vec::new();
     let mut add = |name: &str, run: String, from: &str| {
         if !out.iter().any(|e| e.run == run) {
-            let yaml = super::suggest::item(
+            let toml = super::suggest::item(
                 &id_of(name),
                 &if name == from { name.to_string() } else { format!("{name} ({from})") },
                 "command",
                 &[("run", super::suggest::q(&run))],
                 None,
             );
-            out.push(Existing { name: name.into(), run, from: from.into(), yaml });
+            out.push(Existing { name: name.into(), run, from: from.into(), toml });
         }
     };
     let read = |f: &str| std::fs::read_to_string(root.join(f)).unwrap_or_default();
@@ -167,11 +167,11 @@ mod tests {
                 "uv run python scripts/check_naming.py"
             ]
         );
-        let ids: Vec<&str> = found.iter().filter_map(|e| e.yaml.lines().next()).collect();
-        assert_eq!(ids, vec!["- id: pre-commit-hooks", "- id: ty", "- id: ruff", "- id: check-naming"]);
+        let ids: Vec<&str> = found.iter().filter_map(|e| e.toml.lines().nth(1)).collect();
+        assert_eq!(ids, vec!["id = \"pre-commit-hooks\"", "id = \"ty\"", "id = \"ruff\"", "id = \"check-naming\""]);
         // Each draft is a check `gm check` reads.
-        let yaml: String = found.iter().flat_map(|e| e.yaml.lines().map(|l| format!("  {l}\n"))).collect();
-        let cfg = crate::checks::parse(&format!("checks:\n{yaml}"));
+        let yaml: String = found.iter().map(|e| e.toml.as_str()).collect();
+        let cfg = crate::checks::parse_toml(&yaml);
         assert!(cfg.errors.is_empty() && cfg.checks.len() == 4, "{yaml}\n{:?}", cfg.errors);
         assert_eq!(cfg.checks[0].params["run"], "pre-commit run --from-ref origin/HEAD --to-ref HEAD");
         std::fs::create_dir_all(t.join("empty")).unwrap();

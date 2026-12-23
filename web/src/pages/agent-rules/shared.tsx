@@ -23,7 +23,7 @@ const AGENT_NAMES: Record<AgentId, string> = {
 }
 export const agentName = (id: AgentId) => AGENT_NAMES[id] ?? id
 
-/** A prose rule backed by a machine check in .gittem/checks.yaml. */
+/** A prose rule backed by a machine check in gittem.toml. */
 export function EnforcedBadge({ ids }: { ids: string[] }) {
   if (ids.length === 0) return null
   return (

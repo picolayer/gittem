@@ -10,8 +10,8 @@ use globset::GlobBuilder;
 use super::change::{first_changed_line, modified_since};
 use super::files::truncate;
 use super::{
-    BaseInfo, CONFIG_PATH, Check, CheckReport, CheckResult, Config, Kind, MAX_FILE_BYTES, MAX_VIOLATIONS, Mode, Spec,
-    Summary, Violation, changed_files, code, files, known, resolve_base, together,
+    BaseInfo, Check, CheckReport, CheckResult, Config, Kind, MAX_FILE_BYTES, MAX_VIOLATIONS, Mode, Spec, Summary,
+    Violation, changed_files, code, files, known, resolve_base, together,
 };
 use crate::index::skip_dir;
 
@@ -67,7 +67,7 @@ impl Tree {
 
 pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, body: Option<&str>) -> CheckReport {
     let start = Instant::now();
-    // No checks, nothing to read: a repository without `.gittem/checks.yaml` costs no walk.
+    // No checks, nothing to read: a repository without `gittem.toml` costs no walk.
     let tree = if cfg.checks.is_empty() {
         Tree { root: root.to_path_buf(), files: vec![], dirs: vec![] }
     } else {
@@ -100,7 +100,7 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, bod
         None => tree.files.clone(),
     }
     .into_iter()
-    .filter(|f| f != CONFIG_PATH && !f.starts_with(known::DIR))
+    .filter(|f| !crate::config::is_file(f) && !f.starts_with(known::DIR))
     .collect();
     let modified = match (&base_info.base_sha, cfg.checks.iter().any(|c| c.kind == Kind::Immutable)) {
         (Some(sha), true) => modified_since(root, sha),
@@ -346,11 +346,11 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, bod
                     },
                 ),
             }
-            for v in files::wrong_examples(check, &ids) {
+            for v in files::wrong_examples(check, &ids, cfg.path) {
                 add(&mut res, v);
             }
             // About the rule, not the change: said where the rules are looked at.
-            if changed.as_ref().is_none_or(|ch| ch.iter().any(|f| f == CONFIG_PATH)) {
+            if changed.as_ref().is_none_or(|ch| ch.iter().any(|f| crate::config::is_file(f))) {
                 res.idle.extend(idle_paths(check, &tree));
             }
             if matches!(res.status.as_str(), "pass" | "open") && res.violation_count > 0 {
@@ -375,7 +375,7 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, bod
     }
     let mut report = CheckReport {
         root: root.display().to_string(),
-        config_path: CONFIG_PATH.into(),
+        config_path: cfg.path.into(),
         config_found: cfg.found,
         mode,
         base: base_info,
@@ -464,7 +464,7 @@ pub(super) fn counts(root: &Path, cfg: &Config) -> known::Counts {
     let tree = Tree::walk(root);
     let ids: HashSet<&str> = cfg.checks.iter().map(|c| c.id.as_str()).collect();
     let mut out = known::Counts::new();
-    for f in tree.files.iter().filter(|f| *f != CONFIG_PATH && !f.starts_with(known::DIR)) {
+    for f in tree.files.iter().filter(|f| !crate::config::is_file(f) && !f.starts_with(known::DIR)) {
         let mut text = None;
         for c in cfg.checks.iter().filter(|c| c.applies_to(f)) {
             let n = match &c.spec {

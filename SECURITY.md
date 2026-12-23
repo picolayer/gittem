@@ -13,7 +13,7 @@ The latest release and `main`. gittem is a proof of concept: older releases aren
 ## What counts
 
 - **The hub:** reaching its API without the token, getting the token, or one paired teammate doing more than pairing allows.
-- **Secrets:** an agent or another program getting a value the reviewed `.gittem/secrets.yaml` doesn't give it, or a value left in a log, a file or an answer. What `gm run` can't hide from a command that receives a secret is described under [limits](docs/guide/secrets.md), and isn't a vulnerability.
+- **Secrets:** an agent or another program getting a value the reviewed `gittem.toml` doesn't give it, or a value left in a log, a file or an answer. What `gm run` can't hide from a command that receives a secret is described under [limits](docs/guide/secrets.md), and isn't a vulnerability.
 - **Hooks and MCP tools:** reading, writing or running something outside the project they were asked about, or a repository's files making them do so.
 - **The installer and release archives:** anything that lets someone else's code be installed as gittem.
 

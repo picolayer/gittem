@@ -180,7 +180,7 @@ Every agent reads its own instruction files: `CLAUDE.md` (and nested ones), `AGE
 - **Detection.** gittem finds every instruction file in every project, including nested and scoped ones, symlinks and files that just point to another. It shows which agents read which files, as a coverage matrix.
 - **Consistency.** Rules are parsed and compared across files. gittem flags rules that some agents get and others don't ("'never edit migrations by hand' is in CLAUDE.md but missing from AGENTS.md and .cursor/rules"), contradictions and near-duplicates.
 - **One source.** Teams can keep the canonical rules in `.gittem/rules/`, scoped by path, language or agent role. gittem generates each agent's native files from it, or serves rules through MCP and hosted context ([§11.5](07-integrations.md#115-context-tool-platform-f5)), and keeps them in sync. Each agent keeps working with its own format.
-- **Enforced rules (checks).** Many prose rules are mechanical: "use pnpm, not npm", "components never import pages", "never edit a migration after merge", "every package has a README", "max 1000 lines per file". Teams declare these in `.gittem/checks.yaml`. gittem verifies them on every change, whoever made it (agent or person), through `gm check` (git hook or CI), the `check_changes` MCP tool agents call before finishing, and on each intent. Errors block, warnings inform. gittem reads the prose rules and proposes a draft check for each one that can be checked mechanically, and marks prose rules that a check already enforces.
+- **Enforced rules (checks).** Many prose rules are mechanical: "use pnpm, not npm", "components never import pages", "never edit a migration after merge", "every package has a README", "max 1000 lines per file". Teams declare these in `gittem.toml`. gittem verifies them on every change, whoever made it (agent or person), through `gm check` (git hook or CI), the `check_changes` MCP tool agents call before finishing, and on each intent. Errors block, warnings inform. gittem reads the prose rules and proposes a draft check for each one that can be checked mechanically, and marks prose rules that a check already enforces.
 - **Rule effectiveness.** Every rule gets an identity, and gittem records:
   - **applied:** a session's context included the rule, and the agent's actions touched what it governs
   - **followed or violated:** checks, review findings ([§6.4](02-work-and-review.md#64-review-for-the-agent-era-b4)) and evals ([§7.9](#79-agent-evals-c9)) show whether the work obeyed it
@@ -211,12 +211,12 @@ People leave Docker, a local database, a Kubernetes cluster or a simulator runni
   - simulators and emulators: the iOS Simulator, Android emulators
   - local model servers, such as Ollama
 
-  A built-in catalog knows how to detect each one, start it, tell when it's ready, and stop it. The machine's resources file (`~/.gittem/resources.yaml`) changes the catalog's settings and adds resources of its own (start, stop, ready, and the commands that need it).
+  A built-in catalog knows how to detect each one, start it, tell when it's ready, and stop it. The machine's resources file (`~/.config/gittem/gittem.toml`) changes the catalog's settings and adds resources of its own (start, stop, ready, and the commands that need it).
 - **Need, seen from what agents do.**
   - The pre-tool hook sees the command before it runs. `docker compose up` or `kind create cluster` names what it needs. If it isn't running, gittem starts it and waits within the hook's time limit (3 s for Claude Code, 7 s for others). When it's ready in time, the command runs with a note that gittem started it. When it isn't, the command is refused with `gm resources need docker`, which waits until it's ready.
   - Agents without pre-tool hooks, and work that needs a resource without a command that shows it (tests using testcontainers), call `gm resources need docker` or the `resources` MCP tool.
 - **Leases.** Each session that uses a resource holds a lease on it, renewed by everything the session does. A lease ends after an idle time (15 minutes by default). When no lease is left, gittem stops the resource. A session that comes back after its resource was stopped gets it started again, and is told that what ran in it comes back only if its restart policy says so.
-- **Safe by construction.** gittem stops only what it started itself. It doesn't stop a resource a person started, unless the person hands it over (`manage: always` for that resource). It doesn't stop one that runs something agents' commands didn't start: after each command, the hub reads what runs in the resource, and what was created since the session asked counts as agents'. Every start and stop is listed with who it was for and why.
+- **Safe by construction.** gittem stops only what it started itself. It doesn't stop a resource a person started, unless the person hands it over (`manage = "always"` for that resource). It doesn't stop one that runs something agents' commands didn't start: after each command, the hub reads what runs in the resource, and what was created since the session asked counts as agents'. Every start and stop is listed with who it was for and why.
 - **Visibility.** The Resources page in the GUI, `gm resources` and the `resources` MCP tool show, for each resource:
   - whether it's running, and who started it
   - which sessions hold a lease, and when each last used it
@@ -224,7 +224,7 @@ People leave Docker, a local database, a Kubernetes cluster or a simulator runni
   - how long it ran for agents in the last day
 - **Next.**
   - The catalog beyond container engines: VMs, local Kubernetes, databases run as system services, simulators, model servers.
-  - A service in `.gittem/services.yaml` says `needs: [docker]`, so starting the service starts the engine first; and a project's own resources file.
+  - A service in `gittem.toml` says `needs: [docker]`, so starting the service starts the engine first; and a project's own resources file.
   - The memory and CPU each resource uses, and starts and stops in the effects ledger ([§7.3](#73-bring-your-own-agents-and-bots-c3)).
 - **Measured.** A benchmark story compares a day of agent work with Docker left running against on demand: memory and CPU used while idle, battery drained, and the time agents spend waiting for starts.
 

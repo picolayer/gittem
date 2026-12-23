@@ -6,9 +6,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::store::Meta;
-use super::{
-    POLICY_FILE, Policy, PolicyFrom, dir, keystore, load_policy, policy_warnings, read_audit, read_meta, sync,
-};
+use super::{Policy, PolicyFrom, dir, keystore, load_policy, policy_warnings, read_audit, read_meta, sync};
 use crate::text::visible_lines;
 
 pub fn view(root: &Path) -> Value {
@@ -26,7 +24,7 @@ pub fn view(root: &Path) -> Value {
         // repository, not folder.
         Err(e) => json!({
             "configured": false,
-            "policy_error": root.join(POLICY_FILE).exists().then(|| error(&e)),
+            "policy_error": crate::config::has(root, crate::config::Section::Secrets).then(|| error(&e)),
             "stored": stored(root, used),
         }),
     };

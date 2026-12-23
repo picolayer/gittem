@@ -164,6 +164,7 @@ pub fn router() -> Router<SharedHub> {
         .route("/feedback/{id}/issue", get(feedback::issue))
         .route("/effects/{id}/done", post(effect_done))
         .route("/cache/builds", get(build_caches).post(switch_build_cache))
+        .route("/config", get(local_services::settings_files))
         .route("/resources", get(resources))
         .route("/memory", get(memory).put(set_memory))
         .route("/resources/{name}/need", post(resource_need))

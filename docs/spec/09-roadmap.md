@@ -6,6 +6,8 @@ Part of the [gittem spec](../VISION.md) · Draft v0.4
 
 The roadmap follows the [adoption path](../VISION.md#adoption-path-local-first-github-alongside-then-the-cloud). Each stage must be valuable on its own: people use gittem locally and next to GitHub first, then switch to gittem cloud.
 
+Settings live in one file, `gittem.toml` ([reference](../reference/config.md)). Where this spec names a file of its own for something that isn't built yet (`env.yaml`, `policy.yaml`, `structure.yaml`, `compute.yaml` and the like), it will be a section of that file.
+
 ### Stage 1 (v0): local, across your machines, GitHub stays
 
 **Promise:** install `gm`, keep using GitHub, and your agents, builds and checks get faster and safer across all your machines.
@@ -64,7 +66,7 @@ The roadmap follows the [adoption path](../VISION.md#adoption-path-local-first-g
     - bundles `gm`
 16. **Security baseline:** scoped grants, audit log, isolated execution of jobs, secret scanning on agent output, untrusted-content labeling.
 17. **Workflow benchmarks:** a set of user stories (`bench/`) timed against the standard git workflow; their results decide what to optimize next.
-18. **Onboarding:** `gm init` starts a new project (git, `.gittem/` settings and checks, `AGENTS.md` + `CLAUDE.md`, added to the hub); `gm onboard` brings an existing repository in, reporting what it already has (languages, tests, CI, agent rules, services, its GitHub origin) and writing only `.gittem/project.yaml`. *(built)*
+18. **Onboarding:** `gm init` starts a new project (git, `.gittem/` settings and checks, `AGENTS.md` + `CLAUDE.md`, added to the hub); `gm onboard` brings an existing repository in, reporting what it already has (languages, tests, CI, agent rules, services, its GitHub origin) and writing only `gittem.toml`. *(built)*
 19. **GitHub mirror mode:** pull requests, CI/CD runs, issues and project boards from the origin, in the GUI and the `github` MCP tool ([§11.8.1](07-integrations.md#1181-mirror-mode-built)). *(built; GitLab and others next)*
 20. **Terminal UI (`gm tui`):** the hub in a terminal, for SSH sessions and people who live there: nodes with usage graphs, jobs with live logs, code search and impact, services, PRs and CI runs, the inbox. Same API as the GUI, keyboard-first, works over the Rex link ([§11.7](07-integrations.md#117-terminal-multiplexers-rex-f2)).
 21. **Cloud computers for agents:** sandbox, desktop and browser providers as ephemeral nodes ([§11.6.1](07-integrations.md#1161-cloud-computers-for-ai-agents)): Docker first, then E2B and Daytona.
@@ -170,7 +172,7 @@ Two lessons shape all of them. Most of an agent's cost is before the work (dupli
 
 Known gaps after the fixes, each planned:
 
-- `gm verify` can't decide a job gated on outputs a CI script computes. It marks the job "CI may skip it", and `verify: undecided_jobs: skip` leaves such jobs out.
+- `gm verify` can't decide a job gated on outputs a CI script computes. It marks the job "CI may skip it", and `undecided_jobs = "skip"` under `[verify]` leaves such jobs out.
 - An issue that names a deployable whose name several fit (six functions with the same word) gets a low-confidence answer listing them, the right one first, rather than its handler.
 
 Found by running the new features on 17 public repositories in 11 languages ([bench/features](../../bench/features/README.md)). Fixed since:
@@ -205,7 +207,7 @@ A second agent checked gittem's answers on the same kind of monorepo against gre
 | # | Request | What it does | Stage | Status |
 |---|---|---|---|---|
 | R10 | **Notes that start themselves** | The notes layer is empty until someone writes, so it gives nothing on day one. Draft notes from what the repository already says: the reason in the commits and pull requests that shaped a symbol, review threads that ended in a change, and an agent's own finding when it fixes something surprising. A person or the agent accepts each draft. | 1, 2 | planned |
-| R11 | **The repository's own checks, run** | From the checks it finds (pre-commit, type checkers, check scripts), draft `kind: command` entries for `.gittem/checks.yaml`, and have `gm verify` run pre-commit on the changed files. | 1 | done: `gm check`, `check_changes` and the Checks page draft them; `gm verify` runs command checks and the pre-commit hooks |
+| R11 | **The repository's own checks, run** | From the checks it finds (pre-commit, type checkers, check scripts), draft `kind = "command"` entries for `gittem.toml`, and have `gm verify` run pre-commit on the changed files. | 1 | done: `gm check`, `check_changes` and the Checks page draft them; `gm verify` runs command checks and the pre-commit hooks |
 | R12 | **Uses outside code** | Names used in templates (`{{ user.get_short_name }}`), config files and SQL, as uses of the symbol, with the language they're in. | 1 | done: `find_references` lists them by kind, and counts the docs that name it |
 | R13 | **Data flow** | Where a value comes from and where it goes, within a function and across calls: from a request's input to a query or a response, from a setting to its uses. | 2 | planned |
 | R14 | **Explore without identifiers** | Plain-language questions find code that uses other words for the same thing (a report's time zone, where the code says `localTime(at, zone)`). Splitting compound words is the first step; matching by meaning needs a local model. | 2 | open |
@@ -220,7 +222,7 @@ Large repositories end up writing their own guards: rules that read the code's s
 
 | # | Item | What it does | Stage | Status |
 |---|---|---|---|---|
-| I15 | **Rules on code structure** ([#69](https://github.com/picolayer/gittem/issues/69)) | A `code` kind in `.gittem/checks.yaml` that takes an ast-grep rule, in every language gittem parses, and runs the rules a repository already has in `sgconfig.yml`. Agents hear about a violation from `check_changes`, without a script of the team's own. | 1 | built |
+| I15 | **Rules on code structure** ([#69](https://github.com/picolayer/gittem/issues/69)) | A `code` kind in `gittem.toml` that takes an ast-grep rule, in every language gittem parses, and runs the rules a repository already has in `sgconfig.yml`. Agents hear about a violation from `check_changes`, without a script of the team's own. | 1 | built |
 | I16 | **Known violations that can only shrink** ([#70](https://github.com/picolayer/gittem/issues/70)) | The ratchet of [§10.1](06-repo-health.md#101-enforced-repo-structure-e1): a rule can be an `error` from day one, with today's violations recorded and new ones failing. A check that covers no files, an exemption nobody needs and a rule that misses its own example are reported. Drafted checks say how many violations they find today. | 1 | built |
 | I17 | **Changes a merge drops** ([#71](https://github.com/picolayer/gittem/issues/71)) | Warns when a branch deletes or mostly rewrites a file its base changed since the branch started, also after the base was merged in, when `gm base` has nothing left to say. | 1 | built |
 | I18 | **Gaps in CI, before they let something through** ([#72](https://github.com/picolayer/gittem/issues/72)) | Source files whose change starts no job, filters that match nothing, and workflow steps that are unsafe or never run. `gm ci escapes` finds these after the fact. | 1 | built |

@@ -1,9 +1,9 @@
 //! `gm init` (start a new project) and `gm onboard` (bring an existing repository into gittem).
 //!
 //! Onboarding reads what the repository already has (languages, tests, CI, agent rules, services,
-//! its GitHub origin), writes `.gittem/project.yaml` and registers the project with a hub, so the
+//! its GitHub origin), writes `gittem.toml` and registers the project with a hub, so the
 //! code index, impact analysis, checks and the GitHub view work without any other setup. It never
-//! touches existing files: only `.gittem/project.yaml` is written, and only if it isn't there.
+//! touches existing files: only `gittem.toml` is written, and only if it isn't there.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -12,7 +12,7 @@ use std::time::Instant;
 use crate::git;
 use serde::Serialize;
 
-pub const PROJECT_FILE: &str = ".gittem/project.yaml";
+pub const PROJECT_FILE: &str = crate::config::FILE;
 
 #[derive(Debug, Serialize)]
 pub struct Report {
@@ -37,7 +37,7 @@ pub struct Report {
     pub has_checks: bool,
     pub services: BTreeMap<String, usize>,
     pub service_links: usize,
-    /// What was written (`.gittem/project.yaml`), empty with --dry-run or when it existed.
+    /// What was written (`gittem.toml`), empty with --dry-run or when it existed.
     pub wrote: Vec<String>,
     /// The hub the project was added to, or why not.
     pub hub: Option<String>,
@@ -206,7 +206,7 @@ pub async fn onboard(path: &Path, name: Option<String>, dry_run: bool, hub: &Hub
             .map(|r| r.findings.iter().filter(|f| f.severity == "warning").count())
             .unwrap_or(0),
         suggested_checks: rules.as_ref().map(|r| r.suggested_checks.len()).unwrap_or(0),
-        has_checks: root.join(crate::checks::CONFIG_PATH).is_file(),
+        has_checks: crate::checks::load_at(&root, None).found,
         services: topo_units,
         service_links: topo_links,
         wrote: vec![],
@@ -214,9 +214,8 @@ pub async fn onboard(path: &Path, name: Option<String>, dry_run: bool, hub: &Hub
         next: vec![],
     };
 
-    if !dry_run && !root.join(PROJECT_FILE).exists() {
-        std::fs::create_dir_all(root.join(".gittem"))?;
-        std::fs::write(root.join(PROJECT_FILE), project_yaml(&report))?;
+    if !dry_run && !crate::config::any(&root) {
+        std::fs::write(root.join(PROJECT_FILE), settings(&report.name))?;
         report.wrote.push(PROJECT_FILE.into());
     }
     if !dry_run {
@@ -231,7 +230,7 @@ pub async fn onboard(path: &Path, name: Option<String>, dry_run: bool, hub: &Hub
 pub async fn init(path: &Path, name: Option<String>, hub: &HubTarget) -> anyhow::Result<(Init, Report)> {
     std::fs::create_dir_all(path)?;
     let root = std::fs::canonicalize(path)?;
-    if root.join(PROJECT_FILE).exists() {
+    if crate::config::any(&root) {
         return Ok((Init::AlreadyProject, onboard(&root, name, false, hub).await?));
     }
     let existing = git::read_trimmed(&root, &["rev-parse", "HEAD"]).is_some()
@@ -246,7 +245,6 @@ pub async fn init(path: &Path, name: Option<String>, hub: &HubTarget) -> anyhow:
     let name = name.unwrap_or_else(|| {
         root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into())
     });
-    std::fs::create_dir_all(root.join(".gittem"))?;
     let write = |rel: &str, body: String| -> anyhow::Result<bool> {
         let p = root.join(rel);
         if p.exists() {
@@ -257,14 +255,7 @@ pub async fn init(path: &Path, name: Option<String>, hub: &HubTarget) -> anyhow:
     };
     let mut wrote = Vec::new();
     for (rel, body) in [
-        (
-            PROJECT_FILE,
-            format!(
-                "# gittem project settings. Docs: https://gittem.com/docs/reference/config/\nversion: 1\nname: {}\ndefault_branch: main\n",
-                yaml_str(&name)
-            ),
-        ),
-        (crate::checks::CONFIG_PATH, CHECKS_TEMPLATE.to_string()),
+        (PROJECT_FILE, format!("{}{CHECKS_TEMPLATE}", settings(&name))),
         ("AGENTS.md", AGENTS_TEMPLATE.replace("{name}", &name)),
         (".gitignore", ".gittem/cache/\n".to_string()),
     ] {
@@ -283,17 +274,15 @@ pub async fn init(path: &Path, name: Option<String>, hub: &HubTarget) -> anyhow:
     Ok((Init::Created, report))
 }
 
-const CHECKS_TEMPLATE: &str = "# Enforced rules: checked by `gm check` (git hook / CI), the hub and the `check_changes`
-# MCP tool, so agents fix violations before they finish. Add rules as the project grows.
-version: 1
-# base: develop   # what \"the change\" is measured against (default: the base branch, see `gm base`)
-
-checks: []
-  # - id: no-console-log
-  #   description: No console.log in app code
-  #   kind: forbid_pattern
-  #   pattern: 'console\\.log\\('
-  #   paths: 'src/**/*.{ts,tsx}'
+const CHECKS_TEMPLATE: &str = "
+# Enforced rules: checked by `gm check` (git hook / CI), the hub and the `check_changes` MCP tool,
+# so agents fix violations before they finish. Add rules as the project grows.
+# [[checks]]
+# id = \"no-console-log\"
+# description = \"No console.log in app code\"
+# kind = \"forbid_pattern\"
+# pattern = 'console\\.log\\('
+# paths = \"src/**/*.{ts,tsx}\"
 ";
 
 const AGENTS_TEMPLATE: &str = "# {name}
@@ -307,41 +296,19 @@ Instructions for coding agents (Claude Code, Codex, Cursor, …). Keep them shor
 
 ## Rules
 
-- Run `gm check` before finishing: it enforces `.gittem/checks.yaml`.
+- Run `gm check` before finishing: it enforces the checks in `gittem.toml`.
 - Commands that need secrets (API keys, database passwords) run through `gm run -- <command>`. Never create `.env` files or ask for secret values.
 - Start the API, web app or workers with `gm services start <name>` (or the `local_services` MCP tool) instead of running them yourself, and stop what you started when you're done.
 - Need a worktree of your own? Use `gm worktree new <branch>` (or the `worktrees` MCP tool), not `git worktree add`: it comes with packages installed and its own service ports. Remove it with `gm worktree rm` when the work has landed.
 ";
 
-fn yaml_str(s: &str) -> String {
-    if s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') {
-        s.to_string()
-    } else {
-        format!("{s:?}")
-    }
-}
-
-fn project_yaml(r: &Report) -> String {
-    let mut s = String::from(
-        "# gittem project settings, written by `gm onboard`. Docs: https://gittem.com/docs/reference/config/\nversion: 1\n",
-    );
-    s += &format!("name: {}\n", yaml_str(&r.name));
-    if let Some(b) = &r.git.default_branch {
-        s += &format!("default_branch: {}\n", yaml_str(b));
-    }
-    if let Some(o) = &r.origin {
-        s += &format!(
-            "# The forge stays the origin; gittem reads its pull requests, CI runs, issues and boards.\norigin:\n  provider: {}\n  repo: {}/{}\n",
-            o.provider, o.owner, o.name
-        );
-    }
-    if !r.test_frameworks.is_empty() {
-        s += "# Detected; `gm test --affected` picks the command per package.\ntests:\n";
-        for t in &r.test_frameworks {
-            s += &format!("  - {}\n", yaml_str(t));
-        }
-    }
-    s
+/// A new settings file.
+fn settings(name: &str) -> String {
+    let docs = "https://gittem.com/docs/reference/config/";
+    format!(
+        "# gittem's settings for this repository, for everyone. Docs: {docs}\nname = {}\n",
+        crate::config::quoted(name)
+    )
 }
 
 /// Add the project to a running hub (`POST /api/projects`). Returns what happened, for the report.
@@ -396,7 +363,7 @@ fn next_steps(r: &Report) -> Vec<String> {
     }
     if !r.has_checks && r.suggested_checks > 0 {
         n.push(format!(
-            "{} of your prose rules can be enforced: Agent rules → Checks writes .gittem/checks.yaml",
+            "{} of your prose rules can be enforced: Agent rules → Checks has them for gittem.toml",
             r.suggested_checks
         ));
     }
@@ -498,7 +465,7 @@ pub fn render(r: &Report, created: Option<Init>, dry_run: bool) -> String {
         &mut s,
         "checks",
         if r.has_checks {
-            ".gittem/checks.yaml".into()
+            "gittem.toml".into()
         } else {
             format!("none yet ({} suggested from your rules)", r.suggested_checks)
         },

@@ -60,7 +60,7 @@ pub fn new(checkout: &Path, id: &str, lang: Lang, description: &str) -> Result<P
     }
     let s = lang.stub();
     let yaml = format!(
-        "id: {id}\nversion: 0.1.0\ndescription: \"{description}\"\nruntime:\n  command: {}   # runs in this folder\npermissions:            # what it needs; a person reads this before trusting it\n  network: []           # hosts, like api.bookshop.example\n  secrets: []           # names from .gittem/secrets.yaml\n  repo: none            # none, read or write\nagent:\n  approval: {{}}          # tools a person approves each time an agent calls them: {{ deploy: required }}\n",
+        "id: {id}\nversion: 0.1.0\ndescription: \"{description}\"\nruntime:\n  command: {}   # runs in this folder\npermissions:            # what it needs; a person reads this before trusting it\n  network: []           # hosts, like api.bookshop.example\n  secrets: []           # names from gittem.toml\n  repo: none            # none, read or write\nagent:\n  approval: {{}}          # tools a person approves each time an agent calls them: {{ deploy: required }}\n",
         s.command
     );
     let fill = |t: &str| {

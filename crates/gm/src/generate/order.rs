@@ -75,6 +75,6 @@ fn cycle(left: &[usize], edges: &[Edge], all: &[Ready]) -> String {
     format!(
         "generators wait for each other: {}. Take a file out of one's `inputs` in `{}`.",
         says.join("; "),
-        super::CONFIG_FILE
+        super::CONFIG
     )
 }

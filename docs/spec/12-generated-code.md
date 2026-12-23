@@ -26,7 +26,7 @@ This builds on contracts and schemas ([§5.7](01-code-intelligence.md#57-contrac
 
 ### 18.1 Generators
 
-Generators are declared in `.gittem/generate.yaml`, or detected. Detection covers:
+Generators are declared in `gittem.toml`, or detected. Detection covers:
 
 - GraphQL Code Generator and StrawberryShake configs;
 - Prisma schemas;
@@ -35,28 +35,34 @@ Generators are declared in `.gittem/generate.yaml`, or detected. Detection cover
 
 Most repositories never write the file by hand.
 
-```yaml
-# .gittem/generate.yaml
-generators:
-  - name: db-models
-    run: uv run app codegen
-    inputs: ["migrations/**"]
-    outputs: ["src/app/db/models/"]
-    needs: [database]              # a local service: this worktree's own database, migrated
-  - name: graphql-schema
-    run: uv run app graphql-schema
-    inputs: ["src/app/graphql/**", "src/app/db/models/**"]
-    outputs: ["src/app/graphql/schema.graphql"]
-  - name: web-types
-    dir: web
-    run: pnpm codegen
-    inputs: ["../src/app/graphql/schema.graphql", "src/graphql/**/*.graphql"]
-    outputs: ["src/graphql/generated/"]
-  - name: billing-client
-    dir: web
-    run: pnpm codegen:billing --input {schema}
-    schema: { service: billing, path: /openapi.json }   # the branch's billing service, started locally
-    outputs: ["src/api/billing/"]
+```toml
+# gittem.toml
+[[generate.generators]]
+name = "db-models"
+run = "uv run app codegen"
+inputs = ["migrations/**"]
+outputs = ["src/app/db/models/"]
+needs = ["database"] # a local service: this worktree's own database, migrated
+
+[[generate.generators]]
+name = "graphql-schema"
+run = "uv run app graphql-schema"
+inputs = ["src/app/graphql/**", "src/app/db/models/**"]
+outputs = ["src/app/graphql/schema.graphql"]
+
+[[generate.generators]]
+name = "web-types"
+dir = "web"
+run = "pnpm codegen"
+inputs = ["../src/app/graphql/schema.graphql", "src/graphql/**/*.graphql"]
+outputs = ["src/graphql/generated/"]
+
+[[generate.generators]]
+name = "billing-client"
+dir = "web"
+run = "pnpm codegen:billing --input {schema}"
+schema = { service = "billing", path = "/openapi.json" } # the branch's billing service, started locally
+outputs = ["src/api/billing/"]
 ```
 
 The order comes from the files: `graphql-schema` reads what `db-models` writes, so it runs after. `gm generate` runs the generators whose inputs changed, in that order, and reports which files changed. It uses the same machinery as worktree setup steps: input hashes and declared outputs ([worktrees](../guide/worktrees.md#setup-steps)).

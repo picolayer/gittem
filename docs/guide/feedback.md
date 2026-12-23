@@ -70,10 +70,10 @@ The project's name, paths, file names, links and the branch are taken out, and o
 
 Issues go to gittem's own tracker. A team that wants to look at them first sets [its own](../reference/config.md#feedback):
 
-```yaml
-# .gittem/project.yaml
-feedback:
-  tracker: bookshop/dev-tools
+```toml
+# gittem.toml
+[feedback]
+tracker = "bookshop/dev-tools"
 ```
 
 ## Limits

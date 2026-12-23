@@ -20,7 +20,7 @@ pub struct Draft {
     pub url: String,
 }
 
-/// `feedback:` in .gittem/project.yaml.
+/// `[feedback]` in gittem.toml.
 #[derive(Deserialize, Default)]
 struct Settings {
     #[serde(default)]
@@ -35,7 +35,7 @@ struct ProjectFile {
 
 /// The GitHub repository a project's reports go to: `owner/repo`, gittem's own by default.
 pub fn tracker(root: Option<&Path>) -> Result<String, String> {
-    let y = root.and_then(|r| std::fs::read_to_string(r.join(".gittem/project.yaml")).ok()).unwrap_or_default();
+    let y = root.map(|r| crate::config::project(r, "feedback")).unwrap_or_default();
     let set = serde_yaml_ng::from_str::<ProjectFile>(&y).ok().and_then(|f| f.feedback).and_then(|f| f.tracker);
     let Some(t) = set else { return Ok(TRACKER.into()) };
     let name = |s: &str| {
@@ -45,7 +45,7 @@ pub fn tracker(root: Option<&Path>) -> Result<String, String> {
     };
     match t.split_once('/') {
         Some((owner, repo)) if name(owner) && name(repo) => Ok(t),
-        _ => Err(format!("feedback.tracker in .gittem/project.yaml is `{t}`: write owner/repo, on github.com")),
+        _ => Err(format!("feedback.tracker in gittem.toml is `{t}`: write owner/repo, on github.com")),
     }
 }
 

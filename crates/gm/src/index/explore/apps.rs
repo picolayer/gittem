@@ -4,7 +4,7 @@
 //! A package's folder holds its manifest: `package.json`, `pyproject.toml`, `setup.py`,
 //! `Cargo.toml`, `go.mod`, or a `.csproj`; a `.sln` makes the projects below it one app. A file
 //! belongs to the deepest such folder above it, else to the repository root. `explore.apps` in
-//! `.gittem/project.yaml` names the folders instead. Each language family in a folder is an app of
+//! `gittem.toml` names the folders instead. Each language family in a folder is an app of
 //! its own: the files a root folder collects (a Python package, scripts, a stray C# helper) don't
 //! make everything they touch one app. Two apps are linked when a file of one imports a file of
 //! the other (by name, for languages whose imports aren't resolved).

@@ -1,0 +1,117 @@
+# gittem's settings for gittem itself. Format: docs/reference/config.md
+
+# Enforced rules, checked by `gm check` (git hook / CI), the hub
+# (Agent context → Checks) and the `check_changes` MCP tool. Format: docs/reference/checks.md
+[[checks]]
+id = "no-console-log"
+description = "No console.log or console.debug in the web GUI (tests and tooling excepted)"
+kind = "forbid_pattern"
+pattern = 'console\.(log|debug)\('
+paths = "web/src/**/*.{ts,tsx}"
+except = ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}"]
+
+[[checks]]
+id = "web-no-palette-colors"
+description = "Status colors come from tokens (`text-destructive`), not from Tailwind's palette (`text-red-600`)"
+kind = "forbid_pattern"
+pattern = '\b(text|bg|border|ring|fill|stroke|from|via|to|outline|decoration)-(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b'
+paths = "web/src/**/*.{ts,tsx}"
+
+[[checks]]
+id = "web-no-literal-colors"
+description = "Components use the tokens in web/src/index.css, not literal colors"
+kind = "forbid_pattern"
+pattern = '\b(rgba?|hsla?|oklch)\(|-\[(#|rgb|hsl|oklch)'
+code_only = true
+paths = "web/src/**/*.{ts,tsx}"
+
+[[checks]]
+id = "web-use-button"
+description = "Use `Button`, or `Pressable` for something you press that isn't shaped like a button, instead of a raw <button>"
+kind = "forbid_pattern"
+pattern = '<(button|textarea)[\s>]'
+paths = "web/src/**/*.tsx"
+except = ["web/src/components/ui/**"]
+
+[[checks]]
+id = "design-md-is-current"
+description = "DESIGN.md lists the tokens and components the code has (`gm design --write`)"
+kind = "command"
+run = "gm design --check"
+paths = "web/src/{index.css,components/**}"
+
+[[checks]]
+id = "ui-kit-stays-generic"
+description = "Components never import from pages (pages compose components, not the other way round)"
+kind = "forbid_import"
+paths = "web/src/components/**"
+modules = ["web/src/pages"]
+aliases = { "@/" = "web/src/" }
+
+[[checks]]
+id = "rust-not-coupled-to-web"
+description = "Rust code in crates/ never imports or includes files from web/ (the GUI is embedded only from web/dist)"
+kind = "forbid_import"
+paths = "crates/**/*.rs"
+modules = ["web", "web/**"]
+
+[[checks]]
+id = "pnpm-only"
+description = "Use pnpm, not npm or yarn (no npm/yarn lockfiles)"
+kind = "forbid_file"
+paths = ["package-lock.json", "yarn.lock"]
+
+[[checks]]
+id = "no-dotenv"
+description = "Never commit .env files"
+kind = "forbid_file"
+paths = [".env", ".env.*"]
+except = ["**/.env.example"]
+
+[[checks]]
+id = "crate-manifest"
+description = "Every crate has a Cargo.toml"
+kind = "require_file"
+dirs = "crates/*"
+file = "Cargo.toml"
+
+[[checks]]
+id = "rust-module-docs"
+description = "Every Rust module starts with a //! doc comment saying what it is for"
+kind = "require_pattern"
+pattern = "^//!"
+within_lines = 1
+paths = "crates/**/src/**/*.rs"
+
+[[checks]]
+id = "file-size"
+description = "Keep source files under 1000 lines; split big modules"
+kind = "max_lines"
+max = 1000
+severity = "warn"
+paths = ["crates/**/*.rs", "web/src/**/*.{ts,tsx}"]
+
+[[checks]]
+id = "frozen-specs"
+description = "Released spec chapters are not edited in place; add a new chapter instead"
+kind = "immutable"
+severity = "warn"
+paths = "docs/spec/released/**"
+
+[[checks]]
+id = "clippy"
+description = "cargo clippy passes with no warnings"
+kind = "command"
+run = "cargo clippy --all-targets -- -D warnings"
+enabled = true
+
+[[checks]]
+id = "conventional-commits"
+description = "Commit messages follow Conventional Commits 1.0.0, `type(scope): description`; see CONTRIBUTING.md"
+kind = "commit_message"
+types = ["feat", "fix", "perf", "refactor", "docs", "test", "build", "ci", "chore", "style", "revert"]
+
+# `gm changelog release` sets the new version in these files (and gm's entry in Cargo.lock),
+# and the release is tagged v<version>.
+[release]
+files = ["crates/gm/Cargo.toml", "desktop/package.json", "plugins/gemini/gemini-extension.json"]

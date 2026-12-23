@@ -2,7 +2,7 @@
 //! per language. One place that diagnostics, `gm test`, coverage and `gm up` all read.
 //!
 //! Resolution, per language and job:
-//!   1. `tools:` in `.gittem/project.yaml` (a known tool name, or `off`);
+//!   1. `[tools]` in `gittem.toml` (a known tool name, or `off`);
 //!   2. what the repository already uses (dependencies and config files);
 //!   3. gittem's defaults: fast tools that work with no configuration (ruff, ty, tsc, biome,
 //!      clippy, dotnet build), offered by `gm up` to repositories that have none.
@@ -514,7 +514,7 @@ pub fn def(name: &str) -> Option<&'static ToolDef> {
     TOOLS.iter().find(|t| t.name == name)
 }
 
-/// `tools:` in project.yaml: language → job → tool name (or `off`).
+/// `[tools]` in gittem.toml: language → job → tool name (or `off`).
 #[derive(Debug, Default, Deserialize)]
 struct ProjectFile {
     #[serde(default)]
@@ -756,10 +756,7 @@ fn adder(root: &Path, unit: &str, lang: &str) -> &'static str {
 }
 
 pub fn resolve(root: &Path, languages: &BTreeMap<String, usize>) -> Toolchain {
-    let configured: ProjectFile = std::fs::read_to_string(root.join(crate::onboard::PROJECT_FILE))
-        .ok()
-        .and_then(|t| serde_yaml_ng::from_str(&t).ok())
-        .unwrap_or_default();
+    let configured: ProjectFile = serde_yaml_ng::from_str(&crate::config::project(root, "tools")).unwrap_or_default();
     let mut langs: BTreeMap<String, usize> = BTreeMap::new();
     for (l, n) in languages {
         let g = lang_of_index(l);

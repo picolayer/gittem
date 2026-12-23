@@ -1,5 +1,5 @@
 //! The repository's own checks, next to CI's steps: the `kind: command` checks in
-//! `.gittem/checks.yaml`, and its pre-commit hooks on the changed files when no workflow runs
+//! `gittem.toml`, and its pre-commit hooks on the changed files when no workflow runs
 //! them (projects that run them through pre-commit.ci, or only on developers' machines, would
 //! otherwise see their findings first after the push).
 
@@ -8,7 +8,7 @@ use std::path::Path;
 use super::{Plan, Step, Vars, filters};
 
 /// Where the steps come from, as their "workflow".
-const CHECKS: &str = ".gittem/checks.yaml";
+const CHECKS: &str = crate::config::FILE;
 
 /// The check that generated files are what their generators write.
 const GENERATED: &str = "generated files";

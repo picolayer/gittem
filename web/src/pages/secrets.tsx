@@ -87,8 +87,8 @@ export function SecretsPage() {
         <Unmanaged v={v} stages={v.stored ?? []} />
       ) : !v.configured ? (
         <EmptyState icon={KeyRoundIcon} title="No secrets set up here">
-          Add <Mono>.gittem/secrets.yaml</Mono> to say where the project's
-          secrets come from and what agents may use.{" "}
+          Add <Mono>[secrets]</Mono> in <Mono>gittem.toml</Mono> to say where
+          the project's secrets come from and what agents may use.{" "}
           <Mono>gm secrets import</Mono> proposes one from the script that
           writes your .env files today.{" "}
           <DocsLink path="guide/secrets.md">How</DocsLink>
@@ -127,8 +127,8 @@ function Unmanaged({
         ) : (
           <>
             These were synced from another checkout of this repo. This checkout
-            has no <Mono>.gittem/secrets.yaml</Mono>, so they can't be synced
-            from here.{" "}
+            has no <Mono>[secrets]</Mono> in <Mono>gittem.toml</Mono>, so they
+            can't be synced from here.{" "}
             <DocsLink path="guide/secrets.md">Add the policy</DocsLink>
           </>
         )}{" "}
@@ -261,10 +261,10 @@ function SecretsBody({
       ))}
       {v.agent_policy && v.differs.length > 0 && (
         <Warning>
-          This checkout's <Mono>.gittem/secrets.yaml</Mono> differs from the
-          policy agents use, in {v.differs.join(", ")}. This page shows what
-          agents get under theirs: {policyLabel(v.agent_policy)}. They use this
-          copy once it is merged
+          This checkout's <Mono>[secrets]</Mono> in <Mono>gittem.toml</Mono>{" "}
+          differs from the policy agents use, in {v.differs.join(", ")}. This
+          page shows what agents get under theirs: {policyLabel(v.agent_policy)}
+          . They use this copy once it is merged
           {v.policy_warnings.length === 0 && (
             <>
               , or trusted with <Mono>gm secrets trust</Mono>

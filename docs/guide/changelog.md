@@ -50,11 +50,13 @@ Public declarations count only in a library. In an application, `pub` and `expor
 | `*.csproj` | it builds an executable, a web app (`Microsoft.NET.Sdk.Web`) or tests |
 | `pyproject.toml` | it isn't built as a package (`package = false`, `package-mode = false`), is marked `Private :: Do Not Upload`, or installs commands (`[project.scripts]`) |
 
-A file with no manifest above it belongs to an application. Where the guess is wrong, say so in `.gittem/changelog.yaml`:
+A file with no manifest above it belongs to an application. Where the guess is wrong, say so in `gittem.toml`:
 
-```yaml
-libraries: [packages/sdk]        # count public declarations here as API
-applications: [services, tools]  # don't
+```toml
+# gittem.toml
+[changelog]
+libraries = ["packages/sdk"] # count public declarations here as API
+applications = ["services", "tools"] # don't
 ```
 
 ```
@@ -109,15 +111,15 @@ It prints the draft entry to start from. Internal changes need no entry. Run it 
 
 A release also:
 
-- sets the new version in the files listed under `release: files:` in `.gittem/project.yaml` (Cargo.toml, pyproject.toml, package.json, or any JSON file with a top-level `"version"`), and a Cargo package's entry in the workspace's Cargo.lock. Comments and formatting stay as they are. A file it can't set a version in stops the release before anything is written.
+- sets the new version in the files listed under `files` under `[release]` in `gittem.toml` (Cargo.toml, pyproject.toml, package.json, or any JSON file with a top-level `"version"`), and a Cargo package's entry in the workspace's Cargo.lock. Comments and formatting stay as they are. A file it can't set a version in stops the release before anything is written.
 - keeps the compare links at the end of `CHANGELOG.md` current, when it has them: `[Unreleased]: …/compare/v0.1.0...HEAD` moves to the new tag, and the new version gets its own link.
 - reads the commits since the last release tag as [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), and says so when they ask for a bigger version than the entries: a `feat!:` commit with no breaking entry, or `feat:` commits when the entries ask only for a patch. The entries still decide the version; the note tells you an entry is missing.
 
-```yaml
-# .gittem/project.yaml
-release:
-  files: [crates/app/Cargo.toml, web/package.json]
-  tag: v{version}        # the default
+```toml
+# gittem.toml
+[release]
+files = ["crates/app/Cargo.toml", "web/package.json"]
+tag = "v{version}" # the default
 ```
 
 ```
@@ -135,7 +137,7 @@ Pushing the tag is what publishes the release, when the project has a release wo
 
 ## Commit messages
 
-Entries say what a release means for users; commit messages say what each commit does. A project that wants its commits in the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) form adds a [`commit_message` check](../reference/checks.md#kinds) to `.gittem/checks.yaml`. `gm check` then checks a branch's commits, the `commit-msg` hook checks each message as it's written, and a release reads them for the cross-check above.
+Entries say what a release means for users; commit messages say what each commit does. A project that wants its commits in the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) form adds a [`commit_message` check](../reference/checks.md#kinds) to `gittem.toml`. `gm check` then checks a branch's commits, the `commit-msg` hook checks each message as it's written, and a release reads them for the cross-check above.
 
 ## Agents
 

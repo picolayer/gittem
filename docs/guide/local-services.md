@@ -1,6 +1,6 @@
 # Local services
 
-The long-running processes a checkout needs while you work: an API, a web app, a worker. You declare them once in `.gittem/services.yaml`. Then you, or an agent, start them by name, and the hub runs them with their secrets and keeps their recent output. Nobody pastes values or keeps a terminal tab open per service.
+The long-running processes a checkout needs while you work: an API, a web app, a worker. You declare them once in `gittem.toml`. Then you, or an agent, start them by name, and the hub runs them with their secrets and keeps their recent output. Nobody pastes values or keeps a terminal tab open per service.
 
 | | |
 |---|---|
@@ -11,24 +11,25 @@ The long-running processes a checkout needs while you work: an API, a web app, a
 
 ## Declaring them
 
-```yaml
-# .gittem/services.yaml (committed; no values)
-services:
-  api:
-    description: GraphQL API
-    run: uv run uvicorn app.main:app --reload --port $PORT
-    stage: development        # secrets it runs with (gm run --stage); leave out for none
-    port: 8000                # ready once this port answers; also set as $PORT
-  dashboard:
-    cwd: dashboard            # relative to the checkout
-    run: pnpm dev
-    stage: development        # inside dashboard/, gm run gives the dashboard's own set
-    port: 3000
-    depends_on: [api]         # started first, and waited for (up to a minute) when it has a port
-  worker:
-    run: uv run python -m worker
-    stage: development
-    env: { LOG_LEVEL: debug } # plain settings, not secrets
+```toml
+# gittem.toml
+[services.api]
+description = "GraphQL API"
+run = "uv run uvicorn app.main:app --reload --port $PORT"
+stage = "development" # secrets it runs with (gm run --stage); leave out for none
+port = 8000 # ready once this port answers; also set as $PORT
+
+[services.dashboard]
+cwd = "dashboard" # relative to the checkout
+run = "pnpm dev"
+stage = "development" # inside dashboard/, gm run gives the dashboard's own set
+port = 3000
+depends_on = ["api"] # started first, and waited for (up to a minute) when it has a port
+
+[services.worker]
+run = "uv run python -m worker"
+stage = "development"
+env = { LOG_LEVEL = "debug" } # plain settings, not secrets
 ```
 
 | Key | |

@@ -26,7 +26,7 @@ export interface CheckDef {
   except: string[]
   source: string | null
   enabled: boolean
-  /** Line of the check in .gittem/checks.yaml. */
+  /** Line of the check in gittem.toml. */
   line: number | null
   params: Record<string, unknown>
 }
@@ -59,7 +59,7 @@ export interface ExistingCheck {
   name: string
   run: string
   from: string
-  yaml: string
+  toml: string
 }
 
 export interface CheckReport {
@@ -107,7 +107,7 @@ export interface SuggestedCheck {
   id: string
   kind: CheckKind
   confidence: "high" | "medium"
-  yaml: string
+  toml: string
   explain: string
   /** What breaks the draft on the whole repository today; null where it wasn't run. */
   today: { violations: number; files: number; advice: string } | null

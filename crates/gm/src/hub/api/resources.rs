@@ -94,7 +94,7 @@ pub(super) async fn resources(State(hub): State<SharedHub>) -> Response {
     match tokio::task::spawn_blocking(move || (h.resources.view(true), h.resources.config_error())).await {
         Ok((list, error)) => {
             let text = text(&list, error.as_deref());
-            let file = crate::sysdetect::gittem_dir().join(crate::resources::FILE);
+            let file = crate::config::user_file(&crate::sysdetect::gittem_dir());
             Json(json!({ "resources": list, "config_error": error, "config_file": file, "text": text })).into_response()
         }
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),

@@ -461,7 +461,7 @@ impl Manager {
             } else if d.start.is_empty() {
                 format!("{} isn't running, and gittem can't start it here: it's started outside gittem.", d.title)
             } else {
-                format!("{} isn't running, and gittem is set not to start it (`manage: never`).", d.title)
+                format!("{} isn't running, and gittem is set not to start it (`manage = \"never\"`).", d.title)
             };
             return finish(r, &d, t0);
         }

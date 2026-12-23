@@ -227,7 +227,7 @@ pub(super) fn stop(
                 key: format!("owed:{:x}", hash(&owed.join("|"))),
                 kind: "checks",
                 text: format!("Still open for this change: {}", owed.join("; ")),
-                reason: "rules in .gittem/checks.yaml about what a change comes with; for an exception, \
+                reason: "rules in gittem.toml about what a change comes with; for an exception, \
                          `gittem-allow: <id> <reason>` in the file named"
                     .into(),
             });

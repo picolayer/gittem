@@ -417,7 +417,7 @@ pub struct Repeated {
     pub shared: Vec<String>,
     /// The newest one's lesson, as a rule to write down.
     pub rule: String,
-    /// A check for `.gittem/checks.yaml`, when a machine can verify the rule.
+    /// A check for `gittem.toml`, when a machine can verify the rule.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<String>,
 }
@@ -474,7 +474,7 @@ pub fn repeated(notes: &[Note]) -> Vec<Repeated> {
         }
         if ids.len() > 1 {
             let rule = n.text.lines().skip(1).find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
-            let check = crate::checks::suggest::draft(&rule, "", None).map(|d| d.yaml);
+            let check = crate::checks::suggest::draft(&rule, "", None).map(|d| d.toml);
             out.push(Repeated { lessons: ids, shared: shared.into_values().collect(), rule, check });
         }
     }
@@ -489,7 +489,7 @@ impl Repeated {
             self.shared.iter().take(5).cloned().collect::<Vec<_>>().join(", "),
             self.lessons.iter().map(|l| format!("`{l}`")).collect::<Vec<_>>().join(", "),
             self.rule,
-            self.check.as_ref().map_or(String::new(), |c| format!("\nand a check, in .gittem/checks.yaml:\n{c}"))
+            self.check.as_ref().map_or(String::new(), |c| format!("\nand a check, in gittem.toml:\n{c}"))
         )
     }
 }

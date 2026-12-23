@@ -7,7 +7,7 @@ Before a change is called done, gittem checks it the way the team and CI would: 
 | GUI | **Agents → Agent context → Checks** (`/context?tab=checks`) and **Toolchain**; on **Work → Worktrees**, an open row's new type and lint errors and its verified result |
 | CLI | [`gm check`](../reference/cli.md#gm-check), [`gm diag`](../reference/cli.md#gm-diag), [`gm tools`](../reference/cli.md#gm-tools), [`gm verify`](../reference/cli.md#gm-verify), [`gm verified`](../reference/cli.md#gm-verified), [`gm ci verified`](../reference/cli.md#gm-ci-verified) |
 | MCP | [`check_changes`](../reference/mcp.md#check_changes), [`diagnostics`](../reference/mcp.md#diagnostics), [`verify`](../reference/mcp.md#verify), `project_tools` and `verified` ([tools made of commands](../reference/mcp.md#tools-made-of-commands)) |
-| API | [`GET /api/checks`](../reference/api.md#enforced-rules-gittemchecksyaml), [`GET /api/diagnostics`, `GET /api/tools`](../reference/api.md#toolchain-diagnostics-and-coverage), [`POST /api/verify`, `GET /api/verified`](../reference/api.md#verified-results-apiverify-apiverified) |
+| API | [`GET /api/checks`](../reference/api.md#enforced-rules), [`GET /api/diagnostics`, `GET /api/tools`](../reference/api.md#toolchain-diagnostics-and-coverage), [`POST /api/verify`, `GET /api/verified`](../reference/api.md#verified-results-apiverify-apiverified) |
 
 ## Which check answers what
 
@@ -30,23 +30,24 @@ gm verify                 # run it here, before the push
 
 An agent calls `check_changes` before it says it's done and fixes every `error`, reads `diagnostics` after editing, and calls `verify` before it pushes. Its hooks also tell it about failing rules and new type errors when it stops ([context hooks](agents.md#context-without-asking)).
 
-## Enforced rules: `.gittem/checks.yaml`
+## Enforced rules: `gittem.toml`
 
-A rule in `CLAUDE.md` or `AGENTS.md` is a sentence an agent can skip. A rule in `.gittem/checks.yaml` is checked on every change, whoever made it. Each check has an `id`, a `description` (the rule in words), a `kind`, the `paths` it applies to, and a `severity`: `error` fails the check, `warn` only reports.
+A rule in `CLAUDE.md` or `AGENTS.md` is a sentence an agent can skip. A rule in `gittem.toml` is checked on every change, whoever made it. Each check has an `id`, a `description` (the rule in words), a `kind`, the `paths` it applies to, and a `severity`: `error` fails the check, `warn` only reports.
 
-```yaml
-# .gittem/checks.yaml
-version: 1
-checks:
-  - id: no-console-log
-    description: No console.log or console.debug in the web GUI (tests and tooling excepted)
-    kind: forbid_pattern
-    pattern: 'console\.(log|debug)\('
-    paths: 'web/src/**/*.{ts,tsx}'
-    except: ['**/*.test.{ts,tsx}', '**/*.spec.{ts,tsx}']
-  - id: conventional-commits
-    description: Commit messages follow Conventional Commits 1.0.0
-    kind: commit_message
+```toml
+# gittem.toml
+[[checks]]
+id = "no-console-log"
+description = "No console.log or console.debug in the web GUI (tests and tooling excepted)"
+kind = "forbid_pattern"
+pattern = 'console\.(log|debug)\('
+paths = "web/src/**/*.{ts,tsx}"
+except = ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}"]
+
+[[checks]]
+id = "conventional-commits"
+description = "Commit messages follow Conventional Commits 1.0.0"
+kind = "commit_message"
 ```
 
 | Kind | Use it for |
@@ -148,15 +149,15 @@ The **Checks** tab has the same three snippets, ready to copy.
 
 ### When there is no checks file
 
-No checks file means nothing was checked, and gittem doesn't call that a pass: `check_changes` answers `"ok": null` and `"checked": 0`. It lists the checks the repository already runs some other way under `repository_checks`, each with the command and a `yaml` draft of a `kind: command` check that runs it. gittem finds pre-commit hooks; ty, mypy, pyright and ruff configured in `pyproject.toml` (through `uv run` when there is a `uv.lock`); a `package.json`'s `lint` and `typecheck` scripts; clippy; golangci-lint; `make lint`; and scripts named `check_*`, `lint_*` or `verify_*` at the top level or in `scripts/`, `tools/`, `bin/` or `ci/`. `gm check` prints the same:
+No checks file means nothing was checked, and gittem doesn't call that a pass: `check_changes` answers `"ok": null` and `"checked": 0`. It lists the checks the repository already runs some other way under `repository_checks`, each with the command and a `yaml` draft of a `kind = "command"` check that runs it. gittem finds pre-commit hooks; ty, mypy, pyright and ruff configured in `pyproject.toml` (through `uv run` when there is a `uv.lock`); a `package.json`'s `lint` and `typecheck` scripts; clippy; golangci-lint; `make lint`; and scripts named `check_*`, `lint_*` or `verify_*` at the top level or in `scripts/`, `tools/`, `bin/` or `ci/`. `gm check` prints the same:
 
 ```text
 $ gm check
-gm check: no .gittem/checks.yaml in ~/src/gittem: nothing was checked, so this is not a pass
+gm check: no checks in ~/src/gittem: nothing was checked, so this is not a pass
 This repository's own checks, to run yourself:
   clippy                       cargo clippy --all-targets -- -D warnings   (Cargo.toml)
 
-As checks `gm verify` runs, to paste into .gittem/checks.yaml:
+As checks `gm verify` runs, to paste into gittem.toml:
 
 checks:
   - id: clippy
@@ -165,7 +166,7 @@ checks:
     run: 'cargo clippy --all-targets -- -D warnings'
 ```
 
-The **Checks** tab shows them under **This repository's own checks**, with **Copy as checks.yaml**. It also drafts a check for each prose rule in the agents' instruction files that a machine can verify ("use pnpm, not npm", "never edit migrations", "keep files under 400 lines"), under **Prose rules that could be enforced**. A prose rule counts as enforced once a check's `source` names its file and line, or its `description` says the same thing ([suggestions](../reference/checks.md#suggestions-from-prose-rules)).
+The **Checks** tab shows them under **This repository's own checks**, with **Copy for gittem.toml**. It also drafts a check for each prose rule in the agents' instruction files that a machine can verify ("use pnpm, not npm", "never edit migrations", "keep files under 400 lines"), under **Prose rules that could be enforced**. A prose rule counts as enforced once a check's `source` names its file and line, or its `description` says the same thing ([suggestions](../reference/checks.md#suggestions-from-prose-rules)).
 
 ## Type and lint errors: `gm diag` and `diagnostics`
 
@@ -188,11 +189,11 @@ Checks after an edit stay out of your way:
 
 A check you or an agent asks for runs at full speed.
 
-`all: true` also lists warnings. `GITTEM_DIAGNOSTICS=off` for the hub, or `diagnostics: off` in `.gittem/project.yaml`, stops the automatic checks; `gm diag` and `diagnostics` still check on request.
+`all: true` also lists warnings. `GITTEM_DIAGNOSTICS=off` for the hub, or `diagnostics = "off"` in `gittem.toml`, stops the automatic checks; `gm diag` and `diagnostics` still check on request.
 
 ## The project's toolchain: `gm tools`
 
-`gm diag`, `gm coverage` and the hub's checks after an edit run the project's own tools. `gm tools` shows which, per language and job. Each comes from `tools:` in [`.gittem/project.yaml`](../reference/cli.md#project-settings-gittemprojectyaml) if set, else from what the repository already uses, else from gittem's defaults for a language the repository is built in. A missing tool comes with its install command. In gittem:
+`gm diag`, `gm coverage` and the hub's checks after an edit run the project's own tools. `gm tools` shows which, per language and job. Each comes from `[tools]` in [`gittem.toml`](../reference/cli.md#project-settings) if set, else from what the repository already uses, else from gittem's defaults for a language the repository is built in. A missing tool comes with its install command. In gittem:
 
 ```text
 $ gm tools
@@ -208,7 +209,7 @@ The **Toolchain** tab and the `project_tools` tool show the same list.
 
 ## `gm verify`: what CI would run, run here
 
-`gm verify` reads the repository's GitHub Actions workflows and keeps the jobs a pull request with this change would start: workflows that run on pull requests or on pushes to any branch, whose path filters the change matches. Lint and type checks run as CI writes them. Test steps are narrowed to the tests the change reaches, as [`gm test`](tests.md) selects them. Then come the repository's own checks: the `kind: command` checks in `.gittem/checks.yaml` whose `paths` the change touches, and its pre-commit hooks on the changed files when no workflow runs them. Everything left out is listed with its reason. `--plan` shows the plan without running anything:
+`gm verify` reads the repository's GitHub Actions workflows and keeps the jobs a pull request with this change would start: workflows that run on pull requests or on pushes to any branch, whose path filters the change matches. Lint and type checks run as CI writes them. Test steps are narrowed to the tests the change reaches, as [`gm test`](tests.md) selects them. Then come the repository's own checks: the `kind = "command"` checks in `gittem.toml` whose `paths` the change touches, and its pre-commit hooks on the changed files when no workflow runs them. Everything left out is listed with its reason. `--plan` shows the plan without running anything:
 
 ```text
 $ gm verify --plan
@@ -224,7 +225,7 @@ ci.yml · gittem checks
   run    ./target/debug/gm check --base "$BASE"
   run    ./target/debug/gm changelog check --base "$BASE"
 
-.gittem/checks.yaml · clippy
+gittem.toml · clippy
   check  cargo clippy --all-targets -- -D warnings
 
 Left out:
@@ -274,8 +275,8 @@ It exits `0` for a valid passing result, `1` for a failed or invalid one, and `2
 
 A pull request whose commit a trusted hub verified doesn't need CI to run the same steps again. To let CI skip them:
 
-1. Trust the hub: `gm verified --key >> .gittem/verified-keys` prints the hub's public key as a line (`<key>  user@host`). Review and merge it like any change.
-2. Say where skips are allowed, in `.gittem/ci.yaml` on the base branch: `verified_skips: [main]` lets pull requests into `main` skip, and `full_suite: ["release/*"]` never skips for those.
+1. Trust the hub: `gm verified --key` prints the hub's public key as a line (`<key>  user@host`). Add it to `trusted_keys` under `[ci]` in `gittem.toml`. Review and merge it like any change.
+2. Say where skips are allowed, in `gittem.toml` on the base branch: `verified_skips = ["main"]` lets pull requests into `main` skip, and `full_suite = ["release/*"]` never skips for those.
 3. Publish the result with the push: `gm verify --record --publish` posts the commit status `gittem/verified` and pushes the signed record as `refs/gittem/verified/<commit>`.
 4. In each job, with `gm` on the runner's `PATH`, ask before the steps:
 
@@ -294,7 +295,7 @@ verified, skipping: verified on ana@build-box at 2026-12-20T14:02:11Z: 3 steps p
 not verified, running: CI runs a different tree than the one verified: the base moved since 5e1f0c3a9b27 was verified. Rebase or merge, verify again and push
 ```
 
-A job is skipped only when the record is for the pull request's head and its signature checks out, the signing key is in `.gittem/verified-keys` on the base commit (never on the change itself), CI checked out exactly the verified tree, `.gittem/ci.yaml` on the base allows it, and the record holds this job with these matrix values and every step passed. Pushes never skip, so the full suite still runs on the default branch. `GITTEM_VERIFIED=off` turns it off. [`gm ci escapes`](ci.md#what-the-prs-checks-missed-gm-ci-escapes) shows what that full suite caught and the pull requests' checks didn't.
+A job is skipped only when the record is for the pull request's head and its signature checks out, the signing key is in `trusted_keys` in `gittem.toml` on the base commit (never on the change itself), CI checked out exactly the verified tree, `[ci]` in `gittem.toml` on the base allows it, and the record holds this job with these matrix values and every step passed. Pushes never skip, so the full suite still runs on the default branch. `GITTEM_VERIFIED=off` turns it off. [`gm ci escapes`](ci.md#what-the-prs-checks-missed-gm-ci-escapes) shows what that full suite caught and the pull requests' checks didn't.
 
 ## In the GUI
 
@@ -302,7 +303,7 @@ A job is skipped only when the record is for the pull request's head and its sig
 
 - **Whole tree** or **This change vs main**, and **Run checks** to run them again.
 - One row per check: its status (pass, fail, warning, skipped, planned for `command` checks, or disabled), its kind, paths and source. A failing row opens to every violation with its file, line and excerpt.
-- Problems in `.gittem/checks.yaml` itself, with their line.
+- Problems in `gittem.toml` itself, with their line.
 - Without a checks file: **This repository's own checks** and **Prose rules that could be enforced**, as YAML to copy.
 - The pre-commit hook, the commit-message hook and the CI lines.
 
@@ -310,10 +311,10 @@ A job is skipped only when the record is for the pull request's head and its sig
 
 ## Limits
 
-- `gm check` and `check_changes` never run commands. `kind: command` checks run only in `gm verify`.
+- `gm check` and `check_changes` never run commands. `kind = "command"` checks run only in `gm verify`.
 - `forbid_import` reads imports line by line for Rust, TypeScript and JavaScript, Python and Go. Imports in other languages aren't checked.
 - `check_changes` checks the agent's own checkout, a linked worktree included. The **Checks** tab, and `GET /api/checks` without `cwd`, check the checkout the hub serves (the folder added to the hub).
-- `gm verify` reads GitHub Actions workflows only. Without them, it runs the repository's own checks. A job that runs on Windows, uses `services:` (unless `verify: services: true` and each port is open here), or has a matrix CI computes doesn't run here, and the plan says so.
+- `gm verify` reads GitHub Actions workflows only. Without them, it runs the repository's own checks. A job that runs on Windows, uses `services:` (unless `services = true` under `[verify]` and each port is open here), or has a matrix CI computes doesn't run here, and the plan says so.
 - `--publish` posts the commit status on github.com only.
 - The signature shows which hub made a result and that nobody edited it since. It doesn't stop a process running as the same OS user from reading the hub's key.
 
@@ -323,7 +324,7 @@ Worked examples: [from an issue to a merged pull request](../walkthroughs/fix-a-
 
 An API client, protobuf code or database models are written by a generator, from a schema someone changes. Forget to run it and CI fails; edit the output by hand and the next run undoes it.
 
-- **`gm generate`** runs the generators your change needs and no others, each after the ones whose output it reads, and says which files they wrote. It recognizes buf, sqlc, GraphQL Code Generator, OpenAPI clients and Prisma from their configuration; declare the rest in [`.gittem/generate.yaml`](../reference/config.md#generateyaml) with a command, inputs and outputs.
+- **`gm generate`** runs the generators your change needs and no others, each after the ones whose output it reads, and says which files they wrote. It recognizes buf, sqlc, GraphQL Code Generator, OpenAPI clients and Prisma from their configuration; declare the rest in [`gittem.toml`](../reference/config.md#generate) with a command, inputs and outputs.
 - **`gm generate --check`** changes nothing and names what's out of date, with the generator. Use it in CI. [`gm verify`](../reference/cli.md#gm-verify) runs it before the push when the change reaches a generator.
 - **`gm check`** names a [generated file edited by hand](../reference/checks.md#generated-files), its generator and what to change instead.
 

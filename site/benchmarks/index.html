@@ -570,7 +570,7 @@
       <h3>Whether a pull request is ready, and whether a change broke a test</h3>
       <p>On 15 open pull requests of five public repositories, <code>ready</code>'s verdict agreed with GitHub's merge state wherever GitHub's answer doesn't depend on who asks: conflicts, drafts, required reviews and the one clean pull request. <code>failures</code> matched GitHub's CI on all five: on prometheus, whose <code>main</code> was red, it said the test had failed on the base already.</p>
       <div class="behind"><b>Where gittem is behind</b><ul>
-        <li>On a repository with no required checks (vuejs/core), any failing check makes a pull request "not ready", where GitHub says it can be merged. A <code>ready:</code> block in <code>.gittem/project.yaml</code> changes that.</li>
+        <li>On a repository with no required checks (vuejs/core), any failing check makes a pull request "not ready", where GitHub says it can be merged. A <code>[ready]</code> block in <code>.gittem/project.yaml</code> changes that.</li>
         <li>These read live GitHub state, which changes by the hour.</li>
       </ul></div>
       <p class="rerun">Rerun: <code>python3 bench/features/run.py --feature ready --feature failures</code> (<a href="https://github.com/picolayer/gittem/tree/main/bench/features">bench/features</a>).</p>

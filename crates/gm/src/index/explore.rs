@@ -279,7 +279,7 @@ pub struct Explored {
     pub not_found: Vec<String>,
 }
 
-/// `explore:` in .gittem/project.yaml, for repositories whose layout gittem can't tell.
+/// `[explore]` in gittem.toml, for repositories whose layout gittem can't tell.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
@@ -298,7 +298,7 @@ impl Settings {
             #[serde(default)]
             explore: Option<Settings>,
         }
-        let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
+        let y = crate::config::project(root, "explore");
         serde_yaml_ng::from_str::<ProjectFile>(&y).ok().and_then(|f| f.explore).unwrap_or_default()
     }
 

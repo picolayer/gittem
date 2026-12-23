@@ -37,7 +37,7 @@ export interface FeedbackCount {
   kind: string
   tool: boolean
   label: string
-  /** The setting in .gittem/project.yaml that turns it off, when there is one. */
+  /** The setting in gittem.toml that turns it off, when there is one. */
   setting: string | null
   /** None for a tool: what it answers isn't counted. */
   given: number | null

@@ -71,21 +71,23 @@ Lockfiles read: `uv.lock`, pinned `requirements*.txt`, `Cargo.lock`, `pnpm-lock.
 
 Each package gets an SPDX license from the lockfile, the installed metadata (or the LICENSE file the package ships), the local Cargo, Go or NuGet caches, or else the registry, down to the package's own npm or PyPI manifest when the registry index can't name it. Licenses are classed as public domain, permissive, weak copyleft (LGPL, MPL, EPL), strong copyleft (GPL), network copyleft (AGPL), restricted (SSPL, BUSL, FSL, Elastic, PolyForm, CC-BY-NC) or unknown.
 
-Each package is checked against the project's own license (from LICENSE, `Cargo.toml`, `pyproject.toml` or `package.json`) and an optional `.gittem/licenses.yaml`:
+Each package is checked against the project's own license (from LICENSE, `Cargo.toml`, `pyproject.toml` or `package.json`) and an optional `[licenses]` section in `gittem.toml`:
 
-```yaml
-project: MIT              # if no LICENSE file says it
-distribution: distributed # distributed (default) | saas | internal
-allow: [MIT, Apache-2.0, BSD-3-Clause, ISC]  # optional: anything else is an error
-deny: [AGPL-3.0-only]
-ignore: [some-package]    # reviewed exceptions (names or purls)
+```toml
+# gittem.toml
+[licenses]
+project = "MIT" # if no LICENSE file says it
+distribution = "distributed" # distributed (default) | saas | internal
+allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "ISC"] # optional: anything else is an error
+deny = ["AGPL-3.0-only"]
+ignore = ["some-package"] # reviewed exceptions (names or purls)
 ```
 
 Errors include strong copyleft in a non-GPL project that ships, network copyleft outside an AGPL project, restricted terms, and denied or not-allowed licenses. Dev-only packages are one step softer. The full rules are in the [API reference](../reference/api.md#dependencies-apideps). This is guidance, not legal advice.
 
 ### Vulnerabilities and freshness
 
-For public-registry packages only (never your private ones), the hub looks up release date, latest version, deprecation and source repo on [deps.dev](https://deps.dev), and known vulnerabilities on [OSV](https://osv.dev), matched to the exact version, with the version that fixes it. Each vulnerable package says which lockfiles pin it, who requires it, and what it exposes: `runtime` (it ships), `dev` (development only) or `prototype` (only pinned in prototype, example or demo folders, or in a pnpm workspace only for its packages there; set which folders those are with `deps.prototypes` in `.gittem/project.yaml`). Results are cached under `~/.gittem/cache/deps/` and refreshed after 12 hours. The inventory appears at once from the lockfiles; registry facts fill in in the background. `GITTEM_OFFLINE=1` turns lookups off.
+For public-registry packages only (never your private ones), the hub looks up release date, latest version, deprecation and source repo on [deps.dev](https://deps.dev), and known vulnerabilities on [OSV](https://osv.dev), matched to the exact version, with the version that fixes it. Each vulnerable package says which lockfiles pin it, who requires it, and what it exposes: `runtime` (it ships), `dev` (development only) or `prototype` (only pinned in prototype, example or demo folders, or in a pnpm workspace only for its packages there; set which folders those are with `prototypes` under `[deps]` in `gittem.toml`). Results are cached under `~/.gittem/cache/deps/` and refreshed after 12 hours. The inventory appears at once from the lockfiles; registry facts fill in in the background. `GITTEM_OFFLINE=1` turns lookups off.
 
 ### SBOM
 
@@ -107,7 +109,7 @@ For public-registry packages only (never your private ones), the hub looks up re
 
 **What you see:** per UI app (a `package.json` with React, Vue, Svelte or Solid), four tabs:
 - **Components:** shared components ranked by how many files import them, with their `cva` variants and linked Storybook stories. Primitives (the UI kit folder, such as shadcn's `components/ui`, or a `components/core` folder of wrappers around MUI) are separated from composites.
-- **Tokens:** CSS custom properties from `:root`, `.dark` and `@theme` blocks (light and dark values), W3C `*.tokens.json` files, and the literal colors, radii and fonts of a theme kept in code (an MUI `createTheme` module and the other modules in its `theme/` folder; `mode === 'dark' ? a : b` gives the dark value). When a library keeps its theme in code and gittem finds no literal values, the app says "unsupported design system" instead of 0 tokens; name the theme modules in `.gittem/project.yaml` (`design.theme`).
+- **Tokens:** CSS custom properties from `:root`, `.dark` and `@theme` blocks (light and dark values), W3C `*.tokens.json` files, and the literal colors, radii and fonts of a theme kept in code (an MUI `createTheme` module and the other modules in its `theme/` folder; `mode === 'dark' ? a : b` gives the dark value). When a library keeps its theme in code and gittem finds no literal values, the app says "unsupported design system" instead of 0 tokens; name the theme modules in `gittem.toml` (`theme` under `[design]`).
 - **Issues:** where components drift from the system, each with a recommendation: `duplicate` (the same component name in several files), `merge` (near-copies, with % similarity), `family` (many components with the same role, such as 18 kinds of Button), `bypass` (a shared wrapper exists but files import the library component directly), `hardcoded` (literal colors), `inline` (inline style objects), `unused`.
 - **Agent guide:** a generated `DESIGN.md` for agents, and the checks that enforce it. **Write DESIGN.md** saves it at the project root (it never overwrites a hand-written one).
 
@@ -115,7 +117,7 @@ Detected libraries: shadcn/ui, MUI, Chakra UI, Mantine, Ant Design, Radix, Base 
 
 **Live previews** render the real components with the app's own Vite: every `cva` variant side by side, and common primitives (menus, selects, dialogs, tabs, tooltips, sheets, cards, tables) as small interactive compositions. gittem writes the gallery into `<app>/node_modules/.gittem/preview`, never into tracked files.
 
-**How to act:** before building a new component, search Components for an existing one. To keep agents on-system, write `DESIGN.md` and add the suggested checks (no literal colors outside the UI kit and theme; `Button` instead of a raw `<button>`) to `.gittem/checks.yaml`.
+**How to act:** before building a new component, search Components for an existing one. To keep agents on-system, write `DESIGN.md` and add the suggested checks (no literal colors outside the UI kit and theme; `Button` instead of a raw `<button>`) to `gittem.toml`.
 
 **Agent and CLI:** MCP `design_system {app?, component?, issues?}`; agents should call it before writing UI. CLI `gm design [--json]`, `gm design --write`, `gm design --preview <app> [--port 7430]`. API: `/api/design` ([reference](../reference/api.md#design-system-apidesign)).
 

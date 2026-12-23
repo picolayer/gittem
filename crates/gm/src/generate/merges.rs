@@ -141,7 +141,7 @@ pub fn on(root: &Path, all: &[Ready]) -> anyhow::Result<Vec<String>> {
 
 pub(super) fn on_with(root: &Path, all: &[Ready], gm: &str) -> anyhow::Result<Vec<String>> {
     if !all.iter().any(|r| r.g.cannot.is_none()) {
-        anyhow::bail!("no generators here that gittem can run: declare them in `{}` first", super::CONFIG_FILE);
+        anyhow::bail!("no generators here that gittem can run: declare them in {} first", super::CONFIG);
     }
     write_attributes(root, &attributes(all))?;
     let driver = format!("{gm} generate --merge-driver %O %A %B %P");

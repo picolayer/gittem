@@ -1,4 +1,4 @@
-//! What the project says about its tests: `test:` in .gittem/project.yaml, which files a runner
+//! What the project says about its tests: `[test]` in gittem.toml, which files a runner
 //! collects as tests (the rest of the test code is infrastructure: helpers, builders, fixtures),
 //! and which files aren't the project's own code (vendored, built, generated).
 
@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-/// `test:` in .gittem/project.yaml.
+/// `[test]` in gittem.toml.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -34,7 +34,7 @@ struct ProjectFile {
 }
 
 pub fn settings(root: &Path) -> Settings {
-    let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
+    let y = crate::config::project(root, "test");
     serde_yaml_ng::from_str::<ProjectFile>(&y).ok().and_then(|f| f.test).unwrap_or_default()
 }
 

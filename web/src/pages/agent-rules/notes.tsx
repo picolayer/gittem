@@ -86,7 +86,7 @@ function MakeCheck({ id }: { id: string }) {
   return (
     <div data-slot="note-check" className="flex flex-col gap-2 text-xs">
       <pre className="overflow-x-auto rounded-lg border bg-muted/20 px-3 py-2 font-mono text-[11.5px]">
-        {check.yaml}
+        {check.toml}
       </pre>
       <span className="text-muted-foreground">
         {check.violations === 0
@@ -95,8 +95,8 @@ function MakeCheck({ id }: { id: string }) {
       </span>
       {check.written ? (
         <span>
-          Added to <Mono>.gittem/checks.yaml</Mono>, turned off. Set{" "}
-          <Mono>enabled: true</Mono> in a reviewed commit to enforce it.
+          Added to <Mono>gittem.toml</Mono>, turned off. Set{" "}
+          <Mono>enabled = true</Mono> in a reviewed commit to enforce it.
         </span>
       ) : (
         <Button
@@ -243,7 +243,7 @@ function Repeated({
               <>
                 <span className="text-xs text-muted-foreground">
                   A machine can check it. Under <Mono>checks:</Mono> in{" "}
-                  <Mono>.gittem/checks.yaml</Mono>:
+                  <Mono>gittem.toml</Mono>:
                 </span>
                 <pre className="overflow-x-auto rounded-lg border bg-muted/20 px-3 py-2 font-mono text-[11.5px]">
                   {r.check}

@@ -36,12 +36,12 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 
 ## Tools, tests and coverage
 
-- [x] **Per-project toolchain**: the type checker, linter, formatter, test runner and coverage tool per language, chosen from config or set in `.gittem/project.yaml` ([cli](reference/cli.md#gm-tools)).
+- [x] **Per-project toolchain**: the type checker, linter, formatter, test runner and coverage tool per language, chosen from config or set in `gittem.toml` ([cli](reference/cli.md#gm-tools)).
 - [x] **Diagnostics for the change**: type-check and lint with the project's tools, showing only problems the change introduced ([cli](reference/cli.md#gm-diag)).
 - [x] **Affected tests**: runs only the tests the change reaches, through the fixtures of each `conftest.py`, or the full suite when root config changes or every test is reached ([cli](reference/cli.md#gm-test)).
 - [x] **Coverage over time**: each full run is kept per commit, with a trend and the files with the most untested lines ([health](guide/health.md#coverage)).
 - [x] **Coverage of a change**: lists the changed lines no test runs, per checkout ([health](guide/health.md#coverage)).
-- [x] **Coverage tracking**: with `coverage: track`, the hub re-measures each time the default branch moves ([health](guide/health.md#coverage)).
+- [x] **Coverage tracking**: with `coverage = "track"`, the hub re-measures each time the default branch moves ([health](guide/health.md#coverage)).
 - [ ] **Benchmarks**: track performance benchmarks per commit and flag regressions (Roadmap preview).
 - [ ] **UI tests and performance**: browser end-to-end tests, interaction budgets and flaky-test tracking for your apps (Roadmap preview).
 - [ ] **Proven on large open-source repos**: measure that gittem helps on big public codebases ([#2](https://github.com/picolayer/gittem/issues/2)).
@@ -77,7 +77,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **Ready in a second**: `gm worktree new` copies a hidden template that has packages installed (copy-on-write on APFS, Btrfs and XFS), so the first `git status` is fast and only setup steps whose inputs differ rerun ([worktrees](guide/worktrees.md#how-a-worktree-is-ready-in-a-second)).
 - [x] **Same time at any size (macOS)**: in repositories of 10,000 files or more, the template and each worktree are APFS disk images, so a new worktree is one file clone and a mount, whatever the number of files; the hub mounts them again after a restart ([worktrees](guide/worktrees.md#how-a-worktree-is-ready-in-a-second)).
 - [ ] **Same time at any size (Linux)**: Btrfs snapshots of the template.
-- [x] **Setup steps**: detected from pnpm, bun, yarn, npm, uv and poetry lockfiles, plus your own in `.gittem/worktrees.yaml`; agents get the committed configuration ([worktrees](guide/worktrees.md#setup-steps)).
+- [x] **Setup steps**: detected from pnpm, bun, yarn, npm, uv and poetry lockfiles, plus your own in `gittem.toml`; agents get the committed configuration ([worktrees](guide/worktrees.md#setup-steps)).
 - [x] **Template kept current**: the hub rebuilds the template in the background when the default branch moves ([worktrees](guide/worktrees.md#how-a-worktree-is-ready-in-a-second)).
 - [x] **Own ports per worktree**: local services in each worktree run on shifted ports, and `{port:NAME}` finds the worktree's other services ([worktrees](guide/worktrees.md#ports)).
 - [x] **Trash and restore**: removing a worktree stops its services, runs teardown commands and keeps it restorable for 3 days, branch included ([worktrees](guide/worktrees.md#day-to-day)).
@@ -89,7 +89,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **More ecosystems**: Cargo, Go, Bundler and Gradle steps are detected. The template warms build caches (`cargo build` into `target/`, Go's caches) that every copy inherits ([worktrees](guide/worktrees.md#setup-steps)).
 - [x] **Compile dependencies once for all worktrees**: `gm cache on` turns on sccache (Rust) or ccache (C and C++) for what gittem runs, with one folder, a size limit and a server that stops when idle. `gm cache builds` and the Resources page show which caches a repository's tools have, whether worktrees share them, their hits and how to turn on the others ([build caches](guide/build-caches.md)).
 - [x] **Codex and Grok Build**: `gm worktree integrate codex` and `cursor` add gittem's setup to the Codex app's local environment and to `.cursor/worktrees.json`, which Grok Build (formerly Cursor) reads. The Codex app also runs gittem's teardown before it deletes a worktree. For Grok Build, which runs nothing then, the hub stops a deleted worktree's services ([worktrees](guide/worktrees.md#other-tools-worktrees)).
-- [x] **Hub sets up any new worktree**: with `setup_new: true`, worktrees other tools make are set up about 10 seconds after they appear, without a hook ([worktrees](guide/worktrees.md#other-tools-worktrees)).
+- [x] **Hub sets up any new worktree**: with `setup_new = true`, worktrees other tools make are set up about 10 seconds after they appear, without a hook ([worktrees](guide/worktrees.md#other-tools-worktrees)).
 
 ## Jobs and machines
 
@@ -105,7 +105,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **Verify before push**: `gm verify` runs the GitHub Actions jobs a pull request with this change would start, in its worktree: checks as CI writes them, test steps narrowed to the tests the change reaches, setup and CI-only steps left out with their reasons ([cli](reference/cli.md#gm-verify)).
 - [x] **Signed verified results**: `gm verify --record` has the hub run the verification on a committed tree and keep a result signed with its key: commit, tree, every step's command, result, time and log, toolchains and machine. `gm verified` checks it, and `--publish` posts the commit status `gittem/verified`. Agents can start one but not write one ([cli](reference/cli.md#verified-results)).
 - [x] **A re-push reruns only what changed**: `gm verify --since` (and every `--record`) builds on the branch's last passing result: test steps that passed there run only the tests the diff since reaches, or are carried over ([cli](reference/cli.md#verified-results)).
-- [x] **Escapes and where the full suite runs**: `gm ci escapes` lists failures on the default branch that the merged PR's checks missed, and why (didn't run, merged red, the base moved, flaky). `.gittem/ci.yaml` says which PRs may skip verified jobs ([cli](reference/cli.md#gm-ci-escapes)).
+- [x] **Escapes and where the full suite runs**: `gm ci escapes` lists failures on the default branch that the merged PR's checks missed, and why (didn't run, merged red, the base moved, flaky). `gittem.toml` says which PRs may skip verified jobs ([cli](reference/cli.md#gm-ci-escapes)).
 - [x] **CI skips verified jobs**: `gm ci verified` in a GitHub Actions job skips the job's steps when a hub the base branch trusts verified exactly that tree, job and matrix copy, and everything in it passed ([cli](reference/cli.md#gm-ci-verified)). A published action that installs gm, inputs hashes per job rather than the whole tree, and spot checks: not yet.
 - [x] **Failure summaries**: why CI failed, for an agent: each failed job's failing tests with their assertions and the log lines around them, or the errors that stopped it. It reads pytest, `go test`, `cargo test`, jest and vitest. Answers are a median of 19 lines against logs of 858; the whole log stays on the machine. They come with the `ci_failed` event, from the MCP tool `ci_failure` and from `gm ci` ([mcp](reference/mcp.md#ci_failure)). GitHub Actions only; JUnit files: not yet.
 - [ ] **Change-to-merge benchmark**: the same agent with and without gittem on replayed PRs of public repositories: time to green, CI runs and tokens ([spec](spec/11-change-to-merge.md#174-benchmarks-with-gittem-and-without-on-public-repositories)).
@@ -115,7 +115,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 
 ## Local services
 
-- [x] **Declared services**: the API, web app and workers are declared once in `.gittem/services.yaml` with folder, port, dependencies and secrets stage ([local services](guide/local-services.md#declaring-them)).
+- [x] **Declared services**: the API, web app and workers are declared once in `gittem.toml` with folder, port, dependencies and secrets stage ([local services](guide/local-services.md#declaring-them)).
 - [x] **Start by name**: `gm services start`, the `local_services` MCP tool or the Services page start a service and what it depends on ([local services](guide/local-services.md#running-them)).
 - [x] **Readiness and logs**: a service is ready once its port answers, and its last 3,000 lines of output are kept and can be followed ([local services](guide/local-services.md#running-them)).
 - [x] **Per checkout**: each worktree runs its own copy of a service, on ports of its own ([local services](guide/local-services.md#running-them)).
@@ -127,7 +127,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 
 - [x] **Sync from AWS Secrets Manager**: secrets are fetched concurrently into an encrypted store per repository, shared by all its checkouts ([secrets](guide/secrets.md#day-to-day)).
 - [x] **Encrypted at rest**: XChaCha20-Poly1305 with the key in the macOS keychain or, on Linux, the Secret Service; no `.env` files ([secrets](guide/secrets.md#limits-what-is-guaranteed-and-what-is-best-effort)).
-- [x] **Policy in the repo**: `.gittem/secrets.yaml` holds no values; it covers stages, shared names, CI-only tags, per-person secrets, cross-stage values, fixed values and per-app sets ([secrets](guide/secrets.md#setting-it-up-gittemsecretsyaml)).
+- [x] **Policy in the repo**: `gittem.toml` holds no values; it covers stages, shared names, CI-only tags, per-person secrets, cross-stage values, fixed values and per-app sets ([secrets](guide/secrets.md#setting-it-up-gittemsecretsyaml)).
 - [x] **Import**: `gm secrets import` proposes the policy from the script, mapping or `.env.example` a team has today, by reading it only ([secrets](guide/secrets.md#moving-off-env-files)).
 - [x] **`gm run`**: runs any command with a stage's secrets as environment variables, or an app's set inside that app's folder ([cli](reference/cli.md#gm-run)).
 - [x] **Env files for programs that need one**: `gm run --env-file` makes one outside the repository for as long as the command runs, with only what the command may have ([secrets](guide/secrets.md#programs-that-only-read-a-file)).
@@ -152,7 +152,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **Stale and inconsistent rules**: rules that name missing files or commands, contradict each other or differ between agents ([health](guide/health.md#findings)).
 - [x] **Unified rules**: one merged view of the rules every agent should follow ([health](guide/health.md#coverage-files-unified-rules)).
 - [x] **MCP server coverage**: the MCP servers configured per agent, and which agents are missing one ([health](guide/health.md#mcp-servers)).
-- [x] **Enforced checks**: rules in `.gittem/checks.yaml`, checked by `gm check` locally, in a git hook, in CI and by agents through MCP ([checks](reference/checks.md)).
+- [x] **Enforced checks**: rules in `gittem.toml`, checked by `gm check` locally, in a git hook, in CI and by agents through MCP ([checks](reference/checks.md)).
 - [x] **Commit message rules**: a `commit_message` check holds commits to Conventional Commits 1.0.0, in `gm check` for a change's commits, as the `commit-msg` hook, and for agents through `check_changes`; each problem says what to change ([checks](reference/checks.md#kinds)).
 - [x] **Check suggestions**: proposes checks for prose rules that a machine could verify ([checks](reference/checks.md#suggestions-from-prose-rules)).
 - [x] **Notes anchored anywhere in the code**: decisions, rules, gotchas, concepts, questions and lessons on the repository, a folder, a file, a function or a block inside one, in `.gittem/notes/`; followed when the code moves or is renamed, flagged only when what they describe changes, and shown to agents as they read and edit ([guide](guide/agents.md#notes)).
@@ -166,7 +166,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **Ready to merge, as the repository defines it**: `gm wait --until ready` returns when CI passed (the checks branch protection requires), the reviews the team waits for arrived and every review thread is answered, or earlier with what needs the author, threads listed with file and line. Reviewers, bots included, say when they review at all and how long they take, so a review that won't come isn't waited for ([cli](reference/cli.md#ready-to-merge)).
 - [x] **Is this failure mine?**: each failing test is labelled this change's, failing on the base too (a run on the base commit here, or the base branch's CI, with the run), flaky, or this machine's setup (a service, a program, a port, a package), after `gm test`, after an agent's own test command and with `gm failures`. `gm failures --baseline` runs the unlabelled ones on the base commit in a snapshot outside the checkout. Session start says when the base branch's CI is failing tests ([cli](reference/cli.md#gm-failures)).
 - [x] **Flaky in CI**: tests that failed in GitHub Actions and then passed on a re-run of the same commit, read from the failed attempts' logs ([`gm ci flaky`](reference/cli.md#gm-ci-flaky)). `gm ci`, `ci_failure`, `ci_failed` events and an agent's notes after a test run or before an edit say when a test is one of them.
-- [x] **Quarantine**: flaky tests listed with an owner in `.gittem/quarantine.yaml` on the default branch still run but don't block. `gm verify` passes a step whose only failures are quarantined, and `gm ci quarantined --log` does the same in a CI job. `gm ci quarantine` proposes entries from the CI flaky list, with owners from CODEOWNERS or the test's history ([cli](reference/cli.md#gm-ci-quarantine)).
+- [x] **Quarantine**: flaky tests listed with an owner in `gittem.toml` on the default branch still run but don't block. `gm verify` passes a step whose only failures are quarantined, and `gm ci quarantined --log` does the same in a CI job. `gm ci quarantine` proposes entries from the CI flaky list, with owners from CODEOWNERS or the test's history ([cli](reference/cli.md#gm-ci-quarantine)).
 - [x] **Notes on patterns**: a note on every place some code (`code: datetime.now() in src/**`), text or regular expression appears, told to an agent that reads, edits or writes such a place, with the places shown before it's saved ([guide](guide/context.md#notes-on-patterns)).
 - [x] **Notes on tables, routes, units and packages**: a note on something no one file is (`table:orders`, `route:POST /api/loans`, `graphql:loans`, `unit:web`, `dep:requests`, `env:SMTP_HOST`), told to an agent that works on the code that defines or uses it ([guide](guide/context.md#notes-on-tables-routes-and-packages)).
 - [x] **Notes that become checks**: `gm notes to-check` drafts the check that enforces a note on a pattern, says what breaks it today, and adds it turned off, for a person to turn on in a reviewed change ([guide](guide/context.md#from-a-note-to-a-check)). ([spec](spec/14-context-engine.md#201-notes-anchored-anywhere-in-the-tree)).
@@ -184,7 +184,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **Dead code**: unused functions, classes, methods and files nothing imports, each with a confidence ([health](guide/health.md#dead-code)).
 - [x] **Comments analysis**: TODOs, placeholders left by agents, commented-out code, lint suppressions, outdated names, density and doc coverage ([health](guide/health.md#comments)).
 - [x] **Dependencies inventory**: every package the lockfiles pin, with direct and dev views, per ecosystem ([codebase](guide/codebase.md#dependencies)).
-- [x] **License check**: SPDX licenses checked against the project's license and `.gittem/licenses.yaml` ([codebase](guide/codebase.md#licenses)).
+- [x] **License check**: SPDX licenses checked against the project's license and `gittem.toml` ([codebase](guide/codebase.md#licenses)).
 - [x] **Vulnerabilities and freshness**: known vulnerabilities (OSV), latest versions and deprecations for public packages ([codebase](guide/codebase.md#vulnerabilities-and-freshness)).
 - [x] **SBOM**: CycloneDX 1.6 or SPDX 2.3 bill of materials ([codebase](guide/codebase.md#sbom)).
 - [ ] **Security scanning**: static analysis findings (such as Semgrep) next to dependency vulnerabilities (Roadmap preview).

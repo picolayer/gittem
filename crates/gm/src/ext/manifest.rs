@@ -67,7 +67,7 @@ fn timeout() -> u64 {
 pub struct Permissions {
     /// Hosts it talks to.
     pub network: Vec<String>,
-    /// Names of secrets it gets as environment variables, from .gittem/secrets.yaml.
+    /// Names of secrets it gets as environment variables, from gittem.toml.
     pub secrets: Vec<String>,
     /// The stage those secrets are from (default: the policy's).
     pub stage: Option<String>,

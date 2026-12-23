@@ -13,7 +13,7 @@ use crate::hub::team;
 use crate::text::hash;
 
 /// Whose messages reach agents through the context: `context: messages:` in
-/// .gittem/project.yaml. The `inbox` tool and `gm inbox` show every message either way.
+/// gittem.toml. The `inbox` tool and `gm inbox` show every message either way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Messages {
     /// None.

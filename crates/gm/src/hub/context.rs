@@ -75,7 +75,7 @@ use testing::{base_red, ci_flaky_here, flaky_before, flaky_here, tested, unteste
 pub use why::why;
 pub use words::{Hints, human_text};
 
-/// `context:` in .gittem/project.yaml: how the context engine talks to agents in this repository.
+/// `[context]` in gittem.toml: how the context engine talks to agents in this repository.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -103,7 +103,7 @@ struct ProjectFile {
 
 /// The `context:` settings of a checkout (defaults when it has none).
 pub fn settings(root: &Path) -> Settings {
-    let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
+    let y = crate::config::project(root, "context");
     serde_yaml_ng::from_str::<ProjectFile>(&y).ok().and_then(|f| f.context).unwrap_or_default()
 }
 

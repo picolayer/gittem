@@ -1,7 +1,7 @@
 //! Coverage in the hub: what an agent's change leaves untested (patch coverage of its checkout,
 //! from the tests the change affects), and the project's coverage over time (a full run each
 //! time the default branch moves, when the project opts in with `coverage: track` in
-//! .gittem/project.yaml — a full suite can be heavy, so it is never on by default).
+//! gittem.toml — a full suite can be heavy, so it is never on by default).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -32,8 +32,7 @@ pub struct Cov {
 }
 
 pub fn tracking_enabled(root: &Path) -> bool {
-    let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
-    crate::text::yaml_switch(&y, "coverage", "track")
+    crate::config::switch(root, "coverage", "track")
 }
 
 pub fn running_full(hub: &SharedHub, project: &str) -> bool {

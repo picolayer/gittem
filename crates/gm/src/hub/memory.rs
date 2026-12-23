@@ -1,5 +1,5 @@
 //! What the hub may take of this machine's memory, and keeping to it (`memory` in the machine's
-//! `resources.yaml`).
+//! a person's `gittem.toml`).
 //!
 //! Most of what a hub holds is the code indexes, and over half of an index is the files' text. When
 //! the hub is over its allowance it moves that text to a file, the project not used for the longest

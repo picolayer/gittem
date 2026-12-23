@@ -192,7 +192,7 @@ struct Cx<'a> {
     effects: &'a effects::Patterns,
 }
 
-/// `verify:` in .gittem/project.yaml.
+/// `[verify]` in gittem.toml.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -220,7 +220,7 @@ struct ProjectFile {
 
 /// The `verify:` settings of the repository at `root`.
 pub fn settings(root: &Path) -> Settings {
-    let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
+    let y = crate::config::project(root, "verify");
     serde_yaml_ng::from_str::<ProjectFile>(&y).ok().and_then(|f| f.verify).unwrap_or_default()
 }
 

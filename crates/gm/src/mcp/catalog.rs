@@ -432,7 +432,7 @@ fn own_tools() -> Value {
         },
         {
             "name": "check_changes",
-            "description": "Verify your change against the team's enforced rules (.gittem/checks.yaml): forbidden patterns and imports, required files, file size limits, immutable paths. Without any rules too: what your change breaks in an API, a schema or an event, with who uses it. Also reports how many new type-check and lint errors the change has (see diagnostics). Checks the files changed vs the base branch (committed, staged, unstaged and untracked). Call it before you say you are done and fix every `error` violation; `warn` ones are advisory. With `message`, it checks a commit message against the project's commit message rules (e.g. Conventional Commits) instead: call it before `git commit`.",
+            "description": "Verify your change against the team's enforced rules (gittem.toml): forbidden patterns and imports, required files, file size limits, immutable paths. Without any rules too: what your change breaks in an API, a schema or an event, with who uses it. Also reports how many new type-check and lint errors the change has (see diagnostics). Checks the files changed vs the base branch (committed, staged, unstaged and untracked). Call it before you say you are done and fix every `error` violation; `warn` ones are advisory. With `message`, it checks a commit message against the project's commit message rules (e.g. Conventional Commits) instead: call it before `git commit`.",
             "inputSchema": { "type": "object", "properties": {
                 "project": project,
                 "base": { "type": "string", "description": "Base revision to compare with (default: the file's `base:`, else the base branch)." },
@@ -459,7 +459,7 @@ fn own_tools() -> Value {
         },
         {
             "name": "local_services",
-            "description": "This checkout's local services from .gittem/services.yaml (an API, a web app, a worker): what is declared, what is running, its port. action: list (default), start (also starts what it depends on, and waits until its port answers), stop, restart, logs (recent output; values of its secrets show as [secret:NAME]). Services run with their secrets stage, so you never handle the values: start the API this way instead of running it with secrets yourself. Stop what you started when you're done.",
+            "description": "This checkout's local services from gittem.toml (an API, a web app, a worker): what is declared, what is running, its port. action: list (default), start (also starts what it depends on, and waits until its port answers), stop, restart, logs (recent output; values of its secrets show as [secret:NAME]). Services run with their secrets stage, so you never handle the values: start the API this way instead of running it with secrets yourself. Stop what you started when you're done.",
             "inputSchema": { "type": "object", "properties": { "action": { "type": "string", "enum": ["list", "start", "stop", "restart", "logs"] }, "name": { "type": "string", "description": "Service name (for start, stop, restart, logs)." }, "lines": { "type": "integer", "description": "logs: how many recent lines (default 80)." } } }
         },
         {

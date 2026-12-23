@@ -8,7 +8,7 @@
 //! comes back to a resource gittem stopped gets it started again, and is told so.
 //!
 //! The built-in catalog knows the container engines (Docker Desktop, OrbStack, Colima, Rancher
-//! Desktop) and Podman's machine. `~/.gittem/resources.yaml` changes their defaults and adds
+//! Desktop) and Podman's machine. The person's `gittem.toml` changes their defaults and adds
 //! resources of its own.
 
 use std::collections::BTreeMap;
@@ -26,8 +26,6 @@ mod tests;
 pub use allowance::{Allowance, set_memory};
 pub use manager::{Manager, View, Who};
 
-/// The machine's resources file, in gittem's data dir.
-pub const FILE: &str = "resources.yaml";
 /// How long a session may go without using a resource before its lease ends.
 pub const IDLE_MINUTES: u64 = 15;
 
@@ -66,7 +64,7 @@ pub struct Def {
     pub start_timeout_ms: u64,
 }
 
-/// One entry of `resources.yaml`: a built-in resource's changes, or a resource of its own.
+/// One `[resources.<name>]`: a built-in resource's changes, or a resource of its own.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
@@ -97,12 +95,11 @@ pub struct Config {
     pub resources: BTreeMap<String, Entry>,
 }
 
-/// The machine's resources file; the defaults when there is none.
+/// What the person's file says about this machine's resources; the defaults when it says nothing.
 pub fn load_config(dir: &Path) -> Result<Config, String> {
-    match std::fs::read_to_string(dir.join(FILE)) {
-        Ok(t) if t.trim().is_empty() => Ok(Config::default()),
-        Ok(t) => serde_yaml_ng::from_str(&t).map_err(|e| format!("{FILE}: {e}")),
-        Err(_) => Ok(Config::default()),
+    match crate::config::user(dir, crate::config::Section::Resources)? {
+        Some(t) if !t.trim().is_empty() => crate::config::yaml(&t).map_err(|e| format!("{}: {e}", crate::config::USER)),
+        _ => Ok(Config::default()),
     }
 }
 

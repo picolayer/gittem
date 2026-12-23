@@ -48,7 +48,7 @@ pub fn describe(m: &Manifest) -> Vec<Permission> {
             kind: "secrets",
             asks: secrets,
             enforced: true,
-            note: "gittem gives it these and no others, as .gittem/secrets.yaml allows agents",
+            note: "gittem gives it these and no others, as gittem.toml allows agents",
         },
         Permission {
             kind: "events",

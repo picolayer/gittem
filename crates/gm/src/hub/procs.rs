@@ -1,5 +1,5 @@
 //! Local services: the long-running processes a checkout needs while you work (an API, a web
-//! app, a worker), declared in `.gittem/services.yaml`. The hub starts and stops them, keeps
+//! app, a worker), declared in `gittem.toml`. The hub starts and stops them, keeps
 //! their recent output, and runs each with its secrets stage through `gm run`, so neither a
 //! person nor an agent has to hold the values. Started from `gm services`, MCP or the GUI.
 //!
@@ -19,7 +19,8 @@ use tokio::sync::oneshot;
 
 use crate::sysdetect::now_ms;
 
-pub const FILE: &str = ".gittem/services.yaml";
+/// How messages name where services are declared.
+pub const FILE: &str = "`services` in gittem.toml";
 const KEEP_LINES: usize = 3000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -84,8 +85,8 @@ struct File {
 
 /// The checkout's services; empty when it has no services file.
 pub fn load(root: &Path) -> Result<BTreeMap<String, ServiceDef>, String> {
-    match std::fs::read_to_string(root.join(FILE)) {
-        Ok(t) => serde_yaml_ng::from_str::<File>(&t)
+    match crate::config::section(root, None, crate::config::Section::Services)? {
+        Some(t) => crate::config::yaml::<File>(&t)
             .map(|f| f.services)
             .map(|d| {
                 if d.values().any(|d| d.port.is_some()) {
@@ -95,7 +96,7 @@ pub fn load(root: &Path) -> Result<BTreeMap<String, ServiceDef>, String> {
                 }
             })
             .map_err(|e| format!("{FILE}: {e}")),
-        Err(_) => Ok(BTreeMap::new()),
+        None => Ok(BTreeMap::new()),
     }
 }
 
@@ -713,7 +714,7 @@ fn visit(
 ) -> Result<(), String> {
     let def = defs.get(name).ok_or_else(|| {
         if defs.is_empty() {
-            format!("no services here: add {FILE}")
+            "no services here: add one as `[services.<name>]` in gittem.toml".to_string()
         } else {
             format!("no service `{name}` in {FILE} (have: {})", defs.keys().cloned().collect::<Vec<_>>().join(", "))
         }

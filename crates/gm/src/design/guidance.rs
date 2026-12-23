@@ -1,5 +1,5 @@
 //! Guidance for agents from the detected design system: a DESIGN.md that lists the tokens and
-//! components to build with, and checks for `.gittem/checks.yaml` that keep changes on it.
+//! components to build with, and checks for `gittem.toml` that keep changes on it.
 
 use super::{Component, DesignSystem, Token};
 
@@ -127,9 +127,8 @@ pub fn guide(ds: &DesignSystem) -> String {
     o
 }
 
-/// Checks (for `.gittem/checks.yaml`) that keep changes on the design system.
+/// Checks (for `gittem.toml`) that keep changes on the design system.
 pub fn suggested_checks(ds: &DesignSystem) -> String {
-    use std::fmt::Write;
     let mut o = String::new();
     for app in ds.apps.iter().filter(|a| a.framework == "react" && !a.components.is_empty()) {
         let root = if app.root.is_empty() { String::new() } else { format!("{}/", app.root) };
@@ -137,60 +136,52 @@ pub fn suggested_checks(ds: &DesignSystem) -> String {
         let slug: String = app.root.replace('/', "-");
         let slug = if slug.is_empty() { "app".to_string() } else { slug };
         let ui = app.ui_dir.as_deref().map(|u| format!("{root}{u}/**")).unwrap_or_default();
-        let _ = writeln!(o, "  - id: {slug}-no-literal-colors");
-        let _ = writeln!(
-            o,
-            "    description: Components use design tokens, not literal colors ({root}{})",
-            app.css.as_deref().unwrap_or("tokens")
-        );
-        let _ = writeln!(o, "    kind: forbid_pattern");
-        // Hex colors are 3, 4, 6 or 8 digits (so `#12345` isn't one); comments are skipped (`PR #150`).
-        let _ = writeln!(
-            o,
-            "    pattern: '(^|[^\\w.$&#])#([0-9a-fA-F]{{8}}|[0-9a-fA-F]{{6}}|[0-9a-fA-F]{{3,4}})\\b|\\b(rgba?|hsla?|oklch)\\(|-\\[(#|rgb|hsl|oklch)'"
-        );
-        let _ = writeln!(o, "    code_only: true");
-        let _ = writeln!(o, "    paths: '{root}{src}**/*.{{tsx,jsx}}'");
+        let paths = crate::config::quoted(&format!("{root}{src}**/*.{{tsx,jsx}}"));
+        let list =
+            |l: &[String]| format!("[{}]", l.iter().map(|e| crate::config::quoted(e)).collect::<Vec<_>>().join(", "));
+        let mut add = |id: &str, description: &str, pattern: &str, code_only: bool, except: &[String], warn: bool| {
+            let mut body = vec![("pattern", crate::config::quoted(pattern)), ("paths", paths.clone())];
+            if code_only {
+                body.push(("code_only", "true".into()));
+            }
+            if !except.is_empty() {
+                body.push(("except", list(except)));
+            }
+            if warn {
+                body.push(("severity", "\"warning\"".into()));
+            }
+            o += &crate::checks::suggest::item(&format!("{slug}-{id}"), description, "forbid_pattern", &body, None);
+            o.push('\n');
+        };
         let mut except: Vec<String> = vec!["**/*.test.*".into(), "**/*.spec.*".into(), "**/*.stories.*".into()];
         if !ui.is_empty() {
             except.push(ui.clone());
         }
         if let Some(t) = &app.theme_file {
-            except.push(format!(
-                "{root}{}",
-                t.rsplit_once('/').map(|(d, _)| format!("{d}/**")).unwrap_or_else(|| t.clone())
-            ));
+            let theme = t.rsplit_once('/').map(|(d, _)| format!("{d}/**")).unwrap_or_else(|| t.clone());
+            except.push(format!("{root}{theme}"));
         }
-        if !except.is_empty() {
-            let _ =
-                writeln!(o, "    except: [{}]", except.iter().map(|e| format!("'{e}'")).collect::<Vec<_>>().join(", "));
-        }
+        let css = app.css.as_deref().unwrap_or("tokens");
+        // Hex colors are 3, 4, 6 or 8 digits (so `#12345` isn't one); comments are skipped (`PR #150`).
+        add(
+            "no-literal-colors",
+            &format!("Components use design tokens, not literal colors ({root}{css})"),
+            r"(^|[^\w.$&#])#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b|\b(rgba?|hsla?|oklch)\(|-\[(#|rgb|hsl|oklch)",
+            true,
+            &except,
+            false,
+        );
+        let ours: Vec<String> = Some(ui).filter(|u| !u.is_empty()).into_iter().collect();
         if app.components.iter().any(|c| c.name == "Button" && c.kind == "primitive") {
-            let _ = writeln!(o, "\n  - id: {slug}-use-button");
-            let _ = writeln!(o, "    description: Use the Button component instead of a raw <button>");
-            let _ = writeln!(o, "    kind: forbid_pattern");
-            let _ = writeln!(o, "    pattern: '<button[\\s>]'");
-            let _ = writeln!(o, "    paths: '{root}{src}**/*.{{tsx,jsx}}'");
-            if !ui.is_empty() {
-                let _ = writeln!(o, "    except: ['{ui}']");
-            }
-            let _ = writeln!(o, "    severity: warning");
+            let what = "Use the Button component instead of a raw <button>";
+            add("use-button", what, r"<button[\s>]", false, &ours, true);
         }
         // A status has one color, from its token: `text-red-600` here and `text-rose-500` there drift.
         if app.libraries.iter().any(|l| l == "Tailwind CSS") && app.tokens.iter().any(|t| t.name == "--destructive") {
-            let _ = writeln!(o, "\n  - id: {slug}-no-palette-colors");
-            let _ = writeln!(
-                o,
-                "    description: Status colors come from tokens (`text-destructive`), not from Tailwind's palette (`text-red-600`)"
-            );
-            let _ = writeln!(o, "    kind: forbid_pattern");
-            let _ = writeln!(o, "    pattern: '{PALETTE}'");
-            let _ = writeln!(o, "    paths: '{root}{src}**/*.{{tsx,jsx}}'");
-            if !ui.is_empty() {
-                let _ = writeln!(o, "    except: ['{ui}']");
-            }
+            let what =
+                "Status colors come from tokens (`text-destructive`), not from Tailwind's palette (`text-red-600`)";
+            add("no-palette-colors", what, PALETTE, false, &ours, false);
         }
-        let _ = writeln!(o);
     }
     o
 }

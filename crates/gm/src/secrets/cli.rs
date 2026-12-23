@@ -9,15 +9,15 @@ use super::env::{Given, env_for};
 use super::store::{Item, Meta, read_items, write_items};
 use super::sync::{sync, sync_opts};
 use super::{
-    Every, POLICY_FILE, Policy, PolicyFrom, decide, detect_agent, dir, hash, keystore, load_policy, read_audit,
-    read_meta, requests,
+    Every, POLICY, Policy, PolicyFrom, decide, detect_agent, dir, hash, keystore, load_policy, read_audit, read_meta,
+    requests,
 };
 use crate::text::visible;
 use anyhow::{Context, Result, anyhow, bail};
 
 #[derive(clap::Subcommand)]
 pub enum Cmd {
-    /// Propose a .gittem/secrets.yaml from the script, .env.example or mapping you have today.
+    /// Propose a gittem.toml from the script, .env.example or mapping you have today.
     ///
     /// Shell, Python, JavaScript and TypeScript scripts, JSON and YAML mappings of variables to
     /// secret names, and .env.example files. gm reads the text only: it doesn't run a script,
@@ -25,7 +25,7 @@ pub enum Cmd {
     Import {
         #[arg(required = true)]
         files: Vec<PathBuf>,
-        /// Write the proposal to .gittem/secrets.yaml instead of printing it (never over one that exists).
+        /// Write the proposal to gittem.toml instead of printing it (never over one that exists).
         #[arg(long)]
         write: bool,
     },
@@ -66,7 +66,7 @@ pub enum Cmd {
         #[arg(long)]
         stage: Option<String>,
     },
-    /// Let agents use the working copy of .gittem/secrets.yaml before it is merged (people only).
+    /// Let agents use the working copy of gittem.toml before it is merged (people only).
     Trust,
     /// Let an agent use the secrets it asked for with `gm run --ask` (people only). Without an
     /// id: what is waiting for an answer.
@@ -116,13 +116,11 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
             };
             for s in &stages {
                 if !p.stages.is_empty() && !p.stages.contains(s) {
-                    bail!("{s} isn't a stage in {POLICY_FILE} ({})", p.stages.join(", "));
+                    bail!("{s} isn't a stage in {POLICY} ({})", p.stages.join(", "));
                 }
             }
             if from == PolicyFrom::Working {
-                eprintln!(
-                    "note: {POLICY_FILE} has changes not on the default branch; agents keep using the reviewed one"
-                );
+                eprintln!("note: {POLICY} has changes not on the default branch; agents keep using the reviewed one");
             }
             if dry_run {
                 for r in sync_opts(root, &p, &stages, detect_agent(), true).await? {
@@ -249,12 +247,12 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
         }
         Cmd::Trust => {
             person_only("gm secrets trust")?;
-            let text = std::fs::read_to_string(root.join(POLICY_FILE)).context("no .gittem/secrets.yaml")?;
+            let text = super::working_policy(root)?.context("no `[secrets]` in gittem.toml")?;
             Policy::parse_for_agents(&text)?;
             std::fs::create_dir_all(dir(root))?;
             crate::files::write_private(&dir(root).join("trusted-policy"), hash(&text).as_bytes())?;
             audit(root, &None, "trust", "", &hash(&text), 0, true);
-            println!("✓ agents here now use this copy of {POLICY_FILE}, until it changes");
+            println!("✓ agents here now use this copy of {POLICY}, until it changes");
             Ok(0)
         }
         Cmd::Approve { id: None, .. } => {

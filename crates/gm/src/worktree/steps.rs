@@ -1,6 +1,6 @@
 //! Setup steps: what makes a fresh checkout usable (installing packages, mostly).
 //!
-//! Steps are detected from tracked lockfiles, and `.gittem/worktrees.yaml` can add, replace or skip
+//! Steps are detected from tracked lockfiles, and `gittem.toml` can add, replace or skip
 //! them. Each step has inputs (files whose content decides its result). The template records each
 //! step's input hash; a new worktree reruns only the steps whose hash differs, so a branch that
 //! didn't touch a lockfile installs nothing.
@@ -81,7 +81,8 @@ pub struct Config {
     pub setup_new: Option<bool>,
 }
 
-pub const CONFIG_FILE: &str = ".gittem/worktrees.yaml";
+/// How messages name the settings.
+pub const CONFIG: &str = "`worktrees` in gittem.toml";
 
 /// Tools whose steps build: their lockfiles in vendored or nested folders are left out.
 const BUILD_TOOLS: &[&str] = &["cargo", "go", "bundler", "gradle"];
@@ -117,7 +118,7 @@ pub fn test_data(dir: &str) -> bool {
 pub const DEFAULT_COPY: &[&str] = &["**/.env", "**/.env.local", "**/.env.*.local", "**/.envrc", "**/.dev.vars"];
 
 pub fn parse(text: &str) -> Result<Config, String> {
-    serde_yaml_ng::from_str(text).map_err(|e| format!("{CONFIG_FILE}: {e}"))
+    crate::config::yaml(text).map_err(|e| format!("{CONFIG}: {e}"))
 }
 
 /// Lockfile, step name prefix, command, extra inputs, outputs.

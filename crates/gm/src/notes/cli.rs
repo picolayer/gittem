@@ -50,7 +50,7 @@ pub enum Cmd {
     },
     /// Record that a note still holds for the code as it is now (and accept a proposed one).
     Verify { id: String },
-    /// Draft the check that enforces a note on a pattern, for `.gittem/checks.yaml`, and say what
+    /// Draft the check that enforces a note on a pattern, for `gittem.toml`, and say what
     /// breaks it today. It's printed; with --write it's added there turned off, for a person to
     /// turn on in a reviewed change.
     ToCheck {
@@ -271,9 +271,9 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
             if p.written {
                 println!("{}: added `{}`, turned off:\n", crate::checks::CONFIG_PATH, p.id);
             } else {
-                println!("For `checks:` in {} (`--write` adds it there, turned off):\n", crate::checks::CONFIG_PATH);
+                println!("For {} (`--write` adds it there, turned off):\n", crate::checks::CONFIG_PATH);
             }
-            p.yaml.lines().for_each(|l| println!("  {l}"));
+            p.toml.lines().for_each(|l| println!("  {l}"));
             println!(
                 "\n{} today{}. {}",
                 match p.violations {

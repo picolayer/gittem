@@ -75,27 +75,27 @@ Use these instead of raw elements (`<button>`, `<input>`, `<select>`, `<dialog>`
 
 - `Button` (web/src/components/ui/button.tsx). Variants: variant: default | outline | secondary | ghost | destructive | link; size: default | xs | sm | lg | icon | icon-xs | icon-sm | icon-lg
 - `Pressable` (web/src/components/ui/pressable.tsx)
-- `Card` (web/src/components/ui/card.tsx) with CardHeader, CardFooter, CardTitle, CardAction, CardDescription, CardContent
 - `Badge` (web/src/components/ui/badge.tsx). Variants: variant: default | secondary | destructive | outline | ghost | link
+- `Card` (web/src/components/ui/card.tsx) with CardHeader, CardFooter, CardTitle, CardAction, CardDescription, CardContent
 - `Input` (web/src/components/ui/input.tsx)
 - `Table` (web/src/components/ui/table.tsx) with TableHeader, TableBody, TableFooter, TableHead, TableRow, TableCell, TableCaption
 - `Tabs` (web/src/components/ui/tabs.tsx) with TabsList, TabsTrigger, TabsContent. Variants: variant: default | line
-- `Label` (web/src/components/ui/label.tsx)
 - `Dialog` (web/src/components/ui/dialog.tsx) with DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogOverlay, DialogPortal, DialogTitle, DialogTrigger
+- `Label` (web/src/components/ui/label.tsx)
+- `Skeleton` (web/src/components/ui/skeleton.tsx)
 - `Switch` (web/src/components/ui/switch.tsx)
 - `Tooltip` (web/src/components/ui/tooltip.tsx) with TooltipTrigger, TooltipContent, TooltipProvider
-- `Skeleton` (web/src/components/ui/skeleton.tsx)
-- `Checkbox` (web/src/components/ui/checkbox.tsx)
-- `Sidebar` (web/src/components/ui/sidebar.tsx) with SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupAction, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInput, SidebarInset, SidebarMenu, SidebarMenuAction, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarMenuSkeleton, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, SidebarRail, SidebarSeparator, SidebarTrigger. Variants: variant: default | outline; size: default | sm | lg
 - `Textarea` (web/src/components/ui/textarea.tsx)
-- `DropdownMenu` (web/src/components/ui/dropdown-menu.tsx) with DropdownMenuPortal, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent
-- `Sheet` (web/src/components/ui/sheet.tsx) with SheetTrigger, SheetClose, SheetContent, SheetHeader, SheetFooter, SheetTitle, SheetDescription
 - `Alert` (web/src/components/ui/alert.tsx) with AlertTitle, AlertDescription, AlertAction. Variants: variant: default | destructive
-- `Command` (web/src/components/ui/command.tsx) with CommandDialog, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem, CommandShortcut, CommandSeparator
-- `InputGroup` (web/src/components/ui/input-group.tsx) with InputGroupAddon, InputGroupButton, InputGroupText, InputGroupInput, InputGroupTextarea. Variants: align: inline-start | inline-end | block-start | block-end; size: xs | sm | icon-xs | icon-sm
+- `Checkbox` (web/src/components/ui/checkbox.tsx)
+- `DropdownMenu` (web/src/components/ui/dropdown-menu.tsx) with DropdownMenuPortal, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent
+- `Select` (web/src/components/ui/select.tsx) with SelectContent, SelectGroup, SelectItem, SelectLabel, SelectScrollDownButton, SelectScrollUpButton, SelectSeparator, SelectTrigger, SelectValue
+- `Sidebar` (web/src/components/ui/sidebar.tsx) with SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupAction, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInput, SidebarInset, SidebarMenu, SidebarMenuAction, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarMenuSkeleton, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, SidebarRail, SidebarSeparator, SidebarTrigger. Variants: variant: default | outline; size: default | sm | lg
 - `Kbd` (web/src/components/ui/kbd.tsx) with KbdGroup
 - `Progress` (web/src/components/ui/progress.tsx) with ProgressTrack, ProgressIndicator, ProgressLabel, ProgressValue
-- `Select` (web/src/components/ui/select.tsx) with SelectContent, SelectGroup, SelectItem, SelectLabel, SelectScrollDownButton, SelectScrollUpButton, SelectSeparator, SelectTrigger, SelectValue
+- `Sheet` (web/src/components/ui/sheet.tsx) with SheetTrigger, SheetClose, SheetContent, SheetHeader, SheetFooter, SheetTitle, SheetDescription
+- `Command` (web/src/components/ui/command.tsx) with CommandDialog, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem, CommandShortcut, CommandSeparator
+- `InputGroup` (web/src/components/ui/input-group.tsx) with InputGroupAddon, InputGroupButton, InputGroupText, InputGroupInput, InputGroupTextarea. Variants: align: inline-start | inline-end | block-start | block-end; size: xs | sm | icon-xs | icon-sm
 - `Separator` (web/src/components/ui/separator.tsx)
 - `Toaster` (web/src/components/ui/sonner.tsx)
 - `Avatar` (web/src/components/ui/avatar.tsx) with AvatarImage, AvatarFallback, AvatarGroup, AvatarGroupCount, AvatarBadge
@@ -106,6 +106,7 @@ Use these instead of raw elements (`<button>`, `<input>`, `<select>`, `<dialog>`
 
 - `AddProjectDialog` (web/src/components/app/add-project-dialog.tsx)
 - `AppSidebar` (web/src/components/app/app-sidebar.tsx)
+- `BuildCachesSection` (web/src/components/app/build-caches.tsx)
 - `ChangelogCheck` (web/src/components/app/changelog-check.tsx)
 - `CheckIcon` (web/src/components/app/mock-ui.tsx)
 - `CodeView` (web/src/components/app/code-view.tsx)
@@ -118,16 +119,21 @@ Use these instead of raw elements (`<button>`, `<input>`, `<select>`, `<dialog>`
 - `LoadError` (web/src/components/app/load-error.tsx)
 - `LocalServices` (web/src/components/app/local-services.tsx)
 - `LogView` (web/src/components/app/log-view.tsx)
+- `MemoryCard` (web/src/components/app/memory-card.tsx)
 - `NewWorktreeButton` (web/src/components/app/worktree-lifecycle.tsx)
 - `NodeKindIcon` (web/src/components/app/status.tsx)
+- `Notifier` (web/src/components/app/notifier.tsx)
 - `OfflineBanner` (web/src/components/app/offline-banner.tsx)
 - `PanelGroup` (web/src/components/app/panels.tsx)
 - `PreviewBadge` (web/src/components/app/preview.tsx)
 - `RunIcon` (web/src/components/app/ci.tsx)
+- `SecretRequests` (web/src/components/app/secret-requests.tsx)
+- `SettingsFilesCard` (web/src/components/app/settings-files-card.tsx)
 - `SidebarProjectSwitcher` (web/src/components/app/projects.tsx)
 - `Ticks` (web/src/components/app/ticks.tsx)
 - `TokenScreen` (web/src/components/app/token-screen.tsx)
 - `WordmarkSvg` (web/src/components/app/logo.tsx)
+- `WorktreeAgent` (web/src/components/app/worktree-agent.tsx)
 - `WorktreeHealth` (web/src/components/app/worktree-health.tsx)
 
 ## Rules

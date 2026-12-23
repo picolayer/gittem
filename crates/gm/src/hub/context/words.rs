@@ -8,7 +8,7 @@
 use serde::{Deserialize, Deserializer};
 
 /// How eagerly prompts and searches get hints about the code they name: `context: hints:` in
-/// .gittem/project.yaml.
+/// gittem.toml.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Hints {
     /// None: prompts and searches get nothing about the code they name.

@@ -7,7 +7,7 @@
 //!   in the Secret Service when one is running, or else in a 0600 key file.
 //! - Agents get secrets only as the reviewed policy allows: the policy is read from the default
 //!   branch as merged (or a copy a human trusted with `gm secrets trust`), so an agent can't grant
-//!   itself more by editing .gittem/secrets.yaml. Denied names are left out of its environment,
+//!   itself more by editing gittem.toml. Denied names are left out of its environment,
 //!   commands can be limited to a list, and every use is in the audit log.
 //! - Agents don't see values in command output: it is scanned and each value replaced with
 //!   [secret:NAME]. This is best-effort, not a boundary: a program an agent wrote can still
@@ -40,7 +40,6 @@ mod view;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::git;
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
@@ -54,7 +53,8 @@ pub use store::{dir, keystore, read_meta};
 pub use sync::sync;
 pub use view::view;
 
-pub const POLICY_FILE: &str = ".gittem/secrets.yaml";
+/// How messages name the policy.
+pub const POLICY: &str = "`secrets` in gittem.toml";
 
 // ---------------------------------------------------------------- policy
 
@@ -225,7 +225,7 @@ impl Policy {
     /// Read a policy, and refuse one with a pattern that can't match anything: a rule that is
     /// there and does nothing gives agents what it was meant to keep from them.
     pub fn parse(text: &str) -> Result<Policy> {
-        let p: Policy = serde_yaml_ng::from_str(text).with_context(|| format!("reading {POLICY_FILE}"))?;
+        let p: Policy = crate::config::yaml(text).map_err(|e| anyhow!("{POLICY}: {e}"))?;
         let a = &p.agents;
         let globs = (a.deny.iter().map(|g| ("deny", g)))
             .chain(a.commands.iter().map(|g| ("commands", g)))
@@ -236,11 +236,11 @@ impl Policy {
                 DatabaseRule::Parts(_) => None,
             }));
         for (key, g) in globs {
-            env::glob(g).with_context(|| format!("{POLICY_FILE}, agents.{key}: `{g}` isn't a pattern"))?;
+            env::glob(g).with_context(|| format!("{POLICY}, agents.{key}: `{g}` isn't a pattern"))?;
         }
         for r in &p.personal {
             r.regex("stage")
-                .with_context(|| format!("{POLICY_FILE}, personal: `{}` isn't a regular expression", r.pattern))?;
+                .with_context(|| format!("{POLICY}, personal: `{}` isn't a regular expression", r.pattern))?;
         }
         Ok(p)
     }
@@ -265,7 +265,7 @@ impl Policy {
             .map(|k| {
                 let k = k.as_str().map(crate::text::visible).unwrap_or_else(|| "(not a name)".into());
                 let hint = crate::text::nearest(&k, &known).map(|n| format!(", did you mean `{n}`?"));
-                format!("{POLICY_FILE} has the key `{k}`, which gm doesn't know{}", hint.unwrap_or_default())
+                format!("{POLICY} has the key `{k}`, which gm doesn't know{}", hint.unwrap_or_default())
             })
             .collect()
     }
@@ -327,45 +327,56 @@ pub enum PolicyFrom {
     Working,
 }
 
-fn reviewed_policy(root: &Path) -> Option<(String, String)> {
+/// The policy in the checkout, as text. An error when the file it is in can't be read.
+fn working_policy(root: &Path) -> Result<Option<String>> {
+    crate::config::section(root, None, crate::config::Section::Secrets).map_err(|e| anyhow!("{e}"))
+}
+
+fn reviewed_policy(root: &Path) -> Result<Option<(String, String)>> {
     // Only what the remote has: a local branch is something an agent can commit to itself.
-    let (r, shown) = crate::branches::reviewed_ref(root)?;
-    git::read(root, &["show", &format!("{r}:{POLICY_FILE}")]).map(|text| (text, shown))
+    let Some((r, shown)) = crate::branches::reviewed_ref(root) else { return Ok(None) };
+    let text = crate::config::section(root, Some(&r), crate::config::Section::Secrets);
+    Ok(text.map_err(|e| anyhow!("on {shown}: {e}"))?.map(|text| (text, shown)))
+}
+
+/// Whether a person trusted this text for agents (`gm secrets trust`).
+pub fn is_trusted(root: &Path, text: &str) -> bool {
+    trusted_hash(root).as_deref() == Some(&hash(text))
 }
 
 pub fn load_policy(root: &Path, agent: bool) -> Result<(Policy, PolicyFrom)> {
-    let working = std::fs::read_to_string(root.join(POLICY_FILE)).ok();
+    let working = working_policy(root);
     if agent {
         let parse = Policy::parse_for_agents;
-        if let Some(w) = &working
-            && trusted_hash(root).as_deref() == Some(&hash(w))
+        if let Ok(Some(w)) = &working
+            && is_trusted(root, w)
         {
             return Ok((parse(w)?, PolicyFrom::Trusted));
         }
-        let (text, r) = reviewed_policy(root).ok_or_else(|| {
-            anyhow!("agents use secrets only under a reviewed policy: merge .gittem/secrets.yaml into the default branch on origin, or ask a person to run `gm secrets trust`")
+        let (text, r) = reviewed_policy(root)?.ok_or_else(|| {
+            anyhow!("agents use secrets only under a reviewed policy: merge `[secrets]` in gittem.toml into the default branch on origin, or ask a person to run `gm secrets trust`")
         })?;
         return Ok((parse(&text)?, PolicyFrom::Reviewed(r)));
     }
-    match working {
+    match working? {
         Some(w) => {
-            let from = if trusted_hash(root).as_deref() == Some(&hash(&w)) {
+            let from = if is_trusted(root, &w) {
                 PolicyFrom::Trusted
-            } else if reviewed_policy(root).is_some_and(|(t, _)| t == w) {
+            } else if reviewed_policy(root).ok().flatten().is_some_and(|(t, _)| t == w) {
                 PolicyFrom::Reviewed("default branch".into())
             } else {
                 PolicyFrom::Working
             };
             Ok((Policy::parse(&w)?, from))
         }
-        None => bail!("no .gittem/secrets.yaml here: see https://gittem.com/docs/guide/secrets/"),
+        None => bail!("no `[secrets]` in gittem.toml here: see https://gittem.com/docs/guide/secrets/"),
     }
 }
 
 /// What a person should know about the checkout's policy. It keeps working for them, without what
 /// the key was for; agents are refused.
 pub fn policy_warnings(root: &Path) -> Vec<String> {
-    let text = std::fs::read_to_string(root.join(POLICY_FILE)).unwrap_or_default();
+    let text = working_policy(root).ok().flatten().unwrap_or_default();
     Policy::unknown_keys(&text)
 }
 

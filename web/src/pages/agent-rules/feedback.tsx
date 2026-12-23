@@ -194,7 +194,7 @@ function Counts({ rows, since }: { rows: FeedbackCount[]; since: number }) {
       <p className="-mt-1 text-xs text-muted-foreground">
         Since {new Date(since).toLocaleDateString()}, what was complained about
         most first. Nothing is turned off by itself: a setting goes in{" "}
-        <Mono>.gittem/project.yaml</Mono>.
+        <Mono>gittem.toml</Mono>.
       </p>
       <div className="rounded-xl border bg-card">
         <Table>

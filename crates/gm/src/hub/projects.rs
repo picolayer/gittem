@@ -445,7 +445,7 @@ impl Hub {
     /// Re-run the project's enforced rules (whole tree) and announce the result as a `checks`
     /// event, so open GUIs refresh after a reindex. Projects without a checks file stay quiet.
     pub fn emit_checks(&self, p: &Project) {
-        if !p.path.join(crate::checks::CONFIG_PATH).is_file() {
+        if !crate::checks::load_at(&p.path, None).found {
             return;
         }
         // Through the index snapshot's cache, so the Checks page reads this same result.

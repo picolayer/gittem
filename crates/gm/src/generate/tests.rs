@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use super::run::Ask;
 use super::*;
 
+const OLD: &str = ".gittem/generate.yaml";
+
 /// A repository with `files` committed on `main` and a branch `work` checked out.
 struct Repo(PathBuf);
 
@@ -79,7 +81,7 @@ fn library(name: &str) -> Repo {
     Repo::new(
         name,
         &[
-            (CONFIG_FILE, TWO),
+            (OLD, TWO),
             ("api/books.txt", "isbn\n"),
             ("api/loans.txt", "due\n"),
             ("api/schema.txt", "due\nisbn\n"),
@@ -132,7 +134,7 @@ fn a_check_names_the_stale_and_puts_the_files_back() {
 #[test]
 fn a_failure_stops_what_reads_it() {
     let r = library("fail");
-    r.write(CONFIG_FILE, &TWO.replace("sort books.txt", "echo no such field >&2; exit 3; sort books.txt"));
+    r.write(OLD, &TWO.replace("sort books.txt", "echo no such field >&2; exit 3; sort books.txt"));
     r.write("api/books.txt", "title\n");
     let f = r.go(Mode::Write, &[]);
     assert!(!f.ok);
@@ -145,7 +147,7 @@ fn a_failure_stops_what_reads_it() {
 #[test]
 fn a_cycle_is_said_with_its_files() {
     let r = library("cycle");
-    r.write(CONFIG_FILE, &TWO.replace("inputs: ['*.txt']", "inputs: ['*.txt', ../client/api.txt]"));
+    r.write(OLD, &TWO.replace("inputs: ['*.txt']", "inputs: ['*.txt', ../client/api.txt]"));
     let ask = Ask { mode: Mode::List, names: &[], all: false, base: None };
     let e = run(&r.0, &r.all(), &ask, &|_| {}).unwrap_err();
     assert!(e.contains("`client` writes `client/api.txt`, which `schema` reads"), "{e}");
@@ -179,7 +181,7 @@ fn ignored_outputs_are_written_and_never_out_of_date_in_git() {
 #[test]
 fn agents_use_the_default_branch_s_configuration() {
     let r = library("agents");
-    r.write(CONFIG_FILE, &TWO.replace("sort books", "curl example.invalid; sort books"));
+    r.write(OLD, &TWO.replace("sort books", "curl example.invalid; sort books"));
     let of = |agent| load(&r.0, &Files::read(&r.0), agent).unwrap();
     assert!(of(false).generators[1].g.run.contains("curl"));
     let theirs = of(true);
@@ -196,7 +198,7 @@ fn configuration_mistakes_are_named() {
         ("generatorz: []\n", "generatorz"),
     ] {
         let e = parse(text).unwrap_err();
-        assert!(e.starts_with(CONFIG_FILE) && e.contains(says), "{e}");
+        assert!(e.starts_with(CONFIG) && e.contains(says), "{e}");
     }
 }
 
@@ -275,7 +277,7 @@ fn an_output_edited_by_hand_names_its_generator() {
     r.go(Mode::Write, &["client"]);
     assert!(by_hand(&["client/api.txt"]).is_empty());
     assert_eq!(edited::touched(&r.0, &["api/books.txt".into()]), ["schema"]);
-    r.write(CONFIG_FILE, "generators: [{name: a, run: b: c}]\n");
+    r.write(OLD, "generators: [{name: a, run: b: c}]\n");
     assert!(edited::touched(&r.0, &["readme.md".into()])[0].contains("has a mistake"));
     let rep = crate::checks::run(&r.0, crate::checks::Mode::Change, Some("main")).unwrap();
     assert!(crate::checks::render(&rep).contains("generated files weren't checked"));
@@ -348,7 +350,7 @@ fn a_merge_and_a_rebase_go_through_and_regenerate() {
     };
     let sources = TWO.replace("sort books.txt loans.txt >", "ls *.txt | grep -v schema | xargs sort >");
     r.git(&["checkout", "-q", "main"]);
-    r.write(CONFIG_FILE, &sources);
+    r.write(OLD, &sources);
     r.commit();
     branch("stock", "shelf\n");
     branch("title", "title\n");

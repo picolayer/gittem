@@ -105,9 +105,9 @@ interface Symbol {
 | DELETE | `/api/projects/:id` | `Project`. Only forgets the project; never touches files. |
 | POST | `/api/projects/:id/reindex` | `Project` after reindexing |
 | GET | `/api/rules?project=` | `RulesReport`: agent instruction files, per-agent coverage, findings, unified rules (see below) |
-| GET | `/api/checks?project=&cwd=&mode=tree\|change&base=` | `CheckReport`: runs the enforced rules in `.gittem/checks.yaml` (see below). With `cwd`, in the checkout or worktree that holds that folder; `400` when no project of this hub holds it, or for another mode. |
+| GET | `/api/checks?project=&cwd=&mode=tree\|change&base=` | `CheckReport`: runs the enforced rules in `gittem.toml` (see below). With `cwd`, in the checkout or worktree that holds that folder; `400` when no project of this hub holds it, or for another mode. |
 | GET | `/api/contracts?project=` | `{ project, contracts: { path, format, size }[], work: { path, label, main, base, changes, notes }[] }`: the project's API, schema and event files, and per checkout what its change [breaks](checks.md#breaking-changes-to-contracts). A change is `{ path, line, format, name, what, level: "breaking" \| "unclear", breaks: "readers" \| "writers" \| "both", fix, reach, also, users: { path, line, sure, worktree? }[], accepted? }`, as in `contracts` of a `CheckReport` |
-| GET | `/api/generators?project=` | `{ generators: { name, run, dir, from, inputs, outputs, after, status, why? }[], error }`: the [generators](config.md#generateyaml) in the order they run. `status` is `current`, `needed` or `cannot`; `error` says what is wrong with the file, or a cycle |
+| GET | `/api/generators?project=` | `{ generators: { name, run, dir, from, inputs, outputs, after, status, why? }[], error }`: the [generators](config.md#generate) in the order they run. `status` is `current`, `needed` or `cannot`; `error` says what is wrong with the file, or a cycle |
 | GET | `/api/checks/known?project=` | `{ known: { id, count, files: [path, count][], trend: [ms, count][] }[] }`: the [known violations](checks.md#known-violations) each check has left, and its record's history in git, oldest first |
 | POST | `/api/checks/run` | body `{ project?, cwd?, mode?, base? }` → `CheckReport`, and sends a `checks` event |
 | GET | `/api/mcp?project=` | `McpReport`: MCP servers configured per agent. Env and header **values are never returned**, only names. |
@@ -126,7 +126,7 @@ interface Symbol {
 | GET | `/api/why?cwd=&anchor=&project=` | `{ anchor, lines: { path, start, end } \| null, history_of, uncommitted, notes: { id, kind, anchor, relation: "on it" \| "inside it" \| "around it", proposed, text, file }[], commits: { commit, date, author, subject, body, pr, url }[], docs: { doc, lines, names }[] }`: why code is like it is (the MCP [`why`](mcp.md#why) tool). `anchor` as for notes. Commits are the last 12 that changed its lines (or the file's or folder's), with the pull request number a subject names and its URL when the origin is on GitHub. `400 { error }` for an anchor that doesn't resolve. |
 | POST | `/api/edit` `{ cwd?, project?, action, anchor?, code?, new_name?, preview? }` | `{ path, action, lines, warnings, text }` for `replace`, `insert_before`, `insert_after` and `delete`; `{ action: "rename", preview, server, files, changes, text }` for a rename, which writes nothing; `{ action: "apply", files, text }`. Edits code by its anchor (the MCP [`edit`](mcp.md#edit) tool). `400 { error }` when it's refused: the anchor is a file or folder, the edit would leave the file unparsable, the file is generated, the code is still used (with its uses), there's no language server for a rename, or a file changed since the preview |
 | POST | `/api/notes` `{ cwd, anchor, text, kind?, watch?, dry_run?, broad?, project? }` | `{ note, file, places }`: writes a note in that checkout's `.gittem/notes/`. `anchor` as in `gm notes add`, `path:LINE`, patterns and `table:NAME` and the like included. `dry_run` answers `{ anchor, places }` and writes nothing. A pattern that matches nothing is refused unless `kind` is `rule`, and one in more than 200 files without `broad`. A request with `x-gittem-agent` writes it as `proposed`, with the agent as author. `400 { error }` for an anchor that doesn't resolve. |
-| POST | `/api/notes/check` `{ id, write?, cwd?, project? }` | `{ id, yaml, violations, files, advice, written }`: the [check](checks.md) that would enforce the note `id`, and what breaks it today. `write` adds it to `.gittem/checks.yaml` with `enabled: false`. `400 { error }` for a note that isn't on a pattern, or that has a check already. |
+| POST | `/api/notes/check` `{ id, write?, cwd?, project? }` | `{ id, yaml, violations, files, advice, written }`: the [check](checks.md) that would enforce the note `id`, and what breaks it today. `write` adds it to `gittem.toml` with `enabled = false`. `400 { error }` for a note that isn't on a pattern, or that has a check already. |
 | GET | `/api/context/ledger?session=&limit=` | `{ entries: { ts, session, agent, cwd, project, moment, path, items: { key, kind, chars, reason }[], cut, repeated, chars, deny, block, ms }[] }`: the last `limit` (default 100, at most 2,000), oldest first. |
 | POST | `/api/code/explore` `{ q, project?, limit?, budget?, tests? }` | `{ terms, files: { path, score, why[], symbols: { id, name, kind, line, end_line, container, sig }[] }[], code, not_found, confidence: { level: "high" \| "medium" \| "low", why }, ms, index: IndexReport & { files } }`: the files for a question or an issue, best first ([`explore`](mcp.md#explore)). `budget` > 0 adds the best symbols' code from the hub's copy. `confidence` is `low` when nothing stands out, and its `why` says what to try. |
 | GET | `/api/code/references/:id?limit=&all=` | `{ symbol, total, unlinked, references: { path, line, col, snippet, in_symbol, in_id, linked }[] }`. Uses of the name, linked ones (files importing the definition's file) first; `all=true` includes unlinked same-name matches |
@@ -217,7 +217,7 @@ Diffs the working tree against the base (`base`, default the base branch as in [
 2. **Impacted files, depth 1**: files using a changed symbol's name. Names with more than 3 definitions only count in files that already depend on the changed file, and a file that defines the name itself uses its own. Test files that name a changed file by path, or are named after it (`test_pricing.py`), are impacted too; for a module-level change, so are tests that mention its dotted import path or distinctive file name. So are test files that mention a distinctive string from the changed lines, such as an option or a key (`"max_warnings"`), when at most 12 test files do (`mentions=false` turns both off). Mentions in comments don't count.
 3. **Contracts**: only the GraphQL resolvers and HTTP routes the change touched (a changed line is in them, or they call a function changed directly) link to their consumers in other files and languages, and in each consumer only the code that names the operation or route carries it on.
 4. **Depth 2+** (`depth`, default 2, max 6): the change travels by symbol, not by file. In an impacted file, only the functions and classes that contain a use carry it on, by their own names; a use in module-level code carries every name the file defines. Test infrastructure (helpers, builders, fake servers: test code a runner doesn't collect) carries it on to the tests using it, one hop past `depth`.
-5. **Tests**: changed test files plus impacted ones that a runner collects (pytest's `python_files`, default `test_*.py`, `*_test.py` and Django's `tests.py`; `*.test.*`, `*.spec.*` and `__tests__/` for JS, and in a Playwright suite's `testDir` what its `testMatch` names; `*_test.go`; C# test classes), and tests named after a changed or impacted module. **packages**: the nearest `Cargo.toml` / `package.json` / `pyproject.toml` / `go.mod` / `.csproj` of each changed or impacted file; **commands**: `pytest <tests>`, `dotnet test` filtered to the selected classes, a JS package's test script with its selected files when the script is one vitest or jest command (else the whole package, and its `why` says so), the test command of each affected Cargo or Go package, or the project's own (`test.commands` in [project settings](cli.md#project-settings-gittemprojectyaml)).
+5. **Tests**: changed test files plus impacted ones that a runner collects (pytest's `python_files`, default `test_*.py`, `*_test.py` and Django's `tests.py`; `*.test.*`, `*.spec.*` and `__tests__/` for JS, and in a Playwright suite's `testDir` what its `testMatch` names; `*_test.go`; C# test classes), and tests named after a changed or impacted module. **packages**: the nearest `Cargo.toml` / `package.json` / `pyproject.toml` / `go.mod` / `.csproj` of each changed or impacted file; **commands**: `pytest <tests>`, `dotnet test` filtered to the selected classes, a JS package's test script with its selected files when the script is one vitest or jest command (else the whole package, and its `why` says so), the test command of each affected Cargo or Go package, or the project's own (`test.commands` in [project settings](cli.md#project-settings)).
 
 Each selected test has a **reason chain** in `reasons` (`api/schema.py:order_status → tests/ops.py:STATUS_QUERY → tests/test_status.py`), each command a `why`, and a full-suite decision names what reached it. `shortlist` names the 5 most relevant tests (changed tests, then the most directly reached, tests named after the change first) with commands that run just them, pytest by node id where only some of a file's tests use the change. `estimate` counts the test files and test cases selected against the suite's, and once gittem has recorded runs that print their time and test count (pytest, cargo test, vitest, jest), gives `seconds`: the selection's tests at the recorded time per test, with `seconds_from` saying what that rests on.
 
@@ -258,16 +258,18 @@ Shown on the **Dependencies** page (`/dependencies`).
 One inventory of every third-party package the project's lockfiles pin: `uv.lock`, `requirements*.txt` (pinned `==`), `Cargo.lock`, `pnpm-lock.yaml`, `package-lock.json`, NuGet `packages.lock.json`, `go.sum` (+ `go.mod` for direct). `yarn.lock`, `poetry.lock` and others are listed in `unsupported`. The same package pinned by several lockfiles is one component (`lockfiles` lists them). Workspace, path and git packages (your own code) are not components.
 
 - **direct / dev**: required by one of the project's own packages; dev-only when reachable only from dev groups / devDependencies.
-- **used_as**: what a vulnerability in the package exposes. `runtime`: a runtime dependency in a lockfile outside the prototype folders, so it ships; `dev`: only for development there; `prototype`: pinned only by lockfiles in prototype, example or demo folders (`prototype: true` on the lockfile), or by a workspace lockfile (pnpm's `importers`) only for its packages in those folders, directly or through their dependencies (`prototype_in` names those lockfiles). Folders named `poc`, `prototype(s)`, `example(s)`, `sample(s)`, `demo(s)`, `sandbox`, `playground(s)`, `experiment(s)` or `spike(s)` (or starting with `poc-`) are prototypes unless `deps.prototypes` in `.gittem/project.yaml` lists them instead. `dev_in` names the lockfiles where it's dev-only when others use it at runtime; `summary.vulnerable_used_as` counts the vulnerable packages by `used_as`.
+- **used_as**: what a vulnerability in the package exposes. `runtime`: a runtime dependency in a lockfile outside the prototype folders, so it ships; `dev`: only for development there; `prototype`: pinned only by lockfiles in prototype, example or demo folders (`prototype: true` on the lockfile), or by a workspace lockfile (pnpm's `importers`) only for its packages in those folders, directly or through their dependencies (`prototype_in` names those lockfiles). Folders named `poc`, `prototype(s)`, `example(s)`, `sample(s)`, `demo(s)`, `sandbox`, `playground(s)`, `experiment(s)` or `spike(s)` (or starting with `poc-`) are prototypes unless `prototypes` under `[deps]` in `gittem.toml` lists them instead. `dev_in` names the lockfiles where it's dev-only when others use it at runtime; `summary.vulnerable_used_as` counts the vulnerable packages by `used_as`.
 - **License**: SPDX expression, from the lockfile (npm), the installed metadata (`.venv` dist-info, `node_modules`: the `license` field, else the package's LICENSE, LICENCE or COPYING file), the local Cargo / Go / NuGet caches, else the registry (deps.dev; for a license it calls non-standard, the version's own npm or PyPI manifest). Classes: `public_domain`, `permissive`, `weak_copyleft` (LGPL, MPL, EPL), `strong_copyleft` (GPL), `network_copyleft` (AGPL), `restricted` (SSPL, BUSL, FSL, Elastic, PolyForm, CC-BY-NC), `unknown`. An OR picks the least restrictive choice, an AND the most.
-- **License findings** (`findings`) check each package against the project's license (LICENSE file, `Cargo.toml`, `pyproject.toml` or `package.json`; none means all rights reserved) and `.gittem/licenses.yaml`:
+- **License findings** (`findings`) check each package against the project's license (LICENSE file, `Cargo.toml`, `pyproject.toml` or `package.json`; none means all rights reserved) and `[licenses]` in `gittem.toml`:
 
-```yaml
-project: MIT              # if no LICENSE file says it
-distribution: distributed # distributed (default) | saas | internal
-allow: [MIT, Apache-2.0, BSD-3-Clause, ISC]  # optional: anything else is an error
-deny: [AGPL-3.0-only]
-ignore: [some-package]    # reviewed exceptions (names or purls)
+```toml
+# gittem.toml
+[licenses]
+project = "MIT" # if no LICENSE file says it
+distribution = "distributed" # distributed (default) | saas | internal
+allow = ["MIT", "Apache-2.0", "BSD-3-Clause", "ISC"] # optional: anything else is an error
+deny = ["AGPL-3.0-only"]
+ignore = ["some-package"] # reviewed exceptions (names or purls)
 ```
 
   Errors: strong copyleft in a non-GPL project that ships (warning for `saas`, info for `internal`), network copyleft anywhere but an AGPL project, restricted terms, denied or not allowed licenses. Warnings: unknown licenses, LGPL in shipped code. Dev-only packages are one step softer. This is guidance, not legal advice.
@@ -619,15 +621,15 @@ interface VerifiedView {
 
 ## Onboarding (`gm init`, `gm onboard`)
 
-- `gm init [path] [--name] [--no-hub]`: a new project: `git init -b main`, `.gittem/project.yaml`,
-  `.gittem/checks.yaml` (empty, with an example), `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`),
+- `gm init [path] [--name] [--no-hub]`: a new project: `git init -b main`, `gittem.toml`
+  (with an example check), `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`),
   `.gitignore`; then adds it to the hub (`GITTEM_HUB`, token from `GITTEM_TOKEN` or
   `~/.gittem/hub.token`). Existing files are never overwritten. A folder that already has code is
   onboarded instead; a folder that is already a gittem project just reports its status.
 - `gm onboard [path] [--dry-run] [--json] [--no-hub]`: an existing repository: indexes it and
   reports git, the GitHub origin and sign-in, languages, test files and runners, CI/CD, agent rule
   files and gaps, checks (and how many prose rules could become checks), and the services map.
-  Writes only `.gittem/project.yaml` (if missing) and adds the project to the hub.
+  Writes only `gittem.toml` (if missing) and adds the project to the hub.
 
 ## Design issues (`/api/design` → `apps[].issues`)
 
@@ -677,7 +679,7 @@ all units with lambdas summarized per folder.
 
 Shown on the **Design system** page (`/design`).
 
-Detected from the code; `design:` in `.gittem/project.yaml` names folders the defaults miss ([project settings](cli.md#project-settings-gittemprojectyaml)). Per UI app (a `package.json` with React, Vue, Svelte or Solid):
+Detected from the code; `[design]` in `gittem.toml` names folders the defaults miss ([project settings](cli.md#project-settings)). Per UI app (a `package.json` with React, Vue, Svelte or Solid):
 
 - **Libraries**: shadcn/ui (`components.json`), MUI, Chakra UI, Mantine, Ant Design, Radix, Base UI, Headless UI, React Aria, Tailwind CSS, Emotion, styled-components.
 - **Tokens**: CSS custom properties in `:root`, `.dark` and `@theme` blocks (light and dark values), W3C `*.tokens.json` files, and literal colors, radii, fonts, spacing and shadows in a theme kept in code (`theme_file`, such as an MUI `createTheme` module, plus the other modules of its `theme/` folder), named by their path (`palette.primary.main`). Component style overrides aren't tokens. `tokens_note` says "unsupported design system" when the app's library keeps its theme in code and none of it could be read.
@@ -703,8 +705,8 @@ interface RulesReport {
   findings: Finding[];   // kind: missing | drift | conflict | duplicate | pointer | uncovered
   pointers: { from; to; kind: "symlink" | "import" | "reference" }[];
   unified: { text; norm; scope; sources: { path, line, text }[]; agents: AgentId[]; missing_for: AgentId[]; enforced_by: string[] }[];
-  checks: { found: boolean; path: ".gittem/checks.yaml"; defs: CheckDef[]; errors: number; enforced_rules: number };
-  suggested_checks: { rule; scope; sources: RuleRef[]; id; kind: CheckKind; confidence: "high" | "medium"; yaml: string; explain: string }[];
+  checks: { found: boolean; path: "gittem.toml"; defs: CheckDef[]; errors: number; enforced_rules: number };
+  suggested_checks: { rule; scope; sources: RuleRef[]; id; kind: CheckKind; confidence: "high" | "medium"; toml: string; explain: string }[];
 }
 interface Finding { kind; severity: "warning" | "info"; scope; title; detail; present_in: string[]; missing_for: AgentId[]; missing_files: string[]; rules: { path, line, text }[] }
 type AgentId = "claude" | "codex" | "cursor" | "copilot" | "gemini" | "windsurf" | "cline" | "continue" | "junie" | "roo" | "aider" | "opencode";
@@ -730,7 +732,7 @@ interface McpReport {
 
 Each rule in `files[].rules` and each entry in `unified` has `enforced_by`: the ids of the checks that enforce it. A check enforces a rule when its `source` (`AGENTS.md:12`) names the rule's file and line, or when its `description` says the same thing. `suggested_checks` holds draft checks, as YAML ready to paste, for the prose rules that aren't enforced yet but could be checked by machine.
 
-## Enforced rules (`.gittem/checks.yaml`)
+## Enforced rules
 
 The file format and the rule kinds are documented in [checks.md](checks.md). The same engine runs in `gm check`, `GET /api/checks` and the MCP tool `check_changes`.
 
@@ -739,7 +741,7 @@ type CheckKind = "forbid_pattern" | "require_pattern" | "forbid_import" | "requi
 interface CheckDef { id; description; kind: CheckKind; severity: "error" | "warn"; paths: string[]; except: string[];
                      source: string | null; enabled: boolean; line: number | null /* in the YAML */; params: object }
 interface CheckReport {
-  project; root; config_path: ".gittem/checks.yaml"; config_found: boolean;
+  project; root; config_path: "gittem.toml"; config_found: boolean;
   mode: "tree" | "change";            // "change" falls back to "tree" outside git or with an unknown base (see base_note)
   git: boolean; base: string | null; base_sha: string | null /* merge-base */; base_note: string | null;
   changed_files: string[] | null;     // change mode only
@@ -1028,11 +1030,11 @@ The body limit on cache routes is 2 GiB.
 | `GET /api/failures?path=&project=` | The checkout's last failing test run and each failure's label (`gm failures`): `{ run: { at, cmd, source, failed, passed } \| null, report: { failures: { test, label, why, url }[], … } \| null }`. `run` is null when no failing run is recorded on this code. |
 | `GET /api/diagnostics?path=&project=&wait=` | Problems the checkout's change introduced ([`gm diag`](cli.md#gm-diag)). `path` is any folder in the checkout. `wait` (seconds) waits for a check in progress. With no arguments: the last report of every watched worktree. |
 | `GET /api/code/precise-references?path=&file=&line=&name=&wait=` | Exact references from the language's own server, for the symbol `name` on `line` of `file`. `status` is `ok`, `loading` (the server is still loading the project; retry), or `unsupported`. `wait` defaults to 20 s. |
-| `GET /api/coverage?path=&project=` | The coverage history and the latest run: `{tracking, running, tools, points:[{commit, branch, dirty, scope, at, lines, covered, pct, files, tools}], latest:{commit, scope, at, ms, lines, covered, runs, files:[{path, lines, covered}]}}`. `tracking` is true when `coverage: track` is set. `running` is true while a full run is going. `latest` is the newest full run (else the newest run), with files sorted by untested lines. |
+| `GET /api/coverage?path=&project=` | The coverage history and the latest run: `{tracking, running, tools, points:[{commit, branch, dirty, scope, at, lines, covered, pct, files, tools}], latest:{commit, scope, at, ms, lines, covered, runs, files:[{path, lines, covered}]}}`. `tracking` is true when `coverage = "track"` is set. `running` is true while a full run is going. `latest` is the newest full run (else the newest run), with files sorted by untested lines. |
 | `POST /api/coverage/run?project=` | Runs the whole suite under coverage in the background. When it finishes, the result goes into the history and a `coverage` event is sent. `started` is false if a run is already going. |
 | `GET /api/coverage/patch?path=&wait=` | Runs the tests the checkout's change affects under coverage, and returns `{running, tests, ms, runs, patch:{base, lines, covered, uncovered:[[file, [[from, to]]]], not_measured, files}}`. One run at a time per checkout; a run with no edits since is reused. `wait` defaults to 50 s. |
 
-The hub rechecks a worktree 400 ms after its source or config files change, with checkers kept running between edits: at most 4 at a time, stopped after 5 minutes without edits. Checkers and language servers together may hold an eighth of the machine's memory (between 1 and 8 GB; `GITTEM_HELPERS_MEMORY_MB` sets it); one that needs more runs once per check instead. When less than a sixth of the memory is free, they stop, and a worktree is only checked when an agent or a person asks: `error` says so. When the error count goes up, it fires the watch event `diagnostics`. Turn this off with `GITTEM_DIAGNOSTICS=off` or `diagnostics: off` in `.gittem/project.yaml`.
+The hub rechecks a worktree 400 ms after its source or config files change, with checkers kept running between edits: at most 4 at a time, stopped after 5 minutes without edits. Checkers and language servers together may hold an eighth of the machine's memory (between 1 and 8 GB; `GITTEM_HELPERS_MEMORY_MB` sets it); one that needs more runs once per check instead. When less than a sixth of the memory is free, they stop, and a worktree is only checked when an agent or a person asks: `error` says so. When the error count goes up, it fires the watch event `diagnostics`. Turn this off with `GITTEM_DIAGNOSTICS=off` or `diagnostics = "off"` in `gittem.toml`.
 
 ## Secrets (`/api/secrets`)
 
@@ -1061,7 +1063,7 @@ All take `path=<a folder in the checkout>` or `project=`. Start, stop and restar
 
 | Route | |
 |---|---|
-| `GET /api/local-services` | `{checkout, file, configured, error, services:[{name, def, status}], elsewhere:[status]}`. `def` is the entry from `.gittem/services.yaml`; `status` is `{name, checkout, state, pid, started_at, ready_at, ended_at, exit_code, agent, stage, port, log_lines, restarts?}`, where `state` is `stopped`, `starting`, `running`, `ready`, `stopping`, `restarting` (waiting to start again after a crash), `exited` or `failed`. `restarts`: times it was started again in the current run of crashes. `elsewhere`: services running in the project's other checkouts. |
+| `GET /api/local-services` | `{checkout, file, configured, error, services:[{name, def, status}], elsewhere:[status]}`. `def` is the entry from `gittem.toml`; `status` is `{name, checkout, state, pid, started_at, ready_at, ended_at, exit_code, agent, stage, port, log_lines, restarts?}`, where `state` is `stopped`, `starting`, `running`, `ready`, `stopping`, `restarting` (waiting to start again after a crash), `exited` or `failed`. `restarts`: times it was started again in the current run of crashes. `elsewhere`: services running in the project's other checkouts. |
 | `POST /api/local-services/{name}/start` | Start it and what it depends on → its `status`. Already running: unchanged. |
 | `POST /api/local-services/{name}/stop` | Stop its process group (SIGTERM, then SIGKILL after 5 s) → `status`. |
 | `POST /api/local-services/{name}/restart` | → `status` |
@@ -1080,6 +1082,7 @@ The `local_service` event on `/api/events` carries a `status` whenever a service
 | `POST /api/resources/{name}/ran` | `{session}`: after the command; the hub reads what runs in the resource, and what was created since the session asked counts as agents'. |
 | `POST /api/resources/{name}/start` | `{by: "cli" \| "gui"}`: start it now → `{text}` |
 | `POST /api/resources/{name}/stop` | `{by}`: stop it now, whoever started it → `{text}` |
+| `GET /api/config?project=&path=` | The settings files ([`gm config`](cli.md#gm-config)) of the project, or of the checkout at `path`, and of the hub's machine: `{file, sections, old, problems, user: {file, exists, old, problems}, text}` |
 | `GET /api/memory` | What the hub may use of its machine's memory: `{setting, allowed_mb, used_mb, machine_mb, over, projects:[{id, name, text, asleep, unused_ms}], error, text}`. A project's `text` says where its files' text is: `memory` or `disk`; null when its index isn't in memory. `over`: the projects in use need more than allowed. |
 | `PUT /api/memory` | `{memory: "auto" \| "2 GB" \| "10%"}`: set it, for a person only → the same as `GET` |
 

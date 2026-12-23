@@ -40,22 +40,20 @@ Every start and stop is on the Resources page, with who it was for and why it st
 
 ## Settings and resources of your own
 
-`~/.gittem/resources.yaml` (or `$GITTEM_HOME/resources.yaml`) is per machine:
+Your [own `gittem.toml`](../reference/config.md#your-settings), `~/.config/gittem/gittem.toml`, is per machine:
 
-```yaml
-idle_minutes: 15            # how long a session may go without using one
-resources:
-  docker:
-    manage: auto            # auto (default) | always | never
-    idle_minutes: 30
-    engine: orbstack        # when several are installed and docker points at none
-  postgres:                 # one of your own: start, stop and ready are required
-    title: Postgres
-    start: brew services start postgresql@17
-    stop: brew services stop postgresql@17
-    ready: pg_isready -q
-    commands: [psql, pg_dump]
-    start_timeout_s: 60
+```toml
+[resources]
+idle_minutes = 15 # how long a session may go without using one
+
+[resources.docker]
+manage = "auto" # auto | always | never
+
+[resources.postgres] # one of your own
+start = "brew services start postgresql@17"
+stop = "brew services stop postgresql@17"
+ready = "pg_isready -q"
+commands = ["psql", "pg_dump"]
 ```
 
 | `manage` | |

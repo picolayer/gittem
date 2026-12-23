@@ -229,7 +229,7 @@ pub struct Hub {
     pub diag: super::diag::Diags,
     pub lsp: super::lsp::Servers,
     pub cov: super::cov::Cov,
-    /// Local services (`.gittem/services.yaml`) this hub started.
+    /// Local services (`gittem.toml`) this hub started.
     pub procs: super::procs::Procs,
     /// Agents a person started in worktrees from the GUI.
     pub agents: super::agents::Agents,

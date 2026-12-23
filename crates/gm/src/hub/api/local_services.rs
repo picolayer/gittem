@@ -1,4 +1,4 @@
-//! A checkout's local services (`.gittem/services.yaml`): their state, start, stop and restart,
+//! A checkout's local services (`gittem.toml`): their state, start, stop and restart,
 //! and their output.
 
 use std::time::Duration;
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use super::{DiagQuery, err, locate_checkout, request_agent};
 use crate::hub::state::SharedHub;
 
-/// The checkout's local services (`.gittem/services.yaml`) and their state.
+/// The checkout's local services (`gittem.toml`) and their state.
 pub(super) async fn local_services(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
     let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
         return err(StatusCode::NOT_FOUND, "that folder isn't in a project this hub knows");
@@ -34,7 +34,19 @@ pub(super) async fn local_services(State(hub): State<SharedHub>, Query(q): Query
         .into_iter()
         .filter(|s| s.checkout != here && s.pid.is_some() && s.name != crate::hub::agents::NAME)
         .collect();
-    Json(json!({ "checkout": here, "file": crate::hub::procs::FILE, "configured": root.join(crate::hub::procs::FILE).exists(), "error": error, "services": services, "elsewhere": elsewhere })).into_response()
+    Json(json!({ "checkout": here, "file": crate::config::FILE, "configured": crate::config::has(&root, crate::config::Section::Services), "error": error, "services": services, "elsewhere": elsewhere })).into_response()
+}
+
+/// The checkout's settings files and this machine's, and what's wrong with them.
+pub(super) async fn settings_files(State(hub): State<SharedHub>, Query(q): Query<SvcQ>) -> Response {
+    let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
+        return err(StatusCode::NOT_FOUND, "that folder isn't in a project this hub knows");
+    };
+    let home = crate::sysdetect::gittem_dir();
+    match tokio::task::spawn_blocking(move || crate::config::cli::view(&root, &home)).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
 }
 
 #[derive(Deserialize)]

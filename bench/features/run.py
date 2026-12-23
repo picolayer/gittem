@@ -15,6 +15,7 @@ Checks (see README.md for what each one asserts):
             `gm verify --plan`, with the pre-commit hooks when no workflow runs them
   setup     instructions that never load and commit hooks that don't run: each planted fault reported,
             nothing healthy, and every alarm on the repository's own files checked against git
+  config    an older gittem's settings files moved into gittem.toml: the same checks find the same things
   rules     a rule switched on with old violations: its count against a scan of our own, recorded, then
             one more, one fewer and a file gone, a typo in its paths and a wrong example
   code      rules about the shape of code, from an sgconfig.yml: the findings of `gm check` against
@@ -69,7 +70,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env-import", "references", "deploys", "migrations", "generate", "build-caches", "contracts", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env-import", "references", "deploys", "migrations", "generate", "build-caches", "contracts", "ready", "failures", "config"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -735,17 +736,16 @@ def check_resources(gm, work, name, r, port):
     home = work / "run" / STAMP / name / "rs-home"
     home.mkdir(parents=True, exist_ok=True)
     up = home / "engine-up"
-    (home / "resources.yaml").write_text(
-        "resources:\n"
-        "  docker:\n"
-        "    title: Fake engine\n"
-        "    manage: auto\n"
-        f"    start: touch '{up}'\n"
-        f"    stop: rm -f '{up}'\n"
-        f"    ready: test -f '{up}'\n"
-        "    list: 'true'\n"
-        "  podman:\n"
-        "    manage: never\n")
+    (home / "gittem.toml").write_text(
+        "[resources.docker]\n"
+        'title = "Fake engine"\n'
+        'manage = "auto"\n'
+        f"""start = "touch '{up}'"\n"""
+        f"""stop = "rm -f '{up}'"\n"""
+        f"""ready = "test -f '{up}'"\n"""
+        'list = "true"\n'
+        "[resources.podman]\n"
+        'manage = "never"\n')
     res = {"repo": name, "commands": len(cmds)}
     hub = Hub(gm, port, src, home, name + "-rs").start()
     try:
@@ -1159,15 +1159,13 @@ def check_own_checks(gm, work, name, r):
     hook_step = [s for s in p0["steps"] if s["workflow"].startswith(".pre-commit-config")]
     ci_hooks = [s for s in p0["steps"] if not s["workflow"].startswith(".pre-commit-config")
                 and HOOKS_RUN.search(s.get("command") or "")]
-    (co / ".gittem").mkdir(exist_ok=True)
-    (co / ".gittem" / "checks.yaml").write_text(
-        "checks:\n" + "".join(f"  {l}\n" for d in drafts for l in d["yaml"].splitlines()))
+    (co / "gittem.toml").write_text("\n".join(d["toml"] for d in drafts))
     rep = as_json(["check", "--json"])
     parsed = [c for c in rep.get("checks", []) if c.get("kind") == "command"]
     p1, ms1 = plan()
-    own = [s for s in p1["steps"] if s["workflow"] == ".gittem/checks.yaml"]
-    ci_cmds = {(s.get("command") or "").strip() for s in p1["steps"] if s["workflow"] != ".gittem/checks.yaml"}
-    ids = [d["yaml"].splitlines()[0].removeprefix("- id: ") for d in drafts]
+    own = [s for s in p1["steps"] if s["workflow"] == "gittem.toml"]
+    ci_cmds = {(s.get("command") or "").strip() for s in p1["steps"] if s["workflow"] != "gittem.toml"}
+    ids = [d["toml"].splitlines()[1].removeprefix('id = "').rstrip('"') for d in drafts]
     not_run = [i for i, d in zip(ids, drafts) if i not in {s["job"] for s in own} and d["run"] not in ci_cmds]
     twice = any(HOOKS_RUN.search(s.get("command") or "") for s in own) and any(
         s["workflow"].startswith(".pre-commit-config") for s in p1["steps"])
@@ -1302,9 +1300,8 @@ def check_code(gm, work, name, r):
         return outs[0], statistics.median(o["duration_ms"] for o in outs)
 
     # One rule that looks at no file's text: what walking the tree costs.
-    cfg = co / ".gittem" / "checks.yaml"
-    cfg.parent.mkdir(exist_ok=True)
-    cfg.write_text("checks:\n  - id: gm-none\n    kind: forbid_file\n    paths: 'gm-no-such-file'\n")
+    cfg = co / "gittem.toml"
+    cfg.write_text("[[checks]]\nid = 'gm-none'\nkind = 'forbid_file'\npaths = 'gm-no-such-file'\n")
     _, without = check()
     (co / "gm-rules").mkdir()
     shutil.copy(HERE / "code-rules.yml", co / "gm-rules" / "rules.yml")
@@ -1511,11 +1508,10 @@ def check_rules(gm, work, name, r):
     co = run / "co"
     sh(["git", "clone", "-q", "--shared", str(src), str(co)])
     env = dict(os.environ, GITTEM_HOME=str(run / "home"), GITTEM_HUB="http://127.0.0.1:9", GITTEM_FETCH="off", RUST_LOG="warn")
-    cfg = co / ".gittem" / "checks.yaml"
-    cfg.parent.mkdir(exist_ok=True)
-    rule = ("checks:\n  - id: gm-todo\n    kind: forbid_pattern\n    pattern: '\\b(TODO|FIXME)\\b'\n    invalid: 'x // TODO'\n    valid: 'todos'\n"
-            "  - id: gm-pair\n    kind: change_together\n    when: { added: 'gm-new/*.gmx' }\n    require: 'gm-new/undo/{name}'\n"
-            "  - id: gm-typo\n    kind: max_lines\n    max: 1\n    paths: 'gm-no-such-folder/**'\n")
+    cfg = co / "gittem.toml"
+    rule = ("[[checks]]\nid = 'gm-todo'\nkind = 'forbid_pattern'\npattern = '\\b(TODO|FIXME)\\b'\ninvalid = 'x // TODO'\nvalid = 'todos'\n"
+            "[[checks]]\nid = 'gm-pair'\nkind = 'change_together'\nwhen = { added = 'gm-new/*.gmx' }\nrequire = 'gm-new/undo/{name}'\n"
+            "[[checks]]\nid = 'gm-typo'\nkind = 'max_lines'\nmax = 1\npaths = 'gm-no-such-folder/**'\n")
     cfg.write_text(rule)
     ms = []
 
@@ -1564,7 +1560,7 @@ def check_rules(gm, work, name, r):
         record("--shrink")
         c = check()["gm-todo"]
         steps["shrunk passes"] = c["status"] == "pass" and c.get("known", 0) == sum(got.values()) - got[p]
-    cfg.write_text(rule.replace("invalid: 'x // TODO'", "invalid: 'x // LATER'"))
+    cfg.write_text(rule.replace("invalid = 'x // TODO'", "invalid = 'x // LATER'"))
     c = check()["gm-todo"]
     steps["wrong example fails"] = c["status"] == "fail" and "invalid" in c["violations"][0]["message"]
     # What a change brings along: quiet until a new file comes alone, and again once it has its pair.
@@ -1738,16 +1734,67 @@ def check_migrations(gm, work, name, r, port):
 
 
 GENERATE = ["django", "gin", "vite", "mastodon", "vscode"]
-GENERATORS = """generators:
-  - name: contents
-    run: sort gm-bench/names.txt > gm-bench/contents.md
-    inputs: [gm-bench/names.txt]
-    outputs: [gm-bench/contents.md]
-  - name: names
-    run: grep -v '^#' README* | wc -l | tr -d ' ' > gm-bench/names.txt; ls README* >> gm-bench/names.txt
-    inputs: ['README*']
-    outputs: [gm-bench/names.txt]
+GENERATORS = """[generate]
+detect = false
+[[generate.generators]]
+name = "contents"
+run = "sort gm-bench/names.txt > gm-bench/contents.md"
+inputs = ["gm-bench/names.txt"]
+outputs = ["gm-bench/contents.md"]
+[[generate.generators]]
+name = "names"
+run = "grep -v '^#' README* | wc -l | tr -d ' ' > gm-bench/names.txt; ls README* >> gm-bench/names.txt"
+inputs = ["README*"]
+outputs = ["gm-bench/names.txt"]
 """
+
+
+OLD_SETTINGS = {
+    "project.yaml": "# Ours.\nversion: 1\nname: bench\nbranches:\n  keep_current: [release/*] # besides main\n",
+    "checks.yaml": """version: 1
+checks:
+  # What is left to do.
+  - id: gm-todo
+    description: 'No "TODO" left'
+    kind: forbid_pattern
+    pattern: '\\b(TODO|FIXME)\\b'
+    severity: warn
+  - id: gm-long
+    description: Files stay short
+    kind: max_lines
+    max: 1500
+    except: ['**/*.lock', '**/*.json']
+""",
+    "worktrees.yaml": "trash_days: 5\nsteps:\n  - name: hello\n    run: |\n      echo one\n      echo two\n",
+}
+
+
+def check_config(gm, work, name, r):
+    """The files of an older gittem, moved into `gittem.toml`: the same checks find the same things
+    before and after, every comment is there, and nothing is left or unread."""
+    co = work / "run" / STAMP / name / "config" / "co"
+    co.parent.mkdir(parents=True, exist_ok=True)
+    sh(["git", "clone", "-q", "--shared", str(pristine(work, name, r)), str(co)])
+    env = dict(os.environ, GITTEM_HOME=str(co.parent / "home"), GITTEM_HUB="http://127.0.0.1:9", GITTEM_FETCH="off", RUST_LOG="warn")
+    (co / ".gittem").mkdir(exist_ok=True)
+    for f, text in OLD_SETTINGS.items():
+        (co / ".gittem" / f).write_text(text)
+
+    def found():
+        out = json.loads(sh([gm, "check", "--all", "--json", "--repo", str(co)], env=env, check=False))
+        return out["parse_errors"], {c["id"]: (c["status"], c["violation_count"]) for c in out["checks"] if c["id"].startswith("gm-")}
+
+    (e0, before) = found()
+    t = time.time()
+    sh([gm, "config", "--repo", str(co), "migrate"], env=env)
+    ms = round((time.time() - t) * 1000)
+    (e1, after) = found()
+    text = (co / "gittem.toml").read_text()
+    view = json.loads(sh([gm, "config", "--repo", str(co), "--json"], env=env, check=False))
+    comments = all(c in text for c in ("# Ours.", "# besides main", "# What is left to do."))
+    ok = len(before) == 2 and before == after and not e0 and not e1 and comments and not view["old"] and not view["problems"]
+    shutil.rmtree(co, ignore_errors=True)
+    return {"repo": name, "checks": after, "same": before == after, "comments": comments, "ms": ms, "problems": view["problems"] + e1, "pass": ok}
 
 
 def check_generate(gm, work, name, r):
@@ -1766,14 +1813,13 @@ def check_generate(gm, work, name, r):
 
     states = lambda v: {g["name"]: g["status"] for g in v["generators"]}
     recognized, _, ms = go("generate", "--list")
-    (main / ".gittem").mkdir(exist_ok=True)
     (main / "gm-bench").mkdir()
-    (main / ".gittem/generate.yaml").write_text(GENERATORS + "detect: false\n")
+    (main / "gittem.toml").write_text(GENERATORS)
     # An agent may be running this: it gets the default branch's file, so that is where it goes.
     git(main, "checkout", "-q", "-B", r["branch"])
-    for cmd in re.findall(r"run: (.*)", GENERATORS)[::-1]:
+    for cmd in re.findall(r'run = "(.*)"', GENERATORS)[::-1]:
         sh(["sh", "-c", cmd], cwd=main)
-    git(main, "add", "-f", ".gittem/generate.yaml", "gm-bench")
+    git(main, "add", "-f", "gittem.toml", "gm-bench")
     git(main, "-c", "user.name=gm bench", "-c", "user.email=bench@example.invalid", "commit", "-q", "-m", "bench: generators")
     git(main, "update-ref", f"refs/remotes/origin/{r['branch']}", "HEAD")
     git(main, "checkout", "-q", "-b", "gm-work")
@@ -2259,7 +2305,7 @@ def main():
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
     results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "code": [], "incidents": [], "notes": [], "dropped": [], "ci": [], "env_import": [], "references": [],
-               "deploys": [], "migrations": [], "generate": [], "build_caches": [], "contracts": [], "forge": [], "errors": []}
+               "deploys": [], "migrations": [], "generate": [], "build_caches": [], "contracts": [], "config": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
     free = list(ports)
@@ -2331,6 +2377,8 @@ def main():
             steps.append(("migrations", lambda p: check_migrations(gm, work, name, r, p)))
         if "build-caches" in feats:
             steps.append(("build_caches", lambda p: check_build_caches(gm, work, name, r)))
+        if "config" in feats:
+            steps.append(("config", lambda p: check_config(gm, work, name, r)))
         fz = [f for f in ("ready", "failures") if f in feats]
         if fz and r.get("forge"):
             steps.append(("forge", lambda p: check_forge(gm, work, name, r, p, fz)))

@@ -1,5 +1,5 @@
 //! Enforced rules ("checks"): rules from CLAUDE.md / AGENTS.md written as machine checks in
-//! `.gittem/checks.yaml`, verified on the whole tree or only on a change (vs a base revision).
+//! `gittem.toml`, verified on the whole tree or only on a change (vs a base revision).
 //!
 //! Prose rules can be ignored by an agent; checks can't. The same engine runs in the hub
 //! (`GET /api/checks`), the CLI (`gm check`, usable as a git hook or in CI) and the MCP tool
@@ -32,12 +32,13 @@ pub use change::{changed_files, resolve_base};
 pub use engine::{check_message, run_config};
 pub use existing::{Existing, existing};
 pub use imports::{imports, join_norm};
-pub use parse::parse;
+pub use parse::{parse, parse_toml};
 pub use render::render;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const CONFIG_PATH: &str = ".gittem/checks.yaml";
+/// Where checks go, and how messages name it. The file they were read from is `Config::path`.
+pub const CONFIG_PATH: &str = crate::config::FILE;
 pub const KINDS: &[&str] = &[
     "forbid_pattern",
     "require_pattern",
@@ -234,6 +235,8 @@ impl Check {
 
 pub struct Config {
     pub found: bool,
+    /// The file they are in.
+    pub path: &'static str,
     pub base: Option<String>,
     pub checks: Vec<Check>,
     pub errors: Vec<ParseError>,
@@ -242,12 +245,41 @@ pub struct Config {
 }
 
 pub fn load(root: &Path) -> Config {
-    let mut cfg = match std::fs::read_to_string(root.join(CONFIG_PATH)) {
-        Ok(t) => parse(&t),
-        Err(_) => Config { found: false, base: None, checks: vec![], errors: vec![], notes: vec![] },
-    };
+    let mut cfg = load_at(root, None);
+    cfg.notes.extend(crate::config::unread(root));
     code::add_sgconfig(root, &mut cfg);
     cfg
+}
+
+/// The checks of the settings file alone; `rev`: as of a commit.
+pub fn load_at(root: &Path, rev: Option<&str>) -> Config {
+    let own = crate::config::file(root, rev);
+    match own {
+        Err(message) => {
+            let mut cfg = Config::none();
+            cfg.found = true;
+            cfg.errors.push(ParseError { line: None, column: None, check: None, message });
+            return cfg;
+        }
+        Ok(Some((name, text))) => {
+            let mut cfg = parse_toml(&text);
+            cfg.path = name;
+            if cfg.found {
+                return cfg;
+            }
+        }
+        Ok(None) => {}
+    }
+    match crate::config::section(root, rev, crate::config::Section::Checks) {
+        Ok(Some(t)) => parse(&t),
+        _ => Config::none(),
+    }
+}
+
+impl Config {
+    fn none() -> Config {
+        Config { found: false, path: CONFIG_PATH, base: None, checks: vec![], errors: vec![], notes: vec![] }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

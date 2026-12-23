@@ -10,7 +10,7 @@ const HINTS: &str = "context.hints: off";
 const RULES: &str = "context.agent_rules: false";
 const MESSAGES: &str = "context.messages: off";
 
-/// (kind, what it is, the setting in .gittem/project.yaml that turns it off). A kind without a
+/// (kind, what it is, the setting in gittem.toml that turns it off). A kind without a
 /// setting can't be turned off.
 const SORTS: &[(&str, &str, Option<&str>)] = &[
     ("agent-rules", "The repository's agent rules for a file", Some(RULES)),

@@ -45,7 +45,10 @@ pub async fn run(a: DownArgs) -> anyhow::Result<()> {
     if a.purge {
         let mut what = Vec::new();
         if settings.is_dir() {
-            what.push(format!("{} (settings, checks, notes)", settings.display()));
+            what.push(format!("{} (notes, extensions, settings)", settings.display()));
+        }
+        if root.join(crate::config::FILE).is_file() {
+            what.push(format!("{} (settings, checks)", root.join(crate::config::FILE).display()));
         }
         if remove_data {
             what.push(format!("{} (the hub's data: token, secrets store, caches, history)", data.display()));
@@ -116,7 +119,16 @@ pub async fn run(a: DownArgs) -> anyhow::Result<()> {
             std::fs::remove_dir_all(&settings)?;
             println!("✓ removed .gittem/");
         } else {
-            left.push((".gittem/ (settings, checks, notes)".into(), format!("rm -r {}", quoted(&settings))));
+            left.push((".gittem/ (notes, extensions, older settings)".into(), format!("rm -r {}", quoted(&settings))));
+        }
+    }
+    let file = root.join(crate::config::FILE);
+    if file.is_file() {
+        if a.purge {
+            std::fs::remove_file(&file)?;
+            println!("✓ removed {}", crate::config::FILE);
+        } else {
+            left.push((format!("{} (settings, checks)", crate::config::FILE), format!("rm {}", quoted(&file))));
         }
     }
     for (d, name) in [(Dialect::Claude, "claude"), (Dialect::Codex, "codex"), (Dialect::Gemini, "gemini")] {

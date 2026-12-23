@@ -1,5 +1,5 @@
 #!/bin/sh
-# Check the commit message against the commit_message rules in .gittem/checks.yaml
+# Check the commit message against the commit_message rules in gittem.toml
 # (Conventional Commits). Turn on once per clone: git config core.hooksPath .githooks
 if command -v gm >/dev/null 2>&1; then
   exec gm check --message-file "$1"

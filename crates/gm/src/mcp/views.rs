@@ -621,7 +621,7 @@ pub(super) fn agent_rules_view(report: &Value, agent: &str, args: &Value) -> Val
     let note = if checks["found"] == true {
         "These rules are machine-checked on every change: call check_changes before finishing and fix all `error` violations."
     } else {
-        "This project has no .gittem/checks.yaml, so no rule is machine-checked."
+        "This project has no gittem.toml, so no rule is machine-checked."
     };
     let mut missing: std::collections::BTreeMap<String, usize> = Default::default();
     for r in &rules {

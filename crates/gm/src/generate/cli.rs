@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::run::{Ask, brief, some_of};
-use super::{CONFIG_FILE, Files, Mode, Outcome, Report, load, merges, run};
+use super::{CONFIG, Files, Mode, Outcome, Report, load, merges, run};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -121,7 +121,7 @@ pub fn text(r: &Report, mode: Mode) -> String {
         out.push_str(&format!("Note: {n}.\n"));
     }
     if r.generators.is_empty() {
-        out.push_str(&format!("No generators here. Declare them in `{CONFIG_FILE}`: name, run, inputs, outputs.\n"));
+        out.push_str(&format!("No generators here. Declare them in {CONFIG}: name, run, inputs, outputs.\n"));
         return out;
     }
     if mode == Mode::List {
@@ -151,7 +151,7 @@ pub fn text(r: &Report, mode: Mode) -> String {
         }
         if !o.undeclared.is_empty() {
             out.push_str(&format!(
-                "{}: also wrote {}, not in its outputs. Add them in `{CONFIG_FILE}`.\n",
+                "{}: also wrote {}, not in its outputs. Add them in {CONFIG}.\n",
                 o.name,
                 some_of(&o.undeclared)
             ));

@@ -13,12 +13,15 @@ An example [gittem extension](../../../docs/guide/extensions.md): the dashboard 
 
 1. Copy this folder to `.gittem/extensions/bookshop.orders` in a git repository.
 2. Start the stand-in in another terminal: `python3 fake_api.py`.
-3. Give it the token. The names an agent may use come from `.gittem/secrets.yaml`, which can be this short:
+3. Give it the token. The names an agent may use come from `[secrets]` in `gittem.toml`, which can be this short:
 
-   ```yaml
-   stages: [development]
-   agents:
-     stages: [development]
+   ```toml
+   # gittem.toml
+   [secrets]
+   stages = ["development"]
+
+   [secrets.agents]
+   stages = ["development"]
    ```
 
    Then `printf demo | gm secrets set BOOKSHOP_TOKEN`, and `gm secrets trust` while the file isn't merged.

@@ -125,7 +125,7 @@ next.js's template takes longer than clove's image because pnpm fills a store of
 What a disk image costs:
 
 - **Mounts don't survive a restart.** The hub mounts every worktree again when it starts, and `gm worktree mount` does it by hand. git's record of each worktree is locked, so `git worktree prune` doesn't drop one that's unmounted meanwhile.
-- **Worktrees other tools make** (Orca, Conductor) are on the main disk, and files can't share blocks across volumes. So `gm worktree setup` runs the setup steps there instead of cloning the template's installed folders. `store: dir` keeps the template in a folder for teams that rely on those tools.
+- **Worktrees other tools make** (Orca, Conductor) are on the main disk, and files can't share blocks across volumes. So `gm worktree setup` runs the setup steps there instead of cloning the template's installed folders. `store = "dir"` keeps the template in a folder for teams that rely on those tools.
 - **Reinstalls in a worktree** copy packages from caches on the main disk instead of cloning them, except pnpm's, whose store is in the image.
 - **Older macOS:** ASIF images need macOS 26. Before that gittem uses sparse images, which haven't been timed.
 - **Linux** keeps folder copies, so its cost still grows with the number of files there. Btrfs snapshots would make it flat.
@@ -164,7 +164,7 @@ clove also publishes results for mastodon, monica, mockito, airflow, livebook an
 
 [`clove-harness.patch`](clove-harness.patch) adds gittem to clove's harness (clove at c088e9d):
 - It adds a `gittem` contender and a `gittem-spare` contender.
-- It writes `.gittem/worktrees.yaml` from the same steps every contender runs, and commits it to `origin/main` in the benchmark's copy.
+- It writes `gittem.toml` from the same steps every contender runs, and commits it to `origin/main` in the benchmark's copy.
 - It gives every contender the same environment: a private `GITTEM_HOME`, no hub, and no system git config.
 - In a repository with an `.envrc` (gitea), it runs clove's steps without direnv, as the other contenders run theirs.
 - Before gittem-spare's next run, it waits for the spare to be made again, outside the removal's time, as clove-spare's refill is.

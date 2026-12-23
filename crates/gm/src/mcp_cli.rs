@@ -46,6 +46,8 @@ pub const CLI: &[(&str, Agent)] = {
         ("generate", Tool("generate")),
         ("check", Tool("check_changes")),
         ("tools", Tool("project_tools")),
+        ("config", Tool("config")),
+        ("config migrate", Tool("config")),
         ("diag", Tool("diagnostics")),
         ("down", Only("it undoes a person's setup; an agent asks before it runs it")),
         ("up", Only("it starts gittem for a person: the hub, a node and the repository's setup")),
@@ -166,6 +168,8 @@ pub const BY_CLI: &[(&str, &str, &[&str])] = &[
     ("cache", "run", &["cache", "run"]),
     ("cache", "builds", &["cache", "builds"]),
     ("project_tools", "", &["tools"]),
+    ("config", "show", &["config"]),
+    ("config", "migrate", &["config", "migrate"]),
     ("init", "", &["init"]),
     ("onboard", "", &["onboard"]),
     ("secrets", "log", &["secrets", "log"]),
@@ -189,7 +193,7 @@ pub const BY_CLI: &[(&str, &str, &[&str])] = &[
 const NEW: &[(&str, &str)] = &[
     (
         "ci",
-        "CI from GitHub Actions over time, as `gm ci`. action: report (runs, failures, and the base moving under a branch), times (how long jobs take), verified (whether CI may accept a result kept by `gm verify --record`), flaky (tests that failed and passed on the same code), quarantined (whether a run's failures are only quarantined tests), quarantine (proposed .gittem/quarantine.yaml entries), escapes (failures that local checks missed), check (gaps in the workflow files, before they let something through: files no job checks, dead path filters, untrusted text run as code, jobs that never run, gates that pass on a failure).",
+        "CI from GitHub Actions over time, as `gm ci`. action: report (runs, failures, and the base moving under a branch), times (how long jobs take), verified (whether CI may accept a result kept by `gm verify --record`), flaky (tests that failed and passed on the same code), quarantined (whether a run's failures are only quarantined tests), quarantine (proposed gittem.toml entries), escapes (failures that local checks missed), check (gaps in the workflow files, before they let something through: files no job checks, dead path filters, untrusted text run as code, jobs that never run, gates that pass on a failure).",
     ),
     (
         "base",
@@ -215,7 +219,11 @@ const NEW: &[(&str, &str)] = &[
     ),
     (
         "project_tools",
-        "The project's tools per language: type checker, linter, formatter, tests and coverage, from .gittem/project.yaml or what the repository uses.",
+        "The project's tools per language: type checker, linter, formatter, tests and coverage, from gittem.toml or what the repository uses.",
+    ),
+    (
+        "config",
+        "gittem's settings files. action: show (the repository's gittem.toml and the person's: their sections, keys nothing reads, files of an older gittem), migrate (move .gittem/*.yaml into gittem.toml, comments included; flags: [\"--dry-run\"] prints it).",
     ),
     (
         "init",
@@ -223,12 +231,12 @@ const NEW: &[(&str, &str)] = &[
     ),
     (
         "onboard",
-        "Bring an existing repository into gittem: report what it has (languages, tests, CI, agent rules, services), write .gittem/project.yaml and add it to the hub. Existing files are never changed.",
+        "Bring an existing repository into gittem: report what it has (languages, tests, CI, agent rules, services), write gittem.toml and add it to the hub. Existing files are never changed.",
     ),
 ];
 
 /// What an existing tool does when no action is given, where it had no actions before.
-const DEFAULT_ACTION: &[(&str, &str)] = &[("secrets", "list"), ("context", "show")];
+const DEFAULT_ACTION: &[(&str, &str)] = &[("secrets", "list"), ("context", "show"), ("config", "show")];
 
 fn flags_schema() -> Value {
     json!({ "type": "array", "items": { "type": "string" }, "description": "The gm command's own flags and arguments, as on the command line, e.g. [\"--days\", \"14\"]. `gm <command> --help` lists them." })
@@ -379,10 +387,11 @@ mod tests {
     use super::*;
 
     fn commands(c: &clap::Command, prefix: &str, out: &mut Vec<String>) {
+        // One with subcommands counts itself when the list names it: it does something alone.
         // Hidden commands are gm's own plumbing (run by `gm worktree rm`, by hooks), not offered.
         let subs: Vec<&clap::Command> =
             c.get_subcommands().filter(|s| s.get_name() != "help" && !s.is_hide_set()).collect();
-        if subs.is_empty() && !prefix.is_empty() {
+        if (subs.is_empty() && !prefix.is_empty()) || CLI.iter().any(|(n, _)| *n == prefix) {
             out.push(prefix.to_string());
         }
         for s in subs {

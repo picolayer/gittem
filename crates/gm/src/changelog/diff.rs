@@ -125,12 +125,10 @@ fn is_manifest(path: &str) -> bool {
 }
 
 fn skipped(path: &str) -> bool {
-    path.split('/').any(|c| c == ".git" || crate::index::skip_dir(c)) || path.starts_with(".gittem/")
+    path.split('/').any(|c| c == ".git" || crate::index::skip_dir(c))
+        || path.starts_with(".gittem/")
+        || path == crate::config::FILE
 }
-
-/// Optional settings: which paths are libraries and which are applications, where the manifests
-/// don't say.
-pub const CONFIG: &str = ".gittem/changelog.yaml";
 
 fn parent(p: &str) -> String {
     p.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default()
@@ -157,8 +155,9 @@ impl Libraries {
             libraries: Vec<String>,
             applications: Vec<String>,
         }
-        let cfg: Config = std::fs::read_to_string(root.join(CONFIG))
+        let cfg: Config = crate::config::section(root, None, crate::config::Section::Changelog)
             .ok()
+            .flatten()
             .and_then(|t| serde_yaml_ng::from_str(&t).ok())
             .unwrap_or_default();
         let set = |pats: &[String]| {

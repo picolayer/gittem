@@ -183,7 +183,7 @@ fn never_stops_what_a_person_started() {
     // And `never` doesn't start it.
     let m = Manager::with_defs(dir.clone(), vec![fake(&dir, 0, Manage::Never, "touch {dir}/up")]);
     let r = m.need("fake", &agent("s-1"), Duration::from_secs(1), true);
-    assert!(!r.ready && !r.starting && r.text.contains("manage: never"), "{r:?}");
+    assert!(!r.ready && !r.starting && r.text.contains("manage = \"never\""), "{r:?}");
     assert!(!dir.join("up").exists());
 }
 

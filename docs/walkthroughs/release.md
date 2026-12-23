@@ -9,16 +9,13 @@ gittem is at 0.1.1, with 80 entries waiting in `.gittem/changes/`. An agent adds
 ## What you need first
 
 - A hub with the repository and an agent connected: [Getting started](../guide/getting-started.md). The `gm changelog` commands also work without a hub.
-- A `commit_message` check in `.gittem/checks.yaml` for the message checks ([checks reference](../reference/checks.md#kinds)).
-- The files that carry the version under `release: files:` in `.gittem/project.yaml`. gittem lists three:
+- A `commit_message` check in `gittem.toml` for the message checks ([checks reference](../reference/checks.md#kinds)).
+- The files that carry the version under `files` under `[release]` in `gittem.toml`. gittem lists three:
 
-```yaml
-# .gittem/project.yaml
-release:
-  files:
-    - crates/gm/Cargo.toml
-    - desktop/package.json
-    - plugins/gemini/gemini-extension.json
+```toml
+# gittem.toml
+[release]
+files = ["crates/gm/Cargo.toml", "desktop/package.json", "plugins/gemini/gemini-extension.json"]
 ```
 
 ## Steps
@@ -225,13 +222,13 @@ Then it builds `gm` and `gittem` for Linux and macOS, x86_64 and arm64, checks e
 | `changelog` `check` / `add`, `gm changelog check` / `add` | The entry a change needs | [Entries](../guide/changelog.md#entries), [The check](../guide/changelog.md#the-check) | [MCP](../reference/mcp.md#changelog), [CLI](../reference/cli.md#gm-changelog) |
 | `gm changelog pending`, `gm changelog release` | What's waiting; cutting the version | [Releases](../guide/changelog.md#releases) | [CLI](../reference/cli.md#gm-changelog) |
 | `check_changes` with `message`, `gm check --message-file -`, `commit_message` check | Conventional Commits | [Commit messages](../guide/changelog.md#commit-messages) | [MCP](../reference/mcp.md#check_changes), [CLI](../reference/cli.md#gm-check), [Checks](../reference/checks.md#kinds) |
-| `release: files:` in `.gittem/project.yaml` | Where the version is set | [Releases](../guide/changelog.md#releases) | [CLI](../reference/cli.md#project-settings-gittemprojectyaml) |
+| `files` under `[release]` in `gittem.toml` | Where the version is set | [Releases](../guide/changelog.md#releases) | [CLI](../reference/cli.md#project-settings) |
 
 ## When things go differently
 
 - **`gm changelog check` fails on a change users won't notice**, such as making a function public for a test. The check reads the code, so either keep the declaration private or write a short entry. Internal changes need none.
 - **`pending` prints `invalid: …` and exits 1.** An entry has a bad front matter (an unknown `type`, say). Fix that file before releasing.
 - **The release says commits ask for more than the entries**, such as "1 commit since v0.1.1 is marked breaking (`feat(api)!: …`), but no entry is: mark the entry `breaking: true`, or `breaking: false` if callers keep working". Fix the entry, then run the release again.
-- **A file in `release: files:` has no version gittem can set.** The release stops before writing anything. Remove the file from the list, or give it a top-level `version`.
+- **A file in `files` under `[release]` has no version gittem can set.** The release stops before writing anything. Remove the file from the list, or give it a top-level `version`.
 - **The tag was pushed before the release commit.** `check-tag.sh` fails with "tag v0.2.0, but crates/gm/Cargo.toml says 0.1.1". Delete the tag, run `gm changelog release`, and tag the release commit.
 - **CI's changelog step fails on a pull request whose entry is in another branch.** Entries are per branch: the entry has to be in the pull request's own changes.

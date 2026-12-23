@@ -13,7 +13,7 @@ cargo test                        # gm's tests make throwaway git repositories
 cargo fmt                         # rustfmt.toml: 120 columns
 cargo clippy --all-targets -- -D warnings
 (cd web && pnpm lint && npx tsc -b)
-gm check                          # the rules in .gittem/checks.yaml, for your change
+gm check                          # the rules in gittem.toml, for your change
 ```
 
 [Getting started](docs/guide/getting-started.md) shows how to run a hub against your clone.
@@ -91,7 +91,7 @@ docs: explain the release steps
 ci: build release archives for Linux arm64
 ```
 
-The `conventional-commits` rule in [.gittem/checks.yaml](.gittem/checks.yaml) enforces this. To check each message as you commit, turn on the repository's hooks once per clone:
+The `conventional-commits` rule in [gittem.toml](gittem.toml) enforces this. To check each message as you commit, turn on the repository's hooks once per clone:
 
 ```sh
 git config core.hooksPath .githooks
@@ -134,7 +134,7 @@ The Rust toolchain is pinned in [rust-toolchain.toml](rust-toolchain.toml), whic
 Versions follow [semantic versioning](https://semver.org); tags are `v<version>`. A release is cut from `main`:
 
 1. `gm changelog pending` lists the entries waiting and the version they ask for. It also says when the commits since the last tag ask for more, such as a `feat!:` commit with no breaking entry.
-2. `gm changelog release` moves the entries into `CHANGELOG.md` under the new version, sets that version in the files listed in [.gittem/project.yaml](.gittem/project.yaml) (gm's Cargo.toml and Cargo.lock, the desktop app, the Gemini extension), and prints the commands for the rest:
+2. `gm changelog release` moves the entries into `CHANGELOG.md` under the new version, sets that version in the files listed in [gittem.toml](gittem.toml) (gm's Cargo.toml and Cargo.lock, the desktop app, the Gemini extension), and prints the commands for the rest:
    ```sh
    git add CHANGELOG.md .gittem/changes crates/gm/Cargo.toml desktop/package.json plugins/gemini/gemini-extension.json Cargo.lock
    git commit -m "chore(release): v0.2.0"

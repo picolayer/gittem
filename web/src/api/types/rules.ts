@@ -21,7 +21,7 @@ export interface RuleItem {
   norm: string
   line: number
   section: string | null
-  /** Ids of checks in .gittem/checks.yaml that enforce this rule. */
+  /** Ids of checks in gittem.toml that enforce this rule. */
   enforced_by: string[]
 }
 

@@ -64,7 +64,7 @@ A watch asks the hub to say when something happens to a pull request, a branch o
 
 ### Enforced check
 
-A rule written in [`.gittem/checks.yaml`](../reference/checks.md) instead of in prose: a commit message format, a forbidden import, a command that must pass. `gm check` runs the checks in CI and hooks; `check_changes` gives an agent the same verdict. See [checks and verify](checks.md).
+A rule written in [`gittem.toml`](../reference/checks.md) instead of in prose: a commit message format, a forbidden import, a command that must pass. `gm check` runs the checks in CI and hooks; `check_changes` gives an agent the same verdict. See [checks and verify](checks.md).
 
 ### Affected tests
 
@@ -82,7 +82,7 @@ A short file in `.gittem/changes/` that says what a change does for users. `gm c
 
 ### Local service
 
-A long-running process a checkout needs: an API, a web app, a worker. Each is declared once in `.gittem/services.yaml`, and you start it by name. In each worktree it runs on its own port. See [local services](local-services.md).
+A long-running process a checkout needs: an API, a web app, a worker. Each is declared once in `gittem.toml`, and you start it by name. In each worktree it runs on its own port. See [local services](local-services.md).
 
 ### Secrets and stages
 

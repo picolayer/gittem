@@ -1,7 +1,7 @@
 //! Draft checks from prose rules: "use pnpm, not npm", "max 400 lines per file", "never edit
 //! migrations", "no `console.log` in src", "every package has a README", "`crates/` must not
 //! import from `web/`". Heuristic on purpose: a draft is shown with its YAML for a person to
-//! review and paste into `.gittem/checks.yaml`, never applied on its own.
+//! review and paste into `gittem.toml`, never applied on its own.
 
 use std::sync::OnceLock;
 
@@ -18,7 +18,7 @@ pub struct Draft {
     /// high: the rule maps one to one onto the check. medium: review the paths/pattern.
     pub confidence: &'static str,
     /// One item of the `checks:` list, ready to paste.
-    pub yaml: String,
+    pub toml: String,
     pub explain: String,
 }
 
@@ -54,7 +54,7 @@ fn res() -> &'static Res {
 }
 
 pub fn q(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+    crate::config::quoted(s)
 }
 
 fn clean(tok: &str) -> String {
@@ -174,14 +174,14 @@ fn lockfiles(pm: &str) -> Vec<&'static str> {
     LOCKFILES.iter().find(|(p, _)| *p == pm).map(|(_, f)| f.to_vec()).unwrap_or_default()
 }
 
-/// One item of the `checks:` list.
+/// One `[[checks]]` entry. `body` has its other keys, their values as TOML.
 pub fn item(id: &str, description: &str, kind: &str, body: &[(&str, String)], source: Option<&str>) -> String {
-    let mut y = format!("- id: {id}\n  description: {}\n  kind: {kind}\n", q(description));
+    let mut y = format!("[[checks]]\nid = {}\ndescription = {}\nkind = {}\n", q(id), q(description), q(kind));
     for (k, v) in body {
-        y.push_str(&format!("  {k}: {v}\n"));
+        y.push_str(&format!("{k} = {v}\n"));
     }
     if let Some(s) = source {
-        y.push_str(&format!("  source: {}\n", q(s)));
+        y.push_str(&format!("source = {}\n", q(s)));
     }
     y
 }
@@ -202,7 +202,7 @@ pub fn draft(text: &str, scope: &str, source: Option<&str>) -> Option<Draft> {
     let spans: Vec<String> = r.span.captures_iter(text).map(|c| c[1].trim().to_string()).collect();
     let negated = r.neg.is_match(&t);
     let mk = |id: String, kind: &'static str, confidence: &'static str, body: Vec<(&str, String)>, explain: String| {
-        Draft { yaml: item(&id, text.trim(), kind, &body, source), id, kind, confidence, explain }
+        Draft { toml: item(&id, text.trim(), kind, &body, source), id, kind, confidence, explain }
     };
 
     // 1. Package manager: "use pnpm, not npm" -> no npm/yarn/bun lockfiles.
@@ -538,16 +538,16 @@ const A_FEW: usize = 10;
 /// What so many violations today mean for turning a check on.
 pub fn advice(id: &str, violations: usize) -> String {
     match violations {
-        0 => "Nothing breaks it today: `severity: error` is safe.".to_string(),
-        1..=A_FEW => "Few enough to fix in the same change, with `severity: error`.".to_string(),
+        0 => "Nothing breaks it today: `severity = \"error\"` is safe.".to_string(),
+        1..=A_FEW => "Few enough to fix in the same change, with `severity = \"error\"`.".to_string(),
         _ => format!("Record them with `gm check --record {id}`: only new ones fail then."),
     }
 }
 
 /// Run every draft on the whole repository, so its severity comes from evidence.
 pub fn measure(root: &std::path::Path, drafts: &mut [SuggestedCheck]) {
-    let yaml: String = drafts.iter().flat_map(|d| d.draft.yaml.lines()).map(|l| format!("  {l}\n")).collect();
-    let cfg = super::parse(&format!("checks:\n{yaml}"));
+    let all: String = drafts.iter().map(|d| d.draft.toml.as_str()).collect();
+    let cfg = super::parse_toml(&all);
     let r = super::run_config(root, &cfg, super::Mode::Tree, None, None);
     for d in drafts.iter_mut() {
         let Some(c) = r.checks.iter().find(|c| c.def.id == d.draft.id) else { continue };
@@ -605,7 +605,7 @@ pub fn annotate(
             n += 1;
         }
         if d.id != base {
-            d.yaml = d.yaml.replacen(&format!("- id: {base}\n"), &format!("- id: {}\n", d.id), 1);
+            d.toml = d.toml.replacen(&format!("id = {}\n", q(&base)), &format!("id = {}\n", q(&d.id)), 1);
         }
         suggestions.push(SuggestedCheck {
             rule: u.text.clone(),
@@ -617,7 +617,7 @@ pub fn annotate(
     }
     let summary = ChecksSummary {
         found: cfg.found,
-        path: super::CONFIG_PATH.into(),
+        path: cfg.path.into(),
         defs: cfg.checks.iter().map(Check::def).collect(),
         errors: cfg.errors.len(),
         enforced_rules: unified.iter().filter(|u| !u.enforced_by.is_empty()).count(),
@@ -635,9 +635,8 @@ mod tests {
 
     /// Every draft must be a valid check.
     fn valid(dr: &Draft) {
-        let yaml = format!("checks:\n{}", dr.yaml.lines().map(|l| format!("  {l}\n")).collect::<String>());
-        let cfg = super::super::parse(&yaml);
-        assert!(cfg.errors.is_empty(), "{yaml}\n{:?}", cfg.errors);
+        let cfg = super::super::parse_toml(&dr.toml);
+        assert!(cfg.errors.is_empty(), "{}\n{:?}", dr.toml, cfg.errors);
         assert_eq!(cfg.checks.len(), 1);
     }
 
@@ -647,26 +646,26 @@ mod tests {
             ("Use pnpm, not npm.", "forbid_file", "package-lock.json"),
             ("Always use pnpm instead of npm or yarn", "forbid_file", "yarn.lock"),
             ("Don't use npm", "forbid_file", "package-lock.json"),
-            ("Keep files under 400 lines", "max_lines", "max: 400"),
-            ("Max 300 lines per file in `*.tsx`", "max_lines", "'**/*.tsx'"),
+            ("Keep files under 400 lines", "max_lines", "max = 400"),
+            ("Max 300 lines per file in `*.tsx`", "max_lines", "\"**/*.tsx\""),
             ("Never edit migrations after they are merged", "immutable", "**/migrations/**"),
             ("Migrations in `db/migrations/` are append-only", "immutable", "db/migrations/**"),
-            ("Never import from `web/` in `crates/`", "forbid_import", "paths: 'crates/**'"),
-            ("`crates/` must not import from `web/`.", "forbid_import", "modules: 'web'"),
-            ("Don't import lodash", "forbid_import", "modules: 'lodash'"),
-            ("Every package has a README", "require_file", "dirs: 'packages/*'"),
-            ("Each crate must have a `README.md`", "require_file", "'crates/*'"),
+            ("Never import from `web/` in `crates/`", "forbid_import", "paths = \"crates/**\""),
+            ("`crates/` must not import from `web/`.", "forbid_import", "modules = \"web\""),
+            ("Don't import lodash", "forbid_import", "modules = \"lodash\""),
+            ("Every package has a README", "require_file", "dirs = \"packages/*\""),
+            ("Each crate must have a `README.md`", "require_file", "\"crates/*\""),
             ("Never commit .env files", "forbid_file", ".env.example"),
-            ("No `console.log` in `src/`", "forbid_pattern", "paths: 'src/**/*.{ts,tsx,js,jsx}'"),
+            ("No `console.log` in `src/`", "forbid_pattern", "paths = \"src/**/*.{ts,tsx,js,jsx}\""),
             ("Never use `unwrap()` in library code", "forbid_pattern", r"\bunwrap\("),
             ("Don't leave console.log in src outside tests", "forbid_pattern", "**/*.test.*"),
-            ("Every source file starts with a license header", "require_pattern", "within_lines: 5"),
+            ("Every source file starts with a license header", "require_pattern", "within_lines = 5"),
         ];
         for (text, kind, needle) in cases {
             let dr = d(text);
-            assert_eq!(dr.kind, *kind, "{text}: {}", dr.yaml);
-            assert!(dr.yaml.contains(needle), "{text}: expected {needle} in\n{}", dr.yaml);
-            assert!(dr.yaml.contains("source: 'AGENTS.md:3'"));
+            assert_eq!(dr.kind, *kind, "{text}: {}", dr.toml);
+            assert!(dr.toml.contains(needle), "{text}: expected {needle} in\n{}", dr.toml);
+            assert!(dr.toml.contains("source = \"AGENTS.md:3\""));
             valid(&dr);
         }
     }
@@ -680,16 +679,16 @@ mod tests {
             "Run the tests before you finish",
             "Keep functions under 50 lines",
         ] {
-            assert!(draft(text, "", None).is_none(), "{text}: {:?}", draft(text, "", None).map(|d| d.yaml));
+            assert!(draft(text, "", None).is_none(), "{text}: {:?}", draft(text, "", None).map(|d| d.toml));
         }
     }
 
     #[test]
     fn scoped_to_rule_dir() {
         let dr = draft("No `console.log` in `src/`", "web", None).unwrap();
-        assert!(dr.yaml.contains("paths: 'web/src/**/*.{ts,tsx,js,jsx}'"), "{}", dr.yaml);
+        assert!(dr.toml.contains("paths = \"web/src/**/*.{ts,tsx,js,jsx}\""), "{}", dr.toml);
         let dr = draft("Use pnpm, not npm", "web", None).unwrap();
-        assert!(dr.yaml.contains("'web/package-lock.json'"), "{}", dr.yaml);
+        assert!(dr.toml.contains("\"web/package-lock.json\""), "{}", dr.toml);
     }
 
     #[test]

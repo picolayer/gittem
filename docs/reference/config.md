@@ -1,27 +1,35 @@
 # Configuration files reference
 
-This page lists every file gittem reads or writes in a repository's `.gittem/` folder, and the files in gittem's data folder that you may need to know about. For each file it gives the full format, with types and defaults, an example, and the commands that use it. It helps people who set gittem up for a team, and agents that need the exact keys.
+gittem's settings are in two files, both called `gittem.toml`: one the repository shares, and one of your own on each machine. This page gives their full format, with types, defaults and the commands that use each section, and lists the other files gittem keeps. It helps people who set gittem up for a team, and agents that need the exact keys.
 
 ## At a glance
 
-### In the repository
+| File | Whose | What's in it |
+|---|---|---|
+| [`~/.config/gittem/gittem.toml`](#your-settings) | Yours, on this machine | The hub's memory, resources, compile caches |
 
-Every file under `.gittem/` is committed, so the whole team and every agent share it.
+The repository's file can be in either place, not both: with two of them gittem stops and says to keep one. `gm config` shows which files there are, the sections they have, and what in them nothing reads, such as a section with a typo.
+
+### From an older gittem
+
+Settings used to be in many files: `.gittem/project.yaml`, `checks.yaml`, `worktrees.yaml`, `services.yaml`, `secrets.yaml`, `generate.yaml`, `quarantine.yaml`, `ci.yaml`, `verified-keys`, `licenses.yaml`, `docs.yaml` and `changelog.yaml`, and `resources.yaml` and `build-cache.yaml` in `~/.gittem`. They still work. A section in `gittem.toml` replaces the old file that had it.
+
+```sh
+gm config migrate --dry-run   # print the new file
+gm config migrate             # write it, and delete the old ones
+```
+
+It keeps your comments, and checks that the new file says the same before it deletes anything. `--nested` writes `.gittem/gittem.toml`. A secrets policy you trusted with `gm secrets trust` has to be trusted again.
+
+Three keys have a new name: `base` in `checks.yaml` is `checks_base` under `[branches]`, `docs` in `docs.yaml` is `files` under `[docs]`, and the lines of `verified-keys` are `trusted_keys` under `[ci]`.
+
+### Other files in the repository
+
+These are one file per entry, so that branches don't conflict over them.
 
 | File | What it's for | Read by | Written by |
 |---|---|---|---|
-| [`.gittem/project.yaml`](#projectyaml) | Project settings: tools, branches, tests, verify, ready to merge, agent context, releases | most commands and the hub | `gm init` and `gm onboard` (when missing), `gm up` (adds `tools:`), you |
-| [`.gittem/checks.yaml`](#checksyaml) | Enforced rules | `gm check`, `check_changes`, the hub | `gm init` (a template), you |
-| [`.gittem/worktrees.yaml`](#worktreesyaml) | How a new worktree is set up: steps, copied files, ports, teardown | `gm worktree`, the hub | you |
-| [`.gittem/services.yaml`](#servicesyaml) | Local services: an API, a web app, a worker | `gm services`, `local_services`, the hub | you |
-| [`.gittem/secrets.yaml`](#secretsyaml) | Secrets policy: where secrets come from, stages, names, what agents may use | `gm secrets`, `gm run`, local services and jobs with a stage | you |
 | [`.gittem/extensions/<id>/gittem-extension.yaml`](#gittem-extensionyaml) | An [extension](../guide/extensions.md): a tool of the team's own, plugged into gittem | `gm ext`, `gm mcp`, the hub | you |
-| [`.gittem/quarantine.yaml`](#quarantineyaml) | Flaky tests that still run but don't block | `gm verify`, `gm ci quarantined`, `gm ci`, `ci_failure`, `ci_failed` events | `gm ci quarantine --write`, you |
-| [`.gittem/ci.yaml`](#ciyaml) | Which pull requests may skip CI jobs a verified result covers | `gm ci verified` | you |
-| [`.gittem/verified-keys`](#verified-keys) | Keys of the hubs CI trusts | `gm ci verified` | you, with `gm verified --key` |
-| [`.gittem/licenses.yaml`](#licensesyaml) | License policy for dependencies | `gm deps`, the hub's dependency views | you |
-| [`.gittem/docs.yaml`](#docsyaml) | Which Markdown files are architecture docs | `gm docs`, `architecture_docs`, the context engine | you |
-| [`.gittem/changelog.yaml`](#changelogyaml) | Which folders are libraries and which are applications | `gm changelog diff`, `gm changelog check`, `changelog` | you |
 | [`.gittem/changes/*.md`](#changes) | Changelog entries waiting for a release | `gm changelog`, `changelog`, the context engine | `gm changelog add`, `changelog`; `gm changelog release` removes them |
 | [`.gittem/notes/*.md`](#notes) | Notes anchored to code | `gm notes`, `notes`, the context engine | `gm notes`, `notes` |
 
@@ -43,8 +51,6 @@ The data folder is `$GITTEM_HOME`, or `~/.gittem` when it isn't set (see [enviro
 
 | Path | Holds | Edit it? |
 |---|---|---|
-| [`resources.yaml`](#resourcesyaml) | Which resources (a container engine, a database) gittem may start for agents, and when it stops them | Yes |
-| [`build-cache.yaml`](#build-cacheyaml) | Which compile caches are on for you, their size and folder. `gm cache on` and `off` write it | Yes |
 | `build-cache/` | The compile caches, their counts and the checkouts that use them | It's a cache |
 | `hub.token` | The hub token (mode 600). `gm hub` and `gm up` create it when no token is given | Only to change the token |
 | `hub.log` | Output of a hub that `gm up` started in the background, without its token | No |
@@ -79,111 +85,134 @@ The data folder is `$GITTEM_HOME`, or `~/.gittem` when it isn't set (see [enviro
 
 | What | Read from |
 |---|---|
-| `ready:` in `project.yaml` | The base branch, its remote copy first |
-| `secrets.yaml`, for agents | The default branch on `origin`, or a working copy a person trusted with `gm secrets trust` |
+| `[ready]` | The base branch, its remote copy first |
+| `[secrets]`, for agents | The default branch on `origin`, or a working copy a person trusted with `gm secrets trust` |
+| `[worktrees]` and `[generate]`, for agents and for `setup_new` | The default branch on `origin` |
+| `[[quarantine]]` | The default branch on `origin`; in CI, the base commit |
+| `[ci]`: `verified_skips`, `full_suite`, `trusted_keys` | The pull request's base commit |
 | An extension, for everyone | The checkout, when that content is what a person trusted last; else the default branch on `origin`, when a person trusted that one |
-| `worktrees.yaml`, for agents and for `setup_new` | The default branch on `origin` |
-| `quarantine.yaml` | The default branch on `origin`; in CI, the base commit |
-| `ci.yaml`, `verified-keys` | The pull request's base commit |
 
-- Files differ in how strict they are. Some stop with an error on an unknown key, so a typo can't turn into a silent default. Others ignore what they don't know. Each section below says which.
+- A mistake in the file's TOML never counts as "no settings": secrets for agents are refused, CI runs every job, and `gm check` reports the line.
+- Sections differ in how strict they are. Some stop with an error on an unknown key, so a typo can't turn into a silent default. Others ignore what they don't know. Each section below says which. A top-level section nothing reads is named by `gm config` and `gm check`.
 
-## project.yaml
+## gittem.toml
 
-Settings for many commands, in one file the team shares. `gm onboard` writes it when it is missing, `gm up` adds the `tools:` section, and you edit the rest. Every key is optional.
+The settings the team shares, committed in the repository. `gm onboard` writes the file when it is missing, `gm up` adds the `[tools]` section, and you edit the rest. Every section is optional.
 
-Each section is read on its own by the commands that use it, and ignored by the others. When the file isn't valid YAML, every section falls back to its defaults.
+Each section is read on its own by the commands that use it, and ignored by the others. When the file isn't valid TOML, a section that only tunes gittem falls back to its defaults, and the others stop with the error.
 
 | Section | Read by | Unknown keys | When it doesn't parse |
 |---|---|---|---|
-| [`tools:`](#tools) | `gm tools`, `gm up`, `gm diag`, `gm coverage`, `diagnostics`, `coverage`, the hub | ignored | the configured tools are ignored; detected and default tools are used |
-| [`diagnostics:`](#diagnostics-and-coverage) | the hub | — | read as a line, see below |
-| [`coverage:`](#diagnostics-and-coverage) | the hub | — | read as a line, see below |
-| [`branches:`](#branches) | `gm base`, every command that measures a change, the hub's background fetch, session-start context | ignored | defaults |
-| [`deps:`](#deps) | `gm deps`, the hub's dependency views | ignored | defaults |
-| [`design:`](#design) | `gm design`, `design_system` | ignored | defaults |
-| [`release:`](#release) | `gm changelog release` | error | the command stops with an error |
-| [`context:`](#context) | the context engine (agent hooks, `gm context`) | ignored | defaults |
-| [`feedback:`](#feedback) | `gm feedback issue`, the Feedback tab | ignored | gittem's own tracker |
-| [`verify:`](#verify) | `gm verify`, `verify` | ignored | defaults |
-| [`ci:`](#ci) | `gm ci check`, `ci` | error in `allow:` entries | no exception applies, and the answer says so |
-| [`ready:`](#ready) | `gm wait --until ready`, `ready` and `not_ready` events | error | defaults, and the readiness summary says why |
-| [`explore:`](#explore) | `gm explore`, `explore` | error | defaults, silently |
-| [`topology:`](#topology) | `gm index --services`, `services`, `explore` | error | defaults, silently |
-| [`build_cache:`](#build_cache) | what gittem runs: worktree steps, services, jobs, agents, `gm run` | ignored | defaults |
-| [`test:`](#test) | `gm test --affected`, `detect_changes` | ignored | defaults |
+| [`[tools]`](#tools) | `gm tools`, `gm up`, `gm diag`, `gm coverage`, `diagnostics`, `coverage`, the hub | ignored | the configured tools are ignored; detected and default tools are used |
+| [`diagnostics`](#diagnostics-and-coverage) | the hub | — | read as a line, see below |
+| [`coverage`](#diagnostics-and-coverage) | the hub | — | read as a line, see below |
+| [`[branches]`](#branches) | `gm base`, every command that measures a change, the hub's background fetch, session-start context | ignored | defaults |
+| [`[deps]`](#deps) | `gm deps`, the hub's dependency views | ignored | defaults |
+| [`[design]`](#design) | `gm design`, `design_system` | ignored | defaults |
+| [`[release]`](#release) | `gm changelog release` | error | the command stops with an error |
+| [`[context]`](#context) | the context engine (agent hooks, `gm context`) | ignored | defaults |
+| [`[feedback]`](#feedback) | `gm feedback issue`, the Feedback tab | ignored | gittem's own tracker |
+| [`[verify]`](#verify) | `gm verify`, `verify` | ignored | defaults |
+| [`[ci]`](#ci) | `gm ci check`, `gm ci verified`, `ci` | error | no exception applies, CI skips nothing, and the answer says so |
+| [`[ready]`](#ready) | `gm wait --until ready`, `ready` and `not_ready` events | error | defaults, and the readiness summary says why |
+| [`[explore]`](#explore) | `gm explore`, `explore` | error | defaults, silently |
+| [`[topology]`](#topology) | `gm index --services`, `services`, `explore` | error | defaults, silently |
+| [`[build_cache]`](#build_cache) | what gittem runs: worktree steps, services, jobs, agents, `gm run` | ignored | defaults |
+| [`[test]`](#test) | `gm test --affected`, `detect_changes` | ignored | defaults |
+| [`[[checks]]`](#checks) | `gm check`, `check_changes`, `gm verify`, the hub | error | the error, with its line |
+| [`[worktrees]`](#worktrees) | `gm worktree`, the hub | error | the command stops with an error |
+| [`[generate]`](#generate) | `gm generate`, `gm check`, `gm worktree` | error | the command stops with an error |
+| [`[services.<name>]`](#services) | `gm services`, `local_services`, the hub | error | the command stops with an error |
+| [`[secrets]`](#secrets) | `gm secrets`, `gm run`, services and jobs with a stage | [see there](#secrets) | no secrets for agents |
+| [`[[quarantine]]`](#quarantine) | `gm verify`, `gm ci quarantined`, `gm ci`, `ci_failure`, `ci_failed` events | error | nothing is quarantined, and the answer says so |
+| [`[licenses]`](#licenses) | `gm deps`, the hub's dependency views | error | `gm deps` stops with an error |
+| [`[docs]`](#docs) | `gm docs`, `architecture_docs`, the context engine | ignored | defaults |
+| [`[changelog]`](#changelog) | `gm changelog diff`, `gm changelog check`, `changelog` | ignored | defaults |
 
-The other keys `gm onboard` and `gm init` write (`version`, `name`, `default_branch`, `origin`, `tests`) describe the project for people. No command reads them. To set the default branch, use [`branches: default:`](#branches). For what agents may use of [secrets](#secretsyaml) and [extensions](../guide/extensions.md), it counts as merged on `origin`, not as in the checkout.
+`name`, `origin`, `default_branch` and `tests` at the top describe the project for people. No command reads them. To set the default branch, use [`default` under `[branches]`](#branches). For what agents may use of [secrets](#secrets) and [extensions](../guide/extensions.md), it counts as merged on `origin`, not as in the checkout.
 
 A full example. Every value here is valid; most are the defaults, shown so you can see where each key goes:
 
-```yaml
-# .gittem/project.yaml
-version: 1
-name: shop
-tools:
-  python:
-    typecheck: mypy
-    lint: ruff
-    format: ruff-format
-    test: pytest
-    coverage: pytest-cov
-  typescript:
-    lint: off
-branches:
-  default: develop
-  keep_current: [develop, release]
-  fetch: true
-  every: 300
-  rebase_after_commits: 30
-  rebase_after_days: 3
-  instructions: [AGENTS.md, docs/agents]
-context:
-  hints: default
-  messages: team
-  agent_rules: true
-test:
-  commands:
-    web: pnpm --filter web exec vitest run {tests}
-    .: uv run pytest -q {tests}
-  python_files: [test_*.py, check_*.py]
-  infrastructure: [tests/support/**]
-  vendored: [web/vendor/**]
-  shortlist: 5
-verify:
-  undecided_jobs: run
-  side_effects: ['\bdeploy-preview\b']
-  services: false
-ready:
-  checks: required
-  approval: true
-  threads: answered
-  reviewers:
-    - login: claude[bot]
-      base: [develop]
-      paths: [services/**]
-      drafts: false
-      within: 15m
-      every_push: false
-explore:
-  apps: [apps/*, services/billing]
-  test_infrastructure: [tests/support/**]
-topology:
-  deployables:
-    - declared: infra/functions/*_config.py
-      entry: lambdas/{name}.py
-    - name: billing-worker
-      entry: billing/worker.py
-deps:
-  prototypes: [labs/*]
-design:
-  primitives: [web/src/kit]
-  theme: [web/src/theme/palette.ts]
-release:
-  files: [pyproject.toml]
-  tag: v{version}
-diagnostics: off
-coverage: track
+```toml
+# gittem.toml
+name = "shop"
+diagnostics = "off"
+coverage = "track"
+
+[tools.python]
+typecheck = "mypy"
+lint = "ruff"
+format = "ruff-format"
+test = "pytest"
+coverage = "pytest-cov"
+
+[tools.typescript]
+lint = "off"
+
+[branches]
+default = "develop"
+keep_current = ["develop", "release"]
+fetch = true
+every = 300
+rebase_after_commits = 30
+rebase_after_days = 3
+instructions = ["AGENTS.md", "docs/agents"]
+
+[context]
+hints = "default"
+messages = "team"
+agent_rules = true
+
+[test]
+python_files = ["test_*.py", "check_*.py"]
+infrastructure = ["tests/support/**"]
+vendored = ["web/vendor/**"]
+shortlist = 5
+
+[test.commands]
+web = "pnpm --filter web exec vitest run {tests}"
+"." = "uv run pytest -q {tests}"
+
+[verify]
+undecided_jobs = "run"
+side_effects = ['\bdeploy-preview\b']
+services = false
+
+[ready]
+checks = "required"
+approval = true
+threads = "answered"
+
+[[ready.reviewers]]
+login = "claude[bot]"
+base = ["develop"]
+paths = ["services/**"]
+drafts = false
+within = "15m"
+every_push = false
+
+[explore]
+apps = ["apps/*", "services/billing"]
+test_infrastructure = ["tests/support/**"]
+
+[[topology.deployables]]
+declared = "infra/functions/*_config.py"
+entry = "lambdas/{name}.py"
+
+[[topology.deployables]]
+name = "billing-worker"
+entry = "billing/worker.py"
+
+[deps]
+prototypes = ["labs/*"]
+
+[design]
+primitives = ["web/src/kit"]
+theme = ["web/src/theme/palette.ts"]
+
+[release]
+files = ["pyproject.toml"]
+tag = "v{version}"
 ```
 
 ### tools
@@ -191,9 +220,8 @@ coverage: track
 The tool for each language and job: type checking, linting, formatting, tests and coverage. `gm up` records what it finds, so teammates and agents use the same tools.
 
 ```text
-tools:
-  <language>:
-    <job>: <tool name, or off>
+[tools.<language>]
+<job> = "<tool name, or off>"
 ```
 
 | Language | Covers | `typecheck` | `lint` | `format` | `test` | `coverage` |
@@ -206,24 +234,25 @@ tools:
 - A job takes the configured tool, else a tool the repository's manifests mention, else the default. A default applies only when the repository has that language's project file.
 - `off` turns a job off for that language.
 - A name that isn't in the table, or belongs to another language or job, is ignored for that job.
-- `gm up` adds the section only when no line starts with `tools:`, so your edits are kept.
+- `gm up` adds the section only when there is none, so your edits are kept.
 - `gm tools` shows the result, and for each tool whether it is `configured`, `detected` or a `default`.
 
 ### diagnostics and coverage
 
-Two switches, each written on a line of its own:
+Two switches, at the top of the file, before the first section:
 
-```yaml
-diagnostics: off
-coverage: track
+```toml
+# gittem.toml
+diagnostics = "off"
+coverage = "track"
 ```
 
 | Line | Default | Meaning |
 |---|---|---|
-| `diagnostics: off` | on | The hub doesn't type-check and lint worktrees after each edit. `diagnostics` and `check_changes` still check when asked. `GITTEM_DIAGNOSTICS=off` turns it off for the whole hub. |
-| `coverage: track` | off | The hub runs the full test suite under coverage each time the default branch moves. |
+| `diagnostics = "off"` | on | The hub doesn't type-check and lint worktrees after each edit. `diagnostics` and `check_changes` still check when asked. `GITTEM_DIAGNOSTICS=off` turns it off for the whole hub. |
+| `coverage = "track"` | off | The hub runs the full test suite under coverage each time the default branch moves. |
 
-Each is read as a line of its own, so a mistake elsewhere in the file doesn't turn it back on. Spaces and a comment after the value don't matter: `diagnostics: off  # slow here` is `off`. A line that starts with `#` is a comment, not a setting.
+Each is read as a line, so a mistake elsewhere in the file doesn't turn it back on. Spaces and a comment after the value don't matter: `diagnostics = "off"  # slow here` is off. A line that starts with `#` is a comment, not a setting.
 
 ### branches
 
@@ -310,7 +339,7 @@ Without a value, each person decides (`gm cache on`). A person's `off` wins over
 
 ### ci
 
-Findings of [`gm ci check`](cli.md#gm-ci-check) the project accepts. It is a list, `allow:`, with these keys:
+What the project says about its CI. `[[ci.allow]]` lists the findings of [`gm ci check`](cli.md#gm-ci-check) it accepts, with these keys:
 
 | Key | Default | |
 |---|---|---|
@@ -319,9 +348,27 @@ Findings of [`gm ci check`](cli.md#gm-ci-check) the project accepts. It is a lis
 | `about` | any | the job, pattern or expression, as `--json` has it |
 | `reason` | required | why it's fine. An exception without one doesn't apply |
 
+The other keys say which pull requests may skip CI jobs that a verified result covers. They are read from the pull request's base commit, so a change can't loosen them for itself. Unknown keys are errors, and a mistake skips nothing.
+
+```toml
+# gittem.toml
+[ci]
+verified_skips = ["main", "develop"]
+full_suite = ["release/*"]
+trusted_keys = ["4b8f0e2a9d7c6b5a43210fedcba987654b8f0e2a9d7c6b5a43210fedcba98765  ana@build-box"]
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `verified_skips` | list of globs | any branch | Pull requests into these branches may skip verified jobs |
+| `full_suite` | list of globs | none | Pull requests into these branches never skip |
+| `trusted_keys` | list | none | The public keys of the hubs whose verified results CI trusts: 64 hexadecimal characters, then a label. `gm verified --key` prints this hub's |
+
+Pushes never skip. See [`gm ci verified`](cli.md#gm-ci-verified).
+
 ### ready
 
-What "ready to merge" means for this repository. It is read from `.gittem/project.yaml` on the pull request's base branch, its remote copy first, so a branch can't loosen it for itself. See [Ready to merge](cli.md#ready-to-merge).
+What "ready to merge" means for this repository. It is read as it is on the pull request's base branch, its remote copy first, so a branch can't loosen it for itself. See [Ready to merge](cli.md#ready-to-merge).
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
@@ -341,7 +388,7 @@ Each reviewer:
 | `within` | duration | `30m` | How long after the pull request is ready for review it reviews at most. After that it isn't waited for. Units `s`, `m`, `h`, `d`, combined as in `1h30m`; a bare number is minutes |
 | `every_push` | bool | `false` | It reviews each new commit: its review must be of the last commit, and `within` counts from that commit |
 
-Unknown keys, in `ready:` or in a reviewer, make the whole section fall back to the defaults. `gm wait --until ready` says so in its summary.
+Unknown keys, in `[ready]` or in a reviewer, make the whole section fall back to the defaults. `gm wait --until ready` says so in its summary.
 
 ### explore
 
@@ -382,28 +429,31 @@ How [`gm test --affected`](cli.md#gm-test) and `detect_changes` find and run tes
 | `vendored` | list of globs | none | Code that isn't the project's own, besides build folders, `.xcframework` bundles and files `.gitattributes` marks `linguist-vendored` or `linguist-generated`. A change there needs no tests of its own |
 | `shortlist` | integer | `5` | How many of the most relevant tests the plan names |
 
-## checks.yaml
+### checks
 
 Enforced rules: patterns that must or mustn't appear, imports, files, line counts, commands, commit messages. Unknown keys are errors. The [checks reference](checks.md) has the full format and every kind.
 
-```yaml
-# .gittem/checks.yaml
-version: 1
-checks:
-  - id: no-print
-    description: No print() in billing code; use the logger
-    kind: forbid_pattern
-    pattern: '\bprint\('
-    code_only: true
-    paths: 'billing/**/*.py'
-    except: ['**/test_*.py']
-  - id: migrations-append-only
-    description: Never edit a migration that has been merged
-    kind: immutable
-    paths: 'migrations/'
-  - id: conventional-commits
-    kind: commit_message
-    severity: warn
+```toml
+# gittem.toml
+[[checks]]
+id = "no-print"
+description = "No print() in billing code; use the logger"
+kind = "forbid_pattern"
+pattern = '\bprint\('
+code_only = true
+paths = "billing/**/*.py"
+except = ["**/test_*.py"]
+
+[[checks]]
+id = "migrations-append-only"
+description = "Never edit a migration that has been merged"
+kind = "immutable"
+paths = "migrations/"
+
+[[checks]]
+id = "conventional-commits"
+kind = "commit_message"
+severity = "warn"
 ```
 
 | Top-level key | Type | Meaning |
@@ -416,16 +466,16 @@ Leave `base` unset unless the change should always be measured against one branc
 
 Read by [`gm check`](cli.md#gm-check), `check_changes`, and the hub (`GET /api/checks`; in the GUI, **Agent context → Checks**).
 
-## worktrees.yaml
+### worktrees
 
-How [`gm worktree`](cli.md#gm-worktree) and the hub set up a new worktree. Without the file, gittem detects install steps from tracked lockfiles. Unknown keys are errors, at the top level and in a step. The [worktrees guide](../guide/worktrees.md) explains templates and timing.
+How [`gm worktree`](cli.md#gm-worktree) and the hub set up a new worktree. Without the section, gittem detects install steps from tracked lockfiles. Unknown keys are errors, at the top level and in a step. The [worktrees guide](../guide/worktrees.md) explains templates and timing.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `steps` | list | none | Steps to add, or to replace a detected step of the same name |
 | `detect` | bool | `true` | Detect install steps from lockfiles |
 | `skip` | list | none | Detected steps to leave out, by name or folder |
-| `copy` | list of globs | `**/.env`, `**/.env.local`, `**/.env.*.local`, `**/.envrc`, `**/.dev.vars`; none when the repository has `.gittem/secrets.yaml` | Untracked files copied from the main checkout |
+| `copy` | list of globs | `**/.env`, `**/.env.local`, `**/.env.*.local`, `**/.envrc`, `**/.dev.vars`; none when the repository has a [secrets policy](#secrets) | Untracked files copied from the main checkout |
 | `teardown` | list of commands | none | Commands run in a worktree before it is removed |
 | `root` | path with `{repo}` | `{repo}.worktrees` | Where new worktrees go. `{repo}` is the repository folder's name. A relative path is relative to the main checkout's parent folder |
 | `port_stride` | integer | `10` | Local services in the n-th worktree run on their port + n × this |
@@ -448,58 +498,70 @@ Each step:
 
 Detected tools: `pnpm`, `bun`, `yarn`, `npm`, `uv`, `poetry`, `cargo`, `go`, `bundler`, `gradle`. Steps and teardown commands run with `CI=true` and the [worktree variables](environment.md#worktree-steps-and-teardown).
 
-```yaml
-# .gittem/worktrees.yaml
-steps:
-  - name: codegen
-    run: make generate
-    inputs: [api/openapi.yaml]
-    outputs: [gen]
-  - name: migrate
-    run: ./manage.py migrate
-    dir: services/api
-    stage: development
-  - name: uv                    # replaces the detected `uv` step
-    run: uv sync --frozen --all-extras
-    inputs: [uv.lock, pyproject.toml]
-    outputs: [.venv]
-skip: [pnpm web/legacy]
-copy: ["**/.env", "certs/*.pem"]
-teardown: ["docker compose down"]
+```toml
+# gittem.toml
+[worktrees]
+skip = ["pnpm web/legacy"]
+copy = ["**/.env", "certs/*.pem"]
+teardown = ["docker compose down"]
+
+[[worktrees.steps]]
+name = "codegen"
+run = "make generate"
+inputs = ["api/openapi.yaml"]
+outputs = ["gen"]
+
+[[worktrees.steps]]
+name = "migrate"
+run = "./manage.py migrate"
+dir = "services/api"
+stage = "development"
+
+# replaces the detected `uv` step
+[[worktrees.steps]]
+name = "uv"
+run = "uv sync --frozen --all-extras"
+inputs = ["uv.lock", "pyproject.toml"]
+outputs = [".venv"]
 ```
 
 Agents read this file from the default branch on `origin`, as does the hub for `setup_new`. People read the working copy.
 
-## generate.yaml
+### generate
 
 The generators of the repository: commands that write files others read (API clients, protobuf code, database models). [`gm generate`](cli.md#gm-generate) runs the ones a change needs.
 
-```yaml
-# .gittem/generate.yaml
-generators:
-  - name: api-schema                      # unique
-    run: python3 -m library.export_schema # runs with sh, in `dir`
-    dir: api                              # default: the repository's root
-    inputs: ['library/**/*.py']           # files, folders or globs, relative to `dir`; `!` leaves some out
-    outputs: [openapi.json]               # the same
-  - name: api-client
-    run: openapi-typescript ../api/openapi.json -o src/api.ts
-    dir: web
-    inputs: [../api/openapi.json]         # another one's output: this one runs after it
-    outputs: [src/api.ts]
-    stage: dev                            # optional: run with this secrets stage
-detect: true                              # default: also use the ones recognized below
-skip: [buf]                               # recognized ones to leave out, by name
+```toml
+# gittem.toml
+[generate]
+detect = true # default: also use the ones recognized below
+skip = ["buf"] # recognized ones to leave out, by name
+
+# unique
+[[generate.generators]]
+name = "api-schema"
+run = "python3 -m library.export_schema" # runs with sh, in `dir`
+dir = "api" # default: the repository's root
+inputs = ["library/**/*.py"] # files, folders or globs, relative to `dir`; `!` leaves some out
+outputs = ["openapi.json"] # the same
+
+[[generate.generators]]
+name = "api-client"
+run = "openapi-typescript ../api/openapi.json -o src/api.ts"
+dir = "web"
+inputs = ["../api/openapi.json"] # another one's output: this one runs after it
+outputs = ["src/api.ts"]
+stage = "dev" # optional: run with this secrets stage
 ```
 
 - **Order** comes from the files: a generator that reads what another writes runs after it. A cycle is an error that names the files.
 - **What counts as an input** besides `inputs`: the command itself, and any file it names (`python3 scripts/gen.py`). A generator's own outputs never count.
 - **`node_modules/.bin` and `.venv/bin`** of `dir` and the folders above it come first on `PATH`.
-- **Agents** use the file as it is on the default branch, as with [worktrees.yaml](#worktreesyaml): a branch can't give itself a command to run. `gm generate` says when the checkout's differs.
+- **Agents** use the section as it is on the default branch, as with [`[worktrees]`](#worktrees): a branch can't give itself a command to run. `gm generate` says when the checkout's differs.
 
-- **New worktrees** come with the outputs git ignores: a declared generator that writes some is a [setup step](#worktreesyaml) named `generate <name>`, after the installs. It runs in the template, and again only in a worktree whose branch has other inputs. `skip: [generate api-client]` in `worktrees.yaml` leaves one out. Committed outputs come with the checkout.
+- **New worktrees** come with the outputs git ignores: a declared generator that writes some is a [setup step](#worktrees) named `generate <name>`, after the installs. It runs in the template, and again only in a worktree whose branch has other inputs. `skip = ["generate api-client"]` under `[worktrees]` leaves one out. Committed outputs come with the checkout.
 
-**Recognized without the file**, from their own configuration:
+**Recognized without the section**, from their own configuration:
 
 | Generator | Found by |
 |---|---|
@@ -513,29 +575,30 @@ skip: [buf]                               # recognized ones to leave out, by nam
 
 One that reads its schema from a URL, or whose outputs aren't written out in its configuration, is listed with the reason and not run: declare it here. Folders of tests, fixtures, examples and vendored code are left out. A declared generator takes the place of a recognized one with the same name or the same output.
 
-## services.yaml
+### services
 
 Local services the hub runs for a checkout. Unknown keys are errors, so a typo doesn't turn into a service without its secrets. The [local services guide](../guide/local-services.md) shows them in use.
 
-```yaml
-# .gittem/services.yaml
-services:
-  api:
-    description: Orders API
-    run: uv run uvicorn shop.api:app --reload --port {port}
-    stage: development
-    port: 8000
-  web:
-    cwd: web
-    run: pnpm dev --port {port}
-    stage: development
-    port: 3000
-    depends_on: [api]
-    env: { API_URL: "http://localhost:{port:api}" }
-  worker:
-    run: uv run python -m shop.worker
-    env: { LOG_LEVEL: debug }
-    restart: always
+```toml
+# gittem.toml
+[services.api]
+description = "Orders API"
+run = "uv run uvicorn shop.api:app --reload --port {port}"
+stage = "development"
+port = 8000
+
+[services.web]
+cwd = "web"
+run = "pnpm dev --port {port}"
+stage = "development"
+port = 3000
+depends_on = ["api"]
+env = { API_URL = "http://localhost:{port:api}" }
+
+[services.worker]
+run = "uv run python -m shop.worker"
+env = { LOG_LEVEL = "debug" }
+restart = "always"
 ```
 
 | Key | Type | Default | Meaning |
@@ -559,7 +622,7 @@ In a worktree, every port moves up by the worktree's offset. `{port}` (the servi
 
 Read by [`gm services`](cli.md#gm-services), `local_services`, `GET /api/local-services` and the GUI.
 
-## secrets.yaml
+### secrets
 
 The secrets policy: where secrets come from, how their names map to variables, and what agents may use. It holds no values. An unknown key at the top level stops agents, who get no secrets until it is fixed, and gives people a warning with the nearest known key. Unknown keys under `agents`, and patterns that can't match, are errors for everyone. Inside the other sections, unknown keys are ignored. The [secrets guide](../guide/secrets.md) explains the rules for agents.
 
@@ -585,43 +648,131 @@ The secrets policy: where secrets come from, how their names map to variables, a
 | `agents.stages` | list | the default stage only | Stages agents may run with |
 | `agents.deny` | list of globs | none | Names never given to agents |
 | `agents.commands` | list of globs | any | If set, the only commands agents may run with secrets |
-| `agents.proxy` | list | none | Secrets agents' commands get a placeholder for; gm puts the value into HTTPS requests ([guide](../guide/secrets.md#protected-secrets-use-an-api-key-without-having-it)) |
+| `secrets.agents.proxy` | list | none | Secrets agents' commands get a placeholder for; gm puts the value into HTTPS requests ([guide](../guide/secrets.md#protected-secrets-use-an-api-key-without-having-it)) |
 | `agents.proxy[].name` | glob | required | The secret's name |
 | `agents.proxy[].hosts` | list | required | Where the value may go: `api.example.com`, `*.example.com` (its subdomains), either with `:port` (443 without). No IP addresses |
 | `agents.proxy[].url` | bool | `false` | Also replace the placeholder in the URL |
-| `agents.approve` | list | none | Secrets agents get only after a person says yes ([guide](../guide/secrets.md#ask-a-person-first)) |
+| `secrets.agents.approve` | list | none | Secrets agents get only after a person says yes ([guide](../guide/secrets.md#ask-a-person-first)) |
 | `agents.approve[].name` | glob | required | The secret's name |
 | `agents.approve[].every` | `session` or `run` | `session` | What one yes is good for |
-| `agents.databases` | list | none | Postgres databases gm logs in to for agents' commands, which get a placeholder for the password ([guide](../guide/secrets.md#databases-without-the-password)) |
+| `secrets.agents.databases` | list | none | Postgres databases gm logs in to for agents' commands, which get a placeholder for the password ([guide](../guide/secrets.md#databases-without-the-password)) |
 | `agents.databases[].url` | glob | | The variable with a `postgres://` URL |
 | `agents.databases[].password`, `host`, `port`, `user` | strings | | Instead of `url`: the variables with each part, all four required |
 
-```yaml
-# .gittem/secrets.yaml
-source:
-  kind: aws-secrets-manager
-  region: us-east-1
-  profile: shop-dev
-stages: [development, test, production]
-default_stage: development
-skip_tags:
-  PullScope: ci-only
-personal:
-  - match: '^{STAGE}_DB_(?P<field>USERNAME|PASSWORD)_(?P<user>[a-z0-9_-]+)$'
-    as: 'DB_{field}'
-values:
-  test:
-    PAYMENTS_TOKEN: test-placeholder
-apps:
-  - path: web
-    strip_prefix: WEB_
-    share: [SENTRY_DSN]
-agents:
-  stages: [development, test]
-  deny: ['STRIPE_*', '*_ADMIN_*']
+```toml
+# gittem.toml
+[secrets]
+stages = ["development", "test", "production"]
+default_stage = "development"
+
+[secrets.source]
+kind = "aws-secrets-manager"
+region = "us-east-1"
+profile = "shop-dev"
+
+[secrets.skip_tags]
+PullScope = "ci-only"
+
+[[secrets.personal]]
+match = "^{STAGE}_DB_(?P<field>USERNAME|PASSWORD)_(?P<user>[a-z0-9_-]+)$"
+as = "DB_{field}"
+
+[secrets.values]
+test = { PAYMENTS_TOKEN = "test-placeholder" }
+
+[[secrets.apps]]
+path = "web"
+strip_prefix = "WEB_"
+share = ["SENTRY_DSN"]
+
+[secrets.agents]
+stages = ["development", "test"]
+deny = ["STRIPE_*", "*_ADMIN_*"]
 ```
 
-Agents use the policy as merged on the default branch, or a working copy a person trusted with `gm secrets trust`. Read by [`gm secrets`](cli.md#gm-secrets), [`gm run`](cli.md#gm-run), and local services, worktree steps and jobs that name a stage. With a policy in place, new worktrees don't copy `.env` files, unless `copy:` in [`worktrees.yaml`](#worktreesyaml) names them.
+Agents use the policy as merged on the default branch, or a working copy a person trusted with `gm secrets trust`. Read by [`gm secrets`](cli.md#gm-secrets), [`gm run`](cli.md#gm-run), and local services, worktree steps and jobs that name a stage. With a policy in place, new worktrees don't copy `.env` files, unless `[copy]` in [`gittem.toml`](#worktrees) names them.
+
+### quarantine
+
+Flaky tests that still run but don't block, each with an owner. Unknown keys are errors. 
+
+```toml
+# gittem.toml
+[[quarantine]]
+test = "tests/test_payments.py::test_retry_after_timeout"
+owner = "@ana"
+issue = "https://github.com/example/shop/issues/123"
+since = "2026-12-18"
+why = "failed, then passed on a re-run of the same commit 4 times since 2026-12-04"
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `test` | string | required | The test id as the runner prints it. A CI id that ends with it matches |
+| `owner` | string | required | Who looks after it |
+| `issue` | string | none | Link to the issue |
+| `since` | string | none | Date it was quarantined |
+| `why` | string | none | Why |
+
+The list counts only as it is on the default branch (in CI: the base commit), so a change can't quarantine its own failing test. `gm ci quarantine --write` adds entries for tests on the CI flaky list, with owners from `CODEOWNERS` (in `.github/`, the root or `docs/`) or the file's history, and `?` when neither is known. See [`gm ci quarantine`](cli.md#gm-ci-quarantine).
+
+### licenses
+
+The license policy that [`gm deps`](cli.md#gm-deps) checks each package against. Unknown keys are errors: `gm deps` stops with the message, and the hub's views fall back to no policy.
+
+```toml
+# gittem.toml
+[licenses]
+project = "MIT"
+distribution = "saas"
+allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"]
+deny = ["AGPL-3.0-only", "AGPL-3.0-or-later"]
+ignore = ["left-pad"]
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `project` | SPDX id | from `LICENSE`, `Cargo.toml`, `pyproject.toml` or `package.json` | The project's own license, when no file says it |
+| `distribution` | `distributed`, `saas`, `internal` | `distributed` | How the software reaches users: shipped, only run as a service, or never leaves the company |
+| `allow` | list of SPDX ids | any | If set, only these licenses are allowed |
+| `deny` | list of SPDX ids | none | Licenses never allowed |
+| `ignore` | list of package names or purls | none | Packages exempt from the checks, after a review |
+
+The [codebase guide](../guide/codebase.md#licenses) explains the checks.
+
+### docs
+
+Which Markdown files are architecture docs, for [`gm docs`](cli.md#gm-docs) and `architecture_docs`. Unknown keys are ignored; a mistake gives the defaults.
+
+```toml
+# gittem.toml
+[docs]
+files = ["architecture/**/*.md", "services/*/README.md"]
+records = ["architecture/history/**"]
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `files` | list of globs | `**/ARCHITECTURE.md`, `architecture/**/*.md`, `docs/architecture/**/*.md`, `**/adr/**/*.md`, `**/adrs/**/*.md`, `**/decisions/**/*.md`, `docs/design/**/*.md` | The architecture docs. Setting it replaces the defaults, so list every place you want checked. Only `.md` and `.mdx` files count |
+| `records` | list of globs | none | Docs that record a plan or a past moment, not the system now. They aren't checked against today's code. Docs in folders named `proposals`, `rfcs`, `adr`, `decisions`, `incidents`, `postmortems`, `retros`, `archive` and similar are records already |
+
+### changelog
+
+Which folders are libraries and which are applications, where the manifests don't say, so `gm changelog diff` and `gm changelog check` know what counts as a public API. Unknown keys are ignored; a mistake gives the defaults.
+
+```toml
+# gittem.toml
+[changelog]
+libraries = ["packages/sdk"]
+applications = ["services", "tools"]
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `libraries` | list of paths or globs | worked out from the manifests | Folders whose public declarations are an API other code calls |
+| `applications` | list of paths or globs | worked out from the manifests (a binary crate, a private package, a Go `main` package, …) | Folders where `pub` and `export` only organise the code. Their surface is their routes, schema and migrations |
+
+A folder path also covers everything under it. See [`gm changelog`](cli.md#gm-changelog) and the [changelog guide](../guide/changelog.md).
 
 ## gittem-extension.yaml
 
@@ -649,117 +800,6 @@ Events: `worktree.created`, `worktree.removed`, `pr.opened`, `pr.merged`, `pr.cl
 A tool with `approval: required` can't be a hook's: nobody is there to ask when an event happens.
 
 An extension is at most 2,000 files and 20 MB, without symbolic links. Files git ignores aren't part of it.
-
-## quarantine.yaml
-
-Flaky tests that still run but don't block, each with an owner. Unknown keys are errors. An empty file is allowed.
-
-```yaml
-# .gittem/quarantine.yaml
-tests:
-  - test: tests/test_payments.py::test_retry_after_timeout
-    owner: "@ana"
-    issue: https://github.com/example/shop/issues/123
-    since: 2026-12-18
-    why: failed, then passed on a re-run of the same commit 4 times since 2026-12-04
-```
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `tests` | list | none | The quarantined tests |
-| `tests[].test` | string | required | The test id as the runner prints it. A CI id that ends with it matches |
-| `tests[].owner` | string | required | Who looks after it |
-| `tests[].issue` | string | none | Link to the issue |
-| `tests[].since` | string | none | Date it was quarantined |
-| `tests[].why` | string | none | Why |
-
-The list counts only as it is on the default branch (in CI: the base commit), so a change can't quarantine its own failing test. `gm ci quarantine --write` adds entries for tests on the CI flaky list, with owners from `CODEOWNERS` (in `.github/`, the root or `docs/`) or the file's history, and `?` when neither is known. See [`gm ci quarantine`](cli.md#gm-ci-quarantine).
-
-## ci.yaml
-
-Which pull requests may skip CI jobs that a verified result covers. It is read from the pull request's base commit. Unknown keys are errors, and a file that doesn't parse skips nothing.
-
-```yaml
-# .gittem/ci.yaml
-verified_skips: [main, develop]
-full_suite: ["release/*"]
-```
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `verified_skips` | list of globs | any branch | Pull requests into these branches may skip verified jobs |
-| `full_suite` | list of globs | none | Pull requests into these branches never skip |
-
-Pushes never skip. See [`gm ci verified`](cli.md#gm-ci-verified).
-
-## verified-keys
-
-The public keys of the hubs whose verified results CI trusts, one per line. It is read from the pull request's base commit, so a change that adds its own key isn't trusted until that line is merged.
-
-```text
-4b8f0e2a9d7c6b5a43210fedcba987654b8f0e2a9d7c6b5a43210fedcba98765  ana@build-box
-```
-
-A line counts when its first word is 64 hexadecimal characters (the hub's public key); the rest of the line is a label. Other lines, comments included, are ignored. Add this hub's key with:
-
-```sh
-gm verified --key >> .gittem/verified-keys
-```
-
-## licenses.yaml
-
-The license policy that [`gm deps`](cli.md#gm-deps) checks each package against. Unknown keys are errors: `gm deps` stops with the message, and the hub's views fall back to no policy.
-
-```yaml
-# .gittem/licenses.yaml
-project: MIT
-distribution: saas
-allow: [MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC]
-deny: [AGPL-3.0-only, AGPL-3.0-or-later]
-ignore: [left-pad]
-```
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `project` | SPDX id | from `LICENSE`, `Cargo.toml`, `pyproject.toml` or `package.json` | The project's own license, when no file says it |
-| `distribution` | `distributed`, `saas`, `internal` | `distributed` | How the software reaches users: shipped, only run as a service, or never leaves the company |
-| `allow` | list of SPDX ids | any | If set, only these licenses are allowed |
-| `deny` | list of SPDX ids | none | Licenses never allowed |
-| `ignore` | list of package names or purls | none | Packages exempt from the checks, after a review |
-
-The [codebase guide](../guide/codebase.md#licenses) explains the checks.
-
-## docs.yaml
-
-Which Markdown files are architecture docs, for [`gm docs`](cli.md#gm-docs) and `architecture_docs`. Unknown keys are ignored; a file that doesn't parse gives the defaults.
-
-```yaml
-# .gittem/docs.yaml
-docs: ["architecture/**/*.md", "services/*/README.md"]
-records: ["architecture/history/**"]
-```
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `docs` | list of globs | `**/ARCHITECTURE.md`, `architecture/**/*.md`, `docs/architecture/**/*.md`, `**/adr/**/*.md`, `**/adrs/**/*.md`, `**/decisions/**/*.md`, `docs/design/**/*.md` | The architecture docs. Setting it replaces the defaults, so list every place you want checked. Only `.md` and `.mdx` files count |
-| `records` | list of globs | none | Docs that record a plan or a past moment, not the system now. They aren't checked against today's code. Docs in folders named `proposals`, `rfcs`, `adr`, `decisions`, `incidents`, `postmortems`, `retros`, `archive` and similar are records already |
-
-## changelog.yaml
-
-Which folders are libraries and which are applications, where the manifests don't say, so `gm changelog diff` and `gm changelog check` know what counts as a public API. Unknown keys are ignored; a file that doesn't parse gives the defaults.
-
-```yaml
-# .gittem/changelog.yaml
-libraries: [packages/sdk]
-applications: [services, tools]
-```
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `libraries` | list of paths or globs | worked out from the manifests | Folders whose public declarations are an API other code calls |
-| `applications` | list of paths or globs | worked out from the manifests (a binary crate, a private package, a Go `main` package, …) | Folders where `pub` and `export` only organise the code. Their surface is their routes, schema and migrations |
-
-A folder path also covers everything under it. See [`gm changelog`](cli.md#gm-changelog) and the [changelog guide](../guide/changelog.md).
 
 ## changes/
 
@@ -816,50 +856,47 @@ Two attempts, not three: the gateway treats a third retry within 5 s as a duplic
 
 Write notes with [`gm notes add`](cli.md#gm-notes) or the `notes` tool rather than by hand: they fill in the fields gittem uses to follow the code. `gm notes check --fix` follows moved notes, `gm notes verify` records that a note still holds (and accepts a proposed one), and `gm notes import` brings in notes written for other tools.
 
-## build-cache.yaml
+## Your settings
 
-In the data folder (`$GITTEM_HOME/build-cache.yaml`), one per person and machine. Unknown keys are errors, and a file with an error turns the caches off. The [guide](../guide/build-caches.md) says what they do.
+One file per person and machine: `~/.config/gittem/gittem.toml`, or `$XDG_CONFIG_HOME/gittem/gittem.toml` when that is set. With `GITTEM_HOME` set to another folder, it is `$GITTEM_HOME/gittem.toml`, so that a second setup on the machine has its own. Nobody else gets these settings, and the repository's file can't set them.
 
-```yaml
-# ~/.gittem/build-cache.yaml
-sccache: true
-size: 10G
+```toml
+# ~/.config/gittem/gittem.toml
+[hub]
+memory = "2 GB"
+
+[resources]
+idle_minutes = 15
+
+[resources.docker]
+manage = "auto"
+idle_minutes = 30
+engine = "orbstack"
+
+[resources.postgres]
+title = "Postgres"
+start = "brew services start postgresql@17"
+stop = "brew services stop postgresql@17"
+ready = "pg_isready -q"
+commands = ["psql", "pg_dump"]
+start_timeout_s = 60
+
+[build_cache]
+sccache = true
+size = "10G"
 ```
+
+`gm resources memory`, `gm cache on` and Settings in the GUI change this file and leave the rest of it, comments included, as it is.
+
+### hub and resources
+
+How much memory the hub may use, the resources gittem may start for agents' commands, and when it stops them. Unknown keys are errors. The [resources guide](../guide/resources.md) explains leases.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `sccache` | bool | none | `true`: on in every repository that doesn't refuse it. `false`: off, whatever a repository says. Unset: the repository's [`build_cache:`](#build_cache) decides |
-| `ccache` | bool | none | The same for ccache |
-| `size` | whole number with K, M, G or T | `5G` | The most each cache may take on disk |
-| `dir` | folder | `build-cache` in the data folder | Where the caches are kept |
-
-## resources.yaml
-
-In the data folder (`$GITTEM_HOME/resources.yaml`), one per machine: how much memory the hub may use, the resources gittem may start for agents' commands, and when it stops them. Unknown keys are errors. The [resources guide](../guide/resources.md) explains leases.
-
-```yaml
-# ~/.gittem/resources.yaml
-memory: 2 GB
-idle_minutes: 15
-resources:
-  docker:
-    manage: auto
-    idle_minutes: 30
-    engine: orbstack
-  postgres:
-    title: Postgres
-    start: brew services start postgresql@17
-    stop: brew services stop postgresql@17
-    ready: pg_isready -q
-    commands: [psql, pg_dump]
-    start_timeout_s: 60
-```
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `memory` | `auto`, a size (`800 MB`, `2 GB`) or a part of the machine's memory (`10%`) | `auto` | How much memory the hub may use. `auto`: an eighth of the machine's memory, 512 MB at least and 1 GB at most. The least you can set is 256 MB. [What more or less changes](../guide/system.md#memory) |
-| `idle_minutes` | number | `15` | How long a session may go without using a resource before its lease ends |
-| `resources` | map of name to resource | the built-in ones found installed (`docker`, `podman`) | Changes to built-in resources, and resources of your own |
+| `hub.memory` | `"auto"`, a size (`"800 MB"`, `"2 GB"`) or a part of the machine's memory (`"10%"`) | `"auto"` | How much memory the hub may use. `auto`: an eighth of the machine's memory, 512 MB at least and 1 GB at most. The least you can set is 256 MB. [What more or less changes](../guide/system.md#memory) |
+| `resources.idle_minutes` | number | `15` | How long a session may go without using a resource before its lease ends |
+| `resources.<name>` | table | the built-in ones found installed (`docker`, `podman`) | A change to a built-in resource, or a resource of your own |
 
 Each resource:
 
@@ -875,3 +912,14 @@ Each resource:
 | `start_timeout_s` | integer | `180` | Seconds to wait for it to be ready |
 
 Read by [`gm resources`](cli.md#gm-resources), the `resources` tool and the hub.
+
+### your build cache
+
+Which compile caches are on for you. Unknown keys are errors, and a mistake turns the caches off. The [guide](../guide/build-caches.md) says what they do.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `build_cache.sccache` | bool | none | `true`: on in every repository that doesn't refuse it. `false`: off, whatever a repository says. Unset: the repository's [`[build_cache]`](#build_cache) decides |
+| `build_cache.ccache` | bool | none | The same for ccache |
+| `build_cache.size` | whole number with K, M, G or T | `"5G"` | The most each cache may take on disk |
+| `build_cache.dir` | folder | `build-cache` in the data folder | Where the caches are kept |

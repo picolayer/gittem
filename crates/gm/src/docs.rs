@@ -12,8 +12,6 @@ use crate::context_health::{Checker, as_repo_path, path_tokens, resolve_up};
 use crate::git;
 use crate::paths::dir_of;
 
-/// Optional settings: which files are architecture docs.
-pub const CONFIG: &str = ".gittem/docs.yaml";
 const DEFAULT: &[&str] = &[
     "**/ARCHITECTURE.md",
     "architecture/**/*.md",
@@ -50,7 +48,8 @@ struct Config {
 }
 
 fn config(root: &Path) -> Config {
-    std::fs::read_to_string(root.join(CONFIG)).ok().and_then(|t| serde_yaml_ng::from_str(&t).ok()).unwrap_or_default()
+    let text = crate::config::section(root, None, crate::config::Section::Docs).ok().flatten();
+    text.and_then(|t| serde_yaml_ng::from_str(&t).ok()).unwrap_or_default()
 }
 
 fn globs(pats: &[String]) -> globset::GlobSet {
@@ -139,7 +138,7 @@ fn files(root: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The architecture docs: `docs:` globs in `.gittem/docs.yaml`, or the usual places.
+/// The architecture docs: `docs:` globs in `gittem.toml`, or the usual places.
 pub fn select(root: &Path, files: &[String]) -> Vec<String> {
     let cfg = config(root);
     let pats: Vec<String> =
@@ -311,9 +310,7 @@ pub fn check(root: &Path, idx: Option<&crate::index::CodeIndex>, o: &Options) ->
     let all = files(root);
     let mut r = Report { docs: select(root, &all), ..Default::default() };
     if r.docs.is_empty() {
-        r.note = Some(format!(
-            "no architecture docs found (ARCHITECTURE.md, architecture/, docs/architecture/, adr/); list yours as `docs:` globs in {CONFIG}"
-        ));
+        r.note = Some("no architecture docs found (ARCHITECTURE.md, architecture/, docs/architecture/, adr/); list yours as globs in gittem.toml (`files` under `[docs]`)".into());
         return Ok(r);
     }
     let recs = globs(&config(root).records);

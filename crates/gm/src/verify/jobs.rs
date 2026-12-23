@@ -566,9 +566,7 @@ fn services_here(svc: &Mapping, allowed: bool) -> Result<(), String> {
     let names: Vec<String> = svc.keys().filter_map(scalar).collect();
     let needs = format!("needs services ({})", names.join(", "));
     if !allowed {
-        return Err(format!(
-            "{needs}; `services: true` under `verify:` in .gittem/project.yaml runs it when they're up here"
-        ));
+        return Err(format!("{needs}; `services = true` under `[verify]` in gittem.toml runs it when they're up here"));
     }
     for (name, s) in svc {
         let name = scalar(name).unwrap_or_default();

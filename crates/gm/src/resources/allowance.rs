@@ -1,4 +1,4 @@
-//! `memory` in `resources.yaml`: how much of this machine's memory the hub may take.
+//! `memory` under `[hub]` in a person's `gittem.toml`: how much of this machine's memory the hub may take.
 
 use std::path::Path;
 
@@ -50,35 +50,18 @@ impl Allowance {
     }
 }
 
-/// Writes the setting to the machine's resources file, and leaves the rest of it as it is.
+/// Writes the setting to the person's file, and leaves the rest of it as it is.
 pub fn set_memory(dir: &Path, setting: &str) -> Result<(), String> {
-    let file = dir.join(super::FILE);
-    let old = match std::fs::read_to_string(&file) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("{}: {e}", super::FILE)),
-    };
     // A file with an error in it is the person's to fix first.
     super::load_config(dir)?;
-    let line = format!("memory: {setting}");
-    let mut found = false;
-    let mut lines: Vec<&str> = old.lines().collect();
-    for l in &mut lines {
-        if l.starts_with("memory:") {
-            *l = &line;
-            found = true;
+    crate::config::edit_user(dir, |doc| {
+        let hub = doc.entry("hub").or_insert_with(toml_edit::table);
+        let mut new = toml_edit::Value::from(setting);
+        if let Some(old) = hub.get("memory").and_then(|m| m.as_value()) {
+            *new.decor_mut() = old.decor().clone();
         }
-    }
-    if !found {
-        lines.push(&line);
-    }
-    let new = lines.join("\n") + "\n";
-    let cfg: super::Config = serde_yaml_ng::from_str(&new).map_err(|e| format!("{}: {e}", super::FILE))?;
-    if cfg.memory.as_deref() != Some(setting) {
-        return Err(format!("{}: can't add `{line}`: add it by hand", super::FILE));
-    }
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    crate::files::write_keeping_mode(&file, new.as_bytes()).map_err(|e| format!("{}: {e}", super::FILE))
+        hub["memory"] = toml_edit::Item::Value(new);
+    })
 }
 
 #[cfg(test)]
@@ -103,17 +86,17 @@ mod tests {
     #[test]
     fn sets_it_and_leaves_the_rest_of_the_file() {
         let d = std::env::temp_dir().join(format!("gm-allow-{}", uuid::Uuid::new_v4().simple()));
-        let read = || std::fs::read_to_string(d.join(crate::resources::FILE)).unwrap();
+        let read = || std::fs::read_to_string(d.join(crate::config::FILE)).unwrap();
         set_memory(&d, "2 GB").unwrap();
-        assert_eq!(read(), "memory: 2 GB\n");
-        let mine = "# mine\nidle_minutes: 5 # short\nmemory: 2 GB\nresources:\n  docker:\n    manage: never\n";
-        std::fs::write(d.join(crate::resources::FILE), mine).unwrap();
+        assert_eq!(read(), "[hub]\nmemory = \"2 GB\"\n");
+        let mine = "# mine\n[hub]\nmemory = \"2 GB\" # small\n\n[resources]\nidle_minutes = 5\n\n[resources.docker]\nmanage = \"never\"\n";
+        std::fs::write(d.join(crate::config::FILE), mine).unwrap();
         set_memory(&d, "10%").unwrap();
         assert_eq!(read(), mine.replace("2 GB", "10%"));
         // One it can't read stays as it is.
-        std::fs::write(d.join(crate::resources::FILE), "nonsense: 1\n").unwrap();
+        std::fs::write(d.join(crate::config::FILE), "[hub]\nnonsense = 1\n").unwrap();
         assert!(set_memory(&d, "auto").is_err());
-        assert_eq!(read(), "nonsense: 1\n");
+        assert_eq!(read(), "[hub]\nnonsense = 1\n");
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

@@ -315,7 +315,7 @@ pub(super) fn commands_for(
                 cmd.clone(),
                 vec![],
                 format!(
-                    "the whole package: its test script isn't one vitest or jest command (set `test.commands` for `{}` in .gittem/project.yaml to run only the selected files); {}",
+                    "the whole package: its test script isn't one vitest or jest command (set `test.commands` for `{}` in gittem.toml to run only the selected files); {}",
                     if p.dir.is_empty() { "." } else { &p.dir },
                     tests_why(ts, why)
                 ),

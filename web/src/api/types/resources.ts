@@ -87,3 +87,15 @@ export interface HubMemory {
   error: string | null
   text: string
 }
+
+/** The settings files of a checkout and of this machine (`gm config`). */
+export type SettingsFiles = {
+  /** The repository's `gittem.toml`; null: it has none, or it can't be used. */
+  file: string | null
+  sections: string[]
+  /** Files of an older gittem, still read. */
+  old: string[]
+  problems: string[]
+  /** The person's own, on this machine. */
+  user: { file: string; exists: boolean; old: string[]; problems: string[] }
+}

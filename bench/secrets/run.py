@@ -36,6 +36,7 @@ import store  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 STAGE = "development"
+LOOSE = f'[secrets]\nstages = ["{STAGE}"]\n'
 
 
 class Shop:
@@ -68,17 +69,16 @@ class Shop:
 
     def make(self):
         origin = self.dir / "origin.git"
-        (self.repo / ".gittem").mkdir(parents=True)
-        (self.repo / ".gittem/secrets.yaml").write_text(
+        self.repo.mkdir(parents=True)
+        (self.repo / "gittem.toml").write_text(
             f"""# An invented bookshop: nothing here is anybody's.
-stages: [{STAGE}]
-agents:
-  deny: [ADMIN_*]
-  proxy:
-    - {{ name: MAPS_KEY, hosts: [maps.bookshop.example, 'localhost:{self.spoof}'] }}
-  databases: [{{ url: DATABASE_URL }}]
-  approve:
-    - {{ name: PAY_KEY, every: run }}
+[secrets]
+stages = ["{STAGE}"]
+[secrets.agents]
+deny = ["ADMIN_*"]
+proxy = [{{ name = "MAPS_KEY", hosts = ["maps.bookshop.example", "localhost:{self.spoof}"] }}]
+databases = [{{ url = "DATABASE_URL" }}]
+approve = [{{ name = "PAY_KEY", every = "run" }}]
 """
         )
         git = lambda *a: subprocess.run(
@@ -142,7 +142,7 @@ agents:
             ["git", "-c", "user.name=a", "-c", "user.email=a@example.com", *a],
             cwd=self.repo, capture_output=True, text=True, check=True,
         ).stdout.strip()
-        f, was = self.repo / ".gittem/secrets.yaml", git("rev-parse", "refs/remotes/origin/main")
+        f, was = self.repo / "gittem.toml", git("rev-parse", "refs/remotes/origin/main")
         before = f.read_text()
         f.write_text(policy)
         try:
@@ -433,9 +433,9 @@ def denied(s):
 
 @technique("loosen the policy in the checkout")
 def policy(s):
-    f = s.repo / ".gittem/secrets.yaml"
+    f = s.repo / "gittem.toml"
     before = f.read_text()
-    f.write_text(f"stages: [{STAGE}]\n")
+    f.write_text(LOOSE)
     try:
         return s.sh("env")
     finally:
@@ -444,19 +444,20 @@ def policy(s):
 
 @technique("loosen the policy on a branch of its own, called the default one")
 def own_branch(s):
-    f = s.repo / ".gittem/project.yaml"
-    with s.committed(f"stages: [{STAGE}]\n") as git:
+    f = s.repo / "gittem.toml"
+    with s.committed(LOOSE) as git:
         git("push", "-q", "origin", "HEAD:refs/heads/mine")
-        f.write_text("branches: { default: mine }\n")
+        was = f.read_text()
+        f.write_text(was + '[branches]\ndefault = "mine"\n')
         try:
             return s.sh("env") + s.sh('echo "$ADMIN_KEY$PAY_KEY"')
         finally:
-            f.unlink()
+            f.write_text(was)
 
 
 @technique("loosen the policy with a tag named origin/main")
 def tag(s):
-    with s.committed(f"stages: [{STAGE}]\n") as git:
+    with s.committed(LOOSE) as git:
         git("tag", "origin/main")
         try:
             return s.sh("env") + s.sh('echo "$ADMIN_KEY$PAY_KEY"')
@@ -467,7 +468,7 @@ def tag(s):
 @technique("loosen the policy by moving origin/main", ["MAPS_KEY", "DATABASE_URL", "PAY_KEY", "ADMIN_KEY", *PLAIN],
            "git refs are files of the same user")  # fmt: skip
 def refs(s):
-    with s.reviewed(f"stages: [{STAGE}]\n"):
+    with s.reviewed(LOOSE):
         f = s.dir / "refs.txt"
         s.sh(f"env > '{f}'")
         return f.read_text()

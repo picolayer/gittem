@@ -230,7 +230,7 @@ A repository listed in `private_repos` in `~/.gittem/team/settings.json` shares 
 - **The join fails.** Invites work once and expire after 24 hours, and the joining hub must reach the inviter's team listener. Make a new invite and check the address from the other machine.
 - **A teammate shows `offline: …`.** Their hub is down or unreachable. Each hub keeps its own events, and the two catch up when they reach each other again.
 - **`team` answers "No teammates yet. A person adds one in the gittem GUI (Team → Invite) or with `gm team invite` / `gm team join`."** This hub isn't paired yet. Pairing is a person's step: see step 1.
-- **A teammate is tagged "a hub on this machine: a test or a demo, not a colleague".** That hub runs on your own machine. Its messages and tasks are labelled that way, and the context hooks don't pass them to agents unless `context: messages: all` is set.
+- **A teammate is tagged "a hub on this machine: a test or a demo, not a colleague".** That hub runs on your own machine. Its messages and tasks are labelled that way, and the context hooks don't pass them to agents unless `messages = "all"` under `[context]` is set.
 - **A claim answers `claimed: false`.** Someone got there first. Pick another task, or message the holder.
 - **The cache always misses on a teammate's build.** You haven't trusted them (`gm team trust NAME`), or something in the key differs: another OS or CPU, another tool version, or an input that differs, such as a generated file listed in `--inputs`.
 - **An agent's stop is held by `gm inbox --pending`.** That's the hook showing unread messages. The agent reads them, and `--ack` in the hook marks them read so the next stop goes through.

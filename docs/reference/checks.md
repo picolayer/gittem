@@ -1,6 +1,6 @@
-# Enforced rules reference (`.gittem/checks.yaml`)
+# Enforced rules reference (`gittem.toml`)
 
-Teams write rules in CLAUDE.md and AGENTS.md: "no `console.log` in src", "use pnpm, not npm", "never edit migrations". An agent can skip a sentence. It can't skip a check. Put the rules you want guaranteed in `.gittem/checks.yaml`, and gittem verifies them on every change, whoever made it (an agent or a person):
+Teams write rules in CLAUDE.md and AGENTS.md: "no `console.log` in src", "use pnpm, not npm", "never edit migrations". An agent can skip a sentence. It can't skip a check. Put the rules you want guaranteed in `gittem.toml`, and gittem verifies them on every change, whoever made it (an agent or a person):
 
 - `gm check`: the CLI. Use it as a git hook or in CI.
 - `GET /api/checks`: the hub. In the GUI, open **Agent context → Checks** (`/context`).
@@ -8,31 +8,34 @@ Teams write rules in CLAUDE.md and AGENTS.md: "no `console.log` in src", "use pn
 
 ## File
 
-```yaml
-version: 1          # optional, must be 1
-base: main          # optional: what "the change" is measured against (default: the base branch, see gm base; else HEAD)
-checks:
-  - id: no-console-log                 # unique; letters, digits, - _ .
-    description: No console.log in web/src   # the rule in words, ideally the prose rule
-    kind: forbid_pattern
-    severity: error                    # error (default) fails `gm check`; warn reports only
-    paths: 'web/src/**/*.{ts,tsx}'     # string or list; default '**'
-    except: ['**/*.test.ts']           # optional
-    source: AGENTS.md:12               # optional: links the check to the prose rule
-    message: Use the logger instead    # optional: replaces the default violation message
-    enabled: true                      # optional
-    valid: ['logger.info(x)']          # optional: code the rule must accept
-    invalid: ['console.log(x)']        # optional: code the rule must report
-    pattern: 'console\.log'            # kind-specific fields follow
+```toml
+# gittem.toml
+[branches]
+# optional: what "the change" is measured against (default: the base branch, see gm base; else HEAD)
+checks_base = "main"
+
+[[checks]]
+id = "no-console-log" # unique; letters, digits, - _ .
+description = "No console.log in web/src" # the rule in words, ideally the prose rule
+kind = "forbid_pattern"
+severity = "error" # error (default) fails `gm check`; warn reports only
+paths = "web/src/**/*.{ts,tsx}" # string or list; default '**'
+except = ["**/*.test.ts"] # optional
+source = "AGENTS.md:12" # optional: links the check to the prose rule
+message = "Use the logger instead" # optional: replaces the default violation message
+enabled = true # optional
+valid = ["logger.info(x)"] # optional: code the rule must accept
+invalid = ["console.log(x)"] # optional: code the rule must report
+pattern = 'console\.log' # kind-specific fields follow
 ```
 
-Globs are relative to the project root. `*` stays inside one directory. `**` crosses directories. `{a,b}` gives alternatives. A pattern without a `/` matches at any depth, the way .gitignore does: `.env` is the same as `**/.env`. A pattern ending in `/` means everything under that directory. Files ignored by .gitignore or .ignore are never checked, nor are files over 2 MB, `node_modules`, `target`, `dist`, `build`, `vendor` and `.venv`, or the checks file itself.
+Globs are relative to the project root. `*` stays inside one directory. `**` crosses directories. `{a,b}` gives alternatives. A pattern without a `/` matches at any depth, the way .gitignore does: `.env` is the same as `**/.env`. A pattern ending in `/` means everything under that directory. Files ignored by .gitignore or .ignore are never checked, nor are files over 2 MB, `node_modules`, `target`, `dist`, `build`, `vendor` and `.venv`, or `gittem.toml` itself.
 
 ## Kinds
 
 | kind | fields | fails when |
 |---|---|---|
-| `forbid_pattern` | `pattern` (regex), `ignore_case`, `code_only` | a line of a file in `paths` matches. Each matching line is reported with its excerpt. With `code_only: true`, comments are ignored (`//`, `/* */`, `#`, `<!-- -->` by file type); strings still count. |
+| `forbid_pattern` | `pattern` (regex), `ignore_case`, `code_only` | a line of a file in `paths` matches. Each matching line is reported with its excerpt. With `code_only = true`, comments are ignored (`//`, `/* */`, `#`, `<!-- -->` by file type); strings still count. |
 | `require_pattern` | `pattern`, `within_lines` | a file in `paths` doesn't match, or doesn't match within its first N lines (license headers, module docs) |
 | `forbid_import` | `modules` (list), `aliases` (map) | a file in `paths` imports a module in `modules` (details below) |
 | `require_file` | `dirs` (glob), `file` (name or list of alternatives; globs allowed) | a directory matching `dirs` has none of the `file` names. `dirs: .` is the project root. |
@@ -57,50 +60,55 @@ To allow one line on purpose, put `gittem-allow: <check id>` in a comment on tha
 
 ## Rules about the shape of code
 
-A regular expression reads lines; some rules are about the code itself. `kind: code` takes a rule in [ast-grep's format](https://ast-grep.github.io/reference/rule.html), so its documentation, playground and existing rules all apply:
+A regular expression reads lines; some rules are about the code itself. `kind = "code"` takes a rule in [ast-grep's format](https://ast-grep.github.io/reference/rule.html), so its documentation, playground and existing rules all apply:
 
-```yaml
-- id: requests-need-a-timeout
-  description: Every requests call sets a timeout
-  kind: code
-  language: python
-  paths: 'src/**/*.py'
-  message: '`$METHOD` waits for ever without a timeout'
-  rule:
-    pattern: requests.$METHOD($$$ARGS)
-    not:
-      has: { kind: argument_list, has: { kind: keyword_argument, regex: '^timeout' } }
-  valid: 'requests.get(url, timeout=5)'
-  invalid: 'requests.get(url)'
+```toml
+# gittem.toml
+[[checks]]
+id = "requests-need-a-timeout"
+description = "Every requests call sets a timeout"
+kind = "code"
+language = "python"
+paths = "src/**/*.py"
+message = "`$METHOD` waits for ever without a timeout"
+valid = "requests.get(url, timeout=5)"
+invalid = "requests.get(url)"
 
-- id: own-dialog
-  description: Dialogs go through our own wrapper
-  kind: code
-  language: typescript
-  except: 'src/ui/dialog.tsx'
-  rule:
-    any:
-      - pattern: <Dialog $$$P>$$$C</Dialog>
-      - pattern: <Dialog $$$P />
+[checks.rule]
+pattern = "requests.$METHOD($$$ARGS)"
 
-- id: roles-in-auth
-  description: Nothing outside auth/ compares a user's role
-  kind: code
-  language: [python, typescript]
-  except: 'auth/**'
-  rule:
-    any:
-      - pattern: $U.role == $R
-      - pattern: $U.role === $R
+[checks.rule.not.has]
+kind = "argument_list"
+has = { kind = "keyword_argument", regex = "^timeout" }
 
-- id: orders-are-audited
-  description: A function that writes to orders also calls audit()
-  kind: code
-  language: python
-  rule:
-    kind: function_definition
-    has: { pattern: orders.insert($$$A), stopBy: end }
-    not: { has: { pattern: audit($$$A), stopBy: end } }
+[[checks]]
+id = "own-dialog"
+description = "Dialogs go through our own wrapper"
+kind = "code"
+language = "typescript"
+except = "src/ui/dialog.tsx"
+rule = { any = [{ pattern = "<Dialog $$$P>$$$C</Dialog>" }, { pattern = "<Dialog $$$P />" }] }
+
+[[checks]]
+id = "roles-in-auth"
+description = "Nothing outside auth/ compares a user's role"
+kind = "code"
+language = ["python", "typescript"]
+except = "auth/**"
+rule = { any = [{ pattern = "$U.role == $R" }, { pattern = "$U.role === $R" }] }
+
+[[checks]]
+id = "orders-are-audited"
+description = "A function that writes to orders also calls audit()"
+kind = "code"
+language = "python"
+
+[checks.rule]
+kind = "function_definition"
+has = { pattern = "orders.insert($$$A)", stopBy = "end" }
+
+[checks.rule.not]
+has = { pattern = "audit($$$A)", stopBy = "end" }
 ```
 
 - **`language`** is one or a list of `rust`, `python`, `typescript`, `tsx`, `javascript`, `go`, `csharp`, `java`, `kotlin`, `ruby`, `php` and `c`. `typescript` covers `.tsx` files too. The scripts of an HTML page are read as JavaScript, or as their `lang` says.
@@ -109,37 +117,42 @@ A regular expression reads lines; some rules are about the code itself. `kind: c
 - Each file is parsed once for all the rules, and only when it has the words they need.
 - A rule sees one file at a time. "This name is imported elsewhere" stays a `command` check.
 
-**An `sgconfig.yml` at the root** is read too. Each of its rules becomes a check with its own `severity` (`error` is an `error`; `warning`, `info` and `hint` are a `warn`; `off` is off), `files` and `ignores`, next to those in `checks.yaml` or without any. They run in `gm check`, `check_changes` and the hub, and can have [known violations](#known-violations). The findings are those of `ast-grep scan`, except in the folders and large files gittem never checks (above). A rule in another language (CSS, Swift, …), one that isn't valid in the grammars gittem has, and `customLanguages`, `languageGlobs` and `languageInjections` are left out, and the report's notes say so.
+**An `sgconfig.yml` at the root** is read too. Each of its rules becomes a check with its own `severity` (`error` is an `error`; `warning`, `info` and `hint` are a `warn`; `off` is off), `files` and `ignores`, next to those in `gittem.toml` or without any. They run in `gm check`, `check_changes` and the hub, and can have [known violations](#known-violations). The findings are those of `ast-grep scan`, except in the folders and large files gittem never checks (above). A rule in another language (CSS, Swift, …), one that isn't valid in the grammars gittem has, and `customLanguages`, `languageGlobs` and `languageInjections` are left out, and the report's notes say so.
 
 ## What a change brings along
 
 Some rules are about the change, not the code: a new migration comes with its rollback, an edited schema with regenerated clients, a price change with a word in the pull request.
 
-```yaml
-- id: migration-has-rollback
-  description: Every new migration has a rollback script
-  kind: change_together
-  when: { added: 'migrations/*.sql' }
-  require: 'migrations/rollback/{name}'
+```toml
+# gittem.toml
+[[checks]]
+id = "migration-has-rollback"
+description = "Every new migration has a rollback script"
+kind = "change_together"
+when = { added = "migrations/*.sql" }
+require = "migrations/rollback/{name}"
 
-- id: schema-has-client
-  description: An edited schema comes with regenerated clients
-  kind: change_together
-  when: { any: schema.graphql }
-  require: 'clients/**'
+[[checks]]
+id = "schema-has-client"
+description = "An edited schema comes with regenerated clients"
+kind = "change_together"
+when = { any = "schema.graphql" }
+require = "clients/**"
 
-- id: billing-impact
-  description: Changes to pricing say what customers will see
-  kind: change_together
-  when: { any: 'src/pricing/**' }
-  require_section: Billing impact
-  severity: warn
+[[checks]]
+id = "billing-impact"
+description = "Changes to pricing say what customers will see"
+kind = "change_together"
+when = { any = "src/pricing/**" }
+require_section = "Billing impact"
+severity = "warn"
 
-- id: command-has-page
-  description: A new command has a page, and a removed one loses it
-  kind: change_together
-  when: { added: 'commands/*.py', deleted: 'commands/*.py' }
-  require: 'docs/reference/{stem}.md'
+[[checks]]
+id = "command-has-page"
+description = "A new command has a page, and a removed one loses it"
+kind = "change_together"
+when = { added = "commands/*.py", deleted = "commands/*.py" }
+require = "docs/reference/{stem}.md"
 ```
 
 - **`when`** says what happened to which files: `added`, `modified`, `deleted` or `any`, each with a glob or a list. A file renamed within the glob is `modified`; moved into it from elsewhere it's `added`, and moved out it's `deleted`. `except` leaves files out.
@@ -178,7 +191,7 @@ A report also names, without failing, the parts of a rule that have no effect:
 - a `gittem-allow: <check id>` where nothing breaks the rule (`all` isn't reported);
 - a file in `.gittem/known/` for a check that doesn't exist.
 
-A check of the change names only the `gittem-allow:` comments in changed files, and the rest when `.gittem/checks.yaml` itself changed.
+A check of the change names only the `gittem-allow:` comments in changed files, and the rest when `gittem.toml` itself changed.
 
 An `immutable` check whose base can't be found fails once, at its severity, with the reason. Without git, or before the first commit, it is skipped.
 
@@ -236,11 +249,11 @@ The hub runs each draft on the whole repository and gives what it found as `toda
 
 Each draft is a YAML item to review and paste. A prose rule counts as enforced (`enforced_by` on each rule) when a check's `source` names its file and line, or when the check's `description` says the same thing.
 
-This repository has its own `.gittem/checks.yaml` as a working example.
+This repository has its own `gittem.toml` as a working example.
 
 ## Generated files
 
-`generated-files` is a check of gittem's own, with nothing to write in the file. When a change edits an output of a [generator](config.md#generateyaml) and none of what the generator reads, the edit was made by hand, and the next run undoes it. The check names the generator, its inputs and the command:
+`generated-files` is a check of gittem's own, with nothing to write in the file. When a change edits an output of a [generator](config.md#generate) and none of what the generator reads, the edit was made by hand, and the next run undoes it. The check names the generator, its inputs and the command:
 
 ```
 FAIL  generated-files  Generated files are changed by their generators, not by hand  (1 violation)
@@ -279,15 +292,16 @@ A change the rules can't settle is listed as unclear in the check's note and nev
 
 To make it always fail, or to leave files out, add it to the checks file:
 
-```yaml
-checks:
-  - id: contract-breaks
-    description: The public API stays compatible
-    kind: contract_breaks
-    severity: error
-    except: ['internal/**']
+```toml
+# gittem.toml
+[[checks]]
+id = "contract-breaks"
+description = "The public API stays compatible"
+kind = "contract_breaks"
+severity = "error"
+except = ["internal/**"]
 ```
 
-`enabled: false` switches it off. `gm check --json` has every change under `contracts`, with its users and what accepted it.
+`enabled = false` switches it off. `gm check --json` has every change under `contracts`, with its users and what accepted it.
 
 **Limits.** A `$ref` to another file isn't followed, so a specification split over several files is compared only in the files that hold whole contracts. Only successful responses are compared; security schemes and callbacks aren't. Schemas a tool builds from code (zod, Pydantic) are seen only through the file it writes. A change of more than 400 contract files, or 6 MB of them, is compared in part, and the note says so.

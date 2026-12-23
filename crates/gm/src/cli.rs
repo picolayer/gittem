@@ -53,7 +53,7 @@ pub(super) enum Cmd {
     /// Add an existing repository to gittem.
     ///
     /// Bring an existing repository into gittem: report what it has (languages, tests, CI, agent
-    /// rules, services, its GitHub origin), write .gittem/project.yaml and add it to the hub.
+    /// rules, services, its GitHub origin), write gittem.toml and add it to the hub.
     /// Existing files are never changed.
     Onboard {
         #[arg(default_value = ".", value_parser = folder)]
@@ -242,7 +242,7 @@ pub(super) enum Cmd {
     /// How far this branch is behind its base (the important branch it started from, which the
     /// hub keeps fetched), the files changed on both sides, and whether to rebase now. Lists the
     /// important branches too: the default branch, develop, dev and staging, or `branches:
-    /// keep_current:` in .gittem/project.yaml.
+    /// keep_current:` in gittem.toml.
     Base {
         /// Measure against this ref instead.
         base: Option<String>,
@@ -262,7 +262,7 @@ pub(super) enum Cmd {
         /// The commit (default: HEAD).
         #[arg(default_value = "HEAD")]
         rev: String,
-        /// Print this hub's public key as a line for `.gittem/verified-keys`, which CI reads to
+        /// Print this hub's public key as a line for `gittem.toml`, which CI reads to
         /// trust its results (`gm ci verified`).
         #[arg(long)]
         key: bool,
@@ -278,12 +278,12 @@ pub(super) enum Cmd {
     /// Regenerate the generated files your change makes stale.
     ///
     /// Run the generators whose inputs the change touches, in the order their inputs and outputs
-    /// give. They come from `.gittem/generate.yaml`, and from the configuration of common ones
+    /// give. They come from `gittem.toml`, and from the configuration of common ones
     /// (buf, sqlc, GraphQL Code Generator, OpenAPI clients, Prisma).
     Generate(crate::generate::cli::Args),
     /// Check the change against the project's enforced rules.
     ///
-    /// Verify the enforced rules in .gittem/checks.yaml. Exits 1 on failing `error` checks,
+    /// Verify the enforced rules in gittem.toml. Exits 1 on failing `error` checks,
     /// 2 on an invalid checks file. By default only files changed vs the base are checked.
     Check {
         /// Repository to check.
@@ -315,10 +315,24 @@ pub(super) enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// The settings files, and what's wrong with them.
+    ///
+    /// Which settings files there are: the repository's gittem.toml (at its root or in .gittem/) and
+    /// yours for this machine, the sections they have, what in them nothing reads, and files of an
+    /// older gittem. Exits 1 when something is wrong with them. `gm config migrate` moves the old
+    /// files (.gittem/*.yaml) into gittem.toml.
+    Config {
+        #[command(subcommand)]
+        cmd: Option<crate::config::cli::Cmd>,
+        #[arg(long, global = true, default_value = ".", value_parser = folder)]
+        repo: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
     /// The project's type checkers, linters and test runners.
     ///
     /// The project's tools, per language: type checker, linter, formatter, tests, coverage. From
-    /// `tools:` in .gittem/project.yaml, else what the repository uses, else gittem's defaults.
+    /// `[tools]` in gittem.toml, else what the repository uses, else gittem's defaults.
     Tools {
         #[arg(long, default_value = ".", value_parser = folder)]
         repo: PathBuf,
@@ -344,7 +358,7 @@ pub(super) enum Cmd {
     /// Set up a repository for work, with agents.
     ///
     /// Set up a repository for work, with agents, in one step: start (or find) the hub, add the
-    /// project, record its toolchain in .gittem/project.yaml, install its dependencies, give
+    /// project, record its toolchain in gittem.toml, install its dependencies, give
     /// agents gittem's tools (.mcp.json), and warm up the checkers. Safe to run again.
     Up {
         #[arg(default_value = ".", value_parser = folder)]
@@ -379,7 +393,7 @@ pub(super) enum Cmd {
     ///
     /// Secrets for this project: synced from the team's secret manager (AWS Secrets Manager) into
     /// an encrypted store on this machine and given to commands by `gm run`, so no .env files
-    /// hold them. Agents get them only as the reviewed .gittem/secrets.yaml allows.
+    /// hold them. Agents get them only as the reviewed gittem.toml allows.
     Secrets {
         #[command(subcommand)]
         cmd: secrets::Cmd,
@@ -438,7 +452,7 @@ pub(super) enum Cmd {
     },
     /// Start, stop and follow local services.
     ///
-    /// Local services from .gittem/services.yaml (an API, a web app, a worker): start, stop,
+    /// Local services from gittem.toml (an API, a web app, a worker): start, stop,
     /// follow logs. The hub runs them, each with its secrets stage. `gm services` lists them.
     Services {
         #[command(subcommand)]
@@ -560,7 +574,7 @@ pub(super) enum Cmd {
     /// Dependencies, their licenses and known vulnerabilities.
     ///
     /// Dependencies: every package the lockfiles pin, with licenses, the license check against
-    /// the project license and `.gittem/licenses.yaml`, and (online) release dates, latest
+    /// the project license and `gittem.toml`, and (online) release dates, latest
     /// versions and known vulnerabilities. Only public-registry packages are looked up.
     Deps {
         #[arg(long, default_value = ".", value_parser = folder)]

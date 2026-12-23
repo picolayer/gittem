@@ -271,12 +271,13 @@ pub(super) fn draft(text: &str, scope: &str, paths: Option<&str>, source: Option
     let id = format!("update-{}", stem.trim_matches('-'));
     let list = when.iter().map(|w| q(w)).collect::<Vec<_>>().join(", ");
     let list = if when.len() == 1 { list } else { format!("[{list}]") };
-    let src = source.map(|s| format!("  source: {}\n", q(s))).unwrap_or_default();
     Some(Draft {
-        yaml: format!(
-            "- id: {id}\n  description: {}\n  kind: change_together\n  when: {{ {how}: {list} }}\n  require: {}\n  severity: warn\n{src}",
-            q(text.trim()),
-            q(&need)
+        toml: super::suggest::item(
+            &id,
+            text.trim(),
+            "change_together",
+            &[("when", format!("{{ {how} = {list} }}")), ("require", q(&need)), ("severity", q("warn"))],
+            source,
         ),
         id,
         kind: "change_together",
@@ -306,12 +307,12 @@ fn split_globs(s: &str) -> Vec<String> {
 /// What a pull request still owes the rules of its base branch: the rule's severity and what is
 /// missing. `text` reads a file at the pull request's last commit; None when that isn't here.
 pub fn owed(
-    yaml: &str,
+    checks: &super::Config,
     changes: &[Touched],
     body: &str,
     text: impl Fn(&str) -> Option<String>,
 ) -> Vec<(String, String)> {
-    super::parse(yaml)
+    checks
         .checks
         .iter()
         .filter(|c| c.enabled)

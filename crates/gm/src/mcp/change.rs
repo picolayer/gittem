@@ -183,12 +183,12 @@ pub(super) fn check_view(r: &Value) -> Value {
         let mut v = json!({
             "ok": null,
             "checked": 0,
-            "note": "Not a pass: this project has no .gittem/checks.yaml, so nothing was checked.",
+            "note": "Not a pass: this project has no gittem.toml, so nothing was checked.",
         });
         if let Some(e) = r["existing"].as_array().filter(|e| !e.is_empty()) {
             v["repository_checks"] = json!(e);
             v["hint"] = json!(
-                "Run these yourself before finishing. Each `yaml` is a `kind: command` check to paste under `checks:` in .gittem/checks.yaml: `gm verify` runs those (check_changes doesn't run commands)."
+                "Run these yourself before finishing. Each `yaml` is a `kind: command` check to paste under `[checks]` in gittem.toml: `gm verify` runs those (check_changes doesn't run commands)."
             );
         }
         return v;
@@ -250,7 +250,7 @@ pub(super) fn check_view(r: &Value) -> Value {
         v["idle"] = json!(idle);
     }
     if r["config_found"] != true {
-        v["note"] = json!("This project has no .gittem/checks.yaml: only gittem's own checks ran.");
+        v["note"] = json!("This project has no gittem.toml: only gittem's own checks ran.");
     }
     let contracts = |keep: &dyn Fn(&Value) -> bool| -> Vec<Value> {
         let all = r["contracts"].as_array().unwrap_or(&empty).iter().filter(|c| keep(c));

@@ -16,7 +16,7 @@
 //!   `restore` brings both back, uncommitted changes included, for `trash_days`.
 //! - **Ports.** Each worktree gets a slot; local services there run on their port + slot × stride.
 //!
-//! Commands from `.gittem/worktrees.yaml` come from the default branch on the remote when an agent
+//! Commands from `gittem.toml` come from the default branch on the remote when an agent
 //! asks (an agent can edit its own copy), as with the secrets policy.
 
 pub mod cli;
@@ -182,16 +182,14 @@ impl Repo {
 
     /// The configuration, and where it came from. For agents: the remote's default branch.
     pub fn config(&self, agent: bool) -> Result<(Config, String)> {
-        let generators;
-        let text = if agent {
+        let rev = agent.then(|| {
             let b = crate::hub::worktrees::default_branch(&self.main).unwrap_or_else(|| "main".into());
-            let r = format!("origin/{}", b.trim_start_matches("origin/"));
-            generators = git::read(&self.main, &["show", &format!("{r}:{}", crate::generate::CONFIG_FILE)]);
-            git::run(&self.main, &["show", &format!("{r}:{}", steps::CONFIG_FILE)]).ok().map(|t| (t, r))
-        } else {
-            generators = std::fs::read_to_string(self.main.join(crate::generate::CONFIG_FILE)).ok();
-            std::fs::read_to_string(self.main.join(steps::CONFIG_FILE)).ok().map(|t| (t, "working copy".to_string()))
-        };
+            format!("origin/{}", b.trim_start_matches("origin/"))
+        });
+        let read = |s| crate::config::section(&self.main, rev.as_deref(), s).map_err(|e| anyhow!("{e}"));
+        let generators = read(crate::config::Section::Generate)?;
+        let from = rev.clone().unwrap_or_else(|| "working copy".into());
+        let text = read(crate::config::Section::Worktrees)?.map(|t| (t, from));
         let (mut cfg, from) = match text {
             Some((t, from)) => (steps::parse(&t).map_err(|e| anyhow!(e))?, from),
             None => (Config::default(), "defaults".into()),

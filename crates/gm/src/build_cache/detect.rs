@@ -333,7 +333,7 @@ fn managed(r: &Repo, data: &Path, user: &Settings, repo: &RepoSettings) -> Vec<C
             c.state = State::On;
             c.why = "Commands gittem runs use it. In a shell: `eval \"$(gm cache env)\"`.".into();
         } else if refused {
-            c.why = "The repository turns it off (`build_cache:` in .gittem/project.yaml).".into();
+            c.why = "The repository turns it off (`[build_cache]` in gittem.toml).".into();
         } else {
             c.why = match tool {
                 Tool::Sccache => "Worktrees gittem makes start with built crates; this helps where they don't: other tools' worktrees, a cleaned target/, changed dependencies.".into(),
@@ -373,5 +373,5 @@ pub fn report(root: &Path) -> Report {
     let r = Repo { root, files: &files, home: &home, env: &env };
     let mut caches = managed(&r, &data, &user, &super::repo_settings(root));
     caches.extend(others(&r));
-    Report { caches, config_error, config_file: data.join(super::FILE).display().to_string() }
+    Report { caches, config_error, config_file: crate::config::user_file(&data).display().to_string() }
 }

@@ -34,14 +34,15 @@ For this shell: eval "$(gm cache env)"
 
 gittem sets environment variables on the commands it runs. It doesn't write to your Cargo, CMake or shell configuration. For builds you start yourself, put `eval "$(gm cache env)"` in the shell, or in a direnv `.envrc`.
 
-`gm cache off` turns it off for you in every repository. A repository can ask for a cache, or refuse one that doesn't suit it, in `.gittem/project.yaml`:
+`gm cache off` turns it off for you in every repository. A repository can ask for a cache, or refuse one that doesn't suit it, in `gittem.toml`:
 
-```yaml
-build_cache:
-  sccache: true
+```toml
+# gittem.toml
+[build_cache]
+sccache = true
 ```
 
-Someone without sccache notices nothing: gittem uses it only where it's installed. If either you or the repository says `false`, it stays off. The folder and the size are yours alone, in [`~/.gittem/build-cache.yaml`](../reference/config.md#build-cacheyaml).
+Someone without sccache notices nothing: gittem uses it only where it's installed. If either you or the repository says `false`, it stays off. The folder and the size are yours alone, in [`~/.config/gittem/gittem.toml`](../reference/config.md#your-build-cache).
 
 If you already have a compiler wrapper (`RUSTC_WRAPPER`, or `rustc-wrapper` in a Cargo config file), gittem leaves it alone and says where it found it.
 

@@ -217,7 +217,7 @@ fn generated_files_are_listed_apart_where_merges_regenerate_them() {
     git(&d, &["init", "-q", "-b", "main"]);
     let yaml =
         "generators: [{name: titles, run: cp books.txt titles.txt, inputs: [books.txt], outputs: [titles.txt]}]\n";
-    for (f, t) in [(crate::generate::CONFIG_FILE, yaml), (".gitignore", "wt-*\n"), ("titles.txt", "a\n")] {
+    for (f, t) in [(".gittem/generate.yaml", yaml), (".gitignore", "wt-*\n"), ("titles.txt", "a\n")] {
         std::fs::write(d.join(f), t).unwrap();
     }
     git(&d, &["add", "-A"]);

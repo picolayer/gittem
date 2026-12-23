@@ -27,11 +27,13 @@ By default the check covers:
 - ADR folders (`adr/`, `adrs/`, `decisions/`);
 - `docs/design/`.
 
-To choose them yourself, list them in `.gittem/docs.yaml`. The list replaces the folders above, so name those too if you keep any:
+To choose them yourself, list them in `gittem.toml`. The list replaces the folders above, so name those too if you keep any:
 
-```yaml
-docs: ["architecture/**/*.md", "services/*/README.md"]
-records: ["architecture/history/**"]
+```toml
+# gittem.toml
+[docs]
+files = ["architecture/**/*.md", "services/*/README.md"]
+records = ["architecture/history/**"]
 ```
 
 Some docs record a plan or a moment instead of describing the system now:

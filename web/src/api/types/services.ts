@@ -46,7 +46,7 @@ export interface Topology {
   duration_ms: number
 }
 
-/** A local service's state (`.gittem/services.yaml`, run by the hub). */
+/** A local service's state (`gittem.toml`, run by the hub). */
 export interface LocalServiceStatus {
   name: string
   checkout: string

@@ -1,7 +1,7 @@
 //! "Ready to merge" as the repository defines it (AS16): CI passed on the pull request's last
 //! commit, the reviews the team requires arrived, and every review thread is answered.
 //!
-//! The definition is the `ready:` section of `.gittem/project.yaml` on the pull request's base
+//! The definition is the `ready:` section of `gittem.toml` on the pull request's base
 //! branch, so a branch can't loosen it for itself. Each reviewer it names (a bot or a person)
 //! says when it reviews at all (base branches, paths, drafts) and how long it takes at most:
 //! a review that won't come, or didn't come in time, isn't waited for.
@@ -17,7 +17,7 @@ use crate::checks::together::Touched;
 
 pub use github::facts;
 
-/// The `ready:` section of `.gittem/project.yaml`.
+/// The `ready:` section of `gittem.toml`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Definition {
@@ -322,7 +322,7 @@ fn base_ref(root: &Path, base: &str) -> Option<String> {
 }
 
 /// Fill in what the rules of the base branch ask of the change and it doesn't have yet (`kind:
-/// change_together` in `.gittem/checks.yaml`). An `error` rule holds the merge up; a `warn` rule,
+/// change_together` in `gittem.toml`). An `error` rule holds the merge up; a `warn` rule,
 /// or one that can't be told for sure from here, is a note.
 pub fn obligations(root: &Path, f: &mut Facts) {
     let Some(r) = base_ref(root, &f.base) else { return };
@@ -330,10 +330,10 @@ pub fn obligations(root: &Path, f: &mut Facts) {
         f.notes.extend(d.lines());
         f.notes.extend(d.not_checked.iter().map(|why| format!("not checked whether it drops changes of `{r}`: {why}")));
     }
-    let Some(yaml) = crate::git::read(root, &["show", &format!("{r}:{}", crate::checks::CONFIG_PATH)]) else { return };
+    let checks = crate::checks::load_at(root, Some(&r));
     let here = crate::git::read(root, &["cat-file", "-e", &format!("{}^{{commit}}", f.head)]).is_some();
     let text = |p: &str| crate::git::read(root, &["show", &format!("{}:{p}", f.head)]);
-    for (severity, what) in crate::checks::together::owed(&yaml, &f.changes, &f.body, text) {
+    for (severity, what) in crate::checks::together::owed(&checks, &f.changes, &f.body, text) {
         if severity == "error" && here && f.files_complete {
             f.owed.push(what);
         } else if !here {
@@ -346,7 +346,7 @@ pub fn obligations(root: &Path, f: &mut Facts) {
     }
 }
 
-/// The repository's definition, from `.gittem/project.yaml` on the base branch (the remote's copy
+/// The repository's definition, from `gittem.toml` on the base branch (the remote's copy
 /// first), and a sentence saying what it asks for. A definition that doesn't parse gives the
 /// default, and the sentence says why.
 pub fn definition(root: &Path, base: &str) -> (Definition, String) {
@@ -356,27 +356,23 @@ pub fn definition(root: &Path, base: &str) -> (Definition, String) {
         if crate::git::read_trimmed(root, &["rev-parse", "--verify", "--quiet", &format!("{r}^{{commit}}")]).is_none() {
             continue;
         }
-        let Some(y) = crate::git::read(root, &["show", &format!("{r}:.gittem/project.yaml")]) else {
-            return (
-                Definition::default(),
-                describe(&Definition::default(), &format!("the default (`{r}` has no `.gittem/project.yaml`)")),
-            );
-        };
-        return match parse(&y) {
+        let read = crate::config::try_project(root, Some(r), "ready");
+        let read = read.and_then(|y| y.map_or(Ok(None), |y| parse(&y).map_err(|e| e.to_string())));
+        return match read {
             Ok(Some(d)) => {
-                let s = describe(&d, &format!("`ready:` in `.gittem/project.yaml` on `{r}`"));
+                let s = describe(&d, &format!("`[ready]` in `gittem.toml` on `{r}`"));
                 (d, s)
             }
             Ok(None) => (
                 Definition::default(),
-                describe(
-                    &Definition::default(),
-                    &format!("the default (no `ready:` in `.gittem/project.yaml` on `{r}`)"),
-                ),
+                describe(&Definition::default(), &format!("the default (no `[ready]` in `gittem.toml` on `{r}`)")),
             ),
             Err(e) => (
                 Definition::default(),
-                describe(&Definition::default(), &format!("the default: `ready:` on `{r}` doesn't parse ({e})")),
+                describe(
+                    &Definition::default(),
+                    &format!("the default: `[ready]` in `gittem.toml` on `{r}` doesn't parse ({e})"),
+                ),
             ),
         };
     }
@@ -506,7 +502,7 @@ pub fn judge(d: &Definition, f: &Facts, definition: &str, now: i64) -> Verdict {
             format!(
                 ". GitHub would still merge it (`UNSTABLE`): `{}` requires no checks, so ready counts every check{}",
                 f.base,
-                if d.checks == Checks::All { " (`checks: all`)" } else { "" }
+                if d.checks == Checks::All { " (`checks = \"all\"`)" } else { "" }
             )
         } else {
             String::new()

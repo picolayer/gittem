@@ -67,7 +67,7 @@ Every item says why it's there. Each is given once per session, within a budget 
 
 Every count says what it counts. A file is "imported directly by" the files whose imports resolve to it, and a package's `__init__.py` or `index` file that imports it adds the files that import it through that; where a language's imports aren't resolved, the count is of files that use the names it defines, matched by name. A function is "used in N other files that import it", and the files that only use its name are counted apart. Comments, strings and docs are never counted, so `git grep` finds more.
 
-A prompt or a search only gets a hint about a name when it plainly names code: the name is written like code (`snake_case`, `CamelCase`, `Class.method`, `call()`, in backticks, or after `def`/`class`), it isn't a common English or programming word, the index defines it in three places at most, and 50 files at most use it. In a long pasted text only names in backticks, calls and `Class.method` count. A session gets at most three such hints from one prompt to the next, and never the same one twice. `context: hints:` in [`.gittem/project.yaml`](../reference/cli.md#project-settings-gittemprojectyaml) makes them stricter (`exact`: names written as code on purpose and defined once) or turns them `off`.
+A prompt or a search only gets a hint about a name when it plainly names code: the name is written like code (`snake_case`, `CamelCase`, `Class.method`, `call()`, in backticks, or after `def`/`class`), it isn't a common English or programming word, the index defines it in three places at most, and 50 files at most use it. In a long pasted text only names in backticks, calls and `Class.method` count. A session gets at most three such hints from one prompt to the next, and never the same one twice. `hints` under `[context]` in [`gittem.toml`](../reference/cli.md#project-settings) makes them stricter (`exact`: names written as code on purpose and defined once) or turns them `off`.
 
 A session on a change that added a `print(` and deleted a file the architecture doc names:
 
@@ -79,7 +79,7 @@ gittem: before you stop, this change still has:
 
 #### The repository's own rules
 
-Before a file is read or edited, the agent is pointed at the rule files the repository keeps for that path, whichever agent wrote them: `.claude/rules/*.md` whose `paths:` match, `.cursor/rules/*.mdc` whose `globs:` match, `.github/instructions/*.instructions.md` whose `applyTo:` matches, and the `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` of the folders holding the file. Each item names the file, what it's about and its first rules. The most specific come first (the ones covering the fewest files), three at a time, each once per session. Rule files every session loads anyway, the root's and those without paths, aren't repeated. Nor are the ones the agent loads on its own for that file: Claude Code gets no `.claude/rules` or folder `CLAUDE.md` from gittem, Gemini CLI no folder `GEMINI.md`. `context: agent_rules: false` in [`.gittem/project.yaml`](../reference/cli.md#project-settings-gittemprojectyaml) turns this off.
+Before a file is read or edited, the agent is pointed at the rule files the repository keeps for that path, whichever agent wrote them: `.claude/rules/*.md` whose `paths:` match, `.cursor/rules/*.mdc` whose `globs:` match, `.github/instructions/*.instructions.md` whose `applyTo:` matches, and the `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` of the folders holding the file. Each item names the file, what it's about and its first rules. The most specific come first (the ones covering the fewest files), three at a time, each once per session. Rule files every session loads anyway, the root's and those without paths, aren't repeated. Nor are the ones the agent loads on its own for that file: Claude Code gets no `.claude/rules` or folder `CLAUDE.md` from gittem, Gemini CLI no folder `GEMINI.md`. `agent_rules = false` under `[context]` in [`gittem.toml`](../reference/cli.md#project-settings) turns this off.
 
 ### Notes
 
@@ -195,7 +195,7 @@ If the name is ambiguous you get the candidates back; call again with an `id` or
 
 ## 5. Verify before you say you are done
 
-**Enforced rules.** `check_changes` runs `.gittem/checks.yaml` against the files you changed:
+**Enforced rules.** `check_changes` runs `gittem.toml` against the files you changed:
 
 ```
 check_changes {}

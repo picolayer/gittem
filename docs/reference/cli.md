@@ -9,7 +9,7 @@ gm <COMMAND>
 | Command | What it does |
 |---|---|
 | [`gm up`](#gm-up) | Set a repository up for work with agents, in one step |
-| [`gm init`](#gm-init) | Start a new project: git, `.gittem/`, `AGENTS.md`, and add it to the hub |
+| [`gm init`](#gm-init) | Start a new project: git, `gittem.toml`, `AGENTS.md`, and add it to the hub |
 | [`gm onboard`](#gm-onboard) | Bring an existing repository into gittem and report what it has |
 | [`gm hub`](#gm-hub) | Run a hub: web GUI, API, code index, node coordinator |
 | [`gm node`](#gm-node) | Connect this machine to a hub as a node |
@@ -19,7 +19,8 @@ gm <COMMAND>
 | [`gm ci`](#gm-ci) | Why CI failed: the failing tests and the log lines around them. `gm ci report`: where the time goes between push and merge. `gm ci flaky`: tests that pass on a re-run. `gm ci times`: where a run's time goes, and uneven shards. `gm ci verified`: skip a CI job a trusted hub verified. `gm ci escapes`: failures on the default branch the PRs' checks missed. `gm ci quarantine`, `gm ci quarantined`: flaky tests that don't block |
 | [`gm github`](#gm-github) | What the hub uses of GitHub's request limits; connect a GitHub App, with a limit of its own |
 | [`gm generate`](#gm-generate) | Regenerate the generated files a change makes stale, in order; `--check` names them |
-| [`gm check`](#gm-check) | Verify the enforced rules in `.gittem/checks.yaml` |
+| [`gm check`](#gm-check) | Verify the enforced rules in `gittem.toml` |
+| [`gm config`](#gm-config) | The settings files, what is wrong with them, and moving older ones into `gittem.toml` |
 | [`gm tools`](#gm-tools) | The project's type checker, linter, formatter, tests and coverage per language |
 | [`gm diag`](#gm-diag) | Type-check and lint, showing only the problems the change introduced |
 | [`gm test`](#gm-test) | Run only the tests a change affects |
@@ -78,8 +79,8 @@ gm up [PATH] [--yes] [--no-install] [--hub <URL>]
 ```
 
 1. **Hub.** Uses the hub at `--hub` (`GITTEM_HUB`, default `http://127.0.0.1:7420`), or starts one in the background (log in `~/.gittem/hub.log`).
-2. **Project.** Onboards the repository (writes `.gittem/project.yaml` if missing) and adds it to the hub. An empty folder gets a new project, as with `gm init`.
-3. **Toolchain.** Resolves the type checker, linter, formatter, test runner and coverage tool per language (see [`gm tools`](#gm-tools)) and records them as `tools:` in `.gittem/project.yaml`, so teammates and agents use the same ones. A `tools:` section already there is kept.
+2. **Project.** Onboards the repository (writes `gittem.toml` if missing) and adds it to the hub. An empty folder gets a new project, as with `gm init`.
+3. **Toolchain.** Resolves the type checker, linter, formatter, test runner and coverage tool per language (see [`gm tools`](#gm-tools)) and records them as `[tools]` in `gittem.toml`, so teammates and agents use the same ones. A `[tools]` section already there is kept.
 4. **Language toolchains.** For each language the repository uses, the package manager or SDK it needs, if missing: uv (Python), pnpm and Node.js (the version from `.nvmrc`, `.node-version` or `engines.node`), the .NET SDK (the channel from `global.json` or the projects' target frameworks), rustup. With `--yes` they are installed with their official installers, for your user only. gm finds them in their standard folders (`~/.local/bin`, `~/.dotnet`, `~/.cargo/bin`, pnpm's home) even before your shell's `PATH` includes them.
 5. **Install.** Tools the project declares but hasn't installed are installed with the project's own command for that language (`uv sync`, `cd dashboard && pnpm install`, `dotnet restore`, `cargo fetch`). Nothing in the project's files changes. With `--yes`, tools the project doesn't have yet are added from gittem's defaults, one command per folder (`uv add --dev ty ruff pytest pytest-cov`). Commands run without a shell. `--no-install` skips this step.
 6. **Agents.** Adds the gittem MCP server to `.mcp.json` (read by Claude Code, Cursor and others), merging with the servers already there. No token is written: `gm mcp` reads it from `~/.gittem/hub.token`. In a project with secrets, it also offers [settings for Claude Code and Codex](../guide/secrets.md#what-gm-up-sets-in-your-agents), shown as a diff first; not with `--no-install`.
@@ -94,8 +95,8 @@ gm up [PATH] [--yes] [--no-install] [--hub <URL>]
 ```
 $ gm up --yes
 ✓ started a hub at http://127.0.0.1:7420 (log: ~/.gittem/hub.log)
-✓ project newbie (settings written to .gittem/project.yaml): added to http://127.0.0.1:7420
-✓ toolchain recorded in .gittem/project.yaml (tools:), so teammates and agents use the same ones
+✓ project newbie (settings written to gittem.toml): added to http://127.0.0.1:7420
+✓ toolchain recorded in gittem.toml ([tools]), so teammates and agents use the same ones
   running in .: uv add --dev ty ruff pytest pytest-cov
 ✓ uv add --dev ty ruff pytest pytest-cov in .
 ✓ python typecheck: ty
@@ -129,7 +130,7 @@ gm down [PATH] [--purge [--yes]] [--hub <URL>]
 
 ## `gm init`
 
-Start a new project here (or in `PATH`): `git init -b main`, `.gittem/project.yaml`, `.gittem/checks.yaml` (empty, with an example), `AGENTS.md`, `CLAUDE.md` (which imports `AGENTS.md`) and `.gitignore`, then add it to the hub. Existing files are never overwritten. A folder that already has code is onboarded instead (see `gm onboard`); a folder that is already a gittem project just reports its status.
+Start a new project here (or in `PATH`): `git init -b main`, `gittem.toml` (with an example check), `AGENTS.md`, `CLAUDE.md` (which imports `AGENTS.md`) and `.gitignore`, then add it to the hub. Existing files are never overwritten. A folder that already has code is onboarded instead (see `gm onboard`); a folder that is already a gittem project just reports its status.
 
 ```
 gm init [OPTIONS] [PATH]        # PATH defaults to .
@@ -149,7 +150,7 @@ mkdir my-service && gm init my-service
 
 ## `gm onboard`
 
-Bring an existing repository into gittem. It indexes the repository and reports git, the GitHub origin and sign-in, languages, test files and runners, CI/CD, agent rule files and gaps, checks (and how many prose rules could become checks), and the services map. It writes only `.gittem/project.yaml` (if missing) and adds the project to the hub. Existing files are never changed.
+Bring an existing repository into gittem. It indexes the repository and reports git, the GitHub origin and sign-in, languages, test files and runners, CI/CD, agent rule files and gaps, checks (and how many prose rules could become checks), and the services map. It writes only `gittem.toml` (if missing) and adds the project to the hub. Existing files are never changed.
 
 ```
 gm onboard [OPTIONS] [PATH]     # PATH defaults to .
@@ -316,16 +317,17 @@ gm ci flaky [--days N] [--json] [--project ID]
 
 ### `gm ci quarantine`
 
-Flaky tests that still run but don't block. They are listed in `.gittem/quarantine.yaml`, each with an owner:
+Flaky tests that still run but don't block. They are listed in `gittem.toml`, each with an owner:
 
-```yaml
-# .gittem/quarantine.yaml
-tests:
-  - test: tests/test_net.py::test_retry        # as runners print it; a CI id ending with it matches
-    owner: "@ana"                              # required
-    issue: https://github.com/o/r/issues/123
-    since: 2026-12-18
-    why: failed, then passed on a re-run of the same commit 4 times since 2026-12-04
+```toml
+# gittem.toml
+# as runners print it; a CI id ending with it matches
+[[quarantine]]
+test = "tests/test_net.py::test_retry"
+owner = "@ana" # required
+issue = "https://github.com/o/r/issues/123"
+since = "2026-12-18"
+why = "failed, then passed on a re-run of the same commit 4 times since 2026-12-04"
 ```
 
 The list counts only as it is on the default branch (in CI: on the base commit), so a change can't quarantine its own failing test. Where it counts:
@@ -377,19 +379,20 @@ jobs:
 A job counts as verified when all of this holds:
 
 - **The record.** `refs/gittem/verified/<head>` exists on `origin` or the pull request's head repository (`gm verify --record --publish` pushes it), is for the pull request's head commit, and its signature checks out.
-- **The trust.** The record was signed by a hub whose key is in `.gittem/verified-keys` on the **base** commit, never on the change itself. A change that adds its own key isn't trusted until that line is on the base branch. Add keys with `gm verified --key >> .gittem/verified-keys`, reviewed like any change.
+- **The trust.** The record was signed by a hub whose key is in `trusted_keys` in `gittem.toml` on the **base** commit, never on the change itself. A change that adds its own key isn't trusted until that line is on the base branch. `gm verified --key` prints the line to add, reviewed like any change.
 - **The tree.** The tree CI checked out is the tree that was verified. For a pull request, CI checks out the merge with the base, so the branch must be up to date with the base. When the base moved since, the job runs.
-- **The policy.** `.gittem/ci.yaml` on the base commit lets pull requests into this branch skip verified jobs (see below).
+- **The policy.** `gittem.toml` on the base commit lets pull requests into this branch skip verified jobs (see below).
 - **The job.** The record holds this workflow's job with these matrix values. Every step that ran passed, or may fail. No check, test, build or run step was left out, except one carried over from an earlier verified commit or the same command passing in another job. Setup and CI-only steps don't count. A matrix copy that the verification didn't run (another Python version, another OS) runs in CI.
 
 Test steps ran the tests the change reaches, as `gm verify` selects them. The full suite still belongs where a deploy is decided: on the default branch, or nightly. `GITTEM_VERIFIED=off` in the job's environment turns the check off, and removing the step restores CI as it was. Only `pull_request` runs are checked; for other events the output is `false`.
 
-**Where skips happen.** `.gittem/ci.yaml` on the base branch says which pull requests may skip verified jobs and where everything always runs. Like the keys, it's read from the base commit, so a change can't loosen it for itself:
+**Where skips happen.** `gittem.toml` on the base branch says which pull requests may skip verified jobs and where everything always runs. Like the keys, it's read from the base commit, so a change can't loosen it for itself:
 
-```yaml
-# .gittem/ci.yaml
-verified_skips: [main]          # PRs into these branches may skip verified jobs (globs; unset: any)
-full_suite: ["release/*"]       # PRs into these never skip
+```toml
+# gittem.toml
+[ci]
+verified_skips = ["main"] # PRs into these branches may skip verified jobs (globs; unset: any)
+full_suite = ["release/*"] # PRs into these never skip
 ```
 
 Pushes never skip, so the full suite runs on every push to the default branch. A file that doesn't parse, such as one with a misspelled key, skips nothing. `gm ci escapes` shows what that full suite caught and the pull requests' checks didn't.
@@ -430,17 +433,19 @@ What only CI can work out, such as a filter's list that a script puts together, 
 
 Exit code: `1` with something to fix, `2` when there was nothing it could check (no workflows, or none that can be read), else `0`.
 
-Exceptions go in `.gittem/project.yaml`, each with a reason; one without a reason doesn't apply, and one that covers nothing any more is named:
+Exceptions go in `gittem.toml`, each with a reason; one without a reason doesn't apply, and one that covers nothing any more is named:
 
-```yaml
-ci:
-  allow:
-    - rule: unchecked-files
-      path: examples          # a glob over the finding's file or folder
-      reason: built by hand before a release
-    - rule: dead-filter
-      about: 'generated/**'   # the job, pattern or expression, as --json has it
-      reason: only on release branches
+```toml
+# gittem.toml
+[[ci.allow]]
+rule = "unchecked-files"
+path = "examples" # a glob over the finding's file or folder
+reason = "built by hand before a release"
+
+[[ci.allow]]
+rule = "dead-filter"
+about = "generated/**" # the job, pattern or expression, as --json has it
+reason = "only on release branches"
 ```
 
 ### `gm ci escapes`
@@ -505,12 +510,12 @@ gm wait --until ci --timeout 1800 --json      # this branch's CI, at most 30 min
 
 `--until ready` waits until the pull request is ready to merge as the repository defines it: CI passed on its last commit, the approval branch protection requires is given, the reviews the team waits for arrived, and every review thread is answered. It returns earlier, with exit code `2`, when something needs you first: CI failed, changes were requested, the branch conflicts with its base, it's a draft, or review threads wait for an answer, each listed with its file, line, author, first line and link. When it's already ready, or already blocked, it answers at once.
 
-The definition is the `ready:` section of [`.gittem/project.yaml`](#project-settings-gittemprojectyaml), read from the pull request's base branch on the remote, so a branch can't loosen it for itself. Without one: CI, the required approval, and threads answered.
+The definition is the `[ready]` section of [`gittem.toml`](#project-settings), read from the pull request's base branch on the remote, so a branch can't loosen it for itself. Without one: CI, the required approval, and threads answered.
 
 - **Checks:** when branch protection requires some checks, only those count, and the others' failures are listed as not waited for. A cancelled check blocks only when it's required and didn't run again. Every check is read, up to 500; past that, GitHub's summary of them decides.
 - **Reviewers** (bots or people): each says when it reviews at all (base branches, paths, drafts) and how long it takes at most (`within`, default 30 minutes from when the pull request was marked ready for review). A review that won't come, or didn't come in time, isn't waited for, and the answer says so. `claude[bot]` and `claude` are the same login: GitHub's two APIs write bots' logins differently.
 - **Threads:** `answered` counts a thread once it's resolved, outdated, or someone other than whoever opened it replied last; `resolved` only once it's resolved. Threads the author opened don't count.
-- **Rules about what a change comes with:** what an `error` rule of [`kind: change_together`](checks.md#what-a-change-brings-along) on the base branch still asks for is a blocker.
+- **Rules about what a change comes with:** what an `error` rule of [`kind = "change_together"`](checks.md#what-a-change-brings-along) on the base branch still asks for is a blocker.
 - **Look at:** what holds nothing up but is worth reading: the same from a `warn` rule, and [changes of the base's the merge would drop](#gm-base).
 - **What GitHub says:** the answer ends with GitHub's own merge state and what it means for this pull request, since its merge button can allow what `ready` doesn't. `CLEAN`: everything branch protection asks for holds. `UNSTABLE`: GitHub would merge it with checks failing or running, because they aren't required. On a base that requires no checks, `ready` still counts every check, and the blocker says so: ``CI failed on `8ee4b86`: `lint`. GitHub would still merge it (`UNSTABLE`): `develop` requires no checks, so ready counts every check``. `BLOCKED`: a required check (named), an approving review or something else branch protection asks for is missing. `BEHIND`: the base must be merged in first, which is a blocker too. `DIRTY`: it conflicts. `UNKNOWN`: GitHub is still working it out after a push. In `--json` it is `github: { merge_state, can_merge, meaning }`.
 
@@ -522,7 +527,7 @@ $ gm wait --pr 18 --until ready
 - claude[bot] reviewed at 21:48 UTC
 - not waited for: checks branch protection doesn't require: CodeQL failed
 - GitHub says `UNSTABLE`: it would merge it: the required checks passed, and `CodeQL` failing or running aren't required
-Ready means CI passed on the last commit, the approval GitHub requires, claude[bot]'s review and every review thread answered: `ready:` in `.gittem/project.yaml` on `origin/develop`.
+Ready means CI passed on the last commit, the approval GitHub requires, claude[bot]'s review and every review thread answered: `[ready]` in `gittem.toml` on `origin/develop`.
 ```
 
 While it waits, the hub looks again whenever the pull request changes (a push, checks, a review, a comment), at the next review's deadline, and every 90 seconds at least. The MCP tool `wait_for` takes `events: ["ready"]` and answers the same; a `watch` with `ready` and `not_ready` events can wake an agent.
@@ -589,7 +594,7 @@ your sign-in to github.com
 
 ## `gm check`
 
-Verify the enforced rules in `.gittem/checks.yaml`. By default only files changed against the base are checked (committed since the merge-base, plus staged, unstaged and untracked files). File format: [checks.md](checks.md).
+Verify the enforced rules in `gittem.toml`. By default only files changed against the base are checked (committed since the merge-base, plus staged, unstaged and untracked files). File format: [checks.md](checks.md).
 
 ```
 gm check [OPTIONS]
@@ -621,6 +626,22 @@ As a pre-commit hook (`.git/hooks/pre-commit`, then `chmod +x`):
 exec gm check --base HEAD
 ```
 
+## `gm config`
+
+```
+gm config [--repo DIR] [--json]
+gm config migrate [--nested] [--dry-run]
+```
+
+Shows which settings files there are: the repository's `gittem.toml` (at its root or in `.gittem/`) with its sections, and yours on this machine. It names what nothing reads, such as a section with a typo, and files of an older gittem. Exits 1 when something is wrong with the files. The [configuration reference](config.md) lists every section and key.
+
+`migrate` moves the files of an older gittem (`.gittem/project.yaml`, `.gittem/checks.yaml` and the rest) into `gittem.toml`, comments included, checks that the new file says the same, and deletes the old ones. A person running it also gets their own `~/.gittem/resources.yaml` and `build-cache.yaml` moved to `~/.config/gittem/gittem.toml`. Until then, gittem keeps reading the old files.
+
+| Flag | Meaning |
+|---|---|
+| `--nested` | Write `.gittem/gittem.toml` instead of `gittem.toml` |
+| `--dry-run` | Print the new file and change nothing |
+
 ## `gm tools`
 
 The project's tools, per language and job: `typecheck`, `lint`, `format`, `test`, `coverage`.
@@ -631,7 +652,7 @@ gm tools [--repo <PATH>] [--json]
 
 Each tool is chosen in this order:
 
-1. **Configured:** `tools:` in `.gittem/project.yaml` (see [project settings](#project-settings-gittemprojectyaml)).
+1. **Configured:** `[tools]` in `gittem.toml` (see [project settings](#project-settings)).
 2. **Detected:** a tool the repository already uses, from its config files and dependencies (`[tool.mypy]`, `eslint` in `package.json`, `pytest-cov`, ...).
 3. **Default:** gittem's fast choice, for a language the repository is built in (it has the language's project file):
 
@@ -681,7 +702,7 @@ gm generate [NAME…] [--all] [--check | --list] [--base REF] [--repo DIR] [--js
 gm generate --merges on|off
 ```
 
-Runs the generators whose inputs the change touches, each after the ones that write what it reads. They come from [`.gittem/generate.yaml`](config.md#generateyaml) and from the configuration of common ones (buf, sqlc, GraphQL Code Generator, OpenAPI clients, Prisma).
+Runs the generators whose inputs the change touches, each after the ones that write what it reads. They come from [`gittem.toml`](config.md#generate) and from the configuration of common ones (buf, sqlc, GraphQL Code Generator, OpenAPI clients, Prisma).
 
 ```
 $ gm generate
@@ -729,17 +750,17 @@ Each step is one of these kinds:
 
 | Kind | What happens |
 |---|---|
-| `check` | Lint, format and type checks (`ruff`, `mypy`, `cargo clippy`, `eslint`, `tsc`, `pre-commit`, …). They run as CI writes them. `pre-commit/action` runs on the changed files only. After CI's steps come the repository's own: the `kind: command` checks in [`.gittem/checks.yaml`](checks.md) whose `paths` the change touches, its pre-commit hooks on the changed files when no workflow runs them (with `prek` when that's the one installed), and [`gm generate --check`](#gm-generate) when the change reaches a generator. |
+| `check` | Lint, format and type checks (`ruff`, `mypy`, `cargo clippy`, `eslint`, `tsc`, `pre-commit`, …). They run as CI writes them. `pre-commit/action` runs on the changed files only. After CI's steps come the repository's own: the `kind = "command"` checks in [`gittem.toml`](checks.md) whose `paths` the change touches, its pre-commit hooks on the changed files when no workflow runs them (with `prek` when that's the one installed), and [`gm generate --check`](#gm-generate) when the change reaches a generator. |
 | `test` | Narrowed to the tests the change reaches, as [`gm test --affected`](#gm-test) finds them. `pytest` gets the affected test files under the paths it was given, and coverage floors are dropped. `go test` gets the affected packages, `cargo test` and `cargo nextest` the affected crates, and `vitest` and `jest` the affected test files, including through a package script that runs one of them. `tox` and `nox` get the affected test files after `--` when their config passes `{posargs}` on, and `tox --installpkg` of another job's build is dropped, so tox builds the package itself. A step that reaches no affected test doesn't run. Other runners run as written. When the change can affect every test (dependencies, test config), the step runs whole. |
 | `build`, `run` | Run as written. |
 | `setup` | Installs, checkouts, caches, toolchains and version managers (`nvm use`, `pnpm runtime set`). Left out: this worktree is assumed ready. `--setup` runs the install commands too. |
 | `ci` | Steps that upload, use containers or need CI's own variables. Left out. |
 
-**Side effects.** A step that reaches outside this checkout is left out unless `--allow-side-effects` is given: cloud CLIs (`aws`, `gcloud`, `az`, `cdk`, `terraform plan` and `apply`, `pulumi`, `kubectl`, `helm install`), deploys and publishes, secret pulls (`env pull`, `vault read`, `op run`, `vercel pull`), stopping processes (`pkill`, `killall`, `kill $(lsof …)`), `git push`, and `curl` requests that send data to another machine. The step's own script is read, and so are the repository's shell scripts, Makefile targets (with their prerequisites), package scripts and Python scripts it runs, a few levels down. A Python script counts when it calls a cloud API (`boto3`) or sends data over HTTP. The steps after one with side effects in the same job are left out too, since they work on what it did. The plan lists each of these steps with what it does and where that was found. `verify: side_effects:` in [.gittem/project.yaml](#project-settings-gittemprojectyaml) adds patterns of your own. `--record`, and the hub's runs for the MCP tool, never run them.
+**Side effects.** A step that reaches outside this checkout is left out unless `--allow-side-effects` is given: cloud CLIs (`aws`, `gcloud`, `az`, `cdk`, `terraform plan` and `apply`, `pulumi`, `kubectl`, `helm install`), deploys and publishes, secret pulls (`env pull`, `vault read`, `op run`, `vercel pull`), stopping processes (`pkill`, `killall`, `kill $(lsof …)`), `git push`, and `curl` requests that send data to another machine. The step's own script is read, and so are the repository's shell scripts, Makefile targets (with their prerequisites), package scripts and Python scripts it runs, a few levels down. A Python script counts when it calls a cloud API (`boto3`) or sends data over HTTP. The steps after one with side effects in the same job are left out too, since they work on what it did. The plan lists each of these steps with what it does and where that was found. `side_effects` under `[verify]` in [gittem.toml](#project-settings) adds patterns of your own. `--record`, and the hub's runs for the MCP tool, never run them.
 
 **Environment mismatch.** CI's Linux runners have GNU tools, and a Mac has BSD ones. A step that needs what this machine lacks is left out as an environment mismatch, not run to fail: `nproc` or `timeout` missing, `make --output-sync` (or `-O`, `--shuffle`) with make older than 4, `sed -i` without a suffix on BSD sed, `grep -P`, `date -d`, `stat -c` and `find -printf` without the GNU tools. A step that fails with one of their errors (`nproc: command not found`, `make: unrecognized option`, BSD sed's `invalid command code`) is reported the same way, and doesn't fail the verification.
 
-A matrix runs one version of each toolchain: the newest, or `stable` Rust. Every value of the other axes runs, such as features, shards and packages. Copies of one command that differ only in OS or Python version run once: on this machine's OS, with a Python installed here. A job that runs on Windows doesn't run on macOS or Linux. Neither does a job with `services:` (unless `verify: services: true` is set and each service's port is open on this machine), a job whose matrix CI computes, or a step whose script needs a secret. Each is listed with the reason. The same command in the same place runs once. Local composite actions and reusable workflows are read through. `if:` conditions are evaluated as GitHub would for a push to an open pull request with no labels, from a branch of the repository (from a fork when the clone has an `upstream` remote other than `origin`). `github.repository` and its owner come from the `upstream` or `origin` remote, and secrets other than `GITHUB_TOKEN` are missing. Other events' payloads are empty, so a job that runs only on a schedule or a manual dispatch (`github.event.schedule == '…'`, `inputs.…`) is left out. Path filters that jobs compute are worked out from the changed files: the outputs of `dorny/paths-filter` (`filters:` inline or in a file, `predicate-quantifier`, change types) and `tj-actions/changed-files` (`any_changed`, `all_changed_files` and their kin, per group of `files_yaml`), and the job outputs made from them (`needs.changes.outputs.api == 'true'`, `fromJSON(...)`). A job a skipped job needs is skipped too, unless its condition calls `always()`, `failure()` or `cancelled()`, and then it sees that job's result as `skipped`. A step or job whose condition is false then is left out, and so is a workflow whose every job is. When the checkout is on the base branch itself, the change is taken to go up from a branch of its own, so workflows that run only on pushes to the base aren't started. What can't be known here, such as a script's outputs or a repository variable, counts as true: the job runs here and the plan says CI may skip it. `verify: undecided_jobs: skip` in [.gittem/project.yaml](#project-settings-gittemprojectyaml) leaves such jobs to CI instead. A step that uses another job's uploaded artifact, publishes or deploys is left out. Steps that only set variables for later steps (`>> $GITHUB_ENV`, `$GITHUB_PATH`) run, and what they set reaches the job's later steps. A `git diff --exit-code` after a formatter compares against the worktree as it was just before that step, so the change being verified doesn't fail it.
+A matrix runs one version of each toolchain: the newest, or `stable` Rust. Every value of the other axes runs, such as features, shards and packages. Copies of one command that differ only in OS or Python version run once: on this machine's OS, with a Python installed here. A job that runs on Windows doesn't run on macOS or Linux. Neither does a job with `services:` (unless `services = true` under `[verify]` is set and each service's port is open on this machine), a job whose matrix CI computes, or a step whose script needs a secret. Each is listed with the reason. The same command in the same place runs once. Local composite actions and reusable workflows are read through. `if:` conditions are evaluated as GitHub would for a push to an open pull request with no labels, from a branch of the repository (from a fork when the clone has an `upstream` remote other than `origin`). `github.repository` and its owner come from the `upstream` or `origin` remote, and secrets other than `GITHUB_TOKEN` are missing. Other events' payloads are empty, so a job that runs only on a schedule or a manual dispatch (`github.event.schedule == '…'`, `inputs.…`) is left out. Path filters that jobs compute are worked out from the changed files: the outputs of `dorny/paths-filter` (`filters:` inline or in a file, `predicate-quantifier`, change types) and `tj-actions/changed-files` (`any_changed`, `all_changed_files` and their kin, per group of `files_yaml`), and the job outputs made from them (`needs.changes.outputs.api == 'true'`, `fromJSON(...)`). A job a skipped job needs is skipped too, unless its condition calls `always()`, `failure()` or `cancelled()`, and then it sees that job's result as `skipped`. A step or job whose condition is false then is left out, and so is a workflow whose every job is. When the checkout is on the base branch itself, the change is taken to go up from a branch of its own, so workflows that run only on pushes to the base aren't started. What can't be known here, such as a script's outputs or a repository variable, counts as true: the job runs here and the plan says CI may skip it. `undecided_jobs = "skip"` under `[verify]` in [gittem.toml](#project-settings) leaves such jobs to CI instead. A step that uses another job's uploaded artifact, publishes or deploys is left out. Steps that only set variables for later steps (`>> $GITHUB_ENV`, `$GITHUB_PATH`) run, and what they set reaches the job's later steps. A `git diff --exit-code` after a formatter compares against the worktree as it was just before that step, so the change being verified doesn't fail it.
 
 A failed step shows its failing tests and the lines that say why, as [`gm ci`](#gm-ci) shows a CI failure. Test outcomes are recorded for [flaky test](#flaky-tests) tracking. Steps that change files, such as formatters that write, are named at the end. `--plan` prints what would run and what's left out, without running anything. Steps run with the project's `.venv/bin` (or `venv/bin`) first on `PATH`, unless a virtualenv is active. `--logs DIR` keeps each step's output as `DIR/<step>.log`.
 
@@ -762,7 +783,7 @@ gm verified --key
 
 Shows the kept result for a commit (default `HEAD`): what ran, how it went, where and when, and whether the signature checks out. It also says whose key signed it: this hub, a teammate's hub (by its pinned key, see [`gm team`](#gm-team)), or a key this hub doesn't know. A record that was edited after it was signed, or whose tree doesn't match the commit, is reported as not matching. Exits 0 for a valid passing result, 1 for a failed or invalid one, and 2 when the commit has none.
 
-`--key` prints this hub's public key as a line for `.gittem/verified-keys`, the list of hubs CI trusts.
+`--key` prints this hub's public key as a line for `trusted_keys` in `gittem.toml`, the list of hubs CI trusts.
 
 ## `gm base`
 
@@ -781,7 +802,7 @@ Branch `fix-retry` is 41 commits behind `origin/main` (the oldest one missing is
 
 The base is [the base branch](#the-base-branch) every command uses: the important branch this one started from (of the default branch, `main`, `master`, `develop`, `dev` and `staging`), or on an important branch itself, its remote copy, with the command `git pull --rebase`. `REF` measures against another ref instead.
 
-It advises a rebase when the branch is behind and one of these holds: it is 30 commits behind or more, the oldest commit it's missing is 3 days old or more, a file it changed (committed or not) also changed on the base, or the base changed the agents' instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/rules` and the like). Then it lists those files, removed and added first, so an agent doesn't follow rules the team has since changed, and says how to read the current ones (`git show origin/main:<path>`). `branches:` in [project settings](#project-settings-gittemprojectyaml) changes the numbers. The [context hooks](../guide/agents.md#context-without-asking) tell an agent the same at the start of a session, and again during it when the base moves and it gets worse: another file changed on both sides, or another threshold crossed.
+It advises a rebase when the branch is behind and one of these holds: it is 30 commits behind or more, the oldest commit it's missing is 3 days old or more, a file it changed (committed or not) also changed on the base, or the base changed the agents' instructions (`CLAUDE.md`, `AGENTS.md`, `.claude/rules` and the like). Then it lists those files, removed and added first, so an agent doesn't follow rules the team has since changed, and says how to read the current ones (`git show origin/main:<path>`). `branches:` in [project settings](#project-settings) changes the numbers. The [context hooks](../guide/agents.md#context-without-asking) tell an agent the same at the start of a session, and again during it when the base moves and it gets worse: another file changed on both sides, or another threshold crossed.
 
 **Changes a merge would drop.** When the branch deletes a file, or rewrites at least half of it (10 lines or more), and the base changed that file after the branch started, `gm base` names the base's commits and asks:
 
@@ -905,7 +926,7 @@ Whether failing tests are your change's, before you debug them. Each failing tes
 | Label | When |
 |---|---|
 | this machine (`environment`) | Its output says this machine lacks something the run needs: a service it connects to (`connection refused`), Docker, a free port, a program, Playwright's browsers, an environment variable, an installed package, or a GNU tool where this machine has BSD's |
-| flaky (`flaky`) | It failed and passed on the same code here ([flaky tests](#flaky-tests)) or in CI ([`gm ci flaky`](#gm-ci-flaky)), or it's in `.gittem/quarantine.yaml` |
+| flaky (`flaky`) | It failed and passed on the same code here ([flaky tests](#flaky-tests)) or in CI ([`gm ci flaky`](#gm-ci-flaky)), or it's quarantined in `gittem.toml` |
 | fails on the base too (`base`) | It failed on an unchanged checkout of the base commit (or the base branch's tip) here, or the base branch's newest CI run failed it, with that run. Never for a test whose name isn't on the base |
 | this change's (`introduced`) | It passed on an unchanged checkout of the base commit here; or, from CI only, every run on the base commit passed. CI doesn't list the tests it passed, so that one assumes CI runs the test, and says so; `--baseline` checks it |
 | not checked on the base yet (`unknown`) | Nothing says yet |
@@ -939,10 +960,10 @@ Failing tests, against `origin/main` (from the base commit `16177ce`; `main` is 
 
 ## `gm secrets`
 
-The project's secrets, synced from its secret manager into an encrypted store on this machine. Set up with `.gittem/secrets.yaml`; see [the guide](../guide/secrets.md).
+The project's secrets, synced from its secret manager into an encrypted store on this machine. Set up with `[secrets]` in `gittem.toml`; see [the guide](../guide/secrets.md).
 
 ```
-gm secrets import <FILE>... [--write]        propose a .gittem/secrets.yaml from your script, .env.example or mapping
+gm secrets import <FILE>... [--write]        propose a secrets policy from your script, .env.example or mapping
 gm secrets sync [--stage <S>]... [--all]     fetch from the source (default: the default stage)
 gm secrets sync --dry-run                    only list the names each stage would get: reads no value, writes nothing
 gm secrets list [--stage <S>] [--json]       names per stage, never values
@@ -957,7 +978,7 @@ gm secrets export --out <FILE> [--stage <S>] write a 0600 env file for a program
 
 All take `--repo <PATH>` (default `.`).
 
-`import` reads shell, Python, JavaScript and TypeScript scripts, JSON and YAML mappings of variables to secret names, and `.env.example` files. It reads only their text: it runs nothing, asks no secret manager, and refuses a `.env` file. The proposal goes to stdout, and what it couldn't work out to stderr; `--write` puts it in `.gittem/secrets.yaml`, unless there is one. See [Moving off `.env` files](../guide/secrets.md#moving-off-env-files).
+`import` reads shell, Python, JavaScript and TypeScript scripts, JSON and YAML mappings of variables to secret names, and `.env.example` files. It reads only their text: it runs nothing, asks no secret manager, and refuses a `.env` file. The proposal goes to stdout, and what it couldn't work out to stderr; `--write` adds it to `gittem.toml`, unless that has one. See [Moving off `.env` files](../guide/secrets.md#moving-off-env-files).
 
 ```
 $ gm secrets sync
@@ -981,7 +1002,7 @@ gm run [--stage <S>] [--redact] [--ask <NAME>]... [--only <NAME>]... -- <command
 | `--only <NAME>` | Give the command this secret and no other. Fails, and runs nothing, when the command can't have it. Repeat it or separate names with commas |
 | `--env-file [<PATH>]` | Also put the variables in a file only you can read, outside the repository, for programs that read only files. `GITTEM_ENV_FILE` says where it is, and `<PATH>` becomes a link to it. Both are removed when the command ends, also if gm is killed. Without a path, put `--` before the command. See [the guide](../guide/secrets.md#programs-that-only-read-a-file) |
 
-For agents, `gm run` uses the policy as merged on the default branch. It refuses stages outside `agents.stages` and commands outside `agents.commands`, leaves out names matching `agents.deny`, and logs every use. The command also gets `GITTEM_SECRETS_STAGE`. A database under `agents.databases` is reached through gm, on a port of this machine. Names under `agents.proxy` hold a placeholder, and the command gets `HTTPS_PROXY` and certificate variables (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS` and others) for gm's [secrets proxy](../guide/secrets.md#protected-secrets-use-an-api-key-without-having-it).
+For agents, `gm run` uses the policy as merged on the default branch. It refuses stages outside `agents.stages` and commands outside `agents.commands`, leaves out names matching `agents.deny`, and logs every use. The command also gets `GITTEM_SECRETS_STAGE`. A database under `secrets.agents.databases` is reached through gm, on a port of this machine. Names under `secrets.agents.proxy` hold a placeholder, and the command gets `HTTPS_PROXY` and certificate variables (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS` and others) for gm's [secrets proxy](../guide/secrets.md#protected-secrets-use-an-api-key-without-having-it).
 
 ## `gm ext`
 
@@ -1001,7 +1022,7 @@ gm ext untrust <ID>                          no version of it runs any more (peo
 
 ## `gm services`
 
-This checkout's local services from `.gittem/services.yaml`, run by the hub with their secrets stage. See [the guide](../guide/local-services.md).
+This checkout's local services from `gittem.toml`, run by the hub with their secrets stage. See [the guide](../guide/local-services.md).
 
 ```
 gm services [list] [--json]          what's declared and what's running
@@ -1078,7 +1099,7 @@ gm worktree integrate [claude|t3|orca|conductor|codex|cursor|grok] [--remove]
 
 Progress goes to stderr; the path, and with `--json` the result, to stdout. `rm` stops the worktree's local services through the hub when one is running (`GITTEM_HUB`, `GITTEM_TOKEN` or `~/.gittem/hub.token`).
 
-On macOS, in a repository of 10,000 files or more, each worktree is a mounted copy of the template's disk image; smaller ones copy folders. `GITTEM_WORKTREE_STORE=image` or `dir` (or `store:` in `.gittem/worktrees.yaml`) picks one whatever the size; `GITTEM_IMAGE_SIZE` sets how big an image may grow (default `500G`; it only takes the space its files use). `GITTEM_SPARE=0` turns the ready copy off.
+On macOS, in a repository of 10,000 files or more, each worktree is a mounted copy of the template's disk image; smaller ones copy folders. `GITTEM_WORKTREE_STORE=image` or `dir` (or `store` under `[worktrees]` in `gittem.toml`) picks one whatever the size; `GITTEM_IMAGE_SIZE` sets how big an image may grow (default `500G`; it only takes the space its files use). `GITTEM_SPARE=0` turns the ready copy off.
 
 ```
 $ gm worktree new fix/retry
@@ -1103,7 +1124,7 @@ codex      on   /src/app/.codex/environments/environment.toml
 cursor     off  /src/app/.cursor/worktrees.json
 ```
 
-Configuration: `.gittem/worktrees.yaml` ([fields](../guide/worktrees.md#setup-steps)).
+Configuration: `gittem.toml` ([fields](../guide/worktrees.md#setup-steps)).
 
 ## `gm docs`
 
@@ -1138,7 +1159,7 @@ gm changelog [diff|check|add|pending|release] [--repo <PATH>]
 | `check` | Exit `1` when the change moves the public surface without an entry, or can break callers and no entry says whether it does; prints a draft entry. `--base`, `--all`, `--json`. |
 | `add [TEXT]` | Write this branch's entry in `.gittem/changes/`. `-t/--type` (`added`, `changed`, `deprecated`, `removed`, `fixed`, `security`), `--breaking` or `--not-breaking`, `--scope`, `--id` (file name; default the branch). Without TEXT or `--type`, both come from the change. |
 | `pending` | The entries waiting for a release and the version they ask for, and what the commits since the last release tag ask for (read as Conventional Commits). `--json`. |
-| `release` | Fold the entries into `CHANGELOG.md` under the next version and delete them; set the version in the files under `release: files:` (and Cargo.lock); keep the compare links current; print the commands to commit, tag and push it. `--version` to set it, `--dry-run` to change nothing, `--json`. See [Releases](../guide/changelog.md#releases). |
+| `release` | Fold the entries into `CHANGELOG.md` under the next version and delete them; set the version in the files under `files` under `[release]` (and Cargo.lock); keep the compare links current; print the commands to commit, tag and push it. `--version` to set it, `--dry-run` to change nothing, `--json`. See [Releases](../guide/changelog.md#releases). |
 
 ```sh
 gm changelog
@@ -1174,7 +1195,7 @@ Your change: 10 of 20 changed code lines run by tests (50%)
 
 Only code lines count: a changed blank line or comment is not "uncovered". Reports are written to gittem's data folder (`~/.gittem/coverage/`), never into the repository.
 
-**Following coverage over time.** Every run is kept, and the **Coverage** page in the GUI shows them: the trend of full runs, files with the most untested lines, and a **Check** for each checkout with changes. With `coverage: track` in `.gittem/project.yaml`, the hub also runs the whole suite under coverage each time the default branch moves, when the main checkout is at that commit and has no changes. It is off by default because a full suite can be slow or need services. `gm coverage --history` and `GET /api/coverage` show the result:
+**Following coverage over time.** Every run is kept, and the **Coverage** page in the GUI shows them: the trend of full runs, files with the most untested lines, and a **Check** for each checkout with changes. With `coverage = "track"` in `gittem.toml`, the hub also runs the whole suite under coverage each time the default branch moves, when the main checkout is at that commit and has no changes. It is off by default because a full suite can be slow or need services. `gm coverage --history` and `GET /api/coverage` show the result:
 
 ```
 $ gm coverage --history
@@ -1186,7 +1207,7 @@ Rust needs `cargo install cargo-llvm-cov` and LLVM tools matching rustc (`rustup
 
 ## `gm deps`
 
-Every package the lockfiles pin, with licenses, the license check against the project license and `.gittem/licenses.yaml`, and (online) release dates, latest versions and known vulnerabilities. Only public-registry packages are looked up. See the [Dependencies guide](../guide/codebase.md#dependencies).
+Every package the lockfiles pin, with licenses, the license check against the project license and `[licenses]` in `gittem.toml`, and (online) release dates, latest versions and known vulnerabilities. Only public-registry packages are looked up. See the [Dependencies guide](../guide/codebase.md#dependencies).
 
 ```
 gm deps [OPTIONS]
@@ -1445,7 +1466,7 @@ gm notes import [--from sgx|serena|adr|reverts|incidents] [DIR] [--dry-run]
 | `list` | The notes for a file or folder (on it, holding it, inside it), or all, each with its state |
 | `check` | Every note against the code: current, moved, needs a look, or orphaned. Exits 1 when one needs a look or is orphaned. `--fix` updates the anchors of moved notes. Also names lessons with the same cause |
 | `verify` | Records that a note still holds for the code as it is now, at its new place if it moved. A person running it also accepts a proposed note |
-| `to-check` | Drafts the [check](checks.md) that enforces a note on a pattern, runs it once and says what breaks it today. ID is the note's id or its anchor. `--write` adds it to `.gittem/checks.yaml` with `enabled: false`, for a person to [turn on in a reviewed change](../guide/context.md#from-a-note-to-a-check). Refused for a note that has a check already, or isn't on a pattern |
+| `to-check` | Drafts the [check](checks.md) that enforces a note on a pattern, runs it once and says what breaks it today. ID is the note's id or its anchor. `--write` adds it to `gittem.toml` with `enabled = false`, for a person to [turn on in a reviewed change](../guide/context.md#from-a-note-to-a-check). Refused for a note that has a check already, or isn't on a pattern |
 | `import` | Brings in notes written for other tools: sgx's `.sgx/notes/` (with their anchors, minus retired notes), Serena's `.serena/memories/` (for the whole repository) and architecture decision records in `docs/adr/`, `docs/decisions/` and the like (title and decision, pointing to the record, minus superseded, deprecated and rejected ones). Each note keeps its source in `from:`, so importing again skips it, and the originals are left as they are. An anchor that no longer resolves goes to its file, its folder or the repository, and is listed. Run by an agent, or from a note the other tool hadn't accepted, the note is `proposed`. `--from reverts` instead proposes a `lesson` for each revert of code in the last year of history, anchored to the functions it changed (code before tests), with the change it undid, its date, author and reason; reverts of tests alone are skipped. `--from incidents` proposes a `lesson` for each incident write-up in DIR, or in `docs/postmortems/`, `docs/incidents/` and the like: [how it reads them](../guide/context.md#lessons-from-incidents) |
 
 ```
@@ -1481,7 +1502,7 @@ gm explore [OPTIONS] <TEXT>     # TEXT `-` reads it from stdin, e.g. a pasted is
 | `--tests` | Rank test files like code (by default they come after it) |
 | `--json` | The files, scores, reasons, symbols and confidence as JSON |
 
-When nothing stands out, the first line says so (`low confidence: …`) and what to try instead. How files are ranked is under the [`explore`](mcp.md#explore) MCP tool; `explore:` in the [project settings](#project-settings-gittemprojectyaml) tells it your apps and test helpers when it can't.
+When nothing stands out, the first line says so (`low confidence: …`) and what to try instead. How files are ranked is under the [`explore`](mcp.md#explore) MCP tool; `[explore]` in the [project settings](#project-settings) tells it your apps and test helpers when it can't.
 
 ```
 $ gm explore --limit 2 "cache plugin: last-failed mode runs every test when the failed file was deleted"
@@ -1509,90 +1530,132 @@ gm index [OPTIONS] [PATH]       # PATH defaults to .
 | `--contracts` | Print cross-language contracts: API providers and their consumers in other languages |
 | `--services` | Print the system topology: services, apps, lambdas, jobs, infrastructure and their links |
 
-Lambdas come from handler code and from where they are declared: `serverless.yml`, SAM and CloudFormation templates, CDK stacks (TypeScript and Python) and Terraform, each with the names it gives them. `topology.deployables` in the [project settings](#project-settings-gittemprojectyaml) adds the ones none of these describe.
+Lambdas come from handler code and from where they are declared: `serverless.yml`, SAM and CloudFormation templates, CDK stacks (TypeScript and Python) and Terraform, each with the names it gives them. `[[topology.deployables]]` in the [project settings](#project-settings) adds the ones none of these describe.
 
 ```sh
 gm index --find create_job
 gm index ~/src/monorepo --services
 ```
 
-## Project settings (`.gittem/project.yaml`)
+## Project settings
 
 Settings for these commands, kept in the repository so the whole team shares them. `gm up` and `gm onboard` write the file; edit it freely.
 
-```yaml
-tools:                 # the tools per language and job (gm tools); `off` turns one off
-  python:
-    typecheck: ty      # or mypy, pyright
-    lint: ruff
-    format: ruff-format
-    test: pytest
-    coverage: pytest-cov
-  typescript:
-    lint: off
-diagnostics: off       # don't type-check and lint worktrees automatically after edits
-coverage: track        # run the full suite under coverage each time the default branch moves
-branches:              # the base of a change, gm base, and the hub keeping branches current
-  default: develop     # the default branch (default: the remote's HEAD, else main, master, develop or trunk)
-  keep_current: [develop, release]   # besides the default branch (default: main, master, develop, dev, staging)
-  fetch: true          # the hub fetches them (false: never)
-  every: 300           # seconds between fetches
-  rebase_after_commits: 30
-  rebase_after_days: 3
-  instructions: [CLAUDE.md, docs/agents]   # agent instructions to compare with the base (default: CLAUDE.md, AGENTS.md and GEMINI.md anywhere, .claude/rules, skills, agents and commands, .cursor/rules, Copilot's)
-deps:                  # gm deps
-  prototypes: [labs/*, POC]   # folders whose lockfiles don't ship (default: poc, prototypes, examples, demos, sandbox, playground, …)
-design:                # gm design: where an app's own system is, when the defaults miss it
-  primitives: [web/src/kit]          # its wrappers around the component library (default: components/ui or components/core)
-  theme: [web/src/theme/palette.ts]  # theme modules or folders whose literal values are the tokens (default: the theme file and its theme/ folder)
-release:               # gm changelog release
-  files: [crates/app/Cargo.toml, web/package.json]   # set the new version in these
-  tag: v{version}      # the release tag (the default)
-context:               # what the context engine tells agents (gm context)
-  hints: default       # hints about the code a prompt or a search names: default, exact (only
-                       # names written as code on purpose, defined once) or off
-  messages: team       # teammates' messages agents are told about: team (hubs on other
-                       # machines), all (also a hub on this machine or a demo, labelled) or off
-  agent_rules: true    # before a file is read or edited, this repository's rule files for it
-                       # (.claude/rules with paths:, nested CLAUDE.md and AGENTS.md, ...)
-ci:                    # gm ci check: findings that are fine here
-  allow:
-    - rule: unchecked-files
-      path: examples         # a glob over the finding's file or folder; or `about:`
-      reason: built by hand  # required
-verify:                # gm verify
-  undecided_jobs: run  # jobs whose condition only CI can work out (a script's outputs): run (default) or skip
-  side_effects:        # more commands with side effects (regular expressions), left out unless --allow-side-effects
-    - '\binternal-sync\b'
-  services: false      # true: run jobs with `services:` when each service's port is open here (off by default)
-ready:                 # gm wait --until ready: read from the base branch, not the working copy
-  checks: required     # the checks branch protection requires (all when it requires none), or all
-  approval: true       # the approval branch protection requires
-  threads: answered    # every review thread resolved, outdated or replied to; or resolved
-  reviewers:           # reviews that must arrive, when they come at all
-    - login: claude[bot]
-      base: [develop]          # it reviews pull requests into these (default: all)
-      paths: [services/**]     # touching these (default: any change)
-      drafts: false            # drafts too (default no)
-      within: 15m              # how long it takes at most (default 30m); later, it isn't waited for
-      every_push: false        # it reviews each new commit, not once per pull request
-explore:               # gm explore and the explore tool
-  apps: [apps/*, services/billing]     # folders that are apps of their own (default: package manifests' folders)
-  test_infrastructure: [tests/support/**]   # test files that are machinery, not tests (conftest files and helpers are found on their own)
-topology:              # gm index --services, and deployables named in questions
-  deployables:
-    - declared: infra/functions/*_config.py   # each such file declares one; `*` is its name
-      entry: lambdas/{name}.py                # where its code is
-    - name: billing-worker
-      entry: billing/worker.py
-test:                  # gm test --affected, detect_changes
-  commands:            # a package's test command, by its folder (`.` for the root); {tests} = its selected test files, relative to that folder
-    web: pnpm --filter web exec vitest run {tests}
-    .: uv run pytest -q {tests}
-  python_files: [test_*.py, check_*.py]   # what pytest collects (default: pytest's own config, else test_*.py, *_test.py and tests.py)
-  infrastructure: [tests/support/**]      # test code that is never a test itself: it carries a change to the tests using it
-  vendored: [ios/ThirdParty/**]           # not your code: a change there needs no suite of its own (build folders, .xcframework bundles and linguist-vendored/-generated files already count)
-  shortlist: 5         # how many of the most relevant tests the plan names
+```toml
+# gittem.toml
+diagnostics = "off" # don't type-check and lint worktrees automatically after edits
+coverage = "track" # run the full suite under coverage each time the default branch moves
+
+# the tools per language and job (gm tools); `off` turns one off
+[tools.python]
+typecheck = "ty" # or mypy, pyright
+lint = "ruff"
+format = "ruff-format"
+test = "pytest"
+coverage = "pytest-cov"
+
+[tools.typescript]
+lint = "off"
+
+# the base of a change, gm base, and the hub keeping branches current
+[branches]
+default = "develop" # the default branch (default: the remote's HEAD, else main, master, develop or trunk)
+# besides the default branch (default: main, master, develop, dev, staging)
+keep_current = ["develop", "release"]
+fetch = true # the hub fetches them (false: never)
+every = 300 # seconds between fetches
+rebase_after_commits = 30
+rebase_after_days = 3
+# agent instructions to compare with the base (default: CLAUDE.md, AGENTS.md and GEMINI.md anywhere, .claude/rules, skills, agents and commands, .cursor/rules, Copilot's)
+instructions = ["CLAUDE.md", "docs/agents"]
+
+# what the context engine tells agents (gm context)
+[context]
+# hints about the code a prompt or a search names: default, exact (only
+# names written as code on purpose, defined once) or off
+hints = "default"
+# teammates' messages agents are told about: team (hubs on other
+# machines), all (also a hub on this machine or a demo, labelled) or off
+messages = "team"
+# before a file is read or edited, this repository's rule files for it
+# (.claude/rules with paths:, nested CLAUDE.md and AGENTS.md, ...)
+agent_rules = true
+
+# gm test --affected, detect_changes
+[test]
+# what pytest collects (default: pytest's own config, else test_*.py, *_test.py and tests.py)
+python_files = ["test_*.py", "check_*.py"]
+# test code that is never a test itself: it carries a change to the tests using it
+infrastructure = ["tests/support/**"]
+# not your code: a change there needs no suite of its own (build folders, .xcframework bundles and linguist-vendored/-generated files already count)
+vendored = ["ios/ThirdParty/**"]
+shortlist = 5 # how many of the most relevant tests the plan names
+
+# a package's test command, by its folder (`.` for the root); {tests} = its selected test files, relative to that folder
+[test.commands]
+web = "pnpm --filter web exec vitest run {tests}"
+"." = "uv run pytest -q {tests}"
+
+# gm verify
+[verify]
+undecided_jobs = "run" # jobs whose condition only CI can work out (a script's outputs): run (default) or skip
+# more commands with side effects (regular expressions), left out unless --allow-side-effects
+side_effects = ['\binternal-sync\b']
+services = false # true: run jobs with `services:` when each service's port is open here (off by default)
+
+# gm wait --until ready: read from the base branch, not the working copy
+[ready]
+checks = "required" # the checks branch protection requires (all when it requires none), or all
+approval = true # the approval branch protection requires
+threads = "answered" # every review thread resolved, outdated or replied to; or resolved
+
+# reviews that must arrive, when they come at all
+[[ready.reviewers]]
+login = "claude[bot]"
+base = ["develop"] # it reviews pull requests into these (default: all)
+paths = ["services/**"] # touching these (default: any change)
+drafts = false # drafts too (default no)
+within = "15m" # how long it takes at most (default 30m); later, it isn't waited for
+every_push = false # it reviews each new commit, not once per pull request
+
+# gm ci check: findings that are fine here
+[[ci.allow]]
+rule = "unchecked-files"
+path = "examples" # a glob over the finding's file or folder; or `about:`
+reason = "built by hand" # required
+
+# gm explore and the explore tool
+[explore]
+apps = ["apps/*", "services/billing"] # folders that are apps of their own (default: package manifests' folders)
+# test files that are machinery, not tests (conftest files and helpers are found on their own)
+test_infrastructure = ["tests/support/**"]
+
+# gm index --services, and deployables named in questions
+# each such file declares one; `*` is its name
+[[topology.deployables]]
+declared = "infra/functions/*_config.py"
+entry = "lambdas/{name}.py" # where its code is
+
+[[topology.deployables]]
+name = "billing-worker"
+entry = "billing/worker.py"
+
+# gm deps
+[deps]
+# folders whose lockfiles don't ship (default: poc, prototypes, examples, demos, sandbox, playground, …)
+prototypes = ["labs/*", "POC"]
+
+# gm design: where an app's own system is, when the defaults miss it
+[design]
+# its wrappers around the component library (default: components/ui or components/core)
+primitives = ["web/src/kit"]
+# theme modules or folders whose literal values are the tokens (default: the theme file and its theme/ folder)
+theme = ["web/src/theme/palette.ts"]
+
+# gm changelog release
+[release]
+files = ["crates/app/Cargo.toml", "web/package.json"] # set the new version in these
+tag = "v{version}" # the release tag (the default)
 ```
 
 ### The base branch
@@ -1601,6 +1664,6 @@ What a change is measured against when no `--base` is given: `gm check`, `gm tes
 
 1. On a long-lived branch (the default branch, or one in `branches: keep_current:`): its copy on the remote, so a clean checkout has no changes.
 2. Elsewhere: the long-lived branch this one was started from, the one with the fewest of its commits since they parted. On a tie, one that hasn't moved since, then the default branch.
-3. The default branch is `branches: default:`, else the remote's HEAD (`origin/HEAD`), else the first of main, master, develop and trunk that exists. When gm has to assume, it says so: `git remote set-head origin --auto` or the setting fixes it.
+3. The default branch is `default` under `[branches]`, else the remote's HEAD (`origin/HEAD`), else the first of main, master, develop and trunk that exists. When gm has to assume, it says so: `git remote set-head origin --auto` or the setting fixes it.
 
 The remote's copy is used when it has everything the local branch has, so a local branch that has fallen behind is never the base.

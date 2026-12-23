@@ -265,7 +265,7 @@ pub struct Rule {
     pub norm: String,
     pub line: usize,
     pub section: Option<String>,
-    /// Ids of checks in .gittem/checks.yaml that enforce this rule.
+    /// Ids of checks in gittem.toml that enforce this rule.
     pub enforced_by: Vec<String>,
 }
 
@@ -349,7 +349,7 @@ pub struct UnifiedRule {
     pub sources: Vec<RuleRef>,
     pub agents: Vec<String>,
     pub missing_for: Vec<String>,
-    /// Ids of checks in .gittem/checks.yaml that enforce this rule.
+    /// Ids of checks in gittem.toml that enforce this rule.
     pub enforced_by: Vec<String>,
 }
 
@@ -363,7 +363,7 @@ pub struct RulesReport {
     pub findings: Vec<Finding>,
     pub pointers: Vec<Pointer>,
     pub unified: Vec<UnifiedRule>,
-    /// Enforced rules: the checks in .gittem/checks.yaml, and drafts for prose rules that could be.
+    /// Enforced rules: the checks in gittem.toml, and drafts for prose rules that could be.
     pub checks: crate::checks::suggest::ChecksSummary,
     pub suggested_checks: Vec<crate::checks::suggest::SuggestedCheck>,
 }

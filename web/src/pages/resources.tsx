@@ -49,16 +49,18 @@ import { errorText } from "@/lib/errors"
 import { duration, num, timeAgo } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
 
-const EXAMPLE = `# ~/.gittem/resources.yaml
-idle_minutes: 15          # how long a session may go without using one
-resources:
-  docker:
-    manage: auto          # auto | always | never
-  postgres:               # one of your own
-    start: brew services start postgresql@17
-    stop: brew services stop postgresql@17
-    ready: pg_isready -q
-    commands: [psql]`
+const EXAMPLE = `# ~/.config/gittem/gittem.toml
+[resources]
+idle_minutes = 15 # how long a session may go without using one
+
+[resources.docker]
+manage = "auto" # auto | always | never
+
+[resources.postgres] # one of your own
+start = "brew services start postgresql@17"
+stop = "brew services stop postgresql@17"
+ready = "pg_isready -q"
+commands = ["psql"]`
 
 function minutes(m: number): string {
   return Number.isInteger(m) ? `${m} min` : duration(m * 60_000)
@@ -360,7 +362,7 @@ export function ResourcesPage() {
         and is told. Agents and the CLI read the same list with{" "}
         <Mono>resources</Mono> and <Mono>gm resources</Mono>. Settings and
         resources of your own go in{" "}
-        <Mono>{v?.config_file ?? "~/.gittem/resources.yaml"}</Mono>:
+        <Mono>{v?.config_file ?? "~/.config/gittem/gittem.toml"}</Mono>:
       </p>
       <CopyBlock text={EXAMPLE} className="max-w-3xl" />
     </Page>

@@ -251,7 +251,7 @@ fn registered(common: &Path) -> Vec<(String, PathBuf)> {
 /// made it may still be writing files, or may set it up itself (a setup script that calls gm).
 const SETTLE: std::time::Duration = std::time::Duration::from_secs(8);
 
-/// Projects whose committed `.gittem/worktrees.yaml` says `setup_new: true`: the hub sets up
+/// Projects whose committed `gittem.toml` says `setup_new: true`: the hub sets up
 /// worktrees that other tools make, without a hook in the tool. Only worktrees that appear while
 /// the hub runs; ones gittem made or already set up are left alone.
 pub fn spawn_auto_setup(hub: SharedHub) {

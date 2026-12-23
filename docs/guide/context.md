@@ -99,7 +99,7 @@ After a shell command fails, the agent gets at most one line, the one thing gitt
 | A path that doesn't exist, written from the wrong folder | the path from where the command ran, or where the only file with that name is |
 | A program that isn't found | how this repository runs it (`uv run pytest`, `pnpm exec vite`), or the install that's missing |
 | A module or package that isn't found | the environment to run in, or the install that's missing |
-| Nothing answers on a port | the service of `.gittem/services.yaml` or the compose file that has that port, and the command to start it |
+| Nothing answers on a port | the service of `gittem.toml` or the compose file that has that port, and the command to start it |
 | The wrong package manager | the one the lockfile is for |
 
 ```text
@@ -131,7 +131,7 @@ What each agent allows differs. Claude Code and Codex start the session again af
 
 ## A session, moment by moment
 
-A Claude Code session in a worktree fixes the trash bug from [code intelligence](code-intelligence.md#from-an-issue-to-its-callers). You type "trash_days: 7 in .gittem/worktrees.yaml is ignored, removed worktrees still go after 3 days. Check purge_trash." Before the agent has done anything, it gets:
+A Claude Code session in a worktree fixes the trash bug from [code intelligence](code-intelligence.md#from-an-issue-to-its-callers). You type "trash_days = 7 in gittem.toml is ignored, removed worktrees still go after 3 days. Check purge_trash." Before the agent has done anything, it gets:
 
 ```text
 gittem context (each item says why it's here):
@@ -173,13 +173,14 @@ gittem: before you stop, this change still has:
 - **Stopping is held once.** When the agent goes on because of the hook, the next stop isn't held again; it's held later only if the list changed. A session that only read isn't held.
 - **A prompt nobody typed** (a background task's notification) gets nothing.
 
-`context:` in [`.gittem/project.yaml`](../reference/cli.md#project-settings-gittemprojectyaml) tunes it for the repository:
+`[context]` in [`gittem.toml`](../reference/cli.md#project-settings) tunes it for the repository:
 
-```yaml
-context:
-  hints: default       # exact: only names written as code and defined once; off: no hints
-  messages: team       # teammates' messages agents are told about: team, all or off
-  agent_rules: true    # point agents at the repository's rule files for a path
+```toml
+# gittem.toml
+[context]
+hints = "default" # exact: only names written as code and defined once; off: no hints
+messages = "team" # teammates' messages agents are told about: team, all or off
+agent_rules = true # point agents at the repository's rule files for a path
 ```
 
 ## What agents were told
@@ -311,7 +312,7 @@ A rule that agents keep breaking should fail a check, not only be told. `gm note
 
 ```text
 $ gm notes to-check datetime-now-use-utc-now-local-time-breaks-the-m --write
-.gittem/checks.yaml: added `datetime-now-use-utc-now-local-time`, turned off:
+gittem.toml: added `datetime-now-use-utc-now-local-time`, turned off:
 
   - id: datetime-now-use-utc-now-local-time
     description: 'Use `utc_now()`: local time breaks the monthly report.'
@@ -322,10 +323,10 @@ $ gm notes to-check datetime-now-use-utc-now-local-time-breaks-the-m --write
     source: '.gittem/notes/datetime-now-use-utc-now-local-time-breaks-the-m.md'
 
 1 place breaks it today. Few enough to fix in the same change, with `severity: error`.
-It enforces nothing until a person commits it with `enabled: true`.
+It enforces nothing until a person commits it with `enabled = true`.
 ```
 
-Without `--write` it only prints the draft. With it, the [check](../reference/checks.md) goes in with `enabled: false`, and the rest of the file stays as it was. Nothing is enforced until someone turns it on in a change that's reviewed like any other. `source` links the check to its note, so the same note isn't drafted twice. In the GUI, open the note and choose **Make it a check**.
+Without `--write` it only prints the draft. With it, the [check](../reference/checks.md) goes in with `enabled = false`, and the rest of the file stays as it was. Nothing is enforced until someone turns it on in a change that's reviewed like any other. `source` links the check to its note, so the same note isn't drafted twice. In the GUI, open the note and choose **Make it a check**.
 
 A `text:` or `regex:` note becomes a `forbid_pattern`, which reads lines, those of the notes themselves aside. A `code:` note becomes a `code` check, in the languages the pattern is found in. A note on a file, a function or a table has no pattern to check.
 

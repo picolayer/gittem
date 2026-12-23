@@ -21,6 +21,7 @@ mod cmdfail;
 mod comments;
 mod commit_hooks;
 mod commits;
+mod config;
 mod context_cli;
 mod context_health;
 mod contracts;
@@ -398,6 +399,10 @@ async fn run() -> anyhow::Result<()> {
         }
         Cmd::Generate(a) => std::process::exit(generate::cli::main(a)?),
         Cmd::Tools { repo, json } => quality::tools(repo, json),
+        Cmd::Config { cmd, repo, json } => {
+            let root = up::git_root(&repo).unwrap_or(repo);
+            std::process::exit(config::cli::run(&root, cmd, json)?);
+        }
         Cmd::Diag { repo, base, jobs, json } => quality::diag(repo, base, jobs, json),
         Cmd::Secrets { cmd, repo } => {
             let root = up::git_root(&repo).unwrap_or(repo);
@@ -535,7 +540,7 @@ async fn run() -> anyhow::Result<()> {
                 eprintln!("wrote {}", path.display());
                 let checks = design::suggested_checks(&ds);
                 if !checks.is_empty() {
-                    println!("\n# Add to .gittem/checks.yaml under `checks:` to enforce it:\n{checks}");
+                    println!("\n# Add to gittem.toml to enforce it:\n{checks}");
                 }
             }
             eprintln!("({} ms)", ds.duration_ms);

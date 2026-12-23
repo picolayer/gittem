@@ -1,6 +1,6 @@
 //! Generators recognized from their own configuration files. Each reads the file that says what it
 //! reads and writes; when that isn't in the file, the generator is listed with why gittem can't
-//! run it, and `.gittem/generate.yaml` can declare it.
+//! run it, and `gittem.toml` can declare it.
 
 use std::path::Path;
 use std::sync::LazyLock;
@@ -131,8 +131,9 @@ fn is_url(s: &str) -> bool {
     s.contains("://") || s.contains("${")
 }
 
-const FROM_URL: &str = "it reads its schema from a running service, not from a file; to generate from a file, declare it in `.gittem/generate.yaml`";
-const NO_OUTPUTS: &str = "its outputs couldn't be read from its configuration; declare it in `.gittem/generate.yaml`";
+const FROM_URL: &str =
+    "it reads its schema from a running service, not from a file; to generate from a file, declare it in `gittem.toml`";
+const NO_OUTPUTS: &str = "its outputs couldn't be read from its configuration; declare it in `gittem.toml`";
 
 fn buf(at: &At) -> Option<Generator> {
     let y = at.yaml()?;
@@ -311,6 +312,6 @@ fn sqlacodegen(at: &At) -> Option<Generator> {
         .lines()
         .map(str::trim)
         .find(|l| l.contains("sqlacodegen ") && !l.starts_with('#') && (l.contains("://") || l.contains('$')))?;
-    let why = "it reads a running database; declare it in `.gittem/generate.yaml`, with the migrations as its inputs and a `stage` if it needs a password";
+    let why = "it reads a running database; declare it in `gittem.toml`, with the migrations as its inputs and a `stage` if it needs a password";
     Some(at.cannot(at.named("sqlacodegen"), line.trim_start_matches('@').to_string(), why))
 }

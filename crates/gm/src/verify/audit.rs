@@ -30,7 +30,7 @@ pub struct Finding {
     pub text: String,
 }
 
-/// A finding the project accepts, from `ci: allow:` in .gittem/project.yaml.
+/// A finding the project accepts, from `ci: allow:` in gittem.toml.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Allow {
@@ -446,13 +446,14 @@ fn allow(root: &Path, found: Vec<Finding>, a: &mut Audit) {
         #[serde(default)]
         allow: Vec<Allow>,
     }
-    let text = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
-    let project =
-        if text.trim().is_empty() { Ok(Project::default()) } else { serde_yaml_ng::from_str::<Project>(&text) };
+    let project = crate::config::try_project(root, None, "ci").and_then(|t| match t {
+        Some(t) if !t.trim().is_empty() => crate::config::yaml::<Project>(&t),
+        _ => Ok(Project::default()),
+    });
     let rules = match project {
         Ok(p) => p.ci.unwrap_or_default().allow,
         Err(e) => {
-            a.notes.push(format!("no exception applies: `ci:` in .gittem/project.yaml can't be read: {e}"));
+            a.notes.push(format!("no exception applies: `[ci]` in gittem.toml can't be read: {e}"));
             Vec::new()
         }
     };
@@ -475,7 +476,7 @@ fn allow(root: &Path, found: Vec<Finding>, a: &mut Audit) {
     for (r, used) in rules.iter().zip(used) {
         let what = r.about.as_ref().or(r.path.as_ref()).map(|w| format!(" (`{w}`)")).unwrap_or_default();
         if r.reason.trim().is_empty() {
-            a.notes.push(format!("the exception for {}{what} doesn't apply: it gives no `reason:`", r.rule));
+            a.notes.push(format!("the exception for {}{what} doesn't apply: it gives no `reason`", r.rule));
         } else if !used {
             a.notes.push(format!("the exception for {}{what} covers nothing now: remove it", r.rule));
         }
@@ -537,7 +538,7 @@ impl Audit {
         };
         list("Not checked", self.not_checked.clone());
         let why = |(f, why): &(Finding, String)| format!("{} {} (`{}`): {why}", f.rule, f.file, f.about);
-        list("Accepted in .gittem/project.yaml", self.allowed.iter().map(why).collect());
+        list("Accepted in gittem.toml", self.allowed.iter().map(why).collect());
         list("Notes", self.notes.clone());
         out
     }

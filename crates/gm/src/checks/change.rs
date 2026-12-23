@@ -31,7 +31,7 @@ pub fn resolve_base(root: &Path, requested: Option<&str>, configured: Option<&st
     let configured = configured.filter(|s| !s.trim().is_empty());
     let (name, why) = match (requested, configured) {
         (Some(r), _) => (r.to_string(), "asked for".to_string()),
-        (None, Some(c)) => (c.to_string(), "`base:` in .gittem/checks.yaml".to_string()),
+        (None, Some(c)) => (c.to_string(), "`[base]` in gittem.toml".to_string()),
         (None, None) => match crate::branches::base(root) {
             Some(b) => (b.name, b.why),
             None => ("HEAD".to_string(), "no default branch found: the last commit".to_string()),

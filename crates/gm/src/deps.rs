@@ -98,12 +98,12 @@ pub struct Lockfile {
     pub path: String,
     pub ecosystem: &'static str,
     pub packages: usize,
-    /// In a prototype, example or demo folder (`deps.prototypes` in .gittem/project.yaml).
+    /// In a prototype, example or demo folder (`deps.prototypes` in gittem.toml).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub prototype: bool,
 }
 
-/// `deps:` in .gittem/project.yaml.
+/// `[deps]` in gittem.toml.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -120,7 +120,7 @@ struct ProjectFile {
 }
 
 pub fn settings(root: &Path) -> Settings {
-    let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
+    let y = crate::config::project(root, "deps");
     serde_yaml_ng::from_str::<ProjectFile>(&y).ok().and_then(|f| f.deps).unwrap_or_default()
 }
 

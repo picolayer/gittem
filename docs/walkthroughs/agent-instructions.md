@@ -4,7 +4,7 @@ Instruction files drift. A path moves and `AGENTS.md` still names it, one file s
 
 ## Scenario
 
-You maintain gittem's own repository, which several kinds of agent work in. It has an `AGENTS.md`, a `CLAUDE.md` that imports it, and a `GEMINI.md` for the Gemini extension in `plugins/gemini/`. `.gittem/checks.yaml` already enforces a set of checks. You want to know which agent reads what, whether any of it is wrong, which rules are only prose, and what agents were told while they worked. The output below is this repository's, from when the page was written; the counts change as the files do.
+You maintain gittem's own repository, which several kinds of agent work in. It has an `AGENTS.md`, a `CLAUDE.md` that imports it, and a `GEMINI.md` for the Gemini extension in `plugins/gemini/`. `gittem.toml` already enforces a set of checks. You want to know which agent reads what, whether any of it is wrong, which rules are only prose, and what agents were told while they worked. The output below is this repository's, from when the page was written; the counts change as the files do.
 
 ## What you need first
 
@@ -78,19 +78,22 @@ Edit the files, then look again with `gm onboard --dry-run` (it only reports) or
 
 A prose rule can be skipped; a check can't. `AGENTS.md:8` says a new hub route needs a view in `web/` or a line in `AGENT_ONLY`. A script already tests that, so make it a `command` check, and link the existing commit message check to its rule with `source:`:
 
-```yaml
-# .gittem/checks.yaml (two entries)
-  - id: conventional-commits
-    description: 'Commit messages follow Conventional Commits 1.0.0, `type(scope): description`; see CONTRIBUTING.md'
-    kind: commit_message
-    types: [feat, fix, perf, refactor, docs, test, build, ci, chore, style, revert]
-    source: AGENTS.md:5           # added
-  - id: gui-shows-every-route
-    description: A new hub route gets a view in web/, or a line in AGENT_ONLY saying why only agents need it
-    kind: command
-    run: node web/scripts/gui-coverage.ts
-    paths: ['crates/gm/src/hub/api.rs', 'web/src/**']
-    source: AGENTS.md:8
+```toml
+# gittem.toml
+[[checks]]
+id = "conventional-commits"
+description = "Commit messages follow Conventional Commits 1.0.0, `type(scope): description`; see CONTRIBUTING.md"
+kind = "commit_message"
+types = ["feat", "fix", "perf", "refactor", "docs", "test", "build", "ci", "chore", "style", "revert"]
+source = "AGENTS.md:5" # added
+
+[[checks]]
+id = "gui-shows-every-route"
+description = "A new hub route gets a view in web/, or a line in AGENT_ONLY saying why only agents need it"
+kind = "command"
+run = "node web/scripts/gui-coverage.ts"
+paths = ["crates/gm/src/hub/api.rs", "web/src/**"]
+source = "AGENTS.md:8"
 ```
 
 ```text
@@ -207,7 +210,7 @@ Environment and header values never appear, only their names. A server defined d
 |---|---|---|---|
 | `agent_rules`, `gm tool agent_rules` | Files, rules, findings and checks per agent | [Agent context](../guide/health.md#agent-context) | [MCP](../reference/mcp.md#agent_rules), [API](../reference/api.md#agent-rules-and-mcp-configs-apirules-apimcp) |
 | `gm onboard --dry-run` | A quick count of files and warnings | [Agent context](../guide/health.md#findings) | [CLI](../reference/cli.md#gm-onboard) |
-| `.gittem/checks.yaml`, `gm check`, `check_changes` | Rules as checks, on the change and on commit messages | [Checks and verify](../guide/checks.md) | [Checks](../reference/checks.md), [CLI](../reference/cli.md#gm-check), [MCP](../reference/mcp.md#check_changes), [API](../reference/api.md#enforced-rules-gittemchecksyaml) |
+| `gittem.toml`, `gm check`, `check_changes` | Rules as checks, on the change and on commit messages | [Checks and verify](../guide/checks.md) | [Checks](../reference/checks.md), [CLI](../reference/cli.md#gm-check), [MCP](../reference/mcp.md#check_changes), [API](../reference/api.md#enforced-rules) |
 | `gm verify` | Runs `command` checks | [Checks and verify](../guide/checks.md) | [CLI](../reference/cli.md#gm-verify) |
 | `notes`, `gm notes` | Notes anchored to code | [Context engine, hooks and notes](../guide/context.md) | [MCP](../reference/mcp.md#notes), [CLI](../reference/cli.md#gm-notes) |
 | `why` | Notes, commits and docs behind code | [Context engine, hooks and notes](../guide/context.md) | [MCP](../reference/mcp.md#why) |

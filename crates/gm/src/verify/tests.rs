@@ -378,7 +378,7 @@ fn steps_with_side_effects_are_listed_and_left_out() {
     );
     assert!(left_out(&p, "cleanup").unwrap().starts_with("its condition is false"));
     let svc = left_out(&p, "integration").unwrap();
-    assert!(svc.starts_with("needs services (postgres); `services: true` under `verify:`"), "{svc}");
+    assert!(svc.starts_with("needs services (postgres); `services = true` under `[verify]`"), "{svc}");
     // Nothing that runs has side effects.
     let pat = super::effects::Patterns::new(&[]);
     for s in p.steps.iter().filter(|s| s.skip.is_none()) {
@@ -414,7 +414,7 @@ fn side_effects_run_when_allowed_and_projects_add_patterns() {
     assert!(p.side_effects_allowed);
     assert_eq!(p.side_effects.len(), 4);
     assert!(
-        p.side_effects[0].what.starts_with("matches `scripts/smoke\\.py` (side_effects in .gittem/project.yaml)"),
+        p.side_effects[0].what.starts_with("matches `scripts/smoke\\.py` (side_effects in gittem.toml)"),
         "{:?}",
         p.side_effects
     );
@@ -468,7 +468,7 @@ fn the_repository_own_checks_run_after_ci_steps() {
     let steps: Vec<(&str, &str)> =
         p.steps.iter().map(|s| (s.workflow.as_str(), s.command.as_deref().unwrap_or(""))).collect();
     // A command check runs when the change touches its paths; `web-lint` doesn't.
-    assert!(steps.contains(&(".gittem/checks.yaml", "python3 scripts/check_naming.py")), "{steps:?}");
+    assert!(steps.contains(&("gittem.toml", "python3 scripts/check_naming.py")), "{steps:?}");
     assert!(!steps.iter().any(|(_, c)| *c == "pnpm lint"), "{steps:?}");
     // The pre-commit hooks, on the files the change keeps, since no workflow runs them.
     let hooks = p.steps.iter().find(|s| s.workflow == ".pre-commit-config.yaml").expect("pre-commit step");

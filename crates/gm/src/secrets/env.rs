@@ -15,7 +15,7 @@ use super::proxy::Proxy;
 use super::redact::Redactor;
 use super::store::{Item, read_items};
 use super::sync::places;
-use super::{Every, POLICY_FILE, Policy, PolicyFrom, detect_agent, load_policy, read_meta};
+use super::{Every, POLICY, Policy, PolicyFrom, detect_agent, load_policy, read_meta};
 use crate::text::command_line;
 use anyhow::{Context, Result, anyhow, bail};
 
@@ -228,7 +228,7 @@ pub(super) fn narrow(set: &mut Given, only: &[String], stage: &str) -> Result<()
     let has = |d: &Database, n: &str| d.name().split(", ").any(|x| x == n);
     for n in only {
         if set.waiting.contains_key(n) {
-            bail!("{n} needs a person's approval ({POLICY_FILE}, agents.approve): gm run --ask {n}");
+            bail!("{n} needs a person's approval ({POLICY}, agents.approve): gm run --ask {n}");
         }
         let given = set.items.contains_key(n) || set.databases.iter().any(|d| has(d, n));
         if !given {
@@ -269,13 +269,13 @@ pub fn run(root: &Path, args: &RunArgs) -> Result<i32> {
         };
         if !p.agent_stages().contains(&stage) {
             return deny(format!(
-                "agents may not use {stage} secrets here ({POLICY_FILE}, agents.stages: {})",
+                "agents may not use {stage} secrets here ({POLICY}, agents.stages: {})",
                 p.agent_stages().join(", ")
             ));
         }
         if !p.agents.commands.is_empty() && !p.agents.commands.iter().any(|g| glob_match(g, &typed)) {
             return deny(format!(
-                "this command isn't one agents may run with secrets (agents.commands in {POLICY_FILE}): ask a person to add it, through review"
+                "this command isn't one agents may run with secrets (agents.commands in {POLICY}): ask a person to add it, through review"
             ));
         }
     }

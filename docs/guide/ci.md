@@ -41,7 +41,7 @@ A GitHub App has a limit of its own, apart from yours: 5,000 requests an hour, u
 
 The app is yours, not gittem's: gittem makes it from a template, and its key stays on the hub's machine, in `~/.gittem/github-apps/`, readable only by you. It can only read: Actions, checks, commit statuses, contents, issues, pull requests, and an organization's project boards.
 
-Where the app is installed, the hub reads as the app. When the app's limit is used up, the hub waits; it doesn't go on with yours. It reads as you only what the app can't see, and [verified results](#skip-jobs-a-trusted-hub-verified-gittemciyaml) are still posted as you.
+Where the app is installed, the hub reads as the app. When the app's limit is used up, the hub waits; it doesn't go on with yours. It reads as you only what the app can't see, and [verified results](#skip-jobs-a-trusted-hub-verified) are still posted as you.
 
 **More than one app for an organization** (`--extra`): the hub uses the next when one's limit is used up. Try to do without: GitHub's terms say you may not share tokens to exceed its limits, and that it may suspend access for excessive use.
 
@@ -94,10 +94,10 @@ $ gm wait --pr 18 --until ready
 - CI passed on `8ee4b86` (4 required checks)
 - claude[bot] reviewed at 21:48 UTC
 - not waited for: checks branch protection doesn't require: CodeQL failed
-Ready means CI passed on the last commit, the approval GitHub requires, claude[bot]'s review and every review thread answered: `ready:` in `.gittem/project.yaml` on `origin/develop`.
+Ready means CI passed on the last commit, the approval GitHub requires, claude[bot]'s review and every review thread answered: `[ready]` in `gittem.toml` on `origin/develop`.
 ```
 
-The definition is the `ready:` section of `.gittem/project.yaml`, read from the base branch on the remote so a branch can't loosen it for itself ([ready to merge](../reference/cli.md#ready-to-merge)). **Ready?** on the **Pull requests** page gives the same answer.
+The definition is the `[ready]` section of `gittem.toml`, read from the base branch on the remote so a branch can't loosen it for itself ([ready to merge](../reference/cli.md#ready-to-merge)). **Ready?** on the **Pull requests** page gives the same answer.
 
 ### `wait_for`: block in the tool call
 
@@ -153,7 +153,7 @@ Measured in December 2026 on 25 recent failed runs of 11 public repositories, an
 The answer adds a line when a failing test isn't the change's to fix:
 
 - **Known flaky in CI:** it failed and then passed on a re-run of the same commit in the last 30 days, with how often. Re-run the job before changing code.
-- **Quarantined:** it's in `.gittem/quarantine.yaml` on the default branch, with its owner. It still runs but doesn't block.
+- **Quarantined:** it's under `[[quarantine]]` in `gittem.toml` on the default branch, with its owner. It still runs but doesn't block.
 - **Failing on the base:** the default branch's newest CI run failed it too.
 
 The same text is in a `ci_failed` event's `failure`, and behind **Why failed?** on **Pull requests**. To ask the same about local test runs, use [`gm failures`](tests.md#is-this-failure-mine-gm-failures).
@@ -178,16 +178,17 @@ Jobs that failed then passed with no test named:
 
 ## Quarantine: flaky tests that don't block
 
-A quarantined test still runs, but its failure doesn't block a merge. The list is `.gittem/quarantine.yaml`, and each entry needs an owner:
+A quarantined test still runs, but its failure doesn't block a merge. The list is `[[quarantine]]` in `gittem.toml`, and each entry needs an owner:
 
-```yaml
-# .gittem/quarantine.yaml
-tests:
-  - test: tests/test_payments.py::test_refund_timeout   # as the runner prints it
-    owner: "@payments"                                  # required
-    issue: https://github.com/acme/shop/issues/88
-    since: 2026-12-18
-    why: failed, then passed on a re-run of the same commit 3 times since 2026-11-20
+```toml
+# gittem.toml
+# as the runner prints it
+[[quarantine]]
+test = "tests/test_payments.py::test_refund_timeout"
+owner = "@payments" # required
+issue = "https://github.com/acme/shop/issues/88"
+since = "2026-12-18"
+why = "failed, then passed on a re-run of the same commit 3 times since 2026-11-20"
 ```
 
 The list counts only as it is on the default branch (in CI, on the base commit), so a change can't quarantine its own failing test. `gm ci quarantine` proposes entries for tests on the CI flaky list that failed and passed on a re-run at least `--min` times (default 2), with owners from CODEOWNERS, else whoever changed the test's file most (`?` when neither is known). `--write` adds them to the working copy's file. It never opens issues: add one for each and review the owners.
@@ -254,14 +255,15 @@ An escape is a failure CI found on the default branch that the merged pull reque
 
 A test that broke the default branch more than once in the period is marked, and so is one on the flaky list. When a gittem verified result exists for the pull request's head, it's named with what it ran.
 
-## Skip jobs a trusted hub verified: `.gittem/ci.yaml`
+## Skip jobs a trusted hub verified
 
-A pull request whose commit a trusted hub verified with [`gm verify --record --publish`](checks.md#verified-results---record-and-gm-verified) can skip the CI jobs that result covers, through [`gm ci verified`](checks.md#skip-a-ci-job-a-trusted-hub-verified-gm-ci-verified) in each job. `.gittem/ci.yaml` on the base branch says where that's allowed:
+A pull request whose commit a trusted hub verified with [`gm verify --record --publish`](checks.md#verified-results---record-and-gm-verified) can skip the CI jobs that result covers, through [`gm ci verified`](checks.md#skip-a-ci-job-a-trusted-hub-verified-gm-ci-verified) in each job. `gittem.toml` on the base branch says where that's allowed:
 
-```yaml
-# .gittem/ci.yaml
-verified_skips: [main]          # PRs into these branches may skip verified jobs (globs; unset: any)
-full_suite: ["release/*"]       # PRs into these never skip
+```toml
+# gittem.toml
+[ci]
+verified_skips = ["main"] # PRs into these branches may skip verified jobs (globs; unset: any)
+full_suite = ["release/*"] # PRs into these never skip
 ```
 
 Like the trusted keys, it's read from the base commit, so a change can't loosen it for itself. Pushes never skip, so the full suite runs on every push to the default branch, and `gm ci escapes` shows what it caught. A file that doesn't parse, such as one with a misspelled key, skips nothing.

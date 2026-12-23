@@ -22,8 +22,8 @@ pub mod stats;
 #[cfg(test)]
 mod tests;
 
-/// A person's settings, in gittem's data folder.
-pub const FILE: &str = "build-cache.yaml";
+/// How messages name a person's settings.
+const MINE: &str = "`build_cache` in your gittem.toml";
 /// What one cache may take on disk, unless the person says otherwise.
 const SIZE: &str = "5G";
 /// Seconds without a compile before sccache's server stops.
@@ -55,7 +55,7 @@ impl Tool {
     }
 }
 
-/// `build-cache.yaml` in the data folder.
+/// `[build_cache]` in the person's file.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
@@ -72,7 +72,7 @@ pub struct Settings {
     pub dir: Option<PathBuf>,
 }
 
-/// `build_cache:` in a repository's .gittem/project.yaml.
+/// `[build_cache]` in a repository's gittem.toml.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct RepoSettings {
@@ -107,30 +107,46 @@ pub fn size_bytes(s: &str) -> u64 {
 /// The person's settings, and what's wrong with the file when it can't be read (the caches are
 /// then off).
 pub fn load(home: &Path) -> (Settings, Option<String>) {
-    let Ok(text) = std::fs::read_to_string(home.join(FILE)) else { return Default::default() };
-    if text.trim().is_empty() {
-        return Default::default();
-    }
     let off = |e: String| (Settings { sccache: Some(false), ccache: Some(false), ..Default::default() }, Some(e));
-    match serde_yaml_ng::from_str::<Settings>(&text) {
+    let text = match crate::config::user(home, crate::config::Section::BuildCache) {
+        Ok(Some(t)) if !t.trim().is_empty() => t,
+        Ok(_) => return Default::default(),
+        Err(e) => return off(e),
+    };
+    match crate::config::yaml::<Settings>(&text) {
         Ok(s) => match &s.size {
             Some(size) if !valid_size(size) => {
-                off(format!("{FILE}: size `{size}` isn't a whole number with K, M, G or T, such as 5G"))
+                off(format!("{MINE}: size `{size}` isn't a whole number with K, M, G or T, such as 5G"))
             }
             _ => (s, None),
         },
-        Err(e) => off(format!("{FILE}: {e}")),
+        Err(e) => off(format!("{MINE}: {e}")),
     }
 }
 
-pub fn save(home: &Path, s: &Settings) -> std::io::Result<()> {
-    let text = serde_yaml_ng::to_string(s).map_err(std::io::Error::other)?;
-    let head = "# Compile caches shared by every worktree on this machine (`gm cache on`, `gm cache off`).\n";
-    crate::files::write_atomic(&home.join(FILE), format!("{head}{text}").as_bytes())
+/// Compile caches shared by every worktree on this machine (`gm cache on`, `gm cache off`).
+pub fn save(home: &Path, s: &Settings) -> Result<(), String> {
+    crate::config::edit_user(home, |doc| {
+        let mine = doc.entry("build_cache").or_insert_with(toml_edit::table);
+        // A key nothing knows kept the caches off.
+        if let Some(t) = mine.as_table_like_mut() {
+            let odd = |k: &&str| !["sccache", "ccache", "size", "dir"].contains(k);
+            let odd: Vec<String> = t.iter().map(|(k, _)| k).filter(odd).map(String::from).collect();
+            odd.iter().for_each(|k| drop(t.remove(k)));
+        }
+        for (k, v) in [("sccache", s.sccache), ("ccache", s.ccache)] {
+            if let Some(v) = v {
+                mine[k] = toml_edit::value(v);
+            }
+        }
+        if let Some(size) = &s.size {
+            mine["size"] = toml_edit::value(size);
+        }
+    })
 }
 
 pub fn repo_settings(root: &Path) -> RepoSettings {
-    let y = std::fs::read_to_string(root.join(".gittem/project.yaml")).unwrap_or_default();
+    let y = crate::config::project(root, "build_cache");
     serde_yaml_ng::from_str::<ProjectFile>(&y).ok().and_then(|f| f.build_cache).unwrap_or_default()
 }
 

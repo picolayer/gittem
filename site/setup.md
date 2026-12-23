@@ -30,7 +30,7 @@ From the repository's top folder:
 gm up --no-install
 ```
 
-It starts a hub in the background on `http://127.0.0.1:7420` (or uses the one running), adds this repository to it, writes `.gittem/project.yaml` if missing, records the project's type checker, linter, formatter and test runner there, and adds a `gittem` entry to `.mcp.json`. It never writes the token into the repository. `--no-install` reports missing tools instead of installing them.
+It starts a hub in the background on `http://127.0.0.1:7420` (or uses the one running), adds this repository to it, writes `gittem.toml` if missing, records the project's type checker, linter, formatter and test runner there, and adds a `gittem` entry to `.mcp.json`. It never writes the token into the repository. `--no-install` reports missing tools instead of installing them.
 
 Read its output. If it lists missing tools, tell the person, and **ask** before running `gm up` again without `--no-install` (it installs them with the project's own commands, such as `uv sync` or `pnpm install`). `gm up --yes` also adds gittem's default tools to the project's dev dependencies: only if the person wants that.
 
@@ -61,7 +61,7 @@ gm test --affected --plan    # the tests the current change reaches (none on a c
 gm tool list_projects        # this repository is listed
 ```
 
-`gm test --affected --plan` names the branch it compared with and why. On a checkout with no work of its own, the only changed files it counts are the ones step 3 wrote (`.gittem/project.yaml`, `.mcp.json`). If it counts hundreds, it picked the wrong default branch: set `branches: default: <branch>` in `.gittem/project.yaml` and run it again.
+`gm test --affected --plan` names the branch it compared with and why. On a checkout with no work of its own, the only changed files it counts are the ones step 3 wrote (`gittem.toml`, `.mcp.json`). If it counts hundreds, it picked the wrong default branch: set `default = "<branch>"` under `[branches]` in `gittem.toml` and run it again.
 
 ## 6. See what it gives this repository
 
@@ -71,7 +71,7 @@ Try the tools on the repository as it is, and note what each shows that wasn't e
 - **Changing code:** `gm test --affected --plan` and `detect_changes` on the person's current work if the checkout has some (don't make edits to try them), `conflicts`, `worktrees` (`action=list`).
 - **Health:** `dependencies` (`filter=vulnerable`, then `filter=license`), `dead_code`, `comments`, `agent_rules` (inconsistencies between the agent instruction files), `architecture_docs`, `coverage`.
 - **CI and pull requests**, if the remote is on GitHub and `gh` is signed in: `github`, and `ci_failure` for the last failed run.
-- **This machine:** `resources` (Docker and the like, started when an agent needs them), `local_services` if there is a `.gittem/services.yaml`, `secrets`.
+- **This machine:** `resources` (Docker and the like, started when an agent needs them), `local_services` if `gittem.toml` has `[services]`, `secrets`.
 
 ## 7. The person's other repositories
 
@@ -81,7 +81,7 @@ Try the tools on the repository as it is, and note what each shows that wasn't e
 gm onboard <path> --dry-run   # what it has and lacks: languages, tests, CI, agent rules; writes nothing
 ```
 
-**Ask** before adding one to the hub: `gm onboard <path>` adds it and writes `.gittem/project.yaml` there if missing. Tools then take `project=<name>` (`gm tool list_projects` lists the names), so you can run step 6's tools on it too.
+**Ask** before adding one to the hub: `gm onboard <path>` adds it and writes `gittem.toml` there if missing. Tools then take `project=<name>` (`gm tool list_projects` lists the names), so you can run step 6's tools on it too.
 
 ## 8. Compare with what the person uses now
 
@@ -103,7 +103,7 @@ Say plainly where gittem added nothing, or where what they have does more. Recom
 
 Say, briefly:
 - What gittem showed on this repository and their other ones, and how it compares with what they use now: a short table of area, what they use now, what gittem showed here (one example each), and your recommendation (keep theirs, use gittem's, or use both).
-- What you installed and wrote: `gm` (if you installed it), `.gittem/project.yaml`, `.mcp.json`, the hooks file if any, and `.gittem/project.yaml` in each repository you added in step 7. Suggest committing `.gittem/project.yaml` and `.mcp.json` so teammates get the same setup.
+- What you installed and wrote: `gm` (if you installed it), `gittem.toml`, `.mcp.json`, the hooks file if any, and `gittem.toml` in each repository you added in step 7. Suggest committing `gittem.toml` and `.mcp.json` so teammates get the same setup.
 - That the hub runs in the background, logging to `~/.gittem/hub.log`, and that its web GUI is at http://127.0.0.1:7420 (the first visit asks for the token in `~/.gittem/hub.token`).
 - That a new agent session picks up the MCP server and hooks. In Claude Code, they may need to approve the server in `/mcp`.
 - That a restart of the machine ends the hub, and `gm hub install` starts it at every login: **ask** whether they want that.

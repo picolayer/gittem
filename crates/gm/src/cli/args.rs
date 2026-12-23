@@ -130,7 +130,7 @@ pub(crate) enum CiWhat {
     /// (`gm verify --record --publish`) covers this job for exactly the tree CI checked out. Sets
     /// the step outputs `verified` (true or false) and `reason`, so later steps can be skipped
     /// with `if: steps.<id>.outputs.verified != 'true'`. Trusts only hubs whose keys are in
-    /// .gittem/verified-keys on the base branch. Never fails the job.
+    /// gittem.toml on the base branch. Never fails the job.
     Verified {
         /// The job's key in the workflow: `${{ github.job }}`.
         #[arg(long = "job", id = "verified_job")]
@@ -162,7 +162,7 @@ pub(crate) enum CiWhat {
         json: bool,
     },
     /// In a CI job whose tests failed: exit 0 when every test the log says failed is quarantined in
-    /// .gittem/quarantine.yaml on the base commit (a push: this commit), else 1. Quarantined
+    /// gittem.toml on the base commit (a push: this commit), else 1. Quarantined
     /// tests still run; their failures don't block.
     Quarantined {
         /// The test run's output (`-` for stdin).
@@ -173,7 +173,7 @@ pub(crate) enum CiWhat {
         base: Option<String>,
     },
     /// Tests on the CI flaky list that aren't quarantined yet, as entries for
-    /// .gittem/quarantine.yaml, each with an owner from CODEOWNERS or the test's history.
+    /// gittem.toml, each with an owner from CODEOWNERS or the test's history.
     Quarantine {
         /// Add them to the working copy's file instead of printing them.
         #[arg(long)]

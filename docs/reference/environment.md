@@ -18,7 +18,7 @@ When neither `--token` nor `GITTEM_TOKEN` is given, the commands above read `$GI
 
 | Variable | Read by | Values | Default | Meaning |
 |---|---|---|---|---|
-| `GITTEM_FETCH` | the hub | `off`, `0`, `false` or `no` | fetch | Don't fetch the long-lived branches in the background. Same as `branches: fetch: false` in [`project.yaml`](config.md#branches), for every project. `gm base --refresh` still fetches when asked |
+| `GITTEM_FETCH` | the hub | `off`, `0`, `false` or `no` | fetch | Don't fetch the long-lived branches in the background. Same as `fetch = false` under `[branches]` in [`gittem.toml`](config.md#branches), for every project. `gm base --refresh` still fetches when asked |
 | `GITTEM_DIAGNOSTICS` | the hub | `off` | on | Don't type-check and lint worktrees after each edit. `diagnostics` and `check_changes` still check when asked |
 | `GITTEM_HELPERS_MEMORY_MB` | the hub | megabytes | an eighth of the memory, 1 to 8 GB | What the type checkers and language servers the hub keeps running may hold together |
 | `GITTEM_OFFLINE` | the hub | `1` or `true` | online | Don't look up packages on public registries (licenses, versions, vulnerabilities). `gm deps` has its own `--offline` flag |
@@ -32,7 +32,7 @@ When neither `--token` nor `GITTEM_TOKEN` is given, the commands above read `$GI
 |---|---|---|---|---|
 | `GITTEM_MCP_TOOLS` | `gm mcp` | `default`, `all`, or tool names separated by commas | `default` | Which tools the agent's tool list shows. Same as `gm mcp --tools`. See [which tools an agent sees](mcp.md#which-tools-an-agent-sees) |
 | `GITTEM_VERIFY_SLOTS` | the hub | a whole number above 0 | a quarter of the cores, at least 1 | How many recorded verifications (`gm verify --record`, `verify`) the hub runs at once. The others wait their turn |
-| `GITTEM_WORKTREE_STORE` | `gm worktree`, the hub | `image` or `dir` | `image` for a checkout of 10,000 files or more | macOS: keep worktrees on a disk image or in plain folders. Wins over `store:` in [`worktrees.yaml`](config.md#worktreesyaml) |
+| `GITTEM_WORKTREE_STORE` | `gm worktree`, the hub | `image` or `dir` | `image` for a checkout of 10,000 files or more | macOS: keep worktrees on a disk image or in plain folders. Wins over `store` under `[worktrees]` in [`gittem.toml`](config.md#worktrees) |
 | `GITTEM_IMAGE_SIZE` | `gm worktree`, the hub | a size such as `500G` | `500G` | macOS: how large a worktree disk image may grow |
 | `GITTEM_SECRETS_KEYSTORE` | `gm secrets`, `gm run` | `file` | macOS: the Keychain; Linux: the Secret Service when one is running, else the file | Keep the key that encrypts the secrets store in a file (`$GITTEM_HOME/secrets/store.key`) instead. After changing it, run `gm secrets sync` again. Other systems always use the file |
 
@@ -54,7 +54,7 @@ gittem reads these and leaves them to their owners.
 | Variable | Read by | Meaning to gittem |
 |---|---|---|
 | `GITHUB_TOKEN`, `GH_TOKEN` | the hub (pull requests, CI runs, and the status `gm verify --record --publish` posts), `gm failures` (the base branch's CI) | GitHub access. Without them, gittem asks the `gh` CLI for its token |
-| `AWS_PROFILE` | `gm secrets sync` | Wins over `source.profile` in [`secrets.yaml`](config.md#secretsyaml). The other AWS SDK variables (credentials, and `AWS_REGION` when the policy sets no `region`) apply as usual |
+| `AWS_PROFILE` | `gm secrets sync` | Wins over `source.profile` in [`gittem.toml`](config.md#secrets). The other AWS SDK variables (credentials, and `AWS_REGION` when the policy sets no `region`) apply as usual |
 | `CI`, `GITHUB_ACTIONS` | `gm secrets sync` | `CI=true` or `1`, or `GITHUB_ACTIONS` set, means CI: secrets with a `skip_tags` tag sync only there |
 | `GITHUB_EVENT_PATH` | `gm ci verified`, `gm ci quarantined` | The event of a GitHub Actions job: the pull request and its base commit |
 | `GITHUB_BASE_REF`, `GITHUB_WORKFLOW_REF` | `gm ci verified` | The pull request's base branch, and the workflow file |
@@ -150,7 +150,7 @@ A job with a secrets stage runs through `gm run --stage <stage>`, so it also get
 
 ### Worktree steps and teardown
 
-Setup steps, `teardown` commands and the template build ([`worktrees.yaml`](config.md#worktreesyaml)) run with:
+Setup steps, `teardown` commands and the template build ([`gittem.toml`](config.md#worktrees)) run with:
 
 | Variable | Holds |
 |---|---|
@@ -165,21 +165,22 @@ A step with a `stage` runs through `gm run --stage <stage>` and gets that stage'
 
 A database per worktree, made on setup and dropped on removal:
 
-```yaml
-# .gittem/worktrees.yaml
-steps:
-  - name: database
-    run: createdb "shop_$GITTEM_WORKTREE_ID" || true
-    always: true
-teardown:
-  - dropdb --if-exists "shop_$GITTEM_WORKTREE_ID"
+```toml
+# gittem.toml
+[worktrees]
+teardown = ['dropdb --if-exists "shop_$GITTEM_WORKTREE_ID"']
+
+[[worktrees.steps]]
+name = "database"
+run = 'createdb "shop_$GITTEM_WORKTREE_ID" || true'
+always = true
 ```
 
 `always: true` runs the step in every new worktree. Without it, a step with no `inputs` matches the template's and is skipped.
 
 ### Local services
 
-Each service in [`services.yaml`](config.md#servicesyaml) runs with:
+Each service in [`gittem.toml`](config.md#services) runs with:
 
 | Variable | Set when | Holds |
 |---|---|---|
@@ -194,17 +195,17 @@ A service with a `stage` runs through `gm run --redact --stage <stage>` and gets
 
 A web app that finds the API in any worktree:
 
-```yaml
-# .gittem/services.yaml
-services:
-  api:
-    run: uv run uvicorn shop.api:app --port $PORT
-    port: 8000
-  web:
-    cwd: web
-    run: VITE_API_URL="http://localhost:$GITTEM_PORT_API" pnpm dev --port $PORT
-    port: 3000
-    depends_on: [api]
+```toml
+# gittem.toml
+[services.api]
+run = "uv run uvicorn shop.api:app --port $PORT"
+port = 8000
+
+[services.web]
+cwd = "web"
+run = 'VITE_API_URL="http://localhost:$GITTEM_PORT_API" pnpm dev --port $PORT'
+port = 3000
+depends_on = ["api"]
 ```
 
 In a worktree with offset 20, the API gets `PORT=8020`, and the web app gets `PORT=3020` and `GITTEM_PORT_API=8020`. `{port:api}` in `run` or `env` gives the same number without a variable.

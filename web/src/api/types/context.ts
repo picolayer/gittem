@@ -36,12 +36,12 @@ export interface NotePlaces {
 /** The check that would enforce a note on a pattern (/api/notes/check). */
 export interface NoteCheck {
   id: string
-  yaml: string
+  toml: string
   /** What breaks it today. */
   violations: number
   files: number
   advice: string
-  /** Whether it's now in .gittem/checks.yaml, turned off. */
+  /** Whether it's now in gittem.toml, turned off. */
   written: boolean
 }
 

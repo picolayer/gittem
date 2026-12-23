@@ -11,7 +11,7 @@ A gittem extension: a program that gives agents and people your team's own tools
 ## Changing it
 
 1. Add a tool to `TOOLS` in `{main}`, and a test. Say in its description when to use it, and describe each argument: the JSON schema is all a caller sees, and it becomes the flags of `gm ext run`.
-2. List what it needs in the manifest under `permissions`: hosts in `network`, names from `.gittem/secrets.yaml` in `secrets`, `repo: read` or `write`. Only secrets and events are enforced today, and a person reads the rest before trusting it.
+2. List what it needs in the manifest under `permissions`: hosts in `network`, names from `[secrets]` in `gittem.toml` in `secrets`, `repo: read` or `write`. Only secrets and events are enforced today, and a person reads the rest before trusting it.
 3. A tool that changes something others see (an order, a deploy, a message) goes in `agent.approval`:
 
    ```yaml

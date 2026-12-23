@@ -73,7 +73,7 @@ pub(super) fn copy_files(repo: &Repo, path: &Path, cfg: &Config) -> usize {
         Some(p) => p.clone(),
         // A repo whose secrets gittem manages has them in the store, for every checkout: copying
         // .env files would hand them to agents.
-        None if repo.main.join(crate::secrets::POLICY_FILE).is_file() => Vec::new(),
+        None if crate::config::has(&repo.main, crate::config::Section::Secrets) => Vec::new(),
         None => steps::DEFAULT_COPY.iter().map(|s| s.to_string()).collect(),
     };
     if patterns.is_empty() {
