@@ -87,12 +87,12 @@ gittem reads this from tracked files, your own config files and the environment.
 
 **Any program you run can write to the cache**, agents included, and a build in another worktree uses what it finds there. sccache doesn't sign its entries. So an agent that is meant to do harm could plant a compiled crate that your next build links in. The same agent can already change `~/.cargo`, where the sources are. What to do about it:
 
-- The folder can only be opened by your user, and the server listens on a socket inside it, not on a port others on the machine can reach.
+- The folder can only be opened by your user, and the server listens on a socket inside it, not on a port others on the machine can reach. An sccache too old for that, or a cache folder with a very long path, gets a local port instead, which others on the machine can reach.
 - Teammates never get anything from it. The [shared cache](team.md#shared-cache) signs its entries, and is separate.
 - Build what you release without it, in CI or with `gm cache off`. If you don't trust what a session did, delete `sccache/` and `ccache/` in it: that costs only time.
 - An agent in a sandbox that can't write to `~/.gittem` can't use the cache, and can't plant anything in it.
 
-**Secrets.** A crate can compile an environment variable into its output (`env!`), and that output would stay in the cache. So `gm run` leaves the cache out when the command gets secrets, and so do setup steps, services and jobs with a `stage`. A CMake folder configured with the cache compiles without it there. gittem starts sccache's server with an almost empty environment, so it doesn't hold a token from the command that happened to come first. After the server has stopped for lack of work, sccache itself may start the next one, and that one has the environment of the build that needed it.
+**Secrets.** A crate can compile an environment variable into its output (`env!`), and that output would stay in the cache. So `gm run` leaves gittem's cache out when the command gets secrets (a compiler wrapper you set yourself stays), and so do setup steps, services and jobs with a `stage`. A CMake folder configured with the cache compiles without it there. gittem starts sccache's server with an almost empty environment, so it doesn't hold a token from the command that happened to come first. After the server has stopped for lack of work, sccache itself may start the next one, and that one has the environment of the build that needed it.
 
 ## How much it saves
 

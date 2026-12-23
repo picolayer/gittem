@@ -363,13 +363,25 @@ pub fn without(c: &mut std::process::Command) {
     let (user, _) = load(&home);
     for tool in TOOLS {
         let d = dir(&home, &user, tool);
-        let folder = if tool == Tool::Sccache { "SCCACHE_DIR" } else { "CCACHE_DIR" };
-        if std::env::var_os(folder).is_some_and(|x| x == d.as_os_str()) {
+        if from_us(tool, &d, &|k| std::env::var(k).ok()) {
             for k in vars(tool, Path::new(""), &d, SIZE, &[]).keys() {
                 c.env_remove(k);
             }
         }
     }
+}
+
+/// Whether these variables are gittem's: they name its folder, or its script. The folder alone
+/// isn't enough, since the settings can have changed after the shell got them.
+fn from_us(tool: Tool, dir: &Path, env: &dyn Fn(&str) -> Option<String>) -> bool {
+    let (folder, launchers): (&str, &[&str]) = match tool {
+        Tool::Sccache => ("SCCACHE_DIR", &["RUSTC_WRAPPER"]),
+        Tool::Ccache => ("CCACHE_DIR", &["CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER"]),
+    };
+    let script = |v: &&str| {
+        env(v).is_some_and(|f| std::fs::read_to_string(f).is_ok_and(|t| t.contains("\n# Written by gittem")))
+    };
+    env(folder).is_some_and(|x| Path::new(&x) == dir) || launchers.iter().any(script)
 }
 
 /// The cache's folder, for this user only: what's in it ends up in other worktrees' programs.

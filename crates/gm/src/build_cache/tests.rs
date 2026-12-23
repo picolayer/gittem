@@ -173,6 +173,23 @@ fn debug_objects_and_builds_with_secrets_skip_ccache() {
     assert_eq!(run("-O2", None), "-O2 a b.c\n", "CMake remembers the launcher where the variables aren't set");
 }
 
+/// `gm cache env` ran in this shell, then the folder in the settings changed.
+#[cfg(unix)]
+#[test]
+fn a_shells_old_cache_is_still_recognized() {
+    let t = Tmp::new("old", &[("own/sccache", "#!/bin/sh\nexec \"$@\"\n")]);
+    let (old, now) = (t.0.join("old"), t.0.join("now"));
+    for tool in TOOLS {
+        let w = wrapper(tool, Path::new("/usr/bin/true"), &old).unwrap();
+        let set = vars(tool, &w, &old, SIZE, &[]);
+        assert!(from_us(tool, &old, &|k| set.get(k).cloned()));
+        assert!(from_us(tool, &now, &|k| set.get(k).cloned()), "{}", tool.name());
+    }
+    let theirs = t.0.join("own/sccache").display().to_string();
+    assert!(!from_us(Tool::Sccache, &now, &|k| (k == "RUSTC_WRAPPER").then(|| theirs.clone())));
+    assert!(!from_us(Tool::Sccache, &now, &no_env));
+}
+
 #[test]
 fn checkouts_are_remembered_while_they_exist() {
     let t = Tmp::new("roots", &[("a/x", ""), ("b/x", "")]);
