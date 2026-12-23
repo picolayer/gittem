@@ -197,7 +197,7 @@ pub struct Answer {
     pub ms: u64,
 }
 
-type DocsCache = Arc<Mutex<HashMap<String, (u64, Arc<crate::docs::DocIndex>)>>>;
+pub type DocsCache = Arc<Mutex<HashMap<String, (u64, Arc<crate::docs::DocIndex>)>>>;
 
 /// A checkout's notes as read for one index and one state of its notes files.
 struct NotesSlot {

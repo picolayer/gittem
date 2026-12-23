@@ -329,30 +329,9 @@ impl Hub {
                 self.emit_checks(p);
                 // Contracts and the service map take ~1.5 s on a large repo: build them now, off
                 // the request path, so impact analysis and the Services page answer at once.
-                let warm = idx.clone();
-                let (docs, pid) = (self.context.docs_cache(), p.id.clone());
-                std::thread::spawn(move || {
-                    // What agents' hooks read first: the full-text index and the docs' references.
-                    warm.warm_text();
-                    super::context::docs_for(&docs, &pid, &warm.root, warm.indexed_at);
-                    warm.imports();
-                    warm.topology();
-                    warm.design();
-                    let root = warm.root.clone();
-                    warm.derived("rules", || {
-                        crate::rules::scan_with(&root, Some(&*warm)).ok().and_then(|r| serde_json::to_value(r).ok())
-                    });
-                    warm.derived("deadcode", || serde_json::to_value(crate::deadcode::analyze(&warm)).ok());
-                    warm.derived("comments", || serde_json::to_value(crate::comments::analyze(&warm)).ok());
-                    warm.derived("mcp", || {
-                        crate::rules::scan_mcp(&root).ok().and_then(|r| serde_json::to_value(r).ok())
-                    });
-                    warm.derived("checks:tree", || {
-                        crate::checks::run(&root, crate::checks::Mode::Tree, None)
-                            .ok()
-                            .and_then(|r| serde_json::to_value(&r).ok())
-                    });
-                });
+                let docs = self.context.docs_cache();
+                let (project, warm) = (p.clone(), idx.clone());
+                std::thread::spawn(move || warm_up(&project, &warm, &docs));
                 Ok(idx)
             }
             Err(e) => {
@@ -410,6 +389,35 @@ impl Hub {
                 }
             }
         });
+    }
+}
+
+/// Computes what pages and hooks read from a new index, in the order they need it. Stops when a
+/// newer index takes its place: each one kept alive for this is a whole index in memory, and
+/// edits in quick succession would pile them up.
+fn warm_up(project: &Project, idx: &CodeIndex, docs: &super::context::DocsCache) {
+    fn json<T: serde::Serialize>(r: anyhow::Result<T>) -> Option<serde_json::Value> {
+        serde_json::to_value(r.ok()?).ok()
+    }
+    let root = &idx.root;
+    let steps: [&dyn Fn(); 10] = [
+        // What agents' hooks read first: the full-text index and the docs' references.
+        &|| idx.warm_text(),
+        &|| _ = super::context::docs_for(docs, &project.id, root, idx.indexed_at),
+        &|| _ = idx.imports(),
+        &|| _ = idx.topology(),
+        &|| _ = idx.design(),
+        &|| _ = idx.derived("rules", || json(crate::rules::scan_with(root, Some(idx)))),
+        &|| _ = idx.derived("deadcode", || json(Ok(crate::deadcode::analyze(idx)))),
+        &|| _ = idx.derived("comments", || json(Ok(crate::comments::analyze(idx)))),
+        &|| _ = idx.derived("mcp", || json(crate::rules::scan_mcp(root))),
+        &|| _ = idx.derived("checks:tree", || json(crate::checks::run(root, crate::checks::Mode::Tree, None))),
+    ];
+    for step in steps {
+        if !project.index().is_some_and(|now| std::ptr::eq(&*now, idx)) {
+            return;
+        }
+        step();
     }
 }
 
