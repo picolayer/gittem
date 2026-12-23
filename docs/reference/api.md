@@ -4,9 +4,9 @@ The hub (`gm hub`) serves the web GUI and this API on `127.0.0.1:7420` by defaul
 
 ## Auth
 
-Every `/api/*` route needs the hub token, in one of two places:
-- the header `Authorization: Bearer <token>`
-- the query string `?token=<token>`, for clients that can't set headers, such as `EventSource`. Prefer the header: URLs end up in logs.
+Every `/api/*` route needs the hub token in the header `Authorization: Bearer <token>`.
+
+URLs end up in logs, so `?token=<token>` works for two routes only, those a browser opens without being able to set a header: `GET /api/events` (`EventSource`) and `GET /api/nodes/connect` (a WebSocket; nodes of gm 0.1 connect this way). Prefer the header there too. Every other route answers `401` and says to use the header.
 
 How the GUI gets the token:
 1. The hub prints a URL like `http://127.0.0.1:7420/?token=...`.
@@ -168,7 +168,7 @@ interface Symbol {
 | GET | `/api/deadcode?project=` | Unused code, see [Dead code](#dead-code-apideadcode) |
 | GET | `/api/context-quality?project=` | Context quality score, see [Context quality](#context-quality-apicontext-quality) |
 | GET | `/api/nodes/connect` | WebSocket that nodes (`gm node`) connect to. Not for clients. |
-| GET | `/api/events?token=` | SSE stream |
+| GET | `/api/events` | SSE stream |
 
 Every `/api/code/*` route and `/api/repo/snapshot` take an optional `?project=<id>`; without it they use the default project, so clients older than projects keep working. Unknown project → `404`, no projects → `503`.
 

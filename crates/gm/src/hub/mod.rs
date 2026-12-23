@@ -260,26 +260,33 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
 }
 
 async fn auth(State(hub): State<SharedHub>, req: Request, next: Next) -> Response {
-    let header_ok = req
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .map(|t| constant_eq(t, &hub.token))
-        .unwrap_or(false);
-    let query_ok = req
-        .uri()
-        .query()
-        .map(|q| {
-            q.split('&').filter_map(|kv| kv.split_once('=')).any(|(k, v)| k == "token" && constant_eq(v, &hub.token))
-        })
-        .unwrap_or(false);
-    if header_ok || query_ok {
-        next.run(req).await
-    } else {
-        (StatusCode::UNAUTHORIZED, axum::Json(serde_json::json!({ "error": "missing or invalid token" })))
-            .into_response()
+    match authorized(&req, &hub.token) {
+        Ok(()) => next.run(req).await,
+        Err(why) => (StatusCode::UNAUTHORIZED, axum::Json(serde_json::json!({ "error": why }))).into_response(),
     }
+}
+
+/// Whether a request has the hub's token, in a header. An address ends up in logs, histories and
+/// messages, so one with `?token=` opens only a stream: a browser's EventSource and WebSocket
+/// can't send a header, and nodes and GUI pages of gm 0.1 connect that way.
+fn authorized(req: &Request, token: &str) -> Result<(), &'static str> {
+    let bearer = req.headers().get(header::AUTHORIZATION).and_then(|v| v.to_str().ok());
+    if bearer.and_then(|v| v.strip_prefix("Bearer ")).is_some_and(|t| constant_eq(t, token)) {
+        return Ok(());
+    }
+    let mut query = req.uri().query().unwrap_or("").split('&').filter_map(|kv| kv.split_once('='));
+    if !query.any(|(k, v)| k == "token" && constant_eq(v, token)) {
+        return Err("missing or invalid token");
+    }
+    // Without /api where this runs, inside the nested router.
+    let path = req.uri().path();
+    let path = path.strip_prefix("/api").unwrap_or(path);
+    if req.method() == axum::http::Method::GET && matches!(path, "/events" | "/nodes/connect") {
+        return Ok(());
+    }
+    Err(
+        "send the token in a header, `Authorization: Bearer <token>`: `?token=` opens only the GUI, /api/events and /api/nodes/connect",
+    )
 }
 
 fn constant_eq(a: &str, b: &str) -> bool {
@@ -368,6 +375,37 @@ pub fn context_quality_inputs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_token_in_the_address_opens_only_streams() {
+        let ask = |method: &str, uri: &str, header: Option<&str>| {
+            let mut r = Request::builder().method(method).uri(uri);
+            if let Some(h) = header {
+                r = r.header("authorization", h);
+            }
+            authorized(&r.body(Body::empty()).unwrap(), "hub-token")
+        };
+        for (method, uri) in [("GET", "/projects"), ("POST", "/jobs"), ("POST", "/events"), ("GET", "/events")] {
+            assert_eq!(ask(method, uri, Some("Bearer hub-token")), Ok(()), "{method} {uri}");
+            assert!(ask(method, uri, Some("Bearer hub-tokem")).is_err() && ask(method, uri, None).is_err());
+        }
+        for uri in ["/events?token=hub-token", "/nodes/connect?a=b&token=hub-token"] {
+            assert_eq!(ask("GET", uri, None), Ok(()), "{uri}");
+            assert!(ask("GET", &uri.replace("hub-token", "other"), None).is_err());
+        }
+        for (method, path) in [
+            ("GET", "/projects"),
+            ("POST", "/jobs"),
+            ("POST", "/events"),
+            ("GET", "/events/"),
+            ("GET", "/code/file"),
+            ("DELETE", "/nodes/connect"),
+            ("POST", "/secrets/approvals/1"),
+        ] {
+            let why = ask(method, &format!("{path}?token=hub-token"), None).unwrap_err();
+            assert!(why.contains("Authorization: Bearer"), "{method} {path}: {why}");
+        }
+    }
 
     #[tokio::test]
     async fn another_site_cant_frame_the_gui() {

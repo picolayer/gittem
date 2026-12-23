@@ -6,6 +6,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::http::{Request, header::AUTHORIZATION};
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
@@ -51,11 +52,7 @@ pub async fn run(args: NodeArgs) -> anyhow::Result<()> {
         labels: args.labels,
         caps: vec![crate::protocol::CAP_JOB_SECRETS.into()],
     };
-    let ws_url = format!(
-        "{}/api/nodes/connect?token={}",
-        hub.replacen("http://", "ws://", 1).replacen("https://", "wss://", 1),
-        args.token
-    );
+    let request = connect_request(&hub, &args.token)?;
     let ctx = Ctx {
         hub_http: hub.clone(),
         token: args.token.clone(),
@@ -67,7 +64,7 @@ pub async fn run(args: NodeArgs) -> anyhow::Result<()> {
 
     let mut backoff = 1;
     loop {
-        match session(&ws_url, &hello, ctx.clone()).await {
+        match session(request.clone(), &hello, ctx.clone()).await {
             Ok(()) => {
                 println!("disconnected from hub, reconnecting…");
                 backoff = 1;
@@ -80,6 +77,15 @@ pub async fn run(args: NodeArgs) -> anyhow::Result<()> {
     }
 }
 
+/// The request that opens the socket to the hub, with the token where no log of addresses has it.
+fn connect_request(hub: &str, token: &str) -> anyhow::Result<Request<()>> {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let ws = hub.replacen("http://", "ws://", 1).replacen("https://", "wss://", 1);
+    let mut r = format!("{ws}/api/nodes/connect").into_client_request()?;
+    r.headers_mut().insert(AUTHORIZATION, format!("Bearer {token}").parse()?);
+    Ok(r)
+}
+
 struct Ctx {
     hub_http: String,
     token: String,
@@ -89,8 +95,8 @@ struct Ctx {
     cancels: Cancels,
 }
 
-async fn session(url: &str, hello: &NodeHello, ctx: Arc<Ctx>) -> anyhow::Result<()> {
-    let (ws, _) = tokio_tungstenite::connect_async(url).await?;
+async fn session(request: Request<()>, hello: &NodeHello, ctx: Arc<Ctx>) -> anyhow::Result<()> {
+    let (ws, _) = tokio_tungstenite::connect_async(request).await?;
     let (mut sink, mut stream) = ws.split();
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<NodeMsg>();
     out_tx.send(NodeMsg::Hello(hello.clone()))?;
@@ -418,4 +424,15 @@ fn walk_files(dir: &std::path::Path) -> Vec<u64> {
         }
     }
     sizes
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_token_isnt_in_the_address() {
+        let r = super::connect_request("https://hub.example:7420", "hub-token").unwrap();
+        assert_eq!(r.uri(), "wss://hub.example:7420/api/nodes/connect");
+        assert_eq!(r.headers()["authorization"], "Bearer hub-token");
+        assert!(r.headers().contains_key("sec-websocket-key"));
+    }
 }
