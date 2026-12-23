@@ -394,6 +394,10 @@ mod tests {
     /// from the command line (`gm tool`); every command the server runs exists.
     #[test]
     fn the_command_line_and_the_mcp_server_offer_the_same() {
+        crate::cli::help::tests::on_a_main_stack(both_offer_the_same);
+    }
+
+    fn both_offer_the_same() {
         use clap::CommandFactory;
         let mut cli = Vec::new();
         commands(&crate::Cli::command(), "", &mut cli);

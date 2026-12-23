@@ -207,7 +207,12 @@ fn a_command_works_without_the_password() {
         // Ctrl-C in psql sends a cancel request, on a connection of its own.
         let t = std::time::Instant::now();
         let c = psql_command(&url, "select pg_sleep(20)").stderr(std::process::Stdio::piped()).spawn().unwrap();
-        std::thread::sleep(Duration::from_millis(700));
+        // On a busy machine psql takes a while to get that far.
+        let running = "select count(*) from pg_stat_activity where state = 'active' and query = 'select pg_sleep(20)'";
+        while psql(&url, running).1 != "1" && t.elapsed().as_secs() < 8 {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let t = std::time::Instant::now();
         // SAFETY: a signal to the psql started here.
         unsafe { libc::kill(c.id() as i32, libc::SIGINT) };
         let why = String::from_utf8_lossy(&c.wait_with_output().unwrap().stderr).to_string();
