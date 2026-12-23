@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::{Item, Request, list, relative};
 use crate::index::CodeIndex;
-use crate::testruns::Run;
+use crate::testruns::{Run, folder};
 use crate::text::hash;
 
 /// Code the session edited after its last test command, and the tests that use it (X12): no
@@ -57,12 +57,16 @@ pub(super) fn untested(
 
 /// Before a test run: the tests in its selection known to be flaky here.
 pub(super) fn flaky_before(root: &Path, req: &Request, items: &mut Vec<Item>) {
-    let flaky = crate::testruns::flaky(root);
+    let cmd = req.command.as_deref().unwrap_or("");
+    let cwd = req.cwd.as_deref().map(PathBuf::from).unwrap_or_else(|| root.to_path_buf());
+    // The tests of the folder the command runs them in, which may be another checkout's.
+    let Some(ran) = folder::of(cmd, &cwd) else { return };
+    let Some(root) = folder::code(root, &ran) else { return };
+    let flaky = crate::testruns::flaky(&root);
     if flaky.is_empty() {
         return;
     }
-    let cmd = req.command.as_deref().unwrap_or("");
-    let cwd_rel = req.cwd.as_deref().and_then(|c| relative(root, c)).unwrap_or_default();
+    let cwd_rel = relative(&root, &ran.to_string_lossy()).unwrap_or_default();
     let pytest = crate::testruns::pytest_selection(cmd, &cwd_rel);
     let is_go = cmd.contains("go test");
     let is_cargo = cmd.contains("cargo test") || cmd.contains("cargo nextest");
@@ -133,7 +137,7 @@ pub(super) fn tested(project: &Path, root: &Path, req: &Request, items: &mut Vec
         });
     }
     if let Some(run) = r.run.as_ref().filter(|x| !x.failed.is_empty()) {
-        whose(project, root, run, items);
+        whose(project, r.elsewhere.as_deref().unwrap_or(root), run, items);
     }
     r.run
 }
@@ -254,3 +258,6 @@ pub(super) fn flaky_here(idx: &CodeIndex, root: &Path, rel: &str, items: &mut Ve
         });
     }
 }
+
+#[cfg(test)]
+mod tests;

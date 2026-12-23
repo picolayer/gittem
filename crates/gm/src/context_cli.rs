@@ -21,7 +21,7 @@ pub mod setup;
 mod shell;
 
 pub use setup::{hooks_file, install};
-pub(crate) use shell::is_test_command;
+pub(crate) use shell::{is_test_command, test_runner};
 
 use hooks::hook;
 

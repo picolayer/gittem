@@ -906,7 +906,7 @@ Whether failing tests are your change's, before you debug them. Each failing tes
 |---|---|
 | this machine (`environment`) | Its output says this machine lacks something the run needs: a service it connects to (`connection refused`), Docker, a free port, a program, Playwright's browsers, an environment variable, an installed package, or a GNU tool where this machine has BSD's |
 | flaky (`flaky`) | It failed and passed on the same code here ([flaky tests](#flaky-tests)) or in CI ([`gm ci flaky`](#gm-ci-flaky)), or it's in `.gittem/quarantine.yaml` |
-| fails on the base too (`base`) | It failed on an unchanged checkout of the base commit (or the base branch's tip) here, or the base branch's newest CI run failed it, with that run |
+| fails on the base too (`base`) | It failed on an unchanged checkout of the base commit (or the base branch's tip) here, or the base branch's newest CI run failed it, with that run. Never for a test whose name isn't on the base |
 | this change's (`introduced`) | It passed on an unchanged checkout of the base commit here; or, from CI only, every run on the base commit passed. CI doesn't list the tests it passed, so that one assumes CI runs the test, and says so; `--baseline` checks it |
 | not checked on the base yet (`unknown`) | Nothing says yet |
 

@@ -65,7 +65,7 @@ The data folder is `$GITTEM_HOME`, or `~/.gittem` when it isn't set (see [enviro
 | `cache/` | Parse cache (`parse/`), dependency lookups (`deps/`), base diagnostics (`diag/`), the base's CI (`base-ci/`), flaky lists (`ci-flaky/`), and the shared build cache (`cas/`, `ac/`) | It's a cache: deleting it costs time, not settings |
 | `ci-logs/` | Downloaded CI logs | It's a cache |
 | `coverage/` | Coverage results per repository | No |
-| `testruns/` | Test runs gittem saw, per repository, for flaky tests and `gm failures` | No |
+| `testruns/` | Test runs gittem saw, per repository, for flaky tests and `gm failures`. Those an older gittem kept without knowing which checkout they ran in only count for how long tests take | No |
 | `node/<name>/` | A node's project snapshots | No |
 | `state/hook-stash/` | Context held between two hook calls (Gemini CLI) | No |
 

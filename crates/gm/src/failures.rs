@@ -16,6 +16,7 @@
 mod baseline;
 mod ci;
 mod env;
+mod exists;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -131,6 +132,9 @@ pub struct Evidence<'a> {
     pub quarantine: &'a crate::quarantine::Quarantine,
     /// Failing tests whose output says this machine lacks something.
     pub environment: &'a BTreeMap<String, String>,
+    /// Whether a commit has a test, None when that can't be told. Asked only before saying that a
+    /// test fails there.
+    pub exists: &'a dyn Fn(&str, &str) -> Option<bool>,
 }
 
 /// Label each failing test: see the module doc for the order the evidence counts in.
@@ -184,12 +188,23 @@ pub fn label(base: Option<&Base>, failing: &[String], ev: &Evidence) -> Vec<Labe
             }
         });
         if let (Some((label, r)), Some(b)) = (here, base) {
+            if label == Label::Base && (ev.exists)(&r.head, test) == Some(false) {
+                l(new_here(test), format!("{} has no test of that name", b.names(&r.head)), None);
+                continue;
+            }
             let verb = if label == Label::Base { "failed" } else { "passed" };
             l(label, format!("it {verb} on {} here {}", b.names(&r.head), testruns::ago(r.at)), None);
             continue;
         }
         if let Some(r) = ev.ci.and_then(|c| c.failing(test)) {
             let branch = ev.ci.map(|c| c.branch.as_str()).unwrap_or("");
+            // CI runs newer commits of the branch than the one the change started from.
+            if let Some(b) = base
+                && [&b.commit, &b.tip].iter().all(|c| (ev.exists)(c, test) == Some(false))
+            {
+                l(new_here(test), format!("`{}` has no test of that name", b.name), None);
+                continue;
+            }
             l(
                 Label::Base,
                 format!("CI on `{branch}` failed it: `{}` at `{}` ({})", r.workflow, r.sha, r.date),
@@ -211,6 +226,12 @@ pub fn label(base: Option<&Base>, failing: &[String], ev: &Evidence) -> Vec<Labe
         l(Label::Unknown, String::new(), None);
     }
     out
+}
+
+/// What a failing test that the base doesn't have is: new with this change. A Rust test may be
+/// made by a macro, which says its name nowhere, so that one stays unknown.
+fn new_here(test: &str) -> Label {
+    if test.contains("::") && !test.contains(".py::") { Label::Unknown } else { Label::Introduced }
 }
 
 /// The failing tests with their labels, and what was measured against.
@@ -315,7 +336,15 @@ fn gather(
     let runs = testruns::runs(root);
     let ci_flaky = crate::cireport::cached(project);
     let quarantine = crate::quarantine::trusted(root).0;
-    let ev = Evidence { runs: &runs, ci: base_ci, ci_flaky: ci_flaky.as_ref(), quarantine: &quarantine, environment };
+    let exists = |commit: &str, test: &str| exists::on_commit(root, commit, test);
+    let ev = Evidence {
+        runs: &runs,
+        ci: base_ci,
+        ci_flaky: ci_flaky.as_ref(),
+        quarantine: &quarantine,
+        environment,
+        exists: &exists,
+    };
     let failures = label(base.as_ref(), failing, &ev);
     let mut notes = Vec::new();
     if let Some(e) = base_ci.and_then(|c| c.error.as_ref()) {
@@ -402,7 +431,7 @@ mod tests {
         let mut changed = run(5, &b, &["t/flaky"], &[]);
         changed.tree = "with-changes".into();
         let runs = vec![
-            run(1, &b, &["t/broken"], &["t/mine", "t/flaky"]),
+            run(1, &b, &["t/broken", "t/new"], &["t/mine", "t/flaky"]),
             run(2, &c, &["t/tip"], &[]),
             // The same code twice: once failed, once passed.
             changed.clone(),
@@ -432,11 +461,19 @@ mod tests {
                 why: None,
             }],
         };
-        let failing: Vec<String> = ["t/db", "t/q", "t/flaky", "t/broken", "t/tip", "t/mine", "t/ci-red", "t/other"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        let ev = Evidence { runs: &runs, ci: Some(&ci), ci_flaky: None, quarantine: &q, environment: &env };
+        let failing: Vec<String> =
+            ["t/db", "t/q", "t/flaky", "t/broken", "t/tip", "t/mine", "t/ci-red", "t/other", "t/new"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect();
+        let ev = Evidence {
+            runs: &runs,
+            ci: Some(&ci),
+            ci_flaky: None,
+            quarantine: &q,
+            environment: &env,
+            exists: &|_, t| (t == "t/new").then_some(false),
+        };
         let l = label(Some(&base), &failing, &ev);
         let got: Vec<(&str, Label)> = l.iter().map(|l| (l.test.as_str(), l.label)).collect();
         assert_eq!(
@@ -450,6 +487,7 @@ mod tests {
                 ("t/mine", Label::Introduced),
                 ("t/ci-red", Label::Base),
                 ("t/other", Label::Unknown),
+                ("t/new", Label::Introduced),
             ]
         );
         assert!(l[4].why.contains("`origin/main`'s tip `ccccccc`"), "{}", l[4].why);
@@ -466,7 +504,14 @@ mod tests {
             }],
             ..Default::default()
         };
-        let ev = Evidence { runs: &[], ci: Some(&green), ci_flaky: None, quarantine: &q, environment: &env };
+        let ev = Evidence {
+            runs: &[],
+            ci: Some(&green),
+            ci_flaky: None,
+            quarantine: &q,
+            environment: &env,
+            exists: &|_, t| (t == "t/new").then_some(false),
+        };
         assert_eq!(label(Some(&base), &["t/x".to_string()], &ev)[0].label, Label::Introduced);
     }
 }

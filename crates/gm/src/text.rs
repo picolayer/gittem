@@ -40,6 +40,20 @@ pub struct ShellCommand {
     pub piped: bool,
     /// It was sent to the background with a lone `&`.
     pub background: bool,
+    pub joined: Joined,
+    /// The subshells it's in, outermost first, each by the number of its first command.
+    pub subshells: Vec<usize>,
+}
+
+/// How a command follows the one before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Joined {
+    /// Whatever that one did: the first command, or after `;`, `&`, `|` or a newline.
+    Then,
+    /// `&&`: only when it succeeded.
+    And,
+    /// `||`: only when it failed.
+    Or,
 }
 
 /// A command line's simple commands, split at unquoted `|`, `;`, `&` and newlines, with quotes and
@@ -47,7 +61,7 @@ pub struct ShellCommand {
 /// `$(…)` and other redirections aren't interpreted.
 pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
     let (mut out, mut cmd, mut word) = (Vec::<ShellCommand>::new(), Vec::new(), None::<String>);
-    let (mut piped, mut prev) = (false, '\0');
+    let (mut piped, mut prev, mut joined) = (false, '\0', Joined::Then);
     // Open parentheses: a subshell's holds the number of its first command, `$(` and the like None.
     let mut parens: Vec<Option<usize>> = Vec::new();
     // The first command of the subshell that just closed: a `&` after it is for all of them.
@@ -123,16 +137,16 @@ pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
                 word.get_or_insert_with(String::new).push(c);
             }
             // The end of a subshell; any other `)` (`$(…)`, a `case` label) is part of its word.
-            ')' if parens.pop().flatten().is_some_and(|first| {
-                group = Some(first);
-                true
-            }) =>
-            {
+            ')' if parens.last().copied().flatten().is_some() => {
                 cmd.extend(word.take());
                 if !cmd.is_empty() {
-                    out.push(ShellCommand { words: std::mem::take(&mut cmd), piped, background: false });
+                    let subshells = parens.iter().flatten().copied().collect();
+                    let words = std::mem::take(&mut cmd);
+                    out.push(ShellCommand { words, piped, background: false, joined, subshells });
                 }
+                group = parens.pop().flatten();
             }
+            ')' if parens.pop().is_some() => word.get_or_insert_with(String::new).push(c),
             '|' | ';' | '&' | '\n' => {
                 cmd.extend(word.take());
                 // What follows a subshell can only be its redirections: `(npm run dev) >log &`.
@@ -141,9 +155,11 @@ pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
                     cmd.clear();
                 }
                 // A lone `&` ends a command that runs in the background; `&&` and `|&` don't.
+                let blank = cmd.is_empty() && group.is_none();
                 let background = c == '&' && prev != '&' && prev != '|' && it.peek() != Some(&'&');
                 if !cmd.is_empty() {
-                    out.push(ShellCommand { words: std::mem::take(&mut cmd), piped, background });
+                    let subshells = parens.iter().flatten().copied().collect();
+                    out.push(ShellCommand { words: std::mem::take(&mut cmd), piped, background, joined, subshells });
                 } else if background {
                     let first = group.unwrap_or(out.len().saturating_sub(1));
                     out[first..].iter_mut().for_each(|c| c.background = true);
@@ -152,6 +168,13 @@ pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
                 if !(c == '&' && prev == '|') {
                     piped = c == '|' && prev != '|' && it.peek() != Some(&'|');
                 }
+                joined = match (prev, c) {
+                    ('&', '&') => Joined::And,
+                    ('|', '|') => Joined::Or,
+                    // A line may break after `&&` and `||`.
+                    (_, '\n') if blank => joined,
+                    _ => Joined::Then,
+                };
                 if c == '\n' {
                     for (delim, tabs) in std::mem::take(&mut heredocs) {
                         loop {
@@ -172,7 +195,8 @@ pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
     }
     cmd.extend(word.take());
     if !cmd.is_empty() && group.is_none() {
-        out.push(ShellCommand { words: cmd, piped, background: false });
+        let subshells = parens.iter().flatten().copied().collect();
+        out.push(ShellCommand { words: cmd, piped, background: false, joined, subshells });
     }
     out
 }
@@ -364,6 +388,14 @@ mod tests {
         assert_eq!(read("(make | tail -3)\nls &"), ["make", "tail -3", "ls &"]);
         assert_eq!(read("echo $(date) a(b) & x"), ["echo $(date) a(b) &", "x"]);
         assert_eq!(read("dnf) dnf install -y git ;;"), ["dnf) dnf install -y git"]);
+        let how = |l: &str| shell_commands(l).into_iter().map(|c| (c.joined, c.subshells)).collect::<Vec<_>>();
+        use Joined::{And, Or, Then};
+        assert_eq!(how("a && b || c; d"), [(Then, vec![]), (And, vec![]), (Or, vec![]), (Then, vec![])]);
+        assert_eq!(how("a &&\n b\nc | d"), [(Then, vec![]), (And, vec![]), (Then, vec![]), (Then, vec![])]);
+        assert_eq!(
+            how("a && (b; (c) && d) && e"),
+            [(Then, vec![]), (And, vec![1]), (Then, vec![1, 2]), (And, vec![1]), (And, vec![])]
+        );
         assert_eq!(shell_commands("grep x <<< \"a & b\"")[0].words, ["grep", "x", "a & b"]);
     }
 }

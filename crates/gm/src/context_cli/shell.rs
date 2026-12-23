@@ -167,48 +167,63 @@ pub(crate) fn is_test_command(cmd: &str) -> bool {
     commands(cmd).iter().any(|words| {
         let w: Vec<&str> =
             words.iter().map(String::as_str).skip_while(|x| x.contains('=') && !x.starts_with('-')).collect();
-        let base = |i: usize| w.get(i).map(|p| p.rsplit('/').next().unwrap_or(p)).unwrap_or("");
-        // Wrappers: `uv run pytest`, `python -m pytest`, `npx vitest`, `bundle exec rspec`, `gm run -- …`.
-        let mut i = 0;
-        loop {
-            match (base(i), base(i + 1)) {
-                ("uv" | "poetry" | "pdm" | "hatch" | "rye" | "pipenv", "run") | ("bundle", "exec") => i += 2,
-                ("timeout", d) if d.starts_with(|c: char| c.is_ascii_digit()) => i += 2,
-                ("npx" | "bunx" | "pnpx" | "time" | "nice" | "env", _) => i += 1,
-                ("gm", "run") => i += if base(i + 2) == "--" { 3 } else { 2 },
-                (p, "-m") if p.starts_with("python") => i += 2,
-                _ => break,
-            }
-            if i >= w.len() {
-                return false;
-            }
-        }
-        let (a, b, c) = (base(i), base(i + 1), base(i + 2));
-        matches!(
-            a,
-            "pytest"
-                | "py.test"
-                | "jest"
-                | "vitest"
-                | "mocha"
-                | "ava"
-                | "rspec"
-                | "phpunit"
-                | "tox"
-                | "nox"
-                | "unittest"
-                | "ctest"
-                | "nextest"
-        ) || (matches!(a, "cargo") && matches!(b, "test" | "nextest"))
-            || (matches!(
-                a,
-                "go" | "dotnet" | "deno" | "bun" | "mix" | "swift" | "gradle" | "./gradlew" | "mvn" | "sbt" | "zig"
-            ) && b == "test")
-            || (matches!(a, "npm" | "pnpm" | "yarn")
-                && (b == "test" || b == "t" || (b == "run" && c.starts_with("test")) || b.starts_with("test")))
-            || (a == "make" && b.starts_with("test"))
-            || (a == "gm" && matches!(b, "test" | "coverage"))
+        test_runner(&w).is_some()
     })
+}
+
+/// The test command in a simple command's words, without what runs it (`uv run`, `npx`), when it
+/// is one.
+pub(crate) fn test_runner<'a, 'b>(w: &'b [&'a str]) -> Option<&'b [&'a str]> {
+    let base = |i: usize| w.get(i).map(|p| p.rsplit('/').next().unwrap_or(p)).unwrap_or("");
+    // Wrappers: `uv run pytest`, `python -m pytest`, `npx vitest`, `bundle exec rspec`, `gm run -- …`.
+    let mut i = 0;
+    loop {
+        match (base(i), base(i + 1)) {
+            ("uv" | "poetry" | "pdm" | "hatch" | "rye" | "pipenv", "run") | ("bundle", "exec") => i += 2,
+            ("timeout", d) if d.starts_with(|c: char| c.is_ascii_digit()) => i += 2,
+            ("nice", "-n") => i += 3,
+            ("npx" | "bunx" | "pnpx" | "time" | "nice" | "env", _) => i += 1,
+            ("gm", "run") => i += if base(i + 2) == "--" { 3 } else { 2 },
+            (p, "-m") if p.starts_with("python") => i += 2,
+            _ => break,
+        }
+        if i >= w.len() {
+            return None;
+        }
+    }
+    // Where it runs, before what it does: `pnpm -C web test`, `make -C app test`.
+    let mut j = i + 1;
+    while matches!(base(i), "cargo" | "go" | "make" | "npm" | "pnpm" | "yarn")
+        && w.get(j).is_some_and(|x| matches!(*x, "-C" | "--dir" | "--directory" | "--prefix" | "--cwd"))
+    {
+        j += 2;
+    }
+    let (a, b, c) = (base(i), base(j), base(j + 1));
+    let is = matches!(
+        a,
+        "pytest"
+            | "py.test"
+            | "jest"
+            | "vitest"
+            | "mocha"
+            | "ava"
+            | "rspec"
+            | "phpunit"
+            | "tox"
+            | "nox"
+            | "unittest"
+            | "ctest"
+            | "nextest"
+    ) || (matches!(a, "cargo") && matches!(b, "test" | "nextest"))
+        || (matches!(
+            a,
+            "go" | "dotnet" | "deno" | "bun" | "mix" | "swift" | "gradle" | "./gradlew" | "mvn" | "sbt" | "zig"
+        ) && b == "test")
+        || (matches!(a, "npm" | "pnpm" | "yarn")
+            && (b == "test" || b == "t" || (b == "run" && c.starts_with("test")) || b.starts_with("test")))
+        || (a == "make" && b.starts_with("test"))
+        || (a == "gm" && matches!(b, "test" | "coverage"));
+    is.then(|| &w[i..])
 }
 
 /// Whether a command line only reads: each of its commands is a reader (`grep`, `cat`, `sed -n`,
@@ -353,6 +368,9 @@ mod tests {
             "CI=1 bundle exec rspec spec/a_spec.rb",
             "make test-fast",
             "timeout 600 cargo nextest run",
+            "nice -n 15 cargo test",
+            "pnpm -C web test",
+            "make -C app test",
         ] {
             assert!(is_test_command(yes), "{yes}");
         }

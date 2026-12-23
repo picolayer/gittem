@@ -18,6 +18,7 @@ use std::process::Stdio;
 
 use serde::{Deserialize, Serialize};
 
+pub mod folder;
 mod output;
 use output::{go_filtered, js_file, js_filtered};
 pub use output::{js_selection, parse, pytest_selection, timing};
@@ -25,9 +26,15 @@ pub use output::{js_selection, parse, pytest_selection, timing};
 /// Runs kept: the newest, by line.
 const KEEP_RUNS: usize = 2000;
 
+/// How runs are kept. Those before 1 were kept for the checkout an agent was in, even when its
+/// command ran the tests of another: they say how long tests take, and nothing about any code.
+const VERSION: u8 = 1;
+
 /// One run of tests, as recorded.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Run {
+    #[serde(default)]
+    pub v: u8,
     pub at: u64,
     /// The code the run saw: see the module doc.
     pub tree: String,
@@ -209,7 +216,7 @@ pub fn tree_id(root: &Path) -> Option<(String, String)> {
 /// ran (the newest 30): their total time over their total tests, so long runs weigh most. With how
 /// many runs that is.
 pub fn per_test_secs(root: &Path) -> Option<(f64, usize)> {
-    let timed: Vec<(f64, usize)> = runs(root)
+    let timed: Vec<(f64, usize)> = kept(root)
         .into_iter()
         .rev()
         .filter_map(|r| r.secs.zip(r.cases))
@@ -227,7 +234,12 @@ fn dir(root: &Path) -> PathBuf {
     crate::sysdetect::gittem_dir().join("testruns").join(&blake3::hash(repo.as_bytes()).to_hex()[..20])
 }
 
+/// The runs that say something about the code they ran on, oldest first.
 pub fn runs(root: &Path) -> Vec<Run> {
+    kept(root).into_iter().filter(|r| r.v >= VERSION).collect()
+}
+
+fn kept(root: &Path) -> Vec<Run> {
     std::fs::read_to_string(dir(root).join("runs.jsonl"))
         .unwrap_or_default()
         .lines()
@@ -239,20 +251,32 @@ pub fn runs(root: &Path) -> Vec<Run> {
 #[derive(Debug, Default)]
 pub struct Recorded {
     pub run: Option<Run>,
+    /// The top of the checkout the run is about, when that isn't the one it was started from.
+    pub elsewhere: Option<PathBuf>,
     /// Tests that passed in this run after failing in the run before it on this same code: the
     /// failure that may still be being fixed was chance.
     pub flaky_passed: Vec<Flaky>,
 }
 
-/// Record a run of `cmd` in `cwd` (inside `root`) that printed `output`. Nothing is kept when the
-/// output says nothing about any test.
+/// Record a run of `cmd`, started in `cwd` of the checkout `root`, that printed `output`: for the
+/// checkout its tests ran in. Nothing is kept when the output says nothing about any test, or when
+/// it isn't sure which code of this repository ran.
 pub fn record(root: &Path, cwd: &Path, cmd: &str, output: &str, source: &str) -> Recorded {
     let p = parse(output);
     if !says_something(&p) {
         return Recorded::default();
     }
-    let Some((tree, head)) = tree_id(root) else { return Recorded::default() };
-    keep(Ran { store: root, code: root, tree, head }, cwd, cmd, output, p, source)
+    let Some(ran) = folder::of(cmd, cwd) else { return Recorded::default() };
+    let Some(code) = folder::code(root, &ran) else { return Recorded::default() };
+    let Some((tree, head)) = tree_id(&code) else { return Recorded::default() };
+    let at = Ran { store: &code, code: &code, tree, head };
+    if code == root {
+        return keep(at, cwd, &ran, cmd, output, p, source);
+    }
+    // Started elsewhere: kept so that it can run again from its own folder.
+    let cmd = folder::tests_only(cmd);
+    let r = keep(at, &ran, &ran, &cmd, output, p, source);
+    Recorded { elsewhere: Some(code), ..r }
 }
 
 /// Record a run on an unchanged checkout of `commit` at `code` (a snapshot outside the
@@ -271,7 +295,8 @@ pub fn record_clean(
         return Recorded::default();
     }
     let at = Ran { store, code, tree: clean_tree_id(commit), head: commit.to_string() };
-    keep(at, cwd, cmd, output, p, source)
+    let ran = folder::of(cmd, cwd).unwrap_or_else(|| cwd.to_path_buf());
+    keep(at, cwd, &ran, cmd, output, p, source)
 }
 
 fn says_something(p: &Parsed) -> bool {
@@ -288,25 +313,26 @@ struct Ran<'a> {
     head: String,
 }
 
-fn keep(at: Ran, cwd: &Path, cmd: &str, output: &str, p: Parsed, source: &str) -> Recorded {
+/// Keep a run started in `cwd` whose tests ran in `ran`.
+fn keep(at: Ran, cwd: &Path, ran: &Path, cmd: &str, output: &str, p: Parsed, source: &str) -> Recorded {
     let pytest_finished = p.runner == "pytest" && p.complete;
     let canon = at.code.canonicalize().unwrap_or_else(|_| at.code.to_path_buf());
     let rel_of = |abs: &Path| -> String {
         let a = abs.canonicalize().unwrap_or_else(|_| abs.to_path_buf());
         a.strip_prefix(&canon).map(|x| x.to_string_lossy().to_string()).unwrap_or_default()
     };
-    let cwd_rel = rel_of(cwd);
+    let (cwd_rel, ran_rel) = (rel_of(cwd), rel_of(ran));
     // pytest ids are relative to its rootdir: make them repo-relative.
     let js = matches!(p.runner, "vitest" | "jest");
     let base = if p.runner == "pytest" {
-        p.rootdir.as_ref().map(|r| rel_of(Path::new(r))).unwrap_or_else(|| cwd_rel.clone())
+        p.rootdir.as_ref().map(|r| rel_of(Path::new(r))).unwrap_or_else(|| ran_rel.clone())
     } else if js {
-        cwd_rel.clone()
+        ran_rel.clone()
     } else {
         String::new()
     };
     let fix = |id: &String| if base.is_empty() { id.clone() } else { format!("{base}/{id}") };
-    let selected = if pytest_finished { pytest_selection(cmd, &cwd_rel) } else { None };
+    let selected = if pytest_finished { pytest_selection(cmd, &ran_rel) } else { None };
     if p.failed.is_empty() && p.passed.is_empty() && selected.is_none() && p.ok_pkgs.is_empty() {
         return Recorded::default();
     }
@@ -314,6 +340,7 @@ fn keep(at: Ran, cwd: &Path, cmd: &str, output: &str, p: Parsed, source: &str) -
     let environment =
         crate::failures::environment(at.code, output, &p.failed).into_iter().map(|(id, why)| (fix(&id), why)).collect();
     let run = Run {
+        v: VERSION,
         at: crate::sysdetect::now_ms(),
         tree: at.tree,
         head: at.head,
@@ -346,11 +373,8 @@ fn keep(at: Ran, cwd: &Path, cmd: &str, output: &str, p: Parsed, source: &str) -
         all.drain(..all.len() - KEEP_RUNS);
         let text: String = all.iter().filter_map(|r| serde_json::to_string(r).ok()).map(|l| l + "\n").collect();
         let _ = std::fs::write(&file, text);
-    } else if let Ok(line) = serde_json::to_string(&run) {
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
-            let _ = writeln!(f, "{line}");
-        }
+    } else {
+        append(at.store, &run);
     }
     let flaky = flaky_in(&all);
     let before = all.iter().rev().skip(1).find(|r| r.tree == run.tree);
@@ -359,7 +383,16 @@ fn keep(at: Ran, cwd: &Path, cmd: &str, output: &str, p: Parsed, source: &str) -
         .filter(|f| passed_in(&run, &f.id) && before.is_some_and(|b| b.failed.contains(&f.id)))
         .cloned()
         .collect();
-    Recorded { flaky_passed: passed_now, run: Some(run) }
+    Recorded { flaky_passed: passed_now, run: Some(run), elsewhere: None }
+}
+
+/// Add a run to those kept for the repository at `store`.
+pub(crate) fn append(store: &Path, run: &Run) {
+    use std::io::Write;
+    let file = std::fs::OpenOptions::new().create(true).append(true).open(dir(store).join("runs.jsonl"));
+    if let (Ok(mut f), Ok(line)) = (file, serde_json::to_string(run)) {
+        let _ = writeln!(f, "{line}");
+    }
 }
 
 /// Whether `run` shows `id` passing: named, or implied by its selection or its package.

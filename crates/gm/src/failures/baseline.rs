@@ -46,6 +46,12 @@ pub fn run_on_base(root: &Path, base: &Base, from: &Run, tests: &[String], limit
     let snap = crate::diagnostics::snapshot_in(root, &base.commit, "tests", false)?;
     let dir = if cwd.is_empty() { snap.clone() } else { snap.join(&cwd) };
     anyhow::ensure!(dir.is_dir(), "`{cwd}` isn't a folder on the base commit");
+    // A `cd` in it may lead out of the snapshot, to code that isn't the base's.
+    let inside = |d: PathBuf| snap.canonicalize().is_ok_and(|s| d.starts_with(s));
+    anyhow::ensure!(
+        crate::testruns::folder::of(&command, &dir).is_some_and(inside),
+        "it isn't sure that `{command}` would run in the snapshot of the base"
+    );
     let mut c = Command::new("sh");
     c.arg("-c")
         .arg(format!("exec 2>&1\n{command}"))

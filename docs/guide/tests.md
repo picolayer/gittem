@@ -143,7 +143,7 @@ Before debugging a failing test, `gm failures` says whose it is. Each failing te
 |---|---|
 | this machine | its output says this machine lacks something the run needs: a service it connects to, Docker, a free port, a program, Playwright's browsers, an environment variable, an installed package, or a GNU tool where this machine has BSD's |
 | flaky | it failed and passed on the same code here or in CI, or it's in `.gittem/quarantine.yaml` |
-| fails on the base too | it failed on an unchanged checkout of the base commit here, or the base branch's newest CI run failed it |
+| fails on the base too | it failed on an unchanged checkout of the base commit here, or the base branch's newest CI run failed it. Never for a test the base doesn't have |
 | this change's | it passed on the base commit here; or, from CI alone, every run on the base commit passed |
 | not checked on the base yet | nothing says yet |
 
