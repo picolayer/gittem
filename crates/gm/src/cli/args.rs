@@ -50,6 +50,12 @@ pub(crate) enum ResourcesCmd {
     Start { name: String },
     /// Stop it now, whoever started it.
     Stop { name: String },
+    /// How much of this machine's memory the hub may take, and how it keeps to it.
+    Memory {
+        /// The new setting (people only): `auto`, a size (`2GB`) or a part of this machine's
+        /// memory (`10%`). Over it, gittem moves what it can to disk.
+        setting: Option<String>,
+    },
 }
 
 #[derive(clap::Subcommand)]

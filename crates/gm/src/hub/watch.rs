@@ -426,6 +426,11 @@ fn due_reindex(hub: &SharedHub, reindexing: &Arc<Mutex<HashSet<String>>>, todo: 
             reindexing.lock().unwrap().remove(&id);
             continue;
         };
+        // Its index is built from the files as they are when someone asks for it.
+        if p.asleep() && !p.building() {
+            reindexing.lock().unwrap().remove(&id);
+            continue;
+        }
         let (h, busy) = (hub.clone(), reindexing.clone());
         std::thread::spawn(move || {
             let t = Instant::now();
@@ -515,7 +520,7 @@ impl Watching {
             p.handle.watched_at.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
             // An index whose walk began before the watch may have missed edits made in
             // between: catch up with an incremental build (one not begun yet will see them).
-            if p.handle.index().is_some() || p.handle.status() == "indexing" {
+            if p.handle.loaded().is_some() || p.handle.status() == "indexing" {
                 todo.src.entry(p.id.clone()).or_insert((now, now, 1));
             }
         } else if self.cant_watch.insert(p.root.clone()) {

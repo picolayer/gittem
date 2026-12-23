@@ -8,11 +8,14 @@ less memory and no more time. For changes to how the index is stored.
 Works on a copy of the repository (in --work), with a commit and an uncommitted edit made the same
 way each time.
 
+With --old-memory and --new-memory the hubs get a `memory` setting (`256 MB`, `4 GB`), so one binary
+can be compared with itself given more and less.
+
 One hub runs at a time, the binaries in turn for --rounds rounds, so other work on the machine
 slows both alike. A round takes a cold index, about a thousand queries of every kind the index
 answers (--reps times; the first pass fills what is made on first use and isn't timed), one-file
-reindexes, and a second start from the parse cache. Memory is what `footprint` says on macOS and
-/proc on Linux, once the hub has settled after each of these, and at its peaks.
+reindexes, and a second start from the parse cache. Memory is the allocator's dirty pages on
+macOS and /proc on Linux, once the hub has settled after each of these, and at its peaks.
 
 CPU time is the hub's, per kind of query, the lowest of the rounds.
 
@@ -120,7 +123,13 @@ class Hub:
             out = subprocess.run(["footprint", str(self.p.pid)], capture_output=True, text=True).stdout
             unit = {"KB": 1 / 1024, "MB": 1, "GB": 1024, "B": 1 / 1048576}
             get = lambda k: next((round(float(m[1]) * unit[m[2]]) for m in [re.search(k + r": ([\d.]+) (\w+)", out)] if m), 0)
-            return get("phys_footprint"), get("phys_footprint_peak")
+            # The footprint misses pages used again after they were given back, so what is now is the
+            # allocator's dirty and swapped pages.
+            zones = subprocess.run(["vmmap", "--summary", str(self.p.pid)], capture_output=True, text=True).stdout
+            size = lambda t: float(t[:-1]) * {"K": 1 / 1024, "M": 1, "G": 1024}[t[-1]]
+            heap = [l.split() for l in zones.splitlines() if l.startswith("DefaultMallocZone")]
+            now = round(sum(size(l[3]) + size(l[4]) for l in heap)) or get("phys_footprint")
+            return now, max(now, get("phys_footprint_peak"))
         s = Path(f"/proc/{self.p.pid}/status").read_text()
         return tuple(int(re.search(k + r":\s+(\d+)", s)[1]) // 1024 for k in ("VmRSS", "VmHWM"))
 
@@ -217,9 +226,11 @@ def reindexes(hub, victim, times):
     return out
 
 
-def one_run(gm, repo, port, work, queries, victim, reps):
+def one_run(gm, repo, port, work, queries, victim, reps, memory=None):
     """A round of one binary: what it measured, its times by kind of query, and its answers."""
     home, r, times, answers, cpu = fresh_home(work), {}, {}, [], {}
+    if memory:
+        (home / "resources.yaml").write_text(f"memory: {memory}\n")
     try:
         hub = Hub(gm, repo, home, port)
         try:
@@ -272,6 +283,8 @@ def main():
     ap.add_argument("--new", required=True)
     ap.add_argument("--repo", required=True)
     ap.add_argument("--work", required=True, help="folder for the copy, the hubs' state and differing answers")
+    ap.add_argument("--old-memory", help="`memory` setting of the old binary's hub")
+    ap.add_argument("--new-memory", help="`memory` setting of the new binary's hub")
     ap.add_argument("--rounds", type=int, default=2, help="rounds of each binary")
     ap.add_argument("--reps", type=int, default=3, help="times each query is asked in a round; the first isn't timed")
     ap.add_argument("--port", type=int, default=7466)
@@ -286,7 +299,8 @@ def main():
     runs, times, cpu, first, differ = {"old": [], "new": []}, {}, {}, None, {}
     for n in range(a.rounds):
         for w in ("old", "new") if n % 2 == 0 else ("new", "old"):
-            r, took, used, answers, queries, victim = one_run(gms[w], repo, a.port, work, queries, victim, a.reps)
+            r, took, used, answers, queries, victim = one_run(gms[w], repo, a.port, work, queries, victim, a.reps,
+                                                             a.old_memory if w == "old" else a.new_memory)
             runs[w].append(r)
             for kind, ms in took.items():
                 times.setdefault(kind, {}).setdefault(w, []).extend(ms)

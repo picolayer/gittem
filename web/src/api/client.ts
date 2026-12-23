@@ -65,6 +65,7 @@ import type {
   ExtensionLogEntry,
   ExtensionsView,
   ResourcesView,
+  HubMemory,
   ReadyView,
   DiagnosticsState,
   FailuresView,
@@ -598,6 +599,12 @@ export const api = {
       method: "DELETE",
     }),
   resources: () => request<ResourcesView>("/api/resources"),
+  memory: () => request<HubMemory>("/api/memory"),
+  setMemory: (memory: string) =>
+    request<HubMemory>("/api/memory", {
+      method: "PUT",
+      body: JSON.stringify({ memory }),
+    }),
   /** A person starts or stops one; gittem stops what it started when no session uses it. */
   resourceAction: (name: string, action: "start" | "stop") =>
     request<{ text: string }>(`/api/resources/${q(name)}/${action}`, {

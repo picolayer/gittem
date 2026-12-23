@@ -56,26 +56,9 @@ impl Pack {
     pub fn read(&self, key: &Key) -> Option<Vec<u8>> {
         let &(start, len) = self.at.get(key)?;
         let mut buf = vec![0; len as usize];
-        read_at(self.file.as_ref()?, &mut buf, start).ok()?;
+        crate::files::read_at(self.file.as_ref()?, &mut buf, start).ok()?;
         Some(buf)
     }
-}
-
-#[cfg(unix)]
-fn read_at(f: &File, buf: &mut [u8], at: u64) -> std::io::Result<()> {
-    std::os::unix::fs::FileExt::read_exact_at(f, buf, at)
-}
-
-#[cfg(windows)]
-fn read_at(f: &File, buf: &mut [u8], at: u64) -> std::io::Result<()> {
-    let mut done = 0;
-    while done < buf.len() {
-        match std::os::windows::fs::FileExt::seek_read(f, &mut buf[done..], at + done as u64)? {
-            0 => return Err(std::io::ErrorKind::UnexpectedEof.into()),
-            n => done += n,
-        }
-    }
-    Ok(())
 }
 
 /// The pack's name: the origin remote normalized (`github.com/org/repo`), so worktrees and

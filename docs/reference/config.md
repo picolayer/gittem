@@ -835,10 +835,11 @@ size: 10G
 
 ## resources.yaml
 
-In the data folder (`$GITTEM_HOME/resources.yaml`), one per machine: the resources gittem may start for agents' commands, and when it stops them. Unknown keys are errors. The [resources guide](../guide/resources.md) explains leases.
+In the data folder (`$GITTEM_HOME/resources.yaml`), one per machine: how much memory the hub may use, the resources gittem may start for agents' commands, and when it stops them. Unknown keys are errors. The [resources guide](../guide/resources.md) explains leases.
 
 ```yaml
 # ~/.gittem/resources.yaml
+memory: 2 GB
 idle_minutes: 15
 resources:
   docker:
@@ -856,6 +857,7 @@ resources:
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `memory` | `auto`, a size (`800 MB`, `2 GB`) or a part of the machine's memory (`10%`) | `auto` | How much memory the hub may use. `auto`: an eighth of the machine's memory, 512 MB at least and 1 GB at most. The least you can set is 256 MB. [What more or less changes](../guide/system.md#memory) |
 | `idle_minutes` | number | `15` | How long a session may go without using a resource before its lease ends |
 | `resources` | map of name to resource | the built-in ones found installed (`docker`, `podman`) | Changes to built-in resources, and resources of your own |
 

@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{err, locate_checkout, request_agent};
+use crate::hub::memory::Memory;
 use crate::hub::state::SharedHub;
 use crate::resources::{Manage, View, Who};
 
@@ -98,6 +99,38 @@ pub(super) async fn resources(State(hub): State<SharedHub>) -> Response {
         }
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
+}
+
+/// What the hub may take of this machine's memory, what it takes, and how it keeps each index.
+pub(super) async fn memory(State(hub): State<SharedHub>) -> Response {
+    let v = hub.memory.view(&hub.projects());
+    let mut out = json!(v);
+    out["text"] = Memory::text(&v).into();
+    Json(out).into_response()
+}
+
+#[derive(Deserialize)]
+pub(super) struct MemoryBody {
+    memory: String,
+}
+
+pub(super) async fn set_memory(
+    State(hub): State<SharedHub>,
+    headers: HeaderMap,
+    Json(b): Json<MemoryBody>,
+) -> Response {
+    if let Some(a) = request_agent(&headers) {
+        return err(StatusCode::FORBIDDEN, format!("how much memory gittem may take is a person's choice ({a} asked)"));
+    }
+    let setting = b.memory.trim();
+    let set = crate::resources::Allowance::parse(setting, crate::hub::memory::machine())
+        .and_then(|_| crate::resources::set_memory(&crate::sysdetect::gittem_dir(), setting));
+    if let Err(e) = set {
+        return err(StatusCode::BAD_REQUEST, e);
+    }
+    hub.memory.setting_changed();
+    hub.emit("resources", &json!({ "memory": setting }));
+    memory(State(hub)).await
 }
 
 fn yes() -> bool {

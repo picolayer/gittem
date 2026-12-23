@@ -333,6 +333,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
             let need = || if s("name").is_empty() { Err(anyhow::anyhow!("name is required")) } else { Ok(()) };
             match s("action").as_str() {
                 "" | "list" => c.get("/resources").await?,
+                "memory" => c.get("/memory").await?,
                 "need" => {
                     need()?;
                     let cwd = local_root().map(|p| p.display().to_string());
@@ -342,7 +343,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                     need()?;
                     c.post(&format!("/resources/{name}/{a}"), json!({})).await?
                 }
-                a => anyhow::bail!("unknown action `{a}`: list, need, start or stop"),
+                a => anyhow::bail!("unknown action `{a}`: list, need, start, stop or memory"),
             }
         }
         "local_services" => {

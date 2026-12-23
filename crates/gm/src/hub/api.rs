@@ -60,7 +60,7 @@ use local_services::{local_service_action, local_service_logs, local_services};
 use nodes::{cancel_job, create_job, job, jobs, node_connect, nodes};
 use projects::{add_project, projects, reindex_project, remove_project};
 use repo::{repo_snapshot, repo_sync};
-use resources::{need as resource_need, ran as resource_ran, resources};
+use resources::{memory, need as resource_need, ran as resource_ran, resources, set_memory};
 use rules::{checks, comments, deadcode, generators, known_violations, mcp_configs, rules, run_checks};
 use secrets::{secrets_sync, secrets_view};
 use verify::{base_impact, verified_get, verify_record};
@@ -165,6 +165,7 @@ pub fn router() -> Router<SharedHub> {
         .route("/effects/{id}/done", post(effect_done))
         .route("/cache/builds", get(build_caches).post(switch_build_cache))
         .route("/resources", get(resources))
+        .route("/memory", get(memory).put(set_memory))
         .route("/resources/{name}/need", post(resource_need))
         .route("/resources/{name}/ran", post(resource_ran))
         .route("/resources/{name}/{action}", post(resources::action))

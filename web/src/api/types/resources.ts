@@ -62,3 +62,28 @@ export interface BuildCaches {
   config_file: string
   text: string
 }
+
+/** How one project's index is kept in the hub's memory. */
+export interface ProjectMemory {
+  id: string
+  name: string
+  /** Where its files' text is; null: the index isn't in memory. */
+  text: "memory" | "disk" | null
+  /** Unloaded to save memory, until someone asks for it. */
+  asleep: boolean
+  unused_ms: number
+}
+
+/** What the hub may take of its machine's memory (`gm resources memory`). */
+export interface HubMemory {
+  /** `auto`, a size (`2 GB`) or a part of the machine's memory (`10%`). */
+  setting: string
+  allowed_mb: number
+  used_mb: number
+  machine_mb: number
+  /** It needs more than it may use, with nothing left to give up. */
+  over: boolean
+  projects: ProjectMemory[]
+  error: string | null
+  text: string
+}

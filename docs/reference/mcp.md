@@ -1166,10 +1166,12 @@ A service the agent starts runs under agent rules for secrets, and its output is
 
 | Parameter | Type | |
 |---|---|---|
-| `action` | string | `list` (default), `need`, `start`, `stop` |
-| `name` | string | the resource, such as `docker`, for every action but `list` |
+| `action` | string | `list` (default), `need`, `start`, `stop`, `memory` |
+| `name` | string | the resource, such as `docker`, for `need`, `start` and `stop` |
 
 `need` starts the resource if it isn't running and waits up to 2 minutes until it's ready, then returns `{name, title, known, ready, started, starting, waited_ms, text}`. Agents with hooks rarely need it: the hook does this before `docker`, `docker compose`, `kind` and the like.
+
+`memory` returns [what the hub may use of the machine's memory](../guide/system.md#memory), what it uses, and how each project's index is kept. Only a person can change it.
 
 ### `list_nodes`
 

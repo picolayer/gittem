@@ -1031,7 +1031,10 @@ gm resources [list] [--json]          each resource, its state and its leases
 gm resources need NAME [--wait SECS]  start it if it isn't running, and wait until it's ready (default 180 s)
 gm resources start NAME               start it now; gittem stops it again when no session uses it
 gm resources stop NAME                stop it now, whoever started it
+gm resources memory [SETTING]         what the hub may use of this machine's memory, or set it
 ```
+
+`memory` takes `auto`, a size (`2GB`) or a part of the machine's memory (`10%`), and counts from then on, without a restart. Only a person can change it; agents can read it. See [memory](../guide/system.md#memory).
 
 `need` exits 0 once the resource is ready and 1 if it isn't ready within `--wait`. Agents run it when their hook refused a command because the engine was still starting.
 

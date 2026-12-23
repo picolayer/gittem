@@ -22,8 +22,15 @@ pub async fn run(cmd: Option<ResourcesCmd>, as_json: bool, hub: String, token: O
         Some(ResourcesCmd::Stop { name }) => {
             h.post(&format!("/resources/{}/stop", urlencode(name)), json!({ "by": "cli" })).await?
         }
+        Some(ResourcesCmd::Memory { setting: None }) => h.get("/memory").await?,
+        Some(ResourcesCmd::Memory { setting: Some(s) }) => {
+            if let Some(a) = crate::secrets::detect_agent() {
+                anyhow::bail!("how much memory gittem may take is a person's choice ({a} detected): ask yours");
+            }
+            h.put("/memory", json!({ "memory": s })).await?
+        }
     };
-    if let Some(e) = v["error"].as_str() {
+    if let Some(e) = v["error"].as_str().filter(|_| v["allowed_mb"].is_null()) {
         anyhow::bail!("{e}");
     }
     if as_json {

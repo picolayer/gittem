@@ -1080,8 +1080,10 @@ The `local_service` event on `/api/events` carries a `status` whenever a service
 | `POST /api/resources/{name}/ran` | `{session}`: after the command; the hub reads what runs in the resource, and what was created since the session asked counts as agents'. |
 | `POST /api/resources/{name}/start` | `{by: "cli" \| "gui"}`: start it now → `{text}` |
 | `POST /api/resources/{name}/stop` | `{by}`: stop it now, whoever started it → `{text}` |
+| `GET /api/memory` | What the hub may use of its machine's memory: `{setting, allowed_mb, used_mb, machine_mb, over, projects:[{id, name, text, asleep, unused_ms}], error, text}`. A project's `text` says where its files' text is: `memory` or `disk`; null when its index isn't in memory. `over`: the projects in use need more than allowed. |
+| `PUT /api/memory` | `{memory: "auto" \| "2 GB" \| "10%"}`: set it, for a person only → the same as `GET` |
 
-The `resources` event on `/api/events` says the list changed.
+The `resources` event on `/api/events` says the list or the memory setting changed.
 
 ## MCP tools (`gm mcp`)
 

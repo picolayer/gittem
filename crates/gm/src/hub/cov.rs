@@ -103,7 +103,7 @@ fn toolchain_for(hub: &SharedHub, project: &str, root: &Path) -> crate::toolchai
     let langs = hub
         .project(Some(project))
         .ok()
-        .and_then(|p| p.index().map(|i| i.summary().languages.into_iter().collect()))
+        .and_then(|p| p.summary().map(|s| s.languages.into_iter().collect()))
         .unwrap_or_default();
     crate::toolchain::resolve(root, &langs)
 }

@@ -31,6 +31,7 @@ use parse::parse_with;
 use parsed::SymId;
 pub use parsed::{Parsed, Sym};
 pub(crate) use parsed::{Raw, RawSym, put_varint, unzigzag, zigzag};
+pub use text::{Keep, Sizes};
 
 pub const STOP_NAMES: &[&str] = &[
     "new", "get", "set", "len", "main", "test", "self", "Self", "this", "init", "run", "default", "from", "into",
@@ -787,6 +788,19 @@ impl CodeIndex {
     /// Warm the full-text index `explore` uses, so the first question doesn't pay for it.
     pub fn warm_text(&self) {
         let _ = self.text_index();
+    }
+
+    /// What the files' text takes in memory.
+    pub fn text_sizes(&self) -> Sizes {
+        self.files
+            .iter()
+            .map(|f| f.text.sizes())
+            .fold(Sizes::default(), |a, b| Sizes { now: a.now + b.now, all: a.all + b.all })
+    }
+
+    /// Moves the files' text to disk or back. Later indexes share the texts of unchanged files.
+    pub fn keep_text(&self, how: Keep) -> std::io::Result<()> {
+        text::keep_all(self.files.iter().map(|f| &f.text), how)
     }
 
     pub fn has_file(&self, path: &str) -> bool {

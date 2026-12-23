@@ -206,7 +206,7 @@ pub(super) async fn attention(State(hub): State<SharedHub>, Query(q): Query<Proj
     );
     // A part that is null for now, as against one there is nothing to say about: a repository that
     // isn't on GitHub has no pull requests however often the GUI asks.
-    let indexing = p.index().is_none() && p.status() != "error";
+    let indexing = !p.indexed() && p.status() != "error";
     let mut pending: Vec<&str> = Vec::new();
     for (part, late) in [
         ("dead_code", dead.is_err() || indexing),

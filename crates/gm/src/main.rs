@@ -100,8 +100,15 @@ fn read_or_stdin(file: &std::path::Path) -> anyhow::Result<String> {
     std::fs::read_to_string(file).map_err(|e| anyhow::anyhow!("reading {}: {e}", file.display()))
 }
 
+fn main() -> std::process::ExitCode {
+    if std::env::args_os().nth(1).is_some_and(|a| a == "hub") {
+        hub::memory::start();
+    }
+    start()
+}
+
 #[tokio::main]
-async fn main() -> std::process::ExitCode {
+async fn start() -> std::process::ExitCode {
     match run().await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {

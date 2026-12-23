@@ -65,4 +65,6 @@ export interface Project {
   status: ProjectStatus
   error: string | null
   summary: CodeSummary | null
+  /** Its index was unloaded to save memory, and comes back when asked for. */
+  asleep?: boolean
 }

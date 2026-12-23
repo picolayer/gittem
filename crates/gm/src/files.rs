@@ -47,6 +47,44 @@ pub fn create_atomic<T>(path: &Path, write: impl FnOnce(std::fs::File) -> std::i
     made.ok_or_else(|| std::io::Error::other("nothing written"))
 }
 
+#[cfg(unix)]
+/// Fills `buf` from the file, starting at byte `at`. Any number of readers can do so at once.
+pub fn read_at(f: &std::fs::File, buf: &mut [u8], at: u64) -> std::io::Result<()> {
+    std::os::unix::fs::FileExt::read_exact_at(f, buf, at)
+}
+
+#[cfg(windows)]
+pub fn read_at(f: &std::fs::File, buf: &mut [u8], at: u64) -> std::io::Result<()> {
+    let mut done = 0;
+    while done < buf.len() {
+        match std::os::windows::fs::FileExt::seek_read(f, &mut buf[done..], at + done as u64)? {
+            0 => return Err(std::io::ErrorKind::UnexpectedEof.into()),
+            n => done += n,
+        }
+    }
+    Ok(())
+}
+
+/// A new file in `dir` that is gone when it is closed, however the program ends, and that no other
+/// user can open.
+pub fn unnamed(dir: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::create_dir_all(dir)?;
+    let tmp = temp_for(&dir.join("unnamed"));
+    let mut o = std::fs::File::options();
+    o.read(true).write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    #[cfg(windows)]
+    {
+        const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+        std::os::windows::fs::OpenOptionsExt::custom_flags(&mut o, FILE_FLAG_DELETE_ON_CLOSE);
+    }
+    let f = o.open(&tmp)?;
+    #[cfg(unix)]
+    std::fs::remove_file(&tmp)?;
+    Ok(f)
+}
+
 /// [`write_atomic`] for a file someone else keeps (an agent's settings): its permissions stay.
 pub fn write_keeping_mode(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let Ok(m) = std::fs::metadata(path) else { return write_atomic(path, bytes) };

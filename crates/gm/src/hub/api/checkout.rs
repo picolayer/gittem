@@ -114,7 +114,7 @@ pub(super) async fn tools(State(hub): State<SharedHub>, Query(q): Query<DiagQuer
     let langs = hub
         .project(Some(&project))
         .ok()
-        .and_then(|p| p.index().map(|i| i.summary().languages.into_iter().collect()))
+        .and_then(|p| p.summary().map(|s| s.languages.into_iter().collect()))
         .unwrap_or_default();
     match tokio::task::spawn_blocking(move || crate::toolchain::resolve(&root, &langs)).await {
         Ok(t) => Json(t).into_response(),

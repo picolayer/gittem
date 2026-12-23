@@ -19,7 +19,9 @@ pub struct Project {
     pub name: String,
     pub path: PathBuf,
     pub added_at: u64,
-    index: RwLock<Option<Arc<CodeIndex>>>,
+    index: RwLock<Held>,
+    /// When something last asked for the index (ms).
+    used_at: AtomicU64,
     status: Mutex<(&'static str, Option<String>)>,
     /// One build at a time, so a later build starts from an earlier one's result and an older
     /// build can't replace a newer one.
@@ -29,6 +31,15 @@ pub struct Project {
     pending: Mutex<BTreeMap<String, u64>>,
     /// When the watcher began watching the checkout (ms); 0 while it isn't.
     pub watched_at: AtomicU64,
+}
+
+/// A project's index.
+enum Held {
+    /// Not built yet.
+    None,
+    Here(Arc<CodeIndex>),
+    /// Dropped to save memory (`hub/memory.rs`), and built again when it is asked for.
+    Asleep(Box<Summary>),
 }
 
 /// Pending files tracked by name; past this, only that there are more.
@@ -41,7 +52,8 @@ impl Project {
             name,
             path,
             added_at,
-            index: RwLock::new(None),
+            index: RwLock::new(Held::None),
+            used_at: AtomicU64::new(now_ms()),
             status: Mutex::new(("pending", None)),
             build: Mutex::new(()),
             building: AtomicBool::new(false),
@@ -49,8 +61,91 @@ impl Project {
             watched_at: AtomicU64::new(0),
         })
     }
+    /// The index, to answer something. One that was dropped to save memory is built again first,
+    /// from the parse cache: that takes a moment, and the answer is complete.
     pub fn index(&self) -> Option<Arc<CodeIndex>> {
-        self.index.read().unwrap().clone()
+        self.used_at.store(now_ms(), Ordering::Relaxed);
+        if !self.asleep() {
+            return self.loaded();
+        }
+        // On a thread that serves requests, the others go on elsewhere.
+        match tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor()) {
+            Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(|| self.wake()),
+            _ => self.wake(),
+        }
+    }
+
+    /// The index if it is in memory, for work that doesn't need one now: this isn't a use of it.
+    pub fn loaded(&self) -> Option<Arc<CodeIndex>> {
+        match &*self.index.read().unwrap() {
+            Held::Here(i) => Some(i.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn asleep(&self) -> bool {
+        matches!(&*self.index.read().unwrap(), Held::Asleep(_))
+    }
+
+    /// Whether there is an index, in memory or not.
+    pub fn indexed(&self) -> bool {
+        !matches!(&*self.index.read().unwrap(), Held::None)
+    }
+
+    pub fn summary(&self) -> Option<Summary> {
+        match &*self.index.read().unwrap() {
+            Held::None => None,
+            Held::Here(i) => Some(i.summary()),
+            Held::Asleep(s) => Some((**s).clone()),
+        }
+    }
+
+    /// How long ago something asked for the index (ms).
+    pub fn unused_ms(&self) -> u64 {
+        now_ms().saturating_sub(self.used_at.load(Ordering::Relaxed))
+    }
+
+    /// Drops the index from memory until it is asked for, unless it is being built or was used in
+    /// the last `unused` ms. Whether it did.
+    pub fn sleep(&self, unused: u64) -> bool {
+        let Ok(_one) = self.build.try_lock() else { return false };
+        let mut held = self.index.write().unwrap();
+        let Held::Here(i) = &*held else { return false };
+        if self.unused_ms() < unused {
+            return false;
+        }
+        *held = Held::Asleep(Box::new(i.summary()));
+        true
+    }
+
+    fn wake(&self) -> Option<Arc<CodeIndex>> {
+        let _one = self.build.lock().unwrap_or_else(|e| e.into_inner());
+        // Another question woke it meanwhile.
+        if !self.asleep() {
+            return self.loaded();
+        }
+        // An edit from now on needs an index after this one (`due_reindex`).
+        self.building.store(true, Ordering::Relaxed);
+        let built = CodeIndex::build(&self.path);
+        self.building.store(false, Ordering::Relaxed);
+        match built {
+            Ok(i) => {
+                tracing::info!("{}: index loaded again in {} ms", self.id, i.duration_ms);
+                Some(self.set(i))
+            }
+            Err(e) => {
+                tracing::warn!("{}: loading the index again failed: {e}", self.id);
+                None
+            }
+        }
+    }
+
+    fn set(&self, idx: CodeIndex) -> Arc<CodeIndex> {
+        let idx = Arc::new(idx);
+        // Changes seen before the walk began are in this index; later ones wait for the next.
+        self.pending.lock().unwrap().retain(|_, t| *t > idx.started_at);
+        *self.index.write().unwrap() = Held::Here(idx.clone());
+        idx
     }
     /// pending | indexing | ready | error
     pub fn status(&self) -> &'static str {
@@ -86,6 +181,8 @@ pub struct ProjectView {
     pub status: String,
     pub error: Option<String>,
     pub summary: Option<Summary>,
+    /// Its index was dropped to save memory, and is loaded when it is asked for.
+    pub asleep: bool,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -231,7 +328,8 @@ impl Hub {
             default: self.default_project_id().as_deref() == Some(&p.id),
             status: status.into(),
             error,
-            summary: p.index().map(|i| i.summary()),
+            summary: p.summary(),
+            asleep: p.asleep(),
         }
     }
 
@@ -313,14 +411,11 @@ impl Hub {
         p.building.store(true, Ordering::Relaxed);
         *p.status.lock().unwrap() = ("indexing", None);
         self.emit("project", &self.project_view(p));
-        let built = CodeIndex::build_incremental(&p.path, p.index().as_deref());
+        let built = CodeIndex::build_incremental(&p.path, p.loaded().as_deref());
         p.building.store(false, Ordering::Relaxed);
         match built {
             Ok(idx) => {
-                let idx = Arc::new(idx);
-                // Changes seen before the walk began are in this index; later ones wait for the next.
-                p.pending.lock().unwrap().retain(|_, t| *t > idx.started_at);
-                *p.index.write().unwrap() = Some(idx.clone());
+                let idx = p.set(idx);
                 *p.status.lock().unwrap() = ("ready", None);
                 self.emit("project", &self.project_view(p));
                 let mut code = serde_json::to_value(idx.summary())?;
@@ -331,7 +426,12 @@ impl Hub {
                 // the request path, so impact analysis and the Services page answer at once.
                 let docs = self.context.docs_cache();
                 let (project, warm) = (p.clone(), idx.clone());
-                std::thread::spawn(move || warm_up(&project, &warm, &docs));
+                let memory = self.memory.clone();
+                std::thread::spawn(move || {
+                    warm_up(&project, &warm, &docs);
+                    drop(warm);
+                    memory.look();
+                });
                 Ok(idx)
             }
             Err(e) => {
@@ -349,7 +449,7 @@ impl Hub {
             return;
         }
         // Through the index snapshot's cache, so the Checks page reads this same result.
-        let v = match p.index() {
+        let v = match p.loaded() {
             Some(idx) => idx
                 .derived("checks:tree", || {
                     crate::checks::run(&p.path, crate::checks::Mode::Tree, None)
@@ -414,7 +514,7 @@ fn warm_up(project: &Project, idx: &CodeIndex, docs: &super::context::DocsCache)
         &|| _ = idx.derived("checks:tree", || json(crate::checks::run(root, crate::checks::Mode::Tree, None))),
     ];
     for step in steps {
-        if !project.index().is_some_and(|now| std::ptr::eq(&*now, idx)) {
+        if !project.loaded().is_some_and(|now| std::ptr::eq(&*now, idx)) {
             return;
         }
         step();
@@ -469,5 +569,59 @@ mod tests {
         hub3.load_projects();
         assert_eq!(hub3.projects().iter().map(|p| p.id.clone()).collect::<Vec<_>>(), vec!["repo-a-2"]);
         std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn a_dropped_index_comes_back_whole_when_asked_for() {
+        let d = std::env::temp_dir().join(format!("gm-asleep-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("shop.py"), "def price(book):\n    return book.price\n").unwrap();
+        let hub = Hub::new("t".into(), "t".into(), None);
+        let p = hub.add_project(&d.to_string_lossy(), None, false).unwrap();
+        hub.reindex_project(&p).unwrap();
+        assert!(!p.sleep(60_000), "it was used just now");
+        let one = p.loaded().unwrap();
+        p.used_at.store(now_ms() - 120_000, Ordering::Relaxed);
+        assert!(p.sleep(60_000));
+        assert!(p.loaded().is_none() && p.asleep() && p.indexed());
+        // Pages still list it, and reading the list doesn't load it.
+        let v = hub.project_view(&p);
+        assert!(v.asleep && v.status == "ready" && v.summary.unwrap().symbols == one.summary().symbols);
+        assert!(p.asleep());
+
+        // An edit made meanwhile is in the index that comes back.
+        std::fs::write(d.join("shop.py"), "def price(book):\n    return book.price\n\ndef stock():\n    return 1\n")
+            .unwrap();
+        p.note_changed("shop.py".into());
+        let ids: Vec<_> = (0..4)
+            .map(|_| {
+                let p = p.clone();
+                std::thread::spawn(move || Arc::as_ptr(&p.index().unwrap()) as usize)
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|t| t.join().unwrap())
+            .collect();
+        assert!(ids.windows(2).all(|w| w[0] == w[1]), "loaded once");
+        let two = p.loaded().unwrap();
+        assert_eq!(two.summary().symbols, one.summary().symbols + 1);
+        assert!(p.pending().is_empty() && !p.asleep() && !p.building());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_request_can_load_a_dropped_index() {
+        let d = std::env::temp_dir().join(format!("gm-asleep-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("shop.py"), "def price(book):\n    return book.price\n").unwrap();
+        let hub = Hub::new("t".into(), "t".into(), None);
+        let p = hub.add_project(&d.to_string_lossy(), None, false).unwrap();
+        hub.reindex_project(&p).unwrap();
+        p.used_at.store(0, Ordering::Relaxed);
+        assert!(p.sleep(60_000));
+        let q = p.clone();
+        assert!(tokio::spawn(async move { q.index().is_some() }).await.unwrap());
+        assert!(!p.asleep());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

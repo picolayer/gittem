@@ -249,6 +249,8 @@ pub struct Hub {
     pub extensions: crate::ext::Pool,
     /// Whether anyone looks, for work only worth doing then.
     pub usage: super::usage::Usage,
+    /// Keeps the hub to the memory it may take.
+    pub memory: Arc<super::memory::Memory>,
 }
 
 pub type SharedHub = Arc<Hub>;
@@ -285,6 +287,7 @@ impl Hub {
             hooks: Default::default(),
             extensions: Default::default(),
             usage: Default::default(),
+            memory: Default::default(),
             effects: crate::effects::Store::open(projects_file.as_ref().map(|p| p.with_file_name("hub-effects.json"))),
             inbox: super::inbox::Inbox::open(projects_file.as_ref().map(|p| p.with_file_name("hub-inbox.json"))),
             feedback: super::feedback::Feedback::open(

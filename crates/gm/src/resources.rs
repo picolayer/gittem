@@ -16,12 +16,14 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+mod allowance;
 mod catalog;
 mod manager;
 pub(crate) use manager::path_env;
 #[cfg(test)]
 mod tests;
 
+pub use allowance::{Allowance, set_memory};
 pub use manager::{Manager, View, Who};
 
 /// The machine's resources file, in gittem's data dir.
@@ -89,6 +91,8 @@ pub struct Entry {
 pub struct Config {
     /// Minutes a session may go without using a resource before its lease ends (default 15).
     pub idle_minutes: Option<f64>,
+    /// How much memory the hub may take: `auto` (default), a size or a part of the machine's.
+    pub memory: Option<String>,
     #[serde(default)]
     pub resources: BTreeMap<String, Entry>,
 }

@@ -18,7 +18,7 @@ pub mod helpers;
 pub mod inbox;
 pub mod lifecycle;
 pub mod lsp;
-mod memory;
+pub mod memory;
 pub mod procs;
 pub mod projects;
 pub mod state;
@@ -161,7 +161,7 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     // Predict conflicts between in-flight work; turn PR, CI, conflict and job changes into events.
     watches::spawn_conflicts(hub.clone());
     watches::spawn(hub.clone());
-    memory::spawn();
+    memory::spawn(hub.clone());
     helpers::spawn(hub.clone());
     spawn_own_machine(hub.clone());
     crate::disk::spawn_upkeep();

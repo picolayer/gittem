@@ -56,8 +56,30 @@ A node runs a job in its `--workdir` if that is the project's checkout. Otherwis
 - **Hub:** name, version, the project folder, and a hint of the token (its first characters, never the whole token).
 - **Appearance:** light, dark or system theme, and **Show previews**, which turns preview pages and preview-only controls on or off (below).
 - **Desktop notifications:** off until you turn them on; only for what is [urgent in the inbox](inbox.md#desktop-notifications).
+- **Memory:** how much the hub may use on its machine, what it uses, and how each project's index is kept ([below](#memory)).
 - **Connect a coding agent:** the `claude mcp add gittem …` command for this hub, ready to copy. It includes this browser's token, so don't paste it anywhere public.
 - **Sign out:** forgets the token stored in this browser. You will need the hub URL with `?token=` again, or paste the token.
+
+## Memory
+
+**Question:** how much of this machine's memory may gittem use, and what does it do with it?
+
+Most of what the hub holds is the code index of each project. You say how much memory the hub may use, on **Settings → Memory**, with `gm resources memory 2GB`, or in the machine's [`resources.yaml`](../reference/config.md#resourcesyaml). gittem then chooses how to store the indexes:
+
+| | What gittem does | What you notice |
+|---|---|---|
+| Within the amount | Keeps every index in memory, with the files' text compressed | |
+| Over the amount | Moves the files' text to a file, for the project unused the longest first | |
+| Still over | Unloads the index of projects nobody used for 30 minutes | The first question about such a project waits while its index loads |
+
+More memory than the projects need makes nothing faster; it only saves loading unused projects again. Answers are the same in every case. A project in use is never unloaded, so with very little memory the hub can go over the amount: Settings then says so.
+
+- **`auto`**, the default, is an eighth of the machine's memory, 512 MB at least and 1 GB at most.
+- Each machine that runs a hub has its own setting.
+- It covers the hub's own process. Nodes and MCP servers take little. Checkers, language servers, builds and services aren't counted.
+- While an index is being built the hub can go over for a moment.
+
+**Agent and CLI:** MCP `resources` with action `memory` (to read). CLI `gm resources memory`. API: `GET` and `PUT /api/memory`.
 
 ## Previews and the roadmap
 

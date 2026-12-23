@@ -123,7 +123,7 @@ fn written(path: &Path, root: &Path, rel: &Path, p: &Proj, now: Instant, todo: &
             let r = rel.to_string_lossy().replace('\\', "/");
             // FSEvents reports a save again after it was indexed: nothing to do for a code file
             // the index already has as it is on disk.
-            if p.handle.index().is_some_and(|i| i.disk_differs(&r) == Some(false)) {
+            if p.handle.loaded().is_some_and(|i| i.disk_differs(&r) == Some(false)) {
                 return;
             }
             p.handle.note_changed(r);
