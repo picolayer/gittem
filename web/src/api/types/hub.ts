@@ -22,6 +22,9 @@ export interface Node {
   disk_used_mb?: number
   /** Space gittem itself uses on this node: snapshots, workspaces, cache. */
   gittem_used_mb?: number
+  /** gittem's own processes: percent of the machine's CPU, and memory. Null or missing: not reported. */
+  gittem_cpu?: number | null
+  gittem_mem_mb?: number | null
   tools: string[]
   agents: string[]
   workdir: string | null
@@ -33,6 +36,10 @@ export interface Node {
   /** Recent CPU / memory use in percent, oldest first (a heartbeat every 2 s). Missing on older hubs. */
   cpu_history?: number[]
   mem_history?: number[]
+  /** The hub runs on this machine. */
+  hub?: boolean
+  /** Takes jobs. Missing on older hubs, where every online node does. */
+  runs_jobs?: boolean
 }
 
 export interface HubInfo {

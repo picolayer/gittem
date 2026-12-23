@@ -31,6 +31,11 @@ pub struct NodeView {
     pub disk_total_mb: u64,
     pub disk_used_mb: u64,
     pub gittem_used_mb: u64,
+    /// Gittem's own processes: percent of the machine's CPU, and memory. None: not reported (yet).
+    #[serde(default)]
+    pub gittem_cpu: Option<f32>,
+    #[serde(default)]
+    pub gittem_mem_mb: Option<u64>,
     pub tools: Vec<String>,
     pub agents: Vec<String>,
     pub workdir: Option<String>,
@@ -48,6 +53,53 @@ pub struct NodeView {
     pub cpu_history: Vec<f32>,
     #[serde(default)]
     pub mem_history: Vec<f32>,
+    /// The hub runs on this machine. It reports it, also when no `gm node` runs there.
+    #[serde(default)]
+    pub hub: bool,
+    /// Takes jobs: a `gm node` is connected.
+    #[serde(default)]
+    pub runs_jobs: bool,
+}
+
+impl NodeView {
+    /// A machine that just connected. One that was away for a moment keeps its usage graph.
+    fn of(id: String, hello: NodeHello, old: Option<&NodeView>, now: u64) -> NodeView {
+        let recent = old.filter(|o| now.saturating_sub(o.last_seen) < 60_000);
+        let (cpu_history, mem_history) =
+            recent.map(|n| (n.cpu_history.clone(), n.mem_history.clone())).unwrap_or_default();
+        NodeView {
+            id,
+            name: hello.name,
+            kind: hello.kind,
+            status: "online".into(),
+            hostname: hello.hostname,
+            os: hello.os,
+            arch: hello.arch,
+            cpus: hello.cpus,
+            mem_total_mb: hello.mem_total_mb,
+            cpu_usage: 0.0,
+            mem_used_mb: 0,
+            load: 0.0,
+            disk_total_mb: 0,
+            disk_used_mb: 0,
+            gittem_used_mb: 0,
+            gittem_cpu: None,
+            gittem_mem_mb: None,
+            tools: hello.tools,
+            agents: hello.agents,
+            workdir: hello.workdir,
+            version: hello.version,
+            connected_at: now,
+            last_seen: now,
+            running_jobs: 0,
+            labels: hello.labels,
+            caps: hello.caps,
+            cpu_history,
+            mem_history,
+            hub: false,
+            runs_jobs: false,
+        }
+    }
 }
 
 /// Heartbeats kept per node for the usage sparklines.
@@ -260,6 +312,7 @@ impl Hub {
         for mut v in saved.nodes {
             v.status = "offline".into();
             v.running_jobs = 0;
+            v.runs_jobs = false;
             st.nodes.entry(v.id.clone()).or_insert(NodeEntry { view: v, tx: None, conn: 0 });
         }
         for mut j in saved.jobs {
@@ -449,42 +502,40 @@ impl Hub {
         st.conn_counter += 1;
         let conn = st.conn_counter;
         let running = st.jobs.values().filter(|j| j.view.node_id == id && j.view.status == "running").count();
-        // A node that reconnects keeps its recent usage graph.
-        let (cpu_history, mem_history) =
-            st.nodes.get(&id).map(|n| (n.view.cpu_history.clone(), n.view.mem_history.clone())).unwrap_or_default();
-        let view = NodeView {
-            cpu_history,
-            mem_history,
-            id: id.clone(),
-            name: hello.name,
-            kind: hello.kind,
-            status: "online".into(),
-            hostname: hello.hostname,
-            os: hello.os,
-            arch: hello.arch,
-            cpus: hello.cpus,
-            mem_total_mb: hello.mem_total_mb,
-            cpu_usage: 0.0,
-            mem_used_mb: 0,
-            load: 0.0,
-            disk_total_mb: 0,
-            disk_used_mb: 0,
-            gittem_used_mb: 0,
-            tools: hello.tools,
-            agents: hello.agents,
-            workdir: hello.workdir,
-            version: hello.version,
-            connected_at: now,
-            last_seen: now,
-            running_jobs: running,
-            labels: hello.labels,
-            caps: hello.caps,
-        };
+        let old = st.nodes.get(&id).map(|n| &n.view);
+        let hub = old.is_some_and(|n| n.hub && n.hostname == hello.hostname);
+        let view =
+            NodeView { hub, runs_jobs: true, running_jobs: running, ..NodeView::of(id.clone(), hello, old, now) };
         st.nodes.insert(id.clone(), NodeEntry { view: view.clone(), tx: Some(tx), conn });
         drop(st);
         self.emit("node", &view);
         self.save_state();
         (id, conn)
+    }
+
+    /// A sample of the machine the hub runs on. A `gm node` connected under the machine's name
+    /// (the default) reports it instead, and takes its jobs.
+    pub fn own_machine(&self, hello: &NodeHello, m: Metrics) {
+        let id = slug(&hello.name);
+        let mut st = self.state.lock().unwrap();
+        let old = st.nodes.get(&id);
+        if old.is_some_and(|n| n.tx.is_some()) {
+            return;
+        }
+        let known = old.is_some_and(|n| n.view.hub && n.view.status == "online" && !n.view.runs_jobs);
+        if !known {
+            let old = old.map(|n| &n.view);
+            // The folder a node there worked in tells nodes with the same name apart.
+            let workdir = old.and_then(|n| n.workdir.clone());
+            let view = NodeView { hub: true, workdir, ..NodeView::of(id.clone(), hello.clone(), old, now_ms()) };
+            let conn = st.nodes.get(&id).map_or(0, |n| n.conn);
+            st.nodes.insert(id.clone(), NodeEntry { view, tx: None, conn });
+        }
+        drop(st);
+        self.node_heartbeat(&id, m);
+        if !known {
+            self.save_state();
+        }
     }
 
     pub fn node_heartbeat(&self, id: &str, m: Metrics) {
@@ -499,6 +550,8 @@ impl Hub {
             n.view.disk_total_mb = m.disk_total_mb;
             n.view.disk_used_mb = m.disk_used_mb;
             n.view.gittem_used_mb = m.gittem_used_mb;
+            n.view.gittem_cpu = m.gittem_cpu.map(|c| (c * 100.0).round() / 100.0);
+            n.view.gittem_mem_mb = m.gittem_mem_mb;
             n.view.last_seen = now_ms();
             let v = n.view.clone();
             drop(st);
@@ -514,6 +567,7 @@ impl Hub {
         }
         n.tx = None;
         n.view.status = "offline".into();
+        n.view.runs_jobs = false;
         n.view.running_jobs = 0;
         let v = n.view.clone();
         let orphaned: Vec<String> = st
@@ -631,7 +685,10 @@ impl Hub {
         };
         let mut st = self.state.lock().unwrap();
         let entry = st.nodes.get_mut(&node_id).ok_or_else(|| format!("unknown node `{node_id}`"))?;
-        let tx = entry.tx.clone().ok_or_else(|| format!("node `{}` is offline", entry.view.name))?;
+        let tx = entry.tx.clone().ok_or_else(|| match entry.view.hub && entry.view.status == "online" {
+            true => format!("`{}` runs the hub and takes no jobs: start `gm node` on it", entry.view.name),
+            false => format!("node `{}` is offline", entry.view.name),
+        })?;
         // An older node would run an agent's job as a person's: refuse rather than guess.
         if (who.agent.is_some() || who.stage.is_some())
             && !entry.view.caps.iter().any(|c| c == crate::protocol::CAP_JOB_SECRETS)
@@ -762,5 +819,55 @@ impl Hub {
     pub fn job(&self, id: &str) -> Option<(JobView, Vec<LogLine>)> {
         let st = self.state.lock().unwrap();
         st.jobs.get(id).map(|j| (j.view.clone(), j.logs.clone()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn metrics(gittem_mem_mb: u64) -> Metrics {
+        Metrics {
+            cpu_usage: 20.0,
+            mem_used_mb: 512,
+            load: 1.0,
+            disk_total_mb: 10,
+            disk_used_mb: 5,
+            gittem_used_mb: 1,
+            gittem_cpu: Some(0.456),
+            gittem_mem_mb: Some(gittem_mem_mb),
+        }
+    }
+
+    #[test]
+    fn the_hubs_own_machine_is_a_node_without_jobs() {
+        let hub = Hub::new("t".into(), "t".into(), None);
+        let hello = crate::machine::hello("studio".into(), Some("desktop".into()), None, Vec::new());
+        let one = |hub: &Hub| {
+            let v = hub.nodes();
+            assert_eq!(v.len(), 1);
+            v.into_iter().next().unwrap()
+        };
+        hub.own_machine(&hello, metrics(300));
+        hub.own_machine(&hello, metrics(301));
+        let n = one(&hub);
+        assert!(n.hub && !n.runs_jobs && n.status == "online" && n.cpu_history.len() == 2);
+        assert_eq!((n.gittem_mem_mb, n.gittem_cpu), (Some(301), Some(0.46)));
+        assert!(hub.place("ls", None, false).is_err());
+        let run = |hub: &Hub| hub.create_job("ls".into(), "studio", None, None, None, JobWho::default());
+        assert!(run(&hub).unwrap_err().contains("start `gm node`"));
+
+        // A node on the same machine takes over, and the hub's own samples stop counting.
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (id, conn) = hub.node_connected(hello.clone(), tx);
+        hub.own_machine(&hello, metrics(999));
+        let n = one(&hub);
+        assert!(id == "studio" && n.hub && n.runs_jobs && n.gittem_mem_mb.is_none() && n.cpu_history.len() == 2);
+        assert!(run(&hub).is_ok());
+        hub.node_disconnected(&id, conn);
+        assert_eq!(one(&hub).status, "offline");
+        hub.own_machine(&hello, metrics(302));
+        let n = one(&hub);
+        assert!(n.status == "online" && !n.runs_jobs && n.gittem_mem_mb == Some(302));
     }
 }

@@ -35,6 +35,11 @@ pub struct Metrics {
     pub disk_used_mb: u64,
     #[serde(default)]
     pub gittem_used_mb: u64,
+    /// Gittem's own processes: percent of the whole machine's CPU, and memory (older nodes send none).
+    #[serde(default)]
+    pub gittem_cpu: Option<f32>,
+    #[serde(default)]
+    pub gittem_mem_mb: Option<u64>,
 }
 
 /// Messages sent by a node to the hub.

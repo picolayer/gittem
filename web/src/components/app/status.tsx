@@ -12,7 +12,7 @@ import {
 } from "lucide-react"
 
 import type { JobStatus, Node, NodeKind } from "@/api/types"
-import { disk } from "@/lib/format"
+import { disk, mem } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 export const NODE_KIND_ICON: Record<NodeKind, LucideIcon> = {
@@ -187,12 +187,15 @@ export function UsageSpark({
   value,
   history,
   detail,
+  gittem,
   className,
 }: {
   label: string
   value: number
   history?: number[]
   detail?: string
+  /** What gittem's own processes use of it, or null when the node doesn't say. */
+  gittem?: string | null
   className?: string
 }) {
   const v = Math.max(0, Math.min(100, value))
@@ -248,7 +251,66 @@ export function UsageSpark({
           />
         )}
       </svg>
+      {gittem !== undefined && (
+        <GittemUses title={GITTEM_PROCESSES}>{gittem}</GittemUses>
+      )}
     </div>
+  )
+}
+
+const GITTEM_PROCESSES =
+  "The hub, nodes, MCP servers and hooks, and the checkers and language servers the hub keeps running. Not your builds, jobs or services."
+
+function GittemUses({
+  children,
+  title,
+}: {
+  children: string | null
+  title?: string
+}) {
+  return (
+    <span
+      className="flex items-center gap-1.5 text-[11px] text-muted-foreground"
+      title={title}
+    >
+      <span className="size-1.5 rounded-full bg-foreground/80" />
+      {children === null ? (
+        "gittem's use not reported"
+      ) : (
+        <>
+          gittem uses{" "}
+          <span className="font-mono text-foreground tabular-nums">
+            {children}
+          </span>
+        </>
+      )}
+    </span>
+  )
+}
+
+/** CPU, memory and disk of an online node, each with the share gittem itself uses. */
+export function NodeUsage({ node: n }: { node: Node }) {
+  const cpu = n.gittem_cpu ?? null
+  const ram = n.gittem_mem_mb ?? null
+  return (
+    <>
+      <UsageSpark
+        label={`CPU · ${n.cpus} cores`}
+        value={n.cpu_usage}
+        history={n.cpu_history}
+        gittem={
+          cpu === null ? null : cpu < 0.1 ? "under 0.1%" : `${cpu.toFixed(1)}%`
+        }
+      />
+      <UsageSpark
+        label="Memory"
+        value={(n.mem_used_mb / Math.max(1, n.mem_total_mb)) * 100}
+        history={n.mem_history}
+        detail={`${mem(n.mem_used_mb)} / ${mem(n.mem_total_mb)}`}
+        gittem={ram === null ? null : mem(ram)}
+      />
+      <DiskBar node={n} className="col-span-2" />
+    </>
   )
 }
 
@@ -306,13 +368,9 @@ export function DiskBar({
         />
       </div>
       <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-        <span className="flex items-center gap-1.5">
-          <span className="size-1.5 rounded-full bg-foreground/80" />
-          gittem uses{" "}
-          <span className="font-mono text-foreground tabular-nums">
-            {gittem < 1 ? "under 1 MB" : disk(gittem)}
-          </span>
-        </span>
+        <GittemUses title="gittem's own folder: caches, snapshots, coverage and logs">
+          {gittem < 1 ? "under 1 MB" : disk(gittem)}
+        </GittemUses>
         <span className="font-mono tabular-nums">
           {disk(Math.max(0, total - used))} free
         </span>

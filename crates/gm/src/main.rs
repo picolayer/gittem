@@ -49,6 +49,7 @@ mod imports;
 mod inbox_cli;
 mod index;
 mod licenses;
+mod machine;
 mod mcp;
 mod mcp_cli;
 mod migrations;

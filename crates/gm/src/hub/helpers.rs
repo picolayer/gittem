@@ -49,6 +49,28 @@ pub struct Helper {
     pub busy: bool,
 }
 
+fn list_file() -> std::path::PathBuf {
+    crate::sysdetect::gittem_dir().join("run").join("helpers.json")
+}
+
+/// Keep the list of running helpers where a node on this machine finds it, to count them as
+/// gittem's. Written when it changes.
+fn publish(held: &[Helper], last: &mut Vec<u32>) {
+    let mut pids: Vec<u32> = held.iter().map(|h| h.pid).collect();
+    pids.sort_unstable();
+    if pids != *last {
+        if let Ok(text) = serde_json::to_string(&pids) {
+            crate::files::save(&list_file(), text);
+        }
+        *last = pids;
+    }
+}
+
+/// The helpers of the hub on this machine. A hub that was killed leaves its list behind.
+pub fn published() -> Vec<u32> {
+    std::fs::read_to_string(list_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
 /// Which helpers to stop so the rest fit `budget`: the longest unused first.
 fn over_budget(mut held: Vec<(Helper, u64)>, budget: u64) -> Vec<u32> {
     held.sort_by_key(|(h, _)| (!h.busy, h.idle));
@@ -103,11 +125,13 @@ pub fn stop(child: &mut std::process::Child) {
 
 pub fn spawn(hub: SharedHub) {
     let run = move || {
+        let mut last = published();
         loop {
             std::thread::sleep(EVERY);
             hub.diag.stop_idle();
             hub.lsp.stop_idle();
             let held: Vec<Helper> = hub.diag.helpers().into_iter().chain(hub.lsp.helpers()).collect();
+            publish(&held, &mut last);
             if held.is_empty() {
                 continue;
             }

@@ -33,7 +33,9 @@ interface Node {
   load: number;          // 1-min load average
   disk_total_mb: number; // disk holding the node's gittem data
   disk_used_mb: number;
-  gittem_used_mb: number;// space used by gittem on this node (snapshots, workspaces, cache)
+  gittem_used_mb: number;// size of gittem's folder on this node (caches, snapshots, coverage, logs)
+  gittem_cpu: number | null;    // gittem's own processes: percent of the machine's CPU; null = not reported
+  gittem_mem_mb: number | null; // and their memory
   tools: string[];       // detected: git, cargo, node, pnpm, python3, uv, go, docker
   agents: string[];      // detected coding agents: claude, codex, opencode, gemini
   workdir: string | null;// where jobs run; null = jobs sync a repo snapshot from the hub
@@ -42,6 +44,8 @@ interface Node {
   last_seen: number;     // ms epoch
   running_jobs: number;
   labels: string[];
+  hub: boolean;          // the hub runs on this machine
+  runs_jobs: boolean;    // a gm node is connected; false for a hub's machine without one
 }
 
 type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
@@ -106,7 +110,7 @@ interface Symbol {
 | GET | `/api/checks/known?project=` | `{ known: { id, count, files: [path, count][], trend: [ms, count][] }[] }`: the [known violations](checks.md#known-violations) each check has left, and its record's history in git, oldest first |
 | POST | `/api/checks/run` | body `{ project?, cwd?, mode?, base? }` → `CheckReport`, and sends a `checks` event |
 | GET | `/api/mcp?project=` | `McpReport`: MCP servers configured per agent. Env and header **values are never returned**, only names. |
-| GET | `/api/nodes` | `Node[]` (online first) |
+| GET | `/api/nodes` | `Node[]` (online first), with the hub's own machine |
 | GET | `/api/jobs` | `Job[]` (newest first) |
 | POST | `/api/jobs` | body `{ command: string, node: "auto" \| <node id>, sync?: boolean, project?: string, stage?: string }` → `Job`, or `400 { error }`. `stage` runs the command through `gm run --stage`. A request with an `x-gittem-agent: <name>` header (sent by `gm mcp` and agent-run `gm` commands) is an agent's: the `Job` carries `agent`, and the node runs it under agent rules for secrets (see [secrets](../guide/secrets.md#jobs-and-local-services)). The job runs in the node's `--workdir` only if that is the project's path; otherwise the node syncs the project into `~/.gittem/node/<name>/snapshots/<project>` with `/api/repo/sync` (only changed files move; files deleted on the hub are deleted on the node). `git` commands need a node whose workdir is the project. With `affected: true` (or `{ base?, depth? }`) the hub runs [change impact](#change-impact-apicodechanges) on the project and the job runs only the affected tests: `command` is then optional, a template where `{tests}` becomes the selected paths (e.g. `uv run pytest -q {tests}`); without it the suggested commands run in turn. The `Job` carries `selection`. When nothing is affected no job is created: `200 { skipped: true, reason, selection }`. |
 | GET | `/api/jobs/:id?wait=` | `{ job: Job, logs: JobLogLine[] }`. With `wait=N` (seconds, max 60) the request is held until the job finishes or N seconds pass (long-poll). |

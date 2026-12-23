@@ -13,7 +13,7 @@ use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::protocol::{HubMsg, Metrics, NodeHello, NodeMsg};
+use crate::protocol::{HubMsg, NodeHello, NodeMsg};
 use crate::sysdetect;
 
 pub struct NodeArgs {
@@ -35,23 +35,8 @@ pub async fn run(args: NodeArgs) -> anyhow::Result<()> {
         Some(p) => Some(p.canonicalize()?),
         None => None,
     };
-    let mut sys = sysinfo::System::new()?;
-    sys.refresh_memory();
-    let hello = NodeHello {
-        name: name.clone(),
-        kind: args.kind.unwrap_or_else(sysdetect::guess_kind),
-        hostname: sysdetect::host_name(),
-        os: sysdetect::os_name(),
-        arch: std::env::consts::ARCH.into(),
-        cpus: std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1),
-        mem_total_mb: sys.total_memory() / 1024 / 1024,
-        tools: sysdetect::detect(sysdetect::TOOLS),
-        agents: sysdetect::detect(sysdetect::AGENTS),
-        workdir: workdir.as_ref().map(|p| p.display().to_string()),
-        version: crate::VERSION.into(),
-        labels: args.labels,
-        caps: vec![crate::protocol::CAP_JOB_SECRETS.into()],
-    };
+    let mut hello = crate::machine::hello(name.clone(), args.kind, workdir.as_deref(), args.labels);
+    hello.caps = vec![crate::protocol::CAP_JOB_SECRETS.into()];
     let request = connect_request(&hub, &args.token)?;
     let ctx = Ctx {
         hub_http: hub.clone(),
@@ -111,40 +96,20 @@ async fn session(request: Request<()>, hello: &NodeHello, ctx: Arc<Ctx>) -> anyh
     });
 
     let hb_tx = out_tx.clone();
-    let data_dir = ctx.data_dir.clone();
     let heartbeat = tokio::spawn(async move {
-        let Ok(mut sys) = sysinfo::System::new() else { return };
-        let mut disk = (0u64, 0u64, 0u64);
-        let mut tick = 0u32;
-        // CPU is sampled every 2 s; a short moving average keeps the meter readable (and the
-        // placement policy steady) while still following real load within a few seconds.
-        let mut cpu: Option<f32> = None;
+        let mut sampler = crate::machine::Sampler::new();
         loop {
-            if tick.is_multiple_of(15) {
-                // Disk stats every ~30 s: walking the gittem dir is not free.
-                let d = data_dir.clone();
-                if let Ok(v) = tokio::task::spawn_blocking(move || disk_stats(&d)).await {
-                    disk = v;
-                }
-            }
-            tick = tick.wrapping_add(1);
-            sys.refresh_cpu_usage();
-            sys.refresh_memory();
-            let now = sys.global_cpu_usage();
-            let smooth = cpu.map_or(now, |c| c * 0.6 + now * 0.4);
-            cpu = Some(smooth);
-            let m = Metrics {
-                cpu_usage: smooth,
-                mem_used_mb: sys.used_memory() / 1024 / 1024,
-                load: sysinfo::System::load_average().map(|l| l.one).unwrap_or(0.0),
-                disk_total_mb: disk.0,
-                disk_used_mb: disk.1,
-                gittem_used_mb: disk.2,
-            };
+            // Reading the disk and the processes takes a moment.
+            let next = tokio::task::spawn_blocking(move || {
+                let m = sampler.as_mut().map(|s| s.sample());
+                (sampler, m)
+            });
+            let Ok((s, Some(m))) = next.await else { break };
+            sampler = s;
             if hb_tx.send(NodeMsg::Heartbeat(m)).is_err() {
                 break;
             }
-            tokio::time::sleep(Duration::from_secs(2)).await;
+            tokio::time::sleep(crate::machine::EVERY).await;
         }
     });
 
@@ -386,44 +351,6 @@ async fn fetch_snapshot(ctx: &Ctx, project: Option<&str>) -> anyhow::Result<(Pat
         applied.manifest
     );
     Ok((dir, line))
-}
-
-/// (disk total MB, disk used MB, gittem data MB) for the disk holding `dir`.
-fn disk_stats(dir: &std::path::Path) -> (u64, u64, u64) {
-    let _ = std::fs::create_dir_all(dir);
-    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-    let mut total = 0;
-    let mut used = 0;
-    if let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() {
-        let best =
-            disks.iter().filter(|d| dir.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len());
-        if let Some(d) = best {
-            total = d.total_space() / 1024 / 1024;
-            used = (d.total_space() - d.available_space()) / 1024 / 1024;
-        }
-    }
-    let mut ours = 0u64;
-    for e in walk_files(&dir) {
-        ours += e;
-    }
-    (total, used, ours / 1024 / 1024)
-}
-
-fn walk_files(dir: &std::path::Path) -> Vec<u64> {
-    let mut sizes = Vec::new();
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(d) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
-        for e in rd.flatten() {
-            let Ok(m) = e.metadata() else { continue };
-            if m.is_dir() {
-                stack.push(e.path());
-            } else {
-                sizes.push(m.len());
-            }
-        }
-    }
-    sizes
 }
 
 #[cfg(test)]

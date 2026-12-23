@@ -82,7 +82,9 @@ function RunForm() {
     projectId ? s.projects[projectId]?.name : undefined
   )
   const navigate = useNavigate()
-  const online = sortNodes(nodesMap).filter((n) => n.status === "online")
+  const online = sortNodes(nodesMap).filter(
+    (n) => n.status === "online" && n.runs_jobs !== false
+  )
   const [command, setCommand] = useState("")
   const [node, setNode] = useState<string>("auto")
   const [sync, setSync] = useState(false)

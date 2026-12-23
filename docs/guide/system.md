@@ -12,11 +12,14 @@
 
 A node is any machine running `gm node`: your laptop, an always-on desktop such as a Mac mini, a server, or a cloud container. Nodes connect to the hub over a WebSocket and report every few seconds.
 
+The machine the hub runs on shows up by itself, marked **hub**. It takes jobs only once `gm node` runs on it.
+
 **What you see:** one card per node with:
 - status (online or offline, live: stop a node or close a laptop lid and it goes offline);
 - kind (`laptop`, `desktop`, `server`, `cloud`), OS and architecture;
 - live CPU and memory, with recent history, and load;
-- disk, and the space gittem itself uses (snapshots, workspaces, cache);
+- how much of the CPU and memory gittem itself uses: its hub, nodes, MCP servers and hooks, and the checkers and language servers the hub keeps running. Your builds, jobs and services don't count. A node with an older gm doesn't report it;
+- disk, and the size of gittem's own folder (caches, snapshots, coverage, logs);
 - detected tools (`git`, `cargo`, `node`, `pnpm`, `python3`, `uv`, `go`, `docker`, ...) and coding agents (`claude`, `codex`, `opencode`, `gemini`);
 - its working directory, or "snapshot" if jobs sync a copy of the project from the hub;
 - running jobs.

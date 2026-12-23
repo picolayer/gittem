@@ -43,8 +43,8 @@ import {
 import {
   DiskBar,
   NodeKindIcon,
+  NodeUsage,
   StatusDot,
-  UsageSpark,
 } from "@/components/app/status"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -67,7 +67,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { disk, mem, timeAgo } from "@/lib/format"
+import { disk, timeAgo } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
 import {
@@ -179,7 +179,6 @@ function NodeCard({
   highlighted: boolean
 }) {
   const online = n.status === "online"
-  const memPct = (n.mem_used_mb / Math.max(1, n.mem_total_mb)) * 100
   return (
     <Card
       id={n.id}
@@ -219,6 +218,7 @@ function NodeCard({
                 />
                 {n.status}
               </span>
+              {n.hub && <Badge variant="secondary">hub</Badge>}
             </div>
             <CardDescription className="truncate">
               <span className="capitalize">{n.kind}</span> · {n.hostname}
@@ -252,23 +252,11 @@ function NodeCard({
           </div>
         </div>
         <div className="grid grid-cols-2 gap-4">
-          <UsageSpark
-            label={`CPU · ${n.cpus} cores`}
-            value={online ? n.cpu_usage : 0}
-            history={online ? n.cpu_history : []}
-            detail={online ? undefined : "—"}
-          />
-          <UsageSpark
-            label="Memory"
-            value={online ? memPct : 0}
-            history={online ? n.mem_history : []}
-            detail={
-              online
-                ? `${mem(n.mem_used_mb)} / ${mem(n.mem_total_mb)}`
-                : mem(n.mem_total_mb)
-            }
-          />
-          <DiskBar node={n} className="col-span-2" />
+          {online ? (
+            <NodeUsage node={n} />
+          ) : (
+            <DiskBar node={n} className="col-span-2" />
+          )}
         </div>
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-1">
@@ -305,7 +293,11 @@ function NodeCard({
         <div className="flex items-center justify-between gap-2 border-t pt-3 text-xs">
           <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
             <FolderIcon className="size-3.5 shrink-0" />
-            {n.workdir ? (
+            {n.runs_jobs === false && online ? (
+              <span>
+                runs the hub; start <Mono>gm node</Mono> here to run jobs
+              </span>
+            ) : n.workdir ? (
               <Mono className="truncate">{n.workdir}</Mono>
             ) : (
               <span>syncs snapshots from hub</span>
@@ -318,10 +310,14 @@ function NodeCard({
             >
               {n.running_jobs} job{n.running_jobs > 1 ? "s" : ""} running
             </Link>
+          ) : online ? (
+            n.runs_jobs !== false && (
+              <span className="whitespace-nowrap text-muted-foreground">
+                idle
+              </span>
+            )
           ) : (
-            <span className="whitespace-nowrap text-muted-foreground">
-              {online ? "idle" : "—"}
-            </span>
+            <span className="text-muted-foreground">—</span>
           )}
         </div>
       </CardContent>
@@ -522,8 +518,7 @@ export function NodesPage() {
             "Nodes appear here as soon as the hub is reachable."
           ) : (
             <>
-              Click <b>Add node</b> for the one-line join command. The hub
-              machine itself can be a node too.
+              Click <b>Add node</b> for the one-line join command.
             </>
           )}
         </EmptyState>

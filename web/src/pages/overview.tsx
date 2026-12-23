@@ -22,17 +22,16 @@ import { sortJobs, sortNodes, useHub } from "@/api/store"
 import { Mono, Page, PageHeader, SectionTitle } from "@/components/app/page"
 import { ProjectsList } from "@/components/app/projects"
 import {
-  DiskBar,
   JobStatusIcon,
   NodeKindIcon,
+  NodeUsage,
   StatusDot,
-  UsageSpark,
   JobCommand,
 } from "@/components/app/status"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { duration, mem, num, timeAgo } from "@/lib/format"
+import { duration, num, timeAgo } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
 
@@ -365,20 +364,7 @@ export function OverviewPage() {
                   </div>
                   {n.status === "online" ? (
                     <div className="grid grid-cols-2 gap-3">
-                      <UsageSpark
-                        label="CPU"
-                        value={n.cpu_usage}
-                        history={n.cpu_history}
-                      />
-                      <UsageSpark
-                        label="Memory"
-                        value={
-                          (n.mem_used_mb / Math.max(1, n.mem_total_mb)) * 100
-                        }
-                        history={n.mem_history}
-                        detail={`${mem(n.mem_used_mb)} / ${mem(n.mem_total_mb)}`}
-                      />
-                      <DiskBar node={n} className="col-span-2" />
+                      <NodeUsage node={n} />
                     </div>
                   ) : (
                     <div className="text-xs text-muted-foreground">

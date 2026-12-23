@@ -98,6 +98,21 @@ fn shown_token(token: &str, terminal: bool) -> String {
     if terminal { token.to_string() } else { "<token>".into() }
 }
 
+/// Report the machine the hub runs on, so it shows on the Nodes page without a `gm node`.
+fn spawn_own_machine(hub: SharedHub) {
+    let run = move || {
+        let hello =
+            crate::machine::hello(crate::sysdetect::slug(&crate::sysdetect::host_name()), None, None, Vec::new());
+        let Some(mut sampler) = crate::machine::Sampler::new() else { return };
+        loop {
+            let m = sampler.sample();
+            hub.own_machine(&hello, m);
+            std::thread::sleep(crate::machine::EVERY);
+        }
+    };
+    std::thread::Builder::new().name("gm-machine".into()).spawn(run).ok();
+}
+
 pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     close_home_to_others();
     let from_file = args.token.is_none() && std::env::var_os("GITTEM_TOKEN").is_none();
@@ -147,6 +162,7 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     watches::spawn(hub.clone());
     memory::spawn();
     helpers::spawn(hub.clone());
+    spawn_own_machine(hub.clone());
     crate::branches::spawn(hub.clone());
     lifecycle::spawn_upkeep(hub.clone());
     lifecycle::spawn_auto_setup(hub.clone());

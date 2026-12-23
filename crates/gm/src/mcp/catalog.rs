@@ -474,7 +474,7 @@ fn own_tools() -> Value {
         },
         {
             "name": "list_nodes",
-            "description": "List the machines (laptops, desktops, cloud nodes) connected to the gittem hub, with status, load and installed tools.",
+            "description": "List the machines (laptops, desktops, cloud nodes) connected to the gittem hub, with status, load, what gittem itself uses, and installed tools. `runs_jobs`: whether run_job can use it.",
             "inputSchema": { "type": "object", "properties": { "detail": { "type": "boolean", "description": "Include each node's CPU and memory history (default: min, average, max and last)." } } }
         },
         {
