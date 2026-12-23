@@ -41,6 +41,7 @@ mod hub;
 mod hub_service;
 mod impact;
 mod imports;
+mod inbox_cli;
 mod index;
 mod licenses;
 mod mcp;
@@ -557,7 +558,10 @@ async fn run() -> anyhow::Result<()> {
             let code = resources_cli::run(cmd, json, hub, token).await?;
             std::process::exit(code);
         }
-        Cmd::Inbox { pending, ack, all, hub, token } => {
+        Cmd::Inbox { cmd, pending, ack, all, json, hub, token } => {
+            if cmd.is_some() || !(pending || all || ack.is_some()) {
+                return inbox_cli::run(cmd, json, hub, token).await;
+            }
             let h = team_cli::Hub::new(hub, token)?;
             let code = team_cli::inbox(&h, pending, ack, all).await?;
             std::process::exit(code);

@@ -611,6 +611,13 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
             if !acked.is_null() {
                 out["acked"] = acked;
             }
+            // What waits for the person about this branch. A hub of an earlier version has none.
+            let here = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
+            if let Ok(v) = c.get(&format!("/inbox?cwd={}", urlencode(&here))).await
+                && let Some(items) = v["items"].as_array().filter(|i| !i.is_empty())
+            {
+                out["your_branch"] = crate::inbox_cli::for_agent(items);
+            }
             out
         }
         "board" => {

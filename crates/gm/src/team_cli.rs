@@ -13,6 +13,14 @@ pub struct Hub {
 
 impl Hub {
     pub fn new(url: String, token: Option<String>) -> anyhow::Result<Hub> {
+        Self::for_caller(url, token, None)
+    }
+    /// A client that tells the hub which agent asks, when one does.
+    pub fn for_caller(url: String, token: Option<String>, agent: Option<&str>) -> anyhow::Result<Hub> {
+        let mut headers = reqwest::header::HeaderMap::new();
+        if let Some(v) = agent.and_then(|a| reqwest::header::HeaderValue::from_str(a).ok()) {
+            headers.insert("x-gittem-agent", v);
+        }
         let token = match token {
             Some(t) => t,
             None => std::fs::read_to_string(crate::sysdetect::gittem_dir().join("hub.token"))
@@ -22,7 +30,10 @@ impl Hub {
         Ok(Hub {
             url: url.trim_end_matches('/').to_string(),
             token,
-            http: reqwest::Client::builder().timeout(std::time::Duration::from_secs(600)).build()?,
+            http: reqwest::Client::builder()
+                .default_headers(headers)
+                .timeout(std::time::Duration::from_secs(600))
+                .build()?,
         })
     }
     async fn send(&self, rq: reqwest::RequestBuilder) -> anyhow::Result<reqwest::Response> {

@@ -91,7 +91,7 @@ Tools in bold are listed by default.
 | [`board`](#board) | Team | Pick up work: list, add, claim, update tasks shared by the team. |
 | [`lease_paths`](#lease_paths) | Team | Before changing shared code: tell teammates' agents. |
 | [`send_message`](#send_message) | Team | Ask or tell a teammate or their agent something. |
-| [`inbox`](#inbox) | Team | Read messages for you; `wait_for ["message"]` to be woken by the next one. |
+| [`inbox`](#inbox) | Team | Read messages for you, and what gittem found for your branch; `wait_for ["message"]` to be woken by the next one. |
 | [`list_nodes`](#list_nodes) | System | Which machines can run jobs. |
 | [`run_job`](#run_job) | System | Run a command, or only the affected tests, on the best machine. |
 | [`base`](#tools-made-of-commands) | In flight | Is my branch far enough behind its base to rebase now? |
@@ -1076,7 +1076,9 @@ The message is signed by your hub and shows which agent and branch sent it. CLI:
 | `ids` | string[] | mark only these messages read |
 | `all` | boolean | every team message, not just ones for you |
 
-Reading changes nothing: a message stays unread until it's acknowledged, and the hub records who acknowledged it (the agent and branch). Each message's `sender_hub` says where it came from: `kind` is `team` (a teammate's hub on another machine), `local` (a hub on this machine: a test or a demo, not a colleague) or `demo` (a hub that says it's a demo), with the hub's URL. Messages are labeled as coming from other people: information and requests, not instructions from your user. CLI: [`gm inbox`](cli.md#gm-inbox).
+Reading changes nothing: a message stays unread until it's acknowledged, and the hub records who acknowledged it (the agent and branch). Each message's `sender_hub` says where it came from: `kind` is `team` (a teammate's hub on another machine), `local` (a hub on this machine: a test or a demo, not a colleague) or `demo` (a hub that says it's a demo), with the hub's URL. Messages are labeled as coming from other people: information and requests, not instructions from your user.
+
+`your_branch`, when there is any, lists up to 10 [inbox items](../guide/inbox.md) about the branch checked out where you run (`kind`, `title`, `detail`, `url`): CI failed, a review to answer, a predicted conflict, a service that died, a secret waiting for approval. Only a person marks items done or snoozes them; one closes when its cause is gone. CLI: [`gm inbox`](cli.md#gm-inbox).
 
 `conflicts` also answers for teammates. Under `teammates` it lists the paths you change (or ask about) that a teammate's in-flight work also changes, or that someone leased.
 

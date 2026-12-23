@@ -5,6 +5,8 @@ One list, over all your projects, of what waits for a person, with the most urge
 | | |
 |---|---|
 | GUI | **Inbox**, at the top of the sidebar, with the number of unread items |
+| CLI | [`gm inbox`](../reference/cli.md#gm-inbox) |
+| MCP | [`inbox`](../reference/mcp.md#inbox): what concerns the agent's own branch |
 | API | [`/api/inbox`](../reference/api.md#inbox-apiinbox) |
 
 ## What it lists
@@ -44,6 +46,18 @@ An item becomes unread again, and leaves **Done**, only when there is news about
 - **Allow or refuse** a secret in the inbox itself. That item can't be put away, since an agent is waiting.
 
 With the keyboard: `j` and `k` (or the arrows) move, `Enter` opens, `e` marks done and `s` snoozes.
+
+From a shell:
+
+```sh
+gm inbox                       # what needs you, then messages from teammates
+gm inbox done 3f9a1c04
+gm inbox snooze 3f9a1c04 --for 4h
+```
+
+## What agents see
+
+An agent's [`inbox`](../reference/mcp.md#inbox) call, and `gm inbox` in an agent's shell, show the items about the branch checked out there and nothing else. An agent can't mark items done or snooze them: it fixes the cause, and the item closes.
 
 ## Limits
 

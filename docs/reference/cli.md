@@ -1183,7 +1183,21 @@ gm team trust Maya
 
 ## `gm inbox`
 
-Messages from teammates and their agents, for you or for the branch checked out here. Each line starts with the message's id. One from a hub on this machine (a test or a demo, not a colleague) or from a demo hub says so. Reading changes nothing: a message stays unread until it's acknowledged.
+What needs you, over all projects, most urgent first ([the inbox](../guide/inbox.md)), then messages from teammates and their agents, for you or for the branch checked out here. An agent sees only the items about the branch checked out where it runs.
+
+| Command | What it does |
+|---|---|
+| `gm inbox [--json]` | What needs you, then the messages |
+| `gm inbox list [--state open\|snoozed\|done\|all] [--project <id>] [--json]` | Only what needs you |
+| `gm inbox done <id>…` | Mark items done. One comes back when there is news about it |
+| `gm inbox snooze <id>… [--for 4h]` | Hide items for a while: `30m`, `4h`, `1d` (the default) or `2w`, at most 30 days |
+| `gm inbox reopen <id>…` | Take back `done` or `snooze` |
+
+`done`, `snooze` and `reopen` are for people: they refuse to run for an agent. `*` marks an unread item. A waiting secret is answered with `gm secrets approve <id>`, and can't be marked done or snoozed.
+
+### Messages
+
+Each message's line starts with its id. One from a hub on this machine (a test or a demo, not a colleague) or from a demo hub says so. Reading changes nothing: a message stays unread until it's acknowledged.
 
 | Flag | Meaning |
 |---|---|
@@ -1197,7 +1211,7 @@ As a Claude Code Stop hook, it shows new messages to an agent before it stops:
 { "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": "gm inbox --pending --ack" } ] } ] } }
 ```
 
-Same as the MCP [`inbox`](mcp.md#inbox) tool.
+Same as the MCP [`inbox`](mcp.md#inbox) tool, without `done`, `snooze` and `reopen`.
 
 ## `gm send`
 

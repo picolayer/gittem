@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-use crate::{changelog, context_cli, docs, mcp, notes, secrets, services_cli, worktree};
+use crate::{changelog, context_cli, docs, inbox_cli, mcp, notes, secrets, services_cli, worktree};
 
 mod args;
 pub(super) mod ci;
@@ -674,24 +674,31 @@ pub(super) enum Cmd {
         #[arg(long, env = "GITTEM_TOKEN", global = true)]
         token: Option<String>,
     },
-    /// Messages for you or this branch.
+    /// What needs you, and messages from teammates.
     ///
-    /// Messages from teammates and their agents for you (or for the branch checked out here).
-    /// Reading changes nothing; --ack marks messages read. With --pending it prints only unread
-    /// ones to stderr and exits 2 when there are any, for agent hooks (a Claude Code Stop hook
-    /// then shows them to the agent).
+    /// What needs you over all projects, most urgent first (approvals, failed CI, reviews,
+    /// conflicts, machines, leftovers), then messages from teammates and their agents for you (or
+    /// for the branch checked out here). An agent sees what concerns its branch.
+    ///
+    /// The flags below are for messages. Reading changes nothing; --ack marks messages read. With
+    /// --pending it prints only unread ones to stderr and exits 2 when there are any, for agent
+    /// hooks (a Claude Code Stop hook then shows them to the agent).
     Inbox {
-        #[arg(long)]
+        #[command(subcommand)]
+        cmd: Option<inbox_cli::Cmd>,
+        #[arg(long, conflicts_with = "json")]
         pending: bool,
         /// Mark them read: every message shown, or only the ids given (`--ack 5f3c-12`).
-        #[arg(long, value_name = "ID", num_args = 0..)]
+        #[arg(long, value_name = "ID", num_args = 0.., conflicts_with = "json")]
         ack: Option<Vec<String>>,
         /// Every team message, not just ones for you.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "json")]
         all: bool,
-        #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420")]
+        #[arg(long, global = true)]
+        json: bool,
+        #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420", global = true)]
         hub: String,
-        #[arg(long, env = "GITTEM_TOKEN")]
+        #[arg(long, env = "GITTEM_TOKEN", global = true)]
         token: Option<String>,
     },
     /// Message teammates or their agents.

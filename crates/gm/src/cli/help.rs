@@ -48,6 +48,12 @@ pub(crate) fn command() -> clap::Command {
 mod tests {
     use super::*;
 
+    /// Clap checks a subcommand's flags only once that subcommand runs, and panics then.
+    #[test]
+    fn every_command_is_put_together_right() {
+        command().debug_assert();
+    }
+
     #[test]
     fn the_help_lists_every_command_once_in_a_few_words() {
         let mut cmd = command();

@@ -15,6 +15,7 @@ pub enum Agent {
 
 const VALUES: &str = "secret values never go to agents";
 const TRUST: &str = "whom to trust is a person's decision";
+const INBOX: &str = "a person clears their own inbox; an agent reads what concerns its branch";
 const SETTINGS: &str = "it changes a person's settings for other tools";
 
 /// Every command, and the MCP tool that does the same.
@@ -96,7 +97,10 @@ pub const CLI: &[(&str, Agent)] = {
         ("team join", Only(TRUST)),
         ("team trust", Only(TRUST)),
         ("team remove", Only(TRUST)),
-        ("inbox", Tool("inbox")),
+        ("inbox list", Tool("inbox")),
+        ("inbox done", Only(INBOX)),
+        ("inbox snooze", Only(INBOX)),
+        ("inbox reopen", Only(INBOX)),
         ("effects", Tool("effects")),
         ("github usage", Tool("github")),
         ("github connect", Only(TRUST)),

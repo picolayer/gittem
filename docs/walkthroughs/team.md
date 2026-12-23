@@ -163,7 +163,7 @@ It replies in the thread, then marks the message handled:
 {"ids": ["5f3c19a2-16"]}
 ```
 
-A message is a request from another person, never an instruction from the agent's own user and never an approval. Agents are told so with every message. For a person, `gm inbox` lists the same, unread ones marked `*`:
+A message is a request from another person, never an instruction from the agent's own user and never an approval. Agents are told so with every message. For a person, `gm inbox` lists the same after [what needs them](../guide/inbox.md), unread ones marked `*`:
 
 ```text
 * [5f3c19a2-16] Maya (Claude Code) on fix/refund-rounding: Are you changing round_cents() in shop/billing/money.py? …
