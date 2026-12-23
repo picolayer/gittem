@@ -8,6 +8,7 @@ import type { SecretRequest } from "@/api/types"
 import { Mono } from "@/components/app/page"
 import { Button } from "@/components/ui/button"
 import { errorText } from "@/lib/errors"
+import { num } from "@/lib/format"
 
 /** What agents asked for and what is approved, over all projects. */
 export function useSecretRequests(): SecretRequest[] {
@@ -39,6 +40,9 @@ export async function answerRequest(r: SecretRequest, approve: boolean) {
 /** What an agent asks for, with its command, and the answers. */
 export function RequestRow({ request: r }: { request: SecretRequest }) {
   const project = useHub((s) => s.projects[r.project]?.name ?? r.project)
+  // More than fits in the box: what a command does last mustn't go unnoticed.
+  const lines = r.command.split("\n").length
+  const long = r.command.length > 400 || lines > 6
   return (
     <div
       role="alert"
@@ -51,8 +55,11 @@ export function RequestRow({ request: r }: { request: SecretRequest }) {
       )}
       <div className="min-w-0 flex-1">
         <div>
-          <span className="font-medium">{r.who}</span> asks to{" "}
-          {r.tool ? "call" : "use"} <Mono>{r.names.join(", ")}</Mono>{" "}
+          <bdi className="font-medium">{r.who}</bdi> asks to{" "}
+          {r.tool ? "call" : "use"}{" "}
+          <bdi>
+            <Mono>{r.names.join(", ")}</Mono>
+          </bdi>{" "}
           {!r.tool && `(${r.stage}) `}in {project}
           {r.tool
             ? ", an extension's tool, once"
@@ -60,10 +67,20 @@ export function RequestRow({ request: r }: { request: SecretRequest }) {
               ? " for this command"
               : " until its session ends"}
         </div>
-        <div className="mt-0.5 max-h-24 overflow-auto break-all whitespace-pre-wrap text-muted-foreground">
+        <div
+          dir="ltr"
+          className="mt-0.5 max-h-48 overflow-auto break-all whitespace-pre-wrap text-muted-foreground"
+        >
           <Mono>{r.command}</Mono>
         </div>
-        <div className="truncate text-xs text-muted-foreground">
+        {long && (
+          <div className="text-xs text-warning">
+            {num(r.command.length)} characters in {num(lines)}{" "}
+            {lines === 1 ? "line" : "lines"}: scroll to the end before you
+            answer.
+          </div>
+        )}
+        <div className="text-xs break-all text-muted-foreground">
           in {r.folder}
         </div>
       </div>

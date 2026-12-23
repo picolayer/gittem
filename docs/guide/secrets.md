@@ -195,7 +195,9 @@ gm secrets approve 3f0c9a12 --refuse
 - **The command waits** up to 100 seconds. After that the request stays open for 15 minutes, and running the same command again picks up the answer.
 - **A yes for a session** ends when the agent's process does, after 12 hours, or when you choose **Revoke** on the Secrets page. A command that was detached from the agent (`nohup … &`) has no session, so a yes for it covers that command only.
 - **After a no,** gm refuses the same question for 10 minutes, so an agent can't keep asking.
-- **Copies** of the value under another name are left out too.
+- **Copies** of the value, under another name or inside another variable such as a URL, are left out too.
+- **What you see** is all of the command. Characters that can't be seen or that turn the direction of text around are written out, like `\u{202e}`, so read a request that has one twice.
+- **A yes is for the command, not for what it runs.** `make report` can do anything the Makefile says at that moment, and the agent can change the Makefile.
 - **Requests and answers** are in `gm secrets log`.
 
 This works together with [protected secrets](#protected-secrets-use-an-api-key-without-having-it): approve the use, and the command still gets only a placeholder. Jobs and services an agent starts can't ask, so they run without these secrets.
@@ -229,7 +231,8 @@ gm recognizes an agent by `GITTEM_AGENT`, by the agent's own environment markers
 - **Best-effort:**
   - **Everything local.** Anything that runs as you can rewrite local files and git refs: the store, the trust record, `origin/main`. Against an agent that sets out to get around them, these checks slow it down rather than stop it. They reliably stop the usual ways secrets leak: `.env` files, values in output and logs, and agents casually reaching for production.
   - **Recognizing agents.** An agent that runs gm from a detached process with its markers removed looks like a person, and gets every value of the stage unredacted, protected and denied ones too. This is not a security boundary between programs that run as the same user.
-  - **Approvals.** A request and its answer are files beside the store, and the hub takes an answer from anything that has its token. They stop an agent from using a secret unasked. They don't stop one that forges the answer, by writing it into the request's file.
+  - **Approvals.** A request and its answer are files beside the store, and the hub takes an answer from anything that has its token. They stop an agent from using a secret unasked. A yes for a name also covers a secret of that name in the folder of an app. They don't stop one that forges the answer, by writing it into the request's file.
+  - **`agents.commands`** compares the text of the command. It doesn't check which program that is, or what the scripts it runs contain, and an agent can change both. It keeps secrets out of commands that don't need them; it doesn't confine an agent.
   - **The hub token.** The hub tells agents from people by what the caller says about itself. Anything that can read `~/.gittem/hub.token` can call the hub as a person.
   - **Redaction.** Values are masked in output, however it is split into writes, and so are the forms they turn up in by accident: base64 (also inside a longer text, URL-safe, or broken into lines), hex, URL encoding and JSON. The password in a URL, the lines of a key and the passwords, tokens and keys in a JSON secret are masked on their own too. Left as they are, because they would match ordinary text: values shorter than 6 characters, numbers shorter than 8, and everyday words and addresses such as `postgres`, `password`, `eu-west-1` or `http://localhost:3000`. A program can still show a value it was given in a form of its own (reversed, one character per line) or send it elsewhere.
   - **Only gm's own output.** Redaction covers what goes through `gm run`. A file a command writes a value to, and output an agent reads some other way, are not covered.

@@ -348,3 +348,14 @@ fn an_encoded_copy_is_protected_too() {
     assert_eq!(g.items["PAY_URL"].value, format!("https://x:{ph}@api.pay.example"));
     assert_eq!(g.items["PAY_JSON"].value, format!(r#"{{"key":"{ph}"}}"#));
 }
+
+/// Who approves a command sees where its arguments begin and end, and no value.
+#[test]
+fn a_command_is_shown_as_typed() {
+    let r = Redactor::new(&[("KEY".to_string(), synced("KEY", "wine dark; sea-41"))].into());
+    let shown = |c: &[&str]| env::without(&c.iter().map(|s| s.to_string()).collect::<Vec<_>>(), &|t| r.text(t));
+    assert_eq!(shown(&["sh", "-c", "make test"]), "sh -c 'make test'");
+    assert_ne!(shown(&["sh", "-c", "make test"]), shown(&["sh", "-c", "make", "test"]));
+    assert_eq!(shown(&["login", "wine dark; sea-41"]), "login '[secret:KEY]'");
+    assert_eq!(shown(&["login", "wine", "dark;", "sea-41"]), "login [secret:KEY]");
+}

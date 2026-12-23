@@ -122,7 +122,13 @@ fn group(all: impl Iterator<Item = (String, Result<File, &'static str>)>) -> BTr
         // git makes no such path, but a tree written by hand can have one: it would be unpacked
         // outside the copy.
         let inside = std::path::Path::new(&path).components().all(|c| matches!(c, std::path::Component::Normal(_)));
-        let file = if inside && !path.contains('\\') { file } else { Err("isn't a path inside its folder") };
+        let file = if !inside || path.contains('\\') {
+            Err("isn't a path inside its folder")
+        } else if path.contains(crate::text::unseen) {
+            Err("has a character in its name that can't be seen")
+        } else {
+            file
+        };
         match file {
             Ok(f) => drop(e.0.insert(rest.to_string(), f)),
             Err(why) => e.1.push(problem("", format!("`{path}` {why}"))),
@@ -282,6 +288,17 @@ pub fn in_folder(folder: &Path) -> Result<Version> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_that_hides_something_is_refused() {
+        let file = |p: &str| (p.to_string(), Ok(File { bytes: b"x".to_vec(), executable: false }));
+        for bad in ["a.b/main\u{202e}yp.txt", "a.b/ok\r  files added: none", "a.b/\x1b[2Kx"] {
+            let v = group([file(bad)].into_iter()).remove("a.b").unwrap();
+            let problems = v.manifest.unwrap_err();
+            let said = problems.iter().map(|p| p.to_string()).find(|p| p.contains("can't be seen")).unwrap();
+            assert!(!said.contains(crate::text::unseen), "{said:?}");
+        }
+    }
 
     #[test]
     fn a_path_that_leaves_the_folder_is_refused() {

@@ -12,6 +12,7 @@ use super::{
     Every, POLICY_FILE, Policy, PolicyFrom, decide, detect_agent, dir, hash, keystore, load_policy, read_audit,
     read_meta, requests,
 };
+use crate::text::visible;
 use anyhow::{Context, Result, anyhow, bail};
 
 #[derive(clap::Subcommand)]
@@ -253,16 +254,18 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
             Ok(0)
         }
         Cmd::Approve { id: None, .. } => {
-            let all = requests(root);
-            let open: Vec<_> = all.iter().filter(|r| r.waiting() || r.active()).collect();
+            let open: Vec<_> =
+                requests(root).into_iter().filter(|r| r.waiting() || r.active()).map(|r| r.shown()).collect();
             if open.is_empty() {
                 println!("No agent is waiting for an answer.");
             }
             for r in open {
+                // Its later lines start with a mark, so none passes for another request.
+                let command = r.command.replace('\n', "\n        | ");
                 if r.tool {
                     println!(
                         "{}  waiting   {} wants to call an extension's tool once\n          {}\n          in {}",
-                        r.id, r.who, r.command, r.folder
+                        r.id, r.who, command, r.folder
                     );
                     continue;
                 }
@@ -274,7 +277,7 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
                     r.names.iter().cloned().collect::<Vec<_>>().join(", "),
                     r.stage,
                     if r.every == Every::Run { "this command once" } else { "its session" },
-                    r.command,
+                    command,
                     r.folder
                 );
             }
@@ -282,7 +285,7 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
         }
         Cmd::Approve { id: Some(id), refuse } => {
             person_only("gm secrets approve")?;
-            let r = decide(root, &id, !refuse)?;
+            let r = decide(root, &id, !refuse)?.shown();
             let names = r.names.iter().cloned().collect::<Vec<_>>().join(", ");
             let how = match (r.tool, refuse) {
                 (true, false) => "can make this call of",
@@ -298,12 +301,12 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
                 println!(
                     "{}  {:<18} {:<8} {:<12} {:>4} names  {}{}",
                     crate::sysdetect::fmt_ms_date(e.at),
-                    e.who,
+                    visible(&e.who),
                     e.action,
-                    e.stage,
+                    visible(&e.stage),
                     e.names,
                     if e.allowed { "" } else { "DENIED " },
-                    e.detail
+                    visible(&e.detail)
                 );
             }
             Ok(0)

@@ -14,6 +14,7 @@ use super::trust::{self, State};
 use super::version::{self, Version};
 use super::{FOLDER, MANIFEST, Place, guard, log, permissions, tools, view};
 use crate::secrets::detect_agent;
+use crate::text::visible;
 
 #[derive(clap::Subcommand)]
 pub enum Cmd {
@@ -135,7 +136,8 @@ pub async fn cli(repo: &Path, cmd: Cmd) -> Result<i32> {
             for e in entries.iter().rev() {
                 let what = format!("{}.{}({})", e.extension, e.action, e.args.join(", "));
                 let at = crate::sysdetect::fmt_ms_date(e.at);
-                println!("{at}  {:<20} {:<11} {:>6} ms  {what}  {}", e.who, e.outcome, e.ms, e.version);
+                let (who, what) = (visible(&e.who), visible(&what));
+                println!("{at}  {who:<20} {:<11} {:>6} ms  {what}  {}", e.outcome, e.ms, e.version);
             }
             Ok(0)
         }
@@ -153,7 +155,7 @@ fn list(place: &Place, as_json: bool) -> Result<i32> {
     if all.is_empty() {
         println!("No extensions in {FOLDER}. https://gittem.com/docs/guide/extensions/ says how to write one.");
     }
-    let s = |v: &serde_json::Value| v.as_str().unwrap_or("").to_string();
+    let s = |v: &serde_json::Value| visible(v.as_str().unwrap_or(""));
     for e in &all {
         let state = match (s(&e["state"]).as_str(), e["runs"].is_null()) {
             ("trusted", _) => "trusted".to_string(),
@@ -206,7 +208,7 @@ async fn trust_one(place: &Place, id: &str, merged: bool, yes: bool) -> Result<i
         Ok(m) => m,
         Err(p) => bail!("{id} can't be trusted, its manifest has problems: {}", p[0]),
     };
-    println!("{id} {}: {}", m.version, m.description);
+    println!("{id} {}: {}", m.version, visible(&m.description));
     match f.changes(v) {
         Some(c) => print!("\nChanged since you trusted it:\n{}\nNow:\n", c.render()),
         None if f.state() == State::Trusted => println!("You trust this version already."),
@@ -337,7 +339,7 @@ fn validate(repo: &Path, which: Option<String>, as_json: bool) -> Result<i32> {
                 println!("  {}", permissions::NO_SANDBOX);
             }
             Err(problems) => {
-                println!("{id}: {}", if problems.len() == 1 { "1 problem" } else { "problems" });
+                println!("{}: {}", visible(id), if problems.len() == 1 { "1 problem" } else { "problems" });
                 problems.iter().for_each(|p| println!("  {p}"));
             }
         }

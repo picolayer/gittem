@@ -69,6 +69,16 @@ impl Request {
             && now_ms() < self.decided_at.unwrap_or(0) + SESSION
             && self.session.as_deref().is_some_and(super::agent::session_is_live)
     }
+    /// For the person who answers: an agent wrote all of it, so what can't be seen is written out.
+    pub fn shown(mut self) -> Request {
+        use crate::text::{visible, visible_lines};
+        self.who = visible(&self.who);
+        self.stage = visible(&self.stage);
+        self.names = self.names.iter().map(|n| visible(n)).collect();
+        self.command = visible_lines(&self.command);
+        self.folder = visible(&self.folder);
+        self
+    }
     /// The same question from the same session.
     fn same(&self, o: &Request) -> bool {
         self.tool == o.tool
@@ -266,6 +276,21 @@ mod tests {
         assert!(!Request { session: None, ..ok }.active());
         let old = Request { at: now_ms() - OPEN - 1, ..request(Every::Run, State::Waiting) };
         assert!(!old.waiting());
+    }
+
+    #[test]
+    fn a_person_sees_all_that_an_agent_wrote() {
+        let r = Request {
+            who: "claude\u{202e}".into(),
+            command: "sh -c 'true\nrm\u{200b} x\x1b[2K'".into(),
+            folder: "/r\r/x".into(),
+            ..request(Every::Run, State::Waiting)
+        }
+        .shown();
+        assert_eq!(
+            (r.who.as_str(), r.command.as_str(), r.folder.as_str()),
+            ("claude\\u{202e}", "sh -c 'true\nrm\\u{200b} x\\u{1b}[2K'", "/r\\r/x")
+        );
     }
 
     #[test]

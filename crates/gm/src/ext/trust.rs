@@ -19,6 +19,7 @@ use super::permissions;
 use super::version::{self, Version};
 use super::{FOLDER, MANIFEST, Place};
 use crate::sysdetect::now_ms;
+use crate::text::{command_line, visible};
 
 /// Versions remembered per extension, for the default branch to fall back to.
 const KEEP: usize = 5;
@@ -278,13 +279,18 @@ fn changes(t: &Trusted, v: &Version) -> Changes {
     out
 }
 
+/// A command of the manifest, on one line and with its arguments told apart.
+pub fn shown(command: &[String]) -> String {
+    visible(&command_line(command))
+}
+
 /// What a person decides on, one line each: the same lines for every manifest, so two compare.
 fn facts(m: &Manifest) -> Vec<(&'static str, String)> {
     let or_none = |s: String| if s.is_empty() { "none".to_string() } else { s };
-    let build: Vec<String> = m.runtime.build.iter().map(|c| c.join(" ")).collect();
+    let build: Vec<String> = m.runtime.build.iter().map(|c| shown(c)).collect();
     let hooks: Vec<String> = m.surfaces.hooks.iter().map(|h| format!("{} calls {}", h.on, h.tool)).collect();
     let approval: Vec<&str> = m.agent.approval.keys().map(String::as_str).collect();
-    let mut out = vec![("runs", m.runtime.command.join(" ")), ("builds with", or_none(build.join("; ")))];
+    let mut out = vec![("runs", shown(&m.runtime.command)), ("builds with", or_none(build.join("; ")))];
     out.extend(permissions::describe(m).into_iter().map(|p| (p.kind, p.asks)));
     out.push(("hooks", or_none(hooks.join("; "))));
     out.push(("needs approval", or_none(approval.join(", "))));
@@ -298,11 +304,9 @@ impl Changes {
             s.push_str(&format!("  {}: {}  ->  {}\n", c.what, c.before, c.after));
         }
         for (what, files) in [("added", &self.added), ("changed", &self.changed), ("removed", &self.removed)] {
+            // All of them: the one that matters could be the last.
             if !files.is_empty() {
-                let more = files.len().saturating_sub(20);
-                let more = if more > 0 { format!(" and {more} more") } else { String::new() };
-                let first: Vec<&str> = files.iter().take(20).map(String::as_str).collect();
-                s.push_str(&format!("  files {what}: {}{more}\n", first.join(", ")));
+                s.push_str(&format!("  files {what}: {}\n", files.join(", ")));
             }
         }
         s

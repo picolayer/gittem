@@ -16,6 +16,7 @@ use super::redact::Redactor;
 use super::store::{Item, read_items};
 use super::sync::places;
 use super::{Every, POLICY_FILE, Policy, PolicyFrom, detect_agent, load_policy, read_meta};
+use crate::text::command_line;
 use anyhow::{Context, Result, anyhow, bail};
 
 /// What a command gets: its variables, the app whose set they are, and how many were left out
@@ -193,15 +194,28 @@ fn stored_stages(root: &Path) -> Vec<String> {
     files.filter_map(|f| Some(f.file_name().to_str()?.strip_suffix(".enc")?.to_string())).collect()
 }
 
-/// A command line for the log, without the values of these stages.
-fn no_values(root: &Path, stages: &[String], line: &str) -> String {
-    let read = |s: &String| read_items(root, s).unwrap_or_default();
-    stages.iter().fold(line.to_string(), |l, s| Redactor::new(&read(s)).text(&l))
+/// A command line for the log and for a person who approves it, without the values of these stages.
+fn no_values(root: &Path, stages: &[String], cmd: &[String]) -> String {
+    without(cmd, &hiding(root, stages))
+}
+
+/// What takes the values of these stages out of a text.
+fn hiding(root: &Path, stages: &[String]) -> impl Fn(&str) -> String + use<> {
+    let all: Vec<Redactor> = stages.iter().map(|s| Redactor::new(&read_items(root, s).unwrap_or_default())).collect();
+    move |t| all.iter().fold(t.to_string(), |t, r| r.text(&t))
+}
+
+/// `cmd` as typed into a shell, with `hide` applied.
+pub(super) fn without(cmd: &[String], hide: &dyn Fn(&str) -> String) -> String {
+    let words: Vec<String> = cmd.iter().map(|w| hide(w)).collect();
+    // A value with spaces, typed without quotes, is in several words: only the plain line shows it.
+    let plain = hide(&cmd.join(" "));
+    if plain == words.join(" ") { hide(&command_line(&words)) } else { plain }
 }
 
 /// Text for a file or a page, without the values of any secret kept here for this repository.
 pub fn without_values(root: &Path, text: &str) -> String {
-    no_values(root, &stored_stages(root), text)
+    hiding(root, &stored_stages(root))(text)
 }
 
 /// Leave a command only the secrets in `only`, and refuse one that can't be given: a program that
@@ -237,17 +251,17 @@ pub fn run(root: &Path, args: &RunArgs) -> Result<i32> {
     let (p, from) = match load_policy(root, agent.is_some()) {
         Ok(x) => x,
         Err(e) => {
-            audit(root, &agent, "run", "", &no_values(root, &stored_stages(root), &cmd.join(" ")), 0, false);
+            audit(root, &agent, "run", "", &no_values(root, &stored_stages(root), cmd), 0, false);
             return Err(e);
         }
     };
     let stage = stage.clone().unwrap_or_else(|| p.default_stage());
     let typed = cmd.join(" ");
     // A shell may have put a value into the command, and the log and requests are shown to others.
-    let line = no_values(root, std::slice::from_ref(&stage), &typed);
+    let line = no_values(root, std::slice::from_ref(&stage), cmd);
     if agent.is_some() {
         let deny = |why: String| -> Result<i32> {
-            audit(root, &agent, "run", &stage, &no_values(root, &stored_stages(root), &typed), 0, false);
+            audit(root, &agent, "run", &stage, &no_values(root, &stored_stages(root), cmd), 0, false);
             bail!("{why}")
         };
         if !p.agent_stages().contains(&stage) {

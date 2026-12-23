@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::text::{unseen, visible};
+
 /// What a hook can wait for, and the event each stands for (hub/ext_hooks.rs).
 pub const EVENTS: &[(&str, &str)] = &[
     ("worktree.created", "a worktree was made"),
@@ -136,7 +138,8 @@ impl std::fmt::Display for Problem {
 }
 
 pub fn problem(field: impl Into<String>, problem: impl Into<String>) -> Problem {
-    Problem { field: field.into(), problem: problem.into() }
+    // Both can quote the manifest or a file's name.
+    Problem { field: visible(&field.into()), problem: visible(&problem.into()) }
 }
 
 /// Parts of the design that aren't built: named, so nobody looks for a typo.
@@ -161,9 +164,31 @@ pub fn parse(text: &str) -> Result<Manifest, Vec<Problem>> {
     if !later.is_empty() {
         return Err(later);
     }
+    // A person decides by what they read here, so nothing in it may be hidden.
+    if let Some(p) = hidden("", &raw) {
+        return Err(vec![p]);
+    }
     let m: Manifest = serde_yaml_ng::from_str(text).map_err(|e| vec![from_serde(&e.to_string())])?;
     let bad = check(&m);
     if bad.is_empty() { Ok(m) } else { Err(bad) }
+}
+
+/// The first text with a character that can't be seen. Joiners stay: emoji and some scripts need
+/// them, and what is shown writes them out.
+fn hidden(field: &str, v: &serde_yaml_ng::Value) -> Option<Problem> {
+    use serde_yaml_ng::Value;
+    let inside = |name: String| if field.is_empty() { name } else { format!("{field}.{name}") };
+    match v {
+        Value::String(s) => {
+            let c = s.chars().find(|c| unseen(*c) && !matches!(c, '\n' | '\t' | '\u{200c}' | '\u{200d}'))?;
+            Some(problem(field, format!("has a character that can't be seen: {}", c.escape_default())))
+        }
+        Value::Sequence(l) => l.iter().enumerate().find_map(|(i, v)| hidden(&format!("{field}[{i}]"), v)),
+        Value::Mapping(m) => m
+            .iter()
+            .find_map(|(k, v)| hidden(field, k).or_else(|| hidden(&inside(k.as_str().unwrap_or("?").into()), v))),
+        _ => None,
+    }
 }
 
 /// serde's message starts with the path to the field, when it has one.

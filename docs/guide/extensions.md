@@ -46,7 +46,7 @@ bookshop.orders: 1 problem
   permissions.network[0]: `https://api.bookshop.example/` isn't a host: write `api.example.com`, `*.example.com` or `api.example.com:8443`
 ```
 
-A field gittem doesn't know is an error, not ignored: a misspelt permission or approval would otherwise look as if it applied.
+A field gittem doesn't know is an error, not ignored: a misspelt permission or approval would otherwise look as if it applied. So is a character that can't be seen, or that turns the direction of text around, in the manifest or in a file's name: what you are asked to trust has to be what you read.
 
 ## Trust: nothing runs until you say so
 
@@ -60,7 +60,7 @@ bookshop.orders 0.1.0  not trusted: a person runs `gm ext trust bookshop.orders`
 
 `gm ext trust <id>` shows what it runs and what it asks for, asks you, and starts it once to read its tools. It is for people: an agent that runs it is refused.
 
-- **Trust is for one exact content.** It covers every file in the extension's folder that git doesn't ignore. When one changes, the extension has to be trusted again, and you're shown what changed: first what it may do, then its files.
+- **Trust is for one exact content.** It covers every file in the extension's folder that git doesn't ignore. When one changes, the extension has to be trusted again, and you're shown what changed: first what it may do, then its files, every one by name.
 - **What runs is gm's own copy** of what you trusted, in gittem's data folder. Editing the folder changes nothing until you trust the edit.
 - **A checkout runs its own version** when that is the one you trusted last. Otherwise it gets the version merged on the default branch of `origin`, when you trusted that one. So an agent can't change what runs by editing the files, or by putting back an older version that asked for less approval.
 - `gm ext untrust <id>` takes it back.

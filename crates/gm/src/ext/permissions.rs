@@ -23,7 +23,7 @@ pub fn describe(m: &Manifest) -> Vec<Permission> {
     let p = &m.permissions;
     let list = |v: &[String]| if v.is_empty() { "none".to_string() } else { v.join(", ") };
     let secrets = match (&p.stage, p.secrets.is_empty()) {
-        (Some(s), false) => format!("{} (stage {s})", list(&p.secrets)),
+        (Some(s), false) => format!("{} (stage {})", list(&p.secrets), crate::text::visible(s)),
         _ => list(&p.secrets),
     };
     vec![

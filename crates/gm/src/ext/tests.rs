@@ -101,6 +101,24 @@ fn an_error_names_the_field() {
     assert_eq!(two.len(), 2);
 }
 
+/// Nothing in a manifest can be hidden from the person who is asked to trust it.
+#[test]
+fn a_manifest_shows_all_it_says() {
+    for (from, to, field) in [
+        ("Orders and stock", r#""Orders \e[8m""#, "description"),
+        ("[python3, main.py]", r#"[python3, "main\u202Eyp.py"]"#, "runtime.command[1]"),
+        ("0.1.0", r#""0.1.0-\u2067x""#, "version"),
+        ("reorder: required", r#""reorder\u200B": required"#, "agent.approval"),
+    ] {
+        let p = problems(&GOOD.replace(from, to));
+        assert!(p.len() == 1 && p[0].field == field && p[0].problem.contains("can't be seen"), "{to}: {p:?}");
+        assert!(!p[0].to_string().contains(crate::text::unseen));
+    }
+    // Lines are shown as such, not as lines of gm's own.
+    let m = parse(&GOOD.replace("main.py]", r#"main.py, "a b\n  repo: none"]"#)).unwrap();
+    assert!(trust::summary(&m).contains(r"  runs: python3 main.py 'a b\n  repo: none'"), "{}", trust::summary(&m));
+}
+
 #[test]
 fn a_version_is_its_files_and_nothing_git_ignores() {
     let d = Scratch::new();
@@ -257,6 +275,16 @@ fn an_agent_cant_change_what_runs() {
 
     assert!(trust::untrust(&s.place, ID).unwrap());
     assert!(s.found().usable(&s.place).is_err());
+}
+
+#[test]
+fn every_changed_file_is_named() {
+    let s = Shop::new();
+    s.trust();
+    (0..40).for_each(|i| s.d.write(&format!(".gittem/extensions/bookshop.orders/a{i}.txt"), "x"));
+    s.d.write(".gittem/extensions/bookshop.orders/zz.py", "x");
+    let f = s.found();
+    assert!(f.changes(f.version().unwrap()).unwrap().render().contains("zz.py"));
 }
 
 #[test]

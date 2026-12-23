@@ -18,6 +18,35 @@ pub fn urlencode(s: &str) -> String {
         .collect()
 }
 
+/// A character nobody sees, or that changes how the text around it is shown: control characters
+/// (a terminal obeys them), the marks that turn the direction of text around, and spaces of no
+/// width.
+pub fn unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}'
+            | '\u{e0000}'..='\u{e007f}')
+}
+
+/// Text from somebody else, for a person who decides by it: what can't be seen is written out,
+/// like `\u{202e}` or `\n`, so it is one line and nothing in it is hidden or moved.
+pub fn visible(s: &str) -> String {
+    s.chars().map(|c| if unseen(c) { c.escape_default().to_string() } else { c.to_string() }).collect()
+}
+
+/// [`visible`], with the lines and tabs of a script left as they are.
+pub fn visible_lines(s: &str) -> String {
+    let one = |c: char| if unseen(c) && !matches!(c, '\n' | '\t') { visible(&c.to_string()) } else { c.to_string() };
+    s.chars().map(one).collect()
+}
+
+/// A command as a shell would read it back, so `sh -c 'a b'` and `sh -c a b` look different.
+pub fn command_line(words: &[String]) -> String {
+    let quote = |w: &String| if w.is_empty() { "''".into() } else { crate::impact::shell_quote(w) };
+    words.iter().map(quote).collect::<Vec<_>>().join(" ")
+}
+
 /// A duration for people: `4.2 s`, or `3m07s` from a minute on.
 pub fn secs(s: f64) -> String {
     if s < 60.0 { format!("{s:.1} s") } else { format!("{}m{:02}s", (s / 60.0) as u64, (s % 60.0) as u64) }
@@ -350,6 +379,18 @@ mod tests {
         assert!(yaml_switch(y, "coverage", "track"));
         assert!(!yaml_switch(y, "coverage", "off"), "a commented-out line isn't a setting");
         assert!(!yaml_switch("diagnostics: offline\n", "diagnostics", "off"));
+    }
+
+    #[test]
+    fn what_cant_be_seen_is_written_out() {
+        let trick = "make\u{202e}tset\u{2066} \x1b[2Aok\rno\u{200b}\u{e0041}\nnext\tcaf\u{e9} \u{5d0}";
+        assert_eq!(
+            visible(trick),
+            "make\\u{202e}tset\\u{2066} \\u{1b}[2Aok\\rno\\u{200b}\\u{e0041}\\nnext\\tcaf\u{e9} \u{5d0}"
+        );
+        assert_eq!(visible_lines("a\r\nb\tc"), "a\\r\nb\tc");
+        let words = ["sh", "-c", "echo a; b", ""].map(String::from);
+        assert_eq!(command_line(&words), "sh -c 'echo a; b' ''");
     }
 
     #[test]

@@ -18,6 +18,9 @@ pub struct Event {
     pub allowed: bool,
 }
 
+/// How much of a command the log keeps.
+const KEEP: usize = 300;
+
 pub(super) fn audit(
     root: &Path,
     who: &Option<String>,
@@ -32,7 +35,10 @@ pub(super) fn audit(
         who: who.clone().map_or("you".into(), |a| format!("agent:{a}")),
         action: action.into(),
         stage: stage.into(),
-        detail: detail.chars().take(300).collect(),
+        detail: match detail.chars().count() {
+            n if n > KEEP => format!("{}… ({n} characters)", detail.chars().take(KEEP).collect::<String>()),
+            _ => detail.into(),
+        },
         names,
         allowed,
     };

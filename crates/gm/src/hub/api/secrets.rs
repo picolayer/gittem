@@ -121,7 +121,7 @@ pub(in crate::hub) fn open_requests(hub: &SharedHub) -> Vec<serde_json::Value> {
     for p in hub.projects() {
         for r in crate::secrets::requests(&p.path) {
             if (r.waiting() || r.active()) && seen.insert(r.id.clone()) {
-                let waiting = r.waiting();
+                let (waiting, r) = (r.waiting(), r.shown());
                 out.push(serde_json::json!({
                     "id": r.id, "project": p.id, "at": r.at, "who": r.who, "stage": r.stage, "names": r.names,
                     "every": r.every, "command": r.command, "folder": r.folder, "tool": r.tool, "waiting": waiting,

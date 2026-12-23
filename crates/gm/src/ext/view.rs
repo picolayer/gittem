@@ -7,6 +7,7 @@ use super::manifest::{Approval, warnings};
 use super::pool::Pool;
 use super::trust::{self, Found};
 use super::{Place, permissions, tools};
+use crate::text::visible;
 
 /// Every extension of a checkout. `pool`: the processes, in the gm that runs them.
 pub fn view(place: &Place, pool: Option<&Pool>) -> Result<Value> {
@@ -34,13 +35,13 @@ fn one(place: &Place, f: &Found, pool: Option<&Pool>) -> Value {
         "id": f.id,
         "state": f.state(),
         "version": m.map(|m| &m.version),
-        "description": m.map(|m| &m.description),
+        "description": m.map(|m| visible(&m.description)),
         "hash": v.map(|v| &v.hash),
         "in_checkout": f.here.is_some(),
         "problems": v.and_then(|v| v.manifest.as_ref().err()),
         "warnings": m.map(warnings),
-        "command": m.map(|m| m.runtime.command.join(" ")),
-        "build": m.map(|m| m.runtime.build.iter().map(|b| b.join(" ")).collect::<Vec<_>>()),
+        "command": m.map(|m| trust::shown(&m.runtime.command)),
+        "build": m.map(|m| m.runtime.build.iter().map(|b| trust::shown(b)).collect::<Vec<_>>()),
         "files": v.map(|v| v.files.len()),
         "permissions": m.map(permissions::describe),
         "hooks": m.map(|m| &m.surfaces.hooks),
