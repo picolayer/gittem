@@ -29,6 +29,12 @@ pub struct NotesRequest {
     pub kind: Option<String>,
     #[serde(default)]
     pub watch: Option<String>,
+    /// Say where the note would apply, and write nothing.
+    #[serde(default)]
+    pub dry_run: bool,
+    /// Save a pattern that matches in a great many files.
+    #[serde(default)]
+    pub broad: bool,
 }
 
 pub(in crate::hub) fn notes_place(
@@ -56,9 +62,11 @@ pub fn notes_list(hub: &Hub, q: &NotesRequest) -> Result<Value, String> {
         .iter()
         .filter(|n| {
             let Some(p) = &path else { return true };
-            n.concerns(p)
+            matches!(n.anchor(), Anchor::Pattern(_)) || n.concerns(p)
         })
-        .map(|n| json!({ "note": n, "state": rs.resolve(n) }))
+        .map(|n| (n, rs.resolve(n)))
+        .filter(|(n, r)| path.as_ref().is_none_or(|p| r.concerns(n, p)))
+        .map(|(n, r)| json!({ "note": n, "state": r }))
         .collect();
     Ok(json!({ "notes": rows, "errors": errors, "repeated": crate::notes::repeated(&notes) }))
 }
@@ -70,17 +78,25 @@ pub fn notes_add(hub: &Hub, q: &NotesRequest, agent: Option<String>) -> Result<V
     rs.disk = true;
     let written = q.anchor.as_deref().ok_or("`anchor` is required")?;
     let a = crate::notes::anchor_from(&mut rs, written).map_err(|e| e.to_string())?;
+    let kind = q.kind.as_deref().unwrap_or("gotcha");
+    let places = rs.places(&a);
+    if q.dry_run {
+        return Ok(json!({ "anchor": a.render(), "places": places }));
+    }
+    if let Some(p) = &places {
+        crate::notes::worth(&a, kind, p, q.broad).map_err(|e| e.to_string())?;
+    }
     let n = crate::notes::add(
         &mut rs,
         &a,
-        q.kind.as_deref().unwrap_or("gotcha"),
+        kind,
         q.watch.as_deref(),
         q.text.as_deref().unwrap_or(""),
         agent.is_some(),
         agent,
     )
     .map_err(|e| e.to_string())?;
-    Ok(json!({ "note": n, "file": format!("{}/{}.md", crate::notes::DIR, n.id) }))
+    Ok(json!({ "note": n, "file": format!("{}/{}.md", crate::notes::DIR, n.id), "places": places }))
 }
 
 pub(super) fn note_item(n: &Note, reason: String) -> Item {
@@ -96,6 +112,44 @@ pub(super) fn note_item(n: &Note, reason: String) -> Item {
         kind: "note",
         text: format!("A {} note on `{}`: {body}", n.front.kind, n.front.anchor),
         reason,
+    }
+}
+
+/// The notes on patterns that match in a file: anywhere in it, or for an edit, in what it
+/// touches (`touched`: none for a read, or when nothing says).
+pub(super) fn pattern_notes(
+    v: &NotesView,
+    (idx, root): (&CodeIndex, &Path),
+    rel: &str,
+    touched: &[String],
+    items: &mut Vec<Item>,
+) {
+    let (mut text, mut spans) = (None, None);
+    for (n, m) in v.notes.iter().zip(&v.matchers).filter_map(|(n, m)| Some((n, m.as_ref()?))) {
+        if !m.covers(rel) {
+            continue;
+        }
+        // Read once, and only when some note is about files like it.
+        let text = text.get_or_insert_with(|| crate::notes::read(root, rel));
+        let Some(text) = text else { return };
+        let mut at = m.lines(rel, text);
+        if at.is_empty() {
+            continue;
+        }
+        // Where the edited functions are in the file as it is now, not as it was indexed.
+        let spans: &Vec<(usize, usize)> = spans.get_or_insert_with(|| {
+            let mut rs = crate::notes::Resolver::new(root, idx);
+            rs.disk = true;
+            touched.iter().filter_map(|q| rs.lines_of(rel, q)).collect()
+        });
+        at.retain(|(a, b)| spans.is_empty() || spans.iter().any(|(c, d)| a <= d && c <= b));
+        if at.is_empty() {
+            continue;
+        }
+        let shown: Vec<String> = at.iter().take(4).map(|(l, _)| l.to_string()).collect();
+        let more = if at.len() > 4 { format!(" and {} more", at.len() - 4) } else { String::new() };
+        let line = if at.len() == 1 { "line" } else { "lines" };
+        items.push(note_item(n, format!("this file has it: {line} {}{more}", shown.join(", "))));
     }
 }
 
@@ -216,4 +270,67 @@ pub(super) fn stale_item(n: &Note, r: &crate::notes::Resolved) -> Item {
         ),
     };
     Item { key: format!("note-state:{}:{:?}", n.id, r.state), kind: "note", text, reason: reason.into() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Touched, answer};
+    use super::*;
+
+    #[test]
+    fn a_note_on_a_pattern_reaches_every_place_it_matches() {
+        let t = std::env::temp_dir().join(format!("gm-pattern-notes-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(t.join("src")).unwrap();
+        let loans = "def due(x):\n    return datetime.now() + x\n\n\ndef name(x):\n    return x.name\n";
+        std::fs::write(t.join("src/loans.py"), loans).unwrap();
+        std::fs::write(t.join("src/books.py"), "def price(b):\n    return b.cost\n").unwrap();
+        crate::git::run(&t, &["init", "-q", "-b", "main"]).unwrap();
+        let hub = Hub::new("t".into(), "tok".into(), None);
+        let p = hub.add_project(t.to_str().unwrap(), None, true).unwrap();
+        hub.reindex_project(&p).unwrap();
+        let q = |anchor: &str, kind: &str, dry_run: bool| NotesRequest {
+            cwd: Some(t.to_string_lossy().into()),
+            anchor: Some(anchor.into()),
+            text: Some("Use `utc_now()`.".into()),
+            kind: Some(kind.into()),
+            dry_run,
+            ..Default::default()
+        };
+        let v = notes_add(&hub, &q("datetime.now() in src/**", "gotcha", true), None).unwrap();
+        assert_eq!((&v["places"]["total"], &v["places"]["at"][0]["line"]), (&json!(1), &json!(2)));
+        assert!(!t.join(crate::notes::DIR).exists(), "a preview writes nothing");
+        assert!(
+            notes_add(&hub, &q("code: time.time()", "gotcha", false), None).unwrap_err().contains("nothing matches")
+        );
+        notes_add(&hub, &q("code: time.time()", "rule", false), None).unwrap();
+        notes_add(&hub, &q("datetime.now() in src/**", "gotcha", false), None).unwrap();
+
+        let ask = |s: &str, moment: &str, file: &str, symbol: Option<&str>| {
+            let req = Request {
+                moment: moment.into(),
+                session: Some(s.into()),
+                cwd: Some(t.to_string_lossy().into()),
+                path: Some(t.join(file).to_string_lossy().into()),
+                symbols: symbol.map(|n| Touched { name: n.into(), container: None }).into_iter().collect(),
+                ..Default::default()
+            };
+            answer(&hub, &req).text
+        };
+        let said = ask("a", "read", "src/loans.py", None);
+        assert!(said.contains("code: datetime.now() in src/**") && said.contains("line 2"), "{said}");
+        assert!(!ask("a", "edit", "src/loans.py", Some("due")).contains("utc_now"), "once a session");
+        assert!(!ask("b", "edit", "src/loans.py", Some("name")).contains("utc_now"), "not what it edits");
+        assert!(ask("b", "edit", "src/loans.py", Some("due")).contains("utc_now"));
+        // Nothing in books.py, until an edit writes it.
+        assert!(!ask("c", "read", "src/books.py", None).contains("utc_now"));
+        std::fs::write(t.join("src/books.py"), "def price(b):\n    return b.cost(time.time())\n").unwrap();
+        assert!(ask("c", "edited", "src/books.py", Some("price")).contains("code: time.time()"));
+
+        let list = |path: &str| {
+            let q = NotesRequest { path: Some(path.into()), ..q("", "", false) };
+            notes_list(&hub, &q).unwrap()["notes"].as_array().unwrap().len()
+        };
+        assert_eq!((list("src/loans.py"), list("src/books.py"), list("src")), (1, 1, 2));
+        std::fs::remove_dir_all(&t).unwrap();
+    }
 }

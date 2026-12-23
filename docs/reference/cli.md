@@ -1379,7 +1379,7 @@ gittem context (each item says why it's here):
 [Notes](../guide/agents.md#notes) anchored in the code, in `.gittem/notes/`.
 
 ```
-gm notes add <ANCHOR> -m TEXT [--kind KIND] [--watch body|surface|none]
+gm notes add <ANCHOR> -m TEXT [--kind KIND] [--watch body|surface|none] [--dry-run] [--broad]
 gm notes list [PATH] [--json]
 gm notes check [--fix] [--json]
 gm notes verify <ID>
@@ -1388,7 +1388,7 @@ gm notes import [--from sgx|serena|adr|reverts|incidents] [DIR] [--dry-run]
 
 | Command | What it does |
 |---|---|
-| `add` | Writes a note. ANCHOR is `.`, a folder, a file, `path#Class.method`, or `path:LINE` for the block or function at that line. KIND is `decision`, `rule`, `gotcha` (the default), `concept`, `question` or `lesson`. Run by an agent, the note is `proposed` |
+| `add` | Writes a note. ANCHOR is `.`, a folder, a file, `path#Class.method`, `path:LINE` for the block or function at that line, or a [pattern](../guide/context.md#notes-on-patterns) for every place it matches: `code: … in GLOB`, `text: …`, `regex: …`. `--dry-run` shows where it would be and writes nothing. A pattern that matches nothing is refused unless KIND is `rule`, and one in more than 200 files without `--broad`. KIND is `decision`, `rule`, `gotcha` (the default), `concept`, `question` or `lesson`. Run by an agent, the note is `proposed` |
 | `list` | The notes for a file or folder (on it, holding it, inside it), or all, each with its state |
 | `check` | Every note against the code: current, moved, needs a look, or orphaned. Exits 1 when one needs a look or is orphaned. `--fix` updates the anchors of moved notes. Also names lessons with the same cause |
 | `verify` | Records that a note still holds for the code as it is now, at its new place if it moved. A person running it also accepts a proposed note |

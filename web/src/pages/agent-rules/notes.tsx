@@ -4,7 +4,7 @@ import { Loader2Icon, StickyNoteIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/api/client"
-import type { NoteRow, NotesView } from "@/api/types"
+import type { NotePlaces, NoteRow, NotesView } from "@/api/types"
 import { useApi } from "@/api/use-api"
 import { EmptyState, Mono, SectionTitle } from "@/components/app/page"
 import { Badge } from "@/components/ui/badge"
@@ -13,11 +13,12 @@ import { Input } from "@/components/ui/input"
 import { errorText } from "@/lib/errors"
 import { num } from "@/lib/format"
 
-const plural = (n: number, w: string) => `${num(n)} ${w}${n === 1 ? "" : "s"}`
 import { cn } from "@/lib/utils"
 import { fileHref } from "@/pages/code/shared"
 import { Textarea } from "@/components/ui/textarea"
 import { Pressable } from "@/components/ui/pressable"
+
+const plural = (n: number, w: string) => `${num(n)} ${w}${n === 1 ? "" : "s"}`
 
 const STATE: Record<NoteRow["state"]["state"], [string, string]> = {
   current: ["current", "text-muted-foreground"],
@@ -29,11 +30,51 @@ const STATE: Record<NoteRow["state"]["state"], [string, string]> = {
 // crates/gm/src/notes.rs KINDS
 const KINDS = ["gotcha", "decision", "rule", "concept", "question", "lesson"]
 
+/** The places a note's pattern matches, each a link to its line. */
+function PlacesList({ places }: { places: NotePlaces }) {
+  const more = places.total - places.at.length
+  return (
+    <div data-slot="note-places" className="flex flex-col gap-1 text-xs">
+      <span className="text-muted-foreground">
+        {plural(places.total, "place")} in {plural(places.files, "file")}
+      </span>
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[11px]">
+        {places.at.map((p) => (
+          <Link
+            key={`${p.path}:${p.line}`}
+            to={fileHref(p.path, p.line)}
+            className="hover:underline"
+          >
+            {p.path}:{p.line}
+          </Link>
+        ))}
+        {more > 0 && (
+          <span className="text-muted-foreground">and {num(more)} more</span>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function AddNote({ onAdded }: { onAdded: () => void }) {
   const [anchor, setAnchor] = useState("")
   const [kind, setKind] = useState("gotcha")
   const [text, setText] = useState("")
   const [busy, setBusy] = useState(false)
+  const [preview, setPreview] = useState<{
+    anchor: string
+    places: NotePlaces | null
+  } | null>(null)
+  const look = async () => {
+    setBusy(true)
+    try {
+      setPreview(await api.previewNote(anchor.trim()))
+    } catch (e) {
+      toast.error(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
   const add = async () => {
     setBusy(true)
     try {
@@ -41,6 +82,7 @@ function AddNote({ onAdded }: { onAdded: () => void }) {
       toast.success(`Wrote ${r.file}`)
       setAnchor("")
       setText("")
+      setPreview(null)
       onAdded()
     } catch (e) {
       toast.error(errorText(e))
@@ -53,8 +95,11 @@ function AddNote({ onAdded }: { onAdded: () => void }) {
       <div className="flex flex-wrap gap-2">
         <Input
           value={anchor}
-          onChange={(e) => setAnchor(e.target.value)}
-          placeholder="Anchor: a file, folder or symbol (src/auth/session.ts, or session.ts#refresh)"
+          onChange={(e) => {
+            setAnchor(e.target.value)
+            setPreview(null)
+          }}
+          placeholder="Anchor: a file, folder, symbol (session.ts#refresh) or pattern (code: fetch($URL) in src/**)"
           className="h-8 min-w-80 flex-1 font-mono text-[12px]"
         />
         <div className="flex gap-1">
@@ -82,7 +127,23 @@ function AddNote({ onAdded }: { onAdded: () => void }) {
         rows={3}
         className="text-[13px]"
       />
-      <div className="flex justify-end">
+      {preview &&
+        (preview.places ? (
+          <PlacesList places={preview.places} />
+        ) : (
+          <span className="text-xs text-muted-foreground">
+            On <Mono>{preview.anchor}</Mono>
+          </span>
+        ))}
+      <div className="flex justify-end gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={look}
+          disabled={busy || !anchor.trim()}
+        >
+          Show where
+        </Button>
         <Button
           size="sm"
           onClick={add}
@@ -156,9 +217,9 @@ export function NotesTab({ projectId }: { projectId: string | null }) {
       )}
       {res.data && !rows.length && (
         <EmptyState icon={StickyNoteIcon} title="No notes yet">
-          A note pins what someone learned to a file, folder or symbol. Agents
-          are told it when they read or edit that code, and gittem says when the
-          code it describes changes.
+          A note pins what someone learned to a file, folder, symbol or pattern.
+          Agents are told it when they read or edit that code, and gittem says
+          when the code it describes changes.
         </EmptyState>
       )}
       {!!res.data?.repeated?.length && (
@@ -212,6 +273,9 @@ export function NotesTab({ projectId }: { projectId: string | null }) {
                   <p className="line-clamp-3 text-xs whitespace-pre-line text-muted-foreground">
                     {r.note.text}
                   </p>
+                  {r.state.places && r.state.places.total > 0 && (
+                    <PlacesList places={r.state.places} />
+                  )}
                   {!!r.note.also?.length && (
                     <span className="truncate font-mono text-[11px] text-muted-foreground">
                       also on {r.note.also.join(", ")}

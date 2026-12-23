@@ -103,6 +103,8 @@ pub(super) fn edited(hub: &Hub, idx: &CodeIndex, root: &Path, rel: &str, touched
                 items.push(stale_item(&n, &r));
             }
         }
+        // The edit may have written the first such place the agent sees.
+        super::notes::pattern_notes(&v, (idx, root), rel, &quals, items);
     }
     let mut tests: Vec<String> = Vec::new();
     let mut what: Vec<String> = Vec::new();

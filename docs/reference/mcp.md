@@ -160,7 +160,9 @@ The team's [notes](../guide/agents.md#notes) on the code. Hooks already show the
 |---|---|---|
 | `action` | string | required: `list` or `add` |
 | `path` | string | for `list`: a file or folder; all notes without it |
-| `anchor` | string | for `add`: `.`, a folder, a file, `path#Class.method`, or `path:LINE` |
+| `anchor` | string | for `add`: `.`, a folder, a file, `path#Class.method`, `path:LINE`, or a [pattern](../guide/context.md#notes-on-patterns) (`code: … in GLOB`, `text: …`, `regex: …`) |
+| `dry_run` | boolean | for `add`: say where the note would apply, with how many places a pattern matches; writes nothing |
+| `broad` | boolean | for `add`: save a pattern that matches in more than 200 files |
 | `text` | string | for `add`: the note; its first line is its title |
 | `kind` | string | for `add`: `decision`, `rule`, `gotcha` (default), `concept`, `question`, `lesson` |
 

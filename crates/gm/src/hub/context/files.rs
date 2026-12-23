@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use super::notes::note_items;
+use super::notes::{note_items, pattern_notes};
 use super::{Here, Hub, Item, Project, Touched, count, count_verb, generated, list};
 use crate::index::CodeIndex;
 
@@ -52,7 +52,9 @@ pub(super) fn read(here: Here, rel: &str, items: &mut Vec<Item>) {
             reason: "change what it's generated from, not this file".into(),
         });
     }
-    note_items(&hub.context.notes(idx, root), rel, &[], items);
+    let notes = hub.context.notes(idx, root);
+    note_items(&notes, rel, &[], items);
+    pattern_notes(&notes, (idx, root), rel, &[], items);
     docs_item(hub, p, idx, rel, items);
 }
 
@@ -201,7 +203,9 @@ pub(super) fn edit(
             _ => t.name.clone(),
         })
         .collect();
-    note_items(&hub.context.notes(idx, root), rel, &quals, items);
+    let notes = hub.context.notes(idx, root);
+    note_items(&notes, rel, &quals, items);
+    pattern_notes(&notes, (idx, root), rel, &quals, items);
     let mut any = false;
     for t in touched.iter().take(3) {
         let Some(u) = users_of(idx, rel, t) else { continue };

@@ -19,11 +19,14 @@ use crate::index::Lang;
 mod cli;
 mod import;
 mod incidents;
+mod pattern;
 mod print;
 mod resolve;
 
 pub use cli::{Cmd, run};
 pub use incidents::repeated;
+use pattern::BROAD;
+pub use pattern::{How, Matcher, Pattern, Places, read};
 pub use resolve::{Lines, Resolved, Resolver, Span, State};
 
 pub const DIR: &str = ".gittem/notes";
@@ -173,6 +176,8 @@ pub enum Anchor {
         qual: String,
         steps: Vec<Step>,
     },
+    /// `code: datetime.now() in src/app/**`: every place it matches.
+    Pattern(Pattern),
 }
 
 fn clean(p: &str) -> String {
@@ -184,6 +189,9 @@ impl Anchor {
         let s = s.trim();
         if s.is_empty() || s == "." || s == "./" {
             return Anchor::Repo;
+        }
+        if let Some(p) = Pattern::parse(s) {
+            return Anchor::Pattern(p);
         }
         if let Some((p, rest)) = s.split_once('#') {
             let mut parts = rest.split('>').map(str::trim);
@@ -214,6 +222,7 @@ impl Anchor {
                 }
                 s
             }
+            Anchor::Pattern(p) => p.render(),
         }
     }
 
@@ -233,6 +242,8 @@ impl Anchor {
             Anchor::Dir(d) => path.starts_with(&format!("{d}/")).then(|| Relation::Holds(d.matches('/').count() + 1)),
             Anchor::File(f) => (f == path).then_some(Relation::Is),
             Anchor::Symbol { path: f, .. } => (f == path).then_some(Relation::Inside),
+            // Where it matches takes the file's text: see `Matcher`.
+            Anchor::Pattern(_) => None,
         }
     }
 
@@ -277,9 +288,14 @@ pub fn head(root: &Path) -> Option<String> {
 }
 
 /// Turn what someone typed into an anchor: `path:LINE` (a block or symbol at that line),
-/// `path#Symbol`, a file, a folder, or `.`.
+/// `path#Symbol`, a file, a folder, `.`, or a pattern (`code: …`, or `… in GLOB`).
 pub fn anchor_from(rs: &mut Resolver, written: &str) -> Result<Anchor> {
     let w = written.trim();
+    let bare = || Some(Pattern::of(How::Code, w)).filter(|p| p.within.is_some() && !rs.exists(w));
+    if let Some(p) = Pattern::parse(w).or_else(bare) {
+        p.matcher()?;
+        return Ok(Anchor::Pattern(p));
+    }
     if let Some((p, l)) = w.rsplit_once(':')
         && let Ok(line) = l.parse::<usize>()
     {
@@ -308,6 +324,25 @@ pub fn anchor_from(rs: &mut Resolver, written: &str) -> Result<Anchor> {
     }
 }
 
+/// Whether a note may be saved where it applies: a pattern that matches nothing says nothing
+/// about the code (a rule does, about what comes), and one that matches everywhere little.
+pub fn worth(anchor: &Anchor, kind: &str, places: &Places, broad: bool) -> Result<()> {
+    if places.total == 0 && kind != "rule" {
+        bail!(
+            "nothing matches `{}` in this checkout (a note of kind `rule` may still say it, for new code)",
+            anchor.render()
+        );
+    }
+    if places.files > BROAD && !broad {
+        bail!(
+            "`{}` matches {}: narrow it (` in src/api/**`), or say it's meant with `broad`",
+            anchor.render(),
+            places.count()
+        );
+    }
+    Ok(())
+}
+
 /// Write a new note; returns its id.
 pub fn add(
     rs: &mut Resolver,
@@ -330,6 +365,7 @@ pub fn add(
     let place = match anchor {
         Anchor::Repo => "repo",
         Anchor::Dir(d) => d.rsplit('/').next().unwrap_or(d),
+        Anchor::Pattern(p) => p.pattern.as_str(),
         _ => {
             anchor.symbol_name().map(|(n, _)| n).or(anchor.file().and_then(|f| f.rsplit('/').next())).unwrap_or("note")
         }

@@ -262,6 +262,7 @@ The hub's upkeep and `gm worktree rm` both purge the trash. Both read `trash_day
 | `src/billing/invoice.py#Invoice.total` | a function, method or class |
 | `crates/gm/src/worktree/remove.rs#purge_trash > for[0] > if[0]` | a block inside a function |
 | `crates/gm/src/worktree/remove.rs:236` | the innermost block or function at that line, saved as one of the two above |
+| `code: datetime.now() in src/app/**` | every place that [pattern](#notes-on-patterns) matches |
 
 A note applies to everything inside its anchor, and to code that uses what it's on: a note on `purge_trash` reaches whoever edits a function that calls it. A note on a function watches its body; one on a class, file or folder watches its public surface, so edits inside don't flag it. `--watch body`, `surface` or `none` changes that.
 
@@ -273,6 +274,33 @@ $ gm notes add 'crates/gm/src/worktree/remove.rs#purge_trash' --kind decision -m
 ```
 
 An agent writes the same with the `notes` tool (`action: add`, `anchor`, `text`, `kind`). A note written by an agent (gittem recognizes Claude Code, Codex, Cursor's agent, Gemini CLI, aider, opencode, goose and amp, or `GITTEM_AGENT` set) is `proposed`, with the agent as author. Agents still see proposed notes, marked "proposed by an agent, not reviewed yet". A person accepts one by running `gm notes verify <id>`, or by deleting the `status:` line in review. The **Notes** tab in the GUI lists every note with its state and kind, counts those that need a look and those agents proposed, and has a form to add one. Notes written for sgx or Serena, and architecture decision records, come in with [`gm notes import`](../reference/cli.md#gm-notes).
+
+### Notes on patterns
+
+Some things are true wherever a piece of code appears, not in one file: "use `utc_now()`, local time breaks the reports". A note on a pattern reaches an agent when it reads or edits a file with such a place, and right after an edit that writes a new one.
+
+| Written as | Matches |
+|---|---|
+| `code: datetime.now()` | code of that shape, whatever its spacing, as [`ast_search`](code-intelligence.md) does: `$X` stands for one expression, `$$$` for any number. Not in comments or strings |
+| `text: s3://reports` | those characters in a line, in any file git doesn't ignore |
+| `regex: TODO\(\w+\)` | a regular expression, line by line |
+
+End it with ` in GLOB` to say in which files (`in src/app/**`, `in **/*.py`; a glob has a `/` or a `*`). A pattern with a glob and no prefix is `code:`.
+
+See where it matches before you save it:
+
+```text
+$ gm notes add 'datetime.now() in src/**' --dry-run
+`code: datetime.now() in src/**`: 2 places in 2 files
+  src/loans.py:12
+  src/reports.py:8
+$ gm notes add 'datetime.now() in src/**' --kind rule -m "Use \`utc_now()\`: local time breaks the monthly report."
+.gittem/notes/datetime-now-use-utc-now-local-time-breaks-the-m.md: rule note on `code: datetime.now() in src/**`, 2 places in 2 files
+```
+
+The `notes` tool takes `dry_run` too, and the form in the GUI has **Show where**. A pattern that matches nothing is refused, unless the note is a `rule`: that also speaks about code nobody has written yet. One that matches in more than 200 files is refused without `--broad`, as a note seen everywhere says little; a note on the folder may be what you want.
+
+The agent is told the note once a session, with the lines in the file it's in. The hook looks in that one file only, and parses it only when it has the pattern's words, so the size of the repository doesn't matter. Files over 512 KB aren't searched. `gm notes check` calls the note orphaned when nothing matches any more, except a rule, which has then done its work.
 
 ### Lessons from incidents
 

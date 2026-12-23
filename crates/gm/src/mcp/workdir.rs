@@ -6,17 +6,36 @@ use serde_json::{Value, json};
 use super::{Client, urlencode};
 
 /// The notes for a path, or a new one written as proposed.
+/// Where a note on a pattern applies: how many places, and the first ones.
+fn places(v: &Value) -> String {
+    let Some(at) = v["at"].as_array() else { return String::new() };
+    let mut s = format!("{} places in {} files", v["total"], v["files"]);
+    for p in at.iter().take(10) {
+        s.push_str(&format!("\n- `{}:{}`", p["path"].as_str().unwrap_or(""), p["line"]));
+    }
+    s
+}
+
 pub(super) async fn notes(c: &Client, args: &Value) -> anyhow::Result<Value> {
     let cwd = std::env::current_dir().ok().map(|d| d.to_string_lossy().into_owned());
     let project = args.get("project").and_then(|v| v.as_str()).filter(|p| !p.is_empty());
     if args["action"] == "add" {
-        let mut body = json!({ "cwd": cwd, "anchor": args["anchor"], "text": args["text"], "kind": args["kind"] });
+        let mut body = json!({ "cwd": cwd, "anchor": args["anchor"], "text": args["text"], "kind": args["kind"], "dry_run": args["dry_run"] == true, "broad": args["broad"] == true });
         if let Some(p) = project {
             body["project"] = json!(p);
         }
         let v = c.post("/notes", body).await?;
+        let places = places(&v["places"]);
+        if args["dry_run"] == true {
+            let at = if places.is_empty() { ".".into() } else { format!(": {places}") };
+            return Ok(Value::String(format!(
+                "Nothing written. It would be on `{}`{at}",
+                v["anchor"].as_str().unwrap_or("")
+            )));
+        }
+        let at = if places.is_empty() { String::new() } else { format!("\nIt's on {places}") };
         return Ok(Value::String(format!(
-            "Wrote `{}`: a proposed {} note on `{}`. A person accepts it with `gm notes verify`.",
+            "Wrote `{}`: a proposed {} note on `{}`. A person accepts it with `gm notes verify`.{at}",
             v["file"].as_str().unwrap_or(""),
             v["note"]["kind"].as_str().unwrap_or("note"),
             v["note"]["anchor"].as_str().unwrap_or("")

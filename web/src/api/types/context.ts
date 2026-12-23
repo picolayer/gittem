@@ -20,7 +20,16 @@ export interface NoteRow {
     path?: string
     line?: number
     why: string
+    /** For a note on a pattern: where it matches. */
+    places?: NotePlaces
   }
+}
+
+/** Where a note on a pattern applies: the first ones, by path. */
+export interface NotePlaces {
+  total: number
+  files: number
+  at: { path: string; line: number }[]
 }
 
 export interface NotesView {

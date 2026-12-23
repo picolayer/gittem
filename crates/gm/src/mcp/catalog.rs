@@ -261,7 +261,9 @@ fn own_tools() -> Value {
             "inputSchema": { "type": "object", "properties": {
                 "action": { "type": "string", "enum": ["list", "add"] },
                 "path": { "type": "string", "description": "For list: a file or folder; all notes without it." },
-                "anchor": { "type": "string", "description": "For add: `.`, a folder, a file, `path#Class.method`, or `path:LINE` for the block or function at that line." },
+                "anchor": { "type": "string", "description": "For add: `.`, a folder, a file, `path#Class.method`, `path:LINE` for the block or function at that line, or a pattern for every place it matches: `code: datetime.now() in src/app/**`, `text: …`, `regex: …`." },
+                "dry_run": { "type": "boolean", "description": "For add: say where the note would apply (how many places a pattern matches), and write nothing." },
+                "broad": { "type": "boolean", "description": "For add: save a pattern that matches in more than 200 files." },
                 "text": { "type": "string", "description": "For add: the note; its first line is the title." },
                 "kind": { "type": "string", "enum": ["decision", "rule", "gotcha", "concept", "question", "lesson"] },
                 "project": project

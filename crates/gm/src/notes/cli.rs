@@ -6,24 +6,31 @@ use anyhow::{Context, Result, bail};
 
 use super::import::{Imported, found_adr, found_reverts, found_serena, found_sgx, import};
 use super::incidents::{found_incidents, repeated};
-use super::{DIR, Resolved, Resolver, State, add, anchor_from, clean, follow, load, verify};
+use super::{Anchor, DIR, Resolved, Resolver, State, add, anchor_from, clean, follow, load, verify, worth};
 use crate::index::CodeIndex;
 
 #[derive(clap::Subcommand)]
 pub enum Cmd {
-    /// Write a note. ANCHOR is `.` (the repository), a folder, a file, `path#Class.method`, or
-    /// `path:LINE` for the block or function at that line.
+    /// Write a note. ANCHOR is `.` (the repository), a folder, a file, `path#Class.method`,
+    /// `path:LINE` for the block or function at that line, or a pattern for every place it
+    /// matches: `code: datetime.now() in src/app/**`, `text: …` or `regex: …`.
     Add {
         anchor: String,
         /// The note: the first line is its title.
-        #[arg(short, long)]
-        message: String,
+        #[arg(short, long, required_unless_present = "dry_run")]
+        message: Option<String>,
         /// decision, rule, gotcha, concept, question or lesson.
         #[arg(long, default_value = "gotcha")]
         kind: String,
         /// What makes it need a look: body, surface or none.
         #[arg(long)]
         watch: Option<String>,
+        /// Show what it would be on, and how many places a pattern matches; write nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Save it even if the pattern matches in a great many files.
+        #[arg(long)]
+        broad: bool,
     },
     /// The notes for a path (a file or folder, with what holds it and what's inside), or all.
     List {
@@ -142,15 +149,30 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
             }
             Ok(0)
         }
-        Cmd::Add { anchor, message, kind, watch } => {
+        Cmd::Add { anchor, message, kind, watch, dry_run, broad } => {
             let a = anchor_from(&mut rs, &anchor)?;
+            let places = rs.places(&a);
+            if dry_run {
+                println!("`{}`{}", a.render(), places.as_ref().map(|p| format!(": {}", p.count())).unwrap_or_default());
+                for p in places.iter().flat_map(|p| &p.at) {
+                    println!("  {}:{}", p.path, p.line);
+                }
+                if let Some(more) = places.as_ref().map(|p| p.total - p.at.len()).filter(|n| *n > 0) {
+                    println!("  and {more} more");
+                }
+                return Ok(0);
+            }
+            if let Some(p) = &places {
+                worth(&a, &kind, p, broad)?;
+            }
             let agent = crate::secrets::detect_agent();
-            let n = add(&mut rs, &a, &kind, watch.as_deref(), &message, agent.is_some(), agent)?;
+            let n = add(&mut rs, &a, &kind, watch.as_deref(), &message.unwrap_or_default(), agent.is_some(), agent)?;
             println!(
-                "{DIR}/{}.md: {} note on `{}`{}",
+                "{DIR}/{}.md: {} note on `{}`{}{}",
                 n.id,
                 n.front.kind,
                 n.front.anchor,
+                places.map(|p| format!(", {}", p.count())).unwrap_or_default(),
                 if n.proposed() { " (proposed: a person accepts it with `gm notes verify`)" } else { "" }
             );
             Ok(0)
@@ -159,12 +181,12 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
             let path = path.map(|p| clean(&p).trim_end_matches('/').to_string());
             let mut rows = Vec::new();
             for n in &notes {
-                let keep = match &path {
-                    None => true,
-                    Some(p) => n.concerns(p),
-                };
-                if keep {
-                    rows.push((n, rs.resolve(n)));
+                let whole = matches!(n.anchor(), Anchor::Pattern(_));
+                if path.as_ref().is_none_or(|p| whole || n.concerns(p)) {
+                    let r = rs.resolve(n);
+                    if path.as_ref().is_none_or(|p| r.concerns(n, p)) {
+                        rows.push((n, r));
+                    }
                 }
             }
             if json {
@@ -175,10 +197,11 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
             }
             for (n, r) in rows.iter().filter(|_| !json) {
                 println!(
-                    "{:<9} {:<12} {}  {}{}",
+                    "{:<9} {:<12} {}{}  {}{}",
                     n.front.kind,
                     r.state.label(),
                     n.front.anchor,
+                    r.places.as_ref().map(|p| format!(" ({})", p.count())).unwrap_or_default(),
                     n.title(),
                     if n.proposed() { "  (proposed)" } else { "" }
                 );

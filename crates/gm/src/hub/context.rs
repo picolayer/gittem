@@ -226,6 +226,8 @@ struct HistorySlot {
 pub struct NotesView {
     notes: Vec<Note>,
     users: Vec<Vec<(String, Option<String>)>>,
+    /// For each note on a pattern, what looks for it.
+    matchers: Vec<Option<crate::notes::Matcher>>,
 }
 
 #[derive(Default)]
@@ -348,7 +350,14 @@ impl Engine {
                 refs.into_iter().filter(|r| r.path != f).map(|r| (r.path, r.in_symbol)).collect()
             })
             .collect();
-        let v = Arc::new(NotesView { notes, users });
+        let matchers = notes
+            .iter()
+            .map(|n| match n.anchor() {
+                crate::notes::Anchor::Pattern(p) => p.matcher().ok(),
+                _ => None,
+            })
+            .collect();
+        let v = Arc::new(NotesView { notes, users, matchers });
         let mut m = self.notes.lock().unwrap();
         if m.len() > 64 {
             m.clear();

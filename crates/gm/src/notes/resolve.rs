@@ -8,7 +8,7 @@ use serde::Serialize;
 use tree_sitter::Point;
 
 use super::print::{Print, Tsx, blocks_in, is_block, parse, print_of, print_text, select, short, similarity, steps_to};
-use super::{Anchor, Note, Step};
+use super::{Anchor, Note, Places, Step};
 use crate::index::{CodeIndex, Lang, Symbol};
 
 /// How close two versions of a symbol's code must be (share of matching minhashes) for a symbol
@@ -35,6 +35,13 @@ impl State {
     }
 }
 
+impl Resolved {
+    /// Whether a note belongs in the notes for a file or folder.
+    pub fn concerns(&self, note: &Note, path: &str) -> bool {
+        note.concerns(path) || self.places.as_ref().is_some_and(|p| p.within(path))
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Resolved {
     pub id: String,
@@ -51,6 +58,9 @@ pub struct Resolved {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_line: Option<usize>,
     pub why: String,
+    /// Where a note on a pattern applies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub places: Option<Places>,
     #[serde(skip)]
     pub print: Option<Print>,
 }
@@ -137,7 +147,7 @@ impl<'a> Resolver<'a> {
     /// The print a note would get for `anchor` as the code is now, and the lines it covers.
     pub fn print_now(&mut self, anchor: &Anchor, watch: Option<&str>) -> Option<(Print, Option<Lines>)> {
         match anchor {
-            Anchor::Repo => None,
+            Anchor::Repo | Anchor::Pattern(_) => None,
             Anchor::Dir(d) => {
                 if watch == Some("none") {
                     return None;
@@ -224,6 +234,19 @@ impl<'a> Resolver<'a> {
         })
     }
 
+    /// Where a note on this anchor applies, when that takes a look at the whole checkout.
+    pub fn places(&mut self, anchor: &Anchor) -> Option<Places> {
+        match anchor {
+            Anchor::Pattern(p) => Some(p.matcher().map(|m| m.everywhere(self.root)).unwrap_or_default()),
+            _ => None,
+        }
+    }
+
+    /// The first and last line of a function or class.
+    pub fn lines_of(&mut self, path: &str, qual: &str) -> Option<(usize, usize)> {
+        self.tsx(path)?.sym(qual).map(|s| (s.line, s.end_line))
+    }
+
     /// What identifies a symbol's code wherever it goes: its syntax without its own name,
     /// comments and docstrings; for a block, the block's.
     fn body_print(&mut self, path: &str, qual: &str) -> Option<(Print, usize, usize)> {
@@ -252,6 +275,7 @@ impl<'a> Resolver<'a> {
             line: None,
             end_line: None,
             why: String::new(),
+            places: None,
             print: None,
         };
         let unchanged = |p: &Print| note.front.fingerprint.as_deref().is_none_or(|f| f == p.fingerprint);
@@ -315,6 +339,19 @@ impl<'a> Resolver<'a> {
                 );
             }
             Anchor::Symbol { path, qual, steps } => self.resolve_symbol(note, &mut r, path, qual, steps, watch),
+            Anchor::Pattern(_) => {
+                let places = self.places(&anchor).unwrap_or_default();
+                r.why = match places.total {
+                    0 if note.front.kind == "rule" => "nothing matches now; it's told when something does".into(),
+                    0 => "nothing matches it any more".into(),
+                    _ => places.count(),
+                };
+                if places.total == 0 && note.front.kind != "rule" {
+                    r.state = State::Orphaned;
+                }
+                (r.path, r.line) = places.at.first().map(|p| (p.path.clone(), p.line)).unzip();
+                r.places = Some(places);
+            }
         }
         r
     }

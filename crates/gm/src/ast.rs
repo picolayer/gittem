@@ -192,6 +192,24 @@ pub fn compile(pattern: &str, langs: &[Lang]) -> Compiled {
     Compiled { pats, idents, words, vars, not_valid_in, pieces }
 }
 
+impl Compiled {
+    /// Not valid code in any of the languages asked for.
+    pub fn is_empty(&self) -> bool {
+        self.pats.is_empty()
+    }
+}
+
+/// The first and last line of each match in one file, on this thread. The file is parsed only
+/// when it has the pattern's words.
+pub fn lines(c: &Compiled, lang: Lang, content: &str) -> Vec<(usize, usize)> {
+    let Some((_, pat)) = c.pats.iter().find(|(l, _)| *l == lang) else { return vec![] };
+    if !c.words.iter().all(|w| content.contains(w.as_str())) || !has_pieces(content, &c.pieces) {
+        return vec![];
+    }
+    let Ok(root) = ast_grep_core::AstGrep::<StrDoc<AgLang>>::try_new(content, AgLang(lang)) else { return vec![] };
+    root.root().find_all(pat).map(|m| (m.start_pos().line() + 1, m.end_pos().line() + 1)).collect()
+}
+
 fn re_meta() -> &'static regex::Regex {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     RE.get_or_init(|| regex::Regex::new(r"\$\$\$(?:[A-Z_][A-Z0-9_]*)?|\$[A-Z_][A-Z0-9_]*").unwrap())

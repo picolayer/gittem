@@ -66,6 +66,7 @@ import type {
   ReadyView,
   DiagnosticsState,
   FailuresView,
+  NotePlaces,
   NotesView,
   LedgerEntry,
   Toolchain,
@@ -507,6 +508,16 @@ export const api = {
     request<{ file: string }>("/api/notes", {
       method: "POST",
       body: JSON.stringify({ ...body, project: currentProject ?? undefined }),
+    }),
+  /** Where a note would apply; writes nothing. */
+  previewNote: (anchor: string) =>
+    request<{ anchor: string; places: NotePlaces | null }>("/api/notes", {
+      method: "POST",
+      body: JSON.stringify({
+        anchor,
+        dry_run: true,
+        project: currentProject ?? undefined,
+      }),
     }),
   ledger: (limit = 300) =>
     request<{ entries: LedgerEntry[] }>(`/api/context/ledger?limit=${limit}`),
