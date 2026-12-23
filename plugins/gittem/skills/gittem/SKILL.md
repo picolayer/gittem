@@ -34,4 +34,6 @@ Before you stop, undo what you started only for this task: containers, backgroun
 
 When a test fails that gittem says is flaky, run it again before changing code for it. When it says a test fails on the base too, or fails for this machine's setup, it isn't your change's: don't change code for it. When nothing has said, `gittem` → `failures` (or `gm failures --baseline`) runs the test on the base and tells you.
 
+When gittem is wrong, unhelpful or lacks something, say so in a sentence: `gittem` → `feedback`, or `gm feedback`.
+
 For a whole task done with gittem, or a tool you haven't used, read the docs as Markdown: https://gittem.com/llms.txt lists every page, and each tool is in https://gittem.com/docs/reference/mcp.md.

@@ -29,6 +29,7 @@ type Version =
   | "extensionsVersion"
   | "approvalsVersion"
   | "inboxVersion"
+  | "feedbackVersion"
   | "watchVersion"
   | "teamVersion"
   | "effectsVersion"
@@ -88,6 +89,8 @@ interface State {
   approvalsVersion: number
   /** Bumped when what needs the person changes. */
   inboxVersion: number
+  /** Bumped when something is reported about gittem, or a report is marked done. */
+  feedbackVersion: number
   /** Bumped when a worktree is made, removed or restored through gittem, or the template changes. */
   worktreeLifecycleVersion: number
   lastEventAt: number | null
@@ -221,6 +224,7 @@ export const useHub = create<State & Actions>()((set, get) => {
     on("extensions", () => increment("extensionsVersion"))
     on("approvals", () => increment("approvalsVersion"))
     on("inbox", () => increment("inboxVersion"))
+    on("feedback", () => increment("feedbackVersion"))
     for (const kind of ["watch_event", "watch", "watch_removed"])
       on(kind, () => increment("watchVersion"))
     on("team", () => increment("teamVersion"))
@@ -403,6 +407,7 @@ export const useHub = create<State & Actions>()((set, get) => {
     extensionsVersion: 0,
     approvalsVersion: 0,
     inboxVersion: 0,
+    feedbackVersion: 0,
     worktreeLifecycleVersion: 0,
     checksVersion: 0,
     worktrees: {},

@@ -11,6 +11,7 @@ export type InboxKind =
   | "node_offline"
   | "message"
   | "left_behind"
+  | "feedback"
 
 export type InboxPriority = "urgent" | "normal" | "low"
 export type InboxState = "open" | "snoozed" | "done"

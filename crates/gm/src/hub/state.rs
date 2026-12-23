@@ -189,6 +189,8 @@ pub struct Hub {
     pub resources: crate::resources::Manager,
     /// What needs the person, and what they did about it.
     pub inbox: super::inbox::Inbox,
+    /// What agents and people report about gittem, and which kinds of context help.
+    pub feedback: super::feedback::Feedback,
     /// Events that call an extension's tool.
     pub hooks: super::ext_hooks::Hooks,
     /// The extensions that run.
@@ -230,6 +232,9 @@ impl Hub {
             extensions: Default::default(),
             effects: crate::effects::Store::open(projects_file.as_ref().map(|p| p.with_file_name("hub-effects.json"))),
             inbox: super::inbox::Inbox::open(projects_file.as_ref().map(|p| p.with_file_name("hub-inbox.json"))),
+            feedback: super::feedback::Feedback::open(
+                projects_file.as_ref().map(|p| p.with_file_name("hub-feedback.json")),
+            ),
             resources: crate::resources::Manager::open(
                 projects_file
                     .as_ref()

@@ -145,6 +145,7 @@ interface Symbol {
 | GET | `/api/conflicts?project=&paths=&here=&summary=` | Conflict report, see [Conflicts](#conflicts-before-they-happen-apiconflicts). With `summary=true`, only per-work risk counts (about 10 KB instead of about 500 KB on the monorepo) |
 | GET | `/api/attention?project=` | Counts of what needs attention across features, for Home and the sidebar. See [Attention](#attention-apiattention) |
 | GET / POST | `/api/inbox` | What needs the person, and marking it read, done or snoozed. See [Inbox](#inbox-apiinbox) |
+| GET / POST | `/api/feedback` | What was reported about gittem, or a new report. See [Feedback](#feedback-apifeedback) |
 | GET / POST | `/api/watches?project=` | List watches and recent events, or add one. See [Watches](#watches-wake-an-agent-when-something-happens-apiwatches) |
 | DELETE | `/api/watches/:id` | `{ removed: id }`, or `404` |
 | GET | `/api/watch/events?watch=&since=&wait=` | Long-poll for a watch's events (`wait` up to 600 s) |
@@ -191,6 +192,7 @@ Each SSE event has a name and a JSON payload:
 | `watch` / `watch_removed` | a watch was added (the watch) or removed (`{ id }`) |
 | `watch_event` | an event fired for one or more watches |
 | `effects` | `{ project }`: an agent's command left something behind, or an entry was closed |
+| `feedback` | `{}`: a [report](#feedback-apifeedback) was made, or marked done or open |
 | `inbox` | `{ open, unread, urgent, snoozed }`: the [inbox](#inbox-apiinbox) changed |
 
 ## Change impact (`/api/code/changes`)
@@ -875,12 +877,29 @@ A request with an `x-gittem-agent` header has to give `cwd`, and gets `403` for 
 An item: `{ id, kind, priority, state, project, title, detail, link, url, branches, at, changed_at, read, snoozed_until, done_at, closed_at }`.
 
 - `id` stays the same for the same thing.
-- `kind`: `secret_approval`, `service_died`, `disk`, `ci_failed`, `review`, `conflict`, `ready_to_merge`, `node_offline`, `message` or `left_behind`.
+- `kind`: `secret_approval`, `service_died`, `disk`, `ci_failed`, `review`, `conflict`, `ready_to_merge`, `node_offline`, `message`, `left_behind` or `feedback`.
 - `priority`: `urgent`, `normal` or `low`.
 - `link`: the GUI page that handles it. `url`: where it is on GitHub, or null.
 - `changed_at`: when it last had news. `closed_at`: when its cause was gone.
 
 Kept in `hub-inbox.json`: at most 500 open items, and 200 closed ones for a week.
+
+## Feedback (`/api/feedback`)
+
+What agents and people report about gittem ([guide](../guide/feedback.md), [`gm feedback`](cli.md#gm-feedback)). The `feedback` event says it changed.
+
+| Method | Path | |
+|---|---|---|
+| POST | `/api/feedback` | Body `{ kind, text, about?, cwd?, session?, version?, calls?: { at, tool, on?, failed? }[] }` → `{ id, count, about, muted, answer }`. `kind` is `bug`, `request`, `irrelevant`, `wrong` or `helpful`; `calls` are the caller's last tool calls, oldest first. `muted` is `always` or `same` (while it says the same) when the item stays away from the session. `400` for an empty text or past the [limits](../guide/feedback.md#limits) |
+| GET | `/api/feedback?state=&project=&cwd=` | `{ note, reports, elsewhere, counts: { since, projects } }`, newest first. `state` is `open` (the default), `done` or `all`; `project`, or the project holding `cwd`, leaves out what was said in others, and `elsewhere` counts it |
+| POST | `/api/feedback/done` | Body `{ ids, done }` → `{ note, reports }`. `404` for an unknown id, and nothing is changed then |
+| GET | `/api/feedback/:id/issue` | `{ repo, title, body, url }`: the report as a GitHub issue, and GitHub's page for a new issue filled in with it. Nothing is sent. `403` with an `x-gittem-agent` header |
+
+A report: `{ id, kind, first_at, last_at, count, done_at, done_by, projects, said }`. `said` has the last four times it was made: `{ at, text, agent, session, project, branch, version, about: { what, sort, tool } | null, before: { at, what, why, tool }[] }`. `text` is an agent's words: show it as plain text.
+
+`counts.projects` maps a project to its kinds of context: `{ kind, tool, label, setting, given, tokens, irrelevant, wrong, helpful }`. `given` and `tokens` are null for a tool.
+
+Kept in `hub-feedback.json`, at most 300 reports.
 
 ## Side effects (`/api/effects`)
 

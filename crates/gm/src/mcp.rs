@@ -21,6 +21,7 @@ mod cli;
 mod code;
 mod dispatch;
 mod extensions;
+mod feedback;
 mod references;
 mod views;
 mod workdir;
@@ -54,6 +55,8 @@ struct Client {
     told_unparsed: std::sync::Mutex<std::collections::HashSet<String>>,
     /// The hub project holding the agent's checkout, once found.
     home: std::sync::Mutex<Option<String>>,
+    /// The session's last tool calls, for a report about one.
+    calls: std::sync::Mutex<std::collections::VecDeque<Value>>,
 }
 
 /// An HTTP client that tells the hub which agent is asking (jobs and watch wake-ups it starts
@@ -150,6 +153,7 @@ pub async fn run_tool(
         told_checkout: Default::default(),
         told_unparsed: Default::default(),
         home: Default::default(),
+        calls: Default::default(),
     };
     if !is_tool(name)
         && let Some(r) = extensions::call(&client, name, &args).await
@@ -272,6 +276,7 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
         told_checkout: Default::default(),
         told_unparsed: Default::default(),
         home: Default::default(),
+        calls: Default::default(),
     };
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut stdout = tokio::io::stdout();
@@ -305,7 +310,7 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
                 "protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "gittem", "version": crate::VERSION },
-                "instructions": "gittem: code intelligence over the hub's projects, and jobs on the user's machines. Find code with explore, read_symbol and find_references before grepping, and call check_changes before finishing. Other tools (worktrees, conflicts, CI watches, team, services) are one call away through the gittem tool. Tools answer for the hub project that holds your checkout; pass `project` for another repository."
+                "instructions": "gittem: code intelligence over the hub's projects, and jobs on the user's machines. Find code with explore, read_symbol and find_references before grepping, and call check_changes before finishing. If gittem is wrong, unhelpful or lacks something, say so with its feedback tool. Other tools (worktrees, conflicts, CI watches, team, services) are one call away through the gittem tool. Tools answer for the hub project that holds your checkout; pass `project` for another repository."
             })),
             "ping" => Ok(json!({})),
             "tools/list" => {
@@ -358,6 +363,7 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
                 } else {
                     call(&client, &name, &args).await
                 };
+                feedback::remember(&client, &name, &args, res.is_err());
                 let mut r = match res {
                     // Code and other text-shaped answers go out as text, not as a JSON string.
                     Ok(Value::String(t)) => json!({ "content": [{ "type": "text", "text": t }] }),

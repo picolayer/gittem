@@ -40,6 +40,7 @@ pub(super) fn collect(hub: &SharedHub, now: u64) -> Found {
     left_behind(hub, now, &mut f);
     nodes(hub, now, &mut f);
     messages(hub, &mut f);
+    reported(hub, &mut f);
     f
 }
 
@@ -415,6 +416,31 @@ fn left_behind(hub: &SharedHub, now: u64, f: &mut Found) {
             project,
         });
     }
+}
+
+/// Bugs agents and people reported: one item for all of them, read again when there is a new one.
+fn reported(hub: &SharedHub, f: &mut Found) {
+    f.judged.insert((Kind::Feedback, None));
+    let open = hub.feedback.list(None, |r| r.kind == crate::hub::feedback::Kind::Bug && r.done_at.is_none());
+    if open.is_empty() {
+        return;
+    }
+    f.needs.push(Need {
+        key: "feedback".into(),
+        kind: Kind::Feedback,
+        priority: Priority::Low,
+        project: None,
+        title: match open.len() {
+            1 => "A bug in gittem was reported".into(),
+            n => format!("{n} bugs in gittem were reported"),
+        },
+        // Not the words: they are an agent's.
+        detail: "Under Agent context → Feedback".into(),
+        link: "/context?tab=feedback".into(),
+        url: None,
+        branches: vec![],
+        causes: open.into_iter().map(|r| r.id).collect(),
+    });
 }
 
 /// How full a disk is: `nearly`, `low`, or fine. One that was low stays so until there is

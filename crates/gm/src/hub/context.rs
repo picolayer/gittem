@@ -40,6 +40,7 @@ mod why;
 mod change;
 mod compacted;
 mod failed;
+mod feedback;
 mod files;
 mod inbox;
 mod left;
@@ -50,6 +51,8 @@ mod search;
 mod session;
 mod testing;
 mod words;
+
+pub(super) use feedback::checkout;
 
 use change::{edited, problems, stop};
 use files::{agent_rules, edit, read};
@@ -254,6 +257,7 @@ struct Session {
     failed_hints: Vec<(String, String)>,
     /// Its last test run that said something about a test.
     last_run: Option<crate::testruns::Run>,
+    held_back: feedback::HeldBack,
 }
 
 /// The session `s`, noted when it is new. The ones seen longest ago make room for it.
@@ -595,6 +599,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
             }
             items.retain(|i| i.kind != "failed" || !ss.failed_hints.iter().any(|(k, _)| *k == i.key));
             if !req.repeat {
+                items.retain(|i| !ss.held_back.holds(i));
                 let before = items.len();
                 items.retain(|i| match ss.given.get(&i.key) {
                     Some(_) if is_hint(i) => false,
@@ -696,6 +701,7 @@ fn record(hub: &Hub, req: &Request, a: &Answer) {
     if a.items.is_empty() && a.deny.is_none() && req.session.is_none() {
         return;
     }
+    feedback::given(hub, req, a);
     let line = e.to_string();
     {
         let mut l = hub.context.ledger.lock().unwrap();

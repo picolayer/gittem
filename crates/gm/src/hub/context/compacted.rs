@@ -14,6 +14,7 @@ const NOTES: usize = 5;
 
 pub(super) fn compacted(here: Here, req: &Request, items: &mut Vec<Item>) {
     let Here { hub, idx, root, .. } = here;
+    let mut unwanted: Vec<String> = vec![];
     let (mut edited, mut told, mut hints, mut failing, mut last, mut tests_at, mut edited_at) =
         (vec![], vec![], vec![], vec![], None, 0, 0);
     if let Some(s) = req.session.as_deref().filter(|s| !s.is_empty())
@@ -25,7 +26,16 @@ pub(super) fn compacted(here: Here, req: &Request, items: &mut Vec<Item>) {
         edited_at = files.first().map_or(0, |(t, _)| *t);
         edited = files.into_iter().map(|(_, f)| f).collect();
         told = ss.given.keys().filter_map(|k| k.strip_prefix("note:").map(String::from)).collect();
-        hints = ss.failed_hints.iter().rev().take(3).map(|(_, t)| t.clone()).collect();
+        // What the agent called irrelevant or wrong isn't said again.
+        hints = ss
+            .failed_hints
+            .iter()
+            .rev()
+            .filter(|(_, t)| !ss.held_back.holds_text(t))
+            .take(3)
+            .map(|(_, t)| t.clone())
+            .collect();
+        unwanted = ss.held_back.of("note:");
         failing = crate::cmdfail::seen::still(&ss.failing);
         last = ss.last_run.clone();
         tests_at = ss.tests_at;
@@ -61,6 +71,7 @@ pub(super) fn compacted(here: Here, req: &Request, items: &mut Vec<Item>) {
     let mut notes: Vec<_> = v
         .notes
         .iter()
+        .filter(|n| looks(&n.id) || !unwanted.contains(&n.id))
         .filter(|n| looks(&n.id) || told.contains(&n.id) || edited.iter().any(|f| n.anchor().file() == Some(f)))
         .collect();
     notes.sort_by_key(|n| (!looks(&n.id), !edited.iter().any(|f| n.anchor().file() == Some(f)), n.id.clone()));
@@ -176,6 +187,10 @@ mod tests {
         // It starts over: the note comes whole again with its file.
         let read = ask(Request { moment: "read".into(), path: Some(file), ..base.clone() });
         assert!(read.contains("More about it"), "{read}");
+        // What the agent called irrelevant isn't named after the next one.
+        assert!(hub.context.hold_back("s", "note:cents", false));
+        let said = ask(compacted());
+        assert!(said.contains("Branch `prices`") && !said.contains("Prices are in cents."), "{said}");
         std::fs::remove_dir_all(&t).unwrap();
     }
 }

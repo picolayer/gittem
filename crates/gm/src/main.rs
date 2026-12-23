@@ -34,6 +34,7 @@ mod dropped;
 mod effects;
 mod ext;
 mod failures;
+mod feedback_cli;
 mod files;
 mod forge;
 mod generate;
@@ -577,6 +578,7 @@ async fn run() -> anyhow::Result<()> {
             let code = team_cli::inbox(&h, pending, ack, all).await?;
             std::process::exit(code);
         }
+        Cmd::Feedback { cmd, json, hub, token } => feedback_cli::run(cmd, json, hub, token).await,
         Cmd::Send { text, to, re, project, hub, token } => {
             let h = team_cli::Hub::new(hub, token)?;
             team_cli::send(&h, &text, to, re, project).await

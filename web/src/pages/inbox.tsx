@@ -13,6 +13,7 @@ import {
   InboxIcon,
   KeyRoundIcon,
   MailIcon,
+  MegaphoneIcon,
   MessageSquareIcon,
   ServerCrashIcon,
   Undo2Icon,
@@ -67,6 +68,7 @@ const ICON: Record<InboxKind, LucideIcon> = {
   node_offline: CpuIcon,
   message: MailIcon,
   left_behind: FootprintsIcon,
+  feedback: MegaphoneIcon,
 }
 
 const GROUPS: { priority: InboxPriority; label: string; tone: string }[] = [

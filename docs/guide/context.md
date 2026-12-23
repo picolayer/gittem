@@ -198,6 +198,8 @@ $ gm context ledger --session 288a09e3-…
 
 `--json` adds each item's reason, the agent and the checkout. In the GUI, **Agents → Agent context → Told** lists the same answers with each item's reason, the tokens they came to, and the stops held and edits refused; click a session to see only its answers. The hub keeps the last 2,000 answers in memory and appends every one to `~/.gittem/context-ledger.jsonl`, which moves to `context-ledger.1.jsonl` at 20 MB.
 
+An agent that gets something irrelevant or wrong can [say so](feedback.md): that session doesn't get it again, and you see which kinds of item earn their tokens.
+
 ## What an agent would be told
 
 `gm context show` asks for a moment without a session, so it shows everything, even what a session would already have been given:

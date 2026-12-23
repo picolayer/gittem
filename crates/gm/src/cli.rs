@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-use crate::{changelog, context_cli, docs, ext, inbox_cli, mcp, notes, secrets, services_cli, worktree};
+use crate::{changelog, context_cli, docs, ext, feedback_cli, inbox_cli, mcp, notes, secrets, services_cli, worktree};
 
 mod args;
 pub(super) mod ci;
@@ -699,6 +699,21 @@ pub(super) enum Cmd {
         /// Every team message, not just ones for you.
         #[arg(long, conflicts_with = "json")]
         all: bool,
+        #[arg(long, global = true)]
+        json: bool,
+        #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420", global = true)]
+        hub: String,
+        #[arg(long, env = "GITTEM_TOKEN", global = true)]
+        token: Option<String>,
+    },
+    /// Say what in gittem was wrong, missing or not relevant.
+    ///
+    /// Agents and people both can. A report stays on this machine, for a person to read in the GUI
+    /// (Agent context → Feedback). gittem adds its version, the project, the branch and what the
+    /// session was given just before.
+    Feedback {
+        #[command(subcommand)]
+        cmd: feedback_cli::Cmd,
         #[arg(long, global = true)]
         json: bool,
         #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420", global = true)]

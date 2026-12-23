@@ -1293,6 +1293,34 @@ As a Claude Code Stop hook, it shows new messages to an agent before it stops:
 
 Same as the MCP [`inbox`](mcp.md#inbox) tool, without `done`, `snooze` and `reopen`.
 
+## `gm feedback`
+
+Say what in gittem was wrong, missing or not relevant, and work through what was said ([guide](../guide/feedback.md)). Agents and people both can.
+
+| Command | What it does |
+|---|---|
+| `gm feedback bug <text>` | gittem did something wrong |
+| `gm feedback request <text>` | Something is missing |
+| `gm feedback irrelevant <text>` | Context, a search result or a notice didn't help. That item isn't given to this session again |
+| `gm feedback wrong <text>` | gittem said something that isn't true |
+| `gm feedback helpful <text>` | Something gittem said helped |
+| `gm feedback list [--state open\|done\|all] [--project <id>] [--all]` | The reports, and what was said of each kind of context. An agent sees its own project's, 20 at a time; `--all` shows every project's |
+| `gm feedback done <id>…` | Mark reports done. One opens again when it is reported again |
+| `gm feedback reopen <id>…` | Take back `done` |
+| `gm feedback issue <id> [--dry-run]` | Show a report as a GitHub issue, then open GitHub's page for a new issue with that text, for you to submit. For people: it refuses to run for an agent. `--dry-run` only shows the text and the link |
+
+| Flag | Meaning |
+|---|---|
+| `--about <what>` | What a report is about: a tool, a command, a kind of context item, or part of its reason or path. Without it, `irrelevant`, `wrong` and `helpful` are about the last thing the session was given |
+| `--json` | JSON output |
+
+```sh
+$ gm feedback irrelevant "about fines, not loans"
+Noted about `docs:src/loans.py`. This session won't get it again.
+```
+
+Same as the MCP [`feedback`](mcp.md#feedback) tool, without `issue`.
+
 ## `gm send`
 
 Message teammates or their agents. The message is signed by your hub and shows which agent and branch sent it. Same as the MCP [`send_message`](mcp.md#send_message) tool.

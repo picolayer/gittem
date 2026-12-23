@@ -27,6 +27,7 @@ import { McpServers } from "./mcp"
 import { Unified } from "./unified"
 import { NotesTab } from "./notes"
 import { LedgerTab } from "./ledger"
+import { FeedbackTab } from "./feedback"
 import { ToolchainTab } from "./toolchain"
 import { DocsTab } from "./docs"
 
@@ -164,6 +165,7 @@ export function AgentRulesPage() {
           <TabsTrigger value="docs">Docs</TabsTrigger>
           <TabsTrigger value="notes">Notes</TabsTrigger>
           <TabsTrigger value="told">Told</TabsTrigger>
+          <TabsTrigger value="feedback">Feedback</TabsTrigger>
           <TabsTrigger value="tools">Toolchain</TabsTrigger>
         </TabsList>
       </Tabs>
@@ -174,6 +176,8 @@ export function AgentRulesPage() {
         <NotesTab projectId={projectId} />
       ) : tab === "told" ? (
         <LedgerTab />
+      ) : tab === "feedback" ? (
+        <FeedbackTab projectId={projectId} />
       ) : tab === "tools" ? (
         <ToolchainTab projectId={projectId} />
       ) : tab === "checks" ? (

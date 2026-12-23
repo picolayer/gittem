@@ -12,6 +12,7 @@ pub mod design;
 pub mod diag;
 pub mod edit;
 pub mod ext_hooks;
+pub mod feedback;
 pub mod fresh;
 pub mod helpers;
 pub mod inbox;
@@ -245,6 +246,7 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
             _ = tokio::signal::ctrl_c() => {}
             _ = term => {}
         }
+        on_stop.feedback.close();
         on_stop.previews.stop_all().await;
         on_stop.diag.stop_all();
         on_stop.lsp.stop_all();

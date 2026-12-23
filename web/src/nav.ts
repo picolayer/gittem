@@ -202,6 +202,9 @@ export const NAV: NavGroup[] = [
           "mcp servers",
           "instructions",
           "consistency",
+          "feedback",
+          "report a bug",
+          "irrelevant",
         ],
       },
       {

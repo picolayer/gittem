@@ -30,6 +30,7 @@ mod deps;
 mod docs;
 mod effects;
 pub(in crate::hub) mod extensions;
+mod feedback;
 pub(super) mod github;
 pub(in crate::hub) mod inbox;
 mod local_services;
@@ -155,6 +156,9 @@ pub fn router() -> Router<SharedHub> {
         .route("/ready", get(ready))
         .route("/effects", get(effects))
         .route("/inbox", get(inbox::list).post(inbox::act))
+        .route("/feedback", get(feedback::list).post(feedback::add))
+        .route("/feedback/done", post(feedback::done))
+        .route("/feedback/{id}/issue", get(feedback::issue))
         .route("/effects/{id}/done", post(effect_done))
         .route("/cache/builds", get(build_caches).post(switch_build_cache))
         .route("/resources", get(resources))

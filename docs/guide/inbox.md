@@ -22,6 +22,7 @@ One list, over all your projects, of what waits for a person, with the most urge
 | **Soon** | Your work will [conflict](in-flight.md#conflicts) with other work or its base | It doesn't any more |
 | **Soon** | A machine is offline, or low on disk space (less than 10% and 25 GB) | It reconnects, or there is room again |
 | **Soon** | A [teammate](team.md) wrote to you | You mark it read on the Team page |
+| **When you have time** | Bugs in gittem were [reported](feedback.md), one item for all of them | They are marked done |
 | **When you have time** | CI failed on your draft, a laptop is offline, a service an agent started died, agents [left something running](in-flight.md#left-behind) | As above |
 
 **Yours** is a pull request opened by the GitHub account the hub reads with. When a [GitHub App](ci.md#give-the-hub-a-github-app) reads for the hub, there is no such account, and yours is a branch checked out on this machine. Pull requests, runs and worktrees nobody touched for 14 days are left out.

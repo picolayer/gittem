@@ -69,6 +69,9 @@ import type {
   FailuresView,
   NoteCheck,
   NotePlaces,
+  FeedbackIssue,
+  FeedbackReport,
+  FeedbackView,
   NotesView,
   LedgerEntry,
   Toolchain,
@@ -568,6 +571,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ ids, action, until }),
     }),
+  /** Reports of every state and project, and what was said of each kind of context. */
+  feedback: () => request<FeedbackView>("/api/feedback?state=all"),
+  feedbackDone: (ids: string[], done: boolean) =>
+    request<{ reports: FeedbackReport[] }>("/api/feedback/done", {
+      method: "POST",
+      body: JSON.stringify({ ids, done }),
+    }),
+  feedbackIssue: (id: string) =>
+    request<FeedbackIssue>(`/api/feedback/${q(id)}/issue`),
   extensions: () => request<ExtensionsView>(scoped("/api/extensions")),
   /** The newest first. */
   extensionLog: () =>

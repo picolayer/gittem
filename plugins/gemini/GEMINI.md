@@ -28,4 +28,6 @@ Don't poll CI. Run `gm wait --pr <number> --until ready` in the background. It r
 
 When a test fails that gittem says is flaky, run it again before changing code for it.
 
+When gittem is wrong, unhelpful or lacks something, say so in a sentence: `gittem` → `feedback`, or `gm feedback`.
+
 For a whole task done with gittem, or a tool you haven't used, read the docs as Markdown: https://gittem.com/llms.txt lists every page, and each tool is in https://gittem.com/docs/reference/mcp.md.

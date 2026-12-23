@@ -58,6 +58,7 @@ pub enum Kind {
     NodeOffline,
     Message,
     LeftBehind,
+    Feedback,
 }
 
 /// Something that needs the person now.
@@ -404,6 +405,7 @@ const EVENTS: &[&str] = &[
     "approvals",
     "conflicts",
     "effects",
+    "feedback",
     "local_service",
     "project",
     "project_removed",

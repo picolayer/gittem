@@ -56,6 +56,7 @@ const GISTS: &[(&str, &str)] = &[
     ("lease_paths", "tell teammates you're about to change paths"),
     ("effects", "what you did outside the repository, and how to undo it"),
     ("list_nodes", "machines that can run jobs"),
+    ("feedback", "tell gittem what was wrong or irrelevant: `kind` (bug, request, irrelevant, wrong, helpful), `text`"),
     ("run_job", "run a command on a machine, or only the affected tests"),
 ];
 
@@ -583,6 +584,17 @@ fn own_tools() -> Value {
                 "all": { "type": "boolean", "description": "Undone and handled ones too." },
                 "done": { "type": "string" },
                 "project": project
+            } }
+        },
+        {
+            "name": "feedback",
+            "description": "Say in a sentence what in gittem didn't work (bug), is missing (request), didn't help (irrelevant: that item isn't given to this session again), wasn't true (wrong) or helped (helpful). gittem adds the version, project, branch and what you were just given; a person reads it. Leave out secrets and file contents.",
+            "inputSchema": { "type": "object", "properties": {
+                "kind": { "type": "string", "enum": ["bug", "request", "irrelevant", "wrong", "helpful"] },
+                "text": { "type": "string" },
+                "about": { "type": "string", "description": "A tool, a command, or part of a context item's reason or path. Default for irrelevant, wrong and helpful: the last thing you were given." },
+                "action": { "type": "string", "enum": ["report", "list", "done", "reopen"], "description": "Default: report. The others are for working through reports, when asked to." },
+                "ids": { "type": "array", "items": { "type": "string" }, "description": "The reports, for done and reopen." }
             } }
         },
         {

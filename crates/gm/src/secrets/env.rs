@@ -187,6 +187,11 @@ fn no_values(root: &Path, stages: &[String], line: &str) -> String {
     stages.iter().fold(line.to_string(), |l, s| Redactor::new(&read(s)).text(&l))
 }
 
+/// Text for a file or a page, without the values of any secret kept here for this repository.
+pub fn without_values(root: &Path, text: &str) -> String {
+    no_values(root, &stored_stages(root), text)
+}
+
 /// Leave a command only the secrets in `only`, and refuse one that can't be given: a program that
 /// names what it needs is told why it didn't get it, instead of failing later without it.
 pub(super) fn narrow(set: &mut Given, only: &[String], stage: &str) -> Result<()> {

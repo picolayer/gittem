@@ -54,6 +54,7 @@ The data folder is `$GITTEM_HOME`, or `~/.gittem` when it isn't set (see [enviro
 | `hub-context-history.json` | Daily snapshots of agent-context quality | No |
 | `hub-effects.json` | What agents started that keeps running (`gm effects`) | No |
 | `hub-inbox.json` | What needs you, and what you marked read, done or snoozed (`gm inbox`) | No |
+| `hub-feedback.json` | What was reported about gittem, and how often each kind of context was given (`gm feedback`) | No |
 | `hub-identity.json` | The hub's signing key and the name it shows teammates | No |
 | `team/` | Paired teammates' hubs, team settings, messages and what was read | No |
 | `services-running.json` | Local services you had running, started again with the hub | No |
@@ -103,6 +104,7 @@ Each section is read on its own by the commands that use it, and ignored by the 
 | [`design:`](#design) | `gm design`, `design_system` | ignored | defaults |
 | [`release:`](#release) | `gm changelog release` | error | the command stops with an error |
 | [`context:`](#context) | the context engine (agent hooks, `gm context`) | ignored | defaults |
+| [`feedback:`](#feedback) | `gm feedback issue`, the Feedback tab | ignored | gittem's own tracker |
 | [`verify:`](#verify) | `gm verify`, `verify` | ignored | defaults |
 | [`ci:`](#ci) | `gm ci check`, `ci` | error in `allow:` entries | no exception applies, and the answer says so |
 | [`ready:`](#ready) | `gm wait --until ready`, `ready` and `not_ready` events | error | defaults, and the readiness summary says why |
@@ -276,6 +278,14 @@ How the context engine talks to agents in this repository.
 | `hints` | `default`, `exact`, `off` | `default` | Hints about the code a prompt or a search names. `exact`: only names written as code on purpose and defined once. `false`, `no` and `none` also mean `off` |
 | `messages` | `team`, `all`, `off` | `team` | Teammates' messages agents are told about. `team`: from hubs on other machines. `all`: also from a hub on this machine or a demo hub, labelled. `false`, `no` and `none` also mean `off` |
 | `agent_rules` | bool | `true` | Before a file is read or edited, tell the agent this repository's rules for it: rule files scoped to its path, and the `CLAUDE.md` and `AGENTS.md` files of the folders holding it |
+
+### feedback
+
+Where a [report about gittem](../guide/feedback.md#make-an-issue-of-one) goes when a person makes an issue of it.
+
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `tracker` | `owner/repo` | `picolayer/gittem` | The repository on github.com whose page for a new issue opens. Read from the project's main checkout; the person sees its name before the page opens. Anything else than `owner/repo` is an error |
 
 ### verify
 

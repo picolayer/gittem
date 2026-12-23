@@ -8,7 +8,7 @@ This page lists the environment variables gittem reads, and the ones it sets for
 
 | Variable | Read by | Values | Default | Meaning |
 |---|---|---|---|---|
-| `GITTEM_HUB` | `gm init`, `onboard`, `up`, `node`, `tool`, `mcp`, `wait`, `ci`, `verify`, `verified`, `services`, `resources`, `team`, `inbox`, `send`, `effects`, `cache`, `context`; `gm worktree rm`, `teardown` and `clean` | a URL | `http://127.0.0.1:7420` | The hub to talk to. A `--hub` flag wins over it |
+| `GITTEM_HUB` | `gm init`, `onboard`, `up`, `node`, `tool`, `mcp`, `wait`, `ci`, `verify`, `verified`, `services`, `resources`, `team`, `inbox`, `feedback`, `send`, `effects`, `cache`, `context`; `gm worktree rm`, `teardown` and `clean` | a URL | `http://127.0.0.1:7420` | The hub to talk to. A `--hub` flag wins over it |
 | `GITTEM_TOKEN` | the same commands, and `gm hub` | the hub's token | `$GITTEM_HOME/hub.token` | The token sent to the hub, or for `gm hub`, the token it accepts. A `--token` flag wins over it. `gm node` has no fallback: it needs `--token` or this variable |
 | `GITTEM_HOME` | every command | a folder | `~/.gittem` | gittem's [data folder](config.md#in-gittems-data-folder): token, projects, watches, caches, secrets store, worktree templates. An empty value counts as unset |
 

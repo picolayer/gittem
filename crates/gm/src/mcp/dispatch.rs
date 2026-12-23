@@ -28,6 +28,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
         "list_projects" => c.get("/projects").await?,
         "explore" => explore(c, args).await?,
         "context" => context(c, args).await?,
+        "feedback" => super::feedback::feedback(c, args).await?,
         "notes" => notes(c, args).await?,
         "why" => why(c, args).await?,
         "edit" => edit(c, args).await?,
