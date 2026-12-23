@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use super::ChangedFile;
 use super::names::aliases;
-use crate::index::CodeIndex;
+use crate::index::{CodeIndex, Placed};
 
 /// What a conftest.py's use of the change reaches.
 #[derive(Debug, PartialEq)]
@@ -34,12 +34,12 @@ pub(super) enum Owner {
     Module,
 }
 
-pub(super) fn owner_of(syms: &[&crate::index::Symbol], text: &[&str], l: usize) -> Owner {
+pub(super) fn owner_of<S: Placed>(syms: &[S], text: &[&str], l: usize) -> Owner {
     if let Some(i) = syms
         .iter()
         .enumerate()
-        .filter(|(_, s)| s.line <= l && l <= s.end_line)
-        .min_by_key(|(_, s)| s.end_line - s.line)
+        .filter(|(_, s)| s.holds(l))
+        .min_by_key(|(_, s)| s.lines().1 - s.lines().0)
         .map(|(i, _)| i)
     {
         return Owner::Sym(i);
@@ -49,8 +49,8 @@ pub(super) fn owner_of(syms: &[&crate::index::Symbol], text: &[&str], l: usize) 
         && let Some(i) = syms
             .iter()
             .enumerate()
-            .filter(|(_, s)| s.line > l && s.line <= l + 12)
-            .min_by_key(|(_, s)| (s.line, std::cmp::Reverse(s.end_line)))
+            .filter(|(_, s)| (l + 1..=l + 12).contains(&s.lines().0))
+            .min_by_key(|(_, s)| (s.lines().0, std::cmp::Reverse(s.lines().1)))
             .map(|(i, _)| i)
     {
         return Owner::Sym(i);
@@ -69,7 +69,7 @@ pub(super) fn owner_of(syms: &[&crate::index::Symbol], text: &[&str], l: usize) 
 /// is followed by that one, which is carried itself when the file hands it on.
 pub(super) fn carried_names(idx: &CodeIndex, path: &str, names: &BTreeSet<String>) -> BTreeSet<String> {
     let syms = idx.symbols_in(path);
-    let all = || syms.iter().map(|s| s.name.clone()).collect::<BTreeSet<String>>();
+    let all = || syms.iter().map(|s| s.name.to_string()).collect::<BTreeSet<String>>();
     if names.contains("*") {
         return all();
     }
@@ -77,7 +77,7 @@ pub(super) fn carried_names(idx: &CodeIndex, path: &str, names: &BTreeSet<String
     let text: Vec<&str> = content.lines().collect();
     let own: BTreeSet<&str> = names.iter().filter_map(|n| n.strip_prefix('=')).collect();
     let mut hit: BTreeSet<usize> =
-        syms.iter().enumerate().filter(|(_, s)| own.contains(s.name.as_str())).map(|(i, _)| i).collect();
+        syms.iter().enumerate().filter(|(_, s)| own.contains(s.name)).map(|(i, _)| i).collect();
     let aliased: Vec<(String, bool)> = names.iter().flat_map(|n| aliases(idx, path, n)).collect();
     let handed_on = aliased.iter().filter(|a| a.1).map(|a| a.0.clone());
     let mut seed: Vec<&str> = names.iter().map(|n| n.trim_start_matches('=')).collect();
@@ -101,16 +101,16 @@ pub(super) fn carried_names(idx: &CodeIndex, path: &str, names: &BTreeSet<String
         if hit.len() == before {
             break;
         }
-        seed = hit.iter().map(|&i| syms[i].name.as_str()).collect();
+        seed = hit.iter().map(|&i| syms[i].name).collect();
     }
-    hit.into_iter().map(|i| syms[i].name.clone()).chain(handed_on).collect()
+    hit.into_iter().map(|i| syms[i].name.to_string()).chain(handed_on).collect()
 }
 
 /// The conftest's top-level functions and classes whose lines contain `lines`, closed over the
 /// ones that use them (a fixture taking another as a parameter); or why the whole folder counts.
 fn conftest_reach(idx: &CodeIndex, path: &str, lines: &[usize], what: &str) -> Reach {
     let syms = idx.symbols_in(path);
-    let top: Vec<&crate::index::Symbol> = syms.iter().copied().filter(|s| s.container.is_none()).collect();
+    let top: Vec<crate::index::Sym> = syms.iter().copied().filter(|s| s.container.is_none()).collect();
     let content = idx.file_content(path).unwrap_or_default();
     let text: Vec<&str> = content.lines().collect();
     let mut hit: BTreeSet<usize> = BTreeSet::new();
@@ -124,12 +124,12 @@ fn conftest_reach(idx: &CodeIndex, path: &str, lines: &[usize], what: &str) -> R
         }
     }
     for _ in 0..8 {
-        let names: Vec<&str> = hit.iter().map(|&i| top[i].name.as_str()).collect();
+        let names: Vec<&str> = hit.iter().map(|&i| top[i].name).collect();
         let uses: Vec<usize> = names.iter().flat_map(|n| idx.occurrence_lines(path, n)).collect();
         let before = hit.len();
         for (i, s) in top.iter().enumerate() {
             if uses.iter().any(|&l| {
-                s.line <= l && l <= s.end_line && !(l == s.line && names.contains(&s.name.as_str()) && hit.contains(&i))
+                s.line <= l && l <= s.end_line && !(l == s.line && names.contains(&s.name) && hit.contains(&i))
             }) {
                 hit.insert(i);
             }
@@ -158,7 +158,7 @@ fn conftest_reach(idx: &CodeIndex, path: &str, lines: &[usize], what: &str) -> R
             return Reach::Folder(format!("uses {what} in the autouse fixture `{}`", s.name));
         }
     }
-    Reach::Fixtures(hit.into_iter().map(|i| top[i].name.clone()).collect())
+    Reach::Fixtures(hit.into_iter().map(|i| top[i].name.to_string()).collect())
 }
 
 /// A conftest.py that uses changed code (`names`), without changing itself.

@@ -86,7 +86,7 @@ pub(super) async fn code_file(State(hub): State<SharedHub>, Query(q): Query<File
     let (p, idx) = with_project_index!(hub, q.project);
     match idx.file(&q.path) {
         Some((f, syms)) => {
-            let v = json!({ "path": f.path, "lang": f.lang.name(), "content": &*f.content, "symbols": syms });
+            let v = json!({ "path": f.path, "lang": f.lang.name(), "content": &*f.text(), "symbols": syms });
             answered(&p, &idx, v, None)
         }
         None => err(StatusCode::NOT_FOUND, crate::index::why_not_indexed(&idx.root, &q.path)),
@@ -116,7 +116,7 @@ pub(super) async fn code_symbols(State(hub): State<SharedHub>, Query(q): Query<S
             for f in &r.files {
                 for s in f.symbols.iter().take(3) {
                     if let Some(i) = ix.symbol_by_id(&s.id) {
-                        out.push(ix.sym(i).clone());
+                        out.push(ix.sym(i).to_symbol());
                     }
                 }
             }

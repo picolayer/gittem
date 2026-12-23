@@ -11,17 +11,25 @@ use std::time::UNIX_EPOCH;
 use serde::Serialize;
 use tree_sitter::{Language, Parser};
 
+#[cfg(test)]
+mod budget;
 mod build;
 pub(crate) mod explore;
 mod generated;
 mod graph;
+mod link;
+mod names;
 mod parse;
+mod parsed;
 mod search;
 pub use build::is_generated;
 pub(crate) use build::read_blobs;
 pub use explore::Options as ExploreOptions;
 pub(crate) use parse::is_ident;
 use parse::parse_with;
+use parsed::SymId;
+pub use parsed::{Parsed, Sym};
+pub(crate) use parsed::{Raw, RawSym, put_varint, unzigzag, zigzag};
 
 pub const STOP_NAMES: &[&str] = &[
     "new", "get", "set", "len", "main", "test", "self", "Self", "this", "init", "run", "default", "from", "into",
@@ -170,30 +178,71 @@ pub struct Symbol {
 impl Symbol {
     /// `Container.name`, or the name.
     pub fn qualified(&self) -> String {
-        match &self.container {
-            Some(c) if c != &self.name => format!("{c}.{}", self.name),
-            _ => self.name.clone(),
-        }
+        qualified(self.container.as_deref(), &self.name)
+    }
+}
+
+fn qualified(container: Option<&str>, name: &str) -> String {
+    match container {
+        Some(c) if c != name => format!("{c}.{name}"),
+        _ => name.to_string(),
+    }
+}
+
+/// What says which symbol a line is in, for a symbol of the index or of a parse.
+pub trait Placed {
+    /// First and last line.
+    fn lines(&self) -> (usize, usize);
+    fn name(&self) -> &str;
+    fn container(&self) -> Option<&str>;
+
+    fn holds(&self, line: usize) -> bool {
+        let (first, last) = self.lines();
+        first <= line && line <= last
+    }
+}
+
+impl Placed for Symbol {
+    fn lines(&self) -> (usize, usize) {
+        (self.line, self.end_line)
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn container(&self) -> Option<&str> {
+        self.container.as_deref()
+    }
+}
+
+impl Placed for Sym<'_> {
+    fn lines(&self) -> (usize, usize) {
+        (self.line, self.end_line)
+    }
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn container(&self) -> Option<&str> {
+        self.container
     }
 }
 
 /// The innermost symbol whose lines contain `line`.
-pub fn enclosing(syms: &[Symbol], line: usize) -> Option<&Symbol> {
-    syms.iter().filter(|s| s.line <= line && line <= s.end_line).min_by_key(|s| s.end_line - s.line)
+pub fn enclosing<S: Placed>(syms: &[S], line: usize) -> Option<&S> {
+    syms.iter().filter(|s| s.holds(line)).min_by_key(|s| s.lines().1 - s.lines().0)
 }
 
 /// The name of the code a line sits in, with every symbol around it: `Outer.Class.method._parse`,
 /// so two nested functions that share a name (`_parse` in many parser factories) stay apart.
-pub fn enclosing_name(syms: &[Symbol], line: usize) -> Option<String> {
-    let mut chain: Vec<&Symbol> = syms.iter().filter(|s| s.line <= line && line <= s.end_line).collect();
+pub fn enclosing_name<S: Placed>(syms: &[S], line: usize) -> Option<String> {
+    let mut chain: Vec<&S> = syms.iter().filter(|s| s.holds(line)).collect();
     // Outermost first; a symbol that only names a line range (a module constant) can't hold code.
-    chain.sort_by_key(|s| (s.line, std::cmp::Reverse(s.end_line)));
+    chain.sort_by_key(|s| (s.lines().0, std::cmp::Reverse(s.lines().1)));
     let mut parts: Vec<String> = Vec::new();
     for (i, s) in chain.iter().enumerate() {
         // A function nested in a method inherits the method's class as its container: the class
         // is already in the chain.
-        let named = s.container.as_deref().is_some_and(|c| chain[..i].iter().any(|o| o.name == c));
-        parts.push(if named { s.name.clone() } else { s.qualified() });
+        let named = s.container().is_some_and(|c| chain[..i].iter().any(|o| o.name() == c));
+        parts.push(if named { s.name().to_string() } else { qualified(s.container(), s.name()) });
     }
     (!parts.is_empty()).then(|| parts.join("."))
 }
@@ -209,16 +258,25 @@ pub struct FileParse {
 pub fn parse_source(lang: Lang, rel: &str, content: &str) -> Option<FileParse> {
     let mut parser = Parser::new();
     parser.set_language(&lang.language()).ok()?;
-    parse_with(&mut parser, lang, rel, content)
+    let mut p = parse_with(&mut parser, lang, rel, content)?;
+    parse::assign_ids(rel, &mut p.syms);
+    Some(p)
 }
 
+/// A file of the index: its parse, and its place among the others.
 pub struct FileEntry {
-    pub path: String,
-    pub lang: Lang,
-    pub content: Arc<str>,
-    pub symbols: Vec<usize>,
+    parsed: Arc<Parsed>,
+    /// Its symbols' positions in the index.
+    pub symbols: std::ops::Range<usize>,
     pub fan_in: usize,
     pub fan_out: usize,
+}
+
+impl std::ops::Deref for FileEntry {
+    type Target = Parsed;
+    fn deref(&self) -> &Parsed {
+        &self.parsed
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -327,33 +385,15 @@ pub struct Graph {
     pub edges: Vec<GraphEdge>,
 }
 
-/// One file's parse result. Kept between reindexes and reused while the file is unchanged.
-struct Parsed {
-    path: String,
-    lang: Lang,
-    size: u64,
-    mtime_ns: i128,
-    content: Arc<str>,
-    /// Symbols with `id` filled; `path` is this file.
-    syms: Vec<Symbol>,
-    /// Distinct identifier names in the file, and (name index, line, col) occurrences.
-    names: Vec<String>,
-    occ: Vec<(u32, u32, u32)>,
-    /// Content key in the parse cache.
-    key: crate::parse_cache::Key,
-    /// Search terms, made on the first full-text search and kept while the file is unchanged.
-    terms: explore::TermsCell,
-}
-
 pub struct CodeIndex {
     pub root: PathBuf,
     pub files: Vec<FileEntry>,
     /// Global symbol index → (file, symbol within that file's parse result).
     sym_at: Vec<(u32, u32)>,
-    parsed: Vec<Arc<Parsed>>,
-    by_id: HashMap<String, usize>,
-    /// Lowercased symbol names, for search.
-    lower: Vec<String>,
+    names: Arc<names::Names>,
+    /// Symbols (global indexes) sorted by id.
+    by_id: Vec<u32>,
+    lower: LowerNames,
     /// Files re-parsed by the last build (all of them on a cold build).
     pub reparsed: usize,
     /// Of those, how many came from the on-disk parse cache instead of tree-sitter.
@@ -362,19 +402,11 @@ pub struct CodeIndex {
     /// doesn't read them again while unchanged, and answers can say what they couldn't see.
     skipped: HashMap<String, (u64, i128, Skip)>,
     by_path: HashMap<String, usize>,
-    /// Name → files using it, with how many times.
-    occ: HashMap<String, Vec<(u32, u32)>>,
-    /// (from file, to file) -> weight; "from" uses a symbol defined in "to".
-    edges: HashMap<(usize, usize), usize>,
-    /// file → files that use a symbol it defines.
-    rdeps: HashMap<usize, Vec<usize>>,
-    /// file → files defining symbols it uses.
-    deps: HashMap<usize, Vec<usize>>,
-    ref_counts: Vec<usize>,
+    links: link::Links,
     /// Search rank per symbol (lower = shown first when names match equally well): test code last,
     /// then by references per definition, so 95 test helpers named `row` don't share one huge
     /// name-based count and float to the top.
-    rank: Vec<(bool, bool, usize)>,
+    rank: Vec<(bool, bool, u32)>,
     /// Cross-language contracts, built on first use and kept with this index.
     contracts: std::sync::OnceLock<crate::contracts::Contracts>,
     topology: std::sync::OnceLock<crate::topology::Topology>,
@@ -396,6 +428,29 @@ pub struct CodeIndex {
     pub tree: Option<String>,
     /// That tree's GraphQL documents, for contracts (a checkout's are read from disk).
     pub docs: Option<Vec<(String, Arc<str>)>>,
+}
+
+/// Every symbol's name in lowercase, end to end, for search.
+#[derive(Default)]
+struct LowerNames {
+    text: String,
+    ends: Vec<u32>,
+}
+
+impl LowerNames {
+    fn push(&mut self, name: &str) {
+        if name.is_ascii() {
+            self.text.extend(name.bytes().map(|b| b.to_ascii_lowercase() as char));
+        } else {
+            self.text.push_str(&name.to_lowercase());
+        }
+        self.ends.push(self.text.len() as u32);
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &str> {
+        let mut start = 0;
+        self.ends.iter().map(move |&end| &self.text[std::mem::replace(&mut start, end as usize)..end as usize])
+    }
 }
 
 /// Test code: test folders and the usual test file names across languages.
@@ -568,7 +623,7 @@ impl CodeIndex {
     }
 
     pub fn file_content(&self, path: &str) -> Option<Arc<str>> {
-        self.by_path.get(path).map(|&i| self.files[i].content.clone())
+        self.by_path.get(path).map(|&i| self.files[i].text())
     }
 
     /// Deployable units (services, apps, lambdas, jobs, infrastructure) and how they connect.
@@ -598,7 +653,7 @@ impl CodeIndex {
 
     /// Whether any indexed file defines or uses identifier `name`.
     pub fn knows_identifier(&self, name: &str) -> bool {
-        self.occ.contains_key(name)
+        self.names.find(name).is_some_and(|n| self.links.uses.has(n))
     }
 
     /// For each name, up to 3 files whose text holds it as a whole word (in code, strings or
@@ -621,7 +676,8 @@ impl CodeIndex {
                     s.spawn(move || {
                         let mut v = Vec::new();
                         for (i, f) in self.files[a..(a + chunk).min(n)].iter().enumerate() {
-                            let (fi, text) = (a + i, f.content.as_bytes());
+                            let (fi, text) = (a + i, f.text());
+                            let text = text.as_bytes();
                             let mut seen = HashSet::new();
                             for m in ac.find_overlapping_iter(text) {
                                 let ok = (m.start() == 0 || !word(text[m.start() - 1]))
@@ -646,91 +702,80 @@ impl CodeIndex {
         out
     }
 
-    /// Files using identifier `name`, with how many times.
     /// Files with an identifier of this name (`None`: no file has it as an identifier).
     pub fn files_with_name(&self, name: &str) -> Option<HashSet<u32>> {
-        self.occ.get(name).map(|v| v.iter().map(|&(f, _)| f).collect())
+        Some(self.uses_of(name).map(|(f, _)| f).collect::<HashSet<u32>>()).filter(|s| !s.is_empty())
     }
 
+    /// Files (by position) using identifier `name`, with how many times.
+    fn uses_of(&self, name: &str) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.names.find(name).into_iter().flat_map(|n| self.links.uses.of(n))
+    }
+
+    /// Files using identifier `name`, with how many times.
     pub fn files_using(&self, name: &str) -> Vec<(&str, usize)> {
-        self.occ
-            .get(name)
-            .map(|v| v.iter().map(|&(f, c)| (self.files[f as usize].path.as_str(), c as usize)).collect())
-            .unwrap_or_default()
+        self.uses_of(name).map(|(f, c)| (self.files[f as usize].path.as_str(), c as usize)).collect()
     }
 
     /// Number of definitions named `name`.
     pub fn definitions_named(&self, name: &str) -> usize {
-        self.occ
-            .get(name)
-            .map(|v| {
-                v.iter()
-                    .map(|&(f, _)| self.files[f as usize].symbols.iter().filter(|&&s| self.sym(s).name == name).count())
-                    .sum()
-            })
-            .unwrap_or(0)
+        self.defined_named(name).len()
     }
 
     /// The symbols defined with this name, anywhere.
     pub fn defined_named(&self, name: &str) -> Vec<usize> {
-        self.occ
-            .get(name)
-            .map(|v| {
-                v.iter()
-                    .flat_map(|&(f, _)| {
-                        self.files[f as usize].symbols.iter().copied().filter(|&s| self.sym(s).name == name)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+        let Some(n) = self.names.find(name) else { return vec![] };
+        let defined = |f: &FileEntry| {
+            let first = f.symbols.start;
+            f.syms.names().enumerate().filter(move |x| x.1 == n).map(move |(i, _)| first + i).collect::<Vec<_>>()
+        };
+        self.links.uses.of(n).flat_map(|(f, _)| defined(&self.files[f as usize])).collect()
     }
 
-    /// Files that use a symbol defined in `path` (reverse dependency edges).
     /// Position of `path` in `files`.
     pub fn file_index(&self, path: &str) -> Option<usize> {
         self.by_path.get(path).copied()
     }
 
     /// Files (by position) that file `i` uses symbols from.
-    pub fn deps_of(&self, i: usize) -> &[usize] {
-        self.deps.get(&i).map(|v| v.as_slice()).unwrap_or(&[])
+    pub fn deps_of(&self, i: usize) -> impl Iterator<Item = usize> + '_ {
+        self.links.edges.of(i).iter().map(|&(f, _)| f as usize)
     }
 
+    /// Files that use a symbol defined in `path` (reverse dependency edges).
     pub fn dependents(&self, path: &str) -> Vec<&str> {
         let Some(&to) = self.by_path.get(path) else { return vec![] };
-        self.rdeps.get(&to).map(|v| v.iter().map(|&f| self.files[f].path.as_str()).collect()).unwrap_or_default()
+        self.links.rdeps.of(to).iter().map(|&f| self.files[f as usize].path.as_str()).collect()
     }
 
     /// Lines in `path` where identifier `name` occurs.
     pub fn occurrence_lines(&self, path: &str, name: &str) -> Vec<usize> {
-        let Some(&i) = self.by_path.get(path) else { return vec![] };
-        let p = &self.parsed[i];
-        let Some(n) = p.names.iter().position(|x| x == name) else { return vec![] };
-        p.occ.iter().filter(|o| o.0 as usize == n).map(|o| o.1 as usize).collect()
+        self.occurrences(path, name).into_iter().map(|(line, _)| line).collect()
     }
 
     /// Where identifier `name` occurs in `path`: (line, column), both 1-based.
     pub fn occurrences(&self, path: &str, name: &str) -> Vec<(usize, usize)> {
-        let Some(&i) = self.by_path.get(path) else { return vec![] };
-        let p = &self.parsed[i];
-        let Some(n) = p.names.iter().position(|x| x == name) else { return vec![] };
-        p.occ.iter().filter(|o| o.0 as usize == n).map(|o| (o.1 as usize, o.2 as usize)).collect()
+        let (Some(&i), Some(n)) = (self.by_path.get(path), self.names.find(name)) else { return vec![] };
+        self.files[i].uses.of(n).map(|(line, col)| (line as usize, col as usize)).collect()
     }
 
     /// Symbols defined in `path`.
-    pub fn symbols_in(&self, path: &str) -> Vec<&Symbol> {
-        self.by_path
-            .get(path)
-            .map(|&i| self.files[i].symbols.iter().map(|&s| self.sym(s)).collect())
-            .unwrap_or_default()
+    pub fn symbols_in(&self, path: &str) -> Vec<Sym<'_>> {
+        self.by_path.get(path).map(|&i| self.symbols_of(i).collect()).unwrap_or_default()
+    }
+
+    /// Symbols defined in file `i`.
+    fn symbols_of(&self, i: usize) -> impl Iterator<Item = Sym<'_>> {
+        let f = &self.files[i];
+        (0..f.syms.len()).map(|l| f.sym(l, &self.names))
     }
 
     /// The symbol defined in `path` with this name (and container, when given): its position.
     pub fn symbol_at(&self, path: &str, name: &str, container: Option<&str>) -> Option<usize> {
         let &f = self.by_path.get(path)?;
-        self.files[f].symbols.iter().copied().find(|&s| {
+        self.files[f].symbols.clone().find(|&s| {
             let x = self.sym(s);
-            x.name == name && (container.is_none() || x.container.as_deref() == container)
+            x.name == name && (container.is_none() || x.container == container)
         })
     }
 
@@ -743,9 +788,9 @@ impl CodeIndex {
         self.by_path.contains_key(path)
     }
 
-    pub fn sym(&self, i: usize) -> &Symbol {
+    pub fn sym(&self, i: usize) -> Sym<'_> {
         let (f, l) = self.sym_at[i];
-        &self.parsed[f as usize].syms[l as usize]
+        self.files[f as usize].sym(l as usize, &self.names)
     }
 
     pub fn summary(&self) -> Summary {
@@ -757,7 +802,7 @@ impl CodeIndex {
             repo: self.root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
             files: self.files.len(),
             symbols: self.sym_at.len(),
-            edges: self.edges.len(),
+            edges: self.links.edges.total(),
             languages,
             indexed_at: self.indexed_at,
             duration_ms: self.duration_ms,
@@ -791,7 +836,7 @@ impl CodeIndex {
         let known = self
             .by_path
             .get(rel)
-            .map(|&i| (self.parsed[i].size, self.parsed[i].mtime_ns))
+            .map(|&i| (self.files[i].size, self.files[i].mtime_ns))
             .or_else(|| self.skipped.get(rel).map(|&(s, m, _)| (s, m)));
         match (known, meta) {
             (None, None) => None,
@@ -818,7 +863,7 @@ impl CodeIndex {
                 path: f.path.clone(),
                 lang: f.lang.name().into(),
                 symbols: f.symbols.len(),
-                lines: f.content.lines().count(),
+                lines: f.lines as usize,
                 fan_in: f.fan_in,
                 fan_out: f.fan_out,
             })
@@ -830,7 +875,7 @@ impl CodeIndex {
     pub fn file(&self, path: &str) -> Option<(&FileEntry, Vec<Symbol>)> {
         let &i = self.by_path.get(path)?;
         let f = &self.files[i];
-        Some((f, f.symbols.iter().map(|&s| self.sym(s).clone()).collect()))
+        Some((f, self.symbols_of(i).map(|s| s.to_symbol()).collect()))
     }
 }
 

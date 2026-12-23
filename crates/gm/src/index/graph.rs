@@ -35,23 +35,20 @@ impl CodeIndex {
             let f = &self.files[fi];
             let mut syms: Vec<usize> = f
                 .symbols
-                .iter()
-                .copied()
-                .filter(|&s| !matches!(self.sym(s).kind.as_str(), "const" | "property" | "event" | "module"))
+                .clone()
+                .filter(|&s| !matches!(self.sym(s).kind, "const" | "property" | "event" | "module"))
                 .collect();
             if syms.is_empty() {
                 continue;
             }
             // Top-level declarations and the most-referenced members, in file order.
-            syms.sort_by_key(|&s| std::cmp::Reverse(self.ref_counts[s]));
+            syms.sort_by_key(|&s| std::cmp::Reverse(self.links.ref_counts[s]));
             syms.truncate(12);
             // A member is shown under its type.
             let containers: Vec<usize> = syms
                 .iter()
-                .filter_map(|&s| self.sym(s).container.clone())
-                .filter_map(|c| {
-                    f.symbols.iter().copied().find(|&t| self.sym(t).name == c && self.sym(t).container.is_none())
-                })
+                .filter_map(|&s| self.sym(s).container)
+                .filter_map(|c| f.symbols.clone().find(|&t| self.sym(t).name == c && self.sym(t).container.is_none()))
                 .collect();
             for c in containers {
                 if !syms.contains(&c) {
@@ -59,13 +56,12 @@ impl CodeIndex {
                 }
             }
             syms.sort_by_key(|&s| self.sym(s).line);
-            let mut block =
-                format!("{} ({} lines, used by {} files)\n", f.path, f.content.lines().count(), used_by(fi));
+            let mut block = format!("{} ({} lines, used by {} files)\n", f.path, f.lines, used_by(fi));
             let hidden = f.symbols.len().saturating_sub(syms.len());
             for s in syms {
                 let s = self.sym(s);
                 let indent = if s.container.is_some() { "    " } else { "  " };
-                let head = s.sig.clone().unwrap_or_else(|| format!("{} {}", s.kind, s.name));
+                let head = s.sig.map(str::to_string).unwrap_or_else(|| format!("{} {}", s.kind, s.name));
                 block.push_str(&format!("{indent}{}: {head}\n", s.line));
             }
             if hidden > 0 {
@@ -194,7 +190,7 @@ impl CodeIndex {
         // import backs count: two apps both defining `Button` don't depend on each other.
         let imports = self.imports();
         let mut links: HashMap<(usize, usize), usize> = HashMap::new();
-        for &(a, b) in self.edges.keys() {
+        for (a, b, _) in self.edges() {
             if imports[a].as_ref().is_some_and(|set| !set.contains(&b)) {
                 continue;
             }
@@ -251,6 +247,11 @@ impl CodeIndex {
         ModuleGraph { dir, nodes: out, edges, hidden, hidden_tests }
     }
 
+    /// (from, to, uses): "from" uses symbols defined in "to". In file order.
+    pub(super) fn edges(&self) -> impl Iterator<Item = (usize, usize, u32)> {
+        (0..self.files.len()).flat_map(|f| self.links.edges.of(f).iter().map(move |&(to, n)| (f, to as usize, n)))
+    }
+
     pub fn graph(&self, max_nodes: usize) -> Graph {
         let mut ranked: Vec<usize> =
             (0..self.files.len()).filter(|&i| self.files[i].fan_in + self.files[i].fan_out > 0).collect();
@@ -264,15 +265,13 @@ impl CodeIndex {
                 GraphNode { id: f.path.clone(), lang: f.lang.name().into(), symbols: f.symbols.len(), fan_in: f.fan_in }
             })
             .collect();
-        let mut sorted: Vec<_> = self.edges.iter().collect();
-        sorted.sort();
-        let edges = sorted
-            .into_iter()
-            .filter(|((a, b), _)| keep.contains(a) && keep.contains(b))
-            .map(|(&(a, b), &w)| GraphEdge {
+        let edges = self
+            .edges()
+            .filter(|(a, b, _)| keep.contains(a) && keep.contains(b))
+            .map(|(a, b, w)| GraphEdge {
                 source: self.files[a].path.clone(),
                 target: self.files[b].path.clone(),
-                weight: w,
+                weight: w as usize,
             })
             .collect();
         Graph { nodes, edges }

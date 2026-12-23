@@ -352,7 +352,7 @@ impl Engine {
                     return vec![];
                 };
                 let s = idx.sym(i);
-                let method = s.container.is_some() && matches!(s.kind.as_str(), "method" | "function" | "property");
+                let method = s.container.is_some() && matches!(s.kind, "method" | "function" | "property");
                 let (refs, _, _) = idx.references(i, 300, method);
                 refs.into_iter().filter(|r| r.path != f).map(|r| (r.path, r.in_symbol)).collect()
             })

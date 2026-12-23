@@ -503,6 +503,11 @@ fn import_of(text: &str, name: &str) -> Option<String> {
     pats.iter().find_map(|p| Regex::new(p).ok()?.captures(text).map(|c| c[1].to_string()))
 }
 
+/// Whether a file may mount other files' routes under a prefix.
+pub(super) fn mounts(text: &str) -> bool {
+    text.contains(".nest(") || text.contains(".use(")
+}
+
 /// The files mounted under a prefix by `path`: `(prefix, file)`. `files` gives the files that
 /// declare routes, with their text.
 fn mounts_in(path: &str, text: &str, files: &HashMap<&str, &str>) -> Vec<(String, String)> {
@@ -577,15 +582,12 @@ pub(super) fn mount(providers: &mut Vec<Provider>, files: &[(&str, &str)]) {
     // Files that declare routes or mount others: a router may only gather routers.
     let with_routes: std::collections::HashSet<&str> =
         providers.iter().filter(|x| x.key.starts_with("http:")).map(|x| x.path.as_str()).collect();
-    let routed: HashMap<&str, &str> = files
-        .iter()
-        .filter(|(p, t)| with_routes.contains(p) || t.contains(".nest(") || t.contains(".use("))
-        .map(|(p, t)| (*p, *t))
-        .collect();
+    let routed: HashMap<&str, &str> =
+        files.iter().filter(|(p, t)| with_routes.contains(p) || mounts(t)).map(|(p, t)| (*p, *t)).collect();
     // Mounted file → (mounting file, prefix).
     let mut parents: HashMap<String, Vec<(String, String)>> = HashMap::new();
     for (path, text) in files {
-        if !(text.contains(".nest(") || text.contains(".use(")) {
+        if !mounts(text) {
             continue;
         }
         for (prefix, target) in mounts_in(path, text, &routed) {

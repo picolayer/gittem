@@ -498,21 +498,27 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
 
     // 1. Providers, from indexed code.
     let mut providers = Vec::new();
+    // The files that serve routes or mount those that do, with their text.
+    let mut served = Vec::new();
     for f in idx.files.iter().filter(|f| serves(&f.path)) {
+        let text = f.text();
+        let before = providers.len();
         match f.lang.name() {
-            "python" => python_providers(&f.path, &f.content, &mut providers),
-            "csharp" => csharp_providers(&f.path, &f.content, &mut providers),
-            "rust" => routes::rust(&f.path, &f.content, &mut providers),
-            "go" => routes::go(&f.path, &f.content, &mut providers),
-            "javascript" | "typescript" | "tsx" => routes::javascript(&f.path, &f.content, &mut providers),
-            "java" | "kotlin" => routes::jvm(&f.path, &f.content, &mut providers),
-            "ruby" => routes::ruby(&f.path, &f.content, &mut providers),
-            "php" => routes::php(&f.path, &f.content, &mut providers),
+            "python" => python_providers(&f.path, &text, &mut providers),
+            "csharp" => csharp_providers(&f.path, &text, &mut providers),
+            "rust" => routes::rust(&f.path, &text, &mut providers),
+            "go" => routes::go(&f.path, &text, &mut providers),
+            "javascript" | "typescript" | "tsx" => routes::javascript(&f.path, &text, &mut providers),
+            "java" | "kotlin" => routes::jvm(&f.path, &text, &mut providers),
+            "ruby" => routes::ruby(&f.path, &text, &mut providers),
+            "php" => routes::php(&f.path, &text, &mut providers),
             _ => {}
         }
+        if providers.len() > before || routes::mounts(&text) {
+            served.push((f.path.as_str(), text));
+        }
     }
-    let served: Vec<(&str, &str)> =
-        idx.files.iter().filter(|f| serves(&f.path)).map(|f| (f.path.as_str(), &*f.content)).collect();
+    let served: Vec<(&str, &str)> = served.iter().map(|(p, t)| (*p, &**t)).collect();
     routes::mount(&mut providers, &served);
     c.stats.graphql_resolvers = providers.iter().filter(|p| p.key.starts_with("graphql:")).count();
     c.stats.http_routes = providers.iter().filter(|p| p.key.starts_with("http:")).count();
@@ -523,8 +529,6 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
     }
     let gql_fields: BTreeSet<String> =
         provider_lang.keys().filter_map(|k| k.strip_prefix("graphql:").map(String::from)).collect();
-
-    let contents: HashMap<&str, &str> = idx.files.iter().map(|f| (f.path.as_str(), &*f.content)).collect();
 
     // 2. GraphQL documents (not schema files) and the code generated from them: the checkout's,
     //    or those of the commit an index of a commit's tree was built from.
@@ -584,7 +588,7 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
             for (user, _) in idx.files_using(&p).into_iter().chain(idx.files_using(&format!("I{p}Result"))) {
                 if user.ends_with(".cs")
                     && top_dir(user) == scope
-                    && contents.get(user).is_some_and(|t| marks.iter().any(|m| t.contains(m.as_str())))
+                    && idx.file_content(user).is_some_and(|t| marks.iter().any(|m| t.contains(m.as_str())))
                 {
                     users.insert(user.to_string());
                 }
@@ -621,7 +625,7 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
         .ok();
     for f in &idx.files {
         let ext = f.path.rsplit('.').next().unwrap_or("");
-        let text: &str = &f.content;
+        let text = &*f.text();
         if text.contains("query") || text.contains("mutation") || text.contains("subscription") {
             for m in embedded.captures_iter(text) {
                 let field = &m[2];

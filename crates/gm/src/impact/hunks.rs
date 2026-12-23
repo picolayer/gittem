@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use super::reach::{Owner, owner_of};
-use crate::index::{CodeIndex, Symbol};
+use crate::index::{CodeIndex, Sym};
 
 /// What a file's changed lines touch.
 #[derive(Debug, Default)]
@@ -85,7 +85,7 @@ pub(super) fn prose_lines(path: &str, text: &[&str]) -> Vec<bool> {
 
 /// Special methods run without being called by name (`Foo()` runs `__init__`): a change to one is
 /// a change to its class.
-fn implicit(s: &Symbol) -> bool {
+fn implicit(s: &Sym) -> bool {
     s.kind == "constructor"
         || s.name == "constructor"
         || (s.name.starts_with("__") && s.name.ends_with("__") && s.name.len() > 4)
@@ -155,7 +155,7 @@ pub(super) fn touched(
         match old.and_then(|(src, rs)| old_symbols(path, src, rs)) {
             Some(olds) => {
                 for (name, container) in olds {
-                    match syms.iter().position(|s| s.name == name && s.container == container) {
+                    match syms.iter().position(|s| s.name == name && s.container == container.as_deref()) {
                         // Its last lines went: it changed.
                         Some(i) => {
                             t.direct.insert(i);
@@ -173,9 +173,9 @@ pub(super) fn touched(
     let classes: Vec<usize> = t
         .direct
         .iter()
-        .filter(|&&i| implicit(syms[i]))
+        .filter(|&&i| implicit(&syms[i]))
         .filter_map(|&i| {
-            let c = syms[i].container.as_deref()?;
+            let c = syms[i].container?;
             syms.iter().position(|s| s.name == c && s.line <= syms[i].line && syms[i].end_line <= s.end_line)
         })
         .collect();
@@ -190,8 +190,8 @@ pub(super) fn touched(
         let mut grew = Vec::new();
         for &i in &seed {
             let s = syms[i];
-            for (l, col) in idx.occurrences(path, &s.name) {
-                if s.container.is_some() && !implicit(s) && !method_use(&text, l, col, csharp) {
+            for (l, col) in idx.occurrences(path, s.name) {
+                if s.container.is_some() && !implicit(&s) && !method_use(&text, l, col, csharp) {
                     continue;
                 }
                 match owner_of(&syms, &text, l) {
@@ -221,7 +221,7 @@ fn old_symbols(path: &str, old: &str, ranges: &[(usize, usize)]) -> Option<Vec<(
     let parsed = crate::index::parse_source(lang, path, old)?;
     let text: Vec<&str> = old.lines().collect();
     let prose = prose_lines(path, &text);
-    let syms: Vec<&Symbol> = parsed.syms.iter().collect();
+    let syms = &parsed.syms;
     let mut names: BTreeSet<(String, Option<String>)> = BTreeSet::new();
     let mut module = false;
     for &(a, b) in ranges {
@@ -229,7 +229,7 @@ fn old_symbols(path: &str, old: &str, ranges: &[(usize, usize)]) -> Option<Vec<(
             if prose.get(l).copied().unwrap_or(false) {
                 continue;
             }
-            match owner_of(&syms, &text, l) {
+            match owner_of(syms, &text, l) {
                 Owner::Sym(i) => {
                     names.insert((syms[i].name.clone(), syms[i].container.clone()));
                 }

@@ -367,9 +367,9 @@ pub(super) async fn ast_search(c: &Client, args: &Value) -> anyhow::Result<Value
                 Some((p.clone(), crate::index::Lang::from_path(&full)?, std::fs::read_to_string(&full).ok()?))
             })
             .collect();
-        let files: Vec<(&str, crate::index::Lang, &str)> =
-            local.iter().map(|(p, l, c)| (p.as_str(), *l, c.as_str())).collect();
-        let mine = crate::ast::search_files(&crate::ast::compile(&pattern, &langs), &files, 0, offset + limit);
+        let files: Vec<(&str, crate::index::Lang)> = local.iter().map(|(p, l, _)| (p.as_str(), *l)).collect();
+        let pattern = crate::ast::compile(&pattern, &langs);
+        let mine = crate::ast::search_files(&pattern, &files, |i| local[i].2.as_str(), 0, offset + limit);
         let before = res.matches.len();
         res.matches.retain(|m| !changed.contains(&m.path));
         res.total = res.total + mine.total - (before - res.matches.len());

@@ -89,7 +89,8 @@ pub(super) fn packages(
             if why.contains_key(d) {
                 continue;
             }
-            if let Some((_, of)) = paths.iter().find(|(p, _)| f.content.contains(p.as_str())) {
+            let text = f.text();
+            if let Some((_, of)) = paths.iter().find(|(p, _)| text.contains(p.as_str())) {
                 why.insert(d.to_string(), format!("imports `{}`", shown(of)));
             }
         }

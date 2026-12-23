@@ -69,7 +69,7 @@ impl Apps {
         for (f, &a) in of.iter().enumerate() {
             let targets: Vec<usize> = match imports.get(f) {
                 Some(Some(set)) => set.iter().copied().collect(),
-                _ => idx.deps_of(f).to_vec(),
+                _ => idx.deps_of(f).collect(),
             };
             for t in targets {
                 let b = of[t];

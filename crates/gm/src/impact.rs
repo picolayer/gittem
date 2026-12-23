@@ -381,8 +381,8 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     };
     let idx: &CodeIndex = tree_idx.as_ref().unwrap_or(idx);
     let settings = rules::settings(root);
-    let test_rules = rules::Rules::new(root, &settings)
-        .with_playwright(idx.files.iter().map(|f| (f.path.as_str(), f.content.as_ref())));
+    let test_rules =
+        rules::Rules::new(root, &settings).with_playwright(idx.files.iter().map(|f| (f.path.as_str(), || f.text())));
     let runnable = |p: &str| test_rules.runnable(p, idx.file_content(p).as_deref());
 
     let mut diffs = parse_diff(&diff);
@@ -423,7 +423,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
             if !t.removed.is_empty() {
                 removed.insert(path.clone(), t.removed);
             }
-            direct.insert(path.clone(), t.direct.iter().map(|&i| all[i].name.clone()).collect());
+            direct.insert(path.clone(), t.direct.iter().map(|&i| all[i].name.to_string()).collect());
             // An overriding method nothing calls by name is a framework's hook
             // (`ConfigureWebHost`, `setUp`, `do_GET`): it changes how its class behaves for every
             // user of the class. Not so a resolver or a route handler: their contracts reach
@@ -436,10 +436,10 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
             let mut hit = t.hit;
             let hooks: Vec<usize> = hit
                 .iter()
-                .filter(|&&i| all[i].container.is_some() && !provided.contains(all[i].name.as_str()))
+                .filter(|&&i| all[i].container.is_some() && !provided.contains(all[i].name))
                 .filter(|&&i| names::is_hook(idx, path, &all, i))
                 .filter_map(|&i| {
-                    let c = all[i].container.as_deref()?;
+                    let c = all[i].container?;
                     all.iter().position(|s| s.name == c && s.line <= all[i].line && all[i].line <= s.end_line)
                 })
                 .collect();
@@ -451,7 +451,12 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         let syms: Vec<ChangedSymbol> = hit
             .iter()
             .map(|&i| all[i])
-            .map(|s| ChangedSymbol { id: s.id.clone(), name: s.name.clone(), kind: s.kind.clone(), line: s.line })
+            .map(|s| ChangedSymbol {
+                id: s.id.to_string(),
+                name: s.name.to_string(),
+                kind: s.kind.to_string(),
+                line: s.line,
+            })
             .collect();
         changed.push(ChangedFile {
             path: path.clone(),
@@ -510,7 +515,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
                     reached
                         .entry(user.to_string())
                         .or_default()
-                        .extend(idx.symbols_in(&c.path).into_iter().map(|s| s.name.clone()));
+                        .extend(idx.symbols_in(&c.path).into_iter().map(|s| s.name.to_string()));
                 }
             }
         }
@@ -546,8 +551,8 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
                 let direct_names = direct.get(&c.path).cloned().unwrap_or_default();
                 let direct_fns: Vec<&str> = all
                     .iter()
-                    .filter(|s| matches!(s.kind.as_str(), "function" | "method") && direct_names.contains(&s.name))
-                    .map(|s| s.name.as_str())
+                    .filter(|s| matches!(s.kind, "function" | "method") && direct_names.contains(s.name))
+                    .map(|s| s.name)
                     .collect();
                 let calls: BTreeSet<usize> = direct_fns
                     .iter()
@@ -563,7 +568,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
                             s.name == p.symbol
                                 && s.line <= p.line
                                 && p.line <= s.end_line
-                                && (direct_names.contains(&s.name) || calls.contains(&i))
+                                && (direct_names.contains(s.name) || calls.contains(&i))
                         })
                     })
                     .map(|p| p.symbol.as_str())
@@ -654,10 +659,11 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     for f in idx.files.iter().filter(|f| is_test_path(&f.path) && !changed_paths.contains(f.path.as_str())) {
         let Some(ac) = &ac else { break };
         let prose = std::cell::OnceCell::new();
+        let text = f.text();
         let hit = ac
-            .find_iter(f.content.as_bytes())
+            .find_iter(text.as_bytes())
             .find(|m| {
-                let ranges = prose.get_or_init(|| crate::contracts::prose_ranges(&f.content, f.path.ends_with(".py")));
+                let ranges = prose.get_or_init(|| crate::contracts::prose_ranges(&text, f.path.ends_with(".py")));
                 !ranges.iter().any(|&(a, z)| m.start() >= a && m.start() < z)
             })
             .map(|m| &mentions[m.pattern().as_usize()]);
@@ -679,8 +685,9 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         for (k, f) in tests.iter().enumerate() {
             let mut seen = std::collections::HashSet::new();
             let prose = std::cell::OnceCell::new();
-            for m in ac.find_overlapping_iter(f.content.as_bytes()) {
-                let ranges = prose.get_or_init(|| crate::contracts::prose_ranges(&f.content, f.path.ends_with(".py")));
+            let text = f.text();
+            for m in ac.find_overlapping_iter(text.as_bytes()) {
+                let ranges = prose.get_or_init(|| crate::contracts::prose_ranges(&text, f.path.ends_with(".py")));
                 if ranges.iter().any(|&(a, z)| m.start() >= a && m.start() < z) {
                     continue;
                 }

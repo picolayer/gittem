@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use super::{CodeIndex, Lang, Reference, Symbol, SymbolDetail, enclosing, is_test_path};
+use super::{CodeIndex, Lang, Reference, Sym, SymId, Symbol, SymbolDetail, enclosing, enclosing_name, is_test_path};
 
 /// How many symbols, from the most depended-on files, the overview picks from.
 const OVERVIEW_FROM: usize = 1_000;
@@ -19,9 +19,8 @@ impl CodeIndex {
         if q.is_empty() {
             return self.overview(limit);
         }
-        let mut scored: Vec<(usize, (bool, bool, usize), usize)> = Vec::new(); // (match score, rank, idx)
+        let mut scored: Vec<(usize, (bool, bool, u32), usize)> = Vec::new(); // (match score, rank, idx)
         for (i, n) in self.lower.iter().enumerate() {
-            let n = n.as_str();
             let score = if q.is_empty() || n == q.as_str() {
                 0
             } else if n.starts_with(&q) {
@@ -33,7 +32,7 @@ impl CodeIndex {
             } else {
                 continue;
             };
-            if !tests && is_test_path(&self.sym(i).path) {
+            if !tests && is_test_path(self.sym(i).path) {
                 continue;
             }
             // Without a query, a short generic name (`id`, `str`, `row`) is not what anyone browses for.
@@ -41,7 +40,7 @@ impl CodeIndex {
             scored.push((score, self.rank[i], i));
         }
         scored.sort();
-        scored.into_iter().take(limit).map(|(_, _, i)| self.sym(i).clone()).collect()
+        scored.into_iter().take(limit).map(|(_, _, i)| self.sym(i).to_symbol()).collect()
     }
 
     /// What to show before anything is typed: the top-level types and functions the most other
@@ -52,7 +51,7 @@ impl CodeIndex {
             .filter(|&i| {
                 let s = self.sym(i);
                 s.container.is_none()
-                    && KINDS.contains(&s.kind.as_str())
+                    && KINDS.contains(&s.kind)
                     && s.name.len() >= 4
                     && !self.rank[i].0
                     && !s.name.starts_with('_')
@@ -74,7 +73,7 @@ impl CodeIndex {
         let users: Vec<Vec<usize>> = (0..self.files.len())
             .map(|f| {
                 if imports.get(f).is_none_or(|x| x.is_none()) {
-                    return self.rdeps.get(&f).cloned().unwrap_or_default();
+                    return self.links.rdeps.of(f).iter().map(|&g| g as usize).collect();
                 }
                 let direct = importers.get(&f).cloned().unwrap_or_default();
                 // What a package file passes on is used by the files that import that one.
@@ -83,14 +82,14 @@ impl CodeIndex {
                 all.into_iter().filter(|&g| !is_test_path(&self.files[g].path)).collect()
             })
             .collect();
-        let file = |i: usize| self.by_path.get(&self.sym(i).path).copied();
+        let file = |i: usize| self.by_path.get(self.sym(i).path).copied();
         let fan_in = |i: usize| file(i).map_or(0, |f| users[f].len());
         picked.sort_by_cached_key(|&i| (std::cmp::Reverse(fan_in(i)), self.rank[i], i));
         // Of the files most others use, the symbols most of those name. A name that is as common
         // in files that don't import this one (`text`, `parse`) is a word, not a use: it counts
         // for the share that do.
         picked.truncate(OVERVIEW_FROM.max(limit));
-        let uses = |i: usize| match (file(i), self.files_with_name(&self.sym(i).name)) {
+        let uses = |i: usize| match (file(i), self.files_with_name(self.sym(i).name)) {
             (Some(f), Some(named)) => {
                 let n = users[f].iter().filter(|&&g| named.contains(&(g as u32))).count();
                 n * n * n / (named.len() * named.len()).max(1)
@@ -103,32 +102,35 @@ impl CodeIndex {
         picked
             .into_iter()
             .filter(|&i| {
-                let n = per_file.entry(self.sym(i).path.as_str()).or_insert(0);
+                let n = per_file.entry(self.sym(i).path).or_insert(0);
                 *n += 1;
                 *n <= 3
             })
             .take(limit)
-            .map(|i| self.sym(i).clone())
+            .map(|i| self.sym(i).to_symbol())
             .collect()
     }
 
     pub fn symbol_by_id(&self, id: &str) -> Option<usize> {
-        self.by_id.get(id).copied()
+        let id = SymId::parse(id)?;
+        let at = |s: u32| {
+            let (f, l) = self.sym_at[s as usize];
+            self.files[f as usize].syms.id(l as usize)
+        };
+        // The last of equal ones, though 48 bits rarely make any.
+        let end = self.by_id.partition_point(|&s| at(s) <= id);
+        self.by_id[..end].last().filter(|&&s| at(s) == id).map(|&s| s as usize)
     }
 
     pub fn symbol_detail(&self, idx: usize) -> SymbolDetail {
-        let sym = self.sym(idx).clone();
-        let mut impacted = BTreeSet::new();
-        if let Some(occs) = self.occ.get(&sym.name) {
-            for &(fi, _) in occs {
-                impacted.insert(self.parsed[fi as usize].path.clone());
-            }
-        }
-        impacted.remove(&sym.path);
+        let sym = self.sym(idx);
+        let mut impacted: BTreeSet<String> =
+            self.uses_of(sym.name).map(|(f, _)| self.files[f as usize].path.clone()).collect();
+        impacted.remove(sym.path);
         let references = self.references(idx, 200, true).0;
         SymbolDetail {
-            symbol: sym,
-            total_references: self.ref_counts[idx],
+            symbol: sym.to_symbol(),
+            total_references: self.links.ref_counts[idx] as usize,
             references,
             impacted_files: impacted.into_iter().collect(),
         }
@@ -149,7 +151,7 @@ impl CodeIndex {
             };
             if let Some(&i) = self.by_path.get(&init)
                 && i != def
-                && word.is_match(&self.files[i].content)
+                && word.is_match(&self.files[i].text())
             {
                 out.insert(i);
             }
@@ -179,7 +181,7 @@ impl CodeIndex {
                 .filter(|i| *i != def && !out.contains(i))
                 .filter(|&i| {
                     imports.get(i).and_then(Option::as_ref).is_some_and(|set| !set.is_disjoint(&from))
-                        && hands_on.is_match(&self.files[i].content)
+                        && hands_on.is_match(&self.files[i].text())
                 })
                 .collect();
             out.extend(&next);
@@ -193,19 +195,19 @@ impl CodeIndex {
     /// Returns (references, how many there are in all, how many of those are unlinked).
     pub fn references(&self, idx: usize, limit: usize, unlinked: bool) -> (Vec<Reference>, usize, usize) {
         let sym = self.sym(idx);
-        let def_file = self.by_path.get(&sym.path).copied();
+        let def_file = self.by_path.get(sym.path).copied();
         let imports = self.imports();
         let mut all: Vec<Reference> = Vec::new();
         let (mut total, mut unlinked_n) = (0, 0);
-        let Some(occs) = self.occ.get(&sym.name) else { return (all, 0, 0) };
+        let Some(name) = self.names.find(sym.name) else { return (all, 0, 0) };
         let family = def_file.map(|d| self.files[d].lang.family());
         // A Rust item without `pub` is seen only in its module and the modules under it:
         // `hub/procs.rs` → files in `hub/procs/`; `hub/mod.rs` or a crate root → its folder.
         let private_rust = def_file.is_some_and(|d| self.files[d].lang == Lang::Rust)
             && sym.container.is_none()
-            && !sym.sig.as_deref().unwrap_or("pub").trim_start().starts_with("pub");
+            && !sym.sig.unwrap_or("pub").trim_start().starts_with("pub");
         let module_dir = {
-            let p = &sym.path;
+            let p = sym.path;
             let file = p.rsplit('/').next().unwrap_or(p);
             let dir = p.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
             if matches!(file, "mod.rs" | "lib.rs" | "main.rs") {
@@ -221,7 +223,7 @@ impl CodeIndex {
         // module only for other items is another thing with the same name.
         let rust_path =
             (def_file.is_some_and(|d| self.files[d].lang == Lang::Rust) && sym.container.is_none()).then(|| {
-                let p = &sym.path;
+                let p = sym.path;
                 let mut parts: Vec<&str> = p.split('/').collect();
                 let file = parts.pop().unwrap_or("");
                 let module = match file.trim_end_matches(".rs") {
@@ -229,7 +231,7 @@ impl CodeIndex {
                     "mod" => parts.last().copied().unwrap_or("crate").to_string(),
                     s => s.to_string(),
                 };
-                let name = regex::escape(&sym.name);
+                let name = regex::escape(sym.name);
                 let m = regex::escape(&module);
                 let path = regex::Regex::new(&format!(
                     r"\b{m}\s*::\s*(?:{name}\b|\*|\{{[^{{}}]*(?:\b{name}\b|\*)[^{{}}]*\}})"
@@ -241,24 +243,24 @@ impl CodeIndex {
             });
         let reexporters = match def_file {
             Some(d) if self.files[d].lang == Lang::Python && sym.container.is_none() => {
-                self.python_reexporters(d, &sym.name)
+                self.python_reexporters(d, sym.name)
             }
             Some(d)
                 if matches!(self.files[d].lang, Lang::TypeScript | Lang::Tsx | Lang::JavaScript)
                     && sym.container.is_none() =>
             {
-                self.script_reexporters(d, &sym.name)
+                self.script_reexporters(d, sym.name)
             }
             _ => Default::default(),
         };
-        for &(fi, _) in occs {
+        for (fi, _) in self.links.uses.of(name) {
             // A Rust file never uses a TypeScript constant: the same name in another language
             // family is a coincidence.
             if family.is_some_and(|f| self.files[fi as usize].lang.family() != f) {
                 continue;
             }
-            let p = &self.parsed[fi as usize];
-            let Some(n) = p.names.iter().position(|x| *x == sym.name) else { continue };
+            let p = &self.files[fi as usize];
+            let syms: Vec<Sym> = self.symbols_of(fi as usize).collect();
             let mut linked = match (imports.get(fi as usize), def_file) {
                 (Some(Some(set)), Some(d)) => Some(
                     fi as usize == d
@@ -276,20 +278,22 @@ impl CodeIndex {
                 && linked != Some(false)
             {
                 let child = self.files[fi as usize].path.starts_with(&module_dir);
-                linked = Some(path.is_match(&p.content) || child && up.is_match(&p.content));
+                let text = p.text();
+                linked = Some(path.is_match(&text) || child && up.is_match(&text));
             }
             // A file with its own top-level definition of the name uses that one.
             if sym.container.is_none()
                 && Some(fi as usize) != def_file
-                && p.syms.iter().any(|s| s.name == sym.name && s.container.is_none())
+                && syms.iter().any(|s| s.name == sym.name && s.container.is_none())
             {
                 linked = Some(false);
             }
+            let text = p.text();
             let mut lines: Option<Vec<&str>> = None;
-            for &(_, line, col) in p.occ.iter().filter(|o| o.0 as usize == n) {
+            for (line, col) in p.uses.of(name) {
                 let (line, col) = (line as usize, col as usize);
                 // Definitions of this name (this one, or another with the same name) aren't uses.
-                if p.syms.iter().any(|s| s.line == line && s.name == sym.name) {
+                if syms.iter().any(|s| s.line == line && s.name == sym.name) {
                     continue;
                 }
                 total += 1;
@@ -302,16 +306,16 @@ impl CodeIndex {
                 if all.len() >= 4 * limit.max(50) {
                     continue;
                 }
-                let ls = lines.get_or_insert_with(|| p.content.lines().collect());
+                let ls = lines.get_or_insert_with(|| text.lines().collect());
                 let snippet = ls.get(line - 1).copied().unwrap_or("").trim().to_string();
-                let within = enclosing(&p.syms, line);
+                let within = enclosing(&syms, line);
                 all.push(Reference {
                     path: p.path.clone(),
                     line,
                     col,
                     snippet,
-                    in_symbol: within.and_then(|_| crate::index::enclosing_name(&p.syms, line)),
-                    in_id: within.map(|s| s.id.clone()),
+                    in_symbol: within.and_then(|_| enclosing_name(&syms, line)),
+                    in_id: within.map(|s| s.id.to_string()),
                     linked,
                 });
             }
@@ -384,7 +388,7 @@ mod tests {
         }
         let idx = CodeIndex::build(&t).unwrap();
         std::fs::remove_dir_all(&t).unwrap();
-        let id = idx.symbols_in("src/lib/money.ts")[0].id.clone();
+        let id = idx.symbols_in("src/lib/money.ts")[0].id.to_string();
         let (refs, _, unlinked) = idx.references(idx.symbol_by_id(&id).unwrap(), 50, false);
         let files: std::collections::BTreeSet<&str> = refs.iter().map(|r| r.path.as_str()).collect();
         assert_eq!(

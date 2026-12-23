@@ -82,7 +82,7 @@ fn lambda_files(idx: &CodeIndex, handler: usize) -> Vec<usize> {
     let imports = idx.imports();
     let mut targets: Vec<usize> = match imports.get(handler) {
         Some(Some(set)) => set.iter().copied().collect(),
-        _ => idx.deps_of(handler).to_vec(),
+        _ => idx.deps_of(handler).collect(),
     };
     targets.sort_unstable();
     let mut out = vec![handler];
@@ -96,7 +96,7 @@ fn lambda_files(idx: &CodeIndex, handler: usize) -> Vec<usize> {
                     && !is_test_path(&idx.files[f].path)
                     && match imports.get(f) {
                         Some(Some(set)) => set.contains(&d),
-                        _ => idx.deps_of(f).contains(&d),
+                        _ => idx.deps_of(f).any(|t| t == d),
                     }
             })
             .take(3)
@@ -206,10 +206,14 @@ pub(super) fn routes(idx: &CodeIndex, q: &Question) -> Vec<Hit> {
         }
         let Ok(re) = regex::RegexBuilder::new(&regex::escape(&key)).case_insensitive(true).build() else { continue };
         for (fi, f) in idx.files.iter().enumerate() {
-            if !matches!(f.lang.name(), "python" | "csharp") || !re.is_match(&f.content) {
+            if !matches!(f.lang.name(), "python" | "csharp") {
                 continue;
             }
-            for p in crate::contracts::providers_in(&f.path, &f.content) {
+            let text = f.text();
+            if !re.is_match(&text) {
+                continue;
+            }
+            for p in crate::contracts::providers_in(&f.path, &text) {
                 let Some((pverb, ppath)) = p.key.strip_prefix("http:").and_then(|k| k.split_once(' ')) else {
                     continue;
                 };

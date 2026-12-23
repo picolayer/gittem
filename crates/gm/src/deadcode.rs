@@ -282,11 +282,11 @@ fn is_entry_file(path: &str) -> bool {
 
 /// A Python definition its framework finds without anything naming it: Sphinx's settings in
 /// `conf.py`, what Django reads from `apps.py`, `admin.py` and `urls.py`, and test classes.
-fn by_convention(s: &crate::index::Symbol, idx: &CodeIndex) -> bool {
+fn by_convention(s: &crate::index::Sym, idx: &CodeIndex) -> bool {
     if !s.path.ends_with(".py") {
         return false;
     }
-    let sig = s.sig.as_deref().unwrap_or("");
+    let sig = s.sig.unwrap_or("");
     if s.kind == "class" && (sig.contains("TestCase") || s.name.ends_with("Test") || s.name.ends_with("Tests")) {
         return true;
     }
@@ -297,11 +297,11 @@ fn by_convention(s: &crate::index::Symbol, idx: &CodeIndex) -> bool {
         "conf.py" => {
             s.kind != "class"
                 && (s.path.split('/').any(|d| matches!(d, "docs" | "doc"))
-                    || idx.file_content(&s.path).is_some_and(|c| c.contains("sphinx") || c.contains("html_theme")))
+                    || idx.file_content(s.path).is_some_and(|c| c.contains("sphinx") || c.contains("html_theme")))
         }
         "apps.py" => sig.contains("Config"),
         "admin.py" => sig.contains("Admin") || sig.contains("Inline"),
-        "urls.py" => matches!(s.name.as_str(), "urlpatterns" | "app_name") || s.name.starts_with("handler"),
+        "urls.py" => matches!(s.name, "urlpatterns" | "app_name") || s.name.starts_with("handler"),
         _ => false,
     }
 }
@@ -323,7 +323,7 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
     let mut all_syms = Vec::new();
     for f in &idx.files {
         for s in idx.symbols_in(&f.path) {
-            *defs.entry(s.name.as_str()).or_default() += 1;
+            *defs.entry(s.name).or_default() += 1;
             all_syms.push(s);
         }
     }
@@ -332,11 +332,11 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
     // 1. Candidates by identifier counts: every occurrence of the name is a definition.
     let mut cands = Vec::new();
     for s in &all_syms {
-        let name = s.name.as_str();
+        let name = s.name;
         if name.len() < 3
             || STOP_NAMES.contains(&name)
             || CONVENTION.contains(&name)
-            || is_test_path(&s.path)
+            || is_test_path(s.path)
             || name.starts_with("test")
             || name.starts_with("Test")
             || by_convention(s, idx)
@@ -352,176 +352,179 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
     }
 
     // 2. Framework and language rules, per definition.
-    let mut kept: Vec<(&crate::index::Symbol, &'static str)> = Vec::new();
-    let mut texts_by_file: HashMap<&str, Vec<&str>> = HashMap::new();
-    for s in cands {
-        let Some(fi) = idx.file_index(&s.path) else { continue };
+    let mut kept: Vec<(crate::index::Sym, &'static str)> = Vec::new();
+    // A file at a time, as its candidates follow each other.
+    for in_file in cands.chunk_by(|a, b| a.path == b.path) {
+        let Some(fi) = idx.file_index(in_file[0].path) else { continue };
         let f = &idx.files[fi];
-        let lines = texts_by_file.entry(f.path.as_str()).or_insert_with(|| f.content.lines().collect());
-        let def_line = lines.get(s.line.saturating_sub(1)).copied().unwrap_or("").trim_start();
-        if decorated(lines, s.line, f.lang)
-            || def_line.contains("export default")
-            || def_line.contains("override ")
-            || def_line.contains("impl ")
-        {
-            continue;
-        }
-        if (s.path.contains("/app/") || s.path.starts_with("app/") || s.path.contains("/pages/"))
-            && NEXT_NAMES.contains(&s.name.as_str())
-        {
-            continue;
-        }
-        // Generated clients and code: regenerated, not hand-pruned.
-        let low = s.path.to_lowercase();
-        if is_generated(&low) {
-            continue;
-        }
-        if f.lang == Lang::CSharp {
-            let n = s.name.as_str();
-            // MVVM source-generator hooks (`partial void OnXChanged`), XAML markup extensions,
-            // converters and behaviors (named without their suffix in XAML), extension-method holders.
-            let hook = (n.starts_with("On") && (n.ends_with("Changed") || n.ends_with("Changing")))
-                || def_line.contains("partial ");
-            let xaml = [
-                "Extension",
-                "Extensions",
-                "Converter",
-                "Behavior",
-                "Effect",
-                "Renderer",
-                "Handler",
-                "TemplateSelector",
-            ]
-            .iter()
-            .any(|x| n.ends_with(x));
-            if hook || xaml {
+        let text = f.text();
+        let lines: Vec<&str> = text.lines().collect();
+        for &s in in_file {
+            let def_line = lines.get(s.line.saturating_sub(1)).copied().unwrap_or("").trim_start();
+            if decorated(&lines, s.line, f.lang)
+                || def_line.contains("export default")
+                || def_line.contains("override ")
+                || def_line.contains("impl ")
+            {
                 continue;
             }
+            if (s.path.contains("/app/") || s.path.starts_with("app/") || s.path.contains("/pages/"))
+                && NEXT_NAMES.contains(&s.name)
+            {
+                continue;
+            }
+            // Generated clients and code: regenerated, not hand-pruned.
+            let low = s.path.to_lowercase();
+            if is_generated(&low) {
+                continue;
+            }
+            if f.lang == Lang::CSharp {
+                let n = s.name;
+                // MVVM source-generator hooks (`partial void OnXChanged`), XAML markup extensions,
+                // converters and behaviors (named without their suffix in XAML), extension-method holders.
+                let hook = (n.starts_with("On") && (n.ends_with("Changed") || n.ends_with("Changing")))
+                    || def_line.contains("partial ");
+                let xaml = [
+                    "Extension",
+                    "Extensions",
+                    "Converter",
+                    "Behavior",
+                    "Effect",
+                    "Renderer",
+                    "Handler",
+                    "TemplateSelector",
+                ]
+                .iter()
+                .any(|x| n.ends_with(x));
+                if hook || xaml {
+                    continue;
+                }
+            }
+            let method = s.container.is_some()
+                || s.kind == "method"
+                || s.kind == "property"
+                || s.kind == "constructor"
+                || s.kind == "event";
+            let confidence = match f.lang {
+                Lang::Python => {
+                    if method {
+                        // Private helpers only: public methods are framework hooks and overrides.
+                        if !s.name.starts_with('_') {
+                            continue;
+                        }
+                        if name_is_built(&text, s.name) { "medium" } else { "high" }
+                    } else if s.name.starts_with('_') {
+                        "high"
+                    } else {
+                        "medium"
+                    }
+                }
+                Lang::TypeScript | Lang::Tsx | Lang::JavaScript => {
+                    if method {
+                        if !(def_line.starts_with("private ") || def_line.starts_with('#')) {
+                            continue;
+                        }
+                        "high"
+                    } else if def_line.starts_with("export ") {
+                        "medium"
+                    } else {
+                        "high"
+                    }
+                }
+                Lang::Rust => {
+                    if method || s.kind == "module" || s.kind == "macro" {
+                        continue;
+                    }
+                    // The compiler already flags private items: report public ones nobody uses.
+                    if !def_line.starts_with("pub") {
+                        continue;
+                    }
+                    "medium"
+                }
+                Lang::Go => {
+                    if method {
+                        continue;
+                    }
+                    if s.name.chars().next().is_some_and(|c| c.is_ascii_uppercase()) { "medium" } else { "high" }
+                }
+                Lang::CSharp | Lang::Java => {
+                    if method {
+                        if !def_line.starts_with("private ") {
+                            continue;
+                        }
+                        "high"
+                    } else if def_line.contains("public ") {
+                        "medium"
+                    } else {
+                        "high"
+                    }
+                }
+                Lang::Kotlin | Lang::Php => {
+                    if method {
+                        if !def_line.contains("private ") {
+                            continue;
+                        }
+                        "high"
+                    } else if def_line.contains("private ") {
+                        "high"
+                    } else {
+                        // Public by default in Kotlin and PHP; frameworks find classes by reflection.
+                        "medium"
+                    }
+                }
+                // Methods are called by name (`send`, `method_missing`, callbacks): only functions.
+                Lang::Ruby => {
+                    if method {
+                        continue;
+                    }
+                    "medium"
+                }
+                Lang::C => {
+                    if def_line.starts_with("static ") {
+                        "high"
+                    } else {
+                        "medium"
+                    }
+                }
+            };
+            kept.push((s, confidence));
         }
-        let method = s.container.is_some()
-            || s.kind == "method"
-            || s.kind == "property"
-            || s.kind == "constructor"
-            || s.kind == "event";
-        let confidence = match f.lang {
-            Lang::Python => {
-                if method {
-                    // Private helpers only: public methods are framework hooks and overrides.
-                    if !s.name.starts_with('_') {
-                        continue;
-                    }
-                    if name_is_built(&f.content, &s.name) { "medium" } else { "high" }
-                } else if s.name.starts_with('_') {
-                    "high"
-                } else {
-                    "medium"
-                }
-            }
-            Lang::TypeScript | Lang::Tsx | Lang::JavaScript => {
-                if method {
-                    if !(def_line.starts_with("private ") || def_line.starts_with('#')) {
-                        continue;
-                    }
-                    "high"
-                } else if def_line.starts_with("export ") {
-                    "medium"
-                } else {
-                    "high"
-                }
-            }
-            Lang::Rust => {
-                if method || s.kind == "module" || s.kind == "macro" {
-                    continue;
-                }
-                // The compiler already flags private items: report public ones nobody uses.
-                if !def_line.starts_with("pub") {
-                    continue;
-                }
-                "medium"
-            }
-            Lang::Go => {
-                if method {
-                    continue;
-                }
-                if s.name.chars().next().is_some_and(|c| c.is_ascii_uppercase()) { "medium" } else { "high" }
-            }
-            Lang::CSharp | Lang::Java => {
-                if method {
-                    if !def_line.starts_with("private ") {
-                        continue;
-                    }
-                    "high"
-                } else if def_line.contains("public ") {
-                    "medium"
-                } else {
-                    "high"
-                }
-            }
-            Lang::Kotlin | Lang::Php => {
-                if method {
-                    if !def_line.contains("private ") {
-                        continue;
-                    }
-                    "high"
-                } else if def_line.contains("private ") {
-                    "high"
-                } else {
-                    // Public by default in Kotlin and PHP; frameworks find classes by reflection.
-                    "medium"
-                }
-            }
-            // Methods are called by name (`send`, `method_missing`, callbacks): only functions.
-            Lang::Ruby => {
-                if method {
-                    continue;
-                }
-                "medium"
-            }
-            Lang::C => {
-                if def_line.starts_with("static ") {
-                    "high"
-                } else {
-                    "medium"
-                }
-            }
-        };
-        kept.push((s, confidence));
     }
 
     // 3. Text mentions: the name in a string or comment in another indexed file, or the same file
     // more often than it's defined there, or in a config/template outside the index.
     let names: Vec<String> =
-        kept.iter().map(|(s, _)| s.name.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+        kept.iter().map(|(s, _)| s.name.to_string()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
     let found = idx.files_containing(&names);
     let others = other_text(idx);
     let outside = mentioned(&others, &names);
     let mut defs_in_file: HashMap<(&str, &str), usize> = HashMap::new();
     for (s, _) in &kept {
-        *defs_in_file.entry((s.path.as_str(), s.name.as_str())).or_default() += 1;
+        *defs_in_file.entry((s.path, s.name)).or_default() += 1;
     }
     let def_paths: HashMap<&str, HashSet<&str>> = kept.iter().fold(HashMap::new(), |mut m, (s, _)| {
-        m.entry(s.name.as_str()).or_default().insert(s.path.as_str());
+        m.entry(s.name).or_default().insert(s.path);
         m
     });
     let mut symbols: Vec<DeadSymbol> = Vec::new();
     for (s, confidence) in kept {
-        if outside.contains(&s.name) {
+        if outside.contains(s.name) {
             continue;
         }
-        let homes = &def_paths[s.name.as_str()];
-        if found.get(&s.name).is_some_and(|fs| fs.iter().any(|&f| !homes.contains(idx.files[f as usize].path.as_str())))
+        let homes = &def_paths[s.name];
+        if found.get(s.name).is_some_and(|fs| fs.iter().any(|&f| !homes.contains(idx.files[f as usize].path.as_str())))
         {
             continue;
         }
-        let content = idx.file_content(&s.path).unwrap_or_default();
-        if word_count(&content, &s.name) > defs_in_file[&(s.path.as_str(), s.name.as_str())] {
+        let content = idx.file_content(s.path).unwrap_or_default();
+        if word_count(&content, s.name) > defs_in_file[&(s.path, s.name)] {
             continue;
         }
-        let lang = idx.files[idx.file_index(&s.path).unwrap_or(0)].lang.name().to_string();
+        let lang = idx.files[idx.file_index(s.path).unwrap_or(0)].lang.name().to_string();
         symbols.push(DeadSymbol {
-            name: s.name.clone(),
-            kind: s.kind.clone(),
-            path: s.path.clone(),
+            name: s.name.to_string(),
+            kind: s.kind.to_string(),
+            path: s.path.to_string(),
             line: s.line,
             end_line: s.end_line,
             lines: s.end_line.saturating_sub(s.line) + 1,
@@ -577,7 +580,7 @@ pub fn analyze(idx: &CodeIndex) -> DeadCodeReport {
         .iter()
         .map(|&i| {
             let f = &idx.files[i];
-            DeadFile { path: f.path.clone(), lines: f.content.lines().count(), symbols: f.symbols.len() }
+            DeadFile { path: f.path.clone(), lines: f.lines as usize, symbols: f.symbols.len() }
         })
         .collect();
     let dead_files: HashSet<&str> = files.iter().map(|f| f.path.as_str()).collect();

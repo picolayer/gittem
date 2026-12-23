@@ -281,7 +281,7 @@ mod tests {
         w("bench/soup.py", "def soup_of_day():\n    return 0\n");
         let idx = CodeIndex::build(&t).unwrap();
         let uses = |name: &str, container: Option<&str>| {
-            used_by(&idx, idx.sym(idx.symbol_at("api/menu.py", name, container).unwrap())).0
+            used_by(&idx, &idx.sym(idx.symbol_at("api/menu.py", name, container).unwrap()).to_symbol()).0
         };
         let soup = uses("soup_of_day", Some("Menu"));
         assert!(soup.ends_with("as `soupOfDay` in 1 file: `web/menu.ts`"), "{soup}");

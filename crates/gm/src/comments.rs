@@ -520,7 +520,7 @@ struct FileResult {
 fn analyze_file(idx: &CodeIndex, fi: usize) -> FileResult {
     let f = &idx.files[fi];
     let test = is_test_path(&f.path);
-    let src: &str = &f.content;
+    let src = &*f.text();
     let lx = lex(src, f.lang);
     let lines: Vec<&str> = src.lines().collect();
     let mut r = FileResult {
@@ -625,15 +625,13 @@ fn analyze_file(idx: &CodeIndex, fi: usize) -> FileResult {
         let doc_start: HashMap<usize, bool> = lx.comments.iter().map(|c| (c.line, c.doc)).collect();
         for s in idx.symbols_in(&f.path) {
             if !matches!(
-                s.kind.as_str(),
+                s.kind,
                 "function" | "method" | "class" | "struct" | "interface" | "trait" | "enum" | "type" | "record"
             ) {
                 continue;
             }
             let line = lines.get(s.line.saturating_sub(1)).copied().unwrap_or("");
-            if !is_public(f.lang, line, &s.name, s.container.is_some())
-                || s.name.len() < 3
-                || s.name.starts_with("test")
+            if !is_public(f.lang, line, s.name, s.container.is_some()) || s.name.len() < 3 || s.name.starts_with("test")
             {
                 continue;
             }
@@ -655,8 +653,8 @@ fn analyze_file(idx: &CodeIndex, fi: usize) -> FileResult {
                 r.documented += 1;
             } else {
                 r.undocumented.push(Undocumented {
-                    name: s.name.clone(),
-                    kind: s.kind.clone(),
+                    name: s.name.to_string(),
+                    kind: s.kind.to_string(),
                     path: f.path.clone(),
                     line: s.line,
                     used_by: 0,
@@ -810,7 +808,7 @@ pub fn analyze_under(idx: &CodeIndex, path: &str) -> CommentsReport {
         let Some(n) = i.text.split('`').nth(1) else { return true };
         let elsewhere = found.get(n).is_some_and(|fs| fs.iter().any(|&f| idx.files[f as usize].path != i.path));
         // Defined in the same file (a property named in a <see cref>): the comment plus the code.
-        let own = idx.file_index(&i.path).map(|fi| idx.files[fi].content.matches(n).count()).unwrap_or(0);
+        let own = idx.file_index(&i.path).map(|fi| idx.files[fi].text().matches(n).count()).unwrap_or(0);
         !elsewhere && own < 2
     });
     wt.stale_refs = stale.iter().filter(|i| !i.test).count();
@@ -824,7 +822,7 @@ pub fn analyze_under(idx: &CodeIndex, path: &str) -> CommentsReport {
     let mut defs: HashMap<&str, usize> = HashMap::new();
     for f in &idx.files {
         for s in idx.symbols_in(&f.path) {
-            *defs.entry(s.name.as_str()).or_default() += 1;
+            *defs.entry(s.name).or_default() += 1;
         }
     }
     // Files that depend on the defining file and use the name: `length` used everywhere

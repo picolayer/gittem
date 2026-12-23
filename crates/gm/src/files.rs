@@ -31,6 +31,22 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     replace(&tmp, path, || std::fs::File::create(&tmp)?.write_all(bytes))
 }
 
+/// [`write_atomic`] for a file too large to make in memory first: `write` gets the temporary file,
+/// open for reading too.
+pub fn create_atomic<T>(path: &Path, write: impl FnOnce(std::fs::File) -> std::io::Result<T>) -> std::io::Result<T> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let tmp = temp_for(path);
+    let mut made = None;
+    replace(&tmp, path, || {
+        let f = std::fs::File::options().read(true).write(true).create(true).truncate(true).open(&tmp)?;
+        made = Some(write(f)?);
+        Ok(())
+    })?;
+    made.ok_or_else(|| std::io::Error::other("nothing written"))
+}
+
 /// [`write_atomic`] for a file someone else keeps (an agent's settings): its permissions stay.
 pub fn write_keeping_mode(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let Ok(m) = std::fs::metadata(path) else { return write_atomic(path, bytes) };

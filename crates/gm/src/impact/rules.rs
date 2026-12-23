@@ -73,12 +73,16 @@ impl Rules {
 
     /// Reads the Playwright configs among `files` (path and content): in a suite's `testDir`, the
     /// files its `testMatch` names are tests too (`*.perf.ts`), besides `*.spec.ts` and `*.test.ts`.
-    pub(super) fn with_playwright<'a>(mut self, files: impl IntoIterator<Item = (&'a str, &'a str)>) -> Rules {
+    pub(super) fn with_playwright<'a, T: std::ops::Deref<Target = str>>(
+        mut self,
+        files: impl IntoIterator<Item = (&'a str, impl Fn() -> T)>,
+    ) -> Rules {
         for (path, content) in files {
             let (dir, file) = path.rsplit_once('/').map(|(d, f)| (format!("{d}/"), f)).unwrap_or((String::new(), path));
             if !file.starts_with("playwright.config.") {
                 continue;
             }
+            let content = &*content();
             let pats = test_match(content);
             if pats.is_empty() {
                 continue;
@@ -272,7 +276,7 @@ mod tests {
 
         // A Playwright suite's tests are the files its testMatch names.
         let config = "export default defineConfig({\n  testDir: \"tests\",\n  projects: [\n    { name: \"api\", testMatch: /api\\.perf\\.ts/ },\n    { name: \"site\", testMatch: [\"**/*.site.ts\", /Gui\\.perf/i] },\n  ],\n})\n";
-        let pw = Rules::new(&t, &Settings::default()).with_playwright([("perf/playwright.config.ts", config)]);
+        let pw = Rules::new(&t, &Settings::default()).with_playwright([("perf/playwright.config.ts", || config)]);
         for p in ["perf/tests/api.perf.ts", "perf/tests/home.site.ts", "perf/tests/gui.perf.ts", "perf/tests/a.spec.ts"]
         {
             assert!(pw.runnable(p, None), "{p}");
@@ -282,7 +286,7 @@ mod tests {
         }
         // Only in its testDir: the package's unit tests elsewhere keep their own rules.
         let config = "export default defineConfig({\n  testDir: `tests/browser`,\n  projects: [{ name: \"setup\", testMatch: /.*\\.setup\\.ts/ }],\n})\n";
-        let pw = Rules::new(&t, &Settings::default()).with_playwright([("app/playwright.config.ts", config)]);
+        let pw = Rules::new(&t, &Settings::default()).with_playwright([("app/playwright.config.ts", || config)]);
         assert!(pw.runnable("app/tests/browser/auth.setup.ts", None));
         assert!(pw.runnable("app/src/__tests__/x.test.tsx", None));
         assert!(!pw.runnable("app/tests/util/auth.setup.ts", None));

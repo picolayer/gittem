@@ -200,7 +200,7 @@ pub(super) fn ci_flaky_here(idx: &CodeIndex, project: &Path, rel: &str, items: &
         return;
     }
     let Some(ci) = crate::cireport::cached(project) else { return };
-    let defined: HashSet<String> = idx.symbols_in(rel).iter().map(|s| s.name.clone()).collect();
+    let defined: HashSet<String> = idx.symbols_in(rel).iter().map(|s| s.name.to_string()).collect();
     let in_file = |t: &str| -> bool {
         let file = t
             .split_once("::")
@@ -239,7 +239,7 @@ pub(super) fn flaky_here(idx: &CodeIndex, root: &Path, rel: &str, items: &mut Ve
     if flaky.is_empty() {
         return;
     }
-    let defined: HashSet<String> = idx.symbols_in(rel).iter().map(|s| s.name.clone()).collect();
+    let defined: HashSet<String> = idx.symbols_in(rel).iter().map(|s| s.name.to_string()).collect();
     let dir = rel.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
     let here = flaky.iter().find(|f| match f.file() {
         Some(file) => file == rel,

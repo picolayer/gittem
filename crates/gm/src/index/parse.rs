@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use tree_sitter::{Node, Parser};
 
+use super::parsed::Ids;
 use super::{FileParse, Lang, Symbol};
 
 pub(super) fn parse_with(parser: &mut Parser, lang: Lang, rel: &str, content: &str) -> Option<FileParse> {
@@ -25,7 +26,6 @@ pub(super) fn parse_with(parser: &mut Parser, lang: Lang, rel: &str, content: &s
         };
         occ.push((n, line as u32, col as u32));
     });
-    assign_ids(&mut syms);
     Some(FileParse { syms, names, occ })
 }
 
@@ -130,14 +130,10 @@ fn child_of_kind<'t>(n: Node<'t>, kind: &str) -> Option<Node<'t>> {
 }
 
 /// Stable ids: same path, container, name and kind (plus ordinal for duplicates) → same id.
-pub(super) fn assign_ids(syms: &mut [Symbol]) {
-    let mut seen: HashMap<String, usize> = HashMap::new();
+pub(super) fn assign_ids(rel: &str, syms: &mut [Symbol]) {
+    let mut ids = Ids::of(rel);
     for s in syms {
-        let key = format!("{}\0{}\0{}\0{}", s.path, s.container.as_deref().unwrap_or(""), s.name, s.kind);
-        let n = seen.entry(key.clone()).or_default();
-        let h = blake3::hash(format!("{key}\0{n}").as_bytes());
-        *n += 1;
-        s.id = format!("s{}", &h.to_hex()[..12]);
+        s.id = ids.next(s.container.as_deref(), &s.name, &s.kind).to_string();
     }
 }
 

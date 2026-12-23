@@ -92,13 +92,11 @@ pub fn find(root: &Path, idx: &CodeIndex, manifests: &[String], settings: &Setti
         }
     }
     for f in &idx.files {
-        if matches!(f.lang.name(), "typescript" | "javascript" | "python")
-            && (f.content.contains("aws-cdk-lib")
-                || f.content.contains("aws_cdk")
-                || f.content.contains("@aws-cdk/")
-                || f.content.contains("aws-cdk/"))
-        {
-            cdk(&r, &f.path, &f.content, &mut out);
+        if matches!(f.lang.name(), "typescript" | "javascript" | "python") {
+            let text = f.text();
+            if ["aws-cdk-lib", "aws_cdk", "aws-cdk/"].iter().any(|m| text.contains(m)) {
+                cdk(&r, &f.path, &text, &mut out);
+            }
         }
     }
     configured(&r, root, &files, settings, &mut out);

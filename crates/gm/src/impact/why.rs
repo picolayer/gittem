@@ -149,7 +149,7 @@ pub(super) fn consumer_names(idx: &CodeIndex, user: &str, how: &str) -> BTreeSet
         }
         match owner_of(&syms, &text, l) {
             Owner::Sym(i) => {
-                names.insert(syms[i].name.clone());
+                names.insert(syms[i].name.to_string());
             }
             // A string spanning lines belongs to the symbol it starts in; otherwise the whole file.
             Owner::Module | Owner::Nothing => return all(),
@@ -271,7 +271,7 @@ fn node_ids(idx: &CodeIndex, path: &str, uses: &str) -> Option<Vec<String>> {
         match owner_of(&syms, &text, l) {
             Owner::Sym(i) => {
                 let s = syms[i];
-                match (&s.container, s.kind.as_str()) {
+                match (s.container, s.kind) {
                     (None, "function") if s.name.starts_with("test") => ids.insert(format!("{path}::{}", s.name)),
                     (Some(c), "method") if s.name.starts_with("test") && c.starts_with("Test") => {
                         ids.insert(format!("{path}::{c}::{}", s.name))
@@ -285,7 +285,7 @@ fn node_ids(idx: &CodeIndex, path: &str, uses: &str) -> Option<Vec<String>> {
         }
     }
     // Every test in the file: the file itself.
-    let every = syms.iter().all(|s| match (&s.container, s.kind.as_str()) {
+    let every = syms.iter().all(|s| match (s.container, s.kind) {
         (None, "function") if s.name.starts_with("test") => ids.contains(&format!("{path}::{}", s.name)),
         (Some(c), "method") if s.name.starts_with("test") && c.starts_with("Test") => {
             ids.contains(&format!("{path}::{c}::{}", s.name)) || ids.contains(&format!("{path}::{c}"))
@@ -369,7 +369,7 @@ pub(super) fn estimate(
 ) -> Estimate {
     let mut e = Estimate::default();
     for f in idx.files.iter().filter(|f| runnable(&f.path)) {
-        let n = cases(&f.path, &f.content);
+        let n = cases(&f.path, &f.text());
         e.suite_files += 1;
         e.suite_tests += n;
         if full || run.contains(&f.path) {

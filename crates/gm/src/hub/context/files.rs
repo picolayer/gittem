@@ -71,7 +71,7 @@ pub(super) struct Users {
 pub(super) fn users_of(idx: &CodeIndex, rel: &str, t: &Touched) -> Option<Users> {
     let i = idx.symbol_at(rel, &t.name, t.container.as_deref()).or_else(|| idx.symbol_at(rel, &t.name, None))?;
     let s = idx.sym(i);
-    let method = s.container.is_some() && matches!(s.kind.as_str(), "method" | "function" | "property");
+    let method = s.container.is_some() && matches!(s.kind, "method" | "function" | "property");
     let (refs, _, _) = idx.references(i, 500, method);
     let mut u = Users { name: s.qualified(), method, linked: vec![], by_name: vec![] };
     for r in &refs {

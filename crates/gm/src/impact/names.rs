@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
 use super::reach::{Owner, owner_of};
-use crate::index::{CodeIndex, Symbol};
+use crate::index::{CodeIndex, Sym};
 
 /// Whether `user` defines `name` itself at its top level: its uses of the name are of its own
 /// definition, not another file's.
@@ -26,7 +26,7 @@ pub(super) fn knows_owner(idx: &CodeIndex, kin: &Kin, path: &str, user: &str, na
     let stem = path.rsplit('/').next().and_then(|f| f.split('.').next()).unwrap_or("");
     let stem = if matches!(stem, "__init__" | "index" | "mod") { path.rsplit('/').nth(1).unwrap_or("") } else { stem };
     let names = |c: &str| !idx.occurrence_lines(user, c).is_empty();
-    let owners = || named.iter().filter_map(|s| s.container.as_deref());
+    let owners = || named.iter().filter_map(|s| s.container);
     owners().any(names)
         || (stem.len() >= 3 && names(stem))
         || owners().any(|c| kin.heirs(idx, c, idx.family_of(path)).iter().any(|h| names(h)))
@@ -53,8 +53,12 @@ impl Kin {
                     continue;
                 }
                 for s in idx.symbols_in(file) {
-                    if found.len() < MAX_HEIRS && s.name != class && extends(s, &base) && found.insert(s.name.clone()) {
-                        next.push(s.name.clone());
+                    if found.len() < MAX_HEIRS
+                        && s.name != class
+                        && extends(&s, &base)
+                        && found.insert(s.name.to_string())
+                    {
+                        next.push(s.name.to_string());
                     }
                 }
             }
@@ -67,9 +71,9 @@ impl Kin {
 
 /// Whether the declaration of `s` names `base` after its own name: `class Square(Shape)`,
 /// `class Square extends Shape`, `class Square : Shape`.
-fn extends(s: &Symbol, base: &str) -> bool {
-    matches!(s.kind.as_str(), "class" | "struct" | "interface" | "trait" | "record")
-        && s.sig.as_deref().and_then(|sig| sig.split_once(s.name.as_str())).is_some_and(|(_, rest)| {
+fn extends(s: &Sym, base: &str) -> bool {
+    matches!(s.kind, "class" | "struct" | "interface" | "trait" | "record")
+        && s.sig.and_then(|sig| sig.split_once(s.name)).is_some_and(|(_, rest)| {
             rest.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '$').any(|w| w == base)
         })
 }
@@ -126,8 +130,8 @@ pub(super) fn aliases(idx: &CodeIndex, path: &str, name: &str) -> Vec<(String, b
 /// Method `i` of `path` overrides a base class's (`override`, `@Override`, or in Python a
 /// well-known hook: `setUp`, `do_GET`, `dispatch`), and nothing calls it by name: no other file
 /// names it, and in its own file only its definition does. A new helper nobody calls yet isn't one.
-pub(super) fn is_hook(idx: &CodeIndex, path: &str, all: &[&Symbol], i: usize) -> bool {
-    let name = all[i].name.as_str();
+pub(super) fn is_hook(idx: &CodeIndex, path: &str, all: &[Sym], i: usize) -> bool {
+    let name = all[i].name;
     let overrides = if path.ends_with(".py") {
         matches!(
             name,
@@ -176,14 +180,15 @@ pub(super) fn loaders<'a>(
     let Ok(ac) = aho_corasick::AhoCorasick::new(files) else { return Vec::new() };
     let mut found = Vec::new();
     for f in idx.files.iter().filter(|f| !skip(&f.path)) {
-        let bytes = f.content.as_bytes();
+        let content = f.text();
+        let bytes = content.as_bytes();
         let prose = std::cell::OnceCell::new();
         let mut lines: Vec<(usize, usize)> = Vec::new();
         for m in ac.find_iter(bytes) {
             if m.start() > 0 && (bytes[m.start() - 1].is_ascii_alphanumeric() || bytes[m.start() - 1] == b'_') {
                 continue;
             }
-            let ranges = prose.get_or_init(|| crate::contracts::prose_ranges(&f.content, f.path.ends_with(".py")));
+            let ranges = prose.get_or_init(|| crate::contracts::prose_ranges(&content, f.path.ends_with(".py")));
             if ranges.iter().any(|&(a, z)| m.start() >= a && m.start() < z) {
                 continue;
             }
@@ -191,7 +196,7 @@ pub(super) fn loaders<'a>(
         }
         let Some(&(doc, _)) = lines.first() else { continue };
         let syms = idx.symbols_in(&f.path);
-        let text: Vec<&str> = f.content.lines().collect();
+        let text: Vec<&str> = content.lines().collect();
         let names: BTreeSet<String> = lines
             .iter()
             .map(|&(_, l)| match owner_of(&syms, &text, l) {

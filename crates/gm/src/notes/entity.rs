@@ -193,7 +193,7 @@ fn at(idx: &CodeIndex, path: &str, line: usize, defines: bool) -> At {
 /// The indexed code, then the checkout's other files with one of these endings.
 fn each_text(root: &Path, idx: &CodeIndex, endings: &[&str], mut f: impl FnMut(&str, &str)) {
     for x in &idx.files {
-        f(&x.path, &x.content);
+        f(&x.path, &x.text());
     }
     let globs: Vec<String> = endings.iter().map(|e| format!("*{e}")).collect();
     let mut args = vec!["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"];
@@ -314,8 +314,8 @@ fn table(name: &str, root: &Path, idx: &CodeIndex) -> Found {
             match class.min_by_key(|s| s.end_line - s.line).filter(|_| c.get(2).is_some()) {
                 Some(s) => {
                     // Django names its table in a class inside the model.
-                    let outer = s.container.clone().filter(|_| s.name == "Meta").unwrap_or_else(|| s.name.clone());
-                    models.insert((path.into(), outer));
+                    let outer = s.container.filter(|_| s.name == "Meta").unwrap_or(s.name);
+                    models.insert((path.into(), outer.into()));
                     let lines = text.lines().skip(s.line - 1).take(s.end_line + 1 - s.line);
                     definition.extend(lines.flat_map(|l| [l, "\n"]));
                 }
@@ -377,10 +377,10 @@ fn by_convention(name: &str, idx: &CodeIndex) -> Vec<(String, String)> {
             idx.symbols_in(&f.path)
                 .iter()
                 .find(|s| s.kind == "class" && s.name.to_lowercase() == class)
-                .map(|s| s.name.clone())
+                .map(|s| s.name.to_string())
         };
         let found = match f.lang {
-            Lang::Ruby if f.path.contains("app/models/") && f.content.contains(&rails) => {
+            Lang::Ruby if f.path.contains("app/models/") && f.text().contains(&rails) => {
                 named(&rails.to_lowercase()).filter(|n| *n == rails)
             }
             Lang::Python if f.path.contains("models") => {
@@ -464,8 +464,12 @@ fn variable(name: &str, idx: &CodeIndex) -> Found {
     let mut out = Found::default();
     let r = Regex::new(&format!(r"\b{}\b", regex::escape(name))).unwrap();
     let env = Regex::new(r"(?i)env|settings|config").unwrap();
-    for f in idx.files.iter().filter(|f| f.content.contains(name)) {
-        for (i, _) in f.content.lines().enumerate().filter(|(_, l)| r.is_match(l) && env.is_match(l)) {
+    for f in &idx.files {
+        let text = f.text();
+        if !text.contains(name) {
+            continue;
+        }
+        for (i, _) in text.lines().enumerate().filter(|(_, l)| r.is_match(l) && env.is_match(l)) {
             out.at.push(at(idx, &f.path, i + 1, false));
         }
     }

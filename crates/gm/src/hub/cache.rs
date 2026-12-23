@@ -301,12 +301,12 @@ pub async fn pull_parse_packs(hub: &SharedHub, timeout: std::time::Duration) {
                 let Ok(b) = r.bytes().await else { continue };
                 // Parse results are data, not code: a pack that decodes is safe to use, and a
                 // wrong entry only mislabels symbols until the file is parsed again.
-                let Ok(pack) = crate::parse_cache::decode(&b) else { continue };
+                let Ok(parses) = crate::parse_cache::count(&b) else { continue };
                 if crate::files::write_atomic(&file, &b).is_ok() {
                     let ms = t.elapsed().as_millis();
-                    tracing::info!("parse cache: {} parses for {repo} from {} in {ms} ms", pack.len(), peer.user);
+                    tracing::info!("parse cache: {} parses for {repo} from {} in {ms} ms", parses, peer.user);
                     hub.cache.peer_hit(&peer.user, b.len() as u64);
-                    hub.cache.note_parse_pack(json!({ "repo": repo, "from": peer.user, "parses": pack.len(), "bytes": b.len(), "ms": ms, "at": now_ms() }));
+                    hub.cache.note_parse_pack(json!({ "repo": repo, "from": peer.user, "parses": parses, "bytes": b.len(), "ms": ms, "at": now_ms() }));
                     break;
                 }
             }

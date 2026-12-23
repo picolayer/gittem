@@ -497,18 +497,18 @@ impl<'a> Resolver<'a> {
             let test = crate::impact::is_test_path(path);
             let container = qual.rsplit_once('.').map(|(c, _)| c.rsplit('.').next().unwrap_or(c).to_string());
             for i in self.idx.defined_named(&name) {
-                let s = self.idx.sym(i).clone();
+                let s = self.idx.sym(i);
                 if (s.path == file && s.qualified() == qual)
-                    || crate::impact::is_test_path(&s.path) != test
-                    || s.container != container
+                    || crate::impact::is_test_path(s.path) != test
+                    || s.container != container.as_deref()
                 {
                     continue;
                 }
                 let q = s.qualified();
-                if let Some((st, p, l, e, exact)) = self.find_block(&s.path, &q, steps, fp.as_deref(), sk.as_deref()) {
+                if let Some((st, p, l, e, exact)) = self.find_block(s.path, &q, steps, fp.as_deref(), sk.as_deref()) {
                     let sim = if exact { 1.0 } else { sk.as_deref().map(|k| similarity(k, &p.sketch)).unwrap_or(0.0) };
                     if best.as_ref().is_none_or(|b| sim > b.0) {
-                        best = Some((sim, anchor_at(&s.path, &q, &st), p, l, e));
+                        best = Some((sim, anchor_at(s.path, &q, &st), p, l, e));
                     }
                 }
             }
@@ -574,16 +574,16 @@ impl<'a> Resolver<'a> {
             .unwrap_or_default();
         let mut scored: Vec<(f32, String, String, usize, usize)> = Vec::new();
         for i in self.idx.defined_named(&name) {
-            let s = self.idx.sym(i).clone();
+            let s = self.idx.sym(i);
             if (s.path == file && s.qualified() == qual)
-                || crate::impact::is_test_path(&s.path) != test
-                || s.container != container
+                || crate::impact::is_test_path(s.path) != test
+                || s.container != container.as_deref()
             {
                 continue;
             }
             let q = s.qualified();
-            let Some((p, l, e)) = self.body_print(&s.path, &q) else { continue };
-            scored.push((similarity(&sk, &p.sketch), s.path.clone(), q, l, e));
+            let Some((p, l, e)) = self.body_print(s.path, &q) else { continue };
+            scored.push((similarity(&sk, &p.sketch), s.path.to_string(), q, l, e));
         }
         scored.sort_by(|a, b| b.0.total_cmp(&a.0));
         if let Some((sim, f, q, l, e)) = scored.first().cloned() {

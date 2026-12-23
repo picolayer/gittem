@@ -225,22 +225,35 @@ fn has_pieces(content: &str, pieces: &[String]) -> bool {
 
 /// Search files given as (path, language, content).
 /// Matches sorted by file and line; `limit` of them, after skipping the first `offset`.
-pub fn search_files(c: &Compiled, files: &[(&str, Lang, &str)], offset: usize, limit: usize) -> AstResult {
+/// `text` gives the text of a file by its position in `files`.
+pub fn search_files<T: std::ops::Deref<Target = str>>(
+    c: &Compiled,
+    files: &[(&str, Lang)],
+    text: impl Fn(usize) -> T + Sync,
+    offset: usize,
+    limit: usize,
+) -> AstResult {
     let keep = offset.saturating_add(limit);
     let start = Instant::now();
-    let cand: Vec<&(&str, Lang, &str)> = files
-        .iter()
-        .filter(|(_, l, content)| {
-            c.pats.iter().any(|(pl, _)| pl == l) && c.words.iter().all(|w| content.contains(w.as_str()))
-        })
-        .collect();
-    let considered = cand.len();
-    let mut cand: Vec<&(&str, Lang, &str)> =
-        cand.into_iter().filter(|(_, _, content)| has_pieces(content, &c.pieces)).collect();
+    let mut considered = 0;
+    let mut cand: Vec<usize> = Vec::new();
+    for (i, (_, l)) in files.iter().enumerate() {
+        if !c.pats.iter().any(|(pl, _)| pl == l) {
+            continue;
+        }
+        let content = text(i);
+        if c.words.iter().all(|w| content.contains(w.as_str())) {
+            considered += 1;
+            if has_pieces(&content, &c.pieces) {
+                cand.push(i);
+            }
+        }
+    }
     // Files in path order, split into runs: each thread's first `keep` matches are then the
     // first of its run, so the first `keep` of all of them are the first in the repository, and
     // a page with an offset neither skips nor repeats a match.
-    cand.sort_unstable_by(|a, b| a.0.cmp(b.0));
+    cand.sort_unstable_by(|&a, &b| files[a].0.cmp(files[b].0));
+    let source = &text;
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(cand.len().max(1));
     let chunk = cand.len().div_ceil(threads).max(1);
     let mut per: Vec<(usize, usize, Vec<AstMatch>)> = std::thread::scope(|s| {
@@ -249,9 +262,11 @@ pub fn search_files(c: &Compiled, files: &[(&str, Lang, &str)], offset: usize, l
             .map(|part| {
                 s.spawn(move || {
                     let mut total = 0;
-                    let mut files = 0;
+                    let mut hit = 0;
                     let mut out = Vec::new();
-                    for (path, lang, content) in part {
+                    for &i in part {
+                        let (path, lang) = &files[i];
+                        let content = &*source(i);
                         let before = total;
                         for (pl, pat) in &c.pats {
                             if pl != lang {
@@ -295,10 +310,10 @@ pub fn search_files(c: &Compiled, files: &[(&str, Lang, &str)], offset: usize, l
                             }
                         }
                         if total > before {
-                            files += 1;
+                            hit += 1;
                         }
                     }
-                    (total, files, out)
+                    (total, hit, out)
                 })
             })
             .collect();
@@ -342,7 +357,7 @@ pub fn search(idx: &CodeIndex, c: &Compiled, dir: &str, tests: bool, offset: usi
             (*l, set)
         })
         .collect();
-    let files: Vec<(&str, Lang, &str)> = idx
+    let picked: Vec<usize> = idx
         .files
         .iter()
         .enumerate()
@@ -353,9 +368,10 @@ pub fn search(idx: &CodeIndex, c: &Compiled, dir: &str, tests: bool, offset: usi
             dir.is_empty() || f.path.starts_with(dir) && f.path[dir.len()..].starts_with('/') || f.path == dir
         })
         .filter(|(_, f)| tests || !crate::index::is_test_path(&f.path))
-        .map(|(_, f)| (f.path.as_str(), f.lang, &*f.content))
+        .map(|(i, _)| i)
         .collect();
-    let mut r = search_files(c, &files, offset, limit);
+    let files: Vec<(&str, Lang)> = picked.iter().map(|&i| (idx.files[i].path.as_str(), idx.files[i].lang)).collect();
+    let mut r = search_files(c, &files, |k| idx.files[picked[k]].text(), offset, limit);
     r.ms = start.elapsed().as_millis() as u64;
     r
 }
@@ -386,6 +402,11 @@ fn excerpt(text: &str) -> String {
 mod tests {
     use super::*;
 
+    fn search(c: &Compiled, files: &[(&str, Lang, &str)], offset: usize, limit: usize) -> AstResult {
+        let names: Vec<(&str, Lang)> = files.iter().map(|f| (f.0, f.1)).collect();
+        search_files(c, &names, |i| files[i].2, offset, limit)
+    }
+
     #[test]
     fn finds_structural_matches_and_captures() {
         let ts = "function a() { useEffect(() => { go() }, []); useEffect(() => {}, [x]); }\n";
@@ -393,28 +414,28 @@ mod tests {
         let rs = "fn f() { let a = g().unwrap(); let b = h()?; }\n";
         let files = [("a.ts", Lang::TypeScript, ts), ("b.py", Lang::Python, py), ("c.rs", Lang::Rust, rs)];
 
-        let r = search_files(&compile("useEffect($F, [])", &[Lang::TypeScript]), &files, 0, 10);
+        let r = search(&compile("useEffect($F, [])", &[Lang::TypeScript]), &files, 0, 10);
         assert_eq!(r.total, 1, "{:?}", r.matches);
         assert!(r.matches[0].vars["F"].starts_with("() =>"));
 
-        let r = search_files(&compile("datetime.now()", &[Lang::Python]), &files, 0, 10);
+        let r = search(&compile("datetime.now()", &[Lang::Python]), &files, 0, 10);
         assert_eq!(r.total, 1, "only the call without arguments");
 
-        let r = search_files(&compile("datetime.now($$$)", &[Lang::Python]), &files, 0, 10);
+        let r = search(&compile("datetime.now($$$)", &[Lang::Python]), &files, 0, 10);
         assert_eq!(r.total, 2, "bare $$$ matches any arguments");
 
-        let r = search_files(&compile("$X.unwrap()", &[Lang::Rust]), &files, 0, 10);
+        let r = search(&compile("$X.unwrap()", &[Lang::Rust]), &files, 0, 10);
         assert_eq!(r.total, 1);
 
         // Pages: the same order, the next ones after `offset`, the total unchanged.
         let many = "fn f() { a.unwrap(); b.unwrap(); c.unwrap(); d.unwrap(); e.unwrap(); }\n";
         let files = [("m.rs", Lang::Rust, many)];
-        let all = search_files(&compile("$X.unwrap()", &[Lang::Rust]), &files, 0, 10);
-        let page = search_files(&compile("$X.unwrap()", &[Lang::Rust]), &files, 2, 2);
+        let all = search(&compile("$X.unwrap()", &[Lang::Rust]), &files, 0, 10);
+        let page = search(&compile("$X.unwrap()", &[Lang::Rust]), &files, 2, 2);
         assert_eq!((page.total, page.matches.len()), (5, 2));
         assert_eq!(page.matches[0].vars["X"], all.matches[2].vars["X"]);
         assert_eq!(page.matches[1].vars["X"], "d");
-        let past = search_files(&compile("$X.unwrap()", &[Lang::Rust]), &files, 9, 2);
+        let past = search(&compile("$X.unwrap()", &[Lang::Rust]), &files, 9, 2);
         assert_eq!((past.total, past.matches.len()), (5, 0));
 
         // Pages are in file and line order whatever order the files come in, so they neither
@@ -423,12 +444,12 @@ mod tests {
         let files: Vec<(&str, Lang, &str)> = names.iter().map(|n| (n.as_str(), Lang::Rust, many)).collect();
         let c = compile("$X.unwrap()", &[Lang::Rust]);
         let all: Vec<(String, String)> =
-            search_files(&c, &files, 0, 1000).matches.into_iter().map(|m| (m.path, m.vars["X"].clone())).collect();
+            search(&c, &files, 0, 1000).matches.into_iter().map(|m| (m.path, m.vars["X"].clone())).collect();
         assert_eq!(all.len(), 200);
         assert_eq!(all[0], ("f00.rs".to_string(), "a".to_string()));
         let mut paged = Vec::new();
         for off in (0..200).step_by(7) {
-            paged.extend(search_files(&c, &files, off, 7).matches.into_iter().map(|m| (m.path, m.vars["X"].clone())));
+            paged.extend(search(&c, &files, off, 7).matches.into_iter().map(|m| (m.path, m.vars["X"].clone())));
         }
         assert_eq!(paged, all);
         assert_eq!(r.matches[0].vars["X"], "g()");

@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde::Serialize;
 
-use super::{CodeIndex, Parsed, Symbol, is_test_path};
+use super::{CodeIndex, FileEntry, Sym, is_test_path};
 
 mod apps;
 mod named;
@@ -116,7 +116,7 @@ pub(crate) struct TextIndex {
 
 /// The terms of a file, or of its lines `lines` (1-based, inclusive) and the symbols that start
 /// there.
-fn terms_of(p: &Parsed, text: &str, lines: Option<(usize, usize)>) -> Terms {
+fn terms_of(p: &FileEntry, syms: &[Sym], text: &str, lines: Option<(usize, usize)>) -> Terms {
     let mut m: HashMap<u32, [u8; FIELDS]> = HashMap::new();
     let mut len = [0u32; FIELDS];
     let mut add = |field: usize, t: &str| {
@@ -128,17 +128,16 @@ fn terms_of(p: &Parsed, text: &str, lines: Option<(usize, usize)>) -> Terms {
     each_term(stem_path, |t, _| add(0, t));
     // Module data (constants, variables) is found by name, but ranks as the file's content: in
     // scripts and config files its names match a question's words by chance.
-    for s in p
-        .syms
+    for s in syms
         .iter()
-        .filter(|s| !matches!(s.kind.as_str(), "const" | "variable"))
+        .filter(|s| !matches!(s.kind, "const" | "variable"))
         .filter(|s| lines.is_none_or(|(a, b)| (a..=b).contains(&s.line)))
     {
-        each_term(&s.name, |t, _| add(1, t));
-        if let Some(sig) = &s.sig {
+        each_term(s.name, |t, _| add(1, t));
+        if let Some(sig) = s.sig {
             each_term(sig, |t, _| add(2, t));
         }
-        if let Some(doc) = &s.doc {
+        if let Some(doc) = s.doc {
             each_term(doc, |t, _| add(2, t));
         }
     }
@@ -146,23 +145,23 @@ fn terms_of(p: &Parsed, text: &str, lines: Option<(usize, usize)>) -> Terms {
     Terms::collect(m, len)
 }
 
-fn file_terms(p: &Parsed) -> FileTerms {
-    let lines = p.content.bytes().filter(|&b| b == b'\n').count() as u32 + 1;
-    FileTerms { all: terms_of(p, &p.content, None), lines, parts: OnceLock::new() }
+fn file_terms(p: &FileEntry, syms: &[Sym]) -> FileTerms {
+    let text = p.text();
+    let lines = text.bytes().filter(|&b| b == b'\n').count() as u32 + 1;
+    FileTerms { all: terms_of(p, syms, &text, None), lines, parts: OnceLock::new() }
 }
 
 /// Overlapping parts of `PART_LINES` lines of a long file.
-fn part_terms(p: &Parsed) -> Vec<Terms> {
-    let starts: Vec<usize> = std::iter::once(0)
-        .chain(p.content.match_indices('\n').map(|(i, _)| i + 1))
-        .filter(|&i| i < p.content.len())
-        .collect();
+fn part_terms(p: &FileEntry, syms: &[Sym]) -> Vec<Terms> {
+    let text = p.text();
+    let starts: Vec<usize> =
+        std::iter::once(0).chain(text.match_indices('\n').map(|(i, _)| i + 1)).filter(|&i| i < text.len()).collect();
     let mut out = Vec::new();
     let mut first = 0;
     while first < starts.len() {
         let last = (first + PART_LINES).min(starts.len());
-        let end = starts.get(last).copied().unwrap_or(p.content.len());
-        out.push(terms_of(p, &p.content[starts[first]..end], Some((first + 1, last))));
+        let end = starts.get(last).copied().unwrap_or(text.len());
+        out.push(terms_of(p, syms, &text[starts[first]..end], Some((first + 1, last))));
         if last == starts.len() {
             break;
         }
@@ -174,23 +173,27 @@ fn part_terms(p: &Parsed) -> Vec<Terms> {
 impl TextIndex {
     fn build(idx: &CodeIndex) -> TextIndex {
         let next = AtomicUsize::new(0);
-        let parsed = &idx.parsed;
+        let parsed = &idx.files;
+        let terms =
+            |f: usize| parsed[f].terms.get_or_init(|| file_terms(&parsed[f], &idx.symbols_of(f).collect::<Vec<_>>()));
         let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(parsed.len().max(1));
         std::thread::scope(|sc| {
             for _ in 0..workers {
                 sc.spawn(|| {
                     loop {
                         let k = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(p) = parsed.get(k) else { break };
-                        p.terms.get_or_init(|| file_terms(p));
+                        if k >= parsed.len() {
+                            break;
+                        }
+                        terms(k);
                     }
                 });
             }
         });
         let mut df: HashMap<u32, u32> = HashMap::new();
         let mut total = [0f64; FIELDS];
-        for p in parsed {
-            let ft = p.terms.get_or_init(|| file_terms(p));
+        for f in 0..parsed.len() {
+            let ft = terms(f);
             for &(t, _) in &ft.all.terms {
                 *df.entry(t).or_default() += 1;
             }
@@ -201,9 +204,7 @@ impl TextIndex {
         let n = parsed.len().max(1);
         let avg = std::array::from_fn(|f| ((total[f] / n as f64) as f32).max(1.0));
         let mut adj: Vec<Vec<(u32, f32)>> = vec![Vec::new(); parsed.len()];
-        let mut sorted: Vec<_> = idx.edges.iter().collect();
-        sorted.sort();
-        for (&(from, to), &w) in sorted {
+        for (from, to, w) in idx.edges() {
             let w = (1.0 + w as f32).ln();
             adj[from].push((to as u32, w));
             adj[to].push((from as u32, w));
@@ -355,9 +356,9 @@ impl CodeIndex {
         top_terms.sort_by(|a, b| b.0.total_cmp(&a.0));
 
         // 1. BM25F over every file; a long file that matches well, by its best part.
-        let nf = self.parsed.len();
+        let nf = self.files.len();
         let mut text = vec![0f32; nf];
-        for (fi, p) in self.parsed.iter().enumerate() {
+        for (fi, p) in self.files.iter().enumerate() {
             let Some(ft) = p.terms.get() else { continue };
             text[fi] = ft.all.score(&qterms, &ti.avg);
         }
@@ -370,7 +371,7 @@ impl CodeIndex {
         let mut best_part: HashMap<usize, (usize, usize, usize)> = HashMap::new();
         let long: Vec<usize> = best_text
             .into_iter()
-            .filter(|&f| self.parsed[f].terms.get().is_some_and(|ft| ft.lines > LONG_LINES))
+            .filter(|&f| self.files[f].terms.get().is_some_and(|ft| ft.lines > LONG_LINES))
             .collect();
         // Their parts are made once per index, on several threads: a file of tens of thousands
         // of lines has hundreds.
@@ -380,18 +381,18 @@ impl CodeIndex {
             for _ in 0..workers {
                 sc.spawn(|| {
                     while let Some(&f) = long.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let p = &self.parsed[f];
+                        let p = &self.files[f];
                         if let Some(ft) = p.terms.get() {
-                            ft.parts.get_or_init(|| part_terms(p));
+                            ft.parts.get_or_init(|| part_terms(p, &self.symbols_of(f).collect::<Vec<_>>()));
                         }
                     }
                 });
             }
         });
         for f in long {
-            let p = &self.parsed[f];
+            let p = &self.files[f];
             let Some(ft) = p.terms.get() else { continue };
-            let parts = ft.parts.get_or_init(|| part_terms(p));
+            let parts = ft.parts.get_or_init(|| part_terms(p, &self.symbols_of(f).collect::<Vec<_>>()));
             let (i, s) = parts
                 .iter()
                 .map(|t| t.score(&qterms, &ti.avg))
@@ -442,7 +443,7 @@ impl CodeIndex {
                 }
                 for &f in hits.iter().take(3) {
                     let rest = d.get(k);
-                    let defines = rest.is_some_and(|r| self.parsed[f].syms.iter().any(|s| &s.name == r));
+                    let defines = rest.is_some_and(|r| self.symbols_of(f).any(|s| s.name == r));
                     boost[f] += if defines {
                         0.6
                     } else if k >= 2 {
@@ -462,11 +463,8 @@ impl CodeIndex {
                 let mut found: Vec<usize> = defs
                     .into_iter()
                     .filter(|&f| {
-                        self.parsed.get(f).is_some_and(|p| {
-                            p.syms.iter().any(|s| {
-                                &s.name == m
-                                    && s.container.as_deref().is_some_and(|x| x == c || x.ends_with(&format!(".{c}")))
-                            })
+                        self.symbols_of(f).any(|s| {
+                            s.name == m && s.container.is_some_and(|x| x == c || x.ends_with(&format!(".{c}")))
                         })
                     })
                     .collect();
@@ -498,15 +496,14 @@ impl CodeIndex {
             // Earlier mentions are usually the subject; later ones context.
             let w = 0.35 / (defs.len() as f32).sqrt() * if k < 10 { 1.0 } else { 0.6 };
             for f in defs {
-                let (line, end) =
-                    self.parsed[f].syms.iter().find(|s| s.name == name).map_or((0, 0), |s| (s.line, s.end_line));
+                let (line, end) = self.symbols_of(f).find(|s| s.name == name).map_or((0, 0), |s| (s.line, s.end_line));
                 defined.entry(f).or_default().push((line, end, w, name.clone()));
             }
         }
         // A long file defines some of any question's names by chance: like its text, it counts
         // for the names it defines in the part that matches best, or else close together.
         for (f, mut hits) in defined {
-            let long = self.parsed[f].terms.get().is_some_and(|ft| ft.lines > LONG_LINES);
+            let long = self.files[f].terms.get().is_some_and(|ft| ft.lines > LONG_LINES);
             if let Some(&(_, a, b)) = best_part.get(&f) {
                 hits.retain(|h| h.0 <= b && h.1 >= a);
             } else if long && hits.len() > 1 {
@@ -558,18 +555,16 @@ impl CodeIndex {
         let mut best_syms: HashMap<usize, Vec<(f32, usize)>> = HashMap::new();
         let mut max_sym = 1e-6f32;
         for &f in &cand {
-            let p = &self.parsed[f];
             // A long file's symbols count in full in its best part: among thousands, some name
             // fits any question.
             let part = best_part.get(&f);
-            let mut syms: Vec<(f32, usize)> = p
-                .syms
-                .iter()
+            let mut syms: Vec<(f32, usize)> = self
+                .symbols_of(f)
                 .enumerate()
-                .filter(|(_, s)| !matches!(s.kind.as_str(), "const" | "variable"))
+                .filter(|(_, s)| !matches!(s.kind, "const" | "variable"))
                 .map(|(i, s)| {
                     let inside = part.is_none_or(|&(_, a, b)| s.line <= b && s.end_line >= a);
-                    (symbol_score(s, &qmap) * if inside { 1.0 } else { OUTSIDE_PART }, i)
+                    (symbol_score(&s, &qmap) * if inside { 1.0 } else { OUTSIDE_PART }, i)
                 })
                 .filter(|x| x.0 > 0.0)
                 .collect();
@@ -637,7 +632,7 @@ impl CodeIndex {
         });
         let mut order: Vec<usize> = (0..nf).filter(|&f| score[f] > 0.0).collect();
         for &f in &order {
-            let path = &self.parsed[f].path;
+            let path = &self.files[f].path;
             let test = is_test_path(path)
                 && !tests_asked
                 && !(q.about_test_runs && (!is_test_case(path) || infrastructure.is_match(path)));
@@ -669,7 +664,7 @@ impl CodeIndex {
 
         let mut files = Vec::with_capacity(order.len());
         for &f in &order {
-            let p = &self.parsed[f];
+            let p = &self.files[f];
             let ft = p.terms.get();
             // A long file's words where it matched best.
             let part =
@@ -690,7 +685,7 @@ impl CodeIndex {
                 reasons.push(format!("words: {}", matched.iter().take(6).map(|x| x.1).collect::<Vec<_>>().join(", ")));
             }
             let syms = match best_syms.get(&f) {
-                Some(v) if !v.is_empty() => v.iter().map(|&(_, i)| hit(&p.syms[i])).collect(),
+                Some(v) if !v.is_empty() => v.iter().map(|&(_, i)| hit(&p.sym(i, &self.names))).collect(),
                 _ => Vec::new(),
             };
             files.push(FileHit {
@@ -723,13 +718,13 @@ impl CodeIndex {
         let suffix = format!("/{p}");
         // A path from another machine (a traceback): match its tail.
         let mut out: Vec<usize> =
-            self.parsed.iter().enumerate().filter(|(_, x)| x.path.ends_with(&suffix)).map(|(i, _)| i).collect();
+            self.files.iter().enumerate().filter(|(_, x)| x.path.ends_with(&suffix)).map(|(i, _)| i).collect();
         if out.is_empty() && p.contains('/') {
             let segs: Vec<&str> = p.split('/').collect();
             for k in 1..segs.len().saturating_sub(1) {
                 let tail = segs[k..].join("/");
                 out = self
-                    .parsed
+                    .files
                     .iter()
                     .enumerate()
                     .filter(|(_, x)| x.path == tail || x.path.ends_with(&format!("/{tail}")))
@@ -746,19 +741,8 @@ impl CodeIndex {
     /// Files defining `name`, not counting plain module variables: in scripts and config files
     /// (`release = …` in a docs `conf.py`) they match a question's words by chance.
     fn defining_files(&self, name: &str) -> HashSet<usize> {
-        let mut out = HashSet::new();
-        if let Some(files) = self.files_with_name(name) {
-            for f in files {
-                if self
-                    .parsed
-                    .get(f as usize)
-                    .is_some_and(|p| p.syms.iter().any(|s| s.name == name && s.kind != "variable"))
-                {
-                    out.insert(f as usize);
-                }
-            }
-        }
-        out
+        let files = self.uses_of(name).map(|(f, _)| f as usize);
+        files.filter(|&f| self.symbols_of(f).any(|s| s.name == name && s.kind != "variable")).collect()
     }
 
     /// The best symbols' code, verbatim, in result order, until `budget` characters.
@@ -766,8 +750,9 @@ impl CodeIndex {
         let mut out = String::new();
         for f in files {
             let Some(&fi) = self.by_path.get(&f.path) else { continue };
-            let p = &self.parsed[fi];
-            let lines: Vec<&str> = p.content.lines().collect();
+            let p = &self.files[fi];
+            let text = p.text();
+            let lines: Vec<&str> = text.lines().collect();
             for s in f.symbols.iter().take(2) {
                 let end = s.end_line.min(s.line + 59).min(lines.len());
                 if s.line == 0 || s.line > end {
@@ -853,20 +838,20 @@ fn confidence(files: &[FileHit], exact: bool) -> Confidence {
     Confidence { level: "medium", why: "the first file leads, but on its words alone".into() }
 }
 
-fn hit(s: &Symbol) -> SymbolHit {
+fn hit(s: &Sym) -> SymbolHit {
     SymbolHit {
-        id: s.id.clone(),
-        name: s.name.clone(),
-        kind: s.kind.clone(),
+        id: s.id.to_string(),
+        name: s.name.to_string(),
+        kind: s.kind.to_string(),
         line: s.line,
         end_line: s.end_line,
-        container: s.container.clone(),
-        sig: s.sig.clone(),
+        container: s.container.map(str::to_string),
+        sig: s.sig.map(str::to_string),
     }
 }
 
 /// How well a symbol's name, container, declaration and doc line match the question.
-fn symbol_score(s: &Symbol, q: &HashMap<u32, f32>) -> f32 {
+fn symbol_score(s: &Sym, q: &HashMap<u32, f32>) -> f32 {
     // In a fixed order, so the sum below is the same every time.
     let mut tf: BTreeMap<u32, f32> = BTreeMap::new();
     let mut len = 0.0;
@@ -879,14 +864,14 @@ fn symbol_score(s: &Symbol, q: &HashMap<u32, f32>) -> f32 {
             len += w;
         });
     };
-    add(&s.name, 3.0);
-    if let Some(c) = &s.container {
+    add(s.name, 3.0);
+    if let Some(c) = s.container {
         add(c, 1.0);
     }
-    if let Some(sig) = &s.sig {
+    if let Some(sig) = s.sig {
         add(sig, 1.0);
     }
-    if let Some(d) = &s.doc {
+    if let Some(d) = s.doc {
         add(d, 1.0);
     }
     let norm = 0.5 + 0.5 * len / 12.0;

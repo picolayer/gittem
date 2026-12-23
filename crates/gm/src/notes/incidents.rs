@@ -323,18 +323,18 @@ fn named(root: &Path, idx: &CodeIndex, own: &str, text: &str) -> Vec<String> {
             .defined_named(name)
             .into_iter()
             .map(|i| idx.sym(i))
-            .filter(|s| holder.is_none_or(|h| s.container.as_deref() == Some(h) || s.path.contains(h)))
+            .filter(|s| holder.is_none_or(|h| s.container == Some(h) || s.path.contains(h)))
             .collect();
         // A name defined in several places is the one in a file the write-up names, or none.
-        let near: Vec<_> = defs.iter().filter(|s| files.contains(&s.path)).collect();
+        let near: Vec<_> = defs.iter().filter(|s| files.iter().any(|f| f == s.path)).collect();
         let one = match (near.as_slice(), defs.as_slice()) {
             ([s], _) => *s,
             (_, [s]) if code_like(name) || holder.is_some() => s,
             _ => continue,
         };
-        let qual = one.container.as_ref().map_or(one.name.clone(), |c| format!("{c}.{}", one.name));
+        let qual = one.container.map_or(one.name.to_string(), |c| format!("{c}.{}", one.name));
         if !symbols.iter().any(|(_, q)| *q == qual) {
-            symbols.push((one.path.clone(), qual));
+            symbols.push((one.path.to_string(), qual));
         }
     }
     // A symbol says more than its file, which it stands for.

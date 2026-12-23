@@ -117,7 +117,8 @@ pub(super) fn prompt(
         on.push(path.clone());
         let syms = idx.symbols_in(&path);
         let lines = idx.file_content(&path).map(|c| c.lines().count()).unwrap_or(0);
-        let top: Vec<String> = syms.iter().filter(|s| s.container.is_none()).take(6).map(|s| s.name.clone()).collect();
+        let top: Vec<String> =
+            syms.iter().filter(|s| s.container.is_none()).take(6).map(|s| s.name.to_string()).collect();
         items.push(Item {
             key: format!("file:{path}"),
             kind: "file",

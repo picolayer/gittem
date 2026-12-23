@@ -510,20 +510,21 @@ fn find_units(root: &Path, idx: &CodeIndex) -> Found {
         &JS,
         r"(?m)^export\s+(?:const\s+handler\s*[:=]|(?:async\s+)?function\s+handler\s*\(\s*event)|^exports\.handler\s*=|^module\.exports\.handler\s*=",
     );
-    let mut lambda_files: Vec<(String, &str)> = Vec::new();
+    let mut lambda_files = Vec::new();
     for f in &idx.files {
         if is_test(&f.path) {
             continue;
         }
+        let text = f.text();
         let hit = match f.lang.name() {
-            "python" => py.is_match(&f.content),
-            "typescript" | "javascript" => js.is_match(&f.content),
-            "go" => f.content.contains("lambda.Start("),
-            "csharp" => f.content.contains("ILambdaContext"),
+            "python" => py.is_match(&text),
+            "typescript" | "javascript" => js.is_match(&text),
+            "go" => text.contains("lambda.Start("),
+            "csharp" => text.contains("ILambdaContext"),
             _ => false,
         };
         if hit {
-            lambda_files.push((f.path.clone(), &f.content));
+            lambda_files.push((f.path.clone(), text));
         }
     }
     let configs: Vec<&String> = idx.files.iter().map(|f| &f.path).filter(|p| p.contains("config")).collect();
@@ -565,7 +566,7 @@ fn find_units(root: &Path, idx: &CodeIndex) -> Found {
             let f = c.rsplit('/').next().unwrap_or(c);
             f.starts_with(&cfg_name) || (f.starts_with(&cfg_name2) && c.as_str() != path.as_str())
         }) && let Some(f) = idx.files.iter().find(|f| &f.path == *cfg)
-            && let Some(c) = sched.captures(&f.content)
+            && let Some(c) = sched.captures(&f.text())
         {
             trigger = Some(format!("schedule {}", &c[1]));
         }
@@ -742,8 +743,8 @@ fn ownership_and_links(
                 if depth < REACH_DEPTH {
                     let imports = import_lines
                         .entry(f)
-                        .or_insert_with(|| import_text(&idx.files[f].content, idx.files[f].lang.name()));
-                    for &d in idx.deps_of(f) {
+                        .or_insert_with(|| import_text(&idx.files[f].text(), idx.files[f].lang.name()));
+                    for d in idx.deps_of(f) {
                         // Don't walk into another unit's own code (that is that unit, not a
                         // library), and only follow modules the file imports: a shared name is
                         // not a dependency.
