@@ -435,19 +435,7 @@ pub(super) enum Cmd {
     /// Run a command with the project's secrets in its environment (the stage's set, or an app's
     /// set inside that app's folder). For agents: only what the reviewed policy allows, with
     /// secret values replaced by [secret:NAME] in the output. E.g. gm run -- make dev
-    Run {
-        /// Stage (default: the policy's default_stage).
-        #[arg(long)]
-        stage: Option<String>,
-        /// Replace secret values in the output (always on for agents).
-        #[arg(long)]
-        redact: bool,
-        /// Agents: a secret that needs a person's approval; waits for the answer.
-        #[arg(long, value_name = "NAME", value_delimiter = ',')]
-        ask: Vec<String>,
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
-        command: Vec<String>,
-    },
+    Run(secrets::RunArgs),
     /// Which changed lines no test runs.
     ///
     /// Test coverage with the project's own tools, kept per commit. With --affected: run the tests

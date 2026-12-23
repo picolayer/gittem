@@ -127,6 +127,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **Policy in the repo**: `.gittem/secrets.yaml` holds no values; it covers stages, shared names, CI-only tags, per-person secrets, cross-stage values, fixed values and per-app sets ([secrets](guide/secrets.md#setting-it-up-gittemsecretsyaml)).
 - [x] **Import**: `gm secrets import` proposes the policy from the script, mapping or `.env.example` a team has today, by reading it only ([secrets](guide/secrets.md#moving-off-env-files)).
 - [x] **`gm run`**: runs any command with a stage's secrets as environment variables, or an app's set inside that app's folder ([cli](reference/cli.md#gm-run)).
+- [x] **Env files for programs that need one**: `gm run --env-file` makes one outside the repository for as long as the command runs, with only what the command may have ([secrets](guide/secrets.md#programs-that-only-read-a-file)).
 - [x] **Agents use secrets without seeing them**: agents get only the stages the reviewed policy allows, never withheld names, and see each value as `[secret:NAME]` ([secrets](guide/secrets.md#what-agents-can-and-cant-do)).
 - [x] **Reviewed policy for agents**: agents follow the policy as merged on `origin`, or a copy a person trusted, never their own edits ([secrets](guide/secrets.md#what-agents-can-and-cant-do)).
 - [x] **Audit log**: every sync, run, get, set and trust is logged, refusals included ([secrets](guide/secrets.md#day-to-day)).

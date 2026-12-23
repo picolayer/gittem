@@ -302,12 +302,7 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
                 "# written by gm secrets export ({stage}{}); prefer `gm run`, and delete this file when done\n",
                 app.map(|a| format!(", {a}")).unwrap_or_default()
             );
-            for (k, i) in &items {
-                s.push_str(&format!(
-                    "{k}=\"{}\"\n",
-                    i.value.replace('\\', "\\\\").replace('"', "\\\"").replace('$', "$$").replace('\n', "\\n")
-                ));
-            }
+            s.push_str(&super::envfile::dotenv(&items));
             crate::files::write_private(&target, s.as_bytes())?;
             audit(root, &None, "export", &stage, &target.to_string_lossy(), items.len(), true);
             println!("✓ {} variables written to {} (0600)", items.len(), target.display());

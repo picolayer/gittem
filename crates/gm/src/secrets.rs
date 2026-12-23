@@ -24,6 +24,7 @@ mod audit;
 mod cli;
 mod database;
 mod env;
+mod envfile;
 mod import;
 mod protect;
 mod proxy;
@@ -41,7 +42,7 @@ pub use agent::{clear_stale_agent_marks, detect_agent, mark_agent_process};
 pub use approval::{decide, requests};
 pub use audit::read_audit;
 pub use cli::{Cmd, cli};
-pub use env::run;
+pub use env::{RunArgs, run};
 pub use store::{dir, keystore, read_meta};
 pub use sync::sync;
 

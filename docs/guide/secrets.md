@@ -25,6 +25,24 @@ For an agent, it is the same `gm run`. The `secrets` MCP tool tells it which nam
 
 The store belongs to the repository, not the folder: every checkout and worktree of it uses one sync. A checkout without the policy file still shows the synced names on the Secrets page, but uses none of them.
 
+## Programs that only read a file
+
+Next.js, Vite, Docker Compose, .NET and Python all take variables from the environment, so `gm run -- pnpm dev` is enough for most programs. For one that reads only an env file, have `gm run` make the file:
+
+```sh
+gm run --env-file .env.local -- ./start-kiosk                         # at a path the program expects
+gm run --env-file -- sh -c 'docker run --env-file "$GITTEM_ENV_FILE" shop'   # or tell the program where it is
+```
+
+- **Where it is.** In `~/.gittem/secrets/run/`, readable only by you (`0600`). `.env.local` in the example is a link to it. gm refuses a path where a file already is.
+- **How long it lasts.** Until the command ends. If gm is stopped by a signal or killed, a small process it left waiting removes the file and the link. After a power cut, the next `gm run --env-file` does.
+- **What an agent's file holds.** What its environment holds, no more: placeholders for protected secrets, and nothing that is denied or waiting for approval. Output is redacted as usual, but only the command's: another program that opens the file while the command runs sees the values in it.
+- **In a service or job,** use it inside the command: `run: gm run --env-file .env.local -- ./start-kiosk`.
+
+Env files have no one format. gm quotes values so that dotenv for Node and Python and Docker Compose read them the same, and names the variables it can't do that for (a `'` or several lines, mixed with `"`, `$` or `\`).
+
+Keep the link's name in `.gitignore`, as you would for a real `.env.local`.
+
 ## Jobs and local services
 
 - **Jobs.** Pick a stage under **Jobs** (or pass `stage` to `POST /api/jobs` or the `run_job` MCP tool), and the node runs the command through `gm run --stage`.
@@ -198,7 +216,7 @@ gm recognizes an agent by `GITTEM_AGENT`, by the agent's own environment markers
 ## Limits: what is guaranteed and what is best-effort
 
 - **Guaranteed:**
-  - No plaintext secret files.
+  - No plaintext secret files, except the one `gm run --env-file` makes for as long as its command runs, and what a person writes with `gm secrets export`.
   - Values are encrypted at rest with XChaCha20-Poly1305. Each stage's file is bound to its stage.
   - The key is in the macOS keychain. gm reads it without a prompt, and any other program needs your approval.
   - On Linux the key is a `0600` file in `~/.gittem/secrets/`. Anything running as you can read that file, so it protects the store no better than file permissions. Secret Service support is planned.
@@ -226,7 +244,7 @@ gm recognizes an agent by `GITTEM_AGENT`, by the agent's own environment markers
    gm only reads the text. It never runs the script or fetches anything, and it refuses to open a `.env` file. A value written in the script is reported by its variable and line, not repeated. What gm can't work out is listed by line, so check those yourself: names built while the script runs, secrets found by listing, tags, and secret managers other than AWS.
 2. Compare: `gm secrets sync --dry-run` lists the names each stage would get, and `gm secrets list` shows each name and where it came from. gm syncs every secret that matches the naming rules, which can be more than your script wrote.
 3. Replace `make env && make dev` with `gm run -- make dev`. Docker Compose, Next.js, .NET and Python all read the process environment.
-4. A program that only reads a file (a compose `env_file:`, a generated settings file) can use `gm secrets export --out <file>` for now. It writes the file `0600`, logs the export, and should be deleted after use.
+4. For a program that only reads a file, use [`gm run --env-file`](#programs-that-only-read-a-file). `gm secrets export --out <file>` writes one that stays until you delete it (people only, and logged).
 5. Delete the old `.env` files.
 
 Files that tools generate from secrets (for example a .NET `appsettings.*.json` produced by a formatter script) are not built by gm yet. Keep that script, and run it through `gm run`.

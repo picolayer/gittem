@@ -3,12 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::approval::{self, Ask};
 use super::audit::audit;
 use super::database::{self, Database, Databases};
+use super::envfile::{EnvFile, ambiguous};
 use super::protect::{Protected, protect};
 use super::proxy::Proxy;
 use super::store::{Item, read_items};
@@ -147,9 +148,30 @@ pub(super) fn glob_match(pat: &str, s: &str) -> bool {
         .unwrap_or(false)
 }
 
+#[derive(clap::Args)]
+pub struct RunArgs {
+    /// Stage (default: the policy's default_stage).
+    #[arg(long)]
+    stage: Option<String>,
+    /// Replace secret values in the output (always on for agents).
+    #[arg(long)]
+    redact: bool,
+    /// Agents: a secret that needs a person's approval; waits for the answer.
+    #[arg(long, value_name = "NAME", value_delimiter = ',')]
+    ask: Vec<String>,
+    /// Also put the variables in a file, for programs that only read .env files: $GITTEM_ENV_FILE,
+    /// and a link to it at PATH. It is outside the repository and removed when the command ends.
+    /// E.g. gm run --env-file .env.local -- pnpm dev
+    #[arg(long, value_name = "PATH", num_args = 0..=1)]
+    env_file: Option<Option<PathBuf>>,
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+    command: Vec<String>,
+}
+
 /// Run a command with the stage's secrets in its environment. Agents: only stages and commands
 /// the reviewed policy allows, denied names left out, output redacted.
-pub fn run(root: &Path, stage: Option<String>, redact: bool, wanted: &[String], cmd: &[String]) -> Result<i32> {
+pub fn run(root: &Path, args: &RunArgs) -> Result<i32> {
+    let RunArgs { stage, redact, ask: wanted, env_file, command: cmd } = args;
     let agent = detect_agent();
     let (p, from) = match load_policy(root, agent.is_some()) {
         Ok(x) => x,
@@ -158,7 +180,7 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, wanted: &[String], 
             return Err(e);
         }
     };
-    let stage = stage.unwrap_or_else(|| p.default_stage());
+    let stage = stage.clone().unwrap_or_else(|| p.default_stage());
     let line = cmd.join(" ");
     if agent.is_some() {
         let deny = |why: String| -> Result<i32> {
@@ -199,12 +221,20 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, wanted: &[String], 
             bail!("no {stage} secrets on this machine yet: run gm secrets sync --stage {stage}");
         }
     }
-    let redact = redact || agent.is_some();
+    let redact = *redact || agent.is_some();
     // Before anything runs: a proxy that can't start must not leave the command with less.
     let proxy = if protected.is_empty() { None } else { Some(Proxy::start(root, &agent, &stage, &protected)?) };
     let serving = if databases.is_empty() { None } else { Some(Databases::start(root, &agent, &stage, &databases)?) };
     if let Some(s) = &serving {
         items.extend(s.variables(&databases)?);
+    }
+    // The same variables, so a file holds nothing an agent's environment doesn't.
+    let file = match env_file {
+        Some(link) => Some(EnvFile::new(&items, link.as_ref().map(|l| cwd.join(l)).as_deref())?),
+        None => None,
+    };
+    if let (Some(_), odd @ [_, ..]) = (&file, ambiguous(&items).as_slice()) {
+        eprintln!("gm: programs may read {} from the file differently: it has quotes, $ or \\ mixed", odd.join(", "));
     }
     audit(
         root,
@@ -251,6 +281,9 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, wanted: &[String], 
     }
     if let Some(p) = &proxy {
         c.envs(p.env());
+    }
+    if let Some(f) = &file {
+        c.env("GITTEM_ENV_FILE", f.path());
     }
     if !redact {
         let st = c.status().with_context(|| format!("running {prog}"))?;

@@ -739,7 +739,11 @@ impl Script {
         for (env, at) in targets {
             let env = self.resolve(&env, at, &[]);
             let file = r.file.clone().or_else(|| self.file_path(at)).map(|f| self.resolve(&f, at, &[]));
-            let file = file.or_else(|| self.only_file());
+            let file = file.or_else(|| {
+                let only = self.only_file()?;
+                found.notes.push(format!("line {line}: which file it goes to; taken to be the only one, {only}"));
+                Some(only)
+            });
             let mut missed = false;
             for m in self.bind(&[&secret, &env, file.as_deref().unwrap_or("")], at.max(r.at)) {
                 let fill = |t: &str| {
