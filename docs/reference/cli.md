@@ -1383,6 +1383,7 @@ gm notes add <ANCHOR> -m TEXT [--kind KIND] [--watch body|surface|none] [--dry-r
 gm notes list [PATH] [--json]
 gm notes check [--fix] [--json]
 gm notes verify <ID>
+gm notes to-check <ID> [--write] [--json]
 gm notes import [--from sgx|serena|adr|reverts|incidents] [DIR] [--dry-run]
 ```
 
@@ -1392,6 +1393,7 @@ gm notes import [--from sgx|serena|adr|reverts|incidents] [DIR] [--dry-run]
 | `list` | The notes for a file or folder (on it, holding it, inside it), or all, each with its state |
 | `check` | Every note against the code: current, moved, needs a look, or orphaned. Exits 1 when one needs a look or is orphaned. `--fix` updates the anchors of moved notes. Also names lessons with the same cause |
 | `verify` | Records that a note still holds for the code as it is now, at its new place if it moved. A person running it also accepts a proposed note |
+| `to-check` | Drafts the [check](checks.md) that enforces a note on a pattern, runs it once and says what breaks it today. ID is the note's id or its anchor. `--write` adds it to `.gittem/checks.yaml` with `enabled: false`, for a person to [turn on in a reviewed change](../guide/context.md#from-a-note-to-a-check). Refused for a note that has a check already, or isn't on a pattern |
 | `import` | Brings in notes written for other tools: sgx's `.sgx/notes/` (with their anchors, minus retired notes), Serena's `.serena/memories/` (for the whole repository) and architecture decision records in `docs/adr/`, `docs/decisions/` and the like (title and decision, pointing to the record, minus superseded, deprecated and rejected ones). Each note keeps its source in `from:`, so importing again skips it, and the originals are left as they are. An anchor that no longer resolves goes to its file, its folder or the repository, and is listed. Run by an agent, or from a note the other tool hadn't accepted, the note is `proposed`. `--from reverts` instead proposes a `lesson` for each revert of code in the last year of history, anchored to the functions it changed (code before tests), with the change it undid, its date, author and reason; reverts of tests alone are skipped. `--from incidents` proposes a `lesson` for each incident write-up in DIR, or in `docs/postmortems/`, `docs/incidents/` and the like: [how it reads them](../guide/context.md#lessons-from-incidents) |
 
 ```

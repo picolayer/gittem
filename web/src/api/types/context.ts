@@ -33,6 +33,18 @@ export interface NotePlaces {
   at: { path: string; line: number }[]
 }
 
+/** The check that would enforce a note on a pattern (/api/notes/check). */
+export interface NoteCheck {
+  id: string
+  yaml: string
+  /** What breaks it today. */
+  violations: number
+  files: number
+  advice: string
+  /** Whether it's now in .gittem/checks.yaml, turned off. */
+  written: boolean
+}
+
 export interface NotesView {
   notes: NoteRow[]
   errors: string[]

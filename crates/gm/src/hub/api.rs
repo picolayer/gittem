@@ -48,7 +48,7 @@ use code::{
     code_ast, code_changes, code_explore, code_file, code_files, code_graph, code_map, code_references, code_reindex,
     code_summary, code_symbol, code_symbols, services_topology,
 };
-use context::{context_answer, context_ledger, edit_post, notes_get, notes_post, why_get};
+use context::{context_answer, context_ledger, edit_post, notes_check, notes_get, notes_post, why_get};
 use deps::{deps_inventory, deps_package, deps_sbom};
 use effects::{effect_done, effects};
 use github::{github_app_new, github_app_remove, github_usage};
@@ -90,6 +90,7 @@ pub fn router() -> Router<SharedHub> {
         .route("/context", post(context_answer))
         .route("/context/ledger", get(context_ledger))
         .route("/notes", get(notes_get).post(notes_post))
+        .route("/notes/check", post(notes_check))
         .route("/why", get(why_get))
         .route("/edit", post(edit_post))
         .route("/code/symbols/{id}", get(code_symbol))

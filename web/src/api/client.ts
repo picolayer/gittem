@@ -66,6 +66,7 @@ import type {
   ReadyView,
   DiagnosticsState,
   FailuresView,
+  NoteCheck,
   NotePlaces,
   NotesView,
   LedgerEntry,
@@ -518,6 +519,12 @@ export const api = {
         dry_run: true,
         project: currentProject ?? undefined,
       }),
+    }),
+  /** The check that would enforce a note; `write` adds it to the checks, turned off. */
+  noteCheck: (id: string, write: boolean) =>
+    request<NoteCheck>("/api/notes/check", {
+      method: "POST",
+      body: JSON.stringify({ id, write, project: currentProject ?? undefined }),
     }),
   ledger: (limit = 300) =>
     request<{ entries: LedgerEntry[] }>(`/api/context/ledger?limit=${limit}`),

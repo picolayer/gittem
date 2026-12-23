@@ -56,7 +56,7 @@ use files::{agent_rules, edit, read};
 pub use inbox::Messages;
 use inbox::{messages_on, reply_path};
 pub(super) use notes::notes_place;
-pub use notes::{NotesRequest, notes_add, notes_list};
+pub use notes::{CheckRequest, NotesRequest, notes_add, notes_check, notes_list};
 use prompt::prompt;
 use search::search;
 use session::{behind, session_start};

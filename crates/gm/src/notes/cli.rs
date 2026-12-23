@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail};
 
 use super::import::{Imported, found_adr, found_reverts, found_serena, found_sgx, import};
 use super::incidents::{found_incidents, repeated};
-use super::{DIR, Resolved, Resolver, State, add, anchor_from, clean, follow, load, verify, worth};
+use super::{DIR, Resolved, Resolver, State, add, anchor_from, clean, follow, load, propose, verify, worth};
 use crate::index::CodeIndex;
 
 #[derive(clap::Subcommand)]
@@ -50,6 +50,16 @@ pub enum Cmd {
     },
     /// Record that a note still holds for the code as it is now (and accept a proposed one).
     Verify { id: String },
+    /// Draft the check that enforces a note on a pattern, for `.gittem/checks.yaml`, and say what
+    /// breaks it today. It's printed; with --write it's added there turned off, for a person to
+    /// turn on in a reviewed change.
+    ToCheck {
+        id: String,
+        #[arg(long)]
+        write: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// Bring in notes written for other tools: sgx's `.sgx/notes/`, Serena's `.serena/memories/`
     /// and architecture decision records (`docs/adr/`, `docs/decisions/`, …); with `--from
     /// reverts`, propose lessons from the last year's reverts, and with `--from incidents`, from
@@ -249,6 +259,36 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
             } else {
                 0
             })
+        }
+        Cmd::ToCheck { id, write, json } => {
+            let n =
+                notes.iter().find(|n| n.id == id || n.front.anchor == id).with_context(|| format!("no note `{id}`"))?;
+            let p = propose(&root, n, &rs.places(&n.anchor()).unwrap_or_default(), write)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&p)?);
+                return Ok(0);
+            }
+            if p.written {
+                println!("{}: added `{}`, turned off:\n", crate::checks::CONFIG_PATH, p.id);
+            } else {
+                println!("For `checks:` in {} (`--write` adds it there, turned off):\n", crate::checks::CONFIG_PATH);
+            }
+            p.yaml.lines().for_each(|l| println!("  {l}"));
+            println!(
+                "\n{} today{}. {}",
+                match p.violations {
+                    0 => "Nothing breaks it".to_string(),
+                    1 => "1 place breaks it".to_string(),
+                    n => format!("{n} places break it"),
+                },
+                if p.files > 1 { format!(", in {} files", p.files) } else { String::new() },
+                if p.violations == 0 { "" } else { &p.advice }
+            );
+            println!(
+                "It enforces nothing until a person commits it {}.",
+                if p.written { "with `enabled: true`" } else { "there" }
+            );
+            Ok(0)
         }
         Cmd::Verify { id } => {
             let n =

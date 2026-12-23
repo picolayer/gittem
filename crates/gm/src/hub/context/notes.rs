@@ -72,6 +72,29 @@ pub fn notes_list(hub: &Hub, q: &NotesRequest) -> Result<Value, String> {
     Ok(json!({ "notes": rows, "errors": errors, "repeated": crate::notes::repeated(&notes) }))
 }
 
+/// A request for the check of a note: the note's id, and whether to write it down.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct CheckRequest {
+    pub id: String,
+    #[serde(default)]
+    pub write: bool,
+    #[serde(default)]
+    pub cwd: Option<String>,
+    #[serde(default)]
+    pub project: Option<String>,
+}
+
+/// The check that would enforce a note on a pattern; written turned off when asked to.
+pub fn notes_check(hub: &Hub, q: &CheckRequest) -> Result<Value, String> {
+    let at = NotesRequest { cwd: q.cwd.clone(), project: q.project.clone(), ..Default::default() };
+    let (_, root, idx) = notes_place(hub, &at)?;
+    let (notes, _) = crate::notes::load(&root);
+    let n = notes.iter().find(|n| n.id == q.id).ok_or_else(|| format!("no note `{}`", q.id))?;
+    let places = crate::notes::Resolver::new(&root, &idx).places(&n.anchor()).unwrap_or_default();
+    let p = crate::notes::propose(&root, n, &places, q.write).map_err(|e| e.to_string())?;
+    Ok(json!(p))
+}
+
 /// Write a note in the checkout. An agent's starts as `proposed`.
 pub fn notes_add(hub: &Hub, q: &NotesRequest, agent: Option<String>) -> Result<Value, String> {
     let (_, root, idx) = notes_place(hub, q)?;

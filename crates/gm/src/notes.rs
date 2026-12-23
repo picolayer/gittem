@@ -16,6 +16,7 @@ use tree_sitter::{Node, Parser};
 
 use crate::index::Lang;
 
+mod check;
 mod cli;
 mod entity;
 mod import;
@@ -24,6 +25,7 @@ mod pattern;
 mod print;
 mod resolve;
 
+pub use check::propose;
 pub use cli::{Cmd, run};
 pub use entity::{Entity, Found};
 pub use incidents::repeated;

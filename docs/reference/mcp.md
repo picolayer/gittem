@@ -133,7 +133,7 @@ These tools, and some actions of others, run the `gm` command of the same name i
 | `cache` with `action` `stats`, `run` | [`gm cache …`](cli.md#gm-cache) |
 | `extensions` with `action` `list`, `run`, `new`, `validate`, `log` | [`gm ext …`](cli.md#gm-ext) |
 | `init`, `onboard` | [`gm init`](cli.md#gm-init), [`gm onboard`](cli.md#gm-onboard) |
-| `notes` with `action` `check`, `verify`, `import` | [`gm notes …`](cli.md#gm-notes) |
+| `notes` with `action` `check`, `verify`, `to_check`, `import` | [`gm notes …`](cli.md#gm-notes) |
 | `changelog` with `action` `release` | [`gm changelog release`](cli.md#gm-changelog) |
 | `secrets` with `action` `log` (default `list`) | [`gm secrets log`](cli.md#gm-secrets) |
 | `worktrees` with `action` `teardown`, `clean`, `template` | [`gm worktree …`](cli.md#gm-worktree) |

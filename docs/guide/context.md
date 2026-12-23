@@ -303,6 +303,30 @@ The `notes` tool takes `dry_run` too, and the form in the GUI has **Show where**
 
 The agent is told the note once a session, with the lines in the file it's in. The hook looks in that one file only, and parses it only when it has the pattern's words, so the size of the repository doesn't matter. Files over 512 KB aren't searched. `gm notes check` calls the note orphaned when nothing matches any more, except a rule, which has then done its work.
 
+### From a note to a check
+
+A rule that agents keep breaking should fail a check, not only be told. `gm notes to-check` drafts one from a note on a pattern and says what breaks it today:
+
+```text
+$ gm notes to-check datetime-now-use-utc-now-local-time-breaks-the-m --write
+.gittem/checks.yaml: added `datetime-now-use-utc-now-local-time`, turned off:
+
+  - id: datetime-now-use-utc-now-local-time
+    description: 'Use `utc_now()`: local time breaks the monthly report.'
+    kind: code
+    language: python
+    rule: { pattern: 'datetime.now()' }
+    paths: 'src/**'
+    source: '.gittem/notes/datetime-now-use-utc-now-local-time-breaks-the-m.md'
+
+1 place breaks it today. Few enough to fix in the same change, with `severity: error`.
+It enforces nothing until a person commits it with `enabled: true`.
+```
+
+Without `--write` it only prints the draft. With it, the [check](../reference/checks.md) goes in with `enabled: false`, and the rest of the file stays as it was. Nothing is enforced until someone turns it on in a change that's reviewed like any other. `source` links the check to its note, so the same note isn't drafted twice. In the GUI, open the note and choose **Make it a check**.
+
+A `text:` or `regex:` note becomes a `forbid_pattern`, which reads lines. A `code:` note becomes a `code` check, in the languages the pattern is found in. A note on a file, a function or a table has no pattern to check.
+
 ### Notes on tables, routes and packages
 
 "Only billing writes `orders.status`" is about a table, and no one file is the table. A note can be on what a system is made of. It reaches an agent that reads or edits the code that defines it, or the code that uses it.

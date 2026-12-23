@@ -56,6 +56,17 @@ pub(super) async fn notes_post(
     }
 }
 
+pub(super) async fn notes_check(
+    State(hub): State<SharedHub>,
+    Json(q): Json<crate::hub::context::CheckRequest>,
+) -> Response {
+    match tokio::task::spawn_blocking(move || crate::hub::context::notes_check(&hub, &q)).await {
+        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Err(e)) => err(StatusCode::BAD_REQUEST, e),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
 pub(super) async fn context_answer(
     State(hub): State<SharedHub>,
     Json(req): Json<crate::hub::context::Request>,

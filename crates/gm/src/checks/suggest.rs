@@ -53,7 +53,7 @@ fn res() -> &'static Res {
     })
 }
 
-pub(super) fn q(s: &str) -> String {
+pub fn q(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
@@ -174,7 +174,8 @@ fn lockfiles(pm: &str) -> Vec<&'static str> {
     LOCKFILES.iter().find(|(p, _)| *p == pm).map(|(_, f)| f.to_vec()).unwrap_or_default()
 }
 
-pub(super) fn item(id: &str, description: &str, kind: &str, body: &[(&str, String)], source: Option<&str>) -> String {
+/// One item of the `checks:` list.
+pub fn item(id: &str, description: &str, kind: &str, body: &[(&str, String)], source: Option<&str>) -> String {
     let mut y = format!("- id: {id}\n  description: {}\n  kind: {kind}\n", q(description));
     for (k, v) in body {
         y.push_str(&format!("  {k}: {v}\n"));
@@ -534,6 +535,15 @@ pub struct Today {
 /// Up to this many violations are fixed with the rule; more are recorded.
 const A_FEW: usize = 10;
 
+/// What so many violations today mean for turning a check on.
+pub fn advice(id: &str, violations: usize) -> String {
+    match violations {
+        0 => "Nothing breaks it today: `severity: error` is safe.".to_string(),
+        1..=A_FEW => "Few enough to fix in the same change, with `severity: error`.".to_string(),
+        _ => format!("Record them with `gm check --record {id}`: only new ones fail then."),
+    }
+}
+
 /// Run every draft on the whole repository, so its severity comes from evidence.
 pub fn measure(root: &std::path::Path, drafts: &mut [SuggestedCheck]) {
     let yaml: String = drafts.iter().flat_map(|d| d.draft.yaml.lines()).map(|l| format!("  {l}\n")).collect();
@@ -547,12 +557,7 @@ pub fn measure(root: &std::path::Path, drafts: &mut [SuggestedCheck]) {
         // Violations are listed up to a limit; the files among those listed are enough to say.
         let files = c.violations.iter().map(|v| v.path.as_str()).collect::<std::collections::BTreeSet<_>>().len();
         let n = c.violation_count;
-        let advice = match n {
-            0 => "Nothing breaks it today: `severity: error` is safe.".to_string(),
-            1..=A_FEW => "Few enough to fix in the same change, with `severity: error`.".to_string(),
-            _ => format!("Record them with `gm check --record {}`: only new ones fail then.", d.draft.id),
-        };
-        d.today = Some(Today { violations: n, files, advice });
+        d.today = Some(Today { violations: n, files, advice: advice(&d.draft.id, n) });
     }
 }
 

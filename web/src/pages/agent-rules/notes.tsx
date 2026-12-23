@@ -4,7 +4,7 @@ import { Loader2Icon, StickyNoteIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/api/client"
-import type { NotePlaces, NoteRow, NotesView } from "@/api/types"
+import type { NoteCheck, NotePlaces, NoteRow, NotesView } from "@/api/types"
 import { useApi } from "@/api/use-api"
 import { EmptyState, Mono, SectionTitle } from "@/components/app/page"
 import { Badge } from "@/components/ui/badge"
@@ -53,6 +53,61 @@ function PlacesList({ places }: { places: NotePlaces }) {
           <span className="text-muted-foreground">and {num(more)} more</span>
         )}
       </div>
+    </div>
+  )
+}
+
+/** Drafts the check that enforces a note on a pattern, and adds it turned off. */
+function MakeCheck({ id }: { id: string }) {
+  const [check, setCheck] = useState<NoteCheck | null>(null)
+  const [busy, setBusy] = useState(false)
+  const draft = async (write: boolean) => {
+    setBusy(true)
+    try {
+      setCheck(await api.noteCheck(id, write))
+    } catch (e) {
+      toast.error(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (!check)
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        className="self-start"
+        onClick={() => draft(false)}
+        disabled={busy}
+      >
+        Make it a check
+      </Button>
+    )
+  return (
+    <div data-slot="note-check" className="flex flex-col gap-2 text-xs">
+      <pre className="overflow-x-auto rounded-lg border bg-muted/20 px-3 py-2 font-mono text-[11.5px]">
+        {check.yaml}
+      </pre>
+      <span className="text-muted-foreground">
+        {check.violations === 0
+          ? "Nothing breaks it today."
+          : `${plural(check.violations, "violation")} today. ${check.advice}`}
+      </span>
+      {check.written ? (
+        <span>
+          Added to <Mono>.gittem/checks.yaml</Mono>, turned off. Set{" "}
+          <Mono>enabled: true</Mono> in a reviewed commit to enforce it.
+        </span>
+      ) : (
+        <Button
+          size="sm"
+          className="self-start"
+          onClick={() => draft(true)}
+          disabled={busy}
+        >
+          Add it, turned off
+        </Button>
+      )}
     </div>
   )
 }
@@ -276,6 +331,9 @@ export function NotesTab({ projectId }: { projectId: string | null }) {
                   </p>
                   {r.state.places && r.state.places.total > 0 && (
                     <PlacesList places={r.state.places} />
+                  )}
+                  {/^(code|text|regex):/.test(r.note.anchor) && (
+                    <MakeCheck id={r.note.id} />
                   )}
                   {!!r.note.also?.length && (
                     <span className="truncate font-mono text-[11px] text-muted-foreground">
