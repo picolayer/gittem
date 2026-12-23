@@ -479,6 +479,22 @@ pub fn diff(root: &Path, base: Option<&str>, rev: Option<&str>) -> Result<Semant
             });
         }
     }
+    // Contract files, by their format's rules; routes are above. Only what is sure to break.
+    let paths: Vec<String> = changed.iter().map(|(_, p)| p.clone()).collect();
+    let sides = crate::breaking::Sides { root, from: &from, to: to.as_deref() };
+    for c in crate::breaking::compare(&sides, &paths, false).changes {
+        if c.level == crate::breaking::Level::Breaking {
+            items.push(Item {
+                kind: "contract",
+                change: if c.what.starts_with("removed") { "removed" } else { "changed" },
+                before: Some(c.say()),
+                after: None,
+                path: c.path,
+                name: c.name,
+                bump: Bump::Major,
+            });
+        }
+    }
     items.sort_by(|a, b| {
         b.bump.cmp(&a.bump).then(a.kind.cmp(b.kind)).then(a.path.cmp(&b.path)).then(a.name.cmp(&b.name))
     });

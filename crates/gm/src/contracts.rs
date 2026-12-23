@@ -483,6 +483,15 @@ pub fn providers_in(path: &str, text: &str) -> Vec<Provider> {
     out
 }
 
+/// The routes and fields these files provide together: each route with the prefixes the other files
+/// mount its router under. For comparing two revisions without an index.
+pub fn mounted(files: &[(&str, &str)]) -> Vec<Provider> {
+    let served: Vec<(&str, &str)> = files.iter().filter(|(p, _)| serves(p)).copied().collect();
+    let mut out: Vec<Provider> = served.iter().flat_map(|(p, t)| providers_in(p, t)).collect();
+    routes::mount(&mut out, &served);
+    out
+}
+
 pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
     let start = std::time::Instant::now();
     let mut c = Contracts::default();

@@ -26,6 +26,7 @@ mod checkout;
 mod ci;
 mod code;
 mod context;
+mod contracts;
 mod deps;
 mod docs;
 mod effects;
@@ -79,6 +80,7 @@ pub fn router() -> Router<SharedHub> {
         .route("/checks", get(checks))
         .route("/checks/known", get(known_violations))
         .route("/generators", get(generators))
+        .route("/contracts", get(contracts::contracts))
         .route("/checks/run", post(run_checks))
         .route("/nodes", get(nodes))
         .route("/nodes/connect", get(node_connect))

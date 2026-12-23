@@ -50,6 +50,7 @@ pub const KINDS: &[&str] = &[
     "commit_message",
     "change_together",
     "code",
+    "contract_breaks",
 ];
 const MAX_VIOLATIONS: usize = 200;
 const MAX_FILE_BYTES: u64 = 2_000_000;
@@ -72,6 +73,9 @@ pub enum Kind {
     CommitMessage,
     ChangeTogether,
     Code,
+    /// Contracts the change breaks. gittem adds it by itself; written in the file, it sets the
+    /// severity and leaves paths out.
+    ContractBreaks,
     /// gittem's own: generated files edited by hand. Not written in the checks file.
     Generated,
 }
@@ -90,6 +94,7 @@ impl Kind {
             "commit_message" => Kind::CommitMessage,
             "change_together" => Kind::ChangeTogether,
             "code" => Kind::Code,
+            "contract_breaks" => Kind::ContractBreaks,
             _ => return None,
         })
     }
@@ -131,6 +136,7 @@ enum Spec {
     CommitMessage(crate::commits::Rules),
     ChangeTogether(together::Together),
     Code(code::Code),
+    ContractBreaks,
 }
 
 enum ModPat {
@@ -340,6 +346,9 @@ pub struct CheckReport {
     /// About the setup as a whole, not one check.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// What the change does to API, schema and event contracts, unclear and accepted included.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub contracts: Vec<crate::breaking::Change>,
 }
 
 pub fn run(root: &Path, mode: Mode, base: Option<&str>) -> anyhow::Result<CheckReport> {
@@ -352,5 +361,7 @@ pub fn run_with(root: &Path, mode: Mode, base: Option<&str>, body: Option<&str>)
     let cfg = load(&root);
     let mut report = run_config(&root, &cfg, mode, base, body);
     generated::add(&root, &mut report, base);
+    let own = cfg.checks.iter().find(|c| c.kind == Kind::ContractBreaks);
+    crate::breaking::check::add(&root, &mut report, |p| own.is_none_or(|c| c.applies_to(p)));
     Ok(report)
 }

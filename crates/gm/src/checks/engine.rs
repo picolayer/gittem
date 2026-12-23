@@ -260,6 +260,13 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, bod
                         "`gm verify` runs command checks, with CI's steps; `gm check` doesn't run commands".into(),
                     );
                 }
+                // `breaking::check` fills it in for a change.
+                Spec::ContractBreaks => {
+                    if mode == Mode::Tree {
+                        res.status = "skipped".into();
+                        res.note = Some("looks at a change, against a base".into());
+                    }
+                }
                 Spec::ChangeTogether(_) => match &touched {
                     Some(t) => {
                         let read = |p: &str| std::fs::read_to_string(root.join(p)).ok();
@@ -383,6 +390,7 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, bod
         summary: s,
         existing: if cfg.found { vec![] } else { super::existing(root) },
         notes: vec![],
+        contracts: vec![],
     };
     report.notes = known::orphans(root, &report);
     report.notes.extend(cfg.notes.iter().cloned());

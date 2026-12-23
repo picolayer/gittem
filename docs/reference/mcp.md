@@ -763,6 +763,8 @@ With `message`, the answer is about that message alone:
 
 `ok` is false when an `error` check fails. Fix those; `warn` ones are advisory. For a deliberate exception, put `gittem-allow: <check id>` in a comment on or above the line. Without a checks file nothing is checked, which isn't a pass: it returns `"ok": null`, `"checked": 0`, and under `repository_checks` the checks the repository already runs some other way, each with the command that runs it and `yaml`, a `kind: command` check that runs it (pre-commit hooks; ty, mypy, pyright or ruff from `pyproject.toml`, through `uv run` when `uv.lock` is there; a `package.json`'s `lint` and `typecheck` scripts; clippy; golangci-lint; `make lint`; and scripts named `check_*`, `lint_*` or `verify_*` at the top level or in `scripts/`, `tools/`, `bin/` or `ci/`). Run them yourself, or paste the drafts under `checks:` in the checks file: [`gm verify`](cli.md#gm-verify) runs command checks, `check_changes` doesn't. `gm check` and the GUI's Checks page show the same list and drafts. The file format is in [checks.md](checks.md).
 
+It also reports [breaking changes to contracts](checks.md#breaking-changes-to-contracts), with or without a checks file: `failing` names each break, who uses it and what to do instead, `contracts_unclear` lists changes it isn't sure about, and `contracts_hint` says how to record a break that's meant.
+
 In the result, `type_and_lint_errors` lists the type and lint errors the change introduced (as [`diagnostics`](#diagnostics) reports them). When there are any, `ok` is false and `hint` says so.
 
 ### `verify`

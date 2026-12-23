@@ -7,6 +7,7 @@
 mod ast;
 mod basemove;
 mod branches;
+mod breaking;
 mod build_cache;
 mod changelog;
 mod checks;
@@ -359,6 +360,10 @@ async fn run() -> anyhow::Result<()> {
                 );
             }
             std::process::exit(if failed { 1 } else { 0 });
+        }
+        Cmd::Check { repo, record: Some(id), base, .. } if id == breaking::check::ID => {
+            println!("{}", breaking::record(&repo, base.as_deref())?);
+            Ok(())
         }
         Cmd::Check { repo, record: Some(id), shrink, .. } => {
             println!("{}", checks::known::record(&repo, &id, shrink)?);

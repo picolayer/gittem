@@ -15,7 +15,7 @@ use crate::index::CodeIndex;
 type Starts = HashMap<PathBuf, (Instant, Option<String>)>;
 
 /// Where the checkout's branch started: its merge base with the default branch, for 30 s.
-fn start(root: &Path) -> Option<String> {
+pub(super) fn start(root: &Path) -> Option<String> {
     static SEEN: Mutex<Option<Starts>> = Mutex::new(None);
     if let Some((at, mb)) = SEEN.lock().unwrap().get_or_insert_with(HashMap::new).get(root)
         && at.elapsed() < Duration::from_secs(30)

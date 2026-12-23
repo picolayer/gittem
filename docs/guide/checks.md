@@ -325,3 +325,21 @@ An API client, protobuf code or database models are written by a generator, from
 **Conflicts in generated files.** Two branches that change the same schema conflict in everything written from it, and resolving that by hand is pointless: the right content is whatever the generator writes from the merged schema. `gm generate --merges on`, once per clone, has git keep one side and gittem run the generator when the merge or rebase is done. The result is staged for you to commit. The Conflicts page then lists those files apart. `gm generate --merges off` [takes it all out](../reference/cli.md#gm-generate).
 
 Agents have the MCP tool `generate`. One that tries to edit a file marked "do not edit" is told which generator writes it. In the GUI, **Agent context → Checks** lists the generators in order, with what each reads and writes and whether it has to run.
+
+## Breaking changes to contracts
+
+An API, a schema or an event has users the author of a change doesn't see. When a change breaks one, the agent that makes hears so right after the edit and again before it finishes, with who is affected and how to make the change without breaking them:
+
+```text
+$ gm check
+  FAIL  contract-breaks  A change keeps the contracts others rely on  (1 violation)
+        graph/schema.graphql:2  `Author.name` removed: used by web/author.graphql:3. Instead: keep the field, marked `@deprecated`, until no query selects it
+```
+
+gittem reads OpenAPI, AsyncAPI, JSON Schema, GraphQL and protobuf files, and the routes in code. Nothing needs to be set up. Adding an optional field, a type or an operation is never reported, and a change it can't judge is listed as unclear instead of failing.
+
+If the break is meant, say so in the commit (`feat(api)!: …` or a `BREAKING CHANGE:` footer), or run `gm check --record contract-breaks` and commit the file it writes. Either way it isn't reported again.
+
+**Contracts & APIs** (`/contracts`) in the GUI lists the project's contract files and what each worktree does to them. The rules for each format, and what isn't covered, are in the [reference](../reference/checks.md#breaking-changes-to-contracts).
+
+How often is it right? On 895 merged commits of five public projects that touch a contract, it calls 110 breaking; read by hand, 106 are. Its rules were adjusted on those commits, so take a second set as the fairer number: of 200 commits of four other projects it called 16 breaking, and 12 were. The other four changed only a file named `_private_ui.yaml`, which it has since learned to treat as unclear.

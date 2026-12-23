@@ -304,8 +304,9 @@ pub(super) enum Cmd {
         #[arg(long, value_name = "FILE", conflicts_with_all = ["all", "message_file"])]
         body_file: Option<PathBuf>,
         /// Write today's violations of this check to `.gittem/known/ID.txt`, a count per file:
-        /// from then on only new ones fail.
-        #[arg(long, value_name = "ID", conflicts_with_all = ["all", "message_file", "base"])]
+        /// from then on only new ones fail. `contract-breaks` accepts the contract breaks of the
+        /// change as meant.
+        #[arg(long, value_name = "ID", conflicts_with_all = ["all", "message_file"])]
         record: Option<String>,
         /// With --record: only lower counts that are too high, never raise one.
         #[arg(long, requires = "record")]

@@ -43,6 +43,7 @@ Globs are relative to the project root. `*` stays inside one directory. `**` cro
 | `commit_message` | `convention` (`conventional`, the default), `types` (list), `max_header` (default 100) | a commit of the change has a message that doesn't follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope)!: description`, a blank line before the body, `BREAKING CHANGE:` in capitals. `types` lists the types allowed (default: feat, fix, perf, refactor, docs, test, build, ci, chore, style, revert; an empty list allows any word). `paths` doesn't apply. Each bad commit is reported with its first line and what to change. Merge commits and `git revert`'s own messages aren't checked; `fixup!` commits fail, to be squashed before merging. |
 | `code` | `language`, `rule`, `constraints`, `utils`, `transform` | code in a file of `paths` has the shape of an [ast-grep rule](https://ast-grep.github.io/reference/rule.html): see [below](#rules-about-the-shape-of-code). |
 | `change_together` | `when`, `require`, `require_section` | a change touches one thing and leaves out what must come with it: see [below](#what-a-change-brings-along). Needs git, and a change to look at. |
+| `contract_breaks` | none | a change breaks an API, a schema or an event: see [below](#breaking-changes-to-contracts). It runs without an entry; one sets its severity, `paths` and `except`, or switches it off. |
 
 How `forbid_import` reads imports (line-based, no build needed):
 - Rust: `use`, each path of a group (`use crate::{hub::state, util}`) on its own, and `extern crate`, plus `include!`, `include_str!` and `include_bytes!`, and `#[path]`.
@@ -247,3 +248,46 @@ FAIL  generated-files  Generated files are changed by their generators, not by h
 ```
 
 It fails for declared generators, and warns for recognized ones, where only files that say they're generated count. What a generator wrote in this worktree is never reported, nor is a change that also touches a lockfile: a new version of a generator writes something new. It runs on changes, not on the whole tree.
+
+## Breaking changes to contracts
+
+`contract-breaks` is a check of gittem's own too. When a change touches a contract, it compares both versions by the rules of the format and reports what breaks someone:
+
+```
+FAIL  contract-breaks  A change keeps the contracts others rely on  (1 violation)
+      graph/schema.graphql:2  `Author.name` removed: used by web/author.graphql:3. Instead: keep the field, marked `@deprecated`, until no query selects it
+```
+
+It fails when something is sure to use what broke, and warns when no user was found: one outside the repository may still break. It runs on changes, not on the whole tree, and reads only contract files and files that serve routes.
+
+| Contract | Breaking | Not breaking |
+|---|---|---|
+| OpenAPI 2, 3.0 and 3.1 | an operation removed; a parameter or request field newly required, or accepting less (a type, an enum value, a tighter limit); a response field removed or no longer always there, or a value readers don't know | an optional request field, a new response field, a new operation, a reordered or moved schema |
+| AsyncAPI 2 and 3, JSON Schema | a channel or message removed; for events and schemas, what breaks their readers or their writers as above | an optional field added |
+| GraphQL | a type, field, argument, enum value or union member removed; an argument or input field newly required; a field that can now be null; a type changed | a field, type or optional argument added; a nullable field made non-null |
+| protobuf | a field's number or type changed to one that reads differently; a number used again for something else; an enum value, service or call removed; a call's messages or streaming changed | a new field; a type changed to one with the same encoding |
+| Routes read from code | a route or GraphQL field removed, or its method changed, and nothing else serves it | a route moved to another file or behind another mount |
+
+A change the rules can't settle is listed as unclear in the check's note and never fails it: an enum value added to a response, a protobuf field removed with its number reserved, or renamed, a schema gittem can't follow, a contract that says it's unstable (`v1beta1`, `alpha`, `internal`, `x-stability-level: beta`, `x-…-state: Alpha`, a file named `_private…`).
+
+**Who uses it.** Files of this repository, and lines that other worktrees of the clone add and haven't merged. A query that selects a removed GraphQL field, a call of a removed protobuf method and a call of a removed route are "used by", and make the check fail. For a field of a request or a response, files that have the operation's path and name the field are "may be used by"; so are calls that don't send a field that is now required. Those only warn.
+
+**When the break is meant**, either is enough, and it doesn't come back:
+
+- a commit that says it's breaking: `feat(api)!: …` or a `BREAKING CHANGE:` footer. It accepts what that commit breaks, not what others on the branch do.
+- `gm check --record contract-breaks`, which writes the breaks of the change to `.gittem/known/contract-breaks.txt`, one per line, to commit and review.
+
+To make it always fail, or to leave files out, add it to the checks file:
+
+```yaml
+checks:
+  - id: contract-breaks
+    description: The public API stays compatible
+    kind: contract_breaks
+    severity: error
+    except: ['internal/**']
+```
+
+`enabled: false` switches it off. `gm check --json` has every change under `contracts`, with its users and what accepted it.
+
+**Limits.** A `$ref` to another file isn't followed, so a specification split over several files is compared only in the files that hold whole contracts. Only successful responses are compared; security schemes and callbacks aren't. Schemas a tool builds from code (zod, Pydantic) are seen only through the file it writes. A change of more than 400 contract files, or 6 MB of them, is compared in part, and the note says so.

@@ -1,469 +1,252 @@
 import { useState } from "react"
-import { Link } from "react-router"
 import {
-  AlertTriangleIcon,
-  ArrowRightIcon,
-  BotIcon,
-  CheckCircle2Icon,
+  CheckIcon,
+  CircleHelpIcon,
   FileJson2Icon,
-  ImportIcon,
+  Loader2Icon,
   OctagonAlertIcon,
-  PlayIcon,
   RefreshCwIcon,
-  XCircleIcon,
 } from "lucide-react"
 
-import { Pill, Segmented } from "@/components/app/mock-ui"
+import { api } from "@/api/client"
+import { currentProjectId, useHub } from "@/api/store"
+import type {
+  ContractChange,
+  ContractFormat,
+  ContractUser,
+  ContractWork,
+} from "@/api/types"
+import { useApi } from "@/api/use-api"
+import { LoadError } from "@/components/app/load-error"
 import {
+  DocsLink,
+  EmptyState,
   Mono,
   Page,
   PageHeader,
   SectionTitle,
-  Stat,
 } from "@/components/app/page"
-import {
-  PreviewBadge,
-  PreviewBanner,
-  soon,
-  SoonButton,
-} from "@/components/app/preview"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import {
-  API_COLLECTION,
-  API_ENVS,
-  API_EXCHANGE,
-  CONTRACTS,
-  MIGRATION_LINT,
-  type ApiEnv,
-  type Contract,
-  type SyncStatus,
-} from "@/mock/contracts"
-import { Pressable } from "@/components/ui/pressable"
 
-const SYNC_CLS: Record<SyncStatus, string> = {
-  "in sync": "text-success",
-  drifted: "text-warning",
-  regenerate: "text-muted-foreground",
+const FORMAT: Record<ContractFormat, string> = {
+  open_api: "OpenAPI",
+  async_api: "AsyncAPI",
+  json_schema: "JSON Schema",
+  graphql: "GraphQL",
+  protobuf: "protobuf",
+  route: "Route in code",
 }
 
-function SyncBadge({ status }: { status: SyncStatus }) {
+/** What a file's size counts. */
+const UNIT: Record<ContractFormat, string> = {
+  open_api: "operations",
+  async_api: "channels",
+  json_schema: "fields",
+  graphql: "types",
+  protobuf: "messages and calls",
+  route: "routes",
+}
+
+const BREAKS: Record<ContractChange["breaks"], string> = {
+  readers: "breaks readers",
+  writers: "breaks callers that send it",
+  both: "breaks readers and callers",
+}
+
+/** Contract files listed before the rest are one press away. */
+const SHOWN = 50
+
+function Users({ users }: { users: ContractUser[] }) {
+  if (users.length === 0)
+    return <>No user found in this repository; anyone outside it breaks.</>
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap",
-        SYNC_CLS[status]
-      )}
-    >
-      <span className="size-1.5 rounded-full bg-current" />
-      {status}
-    </span>
+    <>
+      {users.some((u) => u.sure) ? "Used by " : "May be used by "}
+      {users.slice(0, 6).map((u, i) => (
+        <span key={`${u.worktree ?? ""}:${u.path}:${u.line}`}>
+          {i > 0 && ", "}
+          <Mono className="text-foreground">
+            {u.path}:{u.line}
+          </Mono>
+          {u.worktree && ` (unmerged, in ${u.worktree})`}
+        </span>
+      ))}
+      {users.length > 6 && ` and ${users.length - 6} more`}
+    </>
   )
 }
 
-function ChangeBadge({
-  level,
-}: {
-  level: NonNullable<Contract["change"]>["level"]
-}) {
-  const cls = {
-    compatible: "border-success/30 bg-success/10 text-success",
-    breaking: "border-destructive/30 bg-destructive/10 text-destructive",
-    dangerous: "border-warning/30 bg-warning/10 text-warning",
-  }[level]
+function ChangeRow({ c }: { c: ContractChange }) {
+  const open = c.level === "breaking" && !c.accepted
+  const Icon = c.accepted ? CheckIcon : open ? OctagonAlertIcon : CircleHelpIcon
   return (
-    <span
-      className={cn(
-        "inline-flex h-5 items-center rounded-full border px-2 text-[11px] font-medium",
-        cls
-      )}
-    >
-      {level}
-    </span>
-  )
-}
-
-function ContractCard({ c }: { c: Contract }) {
-  return (
-    <Card size="sm">
-      <CardContent className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Mono className="font-medium">{c.name}</Mono>
-          <Pill>{c.kind}</Pill>
-          <span className="ml-auto font-mono text-[11px] text-muted-foreground">
-            {c.version}
-          </span>
+    <li className="flex gap-3 px-4 py-3">
+      <Icon
+        className={cn(
+          "mt-0.5 size-4 shrink-0",
+          open ? "text-destructive" : "text-muted-foreground"
+        )}
+      />
+      <div className="flex min-w-0 flex-1 flex-col gap-1 text-[13px]">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Mono className="font-medium break-all">{c.name}</Mono>
+          <span className="break-words">{c.what}</span>
+          <Badge variant="outline">
+            {c.accepted
+              ? "meant"
+              : c.level === "unclear"
+                ? "may break someone"
+                : BREAKS[c.breaks]}
+          </Badge>
         </div>
-        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1.4fr)] md:items-center">
-          <div className="rounded-lg border bg-muted/30 px-3 py-2">
-            <div className="text-[11px] text-muted-foreground">
-              Source of truth · {c.repo}
-            </div>
-            <div className="truncate font-mono text-xs" title={c.source}>
-              {c.source}
-            </div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground">
-              {c.tool}
-            </div>
-          </div>
-          <ArrowRightIcon className="hidden size-4 text-muted-foreground md:block" />
-          <div className="flex flex-col divide-y rounded-lg border">
-            {c.consumers.map((k) => (
-              <div
-                key={k.target}
-                className="flex items-center gap-2 px-3 py-1.5 text-xs"
-              >
-                <span className="w-12 shrink-0 font-medium">{k.lang}</span>
-                <Mono className="min-w-0 flex-1 truncate text-muted-foreground">
-                  {k.target}
-                </Mono>
-                <span className="hidden text-[11px] text-muted-foreground lg:inline">
-                  {k.repo}
-                </span>
-                <SyncBadge status={k.status} />
-              </div>
-            ))}
-          </div>
+        <div className="text-xs break-all text-muted-foreground">
+          {FORMAT[c.format]} · {c.path}
+          {c.line != null && `:${c.line}`}
+          {c.reach?.length ? ` · in ${c.reach.slice(0, 3).join(", ")}` : ""}
+          {(c.reach?.length ?? 0) > 3 && ` and ${c.reach!.length - 3} more`}
         </div>
-        {c.change && (
-          <div
-            className={cn(
-              "flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs",
-              c.change.level === "breaking" &&
-                "border-destructive/30 bg-destructive/[0.05]",
-              c.change.level === "dangerous" &&
-                "border-warning/30 bg-warning/[0.06]"
-            )}
-          >
-            <ChangeBadge level={c.change.level} />
-            <span className="min-w-0 flex-1">{c.change.text}</span>
-            {c.change.intent && (
-              <Link
-                to={`/intents/${c.change.intent}`}
-                className="font-mono text-muted-foreground hover:text-foreground"
-              >
-                {c.change.intent}
-              </Link>
-            )}
+        {open && (
+          <>
+            <div className="text-xs break-words text-muted-foreground">
+              <Users users={c.users} />
+            </div>
+            <div className="text-xs">Instead: {c.fix}</div>
+          </>
+        )}
+        {c.accepted && (
+          <div className="text-xs text-muted-foreground">
+            Accepted in {c.accepted}
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </li>
   )
 }
 
-const METHOD_CLS: Record<string, string> = {
-  GET: "text-muted-foreground",
-  POST: "text-foreground",
-  PATCH: "text-foreground",
-  DELETE: "text-destructive",
-}
-
-function statusCls(s: number) {
-  if (s >= 500) return "text-destructive"
-  if (s >= 400) return "text-warning"
-  return "text-success"
-}
-
-function ApiTesting() {
-  const [env, setEnv] = useState<ApiEnv>("preview-INT-148")
-  const [sel, setSel] = useState("refund")
-  const req =
-    API_COLLECTION.requests.find((r) => r.id === sel) ??
-    API_COLLECTION.requests[0]
-  const failing = API_COLLECTION.requests.filter(
-    (r) => r.asserts.passed < r.asserts.total
+function Work({ w }: { w: ContractWork }) {
+  const breaking = w.changes.filter(
+    (c) => c.level === "breaking" && !c.accepted
   ).length
-
   return (
-    <div className="flex flex-col gap-3">
+    <div data-slot="contract-work" className="flex flex-col gap-2">
       <SectionTitle
         right={
-          <div className="flex flex-wrap items-center gap-2">
-            <SoonButton
-              size="sm"
-              feature="Importing Postman, Insomnia and Bruno collections"
-            >
-              <ImportIcon /> Import from Postman
-            </SoonButton>
-            <SoonButton
-              size="sm"
-              variant="default"
-              feature="Running API collections"
-              stage={1}
-            >
-              <PlayIcon /> Run collection
-            </SoonButton>
-          </div>
+          <span className="text-xs text-muted-foreground">
+            {breaking > 0 ? `${breaking} breaking` : "nothing sure to break"}
+            {w.base && ` · against ${w.base}`}
+          </span>
         }
       >
-        API testing
+        {w.label}
       </SectionTitle>
-      <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1.5">
-          <FileJson2Icon className="size-3.5" />
-          <Mono className="text-foreground">
-            .gittem/api/{API_COLLECTION.name}
-          </Mono>{" "}
-          · {API_COLLECTION.from}
-        </span>
-        <Segmented
-          value={env}
-          options={API_ENVS}
-          onChange={setEnv}
-          className="ml-auto"
-        />
-      </div>
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-        <Card className="gap-0 self-start py-0">
-          {API_COLLECTION.requests.map((r) => {
-            const ok = r.asserts.passed === r.asserts.total
-            return (
-              <Pressable
-                key={r.id}
-                onClick={() => setSel(r.id)}
-                className={cn(
-                  "flex items-center gap-3 border-b px-4 py-2.5 text-left transition-colors last:border-0 hover:bg-muted/40",
-                  sel === r.id && "bg-muted hover:bg-muted"
-                )}
-              >
-                <span
-                  className={cn(
-                    "w-12 shrink-0 font-mono text-[11px] font-semibold",
-                    METHOD_CLS[r.method]
-                  )}
-                >
-                  {r.method}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] font-medium">
-                    {r.name}
-                  </div>
-                  <Mono className="block truncate text-[11px] text-muted-foreground">
-                    {r.path}
-                  </Mono>
-                </div>
-                <span
-                  className={cn(
-                    "font-mono text-xs tabular-nums",
-                    statusCls(r.status)
-                  )}
-                >
-                  {r.status}
-                </span>
-                <span className="w-14 text-right font-mono text-xs text-muted-foreground tabular-nums">
-                  {r.ms}ms
-                </span>
-                {ok ? (
-                  <CheckCircle2Icon className="size-4 text-success" />
-                ) : (
-                  <XCircleIcon className="size-4 text-destructive" />
-                )}
-              </Pressable>
-            )
-          })}
-          <div className="flex items-center justify-between border-t px-4 py-2 text-[11px] text-muted-foreground">
-            <span>
-              last run on <Mono className="text-foreground">{env}</Mono> · 4m
-              ago
-            </span>
-            <span className={failing ? "text-destructive" : "text-success"}>
-              {failing ? `${failing} failing` : "all passing"}
-            </span>
-          </div>
-        </Card>
-
-        <Card className="gap-0 overflow-hidden py-0">
-          <div className="flex items-center gap-2 border-b px-4 py-2.5 text-sm">
-            <span
-              className={cn(
-                "font-mono text-xs font-semibold",
-                METHOD_CLS[req.method]
-              )}
-            >
-              {req.method}
-            </span>
-            <Mono className="truncate text-xs">{req.path}</Mono>
-            <span
-              className={cn("ml-auto font-mono text-xs", statusCls(req.status))}
-            >
-              {req.status}
-            </span>
-            <span className="font-mono text-xs text-muted-foreground">
-              {req.ms}ms
-            </span>
-          </div>
-          <div className="grid md:grid-cols-2 md:divide-x">
-            <div className="min-w-0">
-              <div className="px-4 pt-2.5 text-[11px] font-medium text-muted-foreground">
-                Request
-              </div>
-              <pre className="gm-scroll overflow-auto px-4 py-2 font-mono text-[11.5px] leading-relaxed">
-                {API_EXCHANGE.request}
-              </pre>
-            </div>
-            <div className="min-w-0 border-t md:border-t-0">
-              <div className="px-4 pt-2.5 text-[11px] font-medium text-muted-foreground">
-                Response
-              </div>
-              <pre className="gm-scroll overflow-auto px-4 py-2 font-mono text-[11.5px] leading-relaxed">
-                {API_EXCHANGE.response}
-              </pre>
-            </div>
-          </div>
-          <div className="flex flex-col gap-1 border-t px-4 py-2.5">
-            {API_EXCHANGE.asserts.map((a) => (
-              <div key={a.text} className="flex items-center gap-2 text-xs">
-                {a.ok ? (
-                  <CheckCircle2Icon className="size-3.5 text-success" />
-                ) : (
-                  <XCircleIcon className="size-3.5 text-destructive" />
-                )}
-                <span>{a.text}</span>
-              </div>
-            ))}
-            <div className="text-[11px] text-muted-foreground">
-              {req.id === "refund"
-                ? "Showing the recorded exchange for this request."
-                : "Sample exchange shown for the partial refund request."}{" "}
-              Secrets are injected per environment, never stored in the
-              collection.
-            </div>
-          </div>
-        </Card>
-      </div>
-      <div className="flex items-start gap-2.5 rounded-xl border px-4 py-3 text-[13px] text-muted-foreground">
-        <BotIcon className="mt-0.5 size-4 shrink-0" />
-        <div>
-          Agents run the same collections through MCP (
-          <Mono className="text-foreground">api.run</Mono>,{" "}
-          <Mono className="text-foreground">api.request</Mono>) to check their
-          own work against a running service, and{" "}
-          <Mono className="text-foreground">gm api run</Mono> does it from the
-          terminal. In CI they run as contract tests against the schema and
-          recorded snapshots.
-        </div>
-      </div>
+      {w.changes.length > 0 && (
+        <ul className="flex flex-col divide-y rounded-xl border bg-card">
+          {w.changes.slice(0, 100).map((c) => (
+            <ChangeRow key={`${c.path}:${c.name}:${c.what}`} c={c} />
+          ))}
+        </ul>
+      )}
+      {w.changes.length > 100 && (
+        <p className="text-xs text-muted-foreground">
+          And {w.changes.length - 100} more: <Mono>gm check --json</Mono> has
+          them all.
+        </p>
+      )}
+      {w.notes.map((n) => (
+        <p key={n} className="text-xs text-muted-foreground">
+          {n}
+        </p>
+      ))}
     </div>
   )
 }
 
 export function ContractsPage() {
-  const consumers = CONTRACTS.flatMap((c) => c.consumers)
-  const drifted = consumers.filter((k) => k.status !== "in sync").length
-  const breaking = CONTRACTS.filter(
-    (c) => c.change && c.change.level !== "compatible"
-  ).length
+  const projectId = useHub(currentProjectId)
+  const [nonce, setNonce] = useState(0)
+  const [all, setAll] = useState(false)
+  const res = useApi(() => api.contracts(projectId), [projectId, nonce])
+  const r =
+    res.data && res.data.project === (projectId ?? res.data.project)
+      ? res.data
+      : null
+  const files = r?.contracts ?? []
 
   return (
     <Page>
       <PageHeader
         title="Contracts & APIs"
-        badge={<PreviewBadge />}
         actions={
           <>
-            <SoonButton feature="Declaring contracts in .gittem/contracts.yaml">
-              Add contract
-            </SoonButton>
-            <SoonButton
-              feature="Regenerating contract consumers"
-              variant="default"
-              stage={1}
+            <DocsLink path="guide/checks.md#breaking-changes-to-contracts">
+              Breaking changes
+            </DocsLink>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setNonce((n) => n + 1)}
+              disabled={res.loading}
             >
-              <RefreshCwIcon /> Regenerate {drifted} consumers
-            </SoonButton>
+              <RefreshCwIcon /> Check again
+            </Button>
           </>
         }
       />
-      <PreviewBanner>
-        Contracts and consumers are declared in{" "}
-        <Mono>.gittem/contracts.yaml</Mono>; generation runs as cached jobs and
-        drift is checked on every change.
-      </PreviewBanner>
-
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat
-          label="Contracts"
-          value={CONTRACTS.length}
-          hint="Postgres · OpenAPI · protobuf · Zod"
+      {res.error && (
+        <LoadError
+          what="the contracts"
+          error={res.error}
+          onRetry={() => setNonce((n) => n + 1)}
         />
-        <Stat
-          label="Consumers"
-          value={consumers.length}
-          hint="TS · Python · Go · Rust in 5 repos"
-        />
-        <Stat
-          label="Out of sync"
-          icon={RefreshCwIcon}
-          tone="warning"
-          value={drifted}
-          hint="drifted or needs regenerate"
-        />
-        <Stat
-          label="Breaking / dangerous"
-          icon={OctagonAlertIcon}
-          tone="destructive"
-          value={breaking}
-          hint="blocking merge until resolved"
-        />
-      </div>
-
-      <SectionTitle>Contracts</SectionTitle>
-      <div className="grid gap-3 2xl:grid-cols-2">
-        {CONTRACTS.map((c) => (
-          <ContractCard key={c.id} c={c} />
-        ))}
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <AlertTriangleIcon className="size-4 text-muted-foreground" />{" "}
-            Migration lint
-          </CardTitle>
-          <CardDescription>
-            Lock and data-loss risks, reversibility and ordering against
-            deploys, checked before merge and tested on a Neon branch.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col divide-y">
-          {MIGRATION_LINT.map((m, i) => (
-            <div
-              key={i}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm"
+      )}
+      {!r && !res.error && (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2Icon className="size-4 animate-spin" /> Comparing contracts…
+        </div>
+      )}
+      {r?.work.map((w) => (
+        <Work key={w.path} w={w} />
+      ))}
+      {r && r.work.length === 0 && (
+        <EmptyState icon={CheckIcon} title="No contract is being broken">
+          When a worktree changes an API, a schema, an event or a route in a way
+          that breaks someone, it shows here with who that is. Agents hear it
+          right after the edit.
+        </EmptyState>
+      )}
+      {files.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <SectionTitle>
+            <FileJson2Icon className="size-3.5" /> Contract files ·{" "}
+            {files.length}
+          </SectionTitle>
+          <ul className="flex flex-col divide-y rounded-xl border bg-card">
+            {(all ? files : files.slice(0, SHOWN)).map((f) => (
+              <li
+                key={f.path}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-[13px]"
+              >
+                <Mono className="min-w-0 flex-1 break-all">{f.path}</Mono>
+                <span className="text-xs text-muted-foreground">
+                  {FORMAT[f.format]} · {f.size} {UNIT[f.format]}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {files.length > SHOWN && !all && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="self-start"
+              onClick={() => setAll(true)}
             >
-              {m.level === "pass" ? (
-                <CheckCircle2Icon className="size-4 shrink-0 text-success" />
-              ) : m.level === "warn" ? (
-                <AlertTriangleIcon className="size-4 shrink-0 text-warning" />
-              ) : (
-                <XCircleIcon className="size-4 shrink-0 text-destructive" />
-              )}
-              <Mono className="w-52 shrink-0 truncate text-xs">{m.file}</Mono>
-              <Pill>{m.check}</Pill>
-              <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-                {m.detail}
-              </span>
-              {m.level !== "pass" && (
-                <Pressable
-                  onClick={() => soon("Expand/contract migration guidance")}
-                  className="text-xs text-muted-foreground hover:text-foreground"
-                >
-                  Fix with agent
-                </Pressable>
-              )}
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <ApiTesting />
+              Show all {files.length}
+            </Button>
+          )}
+        </div>
+      )}
     </Page>
   )
 }

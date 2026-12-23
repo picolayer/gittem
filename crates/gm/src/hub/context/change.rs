@@ -10,6 +10,7 @@ use super::files::users_of;
 use super::inbox::inbox;
 use super::notes::{stale_item, stale_notes};
 use super::{Hub, Item, Project, Touched, count, list, within};
+use crate::checks::Kind;
 use crate::git;
 use crate::hub::diag;
 use crate::index::CodeIndex;
@@ -195,7 +196,7 @@ pub(super) fn stop(
             .checks
             .iter()
             .filter(|c| c.status == "fail" && c.def.severity == "error")
-            .filter(|c| c.def.kind != crate::checks::Kind::ChangeTogether)
+            .filter(|c| !matches!(c.def.kind, Kind::ChangeTogether | Kind::ContractBreaks))
             .filter_map(|c| {
                 let here: Vec<_> = c.violations.iter().filter(|v| mine.contains(&v.path)).collect();
                 let v = here.first()?;
@@ -229,6 +230,25 @@ pub(super) fn stop(
                 reason: "rules in .gittem/checks.yaml about what a change comes with; for an exception, \
                          `gittem-allow: <id> <reason>` in the file named"
                     .into(),
+            });
+        }
+        // Warnings too: that no user was found here doesn't mean there is none.
+        let broken: Vec<String> = r
+            .contracts
+            .iter()
+            .filter(|c| c.open() && mine.contains(&c.path))
+            .map(crate::breaking::check::message)
+            .collect();
+        if !broken.is_empty() && r.checks.iter().any(|c| c.def.kind == Kind::ContractBreaks && c.status == "fail") {
+            let more = if broken.len() > 5 { format!("; and {} more", broken.len() - 5) } else { String::new() };
+            items.push(Item {
+                key: format!("stop-contracts:{:x}", hash(&broken.join("|"))),
+                kind: "contract",
+                text: format!(
+                    "The change breaks a contract: {}{more}",
+                    broken.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+                ),
+                reason: crate::breaking::check::MEANT.into(),
             });
         }
         if !failing.is_empty() {

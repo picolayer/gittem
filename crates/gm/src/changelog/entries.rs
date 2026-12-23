@@ -102,7 +102,7 @@ pub fn add(root: &Path, e: &Entry) -> Result<PathBuf> {
 
 /// A first draft of an entry from what the change does; a person or agent rewrites the text.
 pub fn draft(d: &SemanticDiff) -> Option<Entry> {
-    let api: Vec<&Item> = d.items.iter().filter(|i| i.kind == "api" || i.kind == "route").collect();
+    let api: Vec<&Item> = d.items.iter().filter(|i| matches!(i.kind, "api" | "route" | "contract")).collect();
     if api.is_empty() {
         return None;
     }
@@ -150,7 +150,7 @@ pub fn check(root: &Path, d: &SemanticDiff) -> Check {
     }
     let entries: Vec<Entry> = all.into_iter().filter(|e| mine.contains(&format!("{DIR}/{}.md", e.id))).collect();
     let mut problems: Vec<String> = bad;
-    let surface = d.items.iter().any(|i| i.kind == "api" || i.kind == "route" || i.kind == "migration");
+    let surface = d.items.iter().any(|i| matches!(i.kind, "api" | "route" | "contract" | "migration"));
     if surface && entries.is_empty() {
         problems.push("the change adds to or changes the public surface but has no changelog entry".into());
     }

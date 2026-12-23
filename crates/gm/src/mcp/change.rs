@@ -175,7 +175,10 @@ pub(super) fn changes_view(r: &Value, page: ChangesPage) -> Value {
 /// Compact a checks report for an agent: what failed, where, and what to do.
 pub(super) fn check_view(r: &Value) -> Value {
     let empty = vec![];
-    if r["config_found"] != true {
+    // gittem's own checks fail without a checks file too.
+    let own =
+        r["contracts"].is_array() || r["checks"].as_array().is_some_and(|c| c.iter().any(|c| c["status"] == "fail"));
+    if r["config_found"] != true && !own {
         // Not `ok: true`: nothing was checked, which isn't a pass.
         let mut v = json!({
             "ok": null,
@@ -227,6 +230,9 @@ pub(super) fn check_view(r: &Value) -> Value {
         .filter(|c| c["idle"].is_array())
         .map(|c| json!({ "id": c["id"], "notes": c["idle"] }))
         .collect();
+    let failing_contracts = r["checks"]
+        .as_array()
+        .is_some_and(|c| c.iter().any(|c| c["kind"] == "contract_breaks" && c["status"] == "fail"));
     let mut v = json!({
         "ok": r["ok"],
         "mode": r["mode"],
@@ -238,10 +244,24 @@ pub(super) fn check_view(r: &Value) -> Value {
         "config_errors": r["parse_errors"],
         "failing": failing,
         "skipped": skipped,
-        "hint": if r["ok"] == true { "All error-severity checks pass." } else { "Fix the `error` violations above (or, for a deliberate exception, add `gittem-allow: <check id>` on or above the line) and run check_changes again." },
+        "hint": if r["ok"] == true { "All error-severity checks pass." } else if r["ok"].is_null() { "No error: read the warnings before you finish." } else { "Fix the `error` violations above (or, for a deliberate exception, add `gittem-allow: <check id>` on or above the line) and run check_changes again." },
     });
     if !idle.is_empty() {
         v["idle"] = json!(idle);
+    }
+    if r["config_found"] != true {
+        v["note"] = json!("This project has no .gittem/checks.yaml: only gittem's own checks ran.");
+    }
+    let contracts = |keep: &dyn Fn(&Value) -> bool| -> Vec<Value> {
+        let all = r["contracts"].as_array().unwrap_or(&empty).iter().filter(|c| keep(c));
+        all.take(20).map(|c| json!({ "at": c["path"], "name": c["name"], "what": c["what"] })).collect()
+    };
+    let unclear = contracts(&|c| c["level"] == "unclear");
+    if !unclear.is_empty() {
+        v["contracts_unclear"] = json!(unclear);
+    }
+    if failing_contracts {
+        v["contracts_hint"] = json!(crate::breaking::check::MEANT);
     }
     v
 }

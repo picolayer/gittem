@@ -500,7 +500,7 @@ fn a_change_brings_along_what_its_rules_ask() {
     r.write("migrations/rollback/003.sql", "create table a (id int);\n");
     assert_eq!(states(None), quiet);
     // A pattern: any one file it matches.
-    r.write("schema.graphql", "type Query { b: Int }\n");
+    r.write("schema.graphql", "type Query { a: Int b: Int }\n");
     assert_eq!(states(None)[1], "fail");
     r.write("clients/ts/index.ts", "export {}\n");
     assert_eq!(states(None), quiet);

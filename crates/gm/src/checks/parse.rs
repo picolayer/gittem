@@ -409,6 +409,7 @@ pub fn parse(text: &str) -> Config {
                 }
                 Spec::ChangeTogether(Together { when, require, section })
             }
+            Kind::ContractBreaks => Spec::ContractBreaks,
             Kind::CommitMessage => {
                 let convention = rc.convention.clone().unwrap_or_else(|| "conventional".into());
                 if convention != "conventional" {

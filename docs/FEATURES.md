@@ -188,7 +188,8 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **Vulnerabilities and freshness**: known vulnerabilities (OSV), latest versions and deprecations for public packages ([codebase](guide/codebase.md#vulnerabilities-and-freshness)).
 - [x] **SBOM**: CycloneDX 1.6 or SPDX 2.3 bill of materials ([codebase](guide/codebase.md#sbom)).
 - [ ] **Security scanning**: static analysis findings (such as Semgrep) next to dependency vulnerabilities (Roadmap preview).
-- [ ] **Contracts and APIs**: schemas, migrations and OpenAPI or protobuf contracts, with breaking-change detection (Roadmap preview).
+- [x] **Breaking changes to contracts**: a change that breaks an OpenAPI, AsyncAPI, JSON Schema, GraphQL or protobuf contract, or a route in code, is reported with who uses it, in this repository and in other worktrees ([checks](guide/checks.md#breaking-changes-to-contracts)).
+- [ ] **API testing**: send requests to the project's own API from its contracts.
 
 ## Design system
 

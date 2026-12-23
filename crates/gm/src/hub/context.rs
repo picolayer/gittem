@@ -8,7 +8,7 @@
 //! - `read`: the docs that name the file, and whether it is generated;
 //! - `edit`: who uses what the edit touches, the enforced rules for the path; a generated file
 //!   marked "do not edit" is refused;
-//! - `edited`: the tests that use what changed;
+//! - `edited`: the tests that use what changed, and the contracts it breaks for others;
 //! - `compacted`: the task's state, once the agent's context was summarized;
 //! - `failed`: the one thing that helps with a shell command that failed, when there is one;
 //! - `stop`: what is left: failing rules, a missing changelog entry, doc references the change
@@ -39,6 +39,7 @@ mod why;
 // ---- moments ----
 mod change;
 mod compacted;
+mod contracts;
 mod failed;
 mod feedback;
 mod files;
@@ -542,6 +543,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
                 edited(hub, &idx, &root, rel, &[], &mut items);
                 removed::removed(hub, &p, &idx, &root, rel, &mut items);
             }
+            contracts::broken(&root, &ran, &mut items);
             overlap::in_flight(hub, &p, &root, &ran, &mut items);
             overlap::teammates(hub, &p, &ran, &mut items);
             overlap::twins(hub, &p, &root, Some(&ran), &mut items);
@@ -551,6 +553,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
             if let Some(rel) = &rel {
                 edited(hub, &idx, &root, rel, &req.symbols, &mut items);
                 removed::removed(hub, &p, &idx, &root, rel, &mut items);
+                contracts::broken(&root, std::slice::from_ref(rel), &mut items);
                 overlap::in_flight(hub, &p, &root, std::slice::from_ref(rel), &mut items);
                 overlap::teammates(hub, &p, std::slice::from_ref(rel), &mut items);
                 overlap::twins(hub, &p, &root, Some(std::slice::from_ref(rel)), &mut items);

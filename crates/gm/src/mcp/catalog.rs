@@ -432,7 +432,7 @@ fn own_tools() -> Value {
         },
         {
             "name": "check_changes",
-            "description": "Verify your change against the team's enforced rules (.gittem/checks.yaml): forbidden patterns and imports, required files, file size limits, immutable paths; also reports how many new type-check and lint errors the change has (see diagnostics). Checks the files changed vs the base branch (committed, staged, unstaged and untracked). Call it before you say you are done and fix every `error` violation; `warn` ones are advisory. With `message`, it checks a commit message against the project's commit message rules (e.g. Conventional Commits) instead: call it before `git commit`.",
+            "description": "Verify your change against the team's enforced rules (.gittem/checks.yaml): forbidden patterns and imports, required files, file size limits, immutable paths. Without any rules too: what your change breaks in an API, a schema or an event, with who uses it. Also reports how many new type-check and lint errors the change has (see diagnostics). Checks the files changed vs the base branch (committed, staged, unstaged and untracked). Call it before you say you are done and fix every `error` violation; `warn` ones are advisory. With `message`, it checks a commit message against the project's commit message rules (e.g. Conventional Commits) instead: call it before `git commit`.",
             "inputSchema": { "type": "object", "properties": {
                 "project": project,
                 "base": { "type": "string", "description": "Base revision to compare with (default: the file's `base:`, else the base branch)." },

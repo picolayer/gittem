@@ -182,6 +182,8 @@ pub(super) fn orphans(root: &Path, r: &CheckReport) -> Vec<String> {
     let mut v: Vec<String> = rd
         .flatten()
         .filter_map(|e| e.file_name().to_str()?.strip_suffix(".txt").map(String::from))
+        // gittem's own check, there only when a change breaks something.
+        .filter(|id| id != crate::breaking::check::ID)
         .filter(|id| !r.checks.iter().any(|c| c.def.id == *id))
         .map(|id| format!("{} is for a check that doesn't exist: delete it", path(&id)))
         .collect();
