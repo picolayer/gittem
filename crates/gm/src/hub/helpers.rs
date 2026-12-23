@@ -1,0 +1,182 @@
+//! Memory limits for the programs the hub keeps running to answer fast: type checkers in watch
+//! mode and language servers. On a big project each holds gigabytes, and nobody asked for them, so
+//! they stop soon after the last use, stay within a budget together, and give way when the machine
+//! runs low. On Linux the kernel is told to end them first.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+use super::state::SharedHub;
+
+const GB: u64 = 1024 * 1024 * 1024;
+const EVERY: Duration = Duration::from_secs(10);
+
+/// What the helpers may hold together: an eighth of the machine's memory.
+fn budget(total: u64) -> u64 {
+    std::env::var("GITTEM_HELPERS_MEMORY_MB")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .map_or((total / 8).clamp(GB, 8 * GB), |mb| mb * 1024 * 1024)
+}
+
+/// Whether too little memory is left to start work nobody asked for. A second check at the same
+/// time needs more room.
+fn low(available: u64, total: u64, others_running: bool) -> bool {
+    available < if others_running { total / 3 } else { total / 6 }
+}
+
+/// Why a background check doesn't start now, if memory is short.
+pub fn short_of_memory(others_running: bool) -> Option<String> {
+    let mut sys = System::new().ok()?;
+    sys.refresh_memory();
+    let (free, total) = (sys.available_memory(), sys.total_memory());
+    (total > 0 && low(free, total, others_running)).then(|| {
+        format!(
+            "not checked in the background: {:.1} of this machine's {:.0} GB of memory are free",
+            free as f64 / GB as f64,
+            total as f64 / GB as f64
+        )
+    })
+}
+
+/// A running helper: its process, and how long since it was used.
+pub struct Helper {
+    pub pid: u32,
+    pub idle: Duration,
+    /// In the middle of a pass: it finishes first, unless the machine is low on memory.
+    pub busy: bool,
+}
+
+/// Which helpers to stop so the rest fit `budget`: the longest unused first.
+fn over_budget(mut held: Vec<(Helper, u64)>, budget: u64) -> Vec<u32> {
+    held.sort_by_key(|(h, _)| (!h.busy, h.idle));
+    let mut sum = 0;
+    let mut stop = Vec::new();
+    for (h, bytes) in held {
+        if sum + bytes > budget && !(h.busy && budget > 0) {
+            stop.push(h.pid);
+        } else {
+            sum += bytes;
+        }
+    }
+    stop
+}
+
+/// Memory of each process with everything it started (`.bin/tsc` runs the compiler as a child).
+fn with_children(sys: &System, pids: &[u32]) -> HashMap<u32, u64> {
+    let mut out: HashMap<u32, u64> = pids.iter().map(|p| (*p, 0)).collect();
+    for p in sys.processes().values().filter(|p| p.thread_kind().is_none()) {
+        let mut at = Some(p.pid());
+        for _ in 0..8 {
+            let Some(pid) = at else { break };
+            if let Some(sum) = out.get_mut(&pid.as_u32()) {
+                *sum += p.memory();
+                break;
+            }
+            at = sys.process(pid).and_then(|x| x.parent());
+        }
+    }
+    out
+}
+
+/// Tell the kernel to end this process, not an agent's session, when memory runs out.
+pub fn end_first(pid: u32) {
+    if cfg!(target_os = "linux") {
+        let _ = std::fs::write(format!("/proc/{pid}/oom_score_adj"), "900");
+    }
+}
+
+/// Stop a helper and what it started, and collect it so no zombie stays.
+pub fn stop(child: &mut std::process::Child) {
+    if let Ok(mut sys) = System::new() {
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        let me = Pid::from_u32(child.id());
+        for p in sys.processes().values().filter(|p| p.parent() == Some(me)) {
+            p.kill();
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+pub fn spawn(hub: SharedHub) {
+    let run = move || {
+        loop {
+            std::thread::sleep(EVERY);
+            hub.diag.stop_idle();
+            hub.lsp.stop_idle();
+            let held: Vec<Helper> = hub.diag.helpers().into_iter().chain(hub.lsp.helpers()).collect();
+            if held.is_empty() {
+                continue;
+            }
+            let Ok(mut sys) = System::new() else { continue };
+            sys.refresh_memory();
+            sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory());
+            let total = sys.total_memory();
+            let limit = if low(sys.available_memory(), total, false) { 0 } else { budget(total) };
+            let pids: Vec<u32> = held.iter().map(|h| h.pid).collect();
+            let sizes = with_children(&sys, &pids);
+            let sized = held.into_iter().map(|h| (sizes[&h.pid], h)).map(|(b, h)| (h, b)).collect();
+            for pid in over_budget(sized, limit) {
+                tracing::info!(
+                    "stopped a checker or language server holding {} MB: {}",
+                    sizes[&pid] / 1024 / 1024,
+                    if limit == 0 { "the machine is low on memory" } else { "over the memory budget" }
+                );
+                // Alone over the budget: starting it again would only repeat this.
+                hub.diag.stop_pid(pid, limit > 0 && sizes[&pid] > limit);
+                hub.lsp.stop_pid(pid);
+            }
+        }
+    };
+    std::thread::Builder::new().name("gm-helpers".into()).spawn(run).ok();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn helper(pid: u32, idle: u64, gb: u64) -> (Helper, u64) {
+        (Helper { pid, idle: Duration::from_secs(idle), busy: false }, gb * GB)
+    }
+
+    #[test]
+    fn the_longest_unused_helpers_stop_first() {
+        assert!(over_budget(vec![helper(1, 5, 2), helper(2, 9, 1)], 4 * GB).is_empty());
+        assert_eq!(over_budget(vec![helper(1, 60, 4), helper(2, 1, 6)], 8 * GB), [1]);
+        // One that doesn't fit alone stops when its pass is over.
+        assert_eq!(over_budget(vec![helper(1, 1, 9), helper(2, 60, 1)], 8 * GB), [1]);
+        let busy = || (Helper { busy: true, ..helper(1, 1, 9).0 }, 9 * GB);
+        assert_eq!(over_budget(vec![busy(), helper(2, 0, 1)], 8 * GB), [2]);
+        assert_eq!(over_budget(vec![busy()], 0), [1]);
+        assert_eq!(over_budget(vec![helper(1, 1, 1)], 0), [1]);
+    }
+
+    #[test]
+    fn a_second_check_needs_more_free_memory() {
+        assert!(low(5 * GB, 32 * GB, false));
+        assert!(!low(8 * GB, 32 * GB, false));
+        assert!(low(8 * GB, 32 * GB, true));
+        assert!(!low(12 * GB, 32 * GB, true));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stopping_a_helper_ends_what_it_started() {
+        let mut c = std::process::Command::new("sh").args(["-c", "sleep 60 & wait"]).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let mut sys = System::new().unwrap();
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory());
+        let me = Pid::from_u32(c.id());
+        let kids: Vec<Pid> = sys.processes().values().filter(|p| p.parent() == Some(me)).map(|p| p.pid()).collect();
+        assert_eq!(kids.len(), 1);
+        let alone = sys.process(me).unwrap().memory();
+        assert!(with_children(&sys, &[c.id()])[&c.id()] > alone);
+        stop(&mut c);
+        std::thread::sleep(Duration::from_millis(200));
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        assert!(sys.process(kids[0]).is_none_or(|p| p.status() == sysinfo::ProcessStatus::Zombie));
+    }
+}

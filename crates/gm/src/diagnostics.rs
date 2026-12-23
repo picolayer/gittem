@@ -118,7 +118,10 @@ pub fn run(root: &Path, r: &Resolved, unit: &str, files: Option<&[String]>) -> (
     {
         cmd.env("CARGO_TARGET_DIR", unit_dir.join("target/gittem-check"));
     }
-    let out = cmd.output();
+    let out = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().and_then(|c| {
+        crate::hub::helpers::end_first(c.id());
+        c.wait_with_output()
+    });
     tr.ms = start.elapsed().as_millis() as u64;
     let out = match out {
         Ok(o) => o,

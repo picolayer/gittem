@@ -26,12 +26,20 @@ async fn tagged<F: std::future::Future>(id: u64, f: F) -> (u64, F::Output) {
     (id, f.await)
 }
 
+/// A list out of an answer, without copying it.
+fn taken(v: &mut Value) -> Vec<Value> {
+    match v.take() {
+        Value::Array(a) => a,
+        _ => Vec::new(),
+    }
+}
+
 /// A branch's runs from one head repository, back to `since` (at most 300 read).
 async fn branch_runs(gh: &GitHub, url: String, head_repo: String, since: i64) -> Vec<Value> {
     let mut out = Vec::new();
     for page in 1..=3 {
-        let Ok(v) = gh.get(&format!("{url}&per_page=100&page={page}")).await else { break };
-        let arr = v["workflow_runs"].as_array().cloned().unwrap_or_default();
+        let Ok(mut v) = gh.get(&format!("{url}&per_page=100&page={page}")).await else { break };
+        let arr = taken(&mut v["workflow_runs"]);
         let n = arr.len();
         let older = arr.last().and_then(|r| r["created_at"].as_str()).and_then(epoch).is_some_and(|t| t < since - 600);
         out.extend(arr.into_iter().filter(|r| r["head_repository"]["full_name"].as_str() == Some(head_repo.as_str())));
@@ -60,15 +68,15 @@ async fn window(gh: &GitHub, query: String, a: i64, b: i64) -> Result<Window, St
         let path = format!("/actions/runs?{query}created={range}&per_page=100&page={n}");
         async move { gh.get(&path).await }
     };
-    let first = page(1).await?;
+    let mut first = page(1).await?;
     let counted = first["total_count"].as_u64().unwrap_or(0) as usize;
     if counted > MAX_LISTED && b - a > MIN_WINDOW_S {
         return Ok(Window::Split(a + (b - a) / 2));
     }
-    let mut runs = first["workflow_runs"].as_array().cloned().unwrap_or_default();
+    let mut runs = taken(&mut first["workflow_runs"]);
     for n in 2..=counted.min(MAX_LISTED).div_ceil(100) {
-        let v = page(n).await?;
-        let arr = v["workflow_runs"].as_array().cloned().unwrap_or_default();
+        let mut v = page(n).await?;
+        let arr = taken(&mut v["workflow_runs"]);
         if arr.is_empty() {
             break;
         }

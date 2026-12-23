@@ -12,6 +12,7 @@ pub mod design;
 pub mod diag;
 pub mod edit;
 pub mod fresh;
+pub mod helpers;
 pub mod lifecycle;
 pub mod lsp;
 mod memory;
@@ -142,6 +143,7 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     watches::spawn_conflicts(hub.clone());
     watches::spawn(hub.clone());
     memory::spawn();
+    helpers::spawn(hub.clone());
     crate::branches::spawn(hub.clone());
     lifecycle::spawn_upkeep(hub.clone());
     lifecycle::spawn_auto_setup(hub.clone());

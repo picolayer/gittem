@@ -89,3 +89,21 @@ fn a_missing_pull_request_is_not_a_repository_an_app_cannot_see() {
     assert_eq!(denied(&error("FORBIDDEN", json!(["repository", "projectsV2"]))), Some("FORBIDDEN"));
     assert_eq!(denied(&json!({ "data": {} })), None);
 }
+
+#[test]
+fn keeps_what_is_read_and_drops_the_links() {
+    let mut v = json!({ "workflow_runs": [{
+        "id": 7, "html_url": "h", "jobs_url": "x", "node_id": "n", "head_commit": { "message": "m" },
+        "head_repository": { "full_name": "o/r", "keys_url": "x", "owner": { "login": "o" }, "description": "d" },
+        "pull_requests": [{ "number": 3, "url": "u", "head": { "sha": "s", "repo": { "id": 1, "url": "u" } } }],
+    }] });
+    super::slim(&mut v);
+    assert_eq!(
+        v,
+        json!({ "workflow_runs": [{
+            "id": 7, "html_url": "h", "head_commit": { "message": "m" },
+            "head_repository": { "full_name": "o/r" },
+            "pull_requests": [{ "number": 3, "url": "u", "head": { "sha": "s", "repo": { "id": 1 } } }],
+        }] })
+    );
+}

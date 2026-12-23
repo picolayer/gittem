@@ -3,10 +3,10 @@
 //! base, see `crate::diagnostics`) are ready before anyone asks.
 //!
 //! Type checkers with a watch mode (tsc) stay resident for the most recently active worktrees, so
-//! a check after an edit is incremental instead of a cold start; they hold gigabytes on a big
-//! project, so only `MAX_WARM` run at once and each stops after `WARM_IDLE` without edits.
+//! a check after an edit is incremental instead of a cold start. They hold gigabytes on a big
+//! project: each stops after `WARM_IDLE` without edits, and `super::helpers` limits their memory.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -20,7 +20,7 @@ use crate::diagnostics::{Diag, Report};
 
 /// Resident checkers at once (a worktree typically has one per language).
 const MAX_WARM: usize = 4;
-const WARM_IDLE: Duration = Duration::from_secs(20 * 60);
+const WARM_IDLE: Duration = Duration::from_secs(5 * 60);
 const MAX_CONCURRENT: usize = 2;
 /// How long a check waits for a resident checker's pass before running the tool itself.
 const WARM_WAIT: Duration = Duration::from_secs(180);
@@ -58,6 +58,8 @@ struct WarmOut {
 pub struct Diags {
     state: Mutex<HashMap<PathBuf, WtState>>,
     warm: Mutex<HashMap<(PathBuf, String), Warm>>,
+    /// Checkers that don't fit the memory budget: run once per check, not kept running.
+    too_big: Mutex<HashSet<(PathBuf, String)>>,
     running: Mutex<usize>,
     slots: Condvar,
 }
@@ -66,9 +68,44 @@ impl Diags {
     /// Stop every resident checker (the hub is stopping).
     pub fn stop_all(&self) {
         for (_, mut w) in self.warm.lock().unwrap().drain() {
-            let _ = w.child.kill();
+            super::helpers::stop(&mut w.child);
         }
         let _ = std::fs::remove_file(pid_file());
+    }
+
+    /// Stop the resident checkers that ended or that no edit has used for a while.
+    pub fn stop_idle(&self) {
+        self.stop_where(|w| w.shared.0.lock().unwrap().dead || w.last_used.elapsed() >= WARM_IDLE);
+    }
+
+    pub fn stop_pid(&self, pid: u32, too_big: bool) {
+        if too_big
+            && let Some(k) = self.warm.lock().unwrap().iter().find(|(_, w)| w.child.id() == pid).map(|(k, _)| k.clone())
+        {
+            self.too_big.lock().unwrap().insert(k);
+        }
+        self.stop_where(|w| w.child.id() == pid);
+    }
+
+    fn stop_where(&self, stop: impl Fn(&Warm) -> bool) {
+        let gone: Vec<Warm> = self.warm.lock().unwrap().extract_if(|_, w| stop(w)).map(|(_, w)| w).collect();
+        if gone.is_empty() {
+            return;
+        }
+        for mut w in gone {
+            super::helpers::stop(&mut w.child);
+        }
+        self.record_pids();
+    }
+
+    pub fn helpers(&self) -> Vec<super::helpers::Helper> {
+        let warm = self.warm.lock().unwrap();
+        let of = |w: &Warm| {
+            let out = w.shared.0.lock().unwrap();
+            let busy = !out.dead && (out.last.is_none() || out.current_start.is_some());
+            super::helpers::Helper { pid: w.child.id(), idle: w.last_used.elapsed(), busy }
+        };
+        warm.values().map(of).collect()
     }
 
     fn record_pids(&self) {
@@ -87,7 +124,7 @@ impl Diags {
 impl Drop for Diags {
     fn drop(&mut self) {
         for (_, mut w) in self.warm.lock().unwrap().drain() {
-            let _ = w.child.kill();
+            super::helpers::stop(&mut w.child);
         }
     }
 }
@@ -175,7 +212,7 @@ pub fn report(hub: &SharedHub, project: &str, wt: &Path, timeout: Duration) -> O
         None => true,
     };
     if need {
-        changed(hub, project, wt);
+        check(hub, project, wt, true);
     }
     let deadline = Instant::now() + timeout;
     loop {
@@ -195,6 +232,11 @@ fn dirty_since(wt: &Path, at_ms: u64) -> bool {
 /// A worktree's files changed: check it again (one check at a time per worktree; edits during a
 /// check queue one more).
 pub fn changed(hub: &SharedHub, project: &str, wt: &Path) {
+    check(hub, project, wt, false);
+}
+
+/// `asked`: an agent or a person waits for the result, so it runs even when memory is short.
+fn check(hub: &SharedHub, project: &str, wt: &Path, asked: bool) {
     let start = {
         let mut st = hub.diag.state.lock().unwrap();
         let s = st.entry(wt.to_path_buf()).or_insert_with(|| WtState {
@@ -218,12 +260,23 @@ pub fn changed(hub: &SharedHub, project: &str, wt: &Path) {
     );
     if start {
         let (hub, project, wt) = (hub.clone(), project.to_string(), wt.to_path_buf());
-        std::thread::spawn(move || run_loop(hub, project, wt));
+        std::thread::spawn(move || run_loop(hub, project, wt, asked));
     }
 }
 
-fn run_loop(hub: SharedHub, project: String, wt: PathBuf) {
+fn run_loop(hub: SharedHub, project: String, wt: PathBuf, asked: bool) {
     loop {
+        if !asked && let Some(why) = wait_for_memory(&hub) {
+            let mut st = hub.diag.state.lock().unwrap();
+            let s = st.get_mut(&wt).unwrap();
+            s.error = Some(why);
+            s.running = false;
+            // The next question about this worktree checks it.
+            s.stale = true;
+            drop(st);
+            hub.emit("diagnostics", &serde_json::json!({ "project": project, "worktree": wt }));
+            break;
+        }
         {
             let mut n = hub.diag.running.lock().unwrap();
             while *n >= MAX_CONCURRENT {
@@ -281,6 +334,19 @@ fn run_loop(hub: SharedHub, project: String, wt: PathBuf) {
             break;
         }
     }
+}
+
+/// Wait a little for memory to come free; why not, when it doesn't.
+fn wait_for_memory(hub: &SharedHub) -> Option<String> {
+    let mut why = None;
+    for _ in 0..12 {
+        why = super::helpers::short_of_memory(*hub.diag.running.lock().unwrap() > 0);
+        if why.is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(5));
+    }
+    why
 }
 
 fn errors(r: &Report) -> usize {
@@ -347,20 +413,23 @@ fn last_edit_ms(wt: &Path) -> u64 {
 /// it isn't running, and stopping the least recently used one past `MAX_WARM`).
 fn warm_result(hub: &SharedHub, wt: &Path, tool: &str, unit: &str, since_ms: u64) -> Option<Vec<Diag>> {
     let key = (wt.to_path_buf(), format!("{tool}\0{unit}"));
+    if hub.diag.too_big.lock().unwrap().contains(&key) {
+        return None;
+    }
     let shared = {
         let mut warm = hub.diag.warm.lock().unwrap();
         warm.retain(|_, w| {
-            let alive = !w.shared.0.lock().unwrap().dead && w.last_used.elapsed() < WARM_IDLE;
-            if !alive {
-                let _ = w.child.kill();
+            let dead = w.shared.0.lock().unwrap().dead;
+            if dead {
+                let _ = w.child.wait();
             }
-            alive
+            !dead
         });
         if !warm.contains_key(&key) {
             while warm.len() >= MAX_WARM {
                 let oldest = warm.iter().min_by_key(|(_, w)| w.last_used).map(|(k, _)| k.clone())?;
                 if let Some(mut w) = warm.remove(&oldest) {
-                    let _ = w.child.kill();
+                    super::helpers::stop(&mut w.child);
                 }
             }
             let w = start_warm(wt, tool, unit)?;
@@ -427,6 +496,7 @@ fn start_warm(wt: &Path, tool: &str, unit: &str) -> Option<Warm> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    super::helpers::end_first(child.id());
     let stdout = child.stdout.take()?;
     tracing::info!("diagnostics: {tool} --watch started in {}", wt.join(unit).display());
     let shared: Arc<(Mutex<WarmOut>, Condvar)> = Default::default();

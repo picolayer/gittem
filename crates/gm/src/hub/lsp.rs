@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use super::state::SharedHub;
 
-const IDLE: Duration = Duration::from_secs(20 * 60);
+const IDLE: Duration = Duration::from_secs(10 * 60);
 const MAX_SERVERS: usize = 3;
 
 #[derive(Debug, Clone, Serialize)]
@@ -122,9 +122,41 @@ impl Servers {
     pub fn stop_all(&self) {
         for (_, s) in self.slots.lock().unwrap().drain() {
             if let Some(mut srv) = s.server.lock().unwrap().take() {
-                let _ = srv.child.kill();
+                super::helpers::stop(&mut srv.child);
             }
         }
+    }
+
+    /// Stop the servers nobody has asked for a while.
+    pub fn stop_idle(&self) {
+        self.stop_where(|s| s.last_used.lock().unwrap().elapsed() > IDLE);
+    }
+
+    pub fn stop_pid(&self, pid: u32) {
+        // A server answering a question now holds its lock: it stays until the next look.
+        self.stop_where(|s| s.server.try_lock().is_ok_and(|x| x.as_ref().is_some_and(|x| x.child.id() == pid)));
+    }
+
+    fn stop_where(&self, stop: impl Fn(&Slot) -> bool) {
+        let gone: Vec<Arc<Slot>> = self.slots.lock().unwrap().extract_if(|_, s| stop(s)).map(|(_, s)| s).collect();
+        if gone.is_empty() {
+            return;
+        }
+        for s in gone {
+            if let Some(mut srv) = s.server.lock().unwrap().take() {
+                super::helpers::stop(&mut srv.child);
+            }
+        }
+        self.record_pids();
+    }
+
+    pub fn helpers(&self) -> Vec<super::helpers::Helper> {
+        let slots = self.slots.lock().unwrap();
+        let of = |s: &Arc<Slot>| {
+            let pid = s.server.try_lock().ok()?.as_ref()?.child.id();
+            Some(super::helpers::Helper { pid, idle: s.last_used.lock().unwrap().elapsed(), busy: false })
+        };
+        slots.values().filter_map(of).collect()
     }
 }
 
@@ -293,6 +325,7 @@ impl Server {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| format!("{}: {e}", bin.display()))?;
+        super::helpers::end_first(child.id());
         let stdin = child.stdin.take().unwrap();
         let rx = reader(child.stdout.take().unwrap());
         let mut s = Server { child, stdin, rx, seq: 0, kind, opened: Default::default() };
@@ -640,13 +673,6 @@ fn with_server<T>(
     };
     let slot = {
         let mut slots = hub.lsp.slots.lock().unwrap();
-        slots.retain(|_, s| {
-            let idle = s.last_used.lock().unwrap().elapsed() > IDLE;
-            if idle && let Some(mut srv) = s.server.lock().unwrap().take() {
-                let _ = srv.child.kill();
-            }
-            !idle
-        });
         let key = (root.to_path_buf(), unit.clone());
         if !slots.contains_key(&key) {
             while slots.len() >= MAX_SERVERS {
@@ -655,7 +681,7 @@ fn with_server<T>(
                     && let Some(s) = slots.remove(&k)
                     && let Some(mut srv) = s.server.lock().unwrap().take()
                 {
-                    let _ = srv.child.kill();
+                    super::helpers::stop(&mut srv.child);
                 }
             }
             let slot = Arc::new(Slot {

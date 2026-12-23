@@ -168,13 +168,13 @@ impl GitHub {
 
     /// Read `path` of the repository (`/actions/runs?per_page=100`).
     pub async fn get(&self, path: &str) -> Result<Value, String> {
-        self.read(path, path, Reuse::IfUnchanged).await.and_then(parse)
+        self.read(path, path, Reuse::IfUnchanged).await.and_then(parse_slim)
     }
 
     /// [`Self::get`] for what may be turned off or out of the accounts' reach: None then.
     pub async fn get_if_allowed(&self, path: &str) -> Result<Option<Value>, String> {
         match self.try_read(path, path, Reuse::IfUnchanged).await {
-            Ok(b) => parse(b).map(Some),
+            Ok(b) => parse_slim(b).map(Some),
             Err(Failed::Access(_)) => Ok(None),
             Err(e) => Err(e.to_string()),
         }
@@ -182,7 +182,7 @@ impl GitHub {
 
     /// [`Self::get`] for what can't change once it can be read, as `version` of it.
     pub async fn get_fixed(&self, path: &str, version: u64) -> Result<Value, String> {
-        self.read(path, &format!("{path}#{version}"), Reuse::Always).await.and_then(parse)
+        self.read(path, &format!("{path}#{version}"), Reuse::Always).await.and_then(parse_slim)
     }
 
     /// The jobs of a run: a finished attempt's don't change.
@@ -421,6 +421,35 @@ fn denied(v: &Value) -> Option<&str> {
 
 fn parse(body: Vec<u8>) -> Result<Value, String> {
     serde_json::from_slice(&body).map_err(|e| format!("GitHub: {e}"))
+}
+
+fn parse_slim(b: Vec<u8>) -> Result<Value, String> {
+    let mut v = parse(b)?;
+    slim(&mut v);
+    Ok(v)
+}
+
+/// Drop what nothing here reads from a REST answer. A list of runs repeats two whole repositories
+/// in each, with 40 links apiece: a month of a busy repository's runs took gigabytes.
+fn slim(v: &mut Value) {
+    match v {
+        Value::Array(a) => a.iter_mut().for_each(slim),
+        Value::Object(o) => {
+            o.retain(|k, _| {
+                k == "html_url" || !(k.ends_with("_url") || matches!(k.as_str(), "node_id" | "gravatar_id" | "_links"))
+            });
+            for (k, x) in o.iter_mut() {
+                if matches!(k.as_str(), "repository" | "head_repository" | "repo")
+                    && let Value::Object(r) = x
+                {
+                    r.retain(|k, _| matches!(k.as_str(), "id" | "name" | "full_name" | "default_branch" | "html_url"));
+                } else {
+                    slim(x);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn message(body: &[u8]) -> Option<String> {
