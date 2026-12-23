@@ -1,4 +1,4 @@
-//! `gm secrets`: sync, list, get, set, unset, trust, log and export.
+//! `gm secrets`: import, sync, list, get, set, unset, trust, log and export.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -16,6 +16,18 @@ use anyhow::{Context, Result, anyhow, bail};
 
 #[derive(clap::Subcommand)]
 pub enum Cmd {
+    /// Propose a .gittem/secrets.yaml from the script, .env.example or mapping you have today.
+    ///
+    /// Shell, Python, JavaScript and TypeScript scripts, JSON and YAML mappings of variables to
+    /// secret names, and .env.example files. gm reads the text only: it doesn't run a script,
+    /// ask the secret manager, or open a .env file, and says what it couldn't work out.
+    Import {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Write the proposal to .gittem/secrets.yaml instead of printing it (never over one that exists).
+        #[arg(long)]
+        write: bool,
+    },
     /// Fetch the stage's secrets from the source (e.g. AWS Secrets Manager) into the encrypted
     /// store on this machine. Other people's personal secrets are never fetched.
     Sync {
@@ -87,6 +99,7 @@ fn person_only(what: &str) -> Result<()> {
 
 pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
     match cmd {
+        Cmd::Import { files, write } => super::import::cli(root, &files, write),
         Cmd::Sync { stage, all, dry_run } => {
             let (p, from) = load_policy(root, detect_agent().is_some())?;
             let stages = if all {

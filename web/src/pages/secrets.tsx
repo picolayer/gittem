@@ -89,6 +89,8 @@ export function SecretsPage() {
         <EmptyState icon={KeyRoundIcon} title="No secrets set up here">
           Add <Mono>.gittem/secrets.yaml</Mono> to say where the project's
           secrets come from and what agents may use.{" "}
+          <Mono>gm secrets import</Mono> proposes one from the script that
+          writes your .env files today.{" "}
           <DocsLink path="guide/secrets.md">How</DocsLink>
         </EmptyState>
       ) : (

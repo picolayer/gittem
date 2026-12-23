@@ -24,6 +24,7 @@ mod audit;
 mod cli;
 mod database;
 mod env;
+mod import;
 mod protect;
 mod proxy;
 mod store;

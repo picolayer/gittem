@@ -883,6 +883,7 @@ Failing tests, against `origin/main` (from the base commit `16177ce`; `main` is 
 The project's secrets, synced from its secret manager into an encrypted store on this machine. Set up with `.gittem/secrets.yaml`; see [the guide](../guide/secrets.md).
 
 ```
+gm secrets import <FILE>... [--write]        propose a .gittem/secrets.yaml from your script, .env.example or mapping
 gm secrets sync [--stage <S>]... [--all]     fetch from the source (default: the default stage)
 gm secrets sync --dry-run                    only list the names each stage would get: reads no value, writes nothing
 gm secrets list [--stage <S>] [--json]       names per stage, never values
@@ -896,6 +897,8 @@ gm secrets export --out <FILE> [--stage <S>] write a 0600 env file for a program
 ```
 
 All take `--repo <PATH>` (default `.`).
+
+`import` reads shell, Python, JavaScript and TypeScript scripts, JSON and YAML mappings of variables to secret names, and `.env.example` files. It reads only their text: it runs nothing, asks no secret manager, and refuses a `.env` file. The proposal goes to stdout, and what it couldn't work out to stderr; `--write` puts it in `.gittem/secrets.yaml`, unless there is one. See [Moving off `.env` files](../guide/secrets.md#moving-off-env-files).
 
 ```
 $ gm secrets sync

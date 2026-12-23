@@ -213,8 +213,18 @@ gm recognizes an agent by `GITTEM_AGENT`, by the agent's own environment markers
 
 ## Moving off `.env` files
 
-1. Write `.gittem/secrets.yaml` to match how your current script names things: stage prefixes, CI-only tags, per-person secrets, per-app files.
-2. Compare: `gm secrets list` shows each name and where it came from.
+1. Let gm propose `.gittem/secrets.yaml` from what you have today:
+
+   ```sh
+   gm secrets import scripts/pull-env.sh            # prints the proposal, and what it couldn't work out
+   gm secrets import scripts/pull-env.sh --write    # writes .gittem/secrets.yaml, if there is none
+   gm secrets import .env.example web/.env.example  # only names: you add where they come from
+   ```
+
+   It reads shell, Python, JavaScript and TypeScript scripts, and JSON or YAML files that map variables to secret names. It follows calls to AWS Secrets Manager, the script's own functions around them, and loops over lists and mappings written in the script. From these it works out the stages, the region and profile, renamed secrets, one person's secrets, and which folder's `.env` gets which variable.
+
+   gm only reads the text. It never runs the script or fetches anything, and it refuses to open a `.env` file. A value written in the script is reported by its variable and line, not repeated. What gm can't work out is listed by line, so check those yourself: names built while the script runs, secrets found by listing, tags, and secret managers other than AWS.
+2. Compare: `gm secrets sync --dry-run` lists the names each stage would get, and `gm secrets list` shows each name and where it came from. gm syncs every secret that matches the naming rules, which can be more than your script wrote.
 3. Replace `make env && make dev` with `gm run -- make dev`. Docker Compose, Next.js, .NET and Python all read the process environment.
 4. A program that only reads a file (a compose `env_file:`, a generated settings file) can use `gm secrets export --out <file>` for now. It writes the file `0600`, logs the export, and should be deleted after use.
 5. Delete the old `.env` files.

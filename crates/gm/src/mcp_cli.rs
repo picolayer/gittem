@@ -48,6 +48,7 @@ pub const CLI: &[(&str, Agent)] = {
         ("diag", Tool("diagnostics")),
         ("down", Only("it undoes a person's setup; an agent asks before it runs it")),
         ("up", Only("it starts gittem for a person: the hub, a node and the repository's setup")),
+        ("secrets import", Only("it writes a first policy, once per repository, from files on this machine")),
         ("secrets sync", Only("it fetches secret values with a person's cloud credentials")),
         ("secrets list", Tool("secrets")),
         ("secrets get", Only(VALUES)),
