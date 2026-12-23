@@ -261,9 +261,6 @@ impl CodeIndex {
             }
             let p = &self.files[fi as usize];
             let syms: Vec<Sym> = self.symbols_of(fi as usize).collect();
-            // Most files of a common name are only counted: read when a line is shown.
-            let read = std::cell::OnceCell::new();
-            let text = || &**read.get_or_init(|| p.text());
             let mut linked = match (imports.get(fi as usize), def_file) {
                 (Some(Some(set)), Some(d)) => Some(
                     fi as usize == d
@@ -281,8 +278,8 @@ impl CodeIndex {
                 && linked != Some(false)
             {
                 let child = self.files[fi as usize].path.starts_with(&module_dir);
-                let text = text();
-                linked = Some(path.is_match(text) || child && up.is_match(text));
+                let text = p.text();
+                linked = Some(path.is_match(&text) || child && up.is_match(&text));
             }
             // A file with its own top-level definition of the name uses that one.
             if sym.container.is_none()
@@ -291,7 +288,6 @@ impl CodeIndex {
             {
                 linked = Some(false);
             }
-            let mut lines: Option<Vec<&str>> = None;
             for (line, col) in p.uses.of(name) {
                 let (line, col) = (line as usize, col as usize);
                 // Definitions of this name (this one, or another with the same name) aren't uses.
@@ -308,16 +304,13 @@ impl CodeIndex {
                 if all.len() >= 4 * limit.max(50) {
                     continue;
                 }
-                let ls = lines.get_or_insert_with(|| text().lines().collect());
-                let snippet = ls.get(line - 1).copied().unwrap_or("").trim().to_string();
-                let within = enclosing(&syms, line);
                 all.push(Reference {
                     path: p.path.clone(),
                     line,
                     col,
-                    snippet,
-                    in_symbol: within.and_then(|_| enclosing_name(&syms, line)),
-                    in_id: within.map(|s| s.id.to_string()),
+                    snippet: String::new(),
+                    in_symbol: None,
+                    in_id: None,
                     linked,
                 });
             }
@@ -336,6 +329,20 @@ impl CodeIndex {
             )
         });
         all.truncate(limit);
+        // Read only the files whose lines are shown. A file's lines are next to each other.
+        for of_file in all.chunk_by_mut(|a, b| a.path == b.path) {
+            let Some(&f) = self.by_path.get(&of_file[0].path) else { continue };
+            let text = self.files[f].text();
+            let lines: Vec<&str> = text.lines().collect();
+            let syms: Vec<Sym> = self.symbols_of(f).collect();
+            for r in of_file {
+                r.snippet = lines.get(r.line - 1).copied().unwrap_or("").trim().to_string();
+                if let Some(s) = enclosing(&syms, r.line) {
+                    r.in_symbol = enclosing_name(&syms, r.line);
+                    r.in_id = Some(s.id.to_string());
+                }
+            }
+        }
         (all, total, unlinked_n)
     }
 }
