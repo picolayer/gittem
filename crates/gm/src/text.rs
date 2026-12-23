@@ -47,6 +47,27 @@ pub fn command_line(words: &[String]) -> String {
     words.iter().map(quote).collect::<Vec<_>>().join(" ")
 }
 
+/// The word of `known` that `word` is probably a typo of, if one is close.
+pub fn nearest<'a>(word: &str, known: &[&'a str]) -> Option<&'a str> {
+    let plain = |s: &str| s.to_lowercase().replace(['-', ' '], "_").chars().take(64).collect::<Vec<char>>();
+    let w = plain(word);
+    let edits = |k: &str| {
+        let k = plain(k);
+        let mut row: Vec<usize> = (0..=k.len()).collect();
+        for (i, a) in w.iter().enumerate() {
+            let mut diagonal = std::mem::replace(&mut row[0], i + 1);
+            for (j, b) in k.iter().enumerate() {
+                let change = diagonal + usize::from(a != b);
+                diagonal = row[j + 1];
+                row[j + 1] = change.min(diagonal + 1).min(row[j] + 1);
+            }
+        }
+        row[k.len()]
+    };
+    let near = known.iter().map(|k| (edits(k), *k)).min_by_key(|(n, _)| *n);
+    near.filter(|(n, k)| *n <= 1 + k.len() / 4).map(|(_, k)| k)
+}
+
 /// A duration for people: `4.2 s`, or `3m07s` from a minute on.
 pub fn secs(s: f64) -> String {
     if s < 60.0 { format!("{s:.1} s") } else { format!("{}m{:02}s", (s / 60.0) as u64, (s % 60.0) as u64) }
@@ -409,6 +430,15 @@ mod tests {
         assert_eq!(words("# just a comment\nnpm ci"), ["npm ci"]);
         // Not a comment: inside a word, or quoted.
         assert_eq!(words("curl https://x.dev/a#frag 'b # c'"), ["curl https://x.dev/a#frag b # c"]);
+    }
+
+    #[test]
+    fn a_typo_finds_the_word_it_was() {
+        let known = ["source", "stages", "default_stage", "personal", "agents", "apps"];
+        for (typo, word) in [("agent", "agents"), ("Default-Stage", "default_stage"), ("persnal", "personal")] {
+            assert_eq!(nearest(typo, &known), Some(word));
+        }
+        assert_eq!((nearest("version", &known), nearest("", &known), nearest("x", &[])), (None, None, None));
     }
 
     #[test]

@@ -108,6 +108,9 @@ pub async fn run(a: UpArgs) -> anyhow::Result<()> {
         let agent = crate::secrets::detect_agent();
         match crate::secrets::load_policy(&root, agent.is_some()) {
             Ok((p, _)) => {
+                if agent.is_none() {
+                    crate::secrets::warn_about_policy(&root);
+                }
                 let stage = p.default_stage();
                 match crate::secrets::sync(&root, &p, std::slice::from_ref(&stage), agent).await {
                     Ok(r) => step(

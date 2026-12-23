@@ -255,6 +255,9 @@ pub fn run(root: &Path, args: &RunArgs) -> Result<i32> {
             return Err(e);
         }
     };
+    if agent.is_none() {
+        super::warn_about_policy(root);
+    }
     let stage = stage.clone().unwrap_or_else(|| p.default_stage());
     let typed = cmd.join(" ");
     // A shell may have put a value into the command, and the log and requests are shown to others.

@@ -99,6 +99,10 @@ fn person_only(what: &str) -> Result<()> {
 }
 
 pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
+    // `trust` refuses them itself.
+    if detect_agent().is_none() && !matches!(cmd, Cmd::Import { .. } | Cmd::Trust) {
+        super::warn_about_policy(root);
+    }
     match cmd {
         Cmd::Import { files, write } => super::import::cli(root, &files, write),
         Cmd::Sync { stage, all, dry_run } => {
@@ -246,7 +250,7 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
         Cmd::Trust => {
             person_only("gm secrets trust")?;
             let text = std::fs::read_to_string(root.join(POLICY_FILE)).context("no .gittem/secrets.yaml")?;
-            Policy::parse(&text)?;
+            Policy::parse_for_agents(&text)?;
             std::fs::create_dir_all(dir(root))?;
             crate::files::write_private(&dir(root).join("trusted-policy"), hash(&text).as_bytes())?;
             audit(root, &None, "trust", "", &hash(&text), 0, true);

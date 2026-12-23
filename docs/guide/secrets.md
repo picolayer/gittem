@@ -103,6 +103,8 @@ agents:
 
 gm refuses a policy with a key it doesn't know under `agents`, or a pattern that isn't one, rather than run without that rule.
 
+A section gm doesn't know, such as `agent:` for `agents:`, could be a rule for agents with a typo. Agents get no secrets until it is fixed. For people the policy keeps working without it, and `gm run`, `gm secrets` and `gm up` warn and name the nearest key gm knows.
+
 `personal` reads who you are from AWS. With IAM Identity Center, the caller's `UserId` ends in their email, which is lowercased with `@ . -` turned into `_`. A secret that matches a `personal` rule but belongs to someone else is never read.
 
 ## Protected secrets: use an API key without having it

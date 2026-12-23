@@ -561,7 +561,7 @@ Read by [`gm services`](cli.md#gm-services), `local_services`, `GET /api/local-s
 
 ## secrets.yaml
 
-The secrets policy: where secrets come from, how their names map to variables, and what agents may use. It holds no values. Unknown keys are ignored, except under `agents`, where they are errors, as are patterns that can't match. The [secrets guide](../guide/secrets.md) explains the rules for agents.
+The secrets policy: where secrets come from, how their names map to variables, and what agents may use. It holds no values. An unknown key at the top level stops agents, who get no secrets until it is fixed, and gives people a warning with the nearest known key. Unknown keys under `agents`, and patterns that can't match, are errors for everyone. Inside the other sections, unknown keys are ignored. The [secrets guide](../guide/secrets.md) explains the rules for agents.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|

@@ -359,3 +359,27 @@ fn a_command_is_shown_as_typed() {
     assert_eq!(shown(&["login", "wine dark; sea-41"]), "login '[secret:KEY]'");
     assert_eq!(shown(&["login", "wine", "dark;", "sea-41"]), "login [secret:KEY]");
 }
+
+/// Agents are refused a policy with a key gm doesn't know; people keep it, with a warning.
+#[test]
+fn a_misspelt_section_stops_agents_only() {
+    let text = "stages: [development]\nagent:\n  deny: ['PAY_*']\nversion: 1\n";
+    assert!(Policy::parse(text).is_ok());
+    let why = Policy::parse_for_agents(text).unwrap_err().to_string();
+    assert!(why.contains("`agent`, which gm doesn't know, did you mean `agents`?"), "{why}");
+    assert!(why.contains("the key `version`, which gm doesn't know") && why.matches("did you mean").count() == 1);
+    assert_eq!(Policy::unknown_keys("\"a\\u202e\": 1").len(), 1);
+    assert!(!Policy::unknown_keys("\"a\\u202e\": 1")[0].contains('\u{202e}'));
+    // Every key the reference lists is known.
+    let all = "source: {}\nstages: []\ndefault_stage: a\nnaming: {}\nskip_tags: {}\npersonal: []\n\
+               cross_stage: {}\nvalues: {}\napps: []\nagents: {}\n";
+    assert_eq!(Policy::unknown_keys(all), Vec::<String>::new());
+    assert!(Policy::parse_for_agents(all).is_ok() && Policy::unknown_keys("").is_empty());
+
+    let root = std::env::temp_dir().join(format!("gm-misspelt-{}", std::process::id()));
+    std::fs::create_dir_all(root.join(".gittem")).unwrap();
+    std::fs::write(root.join(POLICY_FILE), text).unwrap();
+    assert!(super::load_policy(&root, false).is_ok());
+    assert_eq!(super::policy_warnings(&root).len(), 2);
+    let _ = std::fs::remove_dir_all(&root);
+}

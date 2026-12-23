@@ -242,6 +242,31 @@ impl Policy {
         }
         Ok(p)
     }
+    /// As agents use it: a key gm doesn't know is refused too, since it can be a rule for them
+    /// with a typo, such as `agent:`.
+    fn parse_for_agents(text: &str) -> Result<Policy> {
+        let p = Policy::parse(text)?;
+        let unknown = Policy::unknown_keys(text);
+        if !unknown.is_empty() {
+            bail!("agents get no secrets until it is fixed: {}", unknown.join("; "));
+        }
+        Ok(p)
+    }
+    /// The top-level keys gm doesn't know, each with the nearest one it does.
+    pub fn unknown_keys(text: &str) -> Vec<String> {
+        use serde_yaml_ng::Value;
+        let Ok(Value::Mapping(here)) = serde_yaml_ng::from_str(text) else { return Vec::new() };
+        let Ok(Value::Mapping(all)) = serde_yaml_ng::to_value(Policy::default()) else { return Vec::new() };
+        let known: Vec<&str> = all.keys().filter_map(Value::as_str).collect();
+        let strange = here.keys().filter(|k| !k.as_str().is_some_and(|k| known.contains(&k)));
+        strange
+            .map(|k| {
+                let k = k.as_str().map(crate::text::visible).unwrap_or_else(|| "(not a name)".into());
+                let hint = crate::text::nearest(&k, &known).map(|n| format!(", did you mean `{n}`?"));
+                format!("{POLICY_FILE} has the key `{k}`, which gm doesn't know{}", hint.unwrap_or_default())
+            })
+            .collect()
+    }
     pub fn default_stage(&self) -> String {
         self.default_stage.clone().or_else(|| self.stages.first().cloned()).unwrap_or_else(|| "development".into())
     }
@@ -308,8 +333,8 @@ fn reviewed_policy(root: &Path) -> Option<(String, String)> {
 
 pub fn load_policy(root: &Path, agent: bool) -> Result<(Policy, PolicyFrom)> {
     let working = std::fs::read_to_string(root.join(POLICY_FILE)).ok();
-    let parse = Policy::parse;
     if agent {
+        let parse = Policy::parse_for_agents;
         if let Some(w) = &working
             && trusted_hash(root).as_deref() == Some(&hash(w))
         {
@@ -329,9 +354,23 @@ pub fn load_policy(root: &Path, agent: bool) -> Result<(Policy, PolicyFrom)> {
             } else {
                 PolicyFrom::Working
             };
-            Ok((parse(&w)?, from))
+            Ok((Policy::parse(&w)?, from))
         }
         None => bail!("no .gittem/secrets.yaml here: see https://gittem.com/docs/guide/secrets/"),
+    }
+}
+
+/// What a person should know about the checkout's policy. It keeps working for them, without what
+/// the key was for; agents are refused.
+pub fn policy_warnings(root: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(root.join(POLICY_FILE)).unwrap_or_default();
+    Policy::unknown_keys(&text)
+}
+
+/// Say it at a terminal.
+pub fn warn_about_policy(root: &Path) {
+    for w in policy_warnings(root) {
+        eprintln!("warning: {w} It is ignored, and agents get no secrets from this copy.");
     }
 }
 
