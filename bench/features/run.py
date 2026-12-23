@@ -33,6 +33,7 @@ Checks (see README.md for what each one asserts):
             said of the repository's own history or of timestamped migrations
   generate  two generators planted, one reading the other's output: run in order, only when a
             change needs them, named when stale or edited by hand, the tree put back by a check
+  build-caches  the caches of the repository's tools against the files git tracks, and nothing turned on
   ready     whether open pull requests are ready to merge (AS16; GitHub, read-only)
   failures  whether failing tests are the change's (AS12; GitHub Actions, read-only)
 
@@ -66,7 +67,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env-import", "references", "deploys", "migrations", "generate", "ready", "failures"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env-import", "references", "deploys", "migrations", "generate", "build-caches", "ready", "failures"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -1246,6 +1247,45 @@ def check_setup(gm, work, name, r):
     }
 
 
+# A file that marks each tool `gm cache builds` knows.
+CACHE_MARKS = {
+    "sccache": r"Cargo\.toml", "ccache": r"CMakeLists\.txt", "go": r"go\.mod", "gradle": r"gradlew|settings\.gradle(\.kts)?",
+    "maven": r"pom\.xml", "nuget": r".*\.(cs|fs|vb)proj", "bazel": r"MODULE\.bazel|WORKSPACE(\.bazel)?",
+    "turborepo": r"turbo\.jsonc?", "nx": r"nx\.json", "pnpm": r"pnpm-lock\.yaml", "npm": r"package-lock\.json",
+    "yarn": r"yarn\.lock", "bun": r"bun\.lockb?", "uv": r"uv\.lock",
+}
+CACHE_SKIP = {"vendor", "third_party", "third-party", "testdata", "fixtures", "test-fixtures", "__fixtures__", "__tests__"}
+
+
+def check_build_caches(gm, work, name, r):
+    """The caches `gm cache builds` lists: one for every tool whose files git tracks, none for
+    another, advice exactly where a cache isn't shared, and nothing written or turned on."""
+    src = pristine(work, name, r)
+    run = work / "run" / STAMP / name / "build-caches"
+    co = run / "co"
+    run.mkdir(parents=True, exist_ok=True)
+    sh(["git", "clone", "-q", "--shared", str(src), str(co)])
+    user = run / "user"
+    user.mkdir()
+    env = dict(os.environ, HOME=str(user), GITTEM_HOME=str(run / "home"), GITTEM_HUB="http://127.0.0.1:9", RUST_LOG="warn")
+    for k in ("RUSTC_WRAPPER", "TURBO_CACHE_DIR", "NX_CACHE_DIRECTORY", "UV_NO_CACHE"):
+        env.pop(k, None)
+    t0 = time.time()
+    caches = json.loads(sh([gm, "cache", "builds", "--json"], cwd=co, env=env))["caches"]
+    ms = round((time.time() - t0) * 1000)
+    files = [f.split("/") for f in git(co, "ls-files").splitlines()]
+    files = [f[-1] for f in files if not CACHE_SKIP & set(f)]
+    want = sorted(t for t, rx in CACHE_MARKS.items() if any(re.fullmatch(rx, f) for f in files))
+    got = sorted(c["tool"] for c in caches)
+    advice = [c["tool"] for c in caches if bool(c.get("fix")) == (c["state"] == "on")]
+    left = git(co, "status", "--porcelain").strip() or (run / "home/build-cache").exists()
+    return {
+        "repo": name, "tools": {c["tool"]: c["state"] for c in caches}, "missing": sorted(set(want) - set(got)),
+        "extra": sorted(set(got) - set(want)), "advice_wrong": advice, "left_something": bool(left), "ms": ms,
+        "pass": want == got and not advice and not left,
+    }
+
+
 def check_code(gm, work, name, r):
     """The rules of code-rules.yml as a repository's own sgconfig.yml: what `gm check --all` finds, and
     what `ast-grep scan` does, outside the folders gm never checks. Times are medians of three."""
@@ -2040,6 +2080,13 @@ def md_summary(results):
                      f"{'' if not x['parse_errors'] else ' (**' + str(x['parse_errors']) + ' errors**)'} | {run} | {hooks} | "
                      f"{x['plan_ms'][0]} / {x['plan_ms'][1]} ms | {'yes' if x['pass'] else '**no**'} |")
         L.append("")
+    bc = [x for x in results.get("build_caches", []) if x]
+    if bc:
+        L += ["### Build caches", "", "| repo | caches found | missed | not there | time | pass |", "|---|---|---|---|---|---|"]
+        for x in bc:
+            found = ", ".join(f"{t} ({s})" for t, s in x["tools"].items()) or "none"
+            L.append(f"| {x['repo']} | {found} | {', '.join(x['missing'])} | {', '.join(x['extra'])} | {x['ms']} ms | {'yes' if x['pass'] else '**no**'} |")
+        L.append("")
     st = [x for x in results.get("setup", []) if x]
     if st:
         L += ["### Setup that has stopped working", "", "| repo | planted faults reported | healthy twins reported | its own setup | wrong | pass |", "|---|---|---|---|---|---|"]
@@ -2151,7 +2198,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env_import", "references", "deploys", "migrations", "generate", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env_import", "references", "deploys", "migrations", "generate", "build_caches", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -2175,7 +2222,7 @@ def main():
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
     results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "code": [], "incidents": [], "notes": [], "dropped": [], "ci": [], "env_import": [], "references": [],
-               "deploys": [], "migrations": [], "generate": [], "forge": [], "errors": []}
+               "deploys": [], "migrations": [], "generate": [], "build_caches": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
     free = list(ports)
@@ -2238,6 +2285,8 @@ def main():
             steps.append(("generate", lambda p: check_generate(gm, work, name, r)))
         if "migrations" in feats and name in MIGRATIONS:
             steps.append(("migrations", lambda p: check_migrations(gm, work, name, r, p)))
+        if "build-caches" in feats:
+            steps.append(("build_caches", lambda p: check_build_caches(gm, work, name, r)))
         fz = [f for f in ("ready", "failures") if f in feats]
         if fz and r.get("forge"):
             steps.append(("forge", lambda p: check_forge(gm, work, name, r, p, fz)))

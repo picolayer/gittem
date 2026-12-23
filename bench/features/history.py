@@ -99,6 +99,12 @@ def headline(feature, x):
             "run": x.get("run", 0),
             "parse_errors": x.get("parse_errors", 0),
         }
+    if feature == "build_caches":
+        return {
+            "tools": len(x.get("tools") or {}),
+            "wrong": len(x.get("missing") or []) + len(x.get("extra") or []) + len(x.get("advice_wrong") or []),
+            "answer_ms": x.get("ms"),
+        }
     if feature == "setup":
         return {
             "planted": x.get("planted", 0),
@@ -227,6 +233,11 @@ VIEWS = {
         ("drafts parsed", lambda s: f"{s['parsed']}"),
         ("parse errors", lambda s: f"{s['parse_errors']}"),
     ]),
+    "build_caches": ("Build caches of a repository's tools", [
+        ("caches found", lambda s: f"{s['tools']}"),
+        ("wrong", lambda s: f"{s['wrong']}"),
+        ("answer time", lambda s: f"{s['answer_ms']} ms"),
+    ]),
     "setup": ("Setup that has stopped working", [
         ("planted faults reported", lambda s: f"{s['reported']} of {s['planted']}"),
         ("found in the repositories themselves", lambda s: f"{s['alarms']}"),
@@ -294,6 +305,7 @@ CHARTS = {
     "resources": ("Possible mistakes per 1,000 commands (lower is better)",
                   lambda s: round(1000 * (s["possible_misses"] + s["possible_false_alarms"]) / s["commands"], 1), "{:g}", None),
     "own_checks": ("Checks found in the first {base} repositories (higher is better)", lambda s: s["base"]["found"], "{:g}", None),
+    "build_caches": ("Caches read wrong (lower is better)", lambda s: s["wrong"], "{:g}", None),
     "setup": ("Planted faults reported (higher is better)", lambda s: pct(s["reported"], s["planted"]), "{:g}%", 100),
     "ci": ("Planted gaps in CI found", lambda s: pct(s["planted"], s["of"]), "{:g}%", 100),
     "env_import": ("Variables missed, false proposals and crashes (none is right)", lambda s: s["wrong"], "{:g}", 10),

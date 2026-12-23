@@ -21,7 +21,7 @@ python3 bench/features/history.py                   # add the new runs to the hi
 | option | what it does |
 |---|---|
 | `--repo NAME` | Only this repository. Repeatable. |
-| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `own-checks`, `setup`, `rules`, `code`, `incidents`, `notes`, `dropped`, `ci`, `env-import`, `references`, `deploys`, `ready`, `failures`. Repeatable. |
+| `--feature F` | Only this check: `breaks`, `effects`, `resources`, `latency`, `routes`, `own-checks`, `setup`, `rules`, `code`, `incidents`, `notes`, `dropped`, `ci`, `env-import`, `references`, `deploys`, `build-caches`, `ready`, `failures`. Repeatable. |
 | `--gm-commit SHA` | The commit `--gm` was built from, for the history. A binary inside this checkout is recorded as `HEAD`, with `+` when the tree has changes. |
 | `--gm PATH` | The `gm` binary to drive. |
 | `--work DIR` | Where clones and checkouts go (default `$GM_FEATURES_DIR`, else `$TMPDIR/gm-features`). Each run gets its own `run/<time>/` folder; clones under `src/` are reused. |
@@ -50,6 +50,8 @@ python3 bench/features/history.py                   # add the new runs to the hi
 **`own-checks`.** The checks the repository already runs (R11). In a shared clone with a one-line change to its README, `gm check` without a checks file lists them with `kind: command` drafts. `gm verify --plan` must add the pre-commit hooks on the changed files when the repository has them and no workflow runs them. Then the drafts are pasted into `.gittem/checks.yaml`: every one must parse, and the next plan must run each once (or CI already runs the same command), with the pre-commit hooks not run twice. Nothing is run: both are plans.
 
 **`setup`.** Setup that has silently stopped working. `gm context check` runs on a shared clone as it is: any path it says no file matches must match none for `git ls-files` either. Then three faults are planted (a Claude rule for a folder that isn't there, one that uses Cursor's `globs:`, and a `core.hooksPath` that names a missing folder) next to healthy twins (a Claude rule for a real folder, a Cursor rule with `globs:`, and a full set of hooks). Each fault must be reported, and none of the twins. No hook is run.
+
+**`build-caches`.** The compile and package caches of a repository's tools. `gm cache builds` must list one for every tool whose files git tracks (`Cargo.toml`, `go.mod`, `pnpm-lock.yaml`…, outside vendored code and test data) and no other, with advice exactly where a cache isn't shared between worktrees. It must leave the checkout as it was and turn nothing on.
 
 **`rules`.** A rule switched on in old code. In a shared clone, a check forbids `TODO` and `FIXME`; the violations `gm check --record` writes per file must equal a scan of our own over the tracked text files. Recorded, the repository must pass. One more in a file must fail with that file only, none left in it must fail until `--shrink` lowers the count, and then pass. A second check whose path has a typo must be named as checking nothing, a wrong `invalid` example must fail the rule, and a `change_together` rule must stay quiet until a file is added without its pair.
 
