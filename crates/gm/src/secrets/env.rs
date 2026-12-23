@@ -163,6 +163,9 @@ pub struct RunArgs {
     /// Agents: a secret that needs a person's approval; waits for the answer.
     #[arg(long, value_name = "NAME", value_delimiter = ',')]
     ask: Vec<String>,
+    /// Give the command only this secret, and fail when it can't have it. Repeat for more.
+    #[arg(long, value_name = "NAME", value_delimiter = ',')]
+    only: Vec<String>,
     /// Also put the variables in a file, for programs that only read .env files: $GITTEM_ENV_FILE,
     /// and a link to it at PATH. It is outside the repository and removed when the command ends.
     /// E.g. gm run --env-file .env.local -- pnpm dev
@@ -184,10 +187,35 @@ fn no_values(root: &Path, stages: &[String], line: &str) -> String {
     stages.iter().fold(line.to_string(), |l, s| Redactor::new(&read(s)).text(&l))
 }
 
-/// Run a command with the stage's secrets in its environment. Agents: only stages and commands
-/// the reviewed policy allows, denied names left out, output redacted.
+/// Leave a command only the secrets in `only`, and refuse one that can't be given: a program that
+/// names what it needs is told why it didn't get it, instead of failing later without it.
+pub(super) fn narrow(set: &mut Given, only: &[String], stage: &str) -> Result<()> {
+    if only.is_empty() {
+        return Ok(());
+    }
+    // One database can be under several names.
+    let has = |d: &Database, n: &str| d.name().split(", ").any(|x| x == n);
+    for n in only {
+        if set.waiting.contains_key(n) {
+            bail!("{n} needs a person's approval ({POLICY_FILE}, agents.approve): gm run --ask {n}");
+        }
+        let given = set.items.contains_key(n) || set.databases.iter().any(|d| has(d, n));
+        if !given {
+            bail!("no {n} in {stage} here, or it is withheld from agents (see `gm secrets list`)");
+        }
+    }
+    set.items.retain(|n, _| only.contains(n));
+    // A placeholder can be in a variable of another name.
+    set.protected.retain(|p| set.items.values().any(|i| i.value.contains(&p.placeholder)));
+    set.databases.retain(|d| only.iter().any(|n| has(d, n)));
+    set.waiting.clear();
+    Ok(())
+}
+
+/// Run a command with the stage's secrets in its environment, or `only` some of them. Agents: only
+/// stages and commands the reviewed policy allows, denied names left out, output redacted.
 pub fn run(root: &Path, args: &RunArgs) -> Result<i32> {
-    let RunArgs { stage, redact, ask: wanted, env_file, command: cmd } = args;
+    let RunArgs { stage, redact, ask: wanted, only, env_file, command: cmd } = args;
     let agent = detect_agent();
     let (p, from) = match load_policy(root, agent.is_some()) {
         Ok(x) => x,
@@ -231,6 +259,10 @@ pub fn run(root: &Path, args: &RunArgs) -> Result<i32> {
             approved.extend(names);
             set = env_for(root, &p, &stage, &cwd, Some(&approved))?;
         }
+    }
+    if let Err(e) = narrow(&mut set, only, &stage) {
+        audit(root, &agent, "run", &stage, &line, 0, false);
+        return Err(e);
     }
     let Given { mut items, app, withheld, protected, databases, waiting, notes } = set;
     if items.is_empty() && withheld == 0 && waiting.is_empty() {

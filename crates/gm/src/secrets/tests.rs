@@ -216,3 +216,29 @@ fn what_needs_approval_is_held_back_under_every_name() {
     // People aren't asked.
     assert_eq!(env::given(all, &p, "development", "", None).items.len(), 4);
 }
+
+/// `gm run --only`: the names asked for and nothing else, or why not.
+#[test]
+fn a_command_can_be_given_only_some_secrets() {
+    let item = |v: &str| Item { value: v.into(), from: "x".into(), kind: "stage".into() };
+    let items: BTreeMap<String, Item> =
+        [("API_KEY", "key-1"), ("MAIL_KEY", "key-2"), ("PAYMENTS_KEY", "key-3"), ("ASK_KEY", "key-4")]
+            .map(|(k, v)| (k.to_string(), item(v)))
+            .into();
+    let p = Policy {
+        agents: serde_yaml_ng::from_str("{deny: ['PAYMENTS_*'], approve: [{name: ASK_KEY}]}").unwrap(),
+        ..policy()
+    };
+    let nobody = std::collections::BTreeSet::new();
+    let run = |only: &[&str]| {
+        let mut set = super::env::given(items.clone(), &p, "development", "", Some(&nobody));
+        let only: Vec<String> = only.iter().map(|s| s.to_string()).collect();
+        super::env::narrow(&mut set, &only, "development").map(|()| set.items.into_keys().collect::<Vec<_>>())
+    };
+    assert_eq!(run(&[]).unwrap(), ["API_KEY", "MAIL_KEY"]);
+    assert_eq!(run(&["MAIL_KEY"]).unwrap(), ["MAIL_KEY"]);
+    let why = |only: &[&str]| run(only).unwrap_err().to_string();
+    assert!(why(&["MAIL_KEY", "PAYMENTS_KEY"]).contains("withheld"));
+    assert!(why(&["NO_SUCH"]).contains("no NO_SUCH"));
+    assert!(why(&["ASK_KEY"]).contains("approval"));
+}

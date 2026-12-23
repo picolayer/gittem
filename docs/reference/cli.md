@@ -911,7 +911,7 @@ Run commands with them: gm run -- <command>   (stored encrypted, key in the keyc
 Run a command with the project's secrets as environment variables: the stage's set, or an app's set when run inside that app's folder. The exit code is the command's.
 
 ```
-gm run [--stage <S>] [--redact] [--ask <NAME>]... -- <command> [args...]
+gm run [--stage <S>] [--redact] [--ask <NAME>]... [--only <NAME>]... -- <command> [args...]
 ```
 
 | Flag | Meaning |
@@ -919,6 +919,7 @@ gm run [--stage <S>] [--redact] [--ask <NAME>]... -- <command> [args...]
 | `--stage <S>` | Stage (default: `default_stage` in the policy) |
 | `--redact` | Show each secret value in the output as `[secret:NAME]` (always on for agents, and in jobs, services and worktree setup steps, whose output is kept) |
 | `--ask <NAME>` | For agents: also use this secret, which [needs a person's approval](../guide/secrets.md#ask-a-person-first). Waits up to 100 seconds for the answer. Repeat it or separate names with commas |
+| `--only <NAME>` | Give the command this secret and no other. Fails, and runs nothing, when the command can't have it. Repeat it or separate names with commas |
 | `--env-file [<PATH>]` | Also put the variables in a file only you can read, outside the repository, for programs that read only files. `GITTEM_ENV_FILE` says where it is, and `<PATH>` becomes a link to it. Both are removed when the command ends, also if gm is killed. Without a path, put `--` before the command. See [the guide](../guide/secrets.md#programs-that-only-read-a-file) |
 
 For agents, `gm run` uses the policy as merged on the default branch. It refuses stages outside `agents.stages` and commands outside `agents.commands`, leaves out names matching `agents.deny`, and logs every use. The command also gets `GITTEM_SECRETS_STAGE`. A database under `agents.databases` is reached through gm, on a port of this machine. Names under `agents.proxy` hold a placeholder, and the command gets `HTTPS_PROXY` and certificate variables (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS` and others) for gm's [secrets proxy](../guide/secrets.md#protected-secrets-use-an-api-key-without-having-it).
