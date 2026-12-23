@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
@@ -113,7 +113,7 @@ pub struct ConflictReport {
     pub migrations: Vec<migrations::Clash>,
     /// Per piece of work, the names its added lines use and define.
     #[serde(skip)]
-    pub uses: HashMap<String, std::sync::Arc<Uses>>,
+    pub uses: HashMap<String, Arc<Uses>>,
     pub computed_at: u64,
     pub duration_ms: u64,
 }
@@ -134,8 +134,8 @@ struct Diff {
     /// from the old side to the new.
     moves: HashMap<String, Vec<(u32, u32, u32, u32)>>,
     /// What its removed lines define (and its added lines don't again), and what its added lines
-    /// use and define.
-    names: Uses,
+    /// use and define. Shared with the report.
+    names: Arc<Uses>,
     /// The database migrations it adds, and those it deletes.
     migrations: crate::migrations::Change,
 }
@@ -216,7 +216,7 @@ fn parse_hunks(diff: &str, into: &mut Diff) {
             body.push_str(l);
             body.push('\n');
             if let Some(f) = &file {
-                into.names.read(f, l, line, &block);
+                Arc::make_mut(&mut into.names).read(f, l, line, &block);
             }
             if breaks::top_level(&l[1..]) {
                 block = l[1..].to_string();
@@ -227,7 +227,7 @@ fn parse_hunks(diff: &str, into: &mut Diff) {
         }
     }
     flush(into, &file, new_file, &mut cur, &mut body);
-    into.names.settle();
+    Arc::make_mut(&mut into.names).settle();
 }
 
 /// A new file's lines, read as a diff that adds them all. Binary and large files are skipped.
@@ -446,10 +446,11 @@ pub fn signature(wts: &[Worktree], pulls: &[ChangeRequest]) -> String {
 }
 
 /// Diffs reused while their work hasn't moved: (id, signature) → diff.
-type DiffCache = HashMap<String, (String, Diff)>;
+type DiffCache = HashMap<String, (String, Arc<Diff>)>;
 static CACHE: Mutex<Option<HashMap<String, DiffCache>>> = Mutex::new(None);
 /// What each work's target changed since its merge base, in its files.
-static BASE_CACHE: Mutex<Option<HashMap<String, HashMap<String, Diff>>>> = Mutex::new(None);
+type BaseCache = HashMap<String, Arc<Diff>>;
+static BASE_CACHE: Mutex<Option<HashMap<String, BaseCache>>> = Mutex::new(None);
 
 /// `defined` says how many definitions of a name the project has: a removal is only flagged for
 /// a name defined once, so a common method name isn't mistaken for another's.
@@ -560,7 +561,7 @@ pub fn compute(
 
     // Diff each against its merge base (cached while unchanged), a few at a time.
     let next = Mutex::new(0usize);
-    let out: Mutex<Vec<Option<Diff>>> = Mutex::new(vec![None; items.len()]);
+    let out: Mutex<Vec<Option<Arc<Diff>>>> = Mutex::new(vec![None; items.len()]);
     std::thread::scope(|sc| {
         let (next, out, items, cache_ro, targets) = (&next, &out, &items, &cache, &targets);
         for _ in 0..3 {
@@ -626,20 +627,20 @@ pub fn compute(
                                 // The names it uses: an agent's new module stays untracked until it
                                 // commits, and is where it starts using what other work removes.
                                 if k < MAX_UNTRACKED_READ {
-                                    read_new_file(&it.dir.join(f), f, &mut d.names);
+                                    read_new_file(&it.dir.join(f), f, Arc::make_mut(&mut d.names));
                                 }
                             }
-                            d.names.settle();
+                            Arc::make_mut(&mut d.names).settle();
                         }
                     }
                     d.migrations =
                         migrations::read(&it.dir, it.from_head.as_deref(), d.merge_base.as_deref(), &d.added);
-                    out.lock().unwrap()[i] = Some(d);
+                    out.lock().unwrap()[i] = Some(Arc::new(d));
                 }
             });
         }
     });
-    let diffs: Vec<Diff> = out.into_inner().unwrap().into_iter().map(|d| d.unwrap_or_default()).collect();
+    let diffs: Vec<Arc<Diff>> = out.into_inner().unwrap().into_iter().map(|d| d.unwrap_or_default()).collect();
     cache.clear();
     for (it, d) in items.iter().zip(&diffs) {
         cache.insert(it.work.id.clone(), (it.sig.clone(), d.clone()));
@@ -668,7 +669,7 @@ pub fn compute(
         .collect();
     let mut base_cache = BASE_CACHE.lock().unwrap().get_or_insert_default().remove(project).unwrap_or_default();
     let next = Mutex::new(0usize);
-    let out: Mutex<Vec<Option<Diff>>> = Mutex::new(vec![None; items.len()]);
+    let out: Mutex<Vec<Option<Arc<Diff>>>> = Mutex::new(vec![None; items.len()]);
     std::thread::scope(|sc| {
         let (next, out, keys, diffs, cache) = (&next, &out, &keys, &diffs, &base_cache);
         for _ in 0..3 {
@@ -698,12 +699,12 @@ pub fn compute(
                         acc.added.extend(part.added);
                         acc.moves.extend(part.moves);
                     }
-                    out.lock().unwrap()[i] = Some(acc);
+                    out.lock().unwrap()[i] = Some(Arc::new(acc));
                 }
             });
         }
     });
-    let base_diffs: Vec<Option<Diff>> = out.into_inner().unwrap();
+    let base_diffs: Vec<Option<Arc<Diff>>> = out.into_inner().unwrap();
     base_cache.clear();
     for (k, d) in keys.iter().zip(&base_diffs) {
         if let (Some(k), Some(d)) = (k, d) {
@@ -736,9 +737,10 @@ pub fn compute(
     // Every work's ranges in its target's current line numbers, so two branches started from
     // different points compare like with like.
     let diffs: Vec<Diff> = diffs
-        .into_iter()
+        .iter()
         .zip(&base_diffs)
-        .map(|(mut d, bd)| {
+        .map(|(d, bd)| {
+            let mut d = Diff::clone(d);
             if let Some(bd) = bd {
                 for (f, ranges) in d.files.iter_mut() {
                     if let Some(m) = bd.moves.get(f) {
@@ -852,8 +854,7 @@ pub fn compute(
     let breaks = breaks::find(&ids, &diffs, defined);
     let twins = breaks::twins(&ids, &diffs, defined);
     let migrations = migrations::find(root, &ids, &diffs, &target_sha);
-    let uses =
-        items.iter().zip(&diffs).map(|(it, d)| (it.work.id.clone(), std::sync::Arc::new(d.names.clone()))).collect();
+    let uses = items.iter().zip(&diffs).map(|(it, d)| (it.work.id.clone(), d.names.clone())).collect();
 
     work.sort_by_key(|w| (std::cmp::Reverse(w.base_conflicts.len()), !w.active, w.main));
     CACHE.lock().unwrap().get_or_insert_default().insert(project.to_string(), cache);
