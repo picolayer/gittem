@@ -16,6 +16,7 @@ import { api } from "@/api/client"
 import { useHub } from "@/api/store"
 import type { Resource, ResourceLease } from "@/api/types"
 import { useApi } from "@/api/use-api"
+import { BuildCachesSection } from "@/components/app/build-caches"
 import { CopyBlock } from "@/components/app/copy"
 import {
   DocsLink,
@@ -344,6 +345,8 @@ export function ResourcesPage() {
           <ResourceCard key={r.name} r={r} onDone={res.reload} />
         ))}
       </div>
+
+      <BuildCachesSection version={version} />
 
       <SectionTitle className="mt-2">How this works</SectionTitle>
       <p className="max-w-3xl text-xs leading-relaxed text-muted-foreground">

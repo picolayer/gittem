@@ -1,5 +1,6 @@
 import { getToken } from "./token"
 import type {
+  BuildCaches,
   InboxAction,
   InboxItem,
   AgentMode,
@@ -586,6 +587,14 @@ export const api = {
   resourceAction: (name: string, action: "start" | "stop") =>
     request<{ text: string }>(`/api/resources/${q(name)}/${action}`, {
       method: "POST",
+    }),
+  buildCaches: () =>
+    request<BuildCaches>(scoped("/api/cache/builds", currentProject)),
+  /** For the person, in every repository; a repository can still refuse. */
+  switchBuildCache: (tool: string, on: boolean) =>
+    request<{ text: string }>(scoped("/api/cache/builds", currentProject), {
+      method: "POST",
+      body: JSON.stringify({ tool, on }),
     }),
   removeWatch: (id: string) =>
     request<{ removed: string }>(`/api/watches/${q(id)}`, { method: "DELETE" }),

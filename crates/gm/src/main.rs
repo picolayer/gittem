@@ -7,6 +7,7 @@
 mod ast;
 mod basemove;
 mod branches;
+mod build_cache;
 mod changelog;
 mod checks;
 mod ciescapes;
@@ -580,6 +581,7 @@ async fn run() -> anyhow::Result<()> {
             let h = team_cli::Hub::new(hub, token)?;
             team_cli::send(&h, &text, to, re, project).await
         }
+        Cmd::Cache { cmd: CacheCmd::Compile(cmd), .. } => build_cache::cli::run(cmd),
         Cmd::Cache { cmd, hub, token } => {
             let h = team_cli::Hub::new(hub, token)?;
             match cmd {
@@ -588,6 +590,7 @@ async fn run() -> anyhow::Result<()> {
                     std::process::exit(code);
                 }
                 CacheCmd::Stats => team_cli::stats(&h).await?,
+                CacheCmd::Compile(_) => {}
             }
             Ok(())
         }

@@ -20,6 +20,7 @@ use serde_json::json;
 use super::projects::ProjectError;
 use super::state::SharedHub;
 
+mod build_cache;
 mod changelog;
 mod checkout;
 mod ci;
@@ -42,6 +43,7 @@ mod verify;
 mod watches;
 mod work;
 
+use build_cache::{build_caches, switch_build_cache};
 use checkout::{coverage_history, coverage_patch, coverage_run, diagnostics, precise_references, tools};
 use ci::{ci_check, ci_escapes, ci_failure, ci_flaky, ci_quarantined, ci_report, ci_times, forge_view};
 use code::{
@@ -154,6 +156,7 @@ pub fn router() -> Router<SharedHub> {
         .route("/effects", get(effects))
         .route("/inbox", get(inbox::list).post(inbox::act))
         .route("/effects/{id}/done", post(effect_done))
+        .route("/cache/builds", get(build_caches).post(switch_build_cache))
         .route("/resources", get(resources))
         .route("/resources/{name}/need", post(resource_need))
         .route("/resources/{name}/ran", post(resource_ran))

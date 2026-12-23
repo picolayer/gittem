@@ -336,6 +336,14 @@ pub fn run(root: &Path, args: &RunArgs) -> Result<i32> {
     if let Some(f) = &file {
         c.env("GITTEM_ENV_FILE", f.path());
     }
+    // A crate that compiles a secret in (`env!`) would leave it in the shared compile cache.
+    let bare =
+        file.is_none() && items.values().all(|i| i.kind == "value") && protected.is_empty() && databases.is_empty();
+    if bare {
+        c.envs(crate::build_cache::env(&std::env::current_dir().unwrap_or_default()));
+    } else {
+        crate::build_cache::without(&mut c);
+    }
     if !redact {
         let st = c.status().with_context(|| format!("running {prog}"))?;
         return Ok(st.code().unwrap_or(1));

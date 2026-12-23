@@ -44,6 +44,8 @@ The data folder is `$GITTEM_HOME`, or `~/.gittem` when it isn't set (see [enviro
 | Path | Holds | Edit it? |
 |---|---|---|
 | [`resources.yaml`](#resourcesyaml) | Which resources (a container engine, a database) gittem may start for agents, and when it stops them | Yes |
+| [`build-cache.yaml`](#build-cacheyaml) | Which compile caches are on for you, their size and folder. `gm cache on` and `off` write it | Yes |
+| `build-cache/` | The compile caches, their counts and the checkouts that use them | It's a cache |
 | `hub.token` | The hub token (mode 600). `gm hub` and `gm up` create it when no token is given | Only to change the token |
 | `hub.log` | Output of a hub that `gm up` started in the background, without its token | No |
 | `hub-projects.json` | The projects the hub serves | No: `gm up` and `gm onboard` add projects |
@@ -106,6 +108,7 @@ Each section is read on its own by the commands that use it, and ignored by the 
 | [`ready:`](#ready) | `gm wait --until ready`, `ready` and `not_ready` events | error | defaults, and the readiness summary says why |
 | [`explore:`](#explore) | `gm explore`, `explore` | error | defaults, silently |
 | [`topology:`](#topology) | `gm index --services`, `services`, `explore` | error | defaults, silently |
+| [`build_cache:`](#build_cache) | what gittem runs: worktree steps, services, jobs, agents, `gm run` | ignored | defaults |
 | [`test:`](#test) | `gm test --affected`, `detect_changes` | ignored | defaults |
 
 The other keys `gm onboard` and `gm init` write (`version`, `name`, `default_branch`, `origin`, `tests`) describe the project for people. No command reads them. To set the default branch, use [`branches: default:`](#branches).
@@ -283,6 +286,17 @@ How the context engine talks to agents in this repository.
 | `services` | bool | `false` | Run jobs that declare `services:` when each service's port is open on this machine. Off by default, because such jobs often write to the databases they find |
 
 Used by [`gm verify`](cli.md#gm-verify) and the `verify` tool.
+
+### build_cache
+
+Whether this repository's builds go through a [compile cache](../guide/build-caches.md) that worktrees share.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `sccache` | bool | none | `true`: use sccache for Rust where it's installed. `false`: never here |
+| `ccache` | bool | none | The same for ccache, with C and C++ built by CMake |
+
+Without a value, each person decides (`gm cache on`). A person's `off` wins over `true`.
 
 ### ci
 
@@ -791,6 +805,23 @@ Two attempts, not three: the gateway treats a third retry within 5 s as a duplic
 | `from` | string | none | Where it was imported from; importing again skips it |
 
 Write notes with [`gm notes add`](cli.md#gm-notes) or the `notes` tool rather than by hand: they fill in the fields gittem uses to follow the code. `gm notes check --fix` follows moved notes, `gm notes verify` records that a note still holds (and accepts a proposed one), and `gm notes import` brings in notes written for other tools.
+
+## build-cache.yaml
+
+In the data folder (`$GITTEM_HOME/build-cache.yaml`), one per person and machine. Unknown keys are errors, and a file with an error turns the caches off. The [guide](../guide/build-caches.md) says what they do.
+
+```yaml
+# ~/.gittem/build-cache.yaml
+sccache: true
+size: 10G
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `sccache` | bool | none | `true`: on in every repository that doesn't refuse it. `false`: off, whatever a repository says. Unset: the repository's [`build_cache:`](#build_cache) decides |
+| `ccache` | bool | none | The same for ccache |
+| `size` | whole number with K, M, G or T | `5G` | The most each cache may take on disk |
+| `dir` | folder | `build-cache` in the data folder | Where the caches are kept |
 
 ## resources.yaml
 

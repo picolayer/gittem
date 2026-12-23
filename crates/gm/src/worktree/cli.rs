@@ -163,6 +163,7 @@ pub async fn run(cmd: Cmd) -> Result<i32> {
             if let Some(cmd) = exec {
                 let st = std::process::Command::new("sh")
                     .args(["-c", &cmd])
+                    .envs(crate::build_cache::env(Path::new(&c.path)))
                     .current_dir(&c.path)
                     .status()
                     .map_err(|e| anyhow!("{cmd}: {e}"))?;

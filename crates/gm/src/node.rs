@@ -230,7 +230,14 @@ async fn run_job(
             c
         }
     };
+    let cache = if stage.is_none() {
+        let dir = cwd.clone();
+        tokio::task::spawn_blocking(move || crate::build_cache::env(&dir)).await.unwrap_or_default()
+    } else {
+        Default::default()
+    };
     cmd.current_dir(&cwd)
+        .envs(&cache)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -292,6 +299,7 @@ async fn run_job(
         let _ = b.await;
     };
     let _ = tokio::time::timeout(Duration::from_secs(3), drain).await;
+    let _ = tokio::task::spawn_blocking(move || crate::build_cache::count(&cache)).await;
     if let Some(m) = marker {
         let _ = std::fs::remove_file(m);
     }

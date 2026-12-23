@@ -37,3 +37,28 @@ export interface ResourcesView {
   config_file: string
   text: string
 }
+
+/** A compile or package cache a tool of the project has (`gm cache builds`). */
+export interface BuildCache {
+  tool: string
+  title: string
+  /** What it keeps: "compiled crates", "packages". */
+  keeps: string
+  state: "on" | "per-worktree" | "off" | "not-installed"
+  /** gittem turns it on and off itself. */
+  managed: boolean
+  why: string
+  /** What to do to turn it on or share it. */
+  fix?: string
+  dir?: string
+  bytes?: number
+  limit?: number
+  counts?: { hits: number; misses: number; saved_ms?: number }
+}
+
+export interface BuildCaches {
+  caches: BuildCache[]
+  config_error: string | null
+  config_file: string
+  text: string
+}

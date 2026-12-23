@@ -1317,6 +1317,10 @@ The shared cache ([guide](../guide/team.md#shared-cache)).
 ```
 gm cache run --inputs <paths> --outputs <paths> [--env <names>] -- <command>
 gm cache stats
+gm cache builds [--json]
+gm cache on [sccache|ccache] [--size 5G]
+gm cache off [sccache|ccache]
+gm cache env
 ```
 
 `run` restores the outputs if this exact work was cached, by you or by a teammate whose builds you trust. Otherwise it runs the command and caches the outputs after a successful run.
@@ -1333,6 +1337,23 @@ gm cache stats
 ```sh
 gm cache run --inputs Cargo.toml,Cargo.lock,crates --outputs target/release/gm -- cargo build --release
 # gm cache: restored 1 output file(s), 28.0 MB, from Maya's hub in 0.09 s (it took 79.9 s to run); skipped `cargo build --release`
+```
+
+### Compile caches
+
+`builds`, `on`, `off` and `env` are about the caches worktrees on this machine share ([guide](../guide/build-caches.md)). They need no hub.
+
+| Command | What it does |
+|---|---|
+| `builds` | The compile and package caches of this repository's tools: which are on and shared between worktrees, size, hits and time saved, and how to turn on the others |
+| `on` | Use sccache (Rust) or ccache (C and C++ with CMake) for commands gittem runs, in every repository. Without a name, those this repository can use. The tool has to be installed. `--size`: the most each cache may take, a whole number with K, M, G or T (default `5G`) |
+| `off` | Turn them off for you, whatever a repository says. The files stay |
+| `env` | Print the variables for a shell: `eval "$(gm cache env)"` |
+
+```
+$ gm cache builds
+sccache (Rust) (compiled crates): on. Commands gittem runs use it. In a shell: `eval "$(gm cache env)"`.
+  13 hits, 13 misses (50 %), about 10.1 s of compiling saved, 9 MB of at most 5.0 GB on disk
 ```
 
 ## `gm context`

@@ -306,6 +306,8 @@ impl Procs {
         agent: Option<String>,
     ) -> Result<Status, String> {
         let k = key(checkout, name);
+        // Before the lock: it may start the cache's server. With a stage, `gm run` decides.
+        let cache = if def.stage.is_none() { crate::build_cache::env(checkout) } else { BTreeMap::new() };
         let mut g = self.inner.lock().unwrap();
         if let Some(e) = g.get(&k).filter(|e| live(&e.status.state)) {
             return Ok(e.status.clone());
@@ -332,6 +334,7 @@ impl Procs {
                 c
             }
         };
+        cmd.envs(cache);
         cmd.current_dir(&cwd)
             .envs(&def.env)
             .env("PATH", crate::toolchain::path_env())

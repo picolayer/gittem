@@ -91,6 +91,8 @@ pub(crate) enum CacheCmd {
     },
     /// Hits, misses, what came from teammates, and disk use.
     Stats,
+    #[command(flatten)]
+    Compile(crate::build_cache::cli::Cmd),
 }
 
 #[derive(Subcommand)]

@@ -197,6 +197,7 @@ sccache (WebDAV backend), Bazel's and Gradle's HTTP caches can use the same endp
 - Hubs must reach each other directly, over a LAN, a tailnet or a VPN. There is no relay yet.
 - There is no revocation that replicates: each person removes a teammate on their own hub.
 - A Claude Code session that is idle is woken by a wake command or a Stop hook, not by a push into the session.
+- A compile cache for the worktrees on one machine is something else: [build caches](build-caches.md).
 - `gm cache run` caches the files you name, not stdout. Entries are not evicted yet.
 - Build outputs are only shared between the same OS and CPU (the key includes both).
 - There are no read receipts or threads in the GUI yet; `re` links a reply to its message in the API.

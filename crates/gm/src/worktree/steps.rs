@@ -107,7 +107,7 @@ fn vendored(dir: &str) -> bool {
 
 /// Folders whose lockfiles are data for tests, or someone else's code: nothing installs them. A
 /// package in `examples` or `tests` may be worked on, so it isn't left out for installers.
-fn test_data(dir: &str) -> bool {
+pub fn test_data(dir: &str) -> bool {
     let data =
         ["vendor", "third_party", "third-party", "testdata", "fixtures", "test-fixtures", "__fixtures__", "__tests__"];
     dir.split('/').any(|p| data.contains(&p))
@@ -177,7 +177,7 @@ const KINDS: &[Kind] = &[
     ),
 ];
 
-fn tracked(root: &Path) -> Vec<String> {
+pub fn tracked(root: &Path) -> Vec<String> {
     let out = crate::git::read_command(root).args(["ls-files", "-z"]).stderr(Stdio::null()).output();
     match out {
         Ok(o) if o.status.success() => o
@@ -417,6 +417,8 @@ pub struct Ran {
 pub fn run(root: &Path, s: &Step, why: &str, env: &BTreeMap<String, String>) -> Ran {
     let t = std::time::Instant::now();
     let cwd = root.join(&s.dir);
+    // With a stage, `gm run` decides: it knows whether the step gets secrets.
+    let cache = if s.stage.is_none() { crate::build_cache::env(root) } else { BTreeMap::new() };
     let mut cmd = match &s.stage {
         Some(stage) => {
             let gm = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("gm"));
@@ -431,6 +433,7 @@ pub fn run(root: &Path, s: &Step, why: &str, env: &BTreeMap<String, String>) -> 
         }
     };
     cmd.current_dir(&cwd)
+        .envs(&cache)
         .env("PATH", crate::toolchain::path_env())
         .envs(env)
         .env("CI", "true")
@@ -438,6 +441,7 @@ pub fn run(root: &Path, s: &Step, why: &str, env: &BTreeMap<String, String>) -> 
         .stdin(Stdio::null());
     let out = cmd.output();
     let ms = t.elapsed().as_millis() as u64;
+    crate::build_cache::count(&cache);
     match out {
         Ok(o) if o.status.success() => Ran { name: s.name.clone(), ok: true, ms, why: why.into(), tail: String::new() },
         Ok(o) => {

@@ -989,6 +989,8 @@ SSE: a `team` event whenever peers, presence, events or read state change.
 | `PUT /api/cache/ac/:key` | Store an entry; this hub signs it. Its blobs must already be here |
 | `GET`, `HEAD`, `PUT /api/cache/kv/*key` | Plain key/value for ccache, sccache (WebDAV), and Bazel and Gradle HTTP caches |
 | `GET /api/cache/stats` | Hits (local, from teammates, per teammate), misses, refused, bytes, parse packs received |
+| `GET /api/cache/builds?project=&path=` | The [compile and package caches](../guide/build-caches.md) of a checkout's tools: `{caches: [{tool, title, keeps, state, managed, why, fix?, dir?, bytes?, limit?, counts?: {hits, misses, saved_ms?}}], config_error, config_file, text}`. `state`: `on` (shared between worktrees), `per-worktree`, `off` or `not-installed`. `managed`: gittem turns it on and off |
+| `POST /api/cache/builds?project=` | `{tool: "sccache" \| "ccache", on, size?}`: turn one on or off for this user → `{text}`. 409 when it isn't installed or the size is wrong |
 
 The body limit on cache routes is 2 GiB.
 

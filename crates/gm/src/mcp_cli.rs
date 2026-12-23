@@ -122,6 +122,10 @@ pub const CLI: &[(&str, Agent)] = {
         ("send", Tool("send_message")),
         ("cache run", Tool("cache")),
         ("cache stats", Tool("cache")),
+        ("cache builds", Tool("cache")),
+        ("cache on", Only(SETTINGS)),
+        ("cache off", Only(SETTINGS)),
+        ("cache env", Only("a shell reads it; agents gittem starts have the variables already")),
         ("context check", Tool("agent_rules")),
         ("context hook", Only("it is what agents' hooks run; the context tool gives the same answers")),
         ("context install", Only(SETTINGS)),
@@ -150,6 +154,7 @@ pub const BY_CLI: &[(&str, &str, &[&str])] = &[
     ("sbom", "", &["sbom"]),
     ("cache", "stats", &["cache", "stats"]),
     ("cache", "run", &["cache", "run"]),
+    ("cache", "builds", &["cache", "builds"]),
     ("project_tools", "", &["tools"]),
     ("init", "", &["init"]),
     ("onboard", "", &["onboard"]),
@@ -192,7 +197,7 @@ const NEW: &[(&str, &str)] = &[
     ("sbom", "A software bill of materials for the repository's dependencies."),
     (
         "cache",
-        "The shared build cache. action: stats (what it holds and saved), run (run a command unless its outputs for exactly these inputs are already cached).",
+        "The shared build cache. action: stats (what it holds and saved), run (run a command unless its outputs for exactly these inputs are already cached), builds (the compile and package caches of this repository's tools: which are on and shared between worktrees, and how to turn on the others).",
     ),
     (
         "extensions",
