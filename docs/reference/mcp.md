@@ -1084,7 +1084,7 @@ Reading changes nothing: a message stays unread until it's acknowledged, and the
 
 ### `secrets`
 
-The secrets the agent may use, by name only, and how: `gm run -- <command>`. The tool reads the reviewed policy. Per stage, it lists the names on this machine, the names that are placeholders and the hosts they work for, the databases gm logs in to, the names withheld from agents, and the stages agents may not use.
+The secrets the agent may use, by name only, and how: `gm run -- <command>`. The tool reads the reviewed policy. Per stage, it lists the names on this machine, the names that are placeholders and the hosts they work for, the databases gm logs in to, the names a person has to approve, the names withheld from agents, and the stages agents may not use.
 
 Parameters: none.
 

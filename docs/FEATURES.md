@@ -130,6 +130,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **Secrets page**: names per stage, what agents may use, sync, and activity, never values ([secrets](guide/secrets.md)).
 - [x] **API proxy**: an agent's command gets a placeholder, and gittem adds the real credential only to requests for allowed hosts ([secrets](guide/secrets.md#protected-secrets-use-an-api-key-without-having-it)).
 - [x] **Database proxy**: an agent's command connects to Postgres through gm, without the password ([secrets](guide/secrets.md#databases-without-the-password)).
+- [x] **Approvals**: chosen secrets stay out of an agent's commands until a person allows them, in the GUI or a terminal, for one run or the session ([secrets](guide/secrets.md#ask-a-person-first)).
 - [ ] **More sources**: 1Password, HashiCorp Vault, Infisical and others besides AWS Secrets Manager.
 - [ ] **Linux keyring**: keep the store key in the Secret Service instead of a 0600 file ([secrets](guide/secrets.md#limits-what-is-guaranteed-and-what-is-best-effort)).
 - [ ] **Generated config files**: write app config files (such as .NET `appsettings`) from secrets for apps that don't read the environment.

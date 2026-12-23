@@ -159,6 +159,7 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
             }
         });
     }
+    api::secrets::watch_approvals(hub.clone());
     // Services a person had running when the hub last stopped.
     {
         let h = hub.clone();

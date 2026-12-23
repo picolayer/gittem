@@ -381,10 +381,10 @@ async fn run() -> anyhow::Result<()> {
         Cmd::Notes { cmd, repo } => std::process::exit(notes::run(&repo, cmd)?),
         Cmd::Worktree { cmd } => std::process::exit(worktree::cli::run(cmd).await?),
         Cmd::Services { cmd, hub, token } => std::process::exit(services_cli::run(hub, token, cmd).await?),
-        Cmd::Run { stage, redact, command } => {
+        Cmd::Run { stage, redact, ask, command } => {
             let cwd = std::env::current_dir()?;
             let root = up::git_root(&cwd).unwrap_or(cwd);
-            std::process::exit(secrets::run(&root, stage, redact, &command)?);
+            std::process::exit(secrets::run(&root, stage, redact, &ask, &command)?);
         }
         Cmd::Down { path, hub, purge, yes } => down::run(down::DownArgs { path, hub, purge, yes }).await,
         Cmd::Up { path, hub, yes, no_install } => up::run(up::UpArgs { path, hub, yes, no_install }).await,

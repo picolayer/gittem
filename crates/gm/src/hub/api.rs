@@ -35,7 +35,7 @@ mod projects;
 mod repo;
 mod resources;
 mod rules;
-mod secrets;
+pub(in crate::hub) mod secrets;
 mod verify;
 mod watches;
 mod work;
@@ -100,6 +100,8 @@ pub fn router() -> Router<SharedHub> {
         .route("/coverage/patch", get(coverage_patch))
         .route("/secrets", get(secrets_view))
         .route("/secrets/sync", post(secrets_sync))
+        .route("/secrets/approvals", get(secrets::approvals))
+        .route("/secrets/approvals/{id}", post(secrets::approve))
         .route("/tools", get(tools))
         .route("/failures", get(checkout::failures))
         .route("/changelog", get(changelog::changelog))

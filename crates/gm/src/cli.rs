@@ -634,6 +634,9 @@ pub(super) enum Cmd {
         /// Replace secret values in the output (always on for agents).
         #[arg(long)]
         redact: bool,
+        /// Agents: a secret that needs a person's approval; waits for the answer.
+        #[arg(long, value_name = "NAME", value_delimiter = ',')]
+        ask: Vec<String>,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         command: Vec<String>,
     },

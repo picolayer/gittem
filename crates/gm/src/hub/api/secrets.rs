@@ -2,12 +2,12 @@
 
 use axum::{
     Json,
-    extract::{Query, State},
-    http::StatusCode,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 
-use super::{DiagQuery, err, locate_checkout};
+use super::{DiagQuery, err, locate_checkout, request_agent};
 use crate::hub::state::SharedHub;
 
 /// The project's secrets as names only (never values): per stage what is on this machine and
@@ -28,7 +28,7 @@ pub(super) async fn secrets_view(State(hub): State<SharedHub>, Query(q): Query<D
                 .filter_map(|e| {
                     let stage = e.file_name().to_str()?.strip_suffix(".json")?.to_string();
                     let m = s::read_meta(&root, &stage)?;
-                    let names: Vec<serde_json::Value> = m.names.iter().map(|(n, x)| serde_json::json!({ "name": n, "kind": x.kind, "from": x.from, "agents": false, "proxy": [], "database": false })).collect();
+                    let names: Vec<serde_json::Value> = m.names.iter().map(|(n, x)| serde_json::json!({ "name": n, "kind": x.kind, "from": x.from, "agents": false, "proxy": [], "database": false, "approval": null })).collect();
                     Some(serde_json::json!({ "stage": stage, "synced_at": m.synced_at, "names": names, "failed": m.failed, "agents": false }))
                 })
                 .collect();
@@ -41,7 +41,7 @@ pub(super) async fn secrets_view(State(hub): State<SharedHub>, Query(q): Query<D
             .iter()
             .map(|st| {
                 let m = s::read_meta(&root, st);
-                let names: Vec<serde_json::Value> = m.as_ref().map(|m| m.names.iter().map(|(n, x)| serde_json::json!({ "name": n, "kind": x.kind, "from": x.from, "agents": !policy.withheld(n), "proxy": policy.proxy_hosts(n), "database": policy.is_database(n) })).collect()).unwrap_or_default();
+                let names: Vec<serde_json::Value> = m.as_ref().map(|m| m.names.iter().map(|(n, x)| serde_json::json!({ "name": n, "kind": x.kind, "from": x.from, "agents": !policy.withheld(n), "proxy": policy.proxy_hosts(n), "database": policy.is_database(n), "approval": policy.approval(n) })).collect()).unwrap_or_default();
                 serde_json::json!({ "stage": st, "synced_at": m.as_ref().and_then(|m| m.synced_at), "names": names, "failed": m.as_ref().map(|m| m.failed.clone()).unwrap_or_default(), "agents": policy.agents.stages.contains(st) || (policy.agents.stages.is_empty() && *st == policy.default_stage()) })
             })
             .collect();
@@ -94,4 +94,75 @@ pub(super) async fn secrets_sync(State(hub): State<SharedHub>, Query(q): Query<S
         .into_response(),
         Err(e) => err(StatusCode::BAD_GATEWAY, e.to_string()),
     }
+}
+
+/// Agents' requests to use a secret that a person hasn't answered, and the approvals in force,
+/// over all projects.
+pub(super) async fn approvals(State(hub): State<SharedHub>) -> Response {
+    match tokio::task::spawn_blocking(move || open_requests(&hub)).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// Projects that are checkouts of one repository share its requests: each is listed once.
+pub(in crate::hub) fn open_requests(hub: &SharedHub) -> Vec<serde_json::Value> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for p in hub.projects() {
+        for r in crate::secrets::requests(&p.path) {
+            if (r.waiting() || r.active()) && seen.insert(r.id.clone()) {
+                let waiting = r.waiting();
+                out.push(serde_json::json!({
+                    "id": r.id, "project": p.id, "at": r.at, "who": r.who, "stage": r.stage, "names": r.names,
+                    "every": r.every, "command": r.command, "folder": r.folder, "waiting": waiting,
+                }));
+            }
+        }
+    }
+    out
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct Answer {
+    project: String,
+    approve: bool,
+}
+
+pub(super) async fn approve(
+    State(hub): State<SharedHub>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(b): Json<Answer>,
+) -> Response {
+    if let Some(a) = request_agent(&headers) {
+        return err(StatusCode::FORBIDDEN, format!("{a} can't approve secrets: a person does"));
+    }
+    let Ok(p) = hub.project(Some(&b.project)) else { return err(StatusCode::NOT_FOUND, "unknown project") };
+    match tokio::task::spawn_blocking(move || crate::secrets::decide(&p.path, &id, b.approve)).await {
+        Ok(Ok(_)) => {
+            hub.emit("approvals", &serde_json::json!({}));
+            Json(serde_json::json!({ "ok": true })).into_response()
+        }
+        Ok(Err(e)) => err(StatusCode::CONFLICT, e.to_string()),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// Tell the GUI when an agent asks for a secret or a request ends. `gm run` writes requests as
+/// files, with or without a hub.
+pub(in crate::hub) fn watch_approvals(hub: SharedHub) {
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(1));
+        let mut last = Vec::new();
+        loop {
+            every.tick().await;
+            let h = hub.clone();
+            let Ok(now) = tokio::task::spawn_blocking(move || open_requests(&h)).await else { continue };
+            if now != last {
+                hub.emit("approvals", &serde_json::json!({}));
+                last = now;
+            }
+        }
+    });
 }

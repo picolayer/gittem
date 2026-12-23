@@ -19,6 +19,7 @@
 //! Nothing here prints a value, except `gm secrets get` for a person at a terminal.
 
 mod agent;
+mod approval;
 mod audit;
 mod cli;
 mod database;
@@ -36,6 +37,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 pub use agent::{clear_stale_agent_marks, detect_agent, mark_agent_process};
+pub use approval::{decide, requests};
 pub use audit::read_audit;
 pub use cli::{Cmd, cli};
 pub use env::run;
@@ -143,6 +145,26 @@ pub struct Agents {
     pub proxy: Vec<ProxyRule>,
     /// Postgres databases agents use without getting the password: gm logs in for them.
     pub databases: Vec<DatabaseRule>,
+    /// Secrets agents get only after a person said yes (`gm run --ask`).
+    pub approve: Vec<ApproveRule>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ApproveRule {
+    /// The secret's name (a glob).
+    pub name: String,
+    #[serde(default)]
+    pub every: Every,
+}
+
+/// What one approval is good for.
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "lowercase")]
+pub enum Every {
+    #[default]
+    Session,
+    Run,
 }
 
 /// The variables that say how to reach a database: a URL, or its parts. gm points them at itself.
@@ -195,6 +217,12 @@ impl Policy {
     pub fn proxied(&self, name: &str) -> Vec<&ProxyRule> {
         let names = self.names_of(name);
         self.agents.proxy.iter().filter(|r| names.iter().any(|n| env::glob_match(&r.name, n))).collect()
+    }
+    /// Whether agents need a person's yes for the synced secret `name`, and how often.
+    pub fn approval(&self, name: &str) -> Option<Every> {
+        let names = self.names_of(name);
+        let rules = self.agents.approve.iter().filter(|r| names.iter().any(|n| env::glob_match(&r.name, n)));
+        rules.map(|r| r.every).max()
     }
     /// Whether the synced secret `name` holds the password of a database gm logs in to for agents.
     pub fn is_database(&self, name: &str) -> bool {

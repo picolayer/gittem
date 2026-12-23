@@ -8,6 +8,7 @@ import type {
   WorktreeRemoved,
   WorktreeTemplate,
   CoverageView,
+  SecretRequest,
   SecretsView,
   CoveragePatch,
   TeamOverview,
@@ -353,6 +354,12 @@ export const api = {
       method: "POST",
     })
   },
+  secretRequests: () => request<SecretRequest[]>("/api/secrets/approvals"),
+  answerSecretRequest: (id: string, project: string, approve: boolean) =>
+    request<{ ok: boolean }>(`/api/secrets/approvals/${q(id)}`, {
+      method: "POST",
+      body: JSON.stringify({ project, approve }),
+    }),
   ciCheck: (project?: string | null) =>
     request<{ check: CiCheck; text: string }>(
       scoped("/api/ci/check", project ?? currentProject)

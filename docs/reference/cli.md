@@ -891,6 +891,7 @@ gm secrets get <NAME> [--stage <S>]          print one value (people only)
 gm secrets set <NAME> [--stage <S>] < file   store a value only on this machine, kept across syncs (people only)
 gm secrets unset <NAME> [--stage <S>]        remove such a value (people only)
 gm secrets trust                             let agents use the working copy of the policy before it is merged (people only)
+gm secrets approve [<ID>] [--refuse]         what agents asked for with `gm run --ask`; with an id, answer it (people only)
 gm secrets export --out <FILE> [--stage <S>] write a 0600 env file for a program that only reads files (people only)
 ```
 
@@ -907,13 +908,14 @@ Run commands with them: gm run -- <command>   (stored encrypted, key in the keyc
 Run a command with the project's secrets as environment variables: the stage's set, or an app's set when run inside that app's folder. The exit code is the command's.
 
 ```
-gm run [--stage <S>] [--redact] -- <command> [args...]
+gm run [--stage <S>] [--redact] [--ask <NAME>]... -- <command> [args...]
 ```
 
 | Flag | Meaning |
 |---|---|
 | `--stage <S>` | Stage (default: `default_stage` in the policy) |
 | `--redact` | Show each secret value in the output as `[secret:NAME]` (always on for agents) |
+| `--ask <NAME>` | For agents: also use this secret, which [needs a person's approval](../guide/secrets.md#ask-a-person-first). Waits up to 100 seconds for the answer. Repeat it or separate names with commas |
 
 For agents, `gm run` uses the policy as merged on the default branch. It refuses stages outside `agents.stages` and commands outside `agents.commands`, leaves out names matching `agents.deny`, and logs every use. The command also gets `GITTEM_SECRETS_STAGE`. A database under `agents.databases` is reached through gm, on a port of this machine. Names under `agents.proxy` hold a placeholder, and the command gets `HTTPS_PROXY` and certificate variables (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS` and others) for gm's [secrets proxy](../guide/secrets.md#protected-secrets-use-an-api-key-without-having-it).
 

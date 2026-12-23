@@ -53,6 +53,7 @@ pub const CLI: &[(&str, Agent)] = {
         ("secrets set", Only(VALUES)),
         ("secrets unset", Only(VALUES)),
         ("secrets trust", Only(TRUST)),
+        ("secrets approve", Only("a person answers what an agent asked for with `gm run --ask`")),
         ("secrets log", Tool("secrets")),
         ("secrets export", Only(VALUES)),
         ("changelog diff", Tool("changelog")),

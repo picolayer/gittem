@@ -23,6 +23,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { Button } from "@/components/ui/button"
+import { SecretRequests } from "@/components/app/secret-requests"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { OverviewPage } from "@/pages/overview"
@@ -200,6 +201,7 @@ function Shell() {
         <PanelGroup>
           <Panel className="min-w-0 flex-1">
             <OfflineBanner />
+            <SecretRequests />
             <main className="gm-scroll flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
               <Suspense fallback={<PageLoading />}>
                 <Routes>

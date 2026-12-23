@@ -12,6 +12,23 @@ export type SecretName = {
   proxy: string[]
   /** gm logs in to this database for agents' commands, which don't get the password. */
   database: boolean
+  /** Agents need a person's yes: once per session, or for every run. */
+  approval: "session" | "run" | null
+}
+
+/** An agent's request to use secrets (/api/secrets/approvals). */
+export type SecretRequest = {
+  id: string
+  project: string
+  at: number
+  who: string
+  stage: string
+  names: string[]
+  every: "session" | "run"
+  command: string
+  folder: string
+  /** False: approved, and in force until the agent's session ends. */
+  waiting: boolean
 }
 
 export type SecretProxyRule = { name: string; hosts: string[]; url: boolean }
@@ -64,6 +81,7 @@ export type SecretsView =
         commands: string[]
         proxy: SecretProxyRule[]
         databases: SecretDatabaseRule[]
+        approve: { name: string; every: "session" | "run" }[]
       }
       apps: string[]
       keystore: string

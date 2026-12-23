@@ -8,7 +8,10 @@ use super::audit::audit;
 use super::env::{Given, env_for};
 use super::store::{Item, Meta, read_items, write_items};
 use super::sync::{sync, sync_opts};
-use super::{POLICY_FILE, Policy, PolicyFrom, detect_agent, dir, hash, keystore, load_policy, read_audit, read_meta};
+use super::{
+    Every, POLICY_FILE, Policy, PolicyFrom, decide, detect_agent, dir, hash, keystore, load_policy, read_audit,
+    read_meta, requests,
+};
 use anyhow::{Context, Result, anyhow, bail};
 
 #[derive(clap::Subcommand)]
@@ -52,6 +55,14 @@ pub enum Cmd {
     },
     /// Let agents use the working copy of .gittem/secrets.yaml before it is merged (people only).
     Trust,
+    /// Let an agent use the secrets it asked for with `gm run --ask` (people only). Without an
+    /// id: what is waiting for an answer.
+    Approve {
+        id: Option<String>,
+        /// Say no, or end an approval given earlier.
+        #[arg(long, requires = "id")]
+        refuse: bool,
+    },
     /// Who used which secrets, when (agents and you).
     Log {
         #[arg(long, default_value_t = 30)]
@@ -225,6 +236,34 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
             println!("✓ agents here now use this copy of {POLICY_FILE}, until it changes");
             Ok(0)
         }
+        Cmd::Approve { id: None, .. } => {
+            let all = requests(root);
+            let open: Vec<_> = all.iter().filter(|r| r.waiting() || r.active()).collect();
+            if open.is_empty() {
+                println!("No agent is waiting for a secret.");
+            }
+            for r in open {
+                println!(
+                    "{}  {}  {} wants {} ({}, for {})\n          {}\n          in {}",
+                    r.id,
+                    if r.waiting() { "waiting " } else { "approved" },
+                    r.who,
+                    r.names.iter().cloned().collect::<Vec<_>>().join(", "),
+                    r.stage,
+                    if r.every == Every::Run { "this command once" } else { "its session" },
+                    r.command,
+                    r.folder
+                );
+            }
+            Ok(0)
+        }
+        Cmd::Approve { id: Some(id), refuse } => {
+            person_only("gm secrets approve")?;
+            let r = decide(root, &id, !refuse)?;
+            let names = r.names.iter().cloned().collect::<Vec<_>>().join(", ");
+            println!("✓ {} {} {names}", r.who, if refuse { "doesn't get" } else { "can use" });
+            Ok(0)
+        }
         Cmd::Log { last } => {
             for e in read_audit(root, last) {
                 println!(
@@ -245,7 +284,7 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
             let (p, _) = load_policy(root, false)?;
             let stage = stage.unwrap_or_else(|| p.default_stage());
             let target = if out.is_absolute() { out } else { std::env::current_dir()?.join(&out) };
-            let Given { items, app, .. } = env_for(root, &p, &stage, target.parent().unwrap_or(root), false)?;
+            let Given { items, app, .. } = env_for(root, &p, &stage, target.parent().unwrap_or(root), None)?;
             let mut s = format!(
                 "# written by gm secrets export ({stage}{}); prefer `gm run`, and delete this file when done\n",
                 app.map(|a| format!(", {a}")).unwrap_or_default()

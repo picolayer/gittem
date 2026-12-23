@@ -25,6 +25,11 @@ pub fn detect_agent() -> Option<String> {
             return Some(name.into());
         }
     }
+    agent_ancestor().map(|(name, _)| name)
+}
+
+/// The agent among the parent processes: its name, and its process as `pid:start time`.
+fn agent_ancestor() -> Option<(String, String)> {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
     let mut sys = System::new().ok()?;
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
@@ -32,20 +37,44 @@ pub fn detect_agent() -> Option<String> {
     let marks = agent_marks_dir();
     for _ in 0..12 {
         let p = sys.process(pid?)?;
+        let session = format!("{}:{}", p.pid(), p.start_time());
         // A job a gittem node started for an agent.
         if let Ok(a) = std::fs::read_to_string(marks.join(p.pid().as_u32().to_string())) {
             let a = a.trim();
-            return Some(if a.is_empty() { "agent".into() } else { a.to_string() });
+            return Some((if a.is_empty() { "agent".into() } else { a.to_string() }, session));
         }
         let n = p.name().to_string_lossy().to_lowercase();
         if let Some(a) =
             ["claude", "codex", "cursor-agent", "aider", "gemini", "opencode", "goose", "amp"].iter().find(|a| n == **a)
         {
-            return Some(a.to_string());
+            return Some((a.to_string(), session));
         }
         pid = p.parent();
     }
     None
+}
+
+/// The agent process this command belongs to. An approval for a session is for it.
+pub(super) fn agent_session() -> Option<String> {
+    agent_ancestor().map(|(_, s)| s)
+}
+
+fn session_of(pid: sysinfo::Pid) -> Option<String> {
+    let mut sys = sysinfo::System::new().ok()?;
+    let one = sysinfo::ProcessesToUpdate::Some(&[pid]);
+    sys.refresh_processes_specifics(one, true, sysinfo::ProcessRefreshKind::nothing());
+    sys.process(pid).map(|p| format!("{}:{}", p.pid(), p.start_time()))
+}
+
+/// Whether the process of `session` still runs (a pid alone could be another one by now).
+pub(super) fn session_is_live(session: &str) -> bool {
+    let pid = session.split(':').next().and_then(|p| p.parse().ok());
+    pid.is_some_and(|p| session_of(sysinfo::Pid::from_u32(p)).as_deref() == Some(session))
+}
+
+#[cfg(test)]
+pub(super) fn session_of_this_process() -> String {
+    session_of(sysinfo::Pid::from_u32(std::process::id())).unwrap()
 }
 
 fn agent_marks_dir() -> PathBuf {

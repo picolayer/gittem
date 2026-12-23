@@ -1,17 +1,18 @@
 //! The environment a command gets: the stage's set (or an app's), and `gm run`, which hands it
 //! to a command with what agents may not have left out and its output redacted.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use super::approval::{self, Ask};
 use super::audit::audit;
 use super::database::{self, Database, Databases};
 use super::protect::{Protected, protect};
 use super::proxy::Proxy;
 use super::store::{Item, read_items};
-use super::{POLICY_FILE, Policy, PolicyFrom, detect_agent, load_policy, read_meta};
+use super::{Every, POLICY_FILE, Policy, PolicyFrom, detect_agent, load_policy, read_meta};
 use anyhow::{Context, Result, anyhow, bail};
 
 /// What a command gets: its variables, the app whose set they are, and how many were left out
@@ -24,32 +25,80 @@ pub(super) struct Given {
     pub protected: Vec<Protected>,
     /// Databases gm logs in to for the command.
     pub databases: Vec<Database>,
+    /// Secrets left out until a person approves them.
+    pub waiting: BTreeMap<String, Every>,
     /// Why a variable was left out, for the person or agent to fix.
     pub notes: Vec<String>,
 }
 
 /// The variables a command run from `cwd` gets in `stage`: the root set, or an app's set when
 /// `cwd` is inside that app's folder.
-pub(super) fn env_for(root: &Path, p: &Policy, stage: &str, cwd: &Path, agent: bool) -> Result<Given> {
+pub(super) fn env_for(
+    root: &Path,
+    p: &Policy,
+    stage: &str,
+    cwd: &Path,
+    agent: Option<&BTreeSet<String>>,
+) -> Result<Given> {
     let rel = cwd.strip_prefix(root).ok().map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
     Ok(given(read_items(root, stage)?, p, stage, &rel, agent))
 }
 
-/// The variables of a command run in the folder `rel`, by an agent or a person: [`scope`], less
+/// The variables of a command run in the folder `rel`, by a person or by an agent with the names
+/// approved for it: [`scope`], less
 /// what the policy withholds from agents, by the name a secret is stored under and the one the
 /// command would see.
-pub(super) fn given(items: BTreeMap<String, Item>, p: &Policy, stage: &str, rel: &str, agent: bool) -> Given {
+pub(super) fn given(
+    items: BTreeMap<String, Item>,
+    p: &Policy,
+    stage: &str,
+    rel: &str,
+    agent: Option<&BTreeSet<String>>,
+) -> Given {
     let (all, app) = scope(items.clone(), p, stage, rel);
-    if !agent {
-        return Given { items: all, app, withheld: 0, protected: Vec::new(), databases: Vec::new(), notes: Vec::new() };
-    }
+    let Some(approved) = agent else {
+        return Given {
+            items: all,
+            app,
+            withheld: 0,
+            protected: Vec::new(),
+            databases: Vec::new(),
+            waiting: BTreeMap::new(),
+            notes: Vec::new(),
+        };
+    };
     let allowed: BTreeMap<String, Item> = items.into_iter().filter(|(k, _)| !p.withheld(k)).collect();
     let (mut kept, app) = scope(allowed.clone(), p, stage, rel);
     kept.retain(|k, _| !p.withheld(k));
     let withheld = all.len() - kept.len();
+    let waiting = hold_back(p, &allowed, &mut kept, approved);
     let (databases, notes) = database::plan(p, &allowed, &mut kept);
     let protected = protect(p, &allowed, &mut kept);
-    Given { withheld, items: kept, app, protected, databases, notes }
+    Given { withheld, items: kept, app, protected, databases, waiting, notes }
+}
+
+/// Take out what needs a person's yes and has none. A copy under another name, or a value with
+/// the secret inside, needs it as well.
+fn hold_back(
+    p: &Policy,
+    all: &BTreeMap<String, Item>,
+    kept: &mut BTreeMap<String, Item>,
+    approved: &BTreeSet<String>,
+) -> BTreeMap<String, Every> {
+    let asked: Vec<(String, Every)> = kept
+        .iter()
+        .chain(all)
+        .filter(|(_, i)| i.kind != "value" && !i.value.is_empty())
+        .filter_map(|(n, i)| Some((i.value.clone(), p.approval(n)?)))
+        .collect();
+    let needs = |i: &Item| {
+        let hits = asked.iter().filter(|(v, _)| i.value == *v || (v.len() >= 8 && i.value.contains(v)));
+        hits.map(|(_, e)| *e).max()
+    };
+    let waiting: BTreeMap<String, Every> =
+        kept.iter().filter(|(n, _)| !approved.contains(*n)).filter_map(|(n, i)| Some((n.clone(), needs(i)?))).collect();
+    kept.retain(|n, _| !waiting.contains_key(n));
+    waiting
 }
 
 /// The root set, or the set of the app whose folder `rel` is in.
@@ -100,7 +149,7 @@ pub(super) fn glob_match(pat: &str, s: &str) -> bool {
 
 /// Run a command with the stage's secrets in its environment. Agents: only stages and commands
 /// the reviewed policy allows, denied names left out, output redacted.
-pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> Result<i32> {
+pub fn run(root: &Path, stage: Option<String>, redact: bool, wanted: &[String], cmd: &[String]) -> Result<i32> {
     let agent = detect_agent();
     let (p, from) = match load_policy(root, agent.is_some()) {
         Ok(x) => x,
@@ -129,9 +178,22 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
         }
     }
     let cwd = std::env::current_dir()?;
-    let Given { mut items, app, withheld, protected, databases, notes } =
-        env_for(root, &p, &stage, &cwd, agent.is_some())?;
-    if items.is_empty() && withheld == 0 {
+    let mut approved = if agent.is_some() { approval::approved(root, &stage) } else { BTreeSet::new() };
+    let mut set = env_for(root, &p, &stage, &cwd, agent.as_ref().map(|_| &approved))?;
+    if let Some(who) = &agent {
+        let known = |n: &String| set.items.contains_key(n) || set.waiting.contains_key(n);
+        if let Some(n) = wanted.iter().find(|n| !known(n)) {
+            bail!("--ask {n}: agents have no {stage} secret of that name here (see `gm secrets list`)");
+        }
+        let names: BTreeSet<String> = wanted.iter().filter(|n| set.waiting.contains_key(*n)).cloned().collect();
+        if let Some(every) = names.iter().filter_map(|n| set.waiting.get(n)).max().copied() {
+            approval::ask(root, Ask { who, stage: &stage, names: names.clone(), every, command: &line, folder: &cwd })?;
+            approved.extend(names);
+            set = env_for(root, &p, &stage, &cwd, Some(&approved))?;
+        }
+    }
+    let Given { mut items, app, withheld, protected, databases, waiting, notes } = set;
+    if items.is_empty() && withheld == 0 && waiting.is_empty() {
         let m = read_meta(root, &stage);
         if m.is_none() {
             bail!("no {stage} secrets on this machine yet: run gm secrets sync --stage {stage}");
@@ -165,6 +227,12 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
             app.as_ref().map(|a| format!(" for {a}")).unwrap_or_default(),
             if withheld > 0 { format!(", {withheld} withheld from agents") } else { String::new() }
         );
+        if let Some(first) = waiting.keys().next() {
+            let names = waiting.keys().cloned().collect::<Vec<_>>().join(", ");
+            eprintln!(
+                "gm: left out until a person approves: {names}. If the command needs one: gm run --ask {first} -- <command>"
+            );
+        }
         for d in &databases {
             eprintln!("gm: {} goes through gm, which logs in to {} for this command", d.name(), d.server());
         }

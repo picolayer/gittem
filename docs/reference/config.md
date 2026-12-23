@@ -490,7 +490,7 @@ Read by [`gm services`](cli.md#gm-services), `local_services`, `GET /api/local-s
 
 ## secrets.yaml
 
-The secrets policy: where secrets come from, how their names map to variables, and what agents may use. It holds no values. Unknown keys are ignored, except in `agents.proxy` and `agents.databases`, where they are errors. The [secrets guide](../guide/secrets.md) explains the rules for agents.
+The secrets policy: where secrets come from, how their names map to variables, and what agents may use. It holds no values. Unknown keys are ignored, except in `agents.proxy`, `agents.databases` and `agents.approve`, where they are errors. The [secrets guide](../guide/secrets.md) explains the rules for agents.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -518,6 +518,9 @@ The secrets policy: where secrets come from, how their names map to variables, a
 | `agents.proxy[].name` | glob | required | The secret's name |
 | `agents.proxy[].hosts` | list | required | Where the value may go: `api.example.com`, `*.example.com` (its subdomains), either with `:port` (443 without). No IP addresses |
 | `agents.proxy[].url` | bool | `false` | Also replace the placeholder in the URL |
+| `agents.approve` | list | none | Secrets agents get only after a person says yes ([guide](../guide/secrets.md#ask-a-person-first)) |
+| `agents.approve[].name` | glob | required | The secret's name |
+| `agents.approve[].every` | `session` or `run` | `session` | What one yes is good for |
 | `agents.databases` | list | none | Postgres databases gm logs in to for agents' commands, which get a placeholder for the password ([guide](../guide/secrets.md#databases-without-the-password)) |
 | `agents.databases[].url` | glob | | The variable with a `postgres://` URL |
 | `agents.databases[].password`, `host`, `port`, `user` | strings | | Instead of `url`: the variables with each part, all four required |

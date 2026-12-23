@@ -76,6 +76,8 @@ agents:
     - { name: PAYMENTS_API_KEY, hosts: [api.payments.example] }
   databases:                   # gm logs in to these, so the password isn't given
     - { url: DATABASE_URL }
+  approve:                     # left out until a person says yes
+    - { name: PROD_DATABASE_URL, every: run }
   commands: []                 # if set: the only commands agents may run with secrets (globs)
 ```
 
@@ -109,7 +111,7 @@ How it works: for the length of the command, gm runs an HTTPS proxy on this mach
 
 `agents.deny` wins over `agents.proxy`. gm refuses to run the command if a listed host isn't a host name, such as `*` or an IP address. List a host only if an agent may do there whatever the key allows: gm hides the key, and doesn't limit what it is used for.
 
-Update gm on every machine before you rely on this: a version without it ignores `agents.proxy` and `agents.databases`, and gives the command the value.
+Update gm on every machine before you rely on this: a version without it ignores `agents.proxy`, `agents.databases` and `agents.approve`, and gives the command the value.
 
 It works with programs that read their proxy and certificates from the environment. curl, Python, Node 24 or later, git, pip and `gh` do. It doesn't work for:
 
@@ -143,6 +145,39 @@ gm run -- sh -c 'psql "$DATABASE_URL" -c "select count(*) from orders"'
 - **The program has to read the port variable.** gm sets it even if you have none stored, because the port on this machine isn't 5432.
 - **Not covered:** other databases, several hosts in one URL, Unix sockets, client certificates, and containers, which can't reach this machine's loopback address. gm leaves such a variable out and says why, rather than give it as it is.
 
+## Ask a person first
+
+A secret under `agents.approve` stays out of an agent's commands until a person says yes:
+
+```yaml
+agents:
+  approve:
+    - { name: 'PAYMENTS_*' }              # one yes lasts for the agent's session
+    - { name: PROD_DATABASE_URL, every: run }   # asked for every command
+```
+
+The agent's commands run without these, and gm says which were left out. When a command needs one, the agent asks by name:
+
+```sh
+gm run --ask PAYMENTS_API_KEY -- uv run pytest tests/payments
+```
+
+The request appears at the top of every page of the GUI, with the agent, the secret, the command and the folder. Choose **Allow** or **Refuse** there, or answer in a terminal:
+
+```sh
+gm secrets approve               # what is waiting, and what is approved
+gm secrets approve 3f0c9a12      # yes
+gm secrets approve 3f0c9a12 --refuse
+```
+
+- **The command waits** up to 100 seconds. After that the request stays open for 15 minutes, and running the same command again picks up the answer.
+- **A yes for a session** ends when the agent's process does, after 12 hours, or when you choose **Revoke** on the Secrets page. A command that was detached from the agent (`nohup … &`) has no session, so a yes for it covers that command only.
+- **After a no,** gm refuses the same question for 10 minutes, so an agent can't keep asking.
+- **Copies** of the value under another name are left out too.
+- **Requests and answers** are in `gm secrets log`.
+
+This works together with [protected secrets](#protected-secrets-use-an-api-key-without-having-it): approve the use, and the command still gets only a placeholder. Jobs and services an agent starts can't ask, so they run without these secrets.
+
 ## What agents can and can't do
 
 | | People | Agents |
@@ -150,6 +185,7 @@ gm run -- sh -c 'psql "$DATABASE_URL" -c "select count(*) from orders"'
 | `gm run` | any stage | only `agents.stages`, minus `agents.deny`; only `agents.commands` if set |
 | Secrets under `agents.proxy` | the value | a placeholder; gm sends the value only to the listed hosts |
 | Databases under `agents.databases` | the password | a placeholder; gm logs in for them |
+| Secrets under `agents.approve` | the value | left out until a person approves |
 | Output | as is (`--redact` to mask) | each value shown as `[secret:NAME]` |
 | Policy used | the working copy | the copy **merged on the default branch**, or one a person approved with `gm secrets trust` |
 | `gm secrets get / set / unset / export / trust` | yes | refused |
@@ -169,6 +205,7 @@ gm recognizes an agent by `GITTEM_AGENT`, by the agent's own environment markers
 - **Best-effort:**
   - **Everything local.** Anything that runs as you can rewrite local files and git refs: the store, the trust record, `origin/main`. Against an agent that sets out to get around them, these checks slow it down rather than stop it. They reliably stop the usual ways secrets leak: `.env` files, values in output and logs, and agents casually reaching for production.
   - **Recognizing agents.** An agent that runs gm from a detached process with its markers removed looks like a person. The reviewed policy still limits what any agent can get through `gm run`, but this is not a security boundary between programs that run as the same user.
+  - **Approvals.** A request and its answer are files beside the store, and the hub takes an answer from anything that has its token. They stop an agent from using a secret unasked. They don't stop one that forges the answer.
   - **The hub token.** The hub tells agents from people by what the caller says about itself. Anything that can read `~/.gittem/hub.token` can call the hub as a person.
   - **Redaction.** Values, plus their base64 and URL-encoded forms, are masked in output. Values shorter than 6 characters are not masked. A program can still transform a value it was given (reverse it, hash it, send it elsewhere).
 - **Protected secrets** (`agents.proxy`, `agents.databases`): the value never enters the agent's command, so printing the environment, changing the code that uses the key, or sending the variable elsewhere gives away a placeholder. It is still in gm, which runs as the same user. An agent that attacks gm itself, or reads the store and its key file on Linux, is the case above under "everything local". For untrusted work, run the agent as another user or in a VM.

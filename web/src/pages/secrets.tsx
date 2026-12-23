@@ -23,6 +23,10 @@ import {
   PageHeader,
   Stat,
 } from "@/components/app/page"
+import {
+  answerRequest,
+  useSecretRequests,
+} from "@/components/app/secret-requests"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -268,7 +272,8 @@ function SecretsBody({
       {(v.agents.deny.length > 0 ||
         v.agents.commands.length > 0 ||
         v.agents.proxy.length > 0 ||
-        v.agents.databases.length > 0) && (
+        v.agents.databases.length > 0 ||
+        v.agents.approve.length > 0) && (
         <section className="flex flex-col gap-2">
           <h2 className="text-sm font-medium">Agent rules</h2>
           <div className="grid gap-2 text-sm sm:grid-cols-3">
@@ -297,6 +302,16 @@ function SecretsBody({
                 ))}
               </Rule>
             )}
+            {v.agents.approve.length > 0 && (
+              <Rule label="A person approves">
+                {v.agents.approve.map((r) => (
+                  <div key={r.name}>
+                    <Mono>{r.name}</Mono>{" "}
+                    {r.every === "run" ? "every run" : "once per session"}
+                  </div>
+                ))}
+              </Rule>
+            )}
             {v.agents.databases.length > 0 && (
               <Rule label="Protected: gm logs in to the database">
                 {v.agents.databases.map((r) => {
@@ -313,8 +328,44 @@ function SecretsBody({
         </section>
       )}
 
+      <Approved />
+
       <Activity events={v.audit} />
     </div>
+  )
+}
+
+/** Approvals in force in this project, to end one early. */
+function Approved() {
+  const project = useHub(currentProjectId)
+  const active = useSecretRequests().filter(
+    (r) => !r.waiting && r.project === project
+  )
+  if (active.length === 0) return null
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-sm font-medium">Approved for running sessions</h2>
+      <div className="divide-y rounded-lg border text-sm">
+        {active.map((r) => (
+          <div key={r.id} className="flex items-center gap-3 px-3 py-2">
+            <Badge variant="secondary">{r.who}</Badge>
+            <span className="min-w-0 flex-1 break-words">
+              <Mono>{r.names.join(", ")}</Mono>{" "}
+              <span className="text-muted-foreground">
+                {r.stage}, asked {timeAgo(r.at)}
+              </span>
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => answerRequest(r, false)}
+            >
+              Revoke
+            </Button>
+          </div>
+        ))}
+      </div>
+    </section>
   )
 }
 
@@ -397,6 +448,19 @@ function NamesTable({ stage }: { stage: SecretStage }) {
                   <Mono>{n.from}</Mono>
                 </TableCell>
                 <TableCell className="text-right">
+                  {n.agents && n.approval && (
+                    <Badge
+                      variant="outline"
+                      className="mr-1"
+                      title={
+                        n.approval === "run"
+                          ? "Agents ask a person for every run"
+                          : "Agents ask a person once per session"
+                      }
+                    >
+                      Asks first
+                    </Badge>
+                  )}
                   {n.agents && (n.database || n.proxy.length > 0) ? (
                     <Badge
                       variant="secondary"

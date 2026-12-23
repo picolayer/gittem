@@ -180,7 +180,7 @@ fn denied_names_are_withheld_under_any_name() {
     let items: BTreeMap<String, Item> =
         ["WEB_ADMIN_TOKEN", "WEB_URL", "API_KEY"].map(|n| (n.to_string(), it(n))).into_iter().collect();
     let names = |p: &Policy, agent: bool| {
-        let g = env::given(items.clone(), p, "development", "web", agent);
+        let g = env::given(items.clone(), p, "development", "web", agent.then_some(&Default::default()));
         (g.items.into_keys().collect::<Vec<_>>(), g.withheld)
     };
     // By the stored name, by the name in the app, and one the root shares.
@@ -192,4 +192,24 @@ fn denied_names_are_withheld_under_any_name() {
     p.agents.deny = vec!["API_KEY".into()];
     assert_eq!(names(&p, true), (vec!["ADMIN_TOKEN".to_string(), "URL".into()], 1));
     assert_eq!(names(&p, false).0.len(), 3, "a person gets them all");
+}
+
+#[test]
+fn what_needs_approval_is_held_back_under_every_name() {
+    let p: Policy =
+        serde_yaml_ng::from_str("agents:\n  approve:\n    - { name: 'PAY_*' }\n    - { name: PAY_LIVE, every: run }\n")
+            .unwrap();
+    let item = |v: &str| Item { value: v.into(), from: "x".into(), kind: "stage".into() };
+    let all: BTreeMap<String, Item> =
+        [("PAY_LIVE", "live-value-1"), ("PAY_TEST", "test-value-1"), ("COPY", "live-value-1"), ("OTHER", "x")]
+            .map(|(k, v)| (k.to_string(), item(v)))
+            .into();
+    let g = env::given(all.clone(), &p, "development", "", Some(&Default::default()));
+    assert_eq!(g.items.keys().collect::<Vec<_>>(), ["OTHER"]);
+    let waiting: Vec<(&str, Every)> = g.waiting.iter().map(|(n, e)| (n.as_str(), *e)).collect();
+    assert_eq!(waiting, [("COPY", Every::Run), ("PAY_LIVE", Every::Run), ("PAY_TEST", Every::Session)]);
+    let g = env::given(all.clone(), &p, "development", "", Some(&["PAY_TEST".to_string()].into()));
+    assert_eq!(g.items.keys().collect::<Vec<_>>(), ["OTHER", "PAY_TEST"]);
+    // People aren't asked.
+    assert_eq!(env::given(all, &p, "development", "", None).items.len(), 4);
 }
