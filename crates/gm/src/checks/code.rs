@@ -248,10 +248,12 @@ pub(super) fn scan(checks: &[(usize, &Check)], path: &str, text: &str, ids: &Has
         .collect()
 }
 
-/// [`scan`] over many files, on all cores: by check, what it found in each file it covers.
+/// [`scan`] over many files, on all cores, each read by `text` when it's its turn: by check, what
+/// it found in each file it covers.
 pub(super) fn scan_all(
     checks: &[Check],
-    files: &[(&str, &str)],
+    files: &[&str],
+    text: impl Fn(&str) -> Option<String> + Sync,
     ids: &HashSet<&str>,
 ) -> BTreeMap<usize, Vec<(String, Found)>> {
     let code: Vec<(usize, &Check)> =
@@ -260,9 +262,10 @@ pub(super) fn scan_all(
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(files.len().div_ceil(8).max(1));
     let one = || {
         let mut out = Vec::new();
-        while let Some((path, text)) = files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+        while let Some(path) = files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            let Some(text) = text(path) else { continue };
             let of: Vec<(usize, &Check)> = code.iter().filter(|(_, c)| c.applies_to(path)).copied().collect();
-            out.extend(scan(&of, path, text, ids).into_iter().map(|(i, f)| (i, path.to_string(), f)));
+            out.extend(scan(&of, path, &text, ids).into_iter().map(|(i, f)| (i, path.to_string(), f)));
         }
         out
     };

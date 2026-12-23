@@ -1,9 +1,9 @@
 //! Running checks: the tree's files, each read once, and every check over the whole tree or only
 //! the files a change touched.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use globset::GlobBuilder;
 
@@ -22,7 +22,6 @@ struct Tree {
     root: PathBuf,
     files: Vec<String>,
     dirs: Vec<String>,
-    content: HashMap<String, Option<String>>,
 }
 
 impl Tree {
@@ -47,22 +46,19 @@ impl Tree {
         }
         files.sort();
         dirs.sort();
-        Tree { root: root.to_path_buf(), files, dirs, content: HashMap::new() }
+        Tree { root: root.to_path_buf(), files, dirs }
     }
 
-    /// Text content, or None for missing, binary and very large files.
-    fn text(&mut self, rel: &str) -> Option<&str> {
-        if !self.content.contains_key(rel) {
-            let p = self.root.join(rel);
-            let t = std::fs::metadata(&p)
-                .ok()
-                .filter(|m| m.is_file() && m.len() <= MAX_FILE_BYTES)
-                .and_then(|_| std::fs::read(&p).ok())
-                .filter(|b| !b[..b.len().min(8192)].contains(&0))
-                .map(|b| String::from_utf8_lossy(&b).into_owned());
-            self.content.insert(rel.to_string(), t);
+    /// Text content, or None for missing, binary and very large files. Read each time: the text
+    /// of a large repository's files is hundreds of megabytes.
+    fn text(&self, rel: &str) -> Option<String> {
+        let p = self.root.join(rel);
+        let m = std::fs::metadata(&p).ok()?;
+        if !m.is_file() || m.len() > MAX_FILE_BYTES {
+            return None;
         }
-        self.content.get(rel).and_then(|o| o.as_deref())
+        let b = std::fs::read(&p).ok()?;
+        (!b[..b.len().min(8192)].contains(&0)).then(|| String::from_utf8_lossy(&b).into_owned())
     }
 }
 
@@ -72,8 +68,8 @@ impl Tree {
 pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, body: Option<&str>) -> CheckReport {
     let start = Instant::now();
     // No checks, nothing to read: a repository without `.gittem/checks.yaml` costs no walk.
-    let mut tree = if cfg.checks.is_empty() {
-        Tree { root: root.to_path_buf(), files: vec![], dirs: vec![], content: HashMap::new() }
+    let tree = if cfg.checks.is_empty() {
+        Tree { root: root.to_path_buf(), files: vec![], dirs: vec![] }
     } else {
         Tree::walk(root)
     };
@@ -122,7 +118,15 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, bod
         _ => None,
     };
     let ids: HashSet<&str> = cfg.checks.iter().map(|c| c.id.as_str()).collect();
-    let mut code = scan_code(&mut tree, cfg, &candidates, &ids);
+    let mut code = scan_code(&tree, cfg, &candidates, &ids);
+    // With known violations every one is kept until it is compared with its file's count.
+    let mut recorded: Vec<_> = cfg
+        .checks
+        .iter()
+        .map(|c| if c.enabled && c.counts_per_file() { known::load(root, &c.id) } else { None })
+        .collect();
+    let keep: Vec<usize> = recorded.iter().map(|r| if r.is_some() { usize::MAX } else { MAX_VIOLATIONS }).collect();
+    let mut lines = scan_lines(&tree, cfg, &candidates, &ids, &keep);
     let mut results = Vec::new();
     for (at, check) in cfg.checks.iter().enumerate() {
         let t0 = Instant::now();
@@ -137,12 +141,10 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, bod
             idle: vec![],
             duration_us: 0,
         };
-        let recorded = if check.counts_per_file() { known::load(root, &check.id) } else { None };
-        // With known violations every one is kept until it is compared with its file's count.
-        let keep = if recorded.is_some() { usize::MAX } else { MAX_VIOLATIONS };
+        let mut scanning = Duration::ZERO;
         let add = |res: &mut CheckResult, v: Violation| {
             res.violation_count += 1;
-            if res.violations.len() < keep {
+            if res.violations.len() < keep[at] {
                 res.violations.push(v);
             }
         };
@@ -156,15 +158,12 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, bod
                 | Spec::RequirePattern { .. }
                 | Spec::ForbidImport { .. }
                 | Spec::MaxLines { .. } => {
-                    for f in candidates.iter().filter(|f| in_scope(f)) {
-                        let Some(text) = tree.text(f) else { continue };
-                        let Some(found) = files::check(check, f, text, &ids) else { continue };
-                        res.files_checked += 1;
-                        found.violations.into_iter().for_each(|v| add(&mut res, v));
-                        res.idle.extend(found.idle.into_iter().map(|l| {
-                            format!("{f}:{l}: `gittem-allow: {}` isn't needed, nothing here breaks the rule", check.id)
-                        }));
-                    }
+                    let found = lines.remove(&at).unwrap_or_default();
+                    res.files_checked = found.files;
+                    res.violation_count = found.count;
+                    res.violations = found.violations;
+                    res.idle = found.idle;
+                    scanning = found.took;
                 }
                 Spec::Code(_) => {
                     for (f, found) in code.remove(&at).unwrap_or_default() {
@@ -325,7 +324,7 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, bod
                     }
                 },
             }
-            match recorded {
+            match recorded[at].take() {
                 None => {}
                 Some(Ok(k)) => {
                     let looked_at = |p: &str| changed.as_ref().is_none_or(|ch| ch.iter().any(|f| f == p));
@@ -358,7 +357,7 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, bod
                 res.status = "fail".into();
             }
         }
-        res.duration_us = t0.elapsed().as_micros() as u64;
+        res.duration_us = (scanning + t0.elapsed()).as_micros() as u64;
         results.push(res);
     }
 
@@ -399,40 +398,84 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, bod
 
 /// What the rules about the shape of code find in these files.
 fn scan_code(
-    tree: &mut Tree,
+    tree: &Tree,
     cfg: &Config,
     files: &[String],
     ids: &HashSet<&str>,
 ) -> BTreeMap<usize, Vec<(String, files::Found)>> {
     let rules: Vec<&Check> = cfg.checks.iter().filter(|c| matches!(c.spec, Spec::Code(_))).collect();
-    let covered: Vec<&String> = files.iter().filter(|f| rules.iter().any(|c| c.applies_to(f))).collect();
-    for f in &covered {
-        tree.text(f);
+    let covered: Vec<&str> =
+        files.iter().map(String::as_str).filter(|f| rules.iter().any(|c| c.applies_to(f))).collect();
+    code::scan_all(&cfg.checks, &covered, |f| tree.text(f), ids)
+}
+
+/// What one check of the lines of files found.
+#[derive(Default)]
+struct Scan {
+    files: usize,
+    count: usize,
+    violations: Vec<Violation>,
+    idle: Vec<String>,
+    took: Duration,
+}
+
+/// What the checks that read lines find in these files, by the check's position: up to its `keep`
+/// violations. One file at a time, through every check, so only one is in memory.
+fn scan_lines(
+    tree: &Tree,
+    cfg: &Config,
+    files: &[String],
+    ids: &HashSet<&str>,
+    keep: &[usize],
+) -> BTreeMap<usize, Scan> {
+    let checks: Vec<(usize, &Check)> = cfg.checks.iter().enumerate().filter(|(_, c)| reads_lines(c)).collect();
+    let mut out: BTreeMap<usize, Scan> = BTreeMap::new();
+    for f in files {
+        let mut text = None;
+        for &(at, check) in checks.iter().filter(|(_, c)| c.applies_to(f)) {
+            let Some(text) = text.get_or_insert_with(|| tree.text(f)) else { break };
+            let t0 = Instant::now();
+            let Some(found) = files::check(check, f, text, ids) else { continue };
+            let scan = out.entry(at).or_default();
+            scan.files += 1;
+            scan.count += found.violations.len();
+            let room = keep[at] - scan.violations.len();
+            scan.violations.extend(found.violations.into_iter().take(room));
+            scan.idle.extend(
+                found.idle.into_iter().map(|l| {
+                    format!("{f}:{l}: `gittem-allow: {}` isn't needed, nothing here breaks the rule", check.id)
+                }),
+            );
+            scan.took += t0.elapsed();
+        }
     }
-    let texts: Vec<(&str, &str)> =
-        covered.iter().filter_map(|f| Some((f.as_str(), tree.content.get(*f)?.as_deref()?))).collect();
-    code::scan_all(&cfg.checks, &texts, ids)
+    out
+}
+
+fn reads_lines(c: &Check) -> bool {
+    matches!(
+        c.spec,
+        Spec::ForbidPattern { .. } | Spec::RequirePattern { .. } | Spec::ForbidImport { .. } | Spec::MaxLines { .. }
+    )
 }
 
 /// How often each file breaks the checks of `cfg`, what is already known included.
 pub(super) fn counts(root: &Path, cfg: &Config) -> known::Counts {
-    let mut tree = Tree::walk(root);
+    let tree = Tree::walk(root);
     let ids: HashSet<&str> = cfg.checks.iter().map(|c| c.id.as_str()).collect();
     let mut out = known::Counts::new();
-    for c in &cfg.checks {
-        let covered: Vec<String> = tree
-            .files
-            .iter()
-            .filter(|f| c.applies_to(f) && *f != CONFIG_PATH && !f.starts_with(known::DIR))
-            .cloned()
-            .collect();
-        for f in covered {
+    for f in tree.files.iter().filter(|f| *f != CONFIG_PATH && !f.starts_with(known::DIR)) {
+        let mut text = None;
+        for c in cfg.checks.iter().filter(|c| c.applies_to(f)) {
             let n = match &c.spec {
                 Spec::ForbidFile => 1,
-                _ => tree.text(&f).and_then(|t| files::check(c, &f, t, &ids)).map_or(0, |x| x.violations.len()),
+                _ => match text.get_or_insert_with(|| tree.text(f)) {
+                    Some(t) => files::check(c, f, t, &ids).map_or(0, |x| x.violations.len()),
+                    None => 0,
+                },
             };
             if n > 0 {
-                *out.entry(f).or_default() += n;
+                *out.entry(f.clone()).or_default() += n;
             }
         }
     }

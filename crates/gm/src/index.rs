@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
 use serde::Serialize;
@@ -416,7 +416,7 @@ pub struct CodeIndex {
     text: std::sync::OnceLock<explore::TextIndex>,
     /// Other results derived from this snapshot of the tree (agent rules, MCP configs, checks),
     /// computed once and dropped with the index when files change.
-    derived: std::sync::Mutex<HashMap<&'static str, std::sync::Arc<serde_json::Value>>>,
+    derived: Mutex<HashMap<&'static str, Derived>>,
     pub indexed_at: u64,
     pub duration_ms: u64,
     /// When the walk of the checkout began (ms): edits after it may be missing.
@@ -429,6 +429,9 @@ pub struct CodeIndex {
     /// That tree's GraphQL documents, for contracts (a checkout's are read from disk).
     pub docs: Option<Vec<(String, Arc<str>)>>,
 }
+
+/// A result computed once; None until it is.
+type Derived = Arc<Mutex<Option<Arc<serde_json::Value>>>>;
 
 /// Every symbol's name in lowercase, end to end, for search.
 #[derive(Default)]
@@ -638,17 +641,18 @@ impl CodeIndex {
     }
 
     /// A result derived from this snapshot, computed on first use (`f` returns None on failure,
-    /// which is not cached).
+    /// which is not cached). Asked by several threads at once, one computes it and the others wait.
     pub fn derived(
         &self,
         key: &'static str,
         f: impl FnOnce() -> Option<serde_json::Value>,
     ) -> Option<std::sync::Arc<serde_json::Value>> {
-        if let Some(v) = self.derived.lock().unwrap().get(key) {
-            return Some(v.clone());
+        let slot = self.derived.lock().unwrap().entry(key).or_default().clone();
+        let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_none() {
+            *slot = f().map(Arc::new);
         }
-        let v = std::sync::Arc::new(f()?);
-        Some(self.derived.lock().unwrap().entry(key).or_insert(v).clone())
+        slot.clone()
     }
 
     /// Whether any indexed file defines or uses identifier `name`.

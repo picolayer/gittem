@@ -526,6 +526,29 @@ mod tests {
     }
 
     #[test]
+    fn a_derived_result_is_computed_once_for_all_who_ask() {
+        let t = std::env::temp_dir().join(format!("gm-index-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&t).unwrap();
+        let idx = CodeIndex::build(&t).unwrap();
+        let runs = AtomicUsize::new(0);
+        assert!(idx.derived("rules", || None).is_none(), "a failure isn't kept");
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| {
+                    let v = idx.derived("rules", || {
+                        runs.fetch_add(1, Ordering::Relaxed);
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                        Some(serde_json::json!(7))
+                    });
+                    assert_eq!(*v.unwrap(), 7);
+                });
+            }
+        });
+        assert_eq!(runs.into_inner(), 1);
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
     fn indexes_a_commits_own_tree() {
         let t = std::env::temp_dir().join(format!("gm-index-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(t.join("src")).unwrap();
