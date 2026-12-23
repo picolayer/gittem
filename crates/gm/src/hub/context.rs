@@ -208,6 +208,8 @@ pub struct Engine {
     docs: DocsCache,
     /// Per checkout: its notes and who uses what they're on.
     notes: Mutex<HashMap<PathBuf, NotesSlot>>,
+    /// Per checkout: where the tables, routes and the like its notes are on are in the code.
+    entities: Arc<Mutex<HashMap<PathBuf, notes::EntitySlot>>>,
     /// Per project: git history read at a commit (None until the first read finishes), and
     /// whether a read is running.
     history: Arc<Mutex<HashMap<String, HistorySlot>>>,
@@ -460,6 +462,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
     };
     let rel = req.path.as_deref().and_then(|f| relative(&root, f));
     let history = hub.context.history(&p, &idx);
+    hub.context.find_entities(&idx, &root);
     // What this session edited, with this edit.
     let (session_edits, tests_at): (HashMap<PathBuf, u64>, u64) = match req.session.as_deref().filter(|s| !s.is_empty())
     {

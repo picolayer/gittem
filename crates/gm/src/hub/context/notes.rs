@@ -1,6 +1,7 @@
 //! Notes in the context engine: listing a checkout's notes and writing one, and the items that
 //! put a note in front of an agent (on what it reads or edits, or on code that changed).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::{Hub, Item, NotesView, Project, Request, locate, relative};
 use crate::index::CodeIndex;
-use crate::notes::{Anchor, Note, Relation, State};
+use crate::notes::{Anchor, Entity, Found, Note, Relation, State};
 
 /// A request about notes: which checkout (by `cwd`), and for a list, which path; for a new
 /// note, its anchor and text.
@@ -62,7 +63,7 @@ pub fn notes_list(hub: &Hub, q: &NotesRequest) -> Result<Value, String> {
         .iter()
         .filter(|n| {
             let Some(p) = &path else { return true };
-            matches!(n.anchor(), Anchor::Pattern(_)) || n.concerns(p)
+            n.anchor().scattered() || n.concerns(p)
         })
         .map(|n| (n, rs.resolve(n)))
         .filter(|(n, r)| path.as_ref().is_none_or(|p| r.concerns(n, p)))
@@ -112,6 +113,71 @@ pub(super) fn note_item(n: &Note, reason: String) -> Item {
         kind: "note",
         text: format!("A {} note on `{}`: {body}", n.front.kind, n.front.anchor),
         reason,
+    }
+}
+
+/// What a checkout's notes on tables, routes and the like are about, as last found, by anchor.
+pub(super) type Entities = Arc<HashMap<String, Found>>;
+
+#[derive(Default)]
+pub(super) struct EntitySlot {
+    /// The index and the notes it was found with.
+    of: (u64, u64),
+    found: Option<Entities>,
+    looking: bool,
+}
+
+impl super::Engine {
+    /// Look for them in the background, when the index or the notes changed: it reads the whole
+    /// index, and no hook waits for that. What was found before stands until then.
+    pub(super) fn find_entities(&self, idx: &Arc<CodeIndex>, root: &Path) {
+        let v = self.notes(idx, root);
+        let all: Vec<Entity> = v
+            .notes
+            .iter()
+            .flat_map(|n| n.places())
+            .filter_map(|a| if let Anchor::Entity(e) = a { Some(e) } else { None })
+            .collect();
+        let of = (idx.indexed_at, crate::notes::stamp(root));
+        let mut m = self.entities.lock().unwrap();
+        if all.is_empty() {
+            m.remove(root);
+            return;
+        }
+        let slot = m.entry(root.to_path_buf()).or_default();
+        if slot.looking || (slot.found.is_some() && slot.of == of) {
+            return;
+        }
+        slot.looking = true;
+        let (cache, idx, root) = (self.entities.clone(), idx.clone(), root.to_path_buf());
+        std::thread::spawn(move || {
+            let found: HashMap<String, Found> = all.iter().map(|e| (e.render(), e.find(&root, &idx))).collect();
+            let mut m = cache.lock().unwrap();
+            m.insert(root, EntitySlot { of, found: Some(Arc::new(found)), looking: false });
+        });
+    }
+
+    fn entities(&self, root: &Path) -> Option<Entities> {
+        self.entities.lock().unwrap().get(root)?.found.clone()
+    }
+}
+
+/// The notes on what a file defines or uses: a table, a route, a package.
+pub(super) fn entity_notes(
+    hub: &Hub,
+    v: &NotesView,
+    root: &Path,
+    rel: &str,
+    touched: &[String],
+    items: &mut Vec<Item>,
+) {
+    let Some(found) = hub.context.entities(root) else { return };
+    for n in &v.notes {
+        let why = n.places().into_iter().find_map(|a| match a {
+            Anchor::Entity(e) => found.get(&e.render())?.why(&e, rel, touched),
+            _ => None,
+        });
+        items.extend(why.map(|w| note_item(n, w)));
     }
 }
 

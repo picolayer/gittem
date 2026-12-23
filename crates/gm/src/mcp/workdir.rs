@@ -11,7 +11,8 @@ fn places(v: &Value) -> String {
     let Some(at) = v["at"].as_array() else { return String::new() };
     let mut s = format!("{} places in {} files", v["total"], v["files"]);
     for p in at.iter().take(10) {
-        s.push_str(&format!("\n- `{}:{}`", p["path"].as_str().unwrap_or(""), p["line"]));
+        let line = p["line"].as_u64().filter(|l| *l > 0).map(|l| format!(":{l}")).unwrap_or_default();
+        s.push_str(&format!("\n- `{}{line}`", p["path"].as_str().unwrap_or("")));
     }
     s
 }

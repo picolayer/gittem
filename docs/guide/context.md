@@ -263,6 +263,7 @@ The hub's upkeep and `gm worktree rm` both purge the trash. Both read `trash_day
 | `crates/gm/src/worktree/remove.rs#purge_trash > for[0] > if[0]` | a block inside a function |
 | `crates/gm/src/worktree/remove.rs:236` | the innermost block or function at that line, saved as one of the two above |
 | `code: datetime.now() in src/app/**` | every place that [pattern](#notes-on-patterns) matches |
+| `table:orders` | the table, wherever it's defined and used; also a route, unit, package and [more](#notes-on-tables-routes-and-packages) |
 
 A note applies to everything inside its anchor, and to code that uses what it's on: a note on `purge_trash` reaches whoever edits a function that calls it. A note on a function watches its body; one on a class, file or folder watches its public surface, so edits inside don't flag it. `--watch body`, `surface` or `none` changes that.
 
@@ -301,6 +302,28 @@ $ gm notes add 'datetime.now() in src/**' --kind rule -m "Use \`utc_now()\`: loc
 The `notes` tool takes `dry_run` too, and the form in the GUI has **Show where**. A pattern that matches nothing is refused, unless the note is a `rule`: that also speaks about code nobody has written yet. One that matches in more than 200 files is refused without `--broad`, as a note seen everywhere says little; a note on the folder may be what you want.
 
 The agent is told the note once a session, with the lines in the file it's in. The hook looks in that one file only, and parses it only when it has the pattern's words, so the size of the repository doesn't matter. Files over 512 KB aren't searched. `gm notes check` calls the note orphaned when nothing matches any more, except a rule, which has then done its work.
+
+### Notes on tables, routes and packages
+
+"Only billing writes `orders.status`" is about a table, and no one file is the table. A note can be on what a system is made of. It reaches an agent that reads or edits the code that defines it, or the code that uses it.
+
+| Anchor | On | Found in |
+|---|---|---|
+| `table:orders` | a database table | `CREATE TABLE` and `ALTER TABLE`, migration and schema libraries (Rails, Alembic, SQLAlchemy, Django, Drizzle, JPA, Entity Framework), SQL that names it, and the code that uses its model class |
+| `route:POST /api/loans/{id}` | an HTTP route; without a method, all of them | the handler, and callers in another language ([services](code-intelligence.md)) |
+| `graphql:loans` | a GraphQL field | the resolver, and the documents and code that ask for it |
+| `unit:web` | a service, app, job or lambda, as `services` names it | every file in its folder |
+| `dep:requests` | a package | the manifests that list it, and the files that import it |
+| `env:SMTP_HOST` | an environment variable | the lines of code that read it |
+
+```text
+$ gm notes add table:loans --kind rule -m "Only the nightly job writes loans.late: the desk's screen reads a copy."
+.gittem/notes/loans-only-the-nightly-job-writes-loans-late-the.md: rule note on `table:loans`, 6 places in 4 files
+```
+
+`--dry-run` shows the places first. A name that isn't there is refused, with the ones close to it. The agent sees why it gets the note: "this code uses the table `loans`, through `Loan` (line 31)".
+
+A note on a table keeps a fingerprint of its definition: `gm notes check` says it needs a look when a migration or the model changes it. The others are orphaned when what they are on is gone. They're found by name, not by a type checker, so a table whose name is built at run time, or a package imported under a name of its own, is missed. The hub looks again in the background after each index, so a hook never waits for it.
 
 ### Lessons from incidents
 

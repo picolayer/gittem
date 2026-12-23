@@ -30,7 +30,7 @@ const STATE: Record<NoteRow["state"]["state"], [string, string]> = {
 // crates/gm/src/notes.rs KINDS
 const KINDS = ["gotcha", "decision", "rule", "concept", "question", "lesson"]
 
-/** The places a note's pattern matches, each a link to its line. */
+/** The places a note is on, each a link to its line. */
 function PlacesList({ places }: { places: NotePlaces }) {
   const more = places.total - places.at.length
   return (
@@ -42,10 +42,11 @@ function PlacesList({ places }: { places: NotePlaces }) {
         {places.at.map((p) => (
           <Link
             key={`${p.path}:${p.line}`}
-            to={fileHref(p.path, p.line)}
+            to={fileHref(p.path, p.line || 1)}
             className="hover:underline"
           >
-            {p.path}:{p.line}
+            {p.path}
+            {p.line > 0 && `:${p.line}`}
           </Link>
         ))}
         {more > 0 && (
@@ -99,7 +100,7 @@ function AddNote({ onAdded }: { onAdded: () => void }) {
             setAnchor(e.target.value)
             setPreview(null)
           }}
-          placeholder="Anchor: a file, folder, symbol (session.ts#refresh) or pattern (code: fetch($URL) in src/**)"
+          placeholder="Anchor: a file, folder, symbol (session.ts#refresh), pattern (code: fetch($URL) in src/**) or table:orders"
           className="h-8 min-w-80 flex-1 font-mono text-[12px]"
         />
         <div className="flex gap-1">
@@ -217,9 +218,9 @@ export function NotesTab({ projectId }: { projectId: string | null }) {
       )}
       {res.data && !rows.length && (
         <EmptyState icon={StickyNoteIcon} title="No notes yet">
-          A note pins what someone learned to a file, folder, symbol or pattern.
-          Agents are told it when they read or edit that code, and gittem says
-          when the code it describes changes.
+          A note pins what someone learned to a file, folder, symbol, pattern or
+          table. Agents are told it when they read or edit that code, and gittem
+          says when the code it describes changes.
         </EmptyState>
       )}
       {!!res.data?.repeated?.length && (

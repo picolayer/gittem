@@ -179,7 +179,14 @@ pub fn read(root: &Path, path: &str) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Place {
     pub path: String,
+    /// 0 when it's the whole file.
     pub line: usize,
+}
+
+impl std::fmt::Display for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        if self.line == 0 { write!(f, "{}", self.path) } else { write!(f, "{}:{}", self.path, self.line) }
+    }
 }
 
 /// Where a note applies.

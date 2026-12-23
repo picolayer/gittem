@@ -58,7 +58,7 @@ pub struct Resolved {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_line: Option<usize>,
     pub why: String,
-    /// Where a note on a pattern applies.
+    /// Where a note on a pattern, a table or the like applies.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub places: Option<Places>,
     #[serde(skip)]
@@ -148,6 +148,8 @@ impl<'a> Resolver<'a> {
     pub fn print_now(&mut self, anchor: &Anchor, watch: Option<&str>) -> Option<(Print, Option<Lines>)> {
         match anchor {
             Anchor::Repo | Anchor::Pattern(_) => None,
+            Anchor::Entity(_) if watch == Some("none") => None,
+            Anchor::Entity(e) => e.find(self.root, self.idx).definition.map(|d| (print_text(&d), None)),
             Anchor::Dir(d) => {
                 if watch == Some("none") {
                     return None;
@@ -238,6 +240,7 @@ impl<'a> Resolver<'a> {
     pub fn places(&mut self, anchor: &Anchor) -> Option<Places> {
         match anchor {
             Anchor::Pattern(p) => Some(p.matcher().map(|m| m.everywhere(self.root)).unwrap_or_default()),
+            Anchor::Entity(e) => Some(e.find(self.root, self.idx).places(self.idx)),
             _ => None,
         }
     }
@@ -339,6 +342,20 @@ impl<'a> Resolver<'a> {
                 );
             }
             Anchor::Symbol { path, qual, steps } => self.resolve_symbol(note, &mut r, path, qual, steps, watch),
+            Anchor::Entity(e) => {
+                let found = e.find(self.root, self.idx);
+                let places = found.places(self.idx);
+                if found.is_empty() {
+                    r.state = State::Orphaned;
+                    r.why = format!("the {} is gone", e.title());
+                    return r;
+                }
+                let print = found.definition.as_deref().filter(|_| watch != Some("none")).map(print_text);
+                self.judge(&mut r, note, print, &unchanged, "its definition changed");
+                let first = found.at.iter().find(|a| a.defines).or(found.at.first());
+                (r.path, r.line) = first.map(|a| (a.path.clone(), a.line.max(1))).unzip();
+                r.places = Some(places);
+            }
             Anchor::Pattern(_) => {
                 let places = self.places(&anchor).unwrap_or_default();
                 r.why = match places.total {

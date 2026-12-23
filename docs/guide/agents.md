@@ -90,7 +90,7 @@ gm notes add 'src/ingest/batch.py:42' -m "3 retries match the device firmware's 
 # .gittem/notes/flush-3-retries-match-the-device-firmware-s-back.md: decision note on `src/ingest/batch.py#Batcher.flush > for[0]`
 ```
 
-The anchor can also be a pattern, for every place it matches: `code: datetime.now() in src/app/**`, `text: …` or `regex: …` ([notes on patterns](context.md#notes-on-patterns)).
+The anchor can also be a pattern, for every place it matches: `code: datetime.now() in src/app/**`, `text: …` or `regex: …` ([notes on patterns](context.md#notes-on-patterns)). Or it can be something no one file is: `table:orders`, `route:POST /api/loans`, `unit:web`, `dep:requests` ([which there are](context.md#notes-on-tables-routes-and-packages)).
 
 `path:LINE` anchors the innermost loop, condition or other block at that line, or the function. A note applies to everything inside its anchor, and to the code that uses what it's on: a note on `send_batch` reaches whoever edits a function that calls it.
 

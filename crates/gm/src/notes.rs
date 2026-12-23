@@ -17,6 +17,7 @@ use tree_sitter::{Node, Parser};
 use crate::index::Lang;
 
 mod cli;
+mod entity;
 mod import;
 mod incidents;
 mod pattern;
@@ -24,6 +25,7 @@ mod print;
 mod resolve;
 
 pub use cli::{Cmd, run};
+pub use entity::{Entity, Found};
 pub use incidents::repeated;
 use pattern::BROAD;
 pub use pattern::{How, Matcher, Pattern, Places, read};
@@ -178,6 +180,8 @@ pub enum Anchor {
     },
     /// `code: datetime.now() in src/app/**`: every place it matches.
     Pattern(Pattern),
+    /// `table:orders`, `route:POST /api/loans`: something no one file is.
+    Entity(Entity),
 }
 
 fn clean(p: &str) -> String {
@@ -192,6 +196,9 @@ impl Anchor {
         }
         if let Some(p) = Pattern::parse(s) {
             return Anchor::Pattern(p);
+        }
+        if let Some(e) = Entity::parse(s) {
+            return Anchor::Entity(e);
         }
         if let Some((p, rest)) = s.split_once('#') {
             let mut parts = rest.split('>').map(str::trim);
@@ -223,6 +230,7 @@ impl Anchor {
                 s
             }
             Anchor::Pattern(p) => p.render(),
+            Anchor::Entity(e) => e.render(),
         }
     }
 
@@ -234,6 +242,11 @@ impl Anchor {
         }
     }
 
+    /// Whether where it is takes a look at the whole checkout.
+    pub fn scattered(&self) -> bool {
+        matches!(self, Anchor::Pattern(_) | Anchor::Entity(_))
+    }
+
     /// How a note here relates to the file `path`: it holds it (repository, folders), is it, or
     /// is inside it (a symbol or block).
     pub fn relation(&self, path: &str) -> Option<Relation> {
@@ -243,7 +256,7 @@ impl Anchor {
             Anchor::File(f) => (f == path).then_some(Relation::Is),
             Anchor::Symbol { path: f, .. } => (f == path).then_some(Relation::Inside),
             // Where it matches takes the file's text: see `Matcher`.
-            Anchor::Pattern(_) => None,
+            Anchor::Pattern(_) | Anchor::Entity(_) => None,
         }
     }
 
@@ -288,13 +301,22 @@ pub fn head(root: &Path) -> Option<String> {
 }
 
 /// Turn what someone typed into an anchor: `path:LINE` (a block or symbol at that line),
-/// `path#Symbol`, a file, a folder, `.`, or a pattern (`code: …`, or `… in GLOB`).
+/// `path#Symbol`, a file, a folder, `.`, a pattern (`code: …`, or `… in GLOB`), or something the
+/// system is made of (`table:orders`).
 pub fn anchor_from(rs: &mut Resolver, written: &str) -> Result<Anchor> {
     let w = written.trim();
     let bare = || Some(Pattern::of(How::Code, w)).filter(|p| p.within.is_some() && !rs.exists(w));
     if let Some(p) = Pattern::parse(w).or_else(bare) {
         p.matcher()?;
         return Ok(Anchor::Pattern(p));
+    }
+    if let Some(e) = Entity::parse(w) {
+        if e.find(rs.root, rs.idx).is_empty() {
+            let like = e.like(rs.root, rs.idx);
+            let like = like.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+            bail!("no {} here{}", e.title(), if like.is_empty() { like } else { format!(". Close to it: {like}") });
+        }
+        return Ok(Anchor::Entity(e));
     }
     if let Some((p, l)) = w.rsplit_once(':')
         && let Ok(line) = l.parse::<usize>()
@@ -333,7 +355,7 @@ pub fn worth(anchor: &Anchor, kind: &str, places: &Places, broad: bool) -> Resul
             anchor.render()
         );
     }
-    if places.files > BROAD && !broad {
+    if places.files > BROAD && !broad && matches!(anchor, Anchor::Pattern(_)) {
         bail!(
             "`{}` matches {}: narrow it (` in src/api/**`), or say it's meant with `broad`",
             anchor.render(),
@@ -366,6 +388,7 @@ pub fn add(
         Anchor::Repo => "repo",
         Anchor::Dir(d) => d.rsplit('/').next().unwrap_or(d),
         Anchor::Pattern(p) => p.pattern.as_str(),
+        Anchor::Entity(e) => e.name.as_str(),
         _ => {
             anchor.symbol_name().map(|(n, _)| n).or(anchor.file().and_then(|f| f.rsplit('/').next())).unwrap_or("note")
         }

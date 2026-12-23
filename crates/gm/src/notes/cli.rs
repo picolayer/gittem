@@ -6,14 +6,16 @@ use anyhow::{Context, Result, bail};
 
 use super::import::{Imported, found_adr, found_reverts, found_serena, found_sgx, import};
 use super::incidents::{found_incidents, repeated};
-use super::{Anchor, DIR, Resolved, Resolver, State, add, anchor_from, clean, follow, load, verify, worth};
+use super::{DIR, Resolved, Resolver, State, add, anchor_from, clean, follow, load, verify, worth};
 use crate::index::CodeIndex;
 
 #[derive(clap::Subcommand)]
 pub enum Cmd {
     /// Write a note. ANCHOR is `.` (the repository), a folder, a file, `path#Class.method`,
     /// `path:LINE` for the block or function at that line, or a pattern for every place it
-    /// matches: `code: datetime.now() in src/app/**`, `text: …` or `regex: …`.
+    /// matches: `code: datetime.now() in src/app/**`, `text: …` or `regex: …`; or something the
+    /// system is made of: `table:orders`, `route:POST /api/loans`, `graphql:loans`, `unit:web`,
+    /// `dep:requests`, `env:SMTP_HOST`.
     Add {
         anchor: String,
         /// The note: the first line is its title.
@@ -155,7 +157,7 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
             if dry_run {
                 println!("`{}`{}", a.render(), places.as_ref().map(|p| format!(": {}", p.count())).unwrap_or_default());
                 for p in places.iter().flat_map(|p| &p.at) {
-                    println!("  {}:{}", p.path, p.line);
+                    println!("  {p}");
                 }
                 if let Some(more) = places.as_ref().map(|p| p.total - p.at.len()).filter(|n| *n > 0) {
                     println!("  and {more} more");
@@ -181,7 +183,7 @@ pub fn run(repo: &Path, cmd: Cmd) -> Result<i32> {
             let path = path.map(|p| clean(&p).trim_end_matches('/').to_string());
             let mut rows = Vec::new();
             for n in &notes {
-                let whole = matches!(n.anchor(), Anchor::Pattern(_));
+                let whole = n.anchor().scattered();
                 if path.as_ref().is_none_or(|p| whole || n.concerns(p)) {
                     let r = rs.resolve(n);
                     if path.as_ref().is_none_or(|p| r.concerns(n, p)) {
