@@ -95,7 +95,35 @@ When an agent calls `reorder`, the call waits and gittem's GUI shows it above ev
 
 Approval is checked when the extension starts: a manifest that asks for it on a tool the extension doesn't have is an error, so a renamed tool can't lose its guard unnoticed.
 
-### The log
+## Calling a tool when something happens
+
+A hook calls a tool on an event: tell the team's board a pull request merged, or seed a database for a new worktree.
+
+```yaml
+permissions:
+  events: [pr.merged, worktree.created]
+surfaces:
+  hooks:
+    - { on: pr.merged, tool: announce }
+    - { on: worktree.created, tool: seed }
+```
+
+The events: `worktree.created` and `worktree.removed`; `pr.opened`, `pr.merged`, `pr.closed`, `pr.reopened`, `pr.approved` and `pr.changes_requested`; `ci.passed`, `ci.failed` and `ci.finished` for either; `job.succeeded`, `job.failed` and `job.finished` for either.
+
+The tool gets one argument, `event`:
+
+```json
+{"event": {"name": "pr.merged", "project": "bookshop", "at": 1767225600000, "title": "#7 merged: Sort by author", "detail": "into main", "pr": 7, "branch": "sort-by-author", "url": "https://github.com/…/pull/7"}}
+```
+
+A worktree event has `worktree`, its folder, and a job event has `job`, its id. `ci.failed` has `failure` with the failing tests and the log around them, when gittem could read it.
+
+- The hub makes the calls, so hooks work while it runs. What happened while it was stopped isn't made up for, except a change to a pull request it already knew.
+- Pull requests and CI are looked at every 30 seconds in a project with a hook on them. Workflows that end alike on one branch within a minute are one call.
+- Hooks are the ones of the version you trust, in the project's main checkout. A tool that needs approval can't be a hook's.
+- An extension gets at most 60 hook calls in 10 minutes, and the rest are skipped, so a hook that causes its own event ends.
+
+## The log
 
 `gm ext log` lists every call: who, which tool, how it ended and how long it took. It has the names of the arguments and never their values, which may be secret.
 

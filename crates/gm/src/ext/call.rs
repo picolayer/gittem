@@ -18,6 +18,8 @@ use super::{Place, log, tools};
 pub enum By {
     You,
     Agent(String),
+    /// A hook, on this event.
+    Event(String),
 }
 
 impl By {
@@ -25,6 +27,7 @@ impl By {
         match self {
             By::You => "you".into(),
             By::Agent(a) => format!("agent:{a}"),
+            By::Event(e) => format!("event:{e}"),
         }
     }
 }

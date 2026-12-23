@@ -68,7 +68,7 @@ export interface ExtensionsView {
 /** A call of an extension's tool, or a person's `trust` or `untrust` (/api/extensions/log). */
 export interface ExtensionLogEntry {
   at: number
-  /** `you`, `agent:<name>` or `event:<name>`. */
+  /** `you`, `agent:<name>` or `event:<name>` for a hook. */
   who: string
   extension: string
   version: string

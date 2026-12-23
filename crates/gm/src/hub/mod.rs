@@ -11,6 +11,7 @@ pub mod deps;
 pub mod design;
 pub mod diag;
 pub mod edit;
+pub mod ext_hooks;
 pub mod fresh;
 pub mod helpers;
 pub mod inbox;
@@ -164,6 +165,7 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     }
     api::secrets::watch_approvals(hub.clone());
     inbox::spawn(hub.clone());
+    ext_hooks::spawn(hub.clone());
     // Extensions nobody has called for a while, or trusts any more, stop.
     {
         let h = hub.clone();
@@ -174,6 +176,8 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
                 if h.extensions.tidy() {
                     api::extensions::changed(&h);
                 }
+                let h2 = h.clone();
+                let _ = tokio::task::spawn_blocking(move || h2.hooks.refresh(&h2)).await;
             }
         });
     }

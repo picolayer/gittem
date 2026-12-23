@@ -217,6 +217,20 @@ pub fn untrust(place: &Place, id: &str) -> Result<bool> {
     Ok(had)
 }
 
+/// The hooks of every version that runs, with its extension's id.
+pub fn hooks(place: &Place) -> Vec<(String, manifest::Hook)> {
+    // Asked for on every event: most repositories never trusted one.
+    if !place.dir.join("trust.json").exists() {
+        return Vec::new();
+    }
+    let all = all(place).unwrap_or_default();
+    let of = |f: &Found| {
+        let hooks = f.runs().map(|(_, m, _)| m.surfaces.hooks.clone()).unwrap_or_default();
+        hooks.into_iter().map(|h| (f.id.clone(), h)).collect::<Vec<_>>()
+    };
+    all.iter().flat_map(of).collect()
+}
+
 /// Whether this version may still run, for one that is running.
 pub fn is_trusted(place: &Place, id: &str, hash: &str) -> bool {
     load(place).get(id).is_some_and(|l| l.iter().any(|t| t.hash == hash))

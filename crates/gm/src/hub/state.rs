@@ -189,6 +189,8 @@ pub struct Hub {
     pub resources: crate::resources::Manager,
     /// What needs the person, and what they did about it.
     pub inbox: super::inbox::Inbox,
+    /// Events that call an extension's tool.
+    pub hooks: super::ext_hooks::Hooks,
     /// The extensions that run.
     pub extensions: crate::ext::Pool,
 }
@@ -224,6 +226,7 @@ impl Hub {
             procs: Default::default(),
             agents: Default::default(),
             context: Default::default(),
+            hooks: Default::default(),
             extensions: Default::default(),
             effects: crate::effects::Store::open(projects_file.as_ref().map(|p| p.with_file_name("hub-effects.json"))),
             inbox: super::inbox::Inbox::open(projects_file.as_ref().map(|p| p.with_file_name("hub-inbox.json"))),
@@ -337,13 +340,22 @@ impl Hub {
     }
 
     pub fn upsert_worktree(&self, project: &str, w: super::worktrees::Worktree) {
-        {
+        let new = {
             let mut all = self.worktrees.lock().unwrap();
             let v = all.entry(project.to_string()).or_default();
             match v.iter_mut().find(|x| x.path == w.path) {
-                Some(x) => *x = w.clone(),
-                None => v.push(w.clone()),
+                Some(x) => {
+                    *x = w.clone();
+                    false
+                }
+                None => {
+                    v.push(w.clone());
+                    true
+                }
             }
+        };
+        if new {
+            self.hooks.worktree_seen(project, &w, self.started_at);
         }
         self.emit("worktree", &serde_json::json!({ "project": project, "worktree": w }));
     }
@@ -357,6 +369,7 @@ impl Hub {
             gone
         };
         for path in removed {
+            self.hooks.worktree_gone(project, &path);
             self.emit("worktree_removed", &serde_json::json!({ "project": project, "path": path }));
         }
     }

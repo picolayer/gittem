@@ -33,7 +33,7 @@ pub use cli::{Cmd, cli};
 pub use log::read as log;
 pub use pool::Pool;
 pub use tools::{Offered, offered};
-pub use trust::untrust;
+pub use trust::{hooks, untrust};
 pub use view::view;
 
 pub const FOLDER: &str = ".gittem/extensions";

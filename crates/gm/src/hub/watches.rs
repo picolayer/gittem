@@ -445,6 +445,9 @@ fn fire_inner(hub: &super::state::Hub, mut e: Event, only: Option<&str>) {
         e.jobs.clone_from(&event.jobs);
     }
     tracing::info!("event {} in {}: {}", event.kind, event.project, event.title);
+    if only.is_none() {
+        hub.hooks.happened(&event);
+    }
     hub.emit("watch_event", &event);
     hub.watches.notify.notify_waiters();
 }
@@ -562,7 +565,10 @@ fn pr_transitions(hub: &SharedHub, project: &str, p: &crate::forge::ChangeReques
     let key = (project.to_string(), p.number);
     let now = (p.state.clone(), p.checks.clone(), p.review.clone(), p.updated_at.clone(), p.head_sha.clone());
     let prev = hub.watches.inner.lock().unwrap().prs.insert(key, now.clone());
-    let Some(prev) = prev else { return };
+    let Some(prev) = prev else {
+        hub.hooks.pr_seen(project, p, hub.started_at);
+        return;
+    };
     // A new commit whose checks finished between two looks is news too, even when they end as
     // the last commit's did.
     let new_head = !prev.4.is_empty() && prev.4 != now.4;
@@ -619,7 +625,9 @@ fn tick(
         let id = p.id.clone();
         let view = hub.forge.peek(&id);
         // Watched projects poll GitHub every 30 s; others use whatever the GUI last fetched.
-        if watched.contains(&id) && last_fetch.get(&id).is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) {
+        if (watched.contains(&id) || hub.hooks.polls(&id))
+            && last_fetch.get(&id).is_none_or(|t| t.elapsed() >= Duration::from_secs(30))
+        {
             last_fetch.insert(id.clone(), std::time::Instant::now());
             let (hub2, path, id2) = (hub.clone(), p.path.clone(), id.clone());
             rt.spawn(async move {

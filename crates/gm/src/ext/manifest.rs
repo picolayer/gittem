@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-/// What a hook can wait for, and the event each stands for (hooks.rs).
+/// What a hook can wait for, and the event each stands for (hub/ext_hooks.rs).
 pub const EVENTS: &[(&str, &str)] = &[
     ("worktree.created", "a worktree was made"),
     ("worktree.removed", "a worktree was removed"),

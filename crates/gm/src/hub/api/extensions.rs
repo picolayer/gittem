@@ -80,6 +80,8 @@ pub(super) async fn trust(
     // minutes: the page hears when it's done.
     tokio::spawn(async move {
         let _ = ext::start(&hub.extensions, &place, &id).await;
+        let h = hub.clone();
+        let _ = tokio::task::spawn_blocking(move || h.hooks.refresh(&h)).await;
         changed(&hub);
     });
     Json(json!({ "ok": true })).into_response()
