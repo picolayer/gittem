@@ -24,21 +24,25 @@ pub(super) fn search(hub: &Hub, idx: &CodeIndex, root: &Path, pattern: &str, hin
         return;
     }
     let notes = hub.context.notes(idx, root);
-    let mut shown = 0;
-    for (container, name) in names {
-        if shown == 2 {
-            break;
-        }
+    let mut found = Vec::new();
+    for (container, name) in names.into_iter().take(8) {
         let defs: Vec<crate::index::Symbol> = idx
             .search(&name, 40)
             .into_iter()
             .filter(|s| s.name == name && (container.is_none() || s.container == container))
             .collect();
         let code: Vec<&crate::index::Symbol> = defs.iter().filter(|s| !crate::impact::is_test_path(&s.path)).collect();
-        let defs: Vec<&crate::index::Symbol> = if code.is_empty() { defs.iter().collect() } else { code };
+        let mut defs: Vec<crate::index::Symbol> =
+            if code.is_empty() { defs } else { code.into_iter().cloned().collect() };
         if defs.is_empty() || defs.len() > hints.max_definitions() || idx.files_using(&name).len() > hints.max_files() {
             continue;
         }
+        defs.sort_by_key(|s| aside(&s.path));
+        found.push((name, defs));
+    }
+    // A mock or a benchmark of the same name is rarely what the search is for.
+    found.sort_by_key(|(_, defs)| aside(&defs[0].path));
+    for (name, defs) in found.into_iter().take(2) {
         for s in defs.iter().take(2) {
             let q = s.qualified();
             let at = format!(
@@ -50,7 +54,7 @@ pub(super) fn search(hub: &Hub, idx: &CodeIndex, root: &Path, pattern: &str, hin
             );
             let (used, users) = used_by(idx, s);
             items.push(Item {
-                key: symbol_key(&[*s], &name),
+                key: symbol_key(&[s], &name),
                 kind: "symbol",
                 text: format!("{at}{used}"),
                 reason: format!(
@@ -67,20 +71,79 @@ pub(super) fn search(hub: &Hub, idx: &CodeIndex, root: &Path, pattern: &str, hin
                 }
             }
         }
-        shown += 1;
     }
 }
 
-/// The code names a search pattern holds, in order: `def flush\(` → flush, `Batcher\.flush` →
-/// (Batcher, flush). A name counts when it is written like code (`retry_policy`, `QuerySet`,
-/// `Batcher.flush`), follows a definition word (`def flush`), is called (`flush\(`), or is the
-/// whole pattern and starts with a capital (`Batcher`); never when it is a common word. Plain
-/// words in an alternation (`Fix|Bug`) or a phrase are text, not code.
+/// Code beside the product's own: tests, mocks, fixtures, benchmarks and examples.
+fn aside(path: &str) -> bool {
+    const FOLDERS: &[&str] = &[
+        "bench",
+        "benches",
+        "benchmark",
+        "benchmarks",
+        "mock",
+        "mocks",
+        "__mocks__",
+        "fixtures",
+        "testdata",
+        "examples",
+    ];
+    let lower = path.to_ascii_lowercase();
+    let (dir, file) = lower.rsplit_once('/').unwrap_or(("", &lower));
+    let stem = file.split('.').next().unwrap_or(file);
+    crate::impact::is_test_path(path)
+        || dir.split('/').any(|d| FOLDERS.contains(&d))
+        || file.contains(".mock.")
+        || stem.split(['_', '-']).any(|w| matches!(w, "bench" | "benchmark" | "mock" | "mocks"))
+}
+
+/// The files that use the same name as another language writes it: a Python `cart_total` is
+/// `cartTotal` to the app that asks for it over GraphQL or JSON. None when it has one spelling.
+fn other_spelling(idx: &CodeIndex, s: &crate::index::Symbol) -> Option<(String, Vec<String>)> {
+    let camel =
+        Some(crate::contracts::camel(&s.name)).filter(|c| s.name.trim_matches('_').contains('_') && *c != s.name);
+    let other = camel.or_else(|| crate::index::explore::snake_case(&s.name))?;
+    let family = |p: &str| crate::index::Lang::from_path(Path::new(p)).map(|l| l.family());
+    let mut files: Vec<String> = idx
+        .files_using(&other)
+        .into_iter()
+        .map(|(p, _)| p.to_string())
+        .filter(|p| family(p) != family(&s.path))
+        .collect();
+    files.sort_by_key(|p| aside(p));
+    Some((other, files))
+}
+
+/// What to say of a symbol no use was found for. That nothing uses it is said only when nothing
+/// else names it: not when files that don't import it have the name, when another language would
+/// write it differently (in a query's text, which isn't indexed as code), or when a decorator or
+/// attribute hands it to a framework.
+fn no_use(idx: &CodeIndex, s: &crate::index::Symbol, spelled: bool) -> String {
+    let named: Vec<String> =
+        idx.files_using(&s.name).into_iter().map(|(p, _)| p.to_string()).filter(|p| *p != s.path).collect();
+    if !named.is_empty() {
+        return format!("; {} the name without importing it", count_verb(named.len(), "other file", "has", "have"));
+    }
+    let decorated = || {
+        let content = idx.file_content(&s.path)?;
+        let above = content.lines().nth(s.line.checked_sub(2)?)?.trim_start();
+        let at = content.lines().nth(s.line - 1)?.trim_start();
+        let mark = |l: &str| l.starts_with('@') || l.starts_with("#[") || l.starts_with('[');
+        Some(mark(above) || mark(at))
+    };
+    if spelled || decorated().unwrap_or(false) { String::new() } else { "; no other file here names it".into() }
+}
+
 /// What uses a symbol, saying how each was found: files that import it (an import backs the
 /// use), then files that use its name (matched by name, where imports don't settle it).
 pub(super) fn used_by(idx: &CodeIndex, s: &crate::index::Symbol) -> (String, Option<Users>) {
-    let users = users_of(idx, &s.path, &Touched { name: s.name.clone(), container: s.container.clone() });
-    let text = match &users {
+    let mut users = users_of(idx, &s.path, &Touched { name: s.name.clone(), container: s.container.clone() });
+    if let Some(u) = &mut users {
+        u.linked.sort_by_key(|p| aside(p));
+        u.by_name.sort_by_key(|p| aside(p));
+    }
+    let other = other_spelling(idx, s);
+    let mut text = match &users {
         Some(u) if !u.linked.is_empty() => format!(
             "; used in {} that import{} it: {}{}",
             count(u.linked.len(), "other file"),
@@ -95,11 +158,19 @@ pub(super) fn used_by(idx: &CodeIndex, s: &crate::index::Symbol) -> (String, Opt
         Some(u) if !u.by_name.is_empty() => {
             format!("; {} by name: {}", count_verb(u.by_name.len(), "file", "uses it", "use it"), list(&u.by_name, 5))
         }
-        _ => "; no other file uses it".into(),
+        _ => no_use(idx, s, other.is_some()),
     };
+    if let Some((name, files)) = other.filter(|(_, f)| !f.is_empty()) {
+        text.push_str(&format!("; as `{name}` in {}: {}", count(files.len(), "file"), list(&files, 3)));
+    }
     (text, users)
 }
 
+/// The code names a search pattern holds, in order: `def flush\(` → flush, `Batcher\.flush` →
+/// (Batcher, flush). A name counts when it is written like code (`retry_policy`, `QuerySet`,
+/// `Batcher.flush`), follows a definition word (`def flush`), is called (`flush\(`), or is the
+/// whole pattern and starts with a capital (`Batcher`); never when it is a common word. Plain
+/// words in an alternation (`Fix|Bug`) or a phrase are text, not code.
 fn pattern_names(pattern: &str, hints: Hints) -> Vec<(Option<String>, String)> {
     const DEFINES: &[&str] = &[
         "def",
@@ -191,6 +262,37 @@ fn pattern_names(pattern: &str, hints: Hints) -> Vec<(Option<String>, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A field the web app asks for by its GraphQL name isn't "unused", and neither is one a
+    /// framework is handed; the product's code comes before a mock and a benchmark.
+    #[test]
+    fn says_what_uses_a_name_only_when_it_knows() {
+        let t = std::env::temp_dir().join(format!("gm-ctxsearch-{}", uuid::Uuid::new_v4().simple()));
+        let w = |p: &str, s: &str| {
+            std::fs::create_dir_all(t.join(p).parent().unwrap()).unwrap();
+            std::fs::write(t.join(p), s).unwrap();
+        };
+        w(
+            "api/menu.py",
+            "class Menu:\n    @field\n    def soup_of_day(self):\n        return 1\n\n    @field\n    def dessert(self):\n        return 2\n\n\ndef alone():\n    return 3\n\n\ndef day_price():\n    return 4\n",
+        );
+        w("web/menu.ts", "export function show(d: any) {\n  return d.soupOfDay;\n}\n");
+        w("api/other.py", "def run():\n    alone_ish = 1\n    return alone_ish\n");
+        w("bench/soup.py", "def soup_of_day():\n    return 0\n");
+        let idx = CodeIndex::build(&t).unwrap();
+        let uses = |name: &str, container: Option<&str>| {
+            used_by(&idx, idx.sym(idx.symbol_at("api/menu.py", name, container).unwrap())).0
+        };
+        let soup = uses("soup_of_day", Some("Menu"));
+        assert!(soup.ends_with("as `soupOfDay` in 1 file: `web/menu.ts`"), "{soup}");
+        assert!(!soup.contains("no other file"), "{soup}");
+        assert_eq!(uses("dessert", Some("Menu")), "", "a decorator hands it to something");
+        assert_eq!(uses("day_price", None), "", "a query may ask for `dayPrice`");
+        assert_eq!(uses("alone", None), "; no other file here names it");
+        assert!(aside("bench/soup.py") && aside("web/menu.mock.ts") && aside("tools/bench_menu.py"));
+        assert!(!aside("api/menu.py") && !aside("src/benchmarking_page.ts"));
+        let _ = std::fs::remove_dir_all(&t);
+    }
 
     fn n(p: &str) -> Vec<String> {
         pattern_names(p, Hints::Default)

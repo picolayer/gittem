@@ -786,7 +786,7 @@ impl CodeIndex {
 }
 
 /// `cartTotal` → `cart_total`; None for a name that isn't camelCase.
-fn snake_case(name: &str) -> Option<String> {
+pub(crate) fn snake_case(name: &str) -> Option<String> {
     let b = name.as_bytes();
     if name.contains('_') || !b.first().is_some_and(u8::is_ascii_lowercase) || !b.iter().any(u8::is_ascii_uppercase) {
         return None;

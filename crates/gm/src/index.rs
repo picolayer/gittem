@@ -12,7 +12,7 @@ use serde::Serialize;
 use tree_sitter::{Language, Parser};
 
 mod build;
-mod explore;
+pub(crate) mod explore;
 mod generated;
 mod graph;
 mod parse;
