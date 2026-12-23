@@ -490,7 +490,7 @@ Read by [`gm services`](cli.md#gm-services), `local_services`, `GET /api/local-s
 
 ## secrets.yaml
 
-The secrets policy: where secrets come from, how their names map to variables, and what agents may use. It holds no values. Unknown keys are ignored. The [secrets guide](../guide/secrets.md) explains the rules for agents.
+The secrets policy: where secrets come from, how their names map to variables, and what agents may use. It holds no values. Unknown keys are ignored, except in `agents.proxy`, where they are errors. The [secrets guide](../guide/secrets.md) explains the rules for agents.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -514,6 +514,10 @@ The secrets policy: where secrets come from, how their names map to variables, a
 | `agents.stages` | list | the default stage only | Stages agents may run with |
 | `agents.deny` | list of globs | none | Names never given to agents |
 | `agents.commands` | list of globs | any | If set, the only commands agents may run with secrets |
+| `agents.proxy` | list | none | Secrets agents' commands get a placeholder for; gm puts the value into HTTPS requests ([guide](../guide/secrets.md#protected-secrets-use-an-api-key-without-having-it)) |
+| `agents.proxy[].name` | glob | required | The secret's name |
+| `agents.proxy[].hosts` | list | required | Where the value may go: `api.example.com`, `*.example.com` (its subdomains), either with `:port` (443 without). No IP addresses |
+| `agents.proxy[].url` | bool | `false` | Also replace the placeholder in the URL |
 
 ```yaml
 # .gittem/secrets.yaml

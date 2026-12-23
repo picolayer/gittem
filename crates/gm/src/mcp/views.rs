@@ -700,6 +700,12 @@ pub(super) fn secrets_view(root: &std::path::Path) -> String {
                     ok.len(),
                     ok.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
                 ));
+                for n in ok.iter().filter(|n| !p.proxied(n).is_empty()) {
+                    out.push_str(&format!(
+                        "  {n} is a placeholder in your command: gm puts the value into HTTPS requests to {} only\n",
+                        p.proxy_hosts(n).join(", ")
+                    ));
+                }
                 if !withheld.is_empty() {
                     out.push_str(&format!(
                         "  withheld from agents: {}\n",

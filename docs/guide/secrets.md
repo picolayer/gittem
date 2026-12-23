@@ -72,16 +72,58 @@ apps:                          # folders with a set of their own
 agents:
   stages: [development, test]  # default: only default_stage
   deny: ['STRIPE_*', '*_ADMIN_*']   # never given to agents
+  proxy:                       # used without being given: see "Protected secrets"
+    - { name: PAYMENTS_API_KEY, hosts: [api.payments.example] }
   commands: []                 # if set: the only commands agents may run with secrets (globs)
 ```
 
 `personal` reads who you are from AWS. With IAM Identity Center, the caller's `UserId` ends in their email, which is lowercased with `@ . -` turned into `_`. A secret that matches a `personal` rule but belongs to someone else is never read.
+
+## Protected secrets: use an API key without having it
+
+By default a command an agent runs gets the real value, and code the agent writes could print it or send it away. List a secret under `agents.proxy` and the command gets a placeholder instead. gm puts the value into the request on its way to the API, and only for the hosts you list:
+
+```yaml
+agents:
+  proxy:
+    - { name: PAYMENTS_API_KEY, hosts: [api.payments.example] }
+    - { name: 'MAPS_*', hosts: ['*.maps.example'], url: true }   # url: the API takes its key in the URL
+```
+
+The command runs as before. Nothing in it has to change:
+
+```sh
+gm run -- sh -c 'echo $PAYMENTS_API_KEY'     # gmsecret3f0c… : a placeholder, new for every run
+gm run -- sh -c 'curl -H "Authorization: Bearer $PAYMENTS_API_KEY" https://api.payments.example/v1/charges'   # works
+```
+
+How it works: for the length of the command, gm runs an HTTPS proxy on this machine and points the command at it through `HTTPS_PROXY`. For the listed hosts it uses a certificate made for this run, which only this command is told to trust. Your system's certificate settings don't change. Other hosts pass through unopened.
+
+- **Where the value goes.** Into the `Authorization` header (Basic too), or another header whose whole value is the placeholder, such as `x-api-key`. With `url: true`, also into the path and query. Never into `User-Agent`, `Cookie`, or the request's body, which a server might store and show later.
+- **What comes back.** If the API repeats the value in its answer, the command sees `[secret:NAME]`.
+- **Copies.** The same value under another name, or inside another variable such as a URL, becomes the placeholder too.
+- **The log.** `gm secrets log` shows each secret and host the first time a run uses them together.
+- **People** get the real value, as before. To see what an agent's command gets, run it with `GITTEM_AGENT=test` set.
+
+`agents.deny` wins over `agents.proxy`. gm refuses to run the command if a listed host isn't a host name, such as `*` or an IP address. List a host only if an agent may do there whatever the key allows: gm hides the key, and doesn't limit what it is used for.
+
+Update gm on every machine before you rely on this: a version without it ignores `agents.proxy` and gives the command the value.
+
+It works with programs that read their proxy and certificates from the environment. curl, Python, Node 24 or later, git, pip and `gh` do. It doesn't work for:
+
+- programs with a trust store of their own, such as Java;
+- containers, which can't reach a proxy on this machine's loopback address;
+- anything left running after `gm run` ends;
+- WebSockets, gRPC, plain HTTP, and requests signed with the key (AWS) instead of carrying it.
+
+Those requests fail or arrive with the placeholder. They never carry the value.
 
 ## What agents can and can't do
 
 | | People | Agents |
 |---|---|---|
 | `gm run` | any stage | only `agents.stages`, minus `agents.deny`; only `agents.commands` if set |
+| Secrets under `agents.proxy` | the value | a placeholder; gm sends the value only to the listed hosts |
 | Output | as is (`--redact` to mask) | each value shown as `[secret:NAME]` |
 | Policy used | the working copy | the copy **merged on the default branch**, or one a person approved with `gm secrets trust` |
 | `gm secrets get / set / unset / export / trust` | yes | refused |
@@ -103,11 +145,8 @@ gm recognizes an agent by `GITTEM_AGENT`, by the agent's own environment markers
   - **Recognizing agents.** An agent that runs gm from a detached process with its markers removed looks like a person. The reviewed policy still limits what any agent can get through `gm run`, but this is not a security boundary between programs that run as the same user.
   - **The hub token.** The hub tells agents from people by what the caller says about itself. Anything that can read `~/.gittem/hub.token` can call the hub as a person.
   - **Redaction.** Values, plus their base64 and URL-encoded forms, are masked in output. Values shorter than 6 characters are not masked. A program can still transform a value it was given (reverse it, hash it, send it elsewhere).
-- **Planned, real boundaries:**
-  - An **API proxy**: the process gets a placeholder, and gm adds the real credential only to requests for the allowed hosts.
-  - A **database proxy**: the process connects without a password.
-
-  With either, the value never enters the agent's process. Until then, keep production out of `agents.stages` and narrow what agents get with `deny` and `commands`.
+- **Protected secrets** (`agents.proxy`): the value never enters the agent's command, so printing the environment, changing the code that uses the key, or sending the variable elsewhere gives away a placeholder. It is still in gm, which runs as the same user. An agent that attacks gm itself, or reads the store and its key file on Linux, is the case above under "everything local". For untrusted work, run the agent as another user or in a VM.
+- **Planned:** a **database proxy**, so a process connects without holding the password. Until then, keep production out of `agents.stages` and narrow what agents get with `deny` and `commands`.
 
 ## Moving off `.env` files
 

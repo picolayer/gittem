@@ -449,7 +449,7 @@ fn own_tools() -> Value {
         },
         {
             "name": "secrets",
-            "description": "The project's secrets (API keys, database passwords) you can use, by NAME only: you never see values. Run a command with them through `gm run -- <command>` (e.g. `gm run -- uv run pytest`, `gm run -- pnpm dev`): they are set as environment variables, and any value in the output is shown as [secret:NAME]. Don't create .env files or ask for values. Lists which stages and names agents may use under the reviewed policy, which are withheld, and whether this machine has them synced.",
+            "description": "The project's secrets (API keys, database passwords) you can use, by NAME only: you never see values. Run a command with them through `gm run -- <command>` (e.g. `gm run -- uv run pytest`, `gm run -- pnpm dev`): they are set as environment variables, and any value in the output is shown as [secret:NAME]. A name listed as a placeholder works only in HTTPS requests to its hosts, as a credential header. Don't create .env files or ask for values. Lists which stages and names agents may use under the reviewed policy, which are withheld, and whether this machine has them synced.",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {

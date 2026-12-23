@@ -915,7 +915,7 @@ gm run [--stage <S>] [--redact] -- <command> [args...]
 | `--stage <S>` | Stage (default: `default_stage` in the policy) |
 | `--redact` | Show each secret value in the output as `[secret:NAME]` (always on for agents) |
 
-For agents, `gm run` uses the policy as merged on the default branch. It refuses stages outside `agents.stages` and commands outside `agents.commands`, leaves out names matching `agents.deny`, and logs every use. The command also gets `GITTEM_SECRETS_STAGE`.
+For agents, `gm run` uses the policy as merged on the default branch. It refuses stages outside `agents.stages` and commands outside `agents.commands`, leaves out names matching `agents.deny`, and logs every use. The command also gets `GITTEM_SECRETS_STAGE`. Names under `agents.proxy` hold a placeholder, and the command gets `HTTPS_PROXY` and certificate variables (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS` and others) for gm's [secrets proxy](../guide/secrets.md#protected-secrets-use-an-api-key-without-having-it).
 
 ## `gm services`
 

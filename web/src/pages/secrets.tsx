@@ -265,7 +265,9 @@ function SecretsBody({
         {cur && <NamesTable stage={cur} />}
       </section>
 
-      {(v.agents.deny.length > 0 || v.agents.commands.length > 0) && (
+      {(v.agents.deny.length > 0 ||
+        v.agents.commands.length > 0 ||
+        v.agents.proxy.length > 0) && (
         <section className="flex flex-col gap-2">
           <h2 className="text-sm font-medium">Agent rules</h2>
           <div className="grid gap-2 text-sm sm:grid-cols-3">
@@ -285,6 +287,15 @@ function SecretsBody({
                 ? v.agents.commands.map((c) => <Mono key={c}>{c} </Mono>)
                 : "Any"}
             </Rule>
+            {v.agents.proxy.length > 0 && (
+              <Rule label="Protected: only sent to">
+                {v.agents.proxy.map((r) => (
+                  <div key={r.name + r.hosts.join()}>
+                    <Mono>{r.name}</Mono> → {r.hosts.join(", ")}
+                  </div>
+                ))}
+              </Rule>
+            )}
           </div>
         </section>
       )}
@@ -373,7 +384,14 @@ function NamesTable({ stage }: { stage: SecretStage }) {
                   <Mono>{n.from}</Mono>
                 </TableCell>
                 <TableCell className="text-right">
-                  {n.agents ? (
+                  {n.agents && n.proxy.length > 0 ? (
+                    <Badge
+                      variant="secondary"
+                      title={`Agents' commands get a placeholder; gm sends the value only to ${n.proxy.join(", ")}`}
+                    >
+                      Protected
+                    </Badge>
+                  ) : n.agents ? (
                     <span className="text-muted-foreground">Can use</span>
                   ) : (
                     <Badge variant="outline">Withheld</Badge>

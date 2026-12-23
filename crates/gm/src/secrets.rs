@@ -11,7 +11,9 @@
 //!   commands can be limited to a list, and every use is in the audit log.
 //! - Agents don't see values in command output: it is scanned and each value replaced with
 //!   [secret:NAME]. This is best-effort, not a boundary: a program an agent wrote can still
-//!   encode a value it was given. Only the API proxy (planned) keeps values out of the process.
+//!   encode a value it was given.
+//! - A secret under `agents.proxy` never enters the agent's command: it gets a placeholder, and
+//!   gm puts the value into requests to the hosts the policy lists (proxy.rs).
 //!
 //! Nothing here prints a value, except `gm secrets get` for a person at a terminal.
 
@@ -19,6 +21,8 @@ mod agent;
 mod audit;
 mod cli;
 mod env;
+mod protect;
+mod proxy;
 mod store;
 mod sync;
 
@@ -132,6 +136,21 @@ pub struct Agents {
     pub deny: Vec<String>,
     /// If set, agents may run only commands matching one of these globs.
     pub commands: Vec<String>,
+    /// Secrets agents use without getting them: their commands get a placeholder, and gm puts
+    /// the value into requests to the hosts listed.
+    pub proxy: Vec<ProxyRule>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ProxyRule {
+    /// The secret's name (a glob).
+    pub name: String,
+    /// `api.example.com`, `*.example.com` or `api.example.com:8443`.
+    pub hosts: Vec<String>,
+    /// Also replace the placeholder in the URL, for APIs that take the key there.
+    #[serde(default)]
+    pub url: bool,
 }
 
 impl Policy {
@@ -141,12 +160,27 @@ impl Policy {
     /// Whether agents don't get the synced secret `name`: `agents.deny` matches it, or the name
     /// it has inside an app that strips its prefix.
     pub fn withheld(&self, name: &str) -> bool {
-        let denied = |n: &str| self.agents.deny.iter().any(|g| env::glob_match(g, n));
-        denied(name)
-            || self.apps.iter().any(|a| {
-                let short = a.strip_prefix.as_deref().and_then(|p| name.strip_prefix(p));
-                short.is_some_and(|s| (a.take.is_empty() || a.take.iter().any(|t| t == s)) && denied(s))
-            })
+        self.names_of(name).iter().any(|n| self.agents.deny.iter().any(|g| env::glob_match(g, n)))
+    }
+    /// The rules under which agents get only a placeholder for the synced secret `name`.
+    pub fn proxied(&self, name: &str) -> Vec<&ProxyRule> {
+        let names = self.names_of(name);
+        self.agents.proxy.iter().filter(|r| names.iter().any(|n| env::glob_match(&r.name, n))).collect()
+    }
+    /// The hosts gm puts the synced secret `name` into requests to, when agents get a placeholder.
+    pub fn proxy_hosts(&self, name: &str) -> Vec<&str> {
+        let mut h: Vec<&str> = self.proxied(name).iter().flat_map(|r| r.hosts.iter().map(String::as_str)).collect();
+        h.sort_unstable();
+        h.dedup();
+        h
+    }
+    /// `name`, and the names it has inside apps that strip its prefix.
+    fn names_of<'a>(&self, name: &'a str) -> Vec<&'a str> {
+        let short = self.apps.iter().filter_map(|a| {
+            let s = a.strip_prefix.as_deref().and_then(|p| name.strip_prefix(p))?;
+            (a.take.is_empty() || a.take.iter().any(|t| t == s)).then_some(s)
+        });
+        std::iter::once(name).chain(short).collect()
     }
     fn agent_stages(&self) -> Vec<String> {
         if self.agents.stages.is_empty() { vec![self.default_stage()] } else { self.agents.stages.clone() }

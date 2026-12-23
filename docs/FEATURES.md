@@ -128,7 +128,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 - [x] **Reviewed policy for agents**: agents follow the policy as merged on `origin`, or a copy a person trusted, never their own edits ([secrets](guide/secrets.md#what-agents-can-and-cant-do)).
 - [x] **Audit log**: every sync, run, get, set and trust is logged, refusals included ([secrets](guide/secrets.md#day-to-day)).
 - [x] **Secrets page**: names per stage, what agents may use, sync, and activity, never values ([secrets](guide/secrets.md)).
-- [ ] **API proxy**: the process gets a placeholder, and gittem adds the real credential only to requests for allowed hosts ([#4](https://github.com/picolayer/gittem/issues/4)).
+- [x] **API proxy**: an agent's command gets a placeholder, and gittem adds the real credential only to requests for allowed hosts ([secrets](guide/secrets.md#protected-secrets-use-an-api-key-without-having-it)).
 - [ ] **Database proxy**: connect to the database without holding its password ([#4](https://github.com/picolayer/gittem/issues/4)).
 - [ ] **More sources**: 1Password, HashiCorp Vault, Infisical and others besides AWS Secrets Manager.
 - [ ] **Linux keyring**: keep the store key in the Secret Service instead of a 0600 file ([secrets](guide/secrets.md#limits-what-is-guaranteed-and-what-is-best-effort)).

@@ -7,6 +7,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use super::audit::audit;
+use super::protect::{Protected, protect};
+use super::proxy::Proxy;
 use super::store::{Item, read_items};
 use super::{POLICY_FILE, Policy, PolicyFrom, detect_agent, load_policy, read_meta};
 use anyhow::{Context, Result, anyhow, bail};
@@ -17,6 +19,8 @@ pub(super) struct Given {
     pub items: BTreeMap<String, Item>,
     pub app: Option<String>,
     pub withheld: usize,
+    /// Secrets the variables hold only a placeholder for.
+    pub protected: Vec<Protected>,
 }
 
 /// The variables a command run from `cwd` gets in `stage`: the root set, or an app's set when
@@ -32,12 +36,13 @@ pub(super) fn env_for(root: &Path, p: &Policy, stage: &str, cwd: &Path, agent: b
 pub(super) fn given(items: BTreeMap<String, Item>, p: &Policy, stage: &str, rel: &str, agent: bool) -> Given {
     let (all, app) = scope(items.clone(), p, stage, rel);
     if !agent {
-        return Given { items: all, app, withheld: 0 };
+        return Given { items: all, app, withheld: 0, protected: Vec::new() };
     }
-    let allowed = items.into_iter().filter(|(k, _)| !p.withheld(k)).collect();
-    let (mut kept, app) = scope(allowed, p, stage, rel);
+    let allowed: BTreeMap<String, Item> = items.into_iter().filter(|(k, _)| !p.withheld(k)).collect();
+    let (mut kept, app) = scope(allowed.clone(), p, stage, rel);
     kept.retain(|k, _| !p.withheld(k));
-    Given { withheld: all.len() - kept.len(), items: kept, app }
+    let protected = protect(p, &allowed, &mut kept);
+    Given { withheld: all.len() - kept.len(), items: kept, app, protected }
 }
 
 /// The root set, or the set of the app whose folder `rel` is in.
@@ -117,7 +122,7 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
         }
     }
     let cwd = std::env::current_dir()?;
-    let Given { items, app, withheld } = env_for(root, &p, &stage, &cwd, agent.is_some())?;
+    let Given { items, app, withheld, protected } = env_for(root, &p, &stage, &cwd, agent.is_some())?;
     if items.is_empty() && withheld == 0 {
         let m = read_meta(root, &stage);
         if m.is_none() {
@@ -125,6 +130,8 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
         }
     }
     let redact = redact || agent.is_some();
+    // Before anything runs: a proxy that can't start must not leave the command with less.
+    let proxy = if protected.is_empty() { None } else { Some(Proxy::start(root, &agent, &stage, &protected)?) };
     audit(
         root,
         &agent,
@@ -146,6 +153,9 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
             app.as_ref().map(|a| format!(" for {a}")).unwrap_or_default(),
             if withheld > 0 { format!(", {withheld} withheld from agents") } else { String::new() }
         );
+        for s in &protected {
+            eprintln!("gm: {} is a placeholder: gm puts the value into HTTPS requests to {}", s.name, s.hosts());
+        }
     }
     let (prog, args) = cmd.split_first().ok_or_else(|| anyhow!("no command: gm run -- <command>"))?;
     let mut c = Command::new(prog);
@@ -153,13 +163,16 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
     for (k, i) in &items {
         c.env(k, &i.value);
     }
+    if let Some(p) = &proxy {
+        c.envs(p.env());
+    }
     if !redact {
         let st = c.status().with_context(|| format!("running {prog}"))?;
         return Ok(st.code().unwrap_or(1));
     }
     c.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().with_context(|| format!("running {prog}"))?;
-    let red = std::sync::Arc::new(Redactor::new(&items));
+    let red = std::sync::Arc::new(Redactor::new(&with_values(items, &protected)));
     let out = child.stdout.take().unwrap();
     let err = child.stderr.take().unwrap();
     let r1 = red.clone();
@@ -170,6 +183,13 @@ pub fn run(root: &Path, stage: Option<String>, redact: bool, cmd: &[String]) -> 
     let _ = t1.join();
     let _ = t2.join();
     Ok(st.code().unwrap_or(1))
+}
+
+/// What to redact: the values given, and those behind placeholders. A placeholder is no secret.
+pub(super) fn with_values(mut items: BTreeMap<String, Item>, protected: &[Protected]) -> BTreeMap<String, Item> {
+    items.retain(|_, i| protected.iter().all(|s| s.placeholder != i.value));
+    items.extend(protected.iter().map(|s| (s.name.clone(), s.item())));
+    items
 }
 
 /// Replaces secret values (and each line of multi-line ones) in text. Values shorter than 6

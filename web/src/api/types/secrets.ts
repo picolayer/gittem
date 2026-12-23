@@ -8,7 +8,11 @@ export type SecretName = {
   from: string
   /** False when the policy withholds it from agents. */
   agents: boolean
+  /** Hosts gm puts the value into requests to; agents' commands get a placeholder. */
+  proxy: string[]
 }
+
+export type SecretProxyRule = { name: string; hosts: string[]; url: boolean }
 
 export type SecretStage = {
   stage: string
@@ -47,7 +51,12 @@ export type SecretsView =
       source: { kind: string; region?: string; profile?: string }
       default_stage: string
       stages: SecretStage[]
-      agents: { stages: string[]; deny: string[]; commands: string[] }
+      agents: {
+        stages: string[]
+        deny: string[]
+        commands: string[]
+        proxy: SecretProxyRule[]
+      }
       apps: string[]
       keystore: string
       audit: SecretEvent[]

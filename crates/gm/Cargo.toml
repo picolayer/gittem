@@ -62,10 +62,19 @@ sha1 = "0.11"
 sha2 = "0.11"
 # RSA signatures, for the tokens of a GitHub App; rustls uses it already.
 ring = "0.17"
+# The secrets proxy (secrets/proxy.rs): TLS on both sides, and a certificate authority per run.
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+rcgen = "0.14"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-native-certs = "0.8"
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring-core = "1"
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
+rustls-platform-verifier = "0.7"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

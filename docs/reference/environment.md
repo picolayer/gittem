@@ -95,7 +95,7 @@ gittem runs commands for you in several places. Each gets the variables below on
 | [Jobs](#jobs) | `GITTEM_JOB_ID`, `GITTEM_SECRETS_REPO`, `GITTEM_AGENT` |
 | [Worktree steps and teardown](#worktree-steps-and-teardown) | `GITTEM_WORKTREE`, `GITTEM_WORKTREE_NAME`, `GITTEM_WORKTREE_ID`, `GITTEM_MAIN_CHECKOUT`, `GITTEM_PORT_OFFSET`, `CI` |
 | [Local services](#local-services) | `GITTEM_SERVICE`, `PORT`, `GITTEM_PORT_OFFSET`, `GITTEM_PORT_<NAME>`, `GITTEM_AGENT`, the service's `env` |
-| [`gm run`](#gm-run-and-a-secrets-stage) and anything with a secrets stage | `GITTEM_SECRETS_STAGE` and the stage's secrets |
+| [`gm run`](#gm-run-and-a-secrets-stage) and anything with a secrets stage | `GITTEM_SECRETS_STAGE` and the stage's secrets. For an agent, with [protected secrets](../guide/secrets.md#protected-secrets-use-an-api-key-without-having-it): also `HTTPS_PROXY`, `NO_PROXY`, `NODE_USE_ENV_PROXY`, `GITTEM_NEXT_PROXY` (the proxy it replaced), and `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `PIP_CERT`, `GIT_SSL_CAINFO`, `CARGO_HTTP_CAINFO`, `AWS_CA_BUNDLE`, `DENO_CERT` and `NODE_EXTRA_CA_CERTS` |
 | [`gm verify` steps](#gm-verify-steps) | `CI`, `RUNNER_OS`, `RUNNER_TEMP`, `GITHUB_WORKSPACE`, `GITHUB_EVENT_NAME`, `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_PATH`, `GITHUB_STEP_SUMMARY`, `GITHUB_STATE` |
 | [`gm failures --baseline`](#gm-failures---baseline) | `GITTEM_BASELINE` |
 
