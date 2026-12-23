@@ -16,6 +16,7 @@ impl Repo {
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
             std::fs::write(f, text).unwrap();
         }
+        crate::git::run(&t, &["add", "-A"]).unwrap();
         Repo(t.canonicalize().unwrap())
     }
 

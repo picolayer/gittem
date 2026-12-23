@@ -101,12 +101,15 @@ impl Failure {
         format!("cd {} && ", crate::impact::shell_quote(to.trim_end_matches('/')))
     }
 
-    /// The repository's folders holding a file of this name, tracked or new.
+    /// The repository's folders holding a tracked file of this name. Not new files: finding those
+    /// walks the whole checkout, a fifth of a second on a large one, for every failure.
     fn folders_with(&self, name: &str) -> Vec<String> {
         let any = format!("*/{name}");
-        let args = ["ls-files", "-co", "--exclude-standard", "--deduplicate", "--", name, &any];
-        let list = crate::git::read(&self.root, &args).unwrap_or_default();
-        list.lines().map(|p| p.rsplit_once('/').map_or("", |x| x.0).to_string()).collect()
+        let list = crate::git::read(&self.root, &["ls-files", "--deduplicate", "--", name, &any]).unwrap_or_default();
+        list.lines()
+            .filter(|p| self.root.join(p).is_file())
+            .map(|p| p.rsplit_once('/').map_or("", |x| x.0).to_string())
+            .collect()
     }
 }
 
