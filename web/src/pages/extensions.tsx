@@ -444,7 +444,7 @@ export function ExtensionsPage() {
         <EmptyState icon={BlocksIcon} title="No extensions in this project">
           Plug in a tool your team already has: a dashboard, an internal API, a
           script. Agents, the command line and this page then use it the same
-          way.
+          way. <Mono>gm ext new bookshop.orders</Mono> makes one to start from.
         </EmptyState>
       )}
       {list.map((e) => (

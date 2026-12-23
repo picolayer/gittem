@@ -447,3 +447,53 @@ async fn offers_trusted_tools_and_stops_idle_ones() {
     assert!(pool.tidy());
     assert!(super::offered(&s.place).is_empty());
 }
+
+/// `gm ext new`: both languages' stubs pass their own tests, validate, and answer a call.
+#[tokio::test]
+async fn a_new_extension_works_as_it_is() {
+    use super::scaffold::{Lang, new};
+    for (lang, program, args) in
+        [(Lang::Python, "python3", ["-m", "unittest"].as_slice()), (Lang::Typescript, "node", &["--test"])]
+    {
+        // Node runs TypeScript since 22.18.
+        let old =
+            |v: String| v.trim_start_matches('v').split('.').next().and_then(|n| n.parse().ok()).unwrap_or(0) < 23;
+        let version = std::process::Command::new(program).arg("--version").output();
+        let Ok(version) = version.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()) else {
+            eprintln!("skipped: no {program}");
+            continue;
+        };
+        if program == "node" && old(version) {
+            eprintln!("skipped: node is older than 23");
+            continue;
+        }
+        let (d, home) = (Scratch::new(), Scratch::new());
+        d.git(&["init", "-q"]);
+        let dir = new(&d.0, ID, lang, "Orders \"and\"  stock.").unwrap();
+        assert!(new(&d.0, ID, lang, "x").unwrap_err().to_string().contains("exists already"));
+        assert!(new(&d.0, "../up", lang, "x").is_err());
+        let out = std::process::Command::new(program).args(args).current_dir(&dir).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        for f in ["AGENTS.md", if lang == Lang::Python { "main.py" } else { "main.ts" }] {
+            let text = std::fs::read_to_string(dir.join(f)).unwrap();
+            assert!(text.contains(ID) && !text.contains("{id}") && !text.contains("{main}"), "{f}");
+        }
+        let place = Place { dir: home.0.join("ext"), ..Place::of(&d.0).unwrap() };
+        let f = trust::find(&place, ID).unwrap();
+        let v = f.version().unwrap();
+        assert_eq!(v.manifest.as_ref().unwrap().description, "Orders 'and' stock");
+        assert!(warnings(v.manifest.as_ref().unwrap()).is_empty());
+        trust::trust(&place, ID, &v.hash).unwrap();
+        let pool = Pool::default();
+        let r = call(&pool, &place, ID, "greet", json!({ "name": "Ada" }), By::You).await.unwrap();
+        assert_eq!(text(&r), "Hello, Ada");
+        let r = call(&pool, &place, ID, "greet", json!({}), By::You).await.unwrap();
+        assert_eq!(r["isError"], true);
+        pool.shut_down().await;
+    }
+}

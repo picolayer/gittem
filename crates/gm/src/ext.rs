@@ -18,6 +18,7 @@ mod log;
 mod manifest;
 mod permissions;
 mod pool;
+mod scaffold;
 mod session;
 mod tools;
 mod trust;

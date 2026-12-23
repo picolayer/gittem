@@ -9,6 +9,7 @@ use super::call::{self, By};
 use super::log::Entry;
 use super::manifest::warnings;
 use super::pool::Pool;
+use super::scaffold::{self, Lang};
 use super::trust::{self, State};
 use super::version::{self, Version};
 use super::{FOLDER, MANIFEST, Place, guard, log, permissions, tools, view};
@@ -20,6 +21,18 @@ pub enum Cmd {
     Validate {
         /// An extension's id, or a folder with a gittem-extension.yaml (default: all of them).
         extension: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Start a new extension: a program that works, its tests, and a guide.
+    New {
+        /// Its id and folder, like bookshop.orders.
+        id: String,
+        #[arg(long, value_enum, default_value = "python")]
+        lang: Lang,
+        /// What it is for, in a few words.
+        #[arg(long, default_value = "A tool of our team")]
+        description: String,
         #[arg(long)]
         json: bool,
     },
@@ -78,6 +91,24 @@ fn person_only(what: &str) -> Result<()> {
 pub async fn cli(repo: &Path, cmd: Cmd) -> Result<i32> {
     match cmd {
         Cmd::Validate { extension, json } => validate(repo, extension, json),
+        Cmd::New { id, lang, description, json } => {
+            let place = Place::of(repo)?;
+            let dir = scaffold::new(&place.checkout, &id, lang, &description)?;
+            let (folder, test) = (format!("{FOLDER}/{id}"), lang.run_tests());
+            if json {
+                let next = format!(
+                    "write its tools as {folder}/AGENTS.md says, run `{test}` there, then `gm ext validate {id}`. A person runs `gm ext trust {id}` before it can be called"
+                );
+                println!("{}", serde_json::json!({ "folder": dir, "next": next }));
+            } else {
+                println!("✓ {folder}: a working extension with one tool, `greet`");
+                println!("  its tests:  cd {folder} && {test}");
+                println!("  let it run: gm ext trust {id}");
+                println!("  call it:    gm ext run {id} greet --name Ada");
+                println!("  AGENTS.md in the folder says how to go on.");
+            }
+            Ok(0)
+        }
         Cmd::List { json } => list(&Place::of(repo)?, json),
         Cmd::Trust { id, merged, yes } => {
             person_only("gm ext trust")?;

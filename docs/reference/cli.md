@@ -929,6 +929,7 @@ For agents, `gm run` uses the policy as merged on the default branch. It refuses
 The team's own tools, plugged into gittem as [extensions](../guide/extensions.md) in `.gittem/extensions/`.
 
 ```
+gm ext new <ID> [--lang python|typescript] [--description <TEXT>]    a working extension to start from, with tests and a guide
 gm ext list [--json]                         each extension: whether you trust it, what it may do, its tools
 gm ext run <ID> [<TOOL>] [flags...]          call a tool, with flags from its JSON schema, or one JSON object
 gm ext log [<ID>] [--last <N>] [--json]      who called which tool, when, and how it ended (never argument values)

@@ -8,6 +8,19 @@ A team has tools of its own: a service dashboard, a deploy command, an internal 
 | MCP | [`extensions`](../reference/mcp.md#tools-made-of-commands) |
 | Files | [`.gittem/extensions/<id>/gittem-extension.yaml`](../reference/config.md#gittem-extensionyaml) |
 
+## Start one
+
+```
+$ gm ext new bookshop.orders --description "Orders and stock of the bookshop"
+✓ .gittem/extensions/bookshop.orders: a working extension with one tool, `greet`
+  its tests:  cd .gittem/extensions/bookshop.orders && python3 -m unittest
+  let it run: gm ext trust bookshop.orders
+  call it:    gm ext run bookshop.orders greet --name Ada
+  AGENTS.md in the folder says how to go on.
+```
+
+`--lang typescript` makes one that Node runs as it is (22.18 or newer). Neither installs anything. To have an agent write it, tell it what the tool should do and which API it is for: `AGENTS.md` in the folder has the steps and the rules, and ends with asking you to trust it.
+
 ## The manifest
 
 ```yaml

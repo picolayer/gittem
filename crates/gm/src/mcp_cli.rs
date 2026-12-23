@@ -58,6 +58,7 @@ pub const CLI: &[(&str, Agent)] = {
         ("secrets approve", Only("a person answers what an agent asked for with `gm run --ask`")),
         ("secrets log", Tool("secrets")),
         ("secrets export", Only(VALUES)),
+        ("ext new", Tool("extensions")),
         ("ext validate", Tool("extensions")),
         ("ext list", Tool("extensions")),
         ("ext trust", Only(TRUST)),
@@ -152,6 +153,7 @@ pub const BY_CLI: &[(&str, &str, &[&str])] = &[
     ("secrets", "log", &["secrets", "log"]),
     ("extensions", "list", &["ext", "list"]),
     ("extensions", "run", &["ext", "run"]),
+    ("extensions", "new", &["ext", "new"]),
     ("extensions", "validate", &["ext", "validate"]),
     ("extensions", "log", &["ext", "log"]),
     ("changelog", "release", &["changelog", "release"]),
@@ -186,7 +188,7 @@ const NEW: &[(&str, &str)] = &[
     ),
     (
         "extensions",
-        "The team's own tools plugged into gittem (.gittem/extensions/). action: list (each extension, whether a person trusts it, its tools), run (call a tool: flags [\"<id>\", \"<tool>\", \"--flag\", \"value\"]; without a tool, its tools and flags), validate (check a manifest; runs nothing), log (who called what). A person trusts an extension before it runs.",
+        "The team's own tools plugged into gittem (.gittem/extensions/). action: list (each extension, whether a person trusts it, its tools), run (call a tool: flags [\"<id>\", \"<tool>\", \"--flag\", \"value\"]; without a tool, its tools and flags), new (start one: flags [\"<id>\", \"--lang\", \"python\" or \"typescript\", \"--description\", \"what for\"]; its AGENTS.md says how to go on), validate (check a manifest; runs nothing), log (who called what). A person trusts an extension before it runs.",
     ),
     (
         "project_tools",
