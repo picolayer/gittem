@@ -238,7 +238,7 @@ impl CodeIndex {
             .filter(|(k, _)| shown.contains(&k.0) && shown.contains(&k.1))
             .map(|(&(a, b), &c)| GraphEdge { source: ids[a].clone(), target: ids[b].clone(), weight: c })
             .collect();
-        edges.sort_by(|x, y| y.weight.cmp(&x.weight).then_with(|| x.source.cmp(&y.source)));
+        edges.sort_by(|x, y| y.weight.cmp(&x.weight).then_with(|| (&x.source, &x.target).cmp(&(&y.source, &y.target))));
         let mut out: Vec<ModuleNode> = Vec::new();
         for n in inner.into_iter().chain(outer) {
             out.push(nodes[n].clone());
@@ -264,9 +264,10 @@ impl CodeIndex {
                 GraphNode { id: f.path.clone(), lang: f.lang.name().into(), symbols: f.symbols.len(), fan_in: f.fan_in }
             })
             .collect();
-        let edges = self
-            .edges
-            .iter()
+        let mut sorted: Vec<_> = self.edges.iter().collect();
+        sorted.sort();
+        let edges = sorted
+            .into_iter()
             .filter(|((a, b), _)| keep.contains(a) && keep.contains(b))
             .map(|(&(a, b), &w)| GraphEdge {
                 source: self.files[a].path.clone(),

@@ -186,6 +186,22 @@ pub(super) fn stem_key(path: &str) -> Option<String> {
     (k.len() >= 5 && !super::mentions::GENERIC_STEMS.contains(&stem.to_ascii_lowercase().as_str())).then_some(k)
 }
 
+/// What a test could be named after: the changed code and the code the change reaches, by
+/// [`stem_key`]. Of several with one name, the closest to the change.
+pub(super) fn stems(changed: &[ChangedFile], links: &HashMap<String, Link>) -> BTreeMap<String, String> {
+    let changed = changed
+        .iter()
+        .filter(|c| {
+            !c.test && c.status != "deleted" && crate::index::Lang::from_path(std::path::Path::new(&c.path)).is_some()
+        })
+        .map(|c| &c.path);
+    let mut linked: Vec<(usize, &String)> =
+        links.iter().filter(|(p, _)| !super::is_test_path(p)).map(|(p, l)| (l.depth, p)).collect();
+    linked.sort_by(|a, b| b.cmp(a));
+    // The last one of a name stays.
+    changed.chain(linked.into_iter().map(|(_, p)| p)).filter_map(|p| Some((stem_key(p)?, p.clone()))).collect()
+}
+
 /// The module a test file is named after (`test_pricing_rules.py`, `PricingRulesTests.cs`,
 /// `pricing-rules.test.ts` → `pricingrules`).
 pub(super) fn test_stem_key(path: &str) -> Option<String> {
@@ -368,6 +384,14 @@ pub(super) fn estimate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn of_files_with_one_name_the_closest_gives_the_test_its_reason() {
+        let l = |depth| Link { depth, from: "shop/order.py".into(), uses: "Order".into() };
+        let links = ["a/price.py", "b/price.py", "c/price.py", "d/price.py"].into_iter().zip([3, 1, 1, 2]);
+        let links: HashMap<String, Link> = links.map(|(p, d)| (p.to_string(), l(d))).collect();
+        assert_eq!(stems(&[], &links)["price"], "b/price.py");
+    }
 
     #[test]
     fn import_statements_name_without_using() {

@@ -80,10 +80,11 @@ fn fit(m: &Mention, u: &Unit) -> (usize, f32) {
 /// A lambda's own code: its handler, and the modules the handler imports that little else does.
 fn lambda_files(idx: &CodeIndex, handler: usize) -> Vec<usize> {
     let imports = idx.imports();
-    let targets: Vec<usize> = match imports.get(handler) {
+    let mut targets: Vec<usize> = match imports.get(handler) {
         Some(Some(set)) => set.iter().copied().collect(),
         _ => idx.deps_of(handler).to_vec(),
     };
+    targets.sort_unstable();
     let mut out = vec![handler];
     for d in targets {
         if d == handler || is_test_path(&idx.files[d].path) {

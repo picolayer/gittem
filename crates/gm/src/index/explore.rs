@@ -19,7 +19,7 @@
 //! clearly the first file is the one. No model is involved: the same tree and question give the
 //! same answer.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -201,7 +201,9 @@ impl TextIndex {
         let n = parsed.len().max(1);
         let avg = std::array::from_fn(|f| ((total[f] / n as f64) as f32).max(1.0));
         let mut adj: Vec<Vec<(u32, f32)>> = vec![Vec::new(); parsed.len()];
-        for (&(from, to), &w) in &idx.edges {
+        let mut sorted: Vec<_> = idx.edges.iter().collect();
+        sorted.sort();
+        for (&(from, to), &w) in sorted {
             let w = (1.0 + w as f32).ln();
             adj[from].push((to as u32, w));
             adj[to].push((from as u32, w));
@@ -865,7 +867,8 @@ fn hit(s: &Symbol) -> SymbolHit {
 
 /// How well a symbol's name, container, declaration and doc line match the question.
 fn symbol_score(s: &Symbol, q: &HashMap<u32, f32>) -> f32 {
-    let mut tf: HashMap<u32, f32> = HashMap::new();
+    // In a fixed order, so the sum below is the same every time.
+    let mut tf: BTreeMap<u32, f32> = BTreeMap::new();
     let mut len = 0.0;
     let mut add = |text: &str, w: f32| {
         each_term(text, |t, _| {

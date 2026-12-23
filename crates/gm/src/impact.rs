@@ -16,7 +16,7 @@ use serde::Serialize;
 
 use crate::checks::{BaseInfo, resolve_base};
 use crate::git;
-use crate::index::{CodeIndex, Lang, STOP_NAMES};
+use crate::index::{CodeIndex, STOP_NAMES};
 
 mod commands;
 pub mod deploys;
@@ -749,13 +749,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
 
     // 3a. Tests named after a changed or impacted module (`test_pricing.py`, `PricingTests.cs`,
     //     `pricing.test.ts`) test it, whichever of its names they use.
-    let stems: BTreeMap<String, String> = changed
-        .iter()
-        .filter(|c| !c.test && c.status != "deleted" && Lang::from_path(Path::new(&c.path)).is_some())
-        .map(|c| c.path.clone())
-        .chain(links.keys().filter(|p| !is_test_path(p)).cloned())
-        .filter_map(|p| Some((why::stem_key(&p)?, p)))
-        .collect();
+    let stems = why::stems(&changed, &links);
     if !stems.is_empty() {
         let candidates: Vec<&str> = idx
             .files

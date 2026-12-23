@@ -1,7 +1,7 @@
 //! Reading a question or an issue for search: its weighted terms, and the file paths, dotted
 //! names and identifiers it names, without issue-template boilerplate.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use super::words::{each_word, fnv, is_stop, parts, stem};
 
@@ -326,7 +326,7 @@ pub(super) fn read_question(text: &str) -> Question {
     }
 
     // term → (weight, mentions, the word as written)
-    let mut weights: HashMap<u32, (f32, u32, String)> = HashMap::new();
+    let mut weights: BTreeMap<u32, (f32, u32, String)> = BTreeMap::new();
     let mut add = |t: &str, w: f32, shown: &str| {
         let e = weights.entry(fnv(t)).or_insert((0.0, 0, shown.to_string()));
         e.0 = e.0.max(w);
