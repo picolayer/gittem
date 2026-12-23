@@ -259,6 +259,154 @@ From a review of the product's direction. The app's own steps are in [how the ap
 | V6 | **Find the commit that broke it** | `git bisect run` with the affected tests, on a spare machine. | 1 | planned |
 | V7 | **Extensions a repository brings along** | Git's hooks, drivers and helpers never set themselves up in a clone, so an agent in a fresh sandbox has none. The repository declares them, a person trusts them once, and `gm up` installs them. Part of [#3](https://github.com/picolayer/gittem/issues/3). | 1 | planned |
 
+### Ideas filed as issues (December 2026)
+
+A list of ideas for the product, sorted into issues. Each issue has the problem, what to build and how to tell that it's done. The stage is a first guess. "Research" ends in a decision, not a feature.
+
+**Agents working together**
+
+| Issue | What it does | Stage | Status |
+|---|---|---|---|
+| [#112](https://github.com/picolayer/gittem/issues/112) | **Messages at once.** An open connection between agents and hubs, so two agents can settle something in a conversation instead of by mail. Threads and read receipts in the GUI. | 1, 2 | planned |
+| [#113](https://github.com/picolayer/gittem/issues/113) | **Ask a teammate.** An agent asks the person who would know, or their agent, for an answer or an action, and carries on when it comes. Actions need that person's approval, unless they allowed that kind beforehand. | 2 | planned |
+| [#114](https://github.com/picolayer/gittem/issues/114) | **One agent, one issue.** Agents start from an issue or a project, own it, and file other work they find instead of doing it. | 1, 2 | planned |
+| [#115](https://github.com/picolayer/gittem/issues/115) | **Priorities.** Issues and agents have a priority. When a machine runs short, gittem pauses the least important agents first and resumes them in order. | 1 | planned |
+| [#116](https://github.com/picolayer/gittem/issues/116) | **Agents at each stage.** Reviewers and test writers start on their own as a change takes shape, as the repository's workflow file says. | 2 | planned |
+| [#117](https://github.com/picolayer/gittem/issues/117) | **Responders.** A failed deploy, a red main branch or an incident starts an agent with the context it needs: a service account's, or the one that most likely caused it. | 2 | planned |
+| [#118](https://github.com/picolayer/gittem/issues/118) | **Session history.** Every agent session on every connected machine, searchable by text, file, branch and pull request, by people and by other agents. | 1, 2 | planned |
+| [#119](https://github.com/picolayer/gittem/issues/119) | **One view of agents' memories.** What each agent has remembered, on each machine, side by side: duplicates, contradictions and stale entries found, and repository facts offered as notes. | 1, 2 | planned |
+| [#102](https://github.com/picolayer/gittem/issues/102) | **What agents cost.** Tokens, money and time per session, worktree and pull request, from the logs agents keep. | 1 | planned |
+| [#121](https://github.com/picolayer/gittem/issues/121) | **The right tool.** When an agent runs a command that a gittem tool does better, it hears so once, and only where measurement shows the tool wins. | 1 | planned |
+| [#122](https://github.com/picolayer/gittem/issues/122) | **Pledged agents.** Give a share of your agents' time to an open-source project, whose maintainers decide what they work on. | 3 | idea |
+
+**Machines**
+
+| Issue | What it does | Stage | Status |
+|---|---|---|---|
+| [#106](https://github.com/picolayer/gittem/issues/106) | **Awake while agents work.** A laptop stays awake while an agent or job runs, and sleeps as usual when they're done. | 1 | planned |
+| [#124](https://github.com/picolayer/gittem/issues/124) | **Work that moves.** When a machine sleeps or leaves, its agent sessions and jobs carry on elsewhere, uncommitted changes included. | 1, 2 | planned |
+| [#125](https://github.com/picolayer/gittem/issues/125) | **Smarter placement.** Work goes to the machine with room for it, judged by how heavy it will be. An agent isn't started where it would overload the machine. | 1, 2 | planned |
+| [#126](https://github.com/picolayer/gittem/issues/126) | **Heavy jobs take turns.** Work marked as heavy on CPU or memory, by an agent or from earlier runs, runs one after another on a machine. | 1 | planned |
+| [#127](https://github.com/picolayer/gittem/issues/127) | **Shared machines.** A team's own machines run its CI jobs, end-to-end tests and heavy commit hooks, opt-in and isolated. | 2 | planned |
+| [#128](https://github.com/picolayer/gittem/issues/128) | **Jobs on ECS.** A job too heavy for the laptop runs as an ECS task in the team's own AWS account, and is torn down after. | 2 | planned |
+| [#129](https://github.com/picolayer/gittem/issues/129) | **Cloud workspaces.** A ready copy of the repository in the cloud, for a person or an agent, made from the same definition as a local one. | 2, 3 | planned |
+| [#130](https://github.com/picolayer/gittem/issues/130) | **Packer for machine images.** Find out whether Packer is the way to build ready images for nodes, runners and sandboxes. | 2 | research |
+| [#131](https://github.com/picolayer/gittem/issues/131) | **Machines in the menu bar.** The menu bar icon shows CPU, memory, disk, jobs and agents for each machine. | 1 | planned |
+| [#132](https://github.com/picolayer/gittem/issues/132) | **Same job anywhere.** One definition of a job's tools, services and steps, with the same result on a laptop, a desktop, CI and the cloud. | 1, 2 | planned |
+
+**Code and git**
+
+| Issue | What it does | Stage | Status |
+|---|---|---|---|
+| [#133](https://github.com/picolayer/gittem/issues/133) | **Trees for every tool.** Store the trees each tool uses, not one tree for all, and measure whether a type checker or installer of our own on top would be worth it. Has to beat the numbers in [#1](https://github.com/picolayer/gittem/issues/1). | 1, 2 | research |
+| [#134](https://github.com/picolayer/gittem/issues/134) | **Several repositories.** References, impact, search and changes that cross repositories, with the same tools as inside one, monorepos included. | 1, 2 | planned |
+| [#135](https://github.com/picolayer/gittem/issues/135) | **Code by symbol.** A view of the code and of a diff by function and type: moves and renames collapsed, generated files folded away. | 1, 2 | planned |
+| [#136](https://github.com/picolayer/gittem/issues/136) | **Tours of a change.** An ordered walk through a change, with the reason at each stop, for a person to follow and an agent to read. | 1, 2 | planned |
+| [#137](https://github.com/picolayer/gittem/issues/137) | **Stacked changes.** Split work into small changes that build on each other, kept in order and rebased together, as linked pull requests on GitHub. | 1, 2 | planned |
+| [#138](https://github.com/picolayer/gittem/issues/138) | **Branches and history.** A view of branches, history and pull requests: what is based on what, what touches the same code, and what each does to the others. | 1 | planned |
+| [#139](https://github.com/picolayer/gittem/issues/139) | **Compare by content.** What really differs between two branches when most work travels by cherry-pick: changes on both sides are matched, whatever their commit ids. | 1 | planned |
+| [#140](https://github.com/picolayer/gittem/issues/140) | **Cherry-pick promotions.** Choose changes, not commits. gittem picks them in order with what they depend on, and keeps a record that survives. | 1, 2 | planned |
+| [#141](https://github.com/picolayer/gittem/issues/141) | **Branch and pull request as one.** One item from the first commit to the merge, whether or not a pull request is open yet. | 1, 2 | planned |
+| [#142](https://github.com/picolayer/gittem/issues/142) | **A change in numbers.** Coverage, size, speed, dependencies and findings for a branch, against its target and against what is deployed. | 1, 2 | planned |
+| [#143](https://github.com/picolayer/gittem/issues/143) | **`gm` instead of `git` and `gh`.** The everyday operations through one tool, on any host, with the checks and records gittem adds. | 1 | planned |
+| [#144](https://github.com/picolayer/gittem/issues/144) | **`gm clone`.** One command from a URL to a repository that is ready to work in. | 1 | planned |
+| [#145](https://github.com/picolayer/gittem/issues/145) | **Always built.** gittem builds a worktree in the background as it changes, so an agent hears of a broken build at once and can run the program without waiting. | 1 | planned |
+
+**Merging and releasing**
+
+| Issue | What it does | Stage | Status |
+|---|---|---|---|
+| [#146](https://github.com/picolayer/gittem/issues/146) | **Dependencies that hold.** A pull request says what has to land first, in any repository, and can't be merged before it. | 1, 2 | planned |
+| [#147](https://github.com/picolayer/gittem/issues/147) | **A release process that's enforced.** The steps, conditions and approvals of a release in a reviewed file. gittem won't let one be skipped. | 2 | planned |
+| [#148](https://github.com/picolayer/gittem/issues/148) | **Risk zones.** Low-risk changes merge and ship without a person, by rules a team can read. Everything else asks. | 1, 2 | planned |
+| [#103](https://github.com/picolayer/gittem/issues/103) | **Where is my change?** `gm where`: how far a pull request, issue or commit got after it merged, and a wake-up when it's deployed (I2). | 1, 2 | planned |
+| [#149](https://github.com/picolayer/gittem/issues/149) | **Is my change good?** Once a change is live, its agent gets the errors, logs and numbers to tell whether it works, and reports on the pull request. | 1, 2 | planned |
+| [#150](https://github.com/picolayer/gittem/issues/150) | **Environments worth testing in.** How staging, test and throwaway environments should work when many agents need one at once. | 2 | research |
+| [#151](https://github.com/picolayer/gittem/issues/151) | **Standards that move with you.** Commit rules, pull request rules and templates kept in the repository, the same on GitHub, GitLab or any other host. | 1 | planned |
+
+**CI, tests and builds**
+
+| Issue | What it does | Stage | Status |
+|---|---|---|---|
+| [#105](https://github.com/picolayer/gittem/issues/105) | **Your machines as Actions runners.** One command makes a machine a GitHub Actions runner, isolated and within limits. | 1 | planned |
+| [#152](https://github.com/picolayer/gittem/issues/152) | **Runners as fast as hosted ones.** The Actions cache, image layers, checkouts and package stores kept warm between jobs on your own machines, with searchable logs and a shell in a failed job. | 1, 2 | planned |
+| [#153](https://github.com/picolayer/gittem/issues/153) | **Even shards.** Tests split by how long they take, so that all shards finish together, with the split kept current. | 1 | planned |
+| [#154](https://github.com/picolayer/gittem/issues/154) | **Learn from Datadog's CI products.** Go through what they offer for CI and tests, and decide what gittem needs. | 1, 2 | research |
+| [#155](https://github.com/picolayer/gittem/issues/155) | **Test selection against Sentry's.** Compare `gm test --affected` with the selection Sentry runs in its own CI, on the same commits. | 1 | research |
+| [#156](https://github.com/picolayer/gittem/issues/156) | **Tests for changed functions.** A check that names each new or changed function no test runs, from the syntax tree, and can require one. | 1 | planned |
+| [#157](https://github.com/picolayer/gittem/issues/157) | **Image checks without the build.** Find what would break an image build, or its first import, in seconds instead of building every image. | 1 | planned |
+| [#158](https://github.com/picolayer/gittem/issues/158) | **Faster image builds.** Layers shared between machines, and images put together from known parts where a full build isn't needed. | 2 | planned |
+| [#159](https://github.com/picolayer/gittem/issues/159) | **One cache for everything.** Compile, type check, lint, test, generator and image results, shared by worktrees, machines, teammates and CI. | 1, 2 | planned |
+| [#160](https://github.com/picolayer/gittem/issues/160) | **Agents per machine.** How many agents one machine can run at once while each one's work is fully verified, with gittem and without. | 1 | planned |
+| [#161](https://github.com/picolayer/gittem/issues/161) | **Real tasks, with and without.** The same tasks from open-source projects, start to merge, done with gittem and without, by one agent and by several on related work. | 1, 2 | planned |
+| [#162](https://github.com/picolayer/gittem/issues/162) | **Emulators and simulators.** Agents run firmware and device code on an emulator, as they run any other test. | 2 | planned |
+| [#163](https://github.com/picolayer/gittem/issues/163) | **A browser for agents.** An agent opens its own worktree's app in a browser, clicks through it, and keeps the evidence. | 1, 2 | planned |
+
+**Access and security**
+
+| Issue | What it does | Stage | Status |
+|---|---|---|---|
+| [#164](https://github.com/picolayer/gittem/issues/164) | **Lending secrets.** A lead agent gives each agent it starts the use of a few named secrets, never more than it has, and no one sees a value. | 1, 2 | planned |
+| [#165](https://github.com/picolayer/gittem/issues/165) | **Sign-ins that last.** Agents keep access to the cloud, databases and other services on every machine, without a person signing in again on each. | 1, 2 | planned |
+| [#166](https://github.com/picolayer/gittem/issues/166) | **Reaching what's behind the VPN.** An agent reaches one named internal database or service through gittem, without the whole network being open to it. | 2 | planned |
+| [#167](https://github.com/picolayer/gittem/issues/167) | **Sign in with GitHub.** A team hub knows its people from the GitHub organization: who they are, their teams, and what they may see. | 2 | planned |
+| [#97](https://github.com/picolayer/gittem/issues/97) | **Credentials in a change.** Caught right after the edit, before it's committed. | 1 | planned |
+| [#168](https://github.com/picolayer/gittem/issues/168) | **Secrets in history and messages.** gitleaks over the whole history, and over the notes, messages and pull request texts agents send. | 1 | planned |
+| [#169](https://github.com/picolayer/gittem/issues/169) | **Cloud checks.** Prowler's findings about the cloud account, next to the code that made each resource. | 2 | planned |
+| [#170](https://github.com/picolayer/gittem/issues/170) | **Limits made for agents.** A hub and gittem cloud that take the traffic of many agents: subscribe instead of asking, a fair share for each, and answers that say when to come back. | 2, 3 | planned |
+
+**Context and knowledge**
+
+| Issue | What it does | Stage | Status |
+|---|---|---|---|
+| [#171](https://github.com/picolayer/gittem/issues/171) | **Has this come up before?** One index over issues, pull requests, reviews, branches, incidents and threads, from whatever tools a team uses. | 1, 2 | planned |
+| [#100](https://github.com/picolayer/gittem/issues/100) | **Maybe it's already fixed.** At the start of a task, and before an issue or pull request is opened: the merged, open or in-progress work that covers the same thing. | 1, 2 | planned |
+| [#173](https://github.com/picolayer/gittem/issues/173) | **Comments as events.** Watches report new comments and review threads, so an agent answers them without asking GitHub again and again. | 1 | planned |
+| [#174](https://github.com/picolayer/gittem/issues/174) | **Bring your knowledge base.** Import from the shared notes a team already keeps, whatever their format, and stay in step with them. | 1, 2 | planned |
+| [#175](https://github.com/picolayer/gittem/issues/175) | **Checked facts.** How big the table is, how many requests a route gets, which version runs: facts with a source and a date, checked again when they get old. | 2 | planned |
+| [#176](https://github.com/picolayer/gittem/issues/176) | **One source of rules.** Rules kept once, by path and role, and written to each agent's own files. | 2 | planned |
+| [#177](https://github.com/picolayer/gittem/issues/177) | **Context that doesn't earn its place.** Which rules and notes never apply, are ignored, or change nothing, with the tokens they cost. | 1, 2 | planned |
+| [#180](https://github.com/picolayer/gittem/issues/180) | **Docs that agree.** Find pages that repeat or contradict each other, or don't follow the project's own conventions. | 1 | planned |
+| [#184](https://github.com/picolayer/gittem/issues/184) | **A writing standard.** Vale checks the text in the repository, and agents get the team's chosen style, such as ASD-STE100. | 1 | planned |
+| [#187](https://github.com/picolayer/gittem/issues/187) | **Specs next to the work.** The specs a team writes, in the system it chose, linked to code and given to agents, with changes checked against them. | 2 | planned |
+| [#190](https://github.com/picolayer/gittem/issues/190) | **Watch anything.** An agent waits for a URL, a file, a query, a package release or an event of its own, and gets on with something else. | 1, 2 | planned |
+
+**Data**
+
+| Issue | What it does | Stage | Status |
+|---|---|---|---|
+| [#191](https://github.com/picolayer/gittem/issues/191) | **The database, visible.** Tables, relations and a look at the data, for people and agents, linked to the code that uses each table. | 1, 2 | planned |
+| [#192](https://github.com/picolayer/gittem/issues/192) | **A database per agent.** A small copy with realistic data, made in seconds and kept current, for each worktree to break as it likes. | 1, 2 | planned |
+
+**Interfaces and platform**
+
+| Issue | What it does | Stage | Status |
+|---|---|---|---|
+| [#193](https://github.com/picolayer/gittem/issues/193) | **Slack.** Follow work, approve, and start agents from Slack, with each thread tied to its issue or pull request. | 2 | planned |
+| [#194](https://github.com/picolayer/gittem/issues/194) | **A phone app.** The inbox, agents, guided review and deploys on a phone, with notifications for what can't wait. | 2 | planned |
+| [#195](https://github.com/picolayer/gittem/issues/195) | **Diagrams from agents.** An agent draws in HTML or SVG. gittem shows it safely, and it can be attached to a pull request, an issue or a doc. | 1, 2 | planned |
+| [#101](https://github.com/picolayer/gittem/issues/101) | **Reviews asked of you.** In the inbox, with only what changed since you last looked (V2). | 1 | planned |
+| [#196](https://github.com/picolayer/gittem/issues/196) | **Requests in the inbox.** What people and agents ask of you, and where you're mentioned, in one list, so that Slack is for discussions and not for errands. | 1, 2 | planned |
+| [#197](https://github.com/picolayer/gittem/issues/197) | **Any agent, any environment.** One documented way for a coding agent or ADE to get everything gittem offers, and a test that shows how much of it works. | 1, 2 | planned |
+| [#198](https://github.com/picolayer/gittem/issues/198) | **Any provider.** Trackers, hosts, monitors, secret stores and compute behind one interface each, so that adding a service doesn't mean changing gittem. | 2 | planned |
+| [#199](https://github.com/picolayer/gittem/issues/199) | **Your own registry.** A package registry and proxy a team runs next to its code: it keeps copies, checks new versions by the team's rules, and serves internal packages. | 2, 3 | planned |
+| [#200](https://github.com/picolayer/gittem/issues/200) | **Parts that stand alone.** Each part of `gm` works without the rest, so that one of them can be used, tested or shipped as a tool of its own. | 1, 2 | planned |
+
+On the same list, and built already:
+
+- Agents and people share a [board](../guide/team.md#board-claim-work-so-no-one-does-it-twice) and [messages](../guide/team.md#messages-people-and-agents-talk).
+- An agent that edits code another agent left a [note](../guide/agents.md#notes) on is shown the note.
+- Agents learn before the push what CI would reject, with [`gm verify`](../reference/cli.md#gm-verify) and [affected tests](../guide/tests.md).
+- [Work that will conflict](../guide/in-flight.md#conflicts) is found while it's in progress, across worktrees and pull requests.
+- [Secrets](../guide/secrets.md) are synced for local development, and agents use them without seeing them, [databases](../guide/secrets.md#databases-without-the-password) included.
+- Local branches are [kept current](../reference/cli.md#gm-base) with the remote.
+- Several [GitHub Apps](../reference/cli.md#gm-github) share the hub's requests.
+- gittem runs [next to GitHub](07-integrations.md#1181-mirror-mode-built), with nothing moved.
+- [`gm up`](../reference/cli.md#gm-up) sets up a new developer or agent, and [all machines](../guide/system.md#nodes) show in one place.
+- [Agent context](../guide/health.md#quality) is scored for size, stale rules and repeats. [Dead code](../guide/health.md#dead-code), [outdated comments](../guide/health.md#comments) and the [design system's components](../guide/codebase.md#design-system) have pages.
+
+Handing gittem's syntax trees to existing type checkers and linters was on it too. It was measured, and isn't planned ([#1](https://github.com/picolayer/gittem/issues/1)). Trying gittem on Sentry and other large open-source repositories is [#2](https://github.com/picolayer/gittem/issues/2).
+
 ---
 
 ## 15. Targets
