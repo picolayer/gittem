@@ -283,6 +283,7 @@ CHARTS = {
     "own_checks": ("Checks found in the first {base} repositories (higher is better)", lambda s: s["base"]["found"], "{:g}", None),
     "setup": ("Planted faults reported (higher is better)", lambda s: pct(s["reported"], s["planted"]), "{:g}%", 100),
     "ci": ("Planted gaps in CI found", lambda s: pct(s["planted"], s["of"]), "{:g}%", 100),
+    "env_import": ("Variables missed, false proposals and crashes (none is right)", lambda s: s["wrong"], "{:g}", 10),
     "dropped": ("Merged branches asked about (a few is right)", lambda s: pct(s["flagged"], s["branches"]), "{:g}%", 10),
     "code": ("Findings the same as ast-grep's (higher is better)", lambda s: pct(s["scan"] - s["differ"], s["scan"]), "{:g}%", 100),
     "incidents": ("Write-ups handled right (higher is better)", lambda s: pct(s["right"], s["of"]), "{:g}%", 100),
