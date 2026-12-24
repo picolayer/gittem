@@ -1092,7 +1092,7 @@ gm worktree integrate [claude|t3|orca|conductor|codex|cursor|grok] [--remove]
 | `new --no-setup` | Skip the setup steps |
 | `new -q` | Print only the path (for scripts and other tools) |
 | `new -x CMD` | Then run `CMD` in the worktree, e.g. `-x claude` |
-| `rm` targets | A path, a folder name under `<repo>.worktrees/`, or a branch |
+| `rm` targets | A branch, a worktree's folder name, or the path of its root. `.` is the worktree you're in. A folder inside a worktree doesn't name it, and when a name fits two worktrees `rm` lists both and removes neither. |
 | `rm -f` | Even with uncommitted changes (they go to the trash with it) |
 | `rm -d`, `clean -d` | Also delete the branch, when every commit on it is pushed or in the default branch |
 | `rm --purge` | Delete at once instead of moving it to the trash |

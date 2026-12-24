@@ -396,7 +396,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                     let life = c.get(&format!("/worktrees/lifecycle?repo={}", urlencode(&at))).await?;
                     json!({ "worktrees": life["worktrees"], "template": life["template"].as_object().map(|t| json!({ "commit": t["commit"], "base": t["base"], "built": t["built"], "steps_ready": t["hashes"].as_object().map(|h| h.keys().cloned().collect::<Vec<_>>()) })), "trash": life["trash"], "root": life["root"] })
                 }
-                "remove" => c.post("/worktrees/remove", json!({ "path": if s("path").is_empty() { at } else { s("path") }, "force": args["force"].as_bool() == Some(true), "delete_branch": args["delete_branch"].as_bool() == Some(true) })).await?,
+                "remove" => c.post("/worktrees/remove", json!({ "path": if s("path").is_empty() { at.clone() } else { s("path") }, "repo": at, "force": args["force"].as_bool() == Some(true), "delete_branch": args["delete_branch"].as_bool() == Some(true) })).await?,
                 "restore" => c.post("/worktrees/restore", json!({ "id": s("id"), "repo": at })).await?,
                 "setup" => c.post("/worktrees/setup", json!({ "path": if s("path").is_empty() { at } else { s("path") } })).await?,
                 other => anyhow::bail!("unknown action `{other}`"),

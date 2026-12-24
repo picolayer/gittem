@@ -11,8 +11,8 @@ use super::create::checked_out_at;
 use super::register::unique_admin;
 use super::setup::step_env;
 use super::{
-    Config, Meta, Ran, RemoveOpts, Removed, Repo, Step, TrashEntry, folder_name, image, read_json, save_json, steps,
-    write_json,
+    Config, Meta, Ran, RemoveOpts, Removed, Repo, Restored, Step, TrashEntry, folder_name, image, read_json, save_json,
+    steps, write_json,
 };
 use crate::git;
 use crate::sysdetect::now_ms;
@@ -21,10 +21,6 @@ fn admin_of(tree: &Path) -> Option<PathBuf> {
     let t = std::fs::read_to_string(tree.join(".git")).ok()?;
     let p = PathBuf::from(t.trim().strip_prefix("gitdir:")?.trim());
     Some(if p.is_absolute() { p } else { tree.join(p) })
-}
-
-fn branch_exists(repo: &Repo, b: &str) -> bool {
-    git::read_trimmed(&repo.main, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}")]).is_some()
 }
 
 /// Run the configured teardown commands in a worktree.
@@ -44,21 +40,48 @@ pub fn teardown(repo: &Repo, path: &Path, cfg: &Config) -> Vec<Ran> {
         .collect()
 }
 
-/// The worktree that `target` (a path inside it, or a folder or branch name) names.
-pub fn resolve(repo: &Repo, target: &str) -> Result<PathBuf> {
+/// The worktree that `target` names: its branch, its folder's name, or the path of its root, seen
+/// from `cwd`. `.` is the one `cwd` is in. Another folder inside a worktree never stands for the
+/// whole: many branches have the name of one (`docs`, `web`).
+pub fn resolve(repo: &Repo, cwd: &Path, target: &str) -> Result<PathBuf> {
     let list = crate::hub::worktrees::list(&repo.main);
-    let p = Path::new(target);
-    if p.exists() {
-        let c = p.canonicalize()?;
-        if let Some(w) = list.iter().filter(|w| c.starts_with(&w.path)).max_by_key(|w| w.path.as_os_str().len()) {
-            return Ok(w.path.clone());
-        }
-        bail!("{target} is not a worktree of {}", repo.main.display());
+    let at = cwd.join(target);
+    let real = at.canonicalize().ok();
+    let root = |w: &Path| w == at || real.as_deref().is_some_and(|r| w.canonicalize().is_ok_and(|w| w == r));
+    let around = || {
+        let real = real.as_deref()?;
+        list.iter().map(|w| &w.path).filter(|w| real.starts_with(w)).max_by_key(|w| w.as_os_str().len())
+    };
+    if target == "." {
+        return around().cloned().ok_or_else(|| anyhow!("{} is not in a worktree", cwd.display()));
     }
-    list.iter()
-        .find(|w| w.branch.as_deref() == Some(target) || w.path.file_name().is_some_and(|n| n == target))
-        .map(|w| w.path.clone())
-        .ok_or_else(|| anyhow!("no worktree named {target}"))
+    let mut hits: Vec<_> = list
+        .iter()
+        .filter(|w| {
+            w.branch.as_deref() == Some(target) || w.path.file_name().is_some_and(|n| n == target) || root(&w.path)
+        })
+        .collect();
+    // The main checkout can't be removed, so it doesn't make a name ambiguous.
+    if hits.len() > 1 {
+        hits.retain(|w| !w.main);
+    }
+    match hits.as_slice() {
+        [w] => Ok(w.path.clone()),
+        [] => match around() {
+            Some(w) => bail!("no worktree named {target}: it's a folder in {}", w.display()),
+            None => bail!("no worktree named {target}"),
+        },
+        _ => {
+            let each = hits
+                .iter()
+                .map(|w| format!("\n  {} ({})", w.path.display(), w.branch.as_deref().unwrap_or("detached")));
+            bail!(
+                "{target} fits {} worktrees, so none was touched. Give the path:{}",
+                hits.len(),
+                each.collect::<String>()
+            )
+        }
+    }
 }
 
 pub fn remove(repo: &Repo, path: &Path, o: &RemoveOpts, log: &dyn Fn(&str)) -> Result<Removed> {
@@ -277,7 +300,7 @@ pub fn delete_in_background(dir: &Path) -> std::io::Result<()> {
 }
 
 /// Put a removed worktree back where it was, with its uncommitted changes.
-pub fn restore(repo: &Repo, id: &str) -> Result<PathBuf> {
+pub fn restore(repo: &Repo, id: &str) -> Result<Restored> {
     let tdir = repo.state.join("trash").join(id);
     let e: TrashEntry =
         read_json(&tdir.join("entry.json")).ok_or_else(|| anyhow!("nothing in the trash called {id}"))?;
@@ -322,10 +345,15 @@ pub fn restore(repo: &Repo, id: &str) -> Result<PathBuf> {
     }
     std::fs::write(path.join(".git"), format!("gitdir: {}\n", admin.display()))?;
     std::fs::write(admin.join("gitdir"), format!("{}\n", path.join(".git").display()))?;
-    if let Some(b) = &e.branch
-        && !branch_exists(repo, b)
-    {
-        let _ = git::run(&repo.main, &["branch", b, &e.head]);
+    let mut notes = Vec::new();
+    if let Some(b) = &e.branch {
+        match git::read_trimmed(&repo.main, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{b}")]) {
+            None => {
+                let _ = git::run(&repo.main, &["branch", b, &e.head]);
+            }
+            Some(now) if now != e.head => notes.push(catch_up(&path, b, &e.head, &now)),
+            Some(_) => {}
+        }
     }
     if let Some(mut m) = read_json::<Meta>(&tdir.join("meta.json")) {
         if img.is_some() {
@@ -336,7 +364,35 @@ pub fn restore(repo: &Repo, id: &str) -> Result<PathBuf> {
     let _ = std::fs::remove_dir_all(&tdir);
     // Its services get ports of their own again (its old slot may have been taken since).
     repo.slot(&path);
-    Ok(path)
+    Ok(Restored { path: path.to_string_lossy().into_owned(), notes })
+}
+
+/// A restored worktree has the files of `was`, and its branch has moved to `now` since. On the
+/// branch, git would show what was committed meanwhile as staged for removal. So it goes to `was`
+/// without a branch, and on to the branch only if there is nothing uncommitted. Says what it did.
+fn catch_up(path: &Path, branch: &str, was: &str, now: &str) -> String {
+    let short = |c: &str| c[..10.min(c.len())].to_string();
+    let moved = format!("{branch} has moved from {} to {} since", short(was), short(now));
+    if let Err(e) = git::run(path, &["update-ref", "--no-deref", "HEAD", was]) {
+        return format!(
+            "{moved}, and the files are from before ({e:#}): what was committed meanwhile shows as changes, so don't commit them"
+        );
+    }
+    // Not the count in the trash entry: it is 0 as well when git couldn't say.
+    let clean = git::run(path, &["status", "--porcelain"]).is_ok_and(|s| s.trim().is_empty());
+    if clean {
+        // By where it ends up: a post-checkout hook that fails makes git report failure as well.
+        let _ = git::run(path, &["checkout", "--quiet", "--no-overwrite-ignore", branch]);
+        if git::read_trimmed(path, &["symbolic-ref", "--quiet", "--short", "HEAD"]).as_deref() == Some(branch) {
+            return format!("{moved}: the worktree is at the new one");
+        }
+    }
+    let (what, how) = if clean {
+        ("", format!("git switch {branch}"))
+    } else {
+        (" with its uncommitted changes", format!("git stash -u && git switch {branch} && git stash pop"))
+    };
+    format!("{moved}. This is {}{what}, on no branch. To go on with {branch}, run there: {how}", short(was))
 }
 
 /// Worktrees whose work has landed: the branch's upstream is gone (deleted after merging) or all

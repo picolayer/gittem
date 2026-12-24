@@ -318,7 +318,9 @@ export function Trash({ life, now }: { life: WorktreeLifecycle; now: number }) {
     setBusy(id)
     try {
       const r = await api.restoreWorktree(id)
-      toast.success("Restored", { description: r.path })
+      toast.success("Restored", {
+        description: [r.path, ...r.notes].join("\n"),
+      })
     } catch (e) {
       showError("Couldn't restore it", e)
     } finally {

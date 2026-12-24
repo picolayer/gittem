@@ -40,7 +40,7 @@ pub enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Remove worktrees (by path, folder name or branch). They go to the trash: `restore` brings
+    /// Remove worktrees (by path, folder name or branch; `.` is the one you're in). They go to the trash: `restore` brings
     /// them back. Local services in them are stopped and teardown commands run first.
     #[command(alias = "remove")]
     Rm {
@@ -209,7 +209,7 @@ pub async fn run(cmd: Cmd) -> Result<i32> {
             let mut code = 0;
             for t in targets {
                 let r = (|| -> Result<super::Removed> {
-                    let path = super::resolve(&repo, &t)?;
+                    let path = super::resolve(&repo, &std::env::current_dir()?, &t)?;
                     stop_services(&path);
                     super::remove(&repo, &path, &RemoveOpts { force, delete_branch, purge, agent: agent() }, &log)
                 })();
@@ -241,7 +241,13 @@ pub async fn run(cmd: Cmd) -> Result<i32> {
         Cmd::Restore { id } => {
             let repo = here()?;
             match id {
-                Some(id) => println!("restored {}", super::restore(&repo, &id)?.display()),
+                Some(id) => {
+                    let r = super::restore(&repo, &id)?;
+                    println!("restored {}", r.path);
+                    for n in r.notes {
+                        println!("  {n}");
+                    }
+                }
                 None => {
                     let t = super::trash(&repo);
                     if t.is_empty() {

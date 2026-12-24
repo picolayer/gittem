@@ -438,6 +438,13 @@ pub struct Removed {
     pub notes: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct Restored {
+    pub path: String,
+    /// What isn't as it was when it was removed.
+    pub notes: Vec<String>,
+}
+
 /// Mount again the worktrees on disk images that aren't mounted: a restart unmounts them. Returns
 /// the paths it mounted and the errors. The hub does this when it starts; `gm worktree mount` too.
 pub fn mount_all(repo: &Repo) -> (Vec<PathBuf>, Vec<String>) {

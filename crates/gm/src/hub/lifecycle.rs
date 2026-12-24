@@ -86,6 +86,9 @@ pub async fn create(State(hub): State<SharedHub>, headers: HeaderMap, Json(b): J
 #[derive(Deserialize)]
 pub struct PathReq {
     path: String,
+    /// `remove`: a folder in the repository; `path` can then be a branch or a worktree's name.
+    #[serde(default)]
+    repo: Option<String>,
     #[serde(default)]
     force: bool,
     #[serde(default)]
@@ -95,11 +98,16 @@ pub struct PathReq {
 }
 
 pub async fn remove(State(hub): State<SharedHub>, headers: HeaderMap, Json(b): Json<PathReq>) -> Response {
-    let repo = match Repo::discover(Path::new(&b.path)) {
+    // Never seen from the folder the hub happens to run in.
+    let from = PathBuf::from(b.repo.as_ref().unwrap_or(&b.path));
+    if !from.is_absolute() {
+        return err(StatusCode::BAD_REQUEST, "path must be absolute, or come with repo");
+    }
+    let repo = match Repo::discover(&from) {
         Ok(r) => r,
         Err(e) => return err(StatusCode::BAD_REQUEST, e.to_string()),
     };
-    let path = match wt::resolve(&repo, &b.path) {
+    let path = match wt::resolve(&repo, &from, &b.path) {
         Ok(p) => p,
         Err(e) => return err(StatusCode::BAD_REQUEST, e.to_string()),
     };
@@ -204,9 +212,9 @@ pub async fn restore(State(hub): State<SharedHub>, Json(b): Json<RestoreReq>) ->
         Err(e) => return e,
     };
     match blocking(move || wt::restore(&repo, &b.id)).await {
-        Ok(p) => {
-            hub.emit("worktree_lifecycle", &json!({ "project": project, "restored": p }));
-            Json(json!({ "path": p })).into_response()
+        Ok(r) => {
+            hub.emit("worktree_lifecycle", &json!({ "project": project, "restored": r.path }));
+            Json(r).into_response()
         }
         Err(e) => e,
     }

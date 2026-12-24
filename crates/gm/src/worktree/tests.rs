@@ -190,13 +190,82 @@ fn remove_restore_and_trash() {
     let id = r.trash.unwrap();
     assert_eq!(trash(&repo).len(), 1);
     let back = restore(&repo, &id).unwrap();
-    assert_eq!(back, p);
+    assert_eq!((back.path, back.notes), (c.path.clone(), Vec::<String>::new()));
     assert_eq!(std::fs::read_to_string(p.join("f1.txt")).unwrap(), "edited", "uncommitted change back");
     assert_eq!(sh(&p, &["symbolic-ref", "--short", "HEAD"]).trim(), "work", "branch recreated");
     assert!(sh(&repo.main, &["worktree", "list"]).contains("work"));
     assert!(trash(&repo).is_empty());
     assert!(repo.slot_peek(&p).is_some_and(|s| s > 0), "its services get ports of their own again");
     assert!(repo.meta_for(&p).is_some_and(|m| m.by.as_deref() == Some("test")), "who made it comes back too");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn a_name_never_means_the_worktree_around_a_folder() {
+    let (base, repo) = fixture("names");
+    let add = |branch: &str, dir: &str| {
+        let p = base.join(dir);
+        sh(&repo.main, &["worktree", "add", "-q", "-b", branch, p.to_str().unwrap()]);
+        p.canonicalize().unwrap()
+    };
+    let (here, docs) = (add("checkout", "wt/checkout"), add("docs", "wt/docs"));
+    for d in [&here, &repo.main] {
+        std::fs::create_dir_all(d.join("docs/deep")).unwrap();
+        assert_eq!(resolve(&repo, d, "docs").unwrap(), docs, "from {}", d.display());
+    }
+    let err = |cwd: &Path, t: &str| resolve(&repo, cwd, t).unwrap_err().to_string();
+    assert!(err(&here, "./docs").contains("it's a folder in"), "{}", err(&here, "./docs"));
+    assert!(err(&here, "docs/deep").contains("no worktree named docs/deep"));
+    assert!(err(&here, "nothing").contains("no worktree named nothing"));
+    // By path, and the one around when that's what was asked for.
+    assert_eq!(resolve(&repo, &here, "../docs").unwrap(), docs);
+    assert_eq!(resolve(&repo, &repo.main, docs.to_str().unwrap()).unwrap(), docs);
+    assert_eq!(resolve(&repo, &here.join("docs/deep"), ".").unwrap(), here);
+    // One worktree's branch is another's folder.
+    let other = add("feat", "wt/web");
+    let web = add("web", "wt/feat-web");
+    let e = err(&repo.main, "web");
+    assert!(e.contains(other.to_str().unwrap()) && e.contains(web.to_str().unwrap()), "{e}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn restore_after_the_branch_moved() {
+    let (base, repo) = fixture("moved");
+    let nolog = |_: &str| {};
+    let c = new(&repo, &NewOpts { branch: "fix".into(), no_setup: true, ..Default::default() }, &nolog).unwrap();
+    let p = PathBuf::from(&c.path);
+    let commit_elsewhere = |file: &str| {
+        sh(&repo.main, &["checkout", "-q", "fix"]);
+        std::fs::write(repo.main.join(file), "x").unwrap();
+        sh(&repo.main, &["add", file]);
+        sh(&repo.main, &["commit", "-qm", file]);
+        sh(&repo.main, &["checkout", "-q", "main"]);
+    };
+    // Nothing uncommitted: the branch as it is now.
+    let id = remove(&repo, &p, &RemoveOpts::default(), &nolog).unwrap().trash.unwrap();
+    commit_elsewhere("one.txt");
+    let r = restore(&repo, &id).unwrap();
+    assert_eq!(sh(&p, &["status", "--porcelain"]), "");
+    assert_eq!(sh(&p, &["symbolic-ref", "--short", "HEAD"]).trim(), "fix");
+    assert!(p.join("one.txt").is_file() && r.notes[0].starts_with("fix has moved from "), "{:?}", r.notes);
+    // With changes: on the commit they were made on, and the commands it names bring them over.
+    std::fs::write(p.join("f1.txt"), "edited").unwrap();
+    std::fs::write(p.join("new.txt"), "new").unwrap();
+    let was = sh(&p, &["rev-parse", "HEAD"]);
+    let force = RemoveOpts { force: true, ..Default::default() };
+    let id = remove(&repo, &p, &force, &nolog).unwrap().trash.unwrap();
+    commit_elsewhere("two.txt");
+    let r = restore(&repo, &id).unwrap();
+    assert_eq!(sh(&p, &["status", "--porcelain"]), " M f1.txt\n?? new.txt\n");
+    assert_eq!(sh(&p, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(), "HEAD", "on no branch");
+    assert_eq!(sh(&p, &["rev-parse", "HEAD"]), was);
+    let how = r.notes[0].split("run there: ").nth(1).unwrap();
+    for c in how.split(" && ") {
+        sh(&p, &c.split(' ').skip(1).collect::<Vec<_>>());
+    }
+    assert_eq!(sh(&p, &["status", "--porcelain"]), " M f1.txt\n?? new.txt\n");
+    assert!(p.join("two.txt").is_file());
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -381,7 +450,7 @@ fn worktrees_on_a_disk_image() {
     let r = remove(&repo, &p, &RemoveOpts { force: true, ..Default::default() }, &nolog).unwrap();
     assert!(!image::is_mounted(&p) && !p.exists(), "detached and gone");
     assert!(!img.exists(), "the image moved to the trash");
-    let back = restore(&repo, &r.trash.unwrap()).unwrap();
+    let back = PathBuf::from(restore(&repo, &r.trash.unwrap()).unwrap().path);
     assert!(image::is_mounted(&back));
     assert_eq!(std::fs::read_to_string(back.join("f1.txt")).unwrap(), "edited", "uncommitted change back");
     assert_eq!(sh(&back, &["symbolic-ref", "--short", "HEAD"]).trim(), "feat/img");

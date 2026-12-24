@@ -278,7 +278,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
   restoreWorktree: (id: string) =>
-    request<{ path: string }>("/api/worktrees/restore", {
+    request<{ path: string; notes: string[] }>("/api/worktrees/restore", {
       method: "POST",
       body: JSON.stringify({ id, project: currentProject ?? undefined }),
     }),

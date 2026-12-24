@@ -1047,7 +1047,7 @@ Make and remove git worktrees through gittem instead of `git worktree`. A new on
 | `action` | string | `new`, `list` (default), `remove`, `restore`, `setup` |
 | `branch` | string | `new`: the branch, new or existing |
 | `base` | string | `new`: start a new branch from this commit or branch (default: the remote's default branch) |
-| `path` | string | `remove`, `setup`: the worktree (default for `remove`: the current checkout) |
+| `path` | string | `remove`, `setup`: the worktree's path; for `remove` also its branch or folder name (default: the current checkout) |
 | `force` | boolean | `remove`: even with uncommitted changes (the trash keeps them) |
 | `delete_branch` | boolean | `remove`: also delete the branch when nothing on it would be lost |
 | `id` | string | `restore`: an id from `list`'s `trash` |

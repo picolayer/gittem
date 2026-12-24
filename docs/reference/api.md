@@ -388,8 +388,8 @@ Making, removing and restoring worktrees: see [the guide](../guide/worktrees.md)
 | Route | |
 |---|---|
 | `POST /api/worktrees` | body `{branch, base?, path?, no_setup?, project? \| repo?}` → `{path, branch, how, ms, steps:[{name, ok, ms, why, tail?}], port_offset, notes, phases:[[name, ms]]}`. `how` is `copy` (from the template) or `checkout` (plain `git worktree add`). A failed step is in `steps` with `ok: false` and its last lines in `tail`; the worktree is made anyway. |
-| `POST /api/worktrees/remove` | body `{path, force?, delete_branch?, purge?}` → `{path, trash, branch_deleted, notes}`. Stops the worktree's local services first (named in `notes`). `trash` is the id `restore` takes; `null` with `purge`. Uncommitted changes without `force`: `400`. |
-| `POST /api/worktrees/restore` | body `{id, project? \| repo?}` → `{path}` |
+| `POST /api/worktrees/remove` | body `{path, repo?, force?, delete_branch?, purge?}` → `{path, trash, branch_deleted, notes}`. `path` is the worktree's own folder, not one inside it; with `repo`, a folder in the repository, it can also be a branch or the worktree's name. Stops the worktree's local services first (named in `notes`). `trash` is the id `restore` takes; `null` with `purge`. Uncommitted changes without `force`: `400`. |
+| `POST /api/worktrees/restore` | body `{id, project? \| repo?}` → `{path, notes}`. `notes` says so when the branch has moved since the worktree was removed. |
 | `POST /api/worktrees/setup` | body `{path}`: set up a worktree another tool made → the same shape as `POST /api/worktrees` |
 | `POST /api/worktrees/stop-services` | body `{path}`: stop the local services running in it → `{stopped:[name]}` |
 | `GET /api/worktrees/agents` | `{agents:[{id, name, modes}], runs:[{path, agent, mode, task, started_at, state, exit_code, ended_at, resume}]}`: the coding agents installed on the hub's machine that it can start, and the last run in each worktree. `state` is as for local services; `resume` is the command that opens the session in a terminal, or `null` |
