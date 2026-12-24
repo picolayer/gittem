@@ -133,12 +133,10 @@ fn by_word(root: &std::path::Path, name: &str) -> Words {
     const SKIP: [&str; 8] =
         [".lock", ".min.js", ".map", ".svg", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "go.sum"];
     let skip = |p: &str| SKIP.iter().any(|x| p.ends_with(x));
-    let Ok(out) = std::process::Command::new("git")
-        .args(["-c", "core.fsmonitor=false", "grep", "-n", "-I", "-F", "-w", "-e", name, "--"])
+    let Ok(out) = crate::git::read_command(root)
+        .args(["grep", "-n", "-I", "-F", "-w", "-e", name, "--"])
         .arg(".")
         .args(SKIP.iter().map(|x| format!(":!*{x}")))
-        .current_dir(root)
-        .env("GIT_OPTIONAL_LOCKS", "0")
         .output()
     else {
         return w;

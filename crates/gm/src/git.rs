@@ -1,7 +1,8 @@
 //! Running git in the user's repositories. Every command is non-interactive (no prompts, nothing
-//! on stdin), starts no fsmonitor daemon, and prints paths unquoted. Reads also take no optional
-//! locks, so they never race the user's own git for the index. Inside [`memoized`], a read repeated
-//! with the same arguments answers from the first.
+//! on stdin), starts no fsmonitor daemon, and prints what it prints by default, whatever the
+//! user's own settings make of it ([`PLAIN`]). Reads also take no optional locks, so they never
+//! race the user's own git for the index. Inside [`memoized`], a read repeated with the same
+//! arguments answers from the first.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -9,6 +10,35 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, anyhow, bail};
+
+/// Settings people keep in their `~/.gitconfig` that change what git prints, back at the values
+/// the parsers here are written for. Without them, `diff.noprefix` alone left every diff without a
+/// file name, so no conflict was found and no test was affected.
+const PLAIN: &[&str] = &[
+    // A repository with fsmonitor on would start a monitor daemon in every checkout git runs in;
+    // the hub's own watcher already sees the changes.
+    "core.fsmonitor=false",
+    "core.quotepath=off",
+    "diff.noprefix=false",
+    "diff.mnemonicPrefix=false",
+    "diff.srcPrefix=a/",
+    "diff.dstPrefix=b/",
+    "diff.interHunkContext=0",
+    "diff.relative=false",
+    "diff.renames=true",
+    "diff.submodule=short",
+    "color.ui=false",
+    "color.diff=false",
+    "color.status=false",
+    "color.branch=false",
+    "color.grep=false",
+    "column.ui=never",
+    "grep.column=false",
+    "grep.fullName=false",
+    "log.showSignature=false",
+    "log.follow=false",
+    "status.showUntrackedFiles=normal",
+];
 
 type Memo = HashMap<(PathBuf, Vec<String>), Result<String, String>>;
 
@@ -59,13 +89,11 @@ fn read_memoized(dir: &Path, args: &[&str]) -> Result<String> {
 /// need their own stdin or stdout.
 pub fn command(dir: &Path) -> Command {
     let mut c = Command::new(crate::sysdetect::git());
-    // core.fsmonitor=false: a repository with fsmonitor on would start a monitor daemon in every
-    // checkout git runs in; the hub's own watcher already sees the changes.
-    c.arg("-C")
-        .arg(dir)
-        .args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=off"])
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null());
+    c.arg("-C").arg(dir);
+    for set in PLAIN {
+        c.args(["-c", set]);
+    }
+    c.env("GIT_TERMINAL_PROMPT", "0").env_remove("GIT_DIFF_OPTS").stdin(Stdio::null());
     c
 }
 
@@ -102,7 +130,13 @@ pub fn run(dir: &Path, args: &[&str]) -> Result<String> {
 }
 
 fn stdout(mut c: Command, args: &[&str]) -> Result<String> {
-    let o = c.args(args).output().context("running git")?;
+    // The user's own diff program (`diff.external`, `GIT_EXTERNAL_DIFF`, a driver named in
+    // `.gitattributes`) prints for people, and no setting turns it off.
+    match args.iter().position(|a| !a.starts_with('-')).filter(|&i| args[i] == "diff") {
+        Some(i) => c.args(&args[..=i]).args(["--no-ext-diff", "--no-textconv"]).args(&args[i + 1..]),
+        None => c.args(args),
+    };
+    let o = c.output().context("running git")?;
     if !o.status.success() {
         bail!("git {}: {}", args.join(" "), String::from_utf8_lossy(&o.stderr).trim());
     }
@@ -167,6 +201,67 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_users_settings_change_nothing_that_is_read() {
+        let dir = std::env::temp_dir().join(format!("gm-git-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let commit = |m: &str| {
+            run(&dir, &["add", "-A"]).unwrap();
+            run(&dir, &["-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", m]).unwrap();
+        };
+        let text = |a: &str, b: &str| format!("one\n{a}\nthree\nfour\n{b}\nsix\n");
+        run(&dir, &["init", "-q", "-b", "main"]).unwrap();
+        std::fs::write(dir.join("loans.py"), text("two", "five")).unwrap();
+        std::fs::write(dir.join("old name.py"), text("a", "b")).unwrap();
+        std::fs::write(dir.join(".gitattributes"), "*.py diff=shout\n").unwrap();
+        commit("first");
+        std::fs::write(dir.join("loans.py"), text("2", "5")).unwrap();
+        run(&dir, &["mv", "old name.py", "new name.py"]).unwrap();
+        commit("second");
+        std::fs::write(dir.join("loans.py"), text("two!", "five!")).unwrap();
+        std::fs::write(dir.join("untracked.py"), "x = 1\n").unwrap();
+        let reads: &[&[&str]] = &[
+            &["diff", "HEAD"],
+            &["diff", "-U0", "--no-renames", "HEAD~1"],
+            &["diff", "-U0", "--relative", "HEAD~1", "HEAD"],
+            &["diff", "--name-status", "-z", "HEAD~1"],
+            &["show", "-U0", "--no-ext-diff", "--no-textconv", "--format=%x1e%H", "HEAD"],
+            &["log", "--format=%H %s", "--", "new name.py"],
+            &["status", "--porcelain"],
+            &["branch", "--show-current"],
+            &["grep", "-n", "five"],
+        ];
+        let all = || reads.iter().map(|a| try_read(&dir, a).unwrap()).collect::<Vec<_>>();
+        let plain = all();
+        assert!(plain[0].contains("+++ b/loans.py"), "{}", plain[0]);
+        for (k, v) in [
+            ("diff.noprefix", "true"),
+            ("diff.mnemonicPrefix", "true"),
+            ("diff.srcPrefix", "x/"),
+            ("diff.dstPrefix", "y/"),
+            ("diff.external", "echo"),
+            ("diff.shout.command", "echo"),
+            ("diff.shout.textconv", "tr a-z A-Z <"),
+            ("diff.context", "9"),
+            ("diff.interHunkContext", "9"),
+            ("diff.renames", "false"),
+            ("color.ui", "always"),
+            ("color.diff", "always"),
+            ("color.grep", "always"),
+            ("column.ui", "always"),
+            ("grep.column", "true"),
+            ("log.showSignature", "true"),
+            ("log.follow", "true"),
+            ("status.showUntrackedFiles", "no"),
+        ] {
+            run(&dir, &["config", k, v]).unwrap();
+            for ((was, is), args) in plain.iter().zip(all()).zip(reads) {
+                assert_eq!(*was, is, "{k}={v}: git {}", args.join(" "));
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn reads_and_says_why_it_failed() {

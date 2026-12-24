@@ -348,7 +348,7 @@ fn read_reverts(root: &Path, reverts: &mut Vec<Revert>) {
         }
     }
     // Changed lines, both sides.
-    let mut args = vec!["show", "-U0", "--no-renames", "--no-color", "--format=%x1e%H"];
+    let mut args = vec!["show", "-U0", "--no-renames", "--no-ext-diff", "--no-textconv", "--format=%x1e%H"];
     args.extend(shas.iter().map(String::as_str));
     let Some(out) = git(&args, None) else {
         reverts.clear();
