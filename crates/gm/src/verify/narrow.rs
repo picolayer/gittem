@@ -378,7 +378,9 @@ fn js_test(f: &str) -> bool {
         || (f.contains("__tests__/") && [".js", ".ts", ".jsx", ".tsx"].iter().any(|e| name.ends_with(e)))
 }
 
-fn narrow_js(seg: &str, w: &[(usize, usize)], at: usize, dir: &str, sel: &Sel, npm: bool) -> Narrow {
+/// `script`: the runner's own command (`vitest run`, a package.json script), which says whether it
+/// is jest.
+fn narrow_js(seg: &str, w: &[(usize, usize)], at: usize, dir: &str, sel: &Sel, script: &str, npm: bool) -> Narrow {
     let word = |i: usize| seg[w[i].0..w[i].1].trim_matches(['"', '\'']).to_string();
     let mut pos = Vec::new();
     let mut i = at + 1;
@@ -435,12 +437,15 @@ fn narrow_js(seg: &str, w: &[(usize, usize)], at: usize, dir: &str, sel: &Sel, n
     }
     let drop: BTreeSet<usize> = pos.into_iter().collect();
     let add: Vec<String> = picked.iter().map(|p| crate::impact::shell_quote(p)).collect();
-    // A config whose own include matches none of them still passes.
-    let add = if npm {
-        format!("-- {} --passWithNoTests", add.join(" "))
-    } else {
-        format!("{} --passWithNoTests", add.join(" "))
-    };
+    // jest reads a path as a regular expression (`[slug]` matches one letter) unless told not to.
+    let by_path = script.contains("jest") && !script.contains("vitest") && !seg.contains("--runTestsByPath");
+    // A config whose own include matches none of them still passes; the run says so.
+    let add = format!(
+        "{}{}{} --passWithNoTests",
+        if npm { "-- " } else { "" },
+        if by_path { "--runTestsByPath " } else { "" },
+        add.join(" ")
+    );
     Narrow::To(rewrite(seg, w, &drop, last, &add), format!("{} of {} test files", picked.len(), sel.total))
 }
 
@@ -508,7 +513,7 @@ fn narrow_one(seg: &str, dir: &str, root: &Path, sel: &Sel) -> Narrow {
             return narrow_cargo(seg, &w, i + 1, sel);
         }
         if a == "vitest" || a == "jest" {
-            return narrow_js(seg, &w, i, dir, sel, false);
+            return narrow_js(seg, &w, i, dir, sel, &a, false);
         }
         if a == "tox" || a == "nox" {
             return narrow_tox(seg, &w, dir, root, sel, &a);
@@ -517,8 +522,10 @@ fn narrow_one(seg: &str, dir: &str, root: &Path, sel: &Sel) -> Narrow {
             // `npm test`, `npm run test:unit`, `pnpm test-unit`: a script that's one vitest or jest.
             let at = if b == "run" { i + 2 } else { i + 1 };
             let name = w.get(at).map(|(x, y)| seg[*x..*y].to_string()).unwrap_or_default();
-            if !name.starts_with('-') && js_script(root, dir, &name).is_some() {
-                return narrow_js(seg, &w, at, dir, sel, a == "npm");
+            if !name.starts_with('-')
+                && let Some(script) = js_script(root, dir, &name)
+            {
+                return narrow_js(seg, &w, at, dir, sel, &script, a == "npm");
             }
         }
     }
@@ -613,6 +620,10 @@ mod tests {
         assert!(n("cargo test -p cli", "").is_err());
         assert_eq!(n("cargo nextest run --workspace", "").unwrap().0, "cargo nextest run -p core");
         assert_eq!(n("npx vitest run", "web").unwrap().0, "npx vitest run src/x.test.ts --passWithNoTests");
+        assert_eq!(
+            n("npx jest --ci", "web").unwrap().0,
+            "npx jest --ci --runTestsByPath src/x.test.ts --passWithNoTests"
+        );
         assert_eq!(n("go test -C pkg ./...", "").unwrap().0, "go test -C pkg ./b");
         assert_eq!(n("make test", "").unwrap().0, "make test");
         assert_eq!(localize("tox run -e py313 --installpkg `find dist/*.tar.gz`"), "tox run -e py313");

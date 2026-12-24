@@ -92,7 +92,7 @@ impl ImpactReport {
             } else if run.is_empty() {
                 return None;
             } else {
-                run.iter().map(|p| shell_quote(p)).collect::<Vec<_>>().join(" ")
+                run.iter().map(|p| path_arg(t, p)).collect::<Vec<_>>().join(" ")
             };
             return Some(t.replace("{tests}", &args).trim().to_string());
         }
@@ -218,6 +218,31 @@ fn args(dir: &str, tests: &[&String]) -> String {
     tests.iter().map(|t| shell_quote(&rel_to(dir, t))).collect::<Vec<_>>().join(" ")
 }
 
+/// A path as `cmd` takes it. jest and Playwright read one as a regular expression, in which the
+/// `[slug]` and `(group)` of a Next.js route match something else.
+fn path_arg(cmd: &str, path: &str) -> String {
+    let runs = |name: &str| cmd.split_whitespace().any(|w| w == name || w.ends_with(&format!("/{name}")));
+    if !(runs("jest") && !cmd.contains("--runTestsByPath") || runs("playwright")) {
+        return shell_quote(path);
+    }
+    let mut out = String::with_capacity(path.len());
+    for c in path.chars() {
+        if "[](){}+*?^$|".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    shell_quote(&out)
+}
+
+/// Whether a runner that was given files says that it found no test in them: jest and vitest
+/// exit with 0 then, told to by `--passWithNoTests`.
+pub(crate) fn found_none(output: &str) -> bool {
+    ["No tests found, exiting with code 0", "No test files found, exiting with code 0"]
+        .iter()
+        .any(|m| output.contains(m))
+}
+
 /// Why a command over `tests` runs: how many, and the reason chain of the first.
 fn tests_why(tests: &[&String], why: &dyn Fn(&str) -> String) -> String {
     match tests {
@@ -258,7 +283,8 @@ pub(super) fn commands_for(
     }
     for (dir, ts) in &by_own {
         let d = if dir == "." { "" } else { dir.as_str() };
-        let cmd = own[dir].replace("{tests}", &args(d, ts));
+        let paths: Vec<String> = ts.iter().map(|t| path_arg(&own[dir], &rel_to(d, t))).collect();
+        let cmd = own[dir].replace("{tests}", &paths.join(" "));
         out.push(Planned {
             command: cmd.trim().to_string(),
             package: Some(dir.clone()),
@@ -318,6 +344,9 @@ pub(super) fn commands_for(
         let (command, tests, why) = match pk.js_runner(&p.dir) {
             Some(runner) => {
                 let mut a = args(&p.dir, ts);
+                if runner == "jest" {
+                    a = format!("--runTestsByPath {a}");
+                }
                 if runner == "vitest-watch" {
                     a.push_str(" --run");
                 }

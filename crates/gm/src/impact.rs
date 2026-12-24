@@ -33,9 +33,9 @@ mod statements;
 mod users;
 mod why;
 
-pub(crate) use commands::shell_quote;
 use commands::{Packages, commands_for, pytest_testpaths};
 pub use commands::{Planned, Selection};
+pub(crate) use commands::{found_none, shell_quote};
 use diff::{DiffFile, parse_diff};
 
 use reach::{Reach, carried_names, conftest_changed, conftest_uses};

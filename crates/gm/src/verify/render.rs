@@ -167,7 +167,7 @@ pub fn render_left_out(p: &Plan) -> String {
 }
 
 pub fn render_ran(s: &Step, r: &Ran) -> String {
-    let mark = if r.ok && r.quarantined.is_empty() {
+    let mark = if r.ok && r.summary.is_none() {
         "✓"
     } else if r.mismatch.is_some() {
         "~"

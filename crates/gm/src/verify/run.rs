@@ -299,6 +299,9 @@ pub fn run(
                 r.failing_tests = run.failed.clone();
             }
         }
+        if passed && s.kind == "test" && crate::impact::found_none(&text) {
+            r.summary = Some("The runner found no test in the files it was given: these tests did not run.".into());
+        }
         if !passed {
             let log = format!(
                 "##[group]Run {}\n##[endgroup]\n{text}\n##[error]Process completed with exit code {}.\n",

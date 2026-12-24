@@ -311,3 +311,27 @@ fn a_deleted_module_reaches_what_still_imports_it() {
     let (_r, rep) = Repo::after("moved", &files, &edit);
     assert!(rep.reasons["web/slug.test.ts"].starts_with("web/slug/index.ts:slugOf"), "{:?}", rep.reasons);
 }
+
+/// jest and Playwright take a path for a pattern, in which `[slug]` is one letter.
+#[test]
+fn jest_is_given_paths_not_patterns() {
+    let test = "app/(shop)/[slug]/title.test.js";
+    let files = [
+        ("package.json", "{\"name\": \"web\", \"scripts\": {\"test\": \"jest\"}}\n"),
+        ("app/title.js", "export function titleOf(a) {\n  return a;\n}\n"),
+        (test, "import { titleOf } from \"../../title\";\nit(\"t\", () => titleOf(1));\n"),
+    ];
+    let (r, rep) =
+        Repo::after("jest", &files, &[("app/title.js", "export function titleOf(a) {\n  return a + 1;\n}\n")]);
+    assert_eq!(
+        rep.commands,
+        ["npm --prefix . test -- --runTestsByPath 'app/(shop)/[slug]/title.test.js' --passWithNoTests"]
+    );
+    let escaped = r"npx jest 'app/\(shop\)/\[slug\]/title.test.js'";
+    assert_eq!(rep.test_command(&r.0, Some("npx jest {tests}")).as_deref(), Some(escaped));
+    let plain = "npx vitest run 'app/(shop)/[slug]/title.test.js'";
+    assert_eq!(rep.test_command(&r.0, Some("npx vitest run {tests}")).as_deref(), Some(plain));
+    r.write("gittem.toml", "[test.commands]\n\".\" = \"npx playwright test {tests}\"\n");
+    let rep = r.analyze(None, true);
+    assert_eq!(rep.commands, [r"npx playwright test 'app/\(shop\)/\[slug\]/title.test.js'"]);
+}

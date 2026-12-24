@@ -381,6 +381,15 @@ pub(crate) fn affected_tests(
     let status = child.wait()?;
     let code = status.code().unwrap_or(1);
     eprintln!("gm test: exit {code} after {:.1}s", t0.elapsed().as_secs_f64());
+    if impact::found_none(&String::from_utf8_lossy(&kept)) {
+        let runs: Vec<_> = report.plan.iter().filter(|p| p.command.contains("--passWithNoTests")).collect();
+        let given: Vec<&str> = runs.iter().flat_map(|p| p.tests.iter().map(String::as_str)).collect();
+        let which = if runs.len() > 1 { "some of these did not run" } else { "these did not run" };
+        eprintln!(
+            "gm test: a runner found no test in the files it was given, so {which} (its config may leave them out): {}",
+            given.join(", ")
+        );
+    }
     let root = up::git_root(repo).unwrap_or(repo.to_path_buf());
     let r = testruns::record(&root, repo, &command, &String::from_utf8_lossy(&kept), "gm test");
     for f in &r.flaky_passed {
