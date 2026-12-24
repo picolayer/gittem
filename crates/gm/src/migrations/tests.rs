@@ -172,6 +172,30 @@ fn timestamps_only_matter_to_tools_that_wont_go_back() {
     assert_eq!(after_base(&[&v("V1.3__c.sql")], &base)[0].fix, "rename `db/migrations/V1.3__c.sql` to `V1.11__c.sql`");
 }
 
+#[test]
+fn a_date_in_a_file_name_is_one_timestamp() {
+    let p = Sql::Plain;
+    let forks = |base: &str, mine: &str| after_base(&[&sql(mine, p)], &[sql("2026-11-02-init.sql", p), sql(base, p)]);
+    for (base, mine) in [
+        ("2026-12-01-users.sql", "2026-12-20-isbn.sql"),
+        ("2026_12_01_users.up.sql", "2026_12_20_isbn.up.sql"),
+        ("2026.12.01.users.sql", "2026.12.20.isbn.sql"),
+        // Several in one day, and at different times of it.
+        ("2026-12-20-users.sql", "2026-12-20-isbn.sql"),
+        ("2026_12_20_093000_users.sql", "2026_12_20_093001_isbn.sql"),
+        ("2026-12-20T09-30-users.sql", "2026-12-20T09-31-isbn.sql"),
+    ] {
+        assert!(forks(base, mine).is_empty(), "{base} {mine}: {:?}", forks(base, mine));
+    }
+    // One moment for two is a clash still, and so is a number that isn't a date.
+    let f = forks("2026_12_20_093000_users.sql", "2026_12_20_093000_isbn.sql");
+    assert_eq!(f[0].parent, "2026_12_20_093000");
+    assert!(f[0].fix.ends_with("with a timestamp after `2026_12_20_093000`"), "{f:?}");
+    assert_eq!(after_base(&[&sql("0007-14-c.sql", p)], &[sql("0007-13-a.sql", p)]).len(), 1);
+    // These tools read the year as the whole number.
+    assert_eq!(after_base(&[&sql("2026_12_20_b.sql", Sql::Goose)], &[sql("2026_12_01_a.sql", Sql::Goose)]).len(), 1);
+}
+
 /// A squash deletes the migrations it stands for: what it adds has their place to itself.
 #[test]
 fn what_a_change_deletes_isnt_in_its_way() {

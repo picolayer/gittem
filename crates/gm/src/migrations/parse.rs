@@ -18,6 +18,10 @@ static PAIR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"[\(\[]\s*["']([^"'\n]+)["']\s*,\s*["']([^"'\n]+)["']\s*,?\s*[\)\]]"#).unwrap());
 static FLYWAY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^V(\d+(?:[._]\d+)*)__(.*)\.sql$").unwrap());
 static NUMBERED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+)[_\-.](.*)\.(?:sql|go)$").unwrap());
+/// A date with separators, perhaps with a time: `2026-12-20-isbn.sql`, `2026_12_20_093000_isbn.sql`.
+static DATED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\d{4}[-_.](?:0[1-9]|1[0-2])[-_.](?:0[1-9]|[12]\d|3[01]))([-_.T ](?:[01]\d|2[0-3])[-_.:]?[0-5]\d(?:[-_.:]?[0-5]\d)?Z?)?[-_.](.*)\.sql$").unwrap()
+});
 /// What isn't part of a SQL migration's title: its direction.
 static DIRECTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(?:^|[._\-])(?:up|down|do|undo|rollback|revert)$").unwrap());
@@ -149,32 +153,58 @@ pub fn django(path: &str, text: &str) -> Option<Migration> {
 /// The number in a SQL migration's file name, and the rest of it.
 pub fn number(file: &str) -> Option<(String, String)> {
     let c = FLYWAY.captures(file).or_else(|| NUMBERED.captures(file))?;
-    let mut title = c[2].to_string();
-    if let Some(d) = DIRECTION.find(&title) {
-        title.truncate(d.start());
-    }
-    Some((c[1].to_string(), title))
+    Some((c[1].to_string(), titled(&c[2])))
+}
+
+/// A SQL migration's title, without its direction.
+fn titled(rest: &str) -> String {
+    rest[..DIRECTION.find(rest).map_or(rest.len(), |d| d.start())].to_string()
+}
+
+/// The date and time in a SQL migration's file name as written, what it is in the order, and the
+/// title. A day may have several migrations, so without a time the title is part of what it is.
+fn dated(file: &str) -> Option<(String, String, String)> {
+    let c = DATED.captures(file)?;
+    let title = titled(&c[3]);
+    let time = c.get(2).map_or("", |t| t.as_str());
+    let digits: String = c[1].chars().chain(time.chars()).filter(char::is_ascii_digit).collect();
+    let id = if time.is_empty() { format!("{digits}.{title}") } else { digits };
+    Some((format!("{}{time}", &c[1]), id, title))
 }
 
 pub fn sql(path: &str, tool: Sql) -> Option<Migration> {
     let (dir, file) = path.rsplit_once('/').unwrap_or(("", path));
-    let (number, title) = number(file)?;
-    // 007 and 7 are the same place in the order, and so are 1_2 and 1.2.
-    let part = |p: &str| match p.trim_start_matches('0') {
-        "" => "0".to_string(),
-        n => n.to_string(),
+    // goose, golang-migrate and Supabase read digits up to the first `_`: a date in parts is a
+    // number to them.
+    let date = if tool == Sql::Plain { dated(file) } else { None };
+    let (number, id, title) = match date {
+        Some(d) => d,
+        None => {
+            let (number, title) = number(file)?;
+            (number.clone(), place(&number), title)
+        }
     };
     Some(Migration {
         tool: Tool::Sql(tool),
         history: dir.to_string(),
         path: path.to_string(),
-        id: number.split(['.', '_']).map(part).collect::<Vec<_>>().join("."),
+        id,
         number: Some(number),
         title,
         after: vec![],
         labelled: false,
         replaces: false,
     })
+}
+
+/// A number without what doesn't change its place in the order.
+fn place(number: &str) -> String {
+    // 007 and 7 are the same place in the order, and so are 1_2 and 1.2.
+    let part = |p: &str| match p.trim_start_matches('0') {
+        "" => "0".to_string(),
+        n => n.to_string(),
+    };
+    number.split(['.', '_']).map(part).collect::<Vec<_>>().join(".")
 }
 
 /// Whether numbered SQL files in this folder are migrations, and what runs them. The tools that
