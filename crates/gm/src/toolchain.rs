@@ -510,6 +510,46 @@ fn mentions(text: &str, signal: &str) -> bool {
     false
 }
 
+/// What CI and the pre-commit hooks run: the text of their files, without comments.
+pub fn ci_text(root: &Path) -> String {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(root.join(".github/workflows"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "yml" || x == "yaml"))
+        .collect();
+    files.push(root.join(".pre-commit-config.yaml"));
+    let text: String = files.iter().filter_map(|f| std::fs::read_to_string(f).ok()).collect::<Vec<_>>().join("\n");
+    text.lines().filter(|l| !l.trim_start().starts_with('#')).flat_map(|l| [l, "\n"]).collect()
+}
+
+/// Whether what CI runs names a command: whole words, as [`ci_text`] reads it.
+pub fn ci_runs(ci: &str, command: &str) -> bool {
+    mentions(ci, command)
+}
+
+/// Whether a Python project's file depends on `tool`: a requirement in quotes, or a key with a
+/// version as Poetry writes it. A `[tool.…]` section left behind doesn't count.
+pub fn depends(pyproject: &str, tool: &str) -> bool {
+    let re = format!(r#"(?m)["']{tool}(\s*[<>=~!\[;@]|["'])|^{tool}\s*=\s*["'{{]"#);
+    regex::Regex::new(&re).is_ok_and(|r| r.is_match(pyproject))
+}
+
+/// The one of several type checkers a project shows signs of that it uses: the one CI or
+/// pre-commit runs, else one it depends on, else the first.
+pub fn in_use<'a>(root: &Path, units: &[String], found: &[&'a ToolDef]) -> Option<&'a ToolDef> {
+    if found.len() < 2 {
+        return found.first().copied();
+    }
+    let ci = ci_text(root);
+    let projects: Vec<String> =
+        units.iter().filter_map(|u| std::fs::read_to_string(root.join(u).join("pyproject.toml")).ok()).collect();
+    let score = |t: &ToolDef| (ci_runs(&ci, t.bin), projects.iter().any(|p| depends(p, t.bin)));
+    // The first of the best: `max_by_key` takes the last.
+    found.iter().rev().copied().max_by_key(|t| score(t))
+}
+
 pub fn def(name: &str) -> Option<&'static ToolDef> {
     TOOLS.iter().find(|t| t.name == name)
 }
@@ -779,15 +819,18 @@ pub fn resolve(root: &Path, languages: &BTreeMap<String, usize>) -> Toolchain {
                 (name, "configured")
             } else {
                 // Detected: a candidate the repo mentions, in any of its units.
-                let found = candidates.iter().find(|t| {
+                let found = candidates.iter().filter(|t| {
                     let units = unit_cache.entry(t.unit).or_insert_with(|| find_units(root, t.unit));
                     units.iter().any(|u| {
                         let txt = unit_text(root, u, lang);
                         t.signals.iter().any(|s| mentions(&txt, s))
                     })
                 });
-                match found {
-                    Some(t) => (*t, "detected"),
+                let found: Vec<&'static ToolDef> =
+                    found.copied().take(if *job == "typecheck" { 9 } else { 1 }).collect();
+                let units = found.first().and_then(|t| unit_cache.get(t.unit)).cloned().unwrap_or_default();
+                match in_use(root, &units, &found) {
+                    Some(t) => (t, "detected"),
                     // Defaults only for a language the repo is built in (it has the project file).
                     None => match default_tool(lang, job).and_then(def) {
                         Some(d) if !unit_cache.entry(d.unit).or_insert_with(|| find_units(root, d.unit)).is_empty() => {

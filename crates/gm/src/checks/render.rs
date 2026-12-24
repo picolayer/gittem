@@ -16,7 +16,8 @@ pub fn render(r: &CheckReport) -> String {
         if !r.existing.is_empty() {
             let _ = writeln!(o, "This repository's own checks, to run yourself:");
             for e in &r.existing {
-                let _ = writeln!(o, "  {:<28} {}   ({})", e.name, e.run, e.from);
+                let ci = if e.ci { ", run by CI" } else { "" };
+                let _ = writeln!(o, "  {:<28} {}   ({}{ci})", e.name, e.run, e.from);
             }
             let _ = writeln!(o, "\nAs checks `gm verify` runs, to paste into {CONFIG_PATH}:");
             for e in &r.existing {

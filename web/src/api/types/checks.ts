@@ -59,6 +59,8 @@ export interface ExistingCheck {
   name: string
   run: string
   from: string
+  /** CI or the pre-commit hooks run it too. */
+  ci?: boolean
   toml: string
 }
 

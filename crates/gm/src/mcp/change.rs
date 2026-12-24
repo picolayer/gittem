@@ -186,9 +186,20 @@ pub(super) fn check_view(r: &Value) -> Value {
             "note": "Not a pass: this project has no gittem.toml, so nothing was checked.",
         });
         if let Some(e) = r["existing"].as_array().filter(|e| !e.is_empty()) {
-            v["repository_checks"] = json!(e);
+            const SHOWN: usize = 5;
+            let brief = |c: &Value| {
+                let mut b = json!({ "name": c["name"], "run": c["run"], "from": c["from"] });
+                if c["ci"] == true {
+                    b["ci"] = json!(true);
+                }
+                b
+            };
+            v["repository_checks"] = e.iter().take(SHOWN).map(brief).collect();
+            if e.len() > SHOWN {
+                v["more_repository_checks"] = json!(e.len() - SHOWN);
+            }
             v["hint"] = json!(
-                "Run these yourself before finishing. Each `yaml` is a `kind: command` check to paste under `[checks]` in gittem.toml: `gm verify` runs those (check_changes doesn't run commands)."
+                "Run these yourself before finishing: check_changes doesn't run commands. `gm check` lists them all, each with a `kind = \"command\"` check to paste into gittem.toml, which `gm verify` then runs."
             );
         }
         return v;
@@ -402,6 +413,20 @@ fn short(s: &str, n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_repositorys_own_checks_are_five_without_their_drafts() {
+        let all: Vec<Value> = (0..8)
+            .map(|i| json!({ "name": format!("c{i}"), "run": "make lint", "from": "Makefile", "ci": i == 0, "toml": "[[checks]]" }))
+            .collect();
+        let v = check_view(&json!({ "config_found": false, "checks": [], "existing": all }));
+        assert_eq!(v["repository_checks"].as_array().map(Vec::len), Some(5));
+        assert_eq!(
+            v["repository_checks"][0],
+            json!({ "name": "c0", "run": "make lint", "from": "Makefile", "ci": true })
+        );
+        assert_eq!(v["more_repository_checks"], 3);
+    }
 
     #[test]
     fn impact_view_fits_its_budget_and_says_what_it_left_out() {

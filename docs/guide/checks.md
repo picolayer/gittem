@@ -149,7 +149,7 @@ The **Checks** tab has the same three snippets, ready to copy.
 
 ### When there is no checks file
 
-No checks file means nothing was checked, and gittem doesn't call that a pass: `check_changes` answers `"ok": null` and `"checked": 0`. It lists the checks the repository already runs some other way under `repository_checks`, each with the command and a `yaml` draft of a `kind = "command"` check that runs it. gittem finds pre-commit hooks; ty, mypy, pyright and ruff configured in `pyproject.toml` (through `uv run` when there is a `uv.lock`); a `package.json`'s `lint` and `typecheck` scripts; clippy; golangci-lint; `make lint`; and scripts named `check_*`, `lint_*` or `verify_*` at the top level or in `scripts/`, `tools/`, `bin/` or `ci/`. `gm check` prints the same:
+No checks file means nothing was checked, and gittem doesn't call that a pass: `check_changes` answers `"ok": null` and `"checked": 0`. It lists up to five checks the repository already runs some other way under `repository_checks`, those CI runs first, each with its command. gittem finds pre-commit hooks; ruff and the type checker in use (ty, mypy or pyright) from `pyproject.toml` (through `uv run` when there is a `uv.lock`); a `package.json`'s `lint` and `typecheck` scripts; clippy; golangci-lint; `make lint`; and scripts named `check_*`, `lint_*` or `verify_*` at the top level or in `scripts/`, `tools/`, `bin/` or `ci/`. When a project has signs of two type checkers, such as a `[tool.mypy]` section left behind after a move to ty, it's the one CI or pre-commit runs, then the one it depends on; `gm diag` picks the same one. `gm check` prints the whole list, with a `kind = "command"` check for each:
 
 ```text
 $ gm check

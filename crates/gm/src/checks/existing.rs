@@ -7,6 +7,8 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::toolchain::{ToolDef, ci_runs, ci_text, def, depends, in_use};
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Existing {
     /// What it is, e.g. `ty`, `pre-commit hooks`, `scripts/check_naming.py`.
@@ -15,6 +17,9 @@ pub struct Existing {
     pub run: String,
     /// The file it was found in.
     pub from: String,
+    /// CI or the pre-commit hooks run it too.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ci: bool,
     /// A `kind: command` check that runs it, to paste into `gittem.toml`.
     pub toml: String,
 }
@@ -37,9 +42,27 @@ fn id_of(name: &str) -> String {
     id.trim_end_matches('-').to_string()
 }
 
-/// The repository's own checks, from its top-level config files and script folders.
+/// Whether CI runs a check: its command without `uv run`, the package manager or an interpreter,
+/// and without its arguments.
+fn in_ci(ci: &str, name: &str, run: &str) -> bool {
+    let words: Vec<&str> = run.trim_start_matches("uv run ").split_whitespace().collect();
+    match words.as_slice() {
+        [pm @ ("pnpm" | "yarn" | "npm" | "bun"), .., script] => {
+            ci_runs(ci, &format!("{pm} {script}")) || ci_runs(ci, &format!("{pm} run {script}"))
+        }
+        ["make" | "cargo", what, ..] => ci_runs(ci, &format!("{} {what}", words[0])),
+        // A script by its path, which says more than the program that runs it.
+        _ if name.contains('/') => ci.contains(name),
+        [bin, ..] => ci_runs(ci, bin),
+        [] => false,
+    }
+}
+
+/// The repository's own checks, from its top-level config files and script folders: first those
+/// CI runs.
 pub fn existing(root: &Path) -> Vec<Existing> {
     let mut out: Vec<Existing> = Vec::new();
+    let ci = ci_text(root);
     let mut add = |name: &str, run: String, from: &str| {
         if !out.iter().any(|e| e.run == run) {
             let toml = super::suggest::item(
@@ -49,7 +72,8 @@ pub fn existing(root: &Path) -> Vec<Existing> {
                 &[("run", super::suggest::q(&run))],
                 None,
             );
-            out.push(Existing { name: name.into(), run, from: from.into(), toml });
+            let ci = in_ci(&ci, name, &run);
+            out.push(Existing { name: name.into(), run, from: from.into(), ci, toml });
         }
     };
     let read = |f: &str| std::fs::read_to_string(root.join(f)).unwrap_or_default();
@@ -66,20 +90,23 @@ pub fn existing(root: &Path) -> Vec<Existing> {
     // Python: the tools a pyproject configures or depends on, run through uv when it locks them.
     let py = read("pyproject.toml");
     let uv = if has("uv.lock") { "uv run " } else { "" };
-    let dep = |tool: &str| {
-        py.contains(&format!("[tool.{tool}]"))
-            || regex::Regex::new(&format!(r#"["']{tool}(\s*[<>=~!\[;]|["'])"#)).is_ok_and(|r| r.is_match(&py))
+    // Where a tool shows: its own file, or a section (`[tool.ty]`, `[tool.ty.rules]`) or a
+    // dependency in the project's.
+    let sign = |tool: &str, file: &'static str| {
+        let section = [format!("[tool.{tool}]"), format!("[tool.{tool}.")];
+        let project = section.iter().any(|s| py.lines().any(|l| l.starts_with(s))) || depends(&py, tool);
+        if has(file) { Some(file) } else { project.then_some("pyproject.toml") }
     };
-    for (tool, run, file) in [
-        ("ty", "ty check", "ty.toml"),
-        ("mypy", "mypy .", "mypy.ini"),
-        ("pyright", "pyright", "pyrightconfig.json"),
-        ("ruff", "ruff check", "ruff.toml"),
-    ] {
-        if has(file) {
-            add(tool, format!("{uv}{run}"), file);
-        } else if dep(tool) {
-            add(tool, format!("{uv}{run}"), "pyproject.toml");
+    let checkers =
+        [("ty", "ty check", "ty.toml"), ("pyright", "pyright", "pyrightconfig.json"), ("mypy", "mypy .", "mypy.ini")];
+    let shown: Vec<&ToolDef> = checkers.iter().filter(|c| sign(c.0, c.2).is_some()).filter_map(|c| def(c.0)).collect();
+    // One of them: a section left from the one before says little.
+    let used = in_use(root, &[String::new()], &shown).map(|t| t.name);
+    for (tool, run, file) in
+        checkers.into_iter().filter(|c| Some(c.0) == used).chain([("ruff", "ruff check", "ruff.toml")])
+    {
+        if let Some(from) = sign(tool, file) {
+            add(tool, format!("{uv}{run}"), from);
         }
     }
 
@@ -138,11 +165,49 @@ pub fn existing(root: &Path) -> Vec<Existing> {
             add(&rel, run, &rel);
         }
     }
+    out.sort_by_key(|e| !e.ci);
     out
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn offers_the_type_checker_the_project_uses() {
+        let t = std::env::temp_dir().join(format!("gm-existing-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(t.join(".github/workflows")).unwrap();
+        let py = |deps: &str| {
+            let text = format!(
+                "[project]\nname = \"shop\"\n[dependency-groups]\ndev = [{deps}]\n[tool.mypy]\nstrict = true\n[tool.ty.rules]\n[tool.ruff.lint]\nselect = [\"E\"]\n"
+            );
+            std::fs::write(t.join("pyproject.toml"), text).unwrap();
+        };
+        let ci = |run: &str| {
+            let text = format!("# mypy .\njobs:\n  a:\n    steps:\n      - run: {run}\n");
+            std::fs::write(t.join(".github/workflows/ci.yml"), text).unwrap();
+        };
+        let names = || super::existing(&t).into_iter().map(|e| (e.name, e.ci)).collect::<Vec<_>>();
+        let toolchain = || {
+            let tools = crate::toolchain::resolve(&t, &[("python".to_string(), 1)].into());
+            tools.get("python", "typecheck").map(|r| r.tool.to_string()).unwrap()
+        };
+        let own = |v: &[(&str, bool)]| v.iter().map(|(n, c)| (n.to_string(), *c)).collect::<Vec<_>>();
+        // Two leftover sections; a dependency; then what CI runs, first in the list.
+        for (deps, run, want) in [
+            ("", "pytest", own(&[("ty", false), ("ruff", false)])),
+            ("\"mypy>=1\"", "pytest", own(&[("mypy", false), ("ruff", false)])),
+            ("\"mypy>=1\"", "uv run ty check", own(&[("ty", true), ("ruff", false)])),
+            ("\"ty\"", "uv run ruff check . && uv run mypy src", own(&[("mypy", true), ("ruff", true)])),
+            ("", "ruff check", own(&[("ruff", true), ("ty", false)])),
+        ] {
+            py(deps);
+            ci(run);
+            assert_eq!(names(), want, "{deps} {run}");
+            let used = want.iter().map(|w| w.0.clone()).find(|n| n != "ruff").unwrap();
+            assert_eq!(toolchain(), used, "{deps} {run}");
+        }
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
     #[test]
     fn finds_the_repository_own_checks() {
         let t = std::env::temp_dir().join(format!("gm-existing-{}", uuid::Uuid::new_v4().simple()));

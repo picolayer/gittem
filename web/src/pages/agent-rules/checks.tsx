@@ -309,9 +309,11 @@ function RepositoryChecks({ items }: { items: ExistingCheck[] }) {
           >
             <span className="text-sm font-medium">{e.name}</span>
             <Mono className="min-w-0 text-[12px] break-all">{e.run}</Mono>
-            {e.from !== e.name && (
+            {(e.ci || e.from !== e.name) && (
               <span className="ml-auto font-mono text-[11px] text-muted-foreground">
-                {e.from}
+                {[e.from !== e.name && e.from, e.ci && "run by CI"]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
             )}
           </li>
