@@ -384,7 +384,7 @@ fn print_remarks(r: &SyncReport) {
     }
     if !r.plain.is_empty() {
         println!(
-            "· plain values in the policy, which agents get as they are though a rule for agents matches: {}",
+            "· plain values in the policy that a rule for agents matches, but agents get them as they are: {}",
             some(&r.plain)
         );
     }

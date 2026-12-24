@@ -10,6 +10,7 @@ use super::audit::audit;
 use super::store::{Item, Meta, read_items, read_meta, write_items};
 use crate::sysdetect::now_ms;
 use anyhow::{Result, anyhow, bail};
+use aws_sdk_secretsmanager::error::ProvideErrorMetadata;
 
 // ---------------------------------------------------------------- mapping
 
@@ -387,7 +388,10 @@ pub async fn sync_opts(
             let r = match r {
                 Ok(o) => o.secret_string().map_or(Read::NoText, |v| Read::Value(v.to_string())),
                 Err(e) if e.as_service_error().is_some_and(|e| e.is_resource_not_found_exception()) => Read::NoText,
-                Err(e) => Read::Failed(aws_err(&e)),
+                Err(e) => Read::Failed(match (e.code(), e.message()) {
+                    (Some(code), Some(m)) => format!("{code}: {}", m.chars().take(300).collect::<String>()),
+                    _ => aws_err(&e),
+                }),
             };
             (n, r)
         }
