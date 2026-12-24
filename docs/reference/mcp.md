@@ -12,6 +12,32 @@ claude mcp add gittem -- gm mcp --hub http://127.0.0.1:7420 --token <token>
 
 For the order in which an agent should use these tools, see the [agent guide](../guide/agents.md).
 
+An agent that can't run `gm` next to its code, in a container or on another machine, can use the [code tools over HTTP](#over-http) instead.
+
+## Over HTTP
+
+The hub serves its code tools at `/mcp` over MCP's Streamable HTTP, to agents with a key. The agent's machine needs no `gm`. Make the key on the hub's machine:
+
+```sh
+gm hub key add build-box --project web        # shown once; opens this project only
+```
+
+Then, where the agent runs (Claude Code here; any MCP client that takes an address and a header works):
+
+```sh
+claude mcp add --transport http gittem 'http://<hub>:7422/mcp?project=web' --header 'Authorization: Bearer <key>'
+```
+
+**Which code answers.** The hub can't see the agent's files. Each call says its `project` and `branch`, as arguments or for every call in the address (`/mcp?project=web&branch=main`); a key for one project needs no `project`. The answer comes from the hub's own checkout of that branch, a worktree included, and is the one a local `gm mcp` gives there. A line under it says which branch and commit it is from. When the hub has no checkout of the branch, the call is refused and says which branches there are. Changes made only on the agent's side are never in an answer.
+
+**What is served.** Tools that read: `list_projects`, `explore`, `read_symbol`, `find_references`, `search_symbols`, `symbol_context`, `repo_map`, `file_outline`, `ast_search`, `code_summary`, `notes` (reading), `why`, `dependencies`, `design_system`, `comments`, `dead_code` and `services`. The first three, `notes` and `gittem` are listed; `gittem` runs the rest. Tools about the agent's own change (`check_changes`, `diagnostics`, `verify`, `edit`, …) and those that act on the hub's machine (`run_job`, `secrets`, …) are refused: they need `gm mcp` next to the code.
+
+**Reaching the hub.** The hub listens on this machine only (`127.0.0.1:7420`), which a container reaches through its host's address where the container system forwards it. For other machines start it with `--mcp-listen <address>:7422`: that address has `/mcp` and nothing else, neither the GUI nor the API. The connection isn't encrypted: use the address of a private network, an SSH tunnel, or a proxy with TLS in front.
+
+**Keys.** One per machine, so each can be taken back on its own: `gm hub key list` and `gm hub key revoke <name>`, or the MCP servers tab of Agent context. A revoked key stops at once. A key reads everything in the checkouts of its projects that git doesn't ignore, uncommitted changes too. The hub keeps only a hash of it. The hub's own token isn't accepted at `/mcp`, and a key isn't accepted anywhere else.
+
+Revisions `2025-03-26` to `2025-11-25` and `2026-07-28` work. There are no sessions, and each request is answered with one JSON object. One message per request: batches are refused, and so is any request with an `Origin` header, which only browsers send.
+
 ## Which tools an agent sees
 
 An agent reads every listed tool's description before it does anything, so `gm mcp` lists few by default:

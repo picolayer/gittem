@@ -27,6 +27,8 @@ gm context install claude
 
 Use one or the other: the plugin and `gm context install` together run each hook twice (`gm context install claude --remove` takes the installed ones out).
 
+An agent in a container or on another machine, without `gm`, can read code from the hub [over HTTP](../reference/mcp.md#over-http).
+
 Start the agent inside the checkout or worktree it works on. `conflicts`, `watch` and `wait_for` use that directory to find the agent's own branch and work.
 
 If the hub serves several projects, tools use the default one unless you pass `project` (an id from `list_projects`).

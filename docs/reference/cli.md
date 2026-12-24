@@ -185,6 +185,7 @@ gm hub [OPTIONS]
 | `--name <NAME>` | Display name of the hub (default `personal hub`) |
 | `--team-listen <ADDR>` | Also listen here for teammates' hubs, e.g. your Tailscale address `100.x.y.z:7421`. Only the signed `/team/*` routes are served there. See [Team](../guide/team.md). |
 | `--team-url <URL>` | The URL teammates use to reach the team listener, when it isn't `http://<team-listen>` |
+| `--mcp-listen <ADDR>` | Also listen here for coding agents on other machines, e.g. `100.x.y.z:7422`. Only `/mcp` is served there, with a key from `gm hub key add`. See [MCP over HTTP](mcp.md#over-http). |
 
 ```sh
 gm hub --repo ~/src/my-repo
@@ -198,9 +199,12 @@ The hub prints the GUI URL with the token. Anyone with the token can run command
 | `gm hub install [flags]` | Starts the hub now and at every login, with the flags above: a launchd agent on macOS (`~/Library/LaunchAgents/com.gittem.hub.plist`), a systemd user unit on Linux (`~/.config/systemd/user/gittem-hub.service`). It restarts after a crash. Replaces a hub already running on the port. The token isn't written to the file. |
 | `gm hub uninstall` | Stops it and no longer starts it at login. Its data stays. |
 | `gm hub stop` | Stops the hub on this machine, however it was started |
+| `gm hub key add <MACHINE>` | Makes a key with which an agent on that machine or in that container reads code from this hub [over MCP](mcp.md#over-http). `--project <ID>` (repeatable) says what it opens, or `--all-projects`. The key is shown once. People only. |
+| `gm hub key list` | The keys, what each opens and whether it was used since the hub started. `--json` for scripts. |
+| `gm hub key revoke <KEY>` | Takes a key back, by name or id. It stops working at once. People only. |
 | `gm hub status` | The version, address, process and projects of the hub running here, and whether it starts at login. Exits 1 when none runs. |
 
-`uninstall`, `stop` and `status` take `--port` (default 7420).
+`uninstall`, `stop` and `status` take `--port` (default 7420). `key` takes `--hub` and `--token` like other commands.
 
 ```sh
 gm hub install                                  # the hub gm up started, from now on at every login

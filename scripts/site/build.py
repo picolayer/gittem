@@ -491,6 +491,9 @@ def unknown_commands(gm):
                 elif not takes_argument(text(*path)):
                     problems.append(f"{where}: `gm {words[0]} {words[1]}` doesn't exist")
                     continue
+                # A subcommand's own: `gm hub key add`.
+                if len(path) == 2 and len(words) > 2 and words[2] in commands(text(*path)):
+                    path.append(words[2])
             # What follows is the command line of another program.
             if path in (["run"], ["ext", "run"]):
                 continue

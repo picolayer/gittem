@@ -36,6 +36,7 @@ import type {
   Job,
   SkippedJob,
   JobLogLine,
+  McpKeysView,
   McpReport,
   Node,
   Project,
@@ -643,6 +644,9 @@ export const api = {
     request<RulesReport>(scoped("/api/rules", project ?? currentProject)),
   mcp: (project?: string | null) =>
     request<McpReport>(scoped("/api/mcp", project ?? currentProject)),
+  mcpKeys: () => request<McpKeysView>("/api/mcp-keys"),
+  revokeMcpKey: (id: string) =>
+    request<{ ok: boolean }>(`/api/mcp-keys/${q(id)}`, { method: "DELETE" }),
   knownViolations: (project?: string | null) =>
     request<{ known: KnownViolations[] }>(
       scoped("/api/checks/known", project ?? currentProject)

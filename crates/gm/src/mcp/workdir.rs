@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 
+use super::checkout::here;
 use super::{Client, urlencode};
 
 /// The notes for a path, or a new one written as proposed.
@@ -18,7 +19,7 @@ fn places(v: &Value) -> String {
 }
 
 pub(super) async fn notes(c: &Client, args: &Value) -> anyhow::Result<Value> {
-    let cwd = std::env::current_dir().ok().map(|d| d.to_string_lossy().into_owned());
+    let cwd = here().map(|d| d.to_string_lossy().into_owned());
     let project = args.get("project").and_then(|v| v.as_str()).filter(|p| !p.is_empty());
     if args["action"] == "add" {
         let mut body = json!({ "cwd": cwd, "anchor": args["anchor"], "text": args["text"], "kind": args["kind"], "dry_run": args["dry_run"] == true, "broad": args["broad"] == true });
@@ -91,7 +92,7 @@ pub(super) async fn notes(c: &Client, args: &Value) -> anyhow::Result<Value> {
 }
 
 pub(super) async fn edit(c: &Client, args: &Value) -> anyhow::Result<Value> {
-    let cwd = std::env::current_dir().ok().map(|d| d.to_string_lossy().into_owned());
+    let cwd = here().map(|d| d.to_string_lossy().into_owned());
     let mut body = json!({ "cwd": cwd, "action": args["action"].as_str().unwrap_or("") });
     for k in ["anchor", "code", "new_name", "preview", "project"] {
         if let Some(v) = args.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty()) {
@@ -104,7 +105,7 @@ pub(super) async fn edit(c: &Client, args: &Value) -> anyhow::Result<Value> {
 
 /// Notes, commits and docs behind a piece of code.
 pub(super) async fn why(c: &Client, args: &Value) -> anyhow::Result<Value> {
-    let cwd = std::env::current_dir().ok().map(|d| d.to_string_lossy().into_owned());
+    let cwd = here().map(|d| d.to_string_lossy().into_owned());
     let mut q = vec![
         format!("cwd={}", urlencode(cwd.as_deref().unwrap_or(""))),
         format!("anchor={}", urlencode(args["anchor"].as_str().unwrap_or(""))),
@@ -188,7 +189,7 @@ fn render_why(v: &Value) -> String {
 
 /// The context engine's answer for a moment, asked for instead of pushed by a hook.
 pub(super) async fn context(c: &Client, args: &Value) -> anyhow::Result<Value> {
-    let cwd = std::env::current_dir().ok();
+    let cwd = here();
     let path =
         args["path"].as_str().filter(|p| !p.is_empty()).map(|p| match (&cwd, std::path::Path::new(p).is_absolute()) {
             (Some(d), false) => d.join(p).to_string_lossy().into_owned(),

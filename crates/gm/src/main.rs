@@ -163,8 +163,8 @@ async fn run() -> anyhow::Result<()> {
         }
         Cmd::Hub { cmd: Some(cmd), .. } => std::process::exit(hub_service::run(cmd).await?),
         Cmd::Hub { run, cmd: None } => {
-            let hub_service::HubArgs { listen, repo, token, name, team_listen, team_url } = run;
-            hub::run(hub::HubArgs { listen, repo, token, name, team_listen, team_url }).await
+            let hub_service::HubArgs { listen, repo, token, name, team_listen, team_url, mcp_listen } = run;
+            hub::run(hub::HubArgs { listen, repo, token, name, team_listen, team_url, mcp_listen }).await
         }
         Cmd::Node { hub, token, name, kind, workdir, labels } => {
             node::run(node::NodeArgs { hub, token, name, kind, workdir, labels }).await

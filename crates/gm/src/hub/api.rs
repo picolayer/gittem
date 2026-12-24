@@ -34,6 +34,7 @@ pub(in crate::hub) mod extensions;
 mod feedback;
 pub(super) mod github;
 pub(in crate::hub) mod inbox;
+mod keys;
 mod local_services;
 mod nodes;
 mod projects;
@@ -77,6 +78,8 @@ pub fn router() -> Router<SharedHub> {
         .route("/comments", get(comments))
         .route("/deadcode", get(deadcode))
         .route("/mcp", get(mcp_configs))
+        .route("/mcp-keys", get(keys::list).post(keys::add))
+        .route("/mcp-keys/{id}", delete(keys::revoke))
         .route("/checks", get(checks))
         .route("/checks/known", get(known_violations))
         .route("/generators", get(generators))

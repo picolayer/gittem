@@ -243,6 +243,8 @@ pub struct Hub {
     pub inbox: super::inbox::Inbox,
     /// What agents and people report about gittem, and which kinds of context help.
     pub feedback: super::feedback::Feedback,
+    /// Keys for agents elsewhere that read code over MCP.
+    pub keys: super::keys::Keys,
     /// Events that call an extension's tool.
     pub hooks: super::ext_hooks::Hooks,
     /// The extensions that run.
@@ -290,6 +292,7 @@ impl Hub {
             memory: Default::default(),
             effects: crate::effects::Store::open(projects_file.as_ref().map(|p| p.with_file_name("hub-effects.json"))),
             inbox: super::inbox::Inbox::open(projects_file.as_ref().map(|p| p.with_file_name("hub-inbox.json"))),
+            keys: super::keys::Keys::open(projects_file.as_ref().map(|p| p.with_file_name("hub-mcp-keys.json"))),
             feedback: super::feedback::Feedback::open(
                 projects_file.as_ref().map(|p| p.with_file_name("hub-feedback.json")),
             ),

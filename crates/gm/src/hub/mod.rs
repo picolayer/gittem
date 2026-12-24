@@ -16,6 +16,7 @@ pub mod feedback;
 pub mod fresh;
 pub mod helpers;
 pub mod inbox;
+pub mod keys;
 pub mod lifecycle;
 pub mod lsp;
 pub mod memory;
@@ -61,6 +62,8 @@ pub struct HubArgs {
     pub team_listen: Option<SocketAddr>,
     /// The URL teammates use, when it differs from http://<team_listen>.
     pub team_url: Option<String>,
+    /// Where agents on other machines reach `/mcp`, and nothing else.
+    pub mcp_listen: Option<SocketAddr>,
 }
 
 pub fn load_or_create_token(explicit: Option<String>) -> anyhow::Result<String> {
@@ -145,12 +148,11 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     }
     team::spawn(hub.clone());
     cache::pull_parse_packs(&hub, std::time::Duration::from_secs(20)).await;
-    let api = api::router()
-        .merge(team_api::local_router())
-        .merge(team_api::cache_router())
-        .layer(middleware::from_fn_with_state(hub.clone(), auth));
-    let app =
-        Router::new().nest("/api", api).merge(api::github::app_pages()).fallback(static_files).with_state(hub.clone());
+    let app = served(&hub)
+        .merge(api::github::app_pages())
+        .merge(crate::mcp::http::router())
+        .fallback(static_files)
+        .with_state(hub.clone());
 
     // Read each project's forge (GitHub PRs, runs, issues) in the background, so the page is instant.
     for p in hub.projects.read().unwrap().iter() {
@@ -158,6 +160,7 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     }
     // Watch projects and their worktrees: reindex on change, keep worktree status current.
     let _ = diag::HUB_PORT.set(args.listen.port());
+    let _ = hub.keys.api.set(args.listen);
     watch::spawn(hub.clone());
     // Predict conflicts between in-flight work; turn PR, CI, conflict and job changes into events.
     watches::spawn_conflicts(hub.clone());
@@ -224,6 +227,18 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
             }
         });
     }
+    if let Some(addr) = args.mcp_listen {
+        let l = tokio::net::TcpListener::bind(addr).await?;
+        let addr = l.local_addr()?;
+        let _ = hub.keys.listen.set(addr);
+        println!("  mcp:    agents elsewhere read code at http://{addr}/mcp, with a key from `gm hub key add`");
+        let app = crate::mcp::http::router().with_state(hub.clone());
+        tokio::spawn(async move {
+            if let Err(e) = axum::serve(l, app).await {
+                tracing::error!("the MCP listener stopped; agents elsewhere can't reach this hub: {e}");
+            }
+        });
+    }
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     let addr = listener.local_addr()?;
     let host = if addr.ip().is_unspecified() { "127.0.0.1".to_string() } else { addr.ip().to_string() };
@@ -276,6 +291,15 @@ pub async fn run(args: HubArgs) -> anyhow::Result<()> {
     });
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+/// `/api`, for those with the hub's token.
+pub(crate) fn served(hub: &SharedHub) -> Router<SharedHub> {
+    let api = api::router()
+        .merge(team_api::local_router())
+        .merge(team_api::cache_router())
+        .layer(middleware::from_fn_with_state(hub.clone(), auth));
+    Router::new().nest("/api", api)
 }
 
 async fn auth(State(hub): State<SharedHub>, req: Request, next: Next) -> Response {

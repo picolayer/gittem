@@ -741,6 +741,16 @@ interface McpReport {
 }
 ```
 
+`/api/mcp-keys` has the keys for agents that read code [over HTTP](mcp.md#over-http). A request from an agent may only read them.
+
+| Route | |
+|---|---|
+| `GET /api/mcp-keys` | `{ address, keys: { id, name, projects: string[] \| null, created_at, used_at: number \| null }[] }`. `projects: null` is every project; `used_at` is since the hub started. |
+| `POST /api/mcp-keys` | `{ name, projects: string[] }` or `{ name, all_projects: true }` → `{ id, name, key, address }`. The only answer that has the key. |
+| `DELETE /api/mcp-keys/{id}` | Revoke one, by id or name |
+
+The `mcp_keys` event on `/api/events` says the list changed.
+
 `command` has secret-looking arguments replaced with `‹redacted›`; `url` drops credentials and query values.
 
 Each rule in `files[].rules` and each entry in `unified` has `enforced_by`: the ids of the checks that enforce it. A check enforces a rule when its `source` (`AGENTS.md:12`) names the rule's file and line, or when its `description` says the same thing. `suggested_checks` holds draft checks, as YAML ready to paste, for the prose rules that aren't enforced yet but could be checked by machine.
@@ -1103,6 +1113,6 @@ The `resources` event on `/api/events` says the list or the memory setting chang
 
 ## MCP tools (`gm mcp`)
 
-`gm mcp` is a stdio MCP server that calls this API. Every tool, with its parameters and an example, is in [mcp.md](mcp.md).
+`gm mcp` is a stdio MCP server that calls this API. Every tool, with its parameters and an example, is in [mcp.md](mcp.md). `POST /mcp`, outside `/api`, serves the ones that read code [over HTTP](mcp.md#over-http).
 
 References in the code index are name-based for now. Precise references from SCIP or LSP come later, and the GUI says so.

@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::change::{changes_view, check_view, coverage_view, diagnostics_view};
-use super::checkout::{asked_root, local_root, my_changed_paths, team_actor, watch_body};
+use super::checkout::{asked_root, here as folder, local_root, my_changed_paths, team_actor, watch_body};
 use super::cli::ci_failure;
 use super::code::{ast_search, explore, outline, read_symbol};
 use super::references::find_references;
@@ -447,7 +447,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
             comments_view(&c.get(&q).await?, &s("kind"), &s("path"), args["tests"].as_bool() == Some(true), args)
         }
         "conflicts" => {
-            let here = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
+            let here = folder().map(|d| d.display().to_string()).unwrap_or_default();
             let mut q = format!("/conflicts?here={}&paths={}", urlencode(&here), urlencode(&s("paths")));
             if !s("project").is_empty() {
                 q.push_str(&format!("&project={}", urlencode(&s("project"))));
@@ -627,7 +627,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 out["acked"] = acked;
             }
             // What waits for the person about this branch. A hub of an earlier version has none.
-            let here = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
+            let here = folder().map(|d| d.display().to_string()).unwrap_or_default();
             if let Ok(v) = c.get(&format!("/inbox?cwd={}", urlencode(&here))).await
                 && let Some(items) = v["items"].as_array().filter(|i| !i.is_empty())
             {

@@ -6,6 +6,7 @@
 //! - `dispatch`: one tool call by name;
 //! - `code` and `references`: code tools that read the agent's checkout;
 //! - `protocol`: the revisions of MCP it speaks;
+//! - `http`: the same tools on the hub, at `/mcp`, for an agent without a gm of its own;
 //! - `workdir`: notes, why, edit and context;
 //! - `views` and `change`: hub answers cut down for an agent;
 //! - `checkout`: the checkout the agent runs in;
@@ -23,6 +24,7 @@ mod code;
 mod dispatch;
 mod extensions;
 mod feedback;
+pub(crate) mod http;
 mod protocol;
 mod references;
 mod views;
@@ -73,6 +75,18 @@ fn http_as(agent: Option<String>) -> reqwest::Client {
 }
 
 impl Client {
+    fn new(hub: &str, token: String, http: reqwest::Client) -> Client {
+        Client {
+            hub: hub.trim_end_matches('/').to_string(),
+            token,
+            http,
+            index: Default::default(),
+            told_checkout: Default::default(),
+            told_unparsed: Default::default(),
+            home: Default::default(),
+            calls: Default::default(),
+        }
+    }
     fn keep_index(&self, r: &reqwest::Response) {
         if let Some(v) =
             r.headers().get("x-gittem-index").and_then(|h| h.to_str().ok()).and_then(|s| serde_json::from_str(s).ok())
@@ -148,16 +162,7 @@ pub async fn run_tool(
         return Ok((help(args["name"].as_str().unwrap_or(""))?, None));
     }
     let agent = crate::secrets::detect_agent();
-    let client = Client {
-        hub: hub.trim_end_matches('/').to_string(),
-        token,
-        http: http_as(agent),
-        index: Default::default(),
-        told_checkout: Default::default(),
-        told_unparsed: Default::default(),
-        home: Default::default(),
-        calls: Default::default(),
-    };
+    let client = Client::new(&hub, token, http_as(agent));
     if !is_tool(name)
         && let Some(r) = extensions::call(&client, name, &args).await
     {
@@ -267,6 +272,46 @@ async fn send(out: &mut tokio::io::Stdout, message: &Value) -> std::io::Result<(
     out.flush().await
 }
 
+/// The tool a `tools/call` asks for, with its arguments. The `gittem` tool runs any other tool;
+/// listed or not, every tool answers by name.
+fn asked(params: &Value) -> (String, Value) {
+    let name = params["name"].as_str().unwrap_or("").to_string();
+    let args = params["arguments"].clone();
+    if name != "gittem" {
+        return (name, args);
+    }
+    let name = args["tool"].as_str().unwrap_or("help").to_string();
+    if name == "help" {
+        return (name, args["args"].clone());
+    }
+    // The tool's arguments in `args`, or next to `tool` when an agent puts them there.
+    let args = args.get("args").cloned().filter(Value::is_object).unwrap_or_else(|| {
+        let mut rest = args.as_object().cloned().unwrap_or_default();
+        rest.remove("tool");
+        rest.remove("args");
+        Value::Object(rest)
+    });
+    (name, args)
+}
+
+/// A tool's answer as an MCP result, with `note` and what an answer from the index may be
+/// missing as lines of their own.
+fn tool_result(client: &Client, res: anyhow::Result<Value>, note: Option<String>) -> Value {
+    let text = |t: String| json!({ "type": "text", "text": t });
+    let mut r = match res {
+        // Code and other text-shaped answers go out as text, not as a JSON string.
+        Ok(Value::String(t)) => json!({ "content": [text(t)] }),
+        Ok(v) => json!({ "content": [text(v.to_string())] }),
+        Err(e) => json!({ "content": [text(format!("error: {e}"))], "isError": true }),
+    };
+    let report = client.index.lock().unwrap().take();
+    let missing = report.map(|report| index_note(client, &report)).filter(|n| !n.is_empty());
+    if let Some(c) = r["content"].as_array_mut() {
+        c.extend(note.into_iter().chain(missing).map(text));
+    }
+    r
+}
+
 pub async fn run(args: McpArgs) -> anyhow::Result<()> {
     // Whoever talks MCP is an agent; name it if we can tell which.
     let agent = crate::secrets::detect_agent().unwrap_or_else(|| "agent".into());
@@ -276,16 +321,7 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
     if let Some(repo) = &args.repo {
         std::env::set_current_dir(repo).map_err(|e| anyhow::anyhow!("--repo {}: {e}", repo.display()))?;
     }
-    let client = Client {
-        hub: args.hub.trim_end_matches('/').to_string(),
-        token: args.token,
-        http: http_as(Some(agent)),
-        index: Default::default(),
-        told_checkout: Default::default(),
-        told_unparsed: Default::default(),
-        home: Default::default(),
-        calls: Default::default(),
-    };
+    let client = Client::new(&args.hub, args.token, http_as(Some(agent)));
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut stdout = tokio::io::stdout();
     // Whether to ask the client for its roots: it offers them, and `--repo` didn't name the repository.
@@ -320,8 +356,8 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
             ask_roots = args.repo.is_none() && req["params"]["capabilities"]["roots"].is_object();
         }
         let result = match method {
-            "initialize" => Ok(protocol::initialize(&req["params"])),
-            "server/discover" if era == Era::PerRequest => Ok(protocol::discover()),
+            "initialize" => Ok(protocol::initialize(&req["params"], protocol::INSTRUCTIONS)),
+            "server/discover" if era == Era::PerRequest => Ok(protocol::discover(protocol::INSTRUCTIONS)),
             "ping" if era == Era::Handshake => Ok(json!({})),
             "tools/list" => {
                 let mut tools = listed(&only);
@@ -332,23 +368,7 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
                 Ok(json!({ "tools": tools }))
             }
             "tools/call" => {
-                let mut name = req["params"]["name"].as_str().unwrap_or("").to_string();
-                let mut args = req["params"]["arguments"].clone();
-                // The `gittem` tool runs any other tool; listed or not, every tool answers by name.
-                if name == "gittem" {
-                    name = args["tool"].as_str().unwrap_or("help").to_string();
-                    args = if name == "help" {
-                        args["args"].clone()
-                    } else {
-                        // The tool's arguments in `args`, or next to `tool` when an agent puts them there.
-                        args.get("args").cloned().filter(Value::is_object).unwrap_or_else(|| {
-                            let mut rest = args.as_object().cloned().unwrap_or_default();
-                            rest.remove("tool");
-                            rest.remove("args");
-                            Value::Object(rest)
-                        })
-                    };
-                }
+                let (name, mut args) = asked(&req["params"]);
                 let other_project = client.scope(&name, &mut args).await;
                 *client.index.lock().unwrap() = None;
                 let res = if name == "help" {
@@ -372,31 +392,7 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
                     call(&client, &name, &args).await
                 };
                 feedback::remember(&client, &name, &args, res.is_err());
-                let mut r = match res {
-                    // Code and other text-shaped answers go out as text, not as a JSON string.
-                    Ok(Value::String(t)) => json!({ "content": [{ "type": "text", "text": t }] }),
-                    Ok(v) => json!({ "content": [{ "type": "text", "text": serde_json::to_string(&v)? }] }),
-                    Err(e) => {
-                        json!({ "content": [{ "type": "text", "text": format!("error: {e}") }], "isError": true })
-                    }
-                };
-                // Which project answered, when it isn't the one holding the agent's checkout.
-                if let Some(note) = other_project
-                    && let Some(c) = r["content"].as_array_mut()
-                {
-                    c.push(json!({ "type": "text", "text": note }));
-                }
-                // What an answer from the index may be missing, as a line of its own.
-                let report = client.index.lock().unwrap().take();
-                if let Some(report) = report {
-                    let note = index_note(&client, &report);
-                    if !note.is_empty()
-                        && let Some(c) = r["content"].as_array_mut()
-                    {
-                        c.push(json!({ "type": "text", "text": note }));
-                    }
-                }
-                Ok(r)
+                Ok(tool_result(&client, res, other_project))
             }
             _ => Err(json!({ "code": -32601, "message": format!("method not found: {method}") })),
         };

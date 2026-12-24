@@ -11,6 +11,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use clap::{Args, Subcommand};
+use serde_json::{Value, json};
 
 #[derive(Args, Debug, Clone)]
 pub struct HubArgs {
@@ -33,6 +34,10 @@ pub struct HubArgs {
     /// The URL teammates use to reach the team listener, if not http://<team-listen>.
     #[arg(long)]
     pub team_url: Option<String>,
+    /// Also listen here for coding agents on other machines or in containers: only `/mcp`, which
+    /// reads code, with a key from `gm hub key add`. E.g. your tailnet address 100.x.y.z:7422.
+    #[arg(long)]
+    pub mcp_listen: Option<SocketAddr>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -55,11 +60,95 @@ pub enum HubCmd {
         #[arg(long, default_value_t = 7420)]
         port: u16,
     },
+    /// Keys that let a coding agent on another machine or in a container read code from this
+    /// hub over MCP, without a gm of its own.
+    Key {
+        #[command(subcommand)]
+        cmd: KeyCmd,
+        #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420", global = true)]
+        hub: String,
+        #[arg(long, env = "GITTEM_TOKEN", global = true)]
+        token: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum KeyCmd {
+    /// Make a key for one machine. It is shown once.
+    Add {
+        /// The machine or container it is for.
+        name: String,
+        /// A project it opens (an id from `gm tool list_projects`). Repeat it for more.
+        #[arg(long = "project", required_unless_present = "all_projects")]
+        projects: Vec<String>,
+        /// Open every project, also those added later.
+        #[arg(long, conflicts_with = "projects")]
+        all_projects: bool,
+    },
+    /// The keys there are, what each opens and when it was last used.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Take a key back, by its name or id. It stops working at once.
+    Revoke { key: String },
+}
+
+async fn key(cmd: KeyCmd, hub: String, token: Option<String>) -> anyhow::Result<()> {
+    let h = crate::team_cli::Hub::for_caller(hub, token, crate::secrets::detect_agent().as_deref())?;
+    let s = |v: &Value| v.as_str().unwrap_or("").to_string();
+    match cmd {
+        KeyCmd::Add { name, projects, all_projects } => {
+            let body = json!({ "name": name, "projects": projects, "all_projects": all_projects });
+            let v = h.post("/mcp-keys", body).await?;
+            anyhow::ensure!(
+                v["key"].is_string(),
+                "{}",
+                v["error"].as_str().unwrap_or("this hub makes no keys: update it")
+            );
+            let at = match projects.as_slice() {
+                [one] => format!("{}?project={}", s(&v["address"]), crate::mcp::urlencode(one)),
+                _ => s(&v["address"]),
+            };
+            println!("The key for {name}, shown only now:\n\n  {}\n", s(&v["key"]));
+            println!("On that machine, for Claude Code:\n");
+            println!("  claude mcp add --transport http gittem '{at}' --header 'Authorization: Bearer <key>'\n");
+            println!("Put an address it can reach there. It reads code only; `gm hub key revoke` takes it back.");
+        }
+        KeyCmd::List { json } => {
+            let v = h.get("/mcp-keys").await?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&v)?);
+                return Ok(());
+            }
+            let keys = v["keys"].as_array().cloned().unwrap_or_default();
+            if keys.is_empty() {
+                println!("No keys. `gm hub key add <machine> --project <id>` makes one.");
+            }
+            for k in &keys {
+                let opens = k["projects"]
+                    .as_array()
+                    .map_or_else(|| "every project".into(), |l| l.iter().map(s).collect::<Vec<_>>().join(", "));
+                let used = if k["used_at"].is_null() {
+                    "not used since the hub started"
+                } else {
+                    "used since the hub started"
+                };
+                println!("{}  {}  opens {opens}; {used}", s(&k["id"]), s(&k["name"]));
+            }
+        }
+        KeyCmd::Revoke { key } => {
+            h.delete(&format!("/mcp-keys/{}", crate::mcp::urlencode(&key))).await?;
+            println!("Revoked {key}.");
+        }
+    }
+    Ok(())
 }
 
 pub async fn run(cmd: HubCmd) -> anyhow::Result<i32> {
     match cmd {
         HubCmd::Install(a) => install(a).await?,
+        HubCmd::Key { cmd, hub, token } => key(cmd, hub, token).await?,
         HubCmd::Uninstall { port } => {
             let stopped = stop(port).await?;
             match uninstall(port)? {
@@ -116,6 +205,9 @@ fn command_line(gm: &Path, a: &HubArgs, repo: Option<&Path>) -> Vec<String> {
     }
     if let Some(u) = &a.team_url {
         v.extend(["--team-url".into(), u.clone()]);
+    }
+    if let Some(m) = a.mcp_listen {
+        v.extend(["--mcp-listen".into(), m.to_string()]);
     }
     v
 }
@@ -382,6 +474,7 @@ mod tests {
             name: "Ann & Bob's 100% hub".into(),
             team_listen: Some("10.0.0.5:7421".parse().unwrap()),
             team_url: None,
+            mcp_listen: Some("10.0.0.5:7422".parse().unwrap()),
         }
     }
 
@@ -392,7 +485,7 @@ mod tests {
         let p = plist("com.gittem.hub", &command, &env, Path::new("/home/ann/.gittem/hub.log"));
         assert!(p.contains("<string>/opt/my tools/gm</string>\n    <string>hub</string>"), "{p}");
         assert!(p.contains("<string>Ann &amp; Bob's 100% hub</string>"), "{p}");
-        assert!(p.contains("<string>10.0.0.5:7421</string>"), "{p}");
+        assert!(p.contains("<string>10.0.0.5:7421</string>") && p.contains("<string>10.0.0.5:7422</string>"), "{p}");
         let u = unit(&command, &env);
         assert!(u.contains("ExecStart=\"/opt/my tools/gm\" \"hub\" \"--listen\" \"127.0.0.1:7420\""), "{u}");
         assert!(u.contains("\"Ann & Bob's 100%% hub\""), "{u}");

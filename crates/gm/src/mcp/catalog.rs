@@ -89,7 +89,11 @@ pub(super) fn selected(spec: Option<&str>) -> Option<Vec<String>> {
 
 /// The tools an agent sees: all, or the selected ones and the `gittem` tool for the rest.
 pub(super) fn listed(only: &Option<Vec<String>>) -> Value {
-    let all = tools();
+    listed_of(tools(), only)
+}
+
+/// The same among these tools.
+pub(super) fn listed_of(all: Value, only: &Option<Vec<String>>) -> Value {
     let Some(only) = only else { return all };
     let mut shown: Vec<Value> = all
         .as_array()
@@ -124,7 +128,10 @@ pub(super) fn listed(only: &Option<Vec<String>>) -> Value {
 
 /// A tool's description and parameters, or the list of tools.
 pub(super) fn help(name: &str) -> anyhow::Result<Value> {
-    let all = tools();
+    help_of(&tools(), name)
+}
+
+pub(super) fn help_of(all: &Value, name: &str) -> anyhow::Result<Value> {
     Ok(match all.as_array().into_iter().flatten().find(|t| t["name"] == name) {
         Some(t) => t.clone(),
         None if !name.is_empty() => anyhow::bail!("no tool named `{name}`: help without a name lists them"),
@@ -209,7 +216,7 @@ pub(super) fn takes_project(name: &str) -> bool {
 }
 
 /// Every tool: the server's own, and the actions and tools that run gm commands (mcp_cli.rs).
-fn tools() -> Value {
+pub(super) fn tools() -> Value {
     crate::mcp_cli::extend(own_tools())
 }
 

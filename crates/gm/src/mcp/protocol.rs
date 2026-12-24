@@ -14,7 +14,7 @@ const PER_REQUEST: &[&str] = &["2026-07-28"];
 const VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
 
-const INSTRUCTIONS: &str = "gittem: code intelligence over the hub's projects, and jobs on the user's machines. Find code with explore, read_symbol and find_references before grepping, and call check_changes before finishing. If gittem is wrong, unhelpful or lacks something, say so with its feedback tool. Other tools (worktrees, conflicts, CI watches, team, services) are one call away through the gittem tool. Tools answer for the hub project that holds your checkout; pass `project` for another repository.";
+pub(super) const INSTRUCTIONS: &str = "gittem: code intelligence over the hub's projects, and jobs on the user's machines. Find code with explore, read_symbol and find_references before grepping, and call check_changes before finishing. If gittem is wrong, unhelpful or lacks something, say so with its feedback tool. Other tools (worktrees, conflicts, CI watches, team, services) are one call away through the gittem tool. Tools answer for the hub project that holds your checkout; pass `project` for another repository.";
 
 /// How a request is to be answered.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -41,27 +41,69 @@ pub(super) fn era(req: &Value) -> Result<Era, Value> {
     Ok(Era::PerRequest)
 }
 
+/// Over HTTP: whether the headers say what the body does. Anything between client and hub may
+/// have decided by the headers alone.
+pub(super) fn check_headers(era: Era, req: &Value, headers: &axum::http::HeaderMap) -> Result<(), Value> {
+    let mismatch = |why: String| json!({ "code": -32020, "message": format!("Header mismatch: {why}") });
+    let get = |name: &str| headers.get(name).map(|v| v.to_str().unwrap_or("\u{fffd}"));
+    let version = get("mcp-protocol-version");
+    if era == Era::Handshake {
+        // Clients up to 2025-03-26 send no version, and `initialize` may come before one is agreed.
+        return match version {
+            Some(v) if PER_REQUEST.contains(&v) => {
+                Err(mismatch(format!("MCP-Protocol-Version is '{v}', and the body's `_meta` has no version")))
+            }
+            Some(v) if req["method"] != "initialize" && !HANDSHAKE.contains(&v) => {
+                let data = json!({ "supported": supported(), "requested": v });
+                Err(json!({ "code": -32022, "message": "Unsupported protocol version", "data": data }))
+            }
+            _ => Ok(()),
+        };
+    }
+    let same = |name: &str, sent: Option<String>, body: &str| match sent {
+        None => Err(mismatch(format!("{name} is missing"))),
+        Some(v) if v == body => Ok(()),
+        Some(v) => Err(mismatch(format!("{name} header value '{v}' does not match body value '{body}'"))),
+    };
+    let params = &req["params"];
+    same("MCP-Protocol-Version", version.map(String::from), params["_meta"][VERSION].as_str().unwrap_or(""))?;
+    let method = req["method"].as_str().unwrap_or("");
+    same("Mcp-Method", get("mcp-method").map(String::from), method)?;
+    if method == "tools/call" {
+        same("Mcp-Name", get("mcp-name").map(plain), params["name"].as_str().unwrap_or(""))?;
+    }
+    Ok(())
+}
+
+/// A header value, which is base64 between `=?base64?` and `?=` when it doesn't fit in ASCII.
+fn plain(v: &str) -> String {
+    use base64::Engine;
+    let Some(b) = v.strip_prefix("=?base64?").and_then(|v| v.strip_suffix("?=")) else { return v.to_string() };
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b).ok();
+    bytes.and_then(|b| String::from_utf8(b).ok()).unwrap_or_else(|| "\u{fffd}".into())
+}
+
 fn supported() -> Vec<&'static str> {
     PER_REQUEST.iter().chain(HANDSHAKE).copied().collect()
 }
 
 /// The answer to `initialize`: the version asked for when the server has it, else its newest.
-pub(super) fn initialize(params: &Value) -> Value {
+pub(super) fn initialize(params: &Value, instructions: &str) -> Value {
     let asked = params["protocolVersion"].as_str().unwrap_or("");
     json!({
         "protocolVersion": HANDSHAKE.iter().find(|v| **v == asked).unwrap_or(&HANDSHAKE[0]),
         "capabilities": { "tools": {} },
         "serverInfo": server(),
-        "instructions": INSTRUCTIONS
+        "instructions": instructions
     })
 }
 
 /// The answer to `server/discover`.
-pub(super) fn discover() -> Value {
+pub(super) fn discover(instructions: &str) -> Value {
     json!({
         "supportedVersions": supported(),
         "capabilities": { "tools": {} },
-        "instructions": INSTRUCTIONS,
+        "instructions": instructions,
         "ttlMs": 3_600_000,
         "cacheScope": "private"
     })
@@ -96,7 +138,7 @@ mod tests {
 
     #[test]
     fn a_handshake_agrees_only_to_versions_the_server_has() {
-        let agreed = |v: Value| initialize(&json!({ "protocolVersion": v }))["protocolVersion"].clone();
+        let agreed = |v: Value| initialize(&json!({ "protocolVersion": v }), "")["protocolVersion"].clone();
         for v in HANDSHAKE {
             assert_eq!(agreed(json!(v)), json!(v));
         }

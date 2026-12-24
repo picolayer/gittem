@@ -43,7 +43,7 @@ Settings live in one file, `gittem.toml` ([reference](../reference/config.md)). 
    - Findings posted as checks and PR comments
    - GitHub events in the inbox
 9. **Rex integration:** `gm open`, machines as Rex hosts, events both ways.
-10. **MCP 2026-07-28** (stateless): done for `gm mcp` over stdio. Left: a Streamable HTTP endpoint on the hub.
+10. **MCP 2026-07-28** (stateless): done, for `gm mcp` over stdio and for the code tools at `/mcp` on the hub ([over HTTP](../reference/mcp.md#over-http)).
 11. **Disk and workspace hygiene v1:**
     - per-node disk and gittem usage
     - `gm clean` with dry run

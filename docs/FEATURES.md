@@ -214,6 +214,7 @@ The full plan is in [VISION.md](VISION.md#roadmap-at-a-glance) and [spec/09-road
 ## Agent interface
 
 - [x] **MCP server**: `gm mcp` gives agents tools for code, rules, checks, diagnostics, coverage, conflicts, watches, team, secrets, services and jobs ([mcp](reference/mcp.md)).
+- [x] **MCP over HTTP**: an agent in a container or on another machine reads code from the hub with a key of its own and no `gm`, answered from the branch it names or refused ([mcp](reference/mcp.md#over-http)).
 - [x] **Plugin**: one install for Claude Code (`/plugin marketplace add picolayer/gittem`), Codex and Gemini CLI brings the MCP server, the context hooks and a workflow skill ([agents](guide/agents.md#setup)).
 - [x] **The CLI and MCP offer the same**: every MCP tool runs as `gm tool NAME`, and every command is an MCP tool or action, except commands for a person (secret values, trust, starting the hub); a test keeps them matched ([cli](reference/cli.md#gm-tool)).
 - [x] **A small tool list**: six tools listed by default, the rest one call away through a `gittem` tool, so an agent's tool list costs about 2,200 tokens instead of 12,900 for all 56; `--tools` picks another set ([mcp](reference/mcp.md#which-tools-an-agent-sees)).

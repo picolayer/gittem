@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use super::checkout::{local_root, my_changed_paths};
+use super::checkout::{local_root, may_read, my_changed_paths};
 use super::code::{ambiguous, def_line, find_defs, local_parse};
 use super::{Client, proj, urlencode};
 
@@ -223,7 +223,11 @@ fn by_word(root: &std::path::Path, name: &str) -> Words {
     }
     let word = regex::Regex::new(&format!(r"(^|[^A-Za-z0-9_$]){}($|[^A-Za-z0-9_$])", regex::escape(name))).ok();
     for p in new {
-        let Ok(content) = std::fs::read(root.join(p)) else { continue };
+        let file = root.join(p);
+        if !may_read(&file) {
+            continue;
+        }
+        let Ok(content) = std::fs::read(file) else { continue };
         if content.len() > 8 << 20 || content[..content.len().min(8000)].contains(&0) {
             continue;
         }

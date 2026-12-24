@@ -6,14 +6,14 @@
 
 use serde_json::{Value, json};
 
-use super::checkout::{local_root, my_changed_paths};
+use super::checkout::{local_root, may_read, my_changed_paths};
 use super::{Client, proj, urlencode};
 
 /// A file of the agent's checkout, parsed: (content, symbols, names, occurrences).
 pub(super) fn local_parse(path: &str) -> Option<(String, crate::index::FileParse)> {
     let full = local_root()?.join(path);
     let lang = crate::index::Lang::from_path(&full)?;
-    let content = std::fs::read_to_string(&full).ok()?;
+    let content = std::fs::read_to_string(&full).ok().filter(|_| may_read(&full))?;
     let p = crate::index::parse_source(lang, path, &content)?;
     Some((content, p))
 }
@@ -364,6 +364,9 @@ pub(super) async fn ast_search(c: &Client, args: &Value) -> anyhow::Result<Value
             .iter()
             .filter_map(|p| {
                 let full = root.as_ref()?.join(p);
+                if !may_read(&full) {
+                    return None;
+                }
                 Some((p.clone(), crate::index::Lang::from_path(&full)?, std::fs::read_to_string(&full).ok()?))
             })
             .collect();

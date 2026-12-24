@@ -6,11 +6,44 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+tokio::task_local! {
+    /// The checkout on the hub's machine that a call over HTTP is answered from (`http`).
+    static AT: PathBuf;
+}
+
+/// Answer a call from this checkout instead of the working directory.
+pub(super) async fn at<F: Future>(checkout: PathBuf, call: F) -> F::Output {
+    AT.scope(checkout, call).await
+}
+
+/// The folder a call works in: the one it is answered from, else the working directory. The
+/// hub's own working directory is nobody's checkout, so there it is never the answer.
+pub(super) fn here() -> Option<PathBuf> {
+    if let Ok(dir) = AT.try_with(Clone::clone) {
+        return Some(dir);
+    }
+    if crate::hub::diag::HUB_PORT.get().is_some() {
+        return None;
+    }
+    std::env::current_dir().ok()
+}
+
+/// Whether a call may read a file. One over HTTP reads what is in the checkout it is answered
+/// from, links followed, and not what git ignores there: that can be a file with secrets. A
+/// local agent can read its machine anyway.
+pub(super) fn may_read(file: &Path) -> bool {
+    let Ok(root) = AT.try_with(Clone::clone) else { return true };
+    let (Ok(root), Ok(real)) = (root.canonicalize(), file.canonicalize()) else { return false };
+    let ignored = || crate::git::read_command(&root).args(["check-ignore", "-q", "--"]).arg(&real).status();
+    // 0: ignored, 1: not, anything else: git couldn't say.
+    real.starts_with(&root) && ignored().is_ok_and(|s| s.code() == Some(1))
+}
+
 /// The agent's checkout (git top level of the working directory). The directory can change once
 /// the client names its roots (`roots/list`), so the answer is kept per directory.
 pub(super) fn local_root() -> Option<PathBuf> {
     static ROOT: std::sync::Mutex<Option<(PathBuf, Option<PathBuf>)>> = std::sync::Mutex::new(None);
-    let dir = std::env::current_dir().ok()?;
+    let dir = here()?;
     let mut kept = ROOT.lock().unwrap();
     if let Some((d, root)) = kept.as_ref()
         && *d == dir
@@ -27,7 +60,7 @@ pub(super) fn asked_root(args: &Value) -> anyhow::Result<PathBuf> {
     let Some(path) = args.get("path").and_then(Value::as_str).filter(|p| !p.is_empty()) else {
         return local_root().ok_or_else(|| anyhow::anyhow!("run this from inside a git checkout"));
     };
-    let dir = std::env::current_dir()?.join(path);
+    let dir = here().ok_or_else(|| anyhow::anyhow!("run this from inside a git checkout"))?.join(path);
     let dir = if dir.is_file() { dir.parent().map(Path::to_path_buf).unwrap_or(dir) } else { dir };
     git_line(&dir, &["rev-parse", "--show-toplevel"])
         .map(PathBuf::from)
@@ -103,7 +136,7 @@ pub(super) fn team_actor(mut body: Value) -> Value {
         "agent"
     };
     body["agent"] = json!(agent);
-    if let Ok(dir) = std::env::current_dir() {
+    if let Some(dir) = here() {
         let br = crate::git::read_command(&dir)
             .args(["rev-parse", "--abbrev-ref", "HEAD"])
             .output()
@@ -120,21 +153,22 @@ pub(super) fn team_actor(mut body: Value) -> Value {
 /// Paths changed in the checkout here (working tree and commits ahead of origin's default branch).
 pub(super) fn my_changed_paths() -> String {
     // Several tools ask within one agent step; git status on a large repo takes ~100 ms.
-    static LAST: std::sync::Mutex<Option<(std::time::Instant, String)>> = std::sync::Mutex::new(None);
-    if let Some((at, v)) = LAST.lock().unwrap().as_ref()
+    static LAST: std::sync::Mutex<Option<(std::time::Instant, PathBuf, String)>> = std::sync::Mutex::new(None);
+    let Some(dir) = here() else { return String::new() };
+    if let Some((at, of, v)) = LAST.lock().unwrap().as_ref()
+        && *of == dir
         && at.elapsed() < Duration::from_secs(3)
     {
         return v.clone();
     }
-    let v = changed_paths_now();
-    *LAST.lock().unwrap() = Some((std::time::Instant::now(), v.clone()));
+    let v = changed_paths_now(&dir);
+    *LAST.lock().unwrap() = Some((std::time::Instant::now(), dir, v.clone()));
     v
 }
 
-fn changed_paths_now() -> String {
-    let Ok(dir) = std::env::current_dir() else { return String::new() };
+fn changed_paths_now(dir: &Path) -> String {
     let git = |a: &[&str]| {
-        crate::git::read_command(&dir)
+        crate::git::read_command(dir)
             .args(a)
             .output()
             .ok()
@@ -168,7 +202,7 @@ pub(super) fn watch_body(args: &Value, once: bool) -> Value {
     b["once"] = json!(once || args["once"].as_bool() == Some(true));
     if (b["pr"].is_null() && b["branch"].is_null() && b["worktree"].is_null()
         || (args["resume"].as_bool() == Some(true) && b["worktree"].is_null()))
-        && let Ok(dir) = std::env::current_dir()
+        && let Some(dir) = here()
     {
         let git = |a: &[&str]| {
             crate::git::read_command(&dir)
@@ -187,7 +221,7 @@ pub(super) fn watch_body(args: &Value, once: bool) -> Value {
     }
     // A wait: the commit checked out here, so CI that already finished on it answers at once.
     if b["once"].as_bool() == Some(true)
-        && let Ok(dir) = std::env::current_dir()
+        && let Some(dir) = here()
     {
         let git = |a: &[&str]| {
             crate::git::read_command(&dir)

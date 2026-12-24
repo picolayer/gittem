@@ -140,6 +140,21 @@ export interface McpServer {
   disabled: boolean
 }
 
+/** Keys that let agents on other machines read code from the hub over MCP. */
+export interface McpKeysView {
+  /** Where agents reach the hub, as far as it knows. */
+  address: string
+  keys: {
+    id: string
+    name: string
+    /** Ids of the projects it opens; null: every one. */
+    projects: string[] | null
+    created_at: number
+    /** null: not since the hub started. */
+    used_at: number | null
+  }[]
+}
+
 export interface McpReport {
   project: string
   root: string

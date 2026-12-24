@@ -24,6 +24,7 @@ import { Coverage } from "./coverage"
 import { FilesByAgent } from "./files"
 import { FRESHNESS, Findings } from "./findings"
 import { McpServers } from "./mcp"
+import { McpKeys } from "./mcp-keys"
 import { Unified } from "./unified"
 import { NotesTab } from "./notes"
 import { LedgerTab } from "./ledger"
@@ -198,7 +199,10 @@ export function AgentRulesPage() {
       ) : tab === "rules" ? (
         <Unified rules={r} />
       ) : tab === "mcp" ? (
-        <McpServers mcp={mcp.data} error={mcp.error} />
+        <div className="flex flex-col gap-6">
+          <McpServers mcp={mcp.data} error={mcp.error} />
+          <McpKeys />
+        </div>
       ) : (
         <Findings rules={r} mcp={mcp.data} />
       )}
