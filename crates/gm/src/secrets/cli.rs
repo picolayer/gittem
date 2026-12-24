@@ -382,4 +382,10 @@ fn print_remarks(r: &SyncReport) {
     if !two.is_empty() {
         println!("· two secrets for one name: {}", some(&two));
     }
+    if !r.plain.is_empty() {
+        println!(
+            "· plain values in the policy, which agents get as they are though a rule for agents matches: {}",
+            some(&r.plain)
+        );
+    }
 }

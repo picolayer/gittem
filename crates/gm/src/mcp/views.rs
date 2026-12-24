@@ -711,20 +711,22 @@ pub(super) fn secrets_view(root: &std::path::Path) -> String {
                     ok.len(),
                     ok.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
                 ));
-                for n in ok.iter().filter(|n| !p.proxied(n).is_empty()) {
+                // Plain values from the policy come as they are.
+                let secret: Vec<&String> = ok.iter().filter(|n| m.names[**n].is_secret()).copied().collect();
+                for n in secret.iter().filter(|n| !p.proxied(n).is_empty()) {
                     out.push_str(&format!(
                         "  {n} is a placeholder in your command: gm puts the value into HTTPS requests to {} only\n",
                         p.proxy_hosts(n).join(", ")
                     ));
                 }
-                let ask: Vec<&str> = ok.iter().filter(|n| p.approval(n).is_some()).map(|n| n.as_str()).collect();
+                let ask: Vec<&str> = secret.iter().filter(|n| p.approval(n).is_some()).map(|n| n.as_str()).collect();
                 if !ask.is_empty() {
                     out.push_str(&format!(
                         "  a person approves first: {}. Only when a command needs one: gm run --ask <NAME> -- <command>; it waits for the answer\n",
                         ask.join(", ")
                     ));
                 }
-                for n in ok.iter().filter(|n| p.is_database(n)) {
+                for n in secret.iter().filter(|n| p.is_database(n)) {
                     out.push_str(&format!(
                         "  {n}: gm logs in to this database for your command. Read host, port and password from the environment; the password is a placeholder that only works there\n"
                     ));

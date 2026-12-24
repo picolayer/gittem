@@ -73,12 +73,13 @@ pub(super) fn stage(stage: &str, m: Option<&Meta>, agents: Option<&Policy>) -> V
     let agents = agents.filter(|p| p.agent_stages().iter().any(|s| s == stage));
     let names = m.into_iter().flat_map(|m| &m.names).map(|(n, x)| {
         let p = agents.filter(|p| !p.withheld(n) && sync::places(p, stage, n, &x.kind, &x.from));
+        let ruled = p.filter(|_| x.is_secret());
         json!({
             "name": n, "kind": x.kind, "from": x.from,
             "agents": p.is_some(),
-            "proxy": p.map(|p| p.proxy_hosts(n)).unwrap_or_default(),
-            "database": p.is_some_and(|p| p.is_database(n)),
-            "approval": p.and_then(|p| p.approval(n)),
+            "proxy": ruled.map(|p| p.proxy_hosts(n)).unwrap_or_default(),
+            "database": ruled.is_some_and(|p| p.is_database(n)),
+            "approval": ruled.and_then(|p| p.approval(n)),
         })
     });
     json!({

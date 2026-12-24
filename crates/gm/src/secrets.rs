@@ -296,6 +296,13 @@ impl Policy {
             DatabaseRule::Parts(r) => names.contains(&r.password.as_str()),
         })
     }
+    /// The plain values of `stage` that agents get although a rule for them matches the name. The
+    /// rule isn't for these: the policy itself shows them to everyone.
+    pub fn plain_despite_rules(&self, stage: &str) -> Vec<String> {
+        let ruled = |n: &&String| self.approval(n).is_some() || !self.proxied(n).is_empty() || self.is_database(n);
+        let plain = self.values.get(stage).into_iter().flat_map(|v| v.keys());
+        plain.filter(|n| !self.withheld(n)).filter(ruled).cloned().collect()
+    }
     /// The hosts gm puts the synced secret `name` into requests to, when agents get a placeholder.
     pub fn proxy_hosts(&self, name: &str) -> Vec<&str> {
         let mut h: Vec<&str> = self.proxied(name).iter().flat_map(|r| r.hosts.iter().map(String::as_str)).collect();

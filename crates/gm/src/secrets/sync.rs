@@ -128,6 +128,8 @@ pub struct SyncReport {
     pub look_like_other_stage: Vec<String>,
     /// Secrets not used, because another gives the same variable.
     pub hidden: Vec<Hidden>,
+    /// Names of plain values that a rule for agents matches too.
+    pub plain: Vec<String>,
     pub synced: usize,
     /// Secrets that couldn't be read, with the store's own error.
     pub failed: Vec<(String, String)>,
@@ -358,6 +360,7 @@ pub async fn sync_opts(
             stage: stage.into(),
             look_like_other_stage: shared.into_iter().filter(|n| names_other_stage(p, stage, n)).cloned().collect(),
             hidden: plan.hidden.clone(),
+            plain: p.plain_despite_rules(stage),
             synced: names.len(),
             failed: Vec::new(),
             kept: BTreeMap::new(),

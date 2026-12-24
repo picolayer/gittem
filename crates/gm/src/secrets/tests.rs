@@ -478,6 +478,23 @@ fn the_page_shows_what_agents_really_get() {
     // MAPS is another stage's, stored under a policy that isn't the one agents use.
     assert_eq!(gets("development", Some(&used)), (true, vec!["\"ASK\" \"session\"".to_string()]));
     assert_eq!(gets("production", Some(&used)), (false, vec![]));
+    // A plain value from the policy comes as it is, so the page names no rule for it. `deny` holds.
+    let p = read(
+        "values: { development: { PAY_URL: u, ASK: a, FREE: f, NO: n } }\nagents: { deny: ['NO'], approve: [{ name: 'PAY_*' }, { name: NO }], \
+         proxy: [{ name: ASK, hosts: [api.pay.example] }], databases: [{ url: PAY_URL }] }",
+    );
+    let plain = super::store::NameMeta { from: "policy".into(), kind: "value".into() };
+    let names = ["ASK", "NO", "PAY_URL"].map(|n| (n.to_string(), plain.clone())).into();
+    let v = super::view::stage("development", Some(&super::store::Meta { names, ..Default::default() }), Some(&p));
+    let shown = |i: usize| {
+        let n = &v["names"][i];
+        (n["agents"] == true, n["proxy"].as_array().unwrap().len(), n["database"] == true, n["approval"].is_null())
+    };
+    assert_eq!(
+        [shown(0), shown(1), shown(2)],
+        [(true, 0, false, true), (false, 0, false, true), (true, 0, false, true)]
+    );
+    assert_eq!(p.plain_despite_rules("development"), ["ASK", "PAY_URL"], "said at a sync");
     assert_eq!(gets("development", None), (false, vec![]));
     assert_eq!(super::view::differs(&here, &used), ["stages", "agents"]);
     assert!(super::view::differs(&used, &used).is_empty());

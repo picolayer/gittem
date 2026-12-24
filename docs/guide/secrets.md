@@ -118,6 +118,8 @@ commands = [] # if set: the only commands agents may run with secrets (globs)
 
 Two secrets can end up with one name in a stage: `API_KEY` for every stage and `DEVELOPMENT_API_KEY` for development. The stage's own is used, and `gm secrets sync` names the one it leaves out.
 
+`values` are in a committed file that anyone with the code can read, so they aren't secrets. Agents get them as they are, unless `deny` matches: `approve`, `proxy` and `databases` don't apply to them. If a name matches both, `gm secrets sync` says so. Take it out of `values` if you meant it to be a secret.
+
 gm refuses a policy with a key it doesn't know under `agents`, or a pattern that isn't one, rather than run without that rule.
 
 A section gm doesn't know, such as `agent` for `agents`, could be a rule for agents with a typo. Agents get no secrets until it is fixed. For people the policy keeps working without it, and `gm run`, `gm secrets` and `gm up` warn and name the nearest key gm knows.

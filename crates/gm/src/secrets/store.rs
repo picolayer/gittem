@@ -64,6 +64,14 @@ pub struct NameMeta {
     pub kind: String,
 }
 
+impl NameMeta {
+    /// Whether it is a secret, and not a plain value from the policy: only `agents.deny` counts
+    /// for those, the other rules for agents don't.
+    pub fn is_secret(&self) -> bool {
+        self.kind != "value"
+    }
+}
+
 fn unhex(s: &str) -> Option<Vec<u8>> {
     let s = s.trim();
     s.len()

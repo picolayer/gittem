@@ -638,7 +638,7 @@ The secrets policy: where secrets come from, how their names map to variables, a
 | `skip_tags` | map of tag to value | none | Secrets with any of these tags sync only in CI (`CI` is `true` or `1`, or `GITHUB_ACTIONS` is set), never to laptops |
 | `personal` | list of `{match, as}` | none | Secrets that belong to one person; only the caller's own are fetched. `match` is a regular expression over the secret name, with `{STAGE}` for the stage in capitals and a group `user` for whose it is. `as` names the caller's own copy, with `{group}` filled from the match |
 | `cross_stage` | map of stage to list of `{from, name, as}` | none | Another stage's secret under a name of its own. All three keys are required |
-| `values` | map of stage to map of name to value | none | Plain values (placeholders, local URLs) that win over synced ones |
+| `values` | map of stage to map of name to value | none | Plain values (placeholders, local URLs) that win over synced ones. Of the rules under `agents`, only `deny` applies to them |
 | `apps` | list | none | Folders with a set of their own, used when a command runs inside them |
 | `apps[].path` | path | required | The app's folder |
 | `apps[].strip_prefix` | string | none | Synced names with this prefix move to the app, without it |
