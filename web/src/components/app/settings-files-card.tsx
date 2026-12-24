@@ -32,8 +32,9 @@ function Problems({ items }: { items: string[] }) {
 
 /** Which settings files the project and this machine have, and what's wrong with them. */
 export function SettingsFilesCard() {
+  const version = useHub((s) => s.settingsVersion)
   const project = useHub(projectState)
-  const { data: v, error } = useApi(api.settingsFiles, [])
+  const { data: v, error } = useApi(api.settingsFiles, [version])
   return (
     <Card size="sm">
       <CardHeader>

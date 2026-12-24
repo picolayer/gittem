@@ -436,7 +436,8 @@ function Calls({ log }: { log: ExtensionLogEntry[] }) {
 
 export function ExtensionsPage() {
   const version = useHub((s) => s.extensionsVersion)
-  const res = useApi(() => api.extensions(), [version])
+  const settings = useHub((s) => s.settingsVersion)
+  const res = useApi(() => api.extensions(), [version, settings])
   const log = useApi(() => api.extensionLog(), [version])
   const list = res.data?.extensions ?? []
   return (

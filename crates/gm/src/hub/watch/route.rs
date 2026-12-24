@@ -29,6 +29,9 @@ pub struct Pending {
     pub diag: HashMap<(String, PathBuf), Instant>,
     /// Last write to each checkout, ms.
     pub activity: HashMap<PathBuf, u64>,
+    /// Projects with a write to `gittem.toml` or in `.gittem/`, in any checkout: what the pages
+    /// about services, secrets, extensions and settings show.
+    pub settings: HashMap<String, (Instant, Instant)>,
     /// Source files written, for the language servers.
     pub lsp: HashSet<PathBuf>,
 }
@@ -117,6 +120,9 @@ pub fn route(path: &Path, change: Change, projects: &HashMap<String, Proj>, now:
 
 /// A file git would list was written in the checkout at `root`.
 fn written(path: &Path, root: &Path, rel: &Path, p: &Proj, now: Instant, todo: &mut Pending) {
+    if rel.starts_with(".gittem") || rel == Path::new(crate::config::FILE) {
+        mark(&mut todo.settings, p.id.clone(), now);
+    }
     let code = crate::index::Lang::from_path(rel).is_some();
     if root == p.root && !Ignores::in_skipped(rel) {
         if code {

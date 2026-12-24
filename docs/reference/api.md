@@ -203,6 +203,9 @@ Each SSE event has a name and a JSON payload:
 | `effects` | `{ project }`: an agent's command left something behind, or an entry was closed |
 | `feedback` | `{}`: a [report](#feedback-apifeedback) was made, or marked done or open |
 | `inbox` | `{ open, unread, urgent, snoozed }`: the [inbox](#inbox-apiinbox) changed |
+| `settings` | `{ project }`: `gittem.toml` or something in `.gittem/` changed in one of the project's checkouts; `project` is null when it is the person's own settings |
+| `secrets` | `{ project }`: its secrets were used or changed, from the shell included |
+| `extensions` | `{}`: an extension was called, trusted or changed |
 
 ## Change impact (`/api/code/changes`)
 

@@ -64,7 +64,12 @@ const policyLabel = (p: SecretPolicyFrom | null) =>
 export function SecretsPage() {
   const projectId = useHub(currentProjectId)
   const [version, setVersion] = useState(0)
-  const res = useApi(() => api.secrets(projectId), [projectId, version])
+  const used = useHub((s) => s.secretsVersion)
+  const settings = useHub((s) => s.settingsVersion)
+  const res = useApi(
+    () => api.secrets(projectId),
+    [projectId, version, used, settings]
+  )
   const v = res.data
 
   return (

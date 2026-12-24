@@ -19,6 +19,7 @@ pub mod inbox;
 pub mod lifecycle;
 pub mod lsp;
 pub mod memory;
+mod outside;
 pub mod procs;
 pub mod projects;
 pub mod state;

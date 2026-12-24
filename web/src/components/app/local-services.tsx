@@ -73,9 +73,10 @@ export function LocalServices() {
     setParams(next, { replace: true })
   }
   const version = useHub((s) => s.localServicesVersion)
+  const settings = useHub((s) => s.settingsVersion)
   const { data, error, reload } = useApi(
     () => api.localServices(checkout),
-    [project, version, checkout]
+    [project, version, settings, checkout]
   )
   const [busy, setBusy] = useState<string | null>(null)
 

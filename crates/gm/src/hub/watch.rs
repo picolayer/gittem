@@ -8,6 +8,8 @@
 //!   checks, design system, services map), then announces them on the event stream.
 //! - A change in a worktree, or in git state (HEAD, index, refs), refreshes that worktree's
 //!   status; one that moves the base, every worktree's.
+//! - A change to the settings (`gittem.toml`, `.gittem/`), in any checkout, is announced, so the
+//!   pages that show services, secrets, extensions and settings read them again.
 //! - The worktree list is read again when git's worktree folder or a HEAD changes, and every
 //!   5 minutes in case an event was missed (30 s where the git folder isn't watched).
 //!
@@ -230,13 +232,14 @@ fn next_wake(todo: &Pending) -> Duration {
     let now = Instant::now();
     let src = todo.src.values().map(|&(first, last, n)| (last + src_quiet(n)).min(first + MAX_WAIT));
     let wt = todo.wt.values().chain(todo.base.values()).map(|&(first, last)| (last + WT_QUIET).min(first + MAX_WAIT));
+    let settings = todo.settings.values().map(|&(first, last)| (last + SAVE_QUIET).min(first + MAX_WAIT));
     let diag = todo.diag.values().map(|&last| last + DIAG_QUIET);
     // One that was due and is still here waits for a run in progress.
     let left = |at: Instant| {
         let left = at.saturating_duration_since(now);
         if left.is_zero() { Duration::from_millis(50) } else { left }
     };
-    src.chain(wt).chain(diag).map(left).min().unwrap_or(TICK).min(TICK)
+    src.chain(wt).chain(settings).chain(diag).map(left).min().unwrap_or(TICK).min(TICK)
 }
 
 /// Wait for messages, and take all there are together.
@@ -376,6 +379,11 @@ fn run(hub: SharedHub, rt: tokio::runtime::Handle) {
             {
                 super::diag::changed(&hub, &k.0, &k.1);
             }
+        }
+        for (id, _) in
+            todo.settings.extract_if(|_, (first, last)| now - *last >= SAVE_QUIET || now - *first >= MAX_WAIT)
+        {
+            hub.emit("settings", &serde_json::json!({ "project": id }));
         }
         due_reindex(&hub, &reindexing, &mut todo, now);
         let due = |&(first, last): &(Instant, Instant)| now - last >= WT_QUIET || now - first >= MAX_WAIT;

@@ -120,10 +120,42 @@ async fn what_happens_outside_the_hub_shows_up_in_it() {
     std::fs::write(feat.join("src/cart.py"), "a = 3\n").unwrap();
     assert_eq!(&*gitstate::status(&feat).unwrap(), " M src/cart.py\0", "whoever asks right after a write");
 
+    // Here and not in a test of its own: a process has the marks of one watcher (`gitstate`).
+    settings_are_announced(&w, &feat);
+
     git(&w.dir.join("shop"), &["worktree", "remove", "--force", "../feat"]);
     let t = Instant::now();
     while w.feat().is_some() {
         assert!(t.elapsed() < Duration::from_secs(25), "a removed worktree stays");
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// Services, extensions and the rest are read from the checkout when a page asks: it has to hear
+/// that they changed. "Trusted" stayed on the page about code nobody had looked at.
+fn settings_are_announced(w: &World, feat: &Path) {
+    let mut events = w.hub.events.subscribe();
+    let mut heard = |what: &str| {
+        let t = Instant::now();
+        loop {
+            match events.try_recv() {
+                Ok(e) if e.name == "settings" => return assert_eq!(e.data["project"], "shop"),
+                Ok(_) => {}
+                Err(_) => {
+                    assert!(t.elapsed() < Duration::from_secs(25), "{what} isn't announced");
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+        }
+    };
+    let folder = w.dir.join("shop/.gittem/extensions/bookshop.stock");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("main.py"), "a = 1\n").unwrap();
+    heard("an extension");
+    std::thread::sleep(Duration::from_millis(500));
+    std::fs::write(folder.join("main.py"), "a = 2\n").unwrap();
+    heard("an edit to an extension");
+    std::thread::sleep(Duration::from_millis(500));
+    std::fs::write(feat.join("gittem.toml"), "[services.api]\nrun = \"serve\"\n").unwrap();
+    heard("a worktree's settings");
 }

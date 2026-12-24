@@ -8,6 +8,7 @@ use axum::{
 };
 
 use super::{DiagQuery, err, locate_checkout, no_checkout, project_err, request_agent};
+use crate::hub::outside::Outside;
 use crate::hub::state::SharedHub;
 
 /// The project's secrets as names only (never values): per stage what is on this machine and
@@ -122,15 +123,20 @@ pub(super) async fn approve(
 }
 
 /// Tell the GUI when an agent asks for a secret or a request ends. `gm run` writes requests as
-/// files, with or without a hub.
+/// files, with or without a hub, and [`Outside`] looks at the others like that.
 pub(in crate::hub) fn watch_approvals(hub: SharedHub) {
     tokio::spawn(async move {
         let mut every = tokio::time::interval(std::time::Duration::from_secs(1));
         let mut last = Vec::new();
+        let outside = std::sync::Arc::new(std::sync::Mutex::new(Outside::default()));
         loop {
             every.tick().await;
-            let h = hub.clone();
-            let Ok(now) = tokio::task::spawn_blocking(move || open_requests(&h)).await else { continue };
+            let (h, o) = (hub.clone(), outside.clone());
+            let look = move || {
+                o.lock().unwrap_or_else(|e| e.into_inner()).look(&h);
+                open_requests(&h)
+            };
+            let Ok(now) = tokio::task::spawn_blocking(look).await else { continue };
             if now != last {
                 hub.emit("approvals", &serde_json::json!({}));
                 last = now;

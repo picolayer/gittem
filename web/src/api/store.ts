@@ -27,6 +27,8 @@ type Version =
   | "localServicesVersion"
   | "resourcesVersion"
   | "extensionsVersion"
+  | "secretsVersion"
+  | "settingsVersion"
   | "approvalsVersion"
   | "inboxVersion"
   | "feedbackVersion"
@@ -87,6 +89,10 @@ interface State {
   localServicesVersion: number
   resourcesVersion: number
   extensionsVersion: number
+  /** Bumped when somebody used the current project's secrets, or changed them. */
+  secretsVersion: number
+  /** Bumped when the current project's settings change (`gittem.toml`, `.gittem/`), or yours. */
+  settingsVersion: number
   /** Bumped when an agent asks to use a secret, or a request is answered or ends. */
   approvalsVersion: number
   /** Bumped when what needs the person changes. */
@@ -245,6 +251,11 @@ export const useHub = create<State & Actions>()((set, get) => {
     countForProject("deps", "depsVersion")
     countForProject("coverage", "coverageVersion")
     countForProject("conflicts", "conflictsVersion")
+    countForProject("secrets", "secretsVersion")
+    on<{ project: string | null }>("settings", ({ project }) => {
+      if (!project || project === currentProjectId(get()))
+        increment("settingsVersion")
+    })
     on("worktree_lifecycle", () => increment("worktreeLifecycleVersion"))
     on("local_service", () => increment("localServicesVersion"))
     on("resources", () => increment("resourcesVersion"))
@@ -439,6 +450,8 @@ export const useHub = create<State & Actions>()((set, get) => {
     localServicesVersion: 0,
     resourcesVersion: 0,
     extensionsVersion: 0,
+    secretsVersion: 0,
+    settingsVersion: 0,
     approvalsVersion: 0,
     inboxVersion: 0,
     feedbackVersion: 0,
