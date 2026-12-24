@@ -57,7 +57,7 @@ Run it as a background command. It stores a watch on the hub and exits when the 
 
 ````text
 $ gm wait --pr 123 --until merged,ci
-gm: waiting for merged, ci_failed, ci_passed on #123 (watch w-3f9a1c2e)
+gm: waiting for merged, ci_failed, ci_passed on #123 in library (watch w-3f9a1c2e)
 CI failed on fix/refund-timeout
 Add a timeout to refunds · c3abdda1
 https://github.com/acme/shop/actions/runs/…

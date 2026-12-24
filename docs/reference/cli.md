@@ -493,7 +493,7 @@ gm wait [OPTIONS]
 | `--pr <N>` | Pull request number |
 | `--branch <BRANCH>` | Branch (default: the one checked out here, when no `--pr`) |
 | `--until <EVENTS>` | Comma-separated: `ready`, `merged`, `closed`, `reopened`, `ci`, `ci_failed`, `ci_passed`, `review`, `approved`, `changes_requested`, `conflict`, `base_moved`, `job_failed`, `job_succeeded`, `message`, `board`, `diagnostics`, `any` ([what each means](../guide/in-flight.md#watches)). `ci` means both CI events, `review` both review events, `ready` [ready to merge](#ready-to-merge) or what needs you first. Default `merged,closed,ci,review,conflict`. |
-| `--project <ID>` | Project id (default: the hub's default project) |
+| `--project <ID>` | Project id (default: the one that holds the folder you are in; an error when none does) |
 | `--timeout <SECONDS>` | Give up after this long and exit 124 (default 3600; 0 waits until it happens) |
 | `--json` | Print the event as JSON |
 

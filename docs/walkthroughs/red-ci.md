@@ -27,7 +27,7 @@ An agent that waits instead gets the event from `wait_for {"pr": 57, "events": [
 
 ```text
 $ gm wait --pr 57 --until ci
-gm: waiting for ci_failed, ci_passed on #57 (watch w-…)
+gm: waiting for ci_failed, ci_passed on #57 in shop (watch w-…)
 CI failed on fix/within-spaces
 fix(ready): accept a space between the parts of within · 9f2c41ab
 https://github.com/picolayer/gittem/actions/runs/…

@@ -213,7 +213,7 @@ gm wait --pr 57 --until ci        # as a background command: the agent resumes w
 {"timed_out": true, "watch": "w-d539fce2", "since": 2, "hint": "call wait_for again with this watch and since to keep waiting; left alone, the watch expires in 10 minutes"}
 ```
 
-`gm wait` prints `gm: waiting for ci_failed, ci_passed on #57 (watch w-…)` and exits `0` when CI passes, `2` when it fails and `124` on `--timeout` ([exit codes](../guide/ci.md#gm-wait-a-command-that-exits)). To stop waiting altogether, the agent parks with `gittem {"tool": "watch", "args": {"resume": true}}`: the hub resumes this session in its worktree when CI fails, changes are requested or a conflict appears ([park](../guide/ci.md#watch-wake-a-parked-agent)).
+`gm wait` prints `gm: waiting for ci_failed, ci_passed on #57 in shop (watch w-…)` and exits `0` when CI passes, `2` when it fails and `124` on `--timeout` ([exit codes](../guide/ci.md#gm-wait-a-command-that-exits)). To stop waiting altogether, the agent parks with `gittem {"tool": "watch", "args": {"resume": true}}`: the hub resumes this session in its worktree when CI fails, changes are requested or a conflict appears ([park](../guide/ci.md#watch-wake-a-parked-agent)).
 
 ### 11. If CI fails, read why
 

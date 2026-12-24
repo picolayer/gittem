@@ -27,6 +27,8 @@ pub(super) fn project_or_cwd(
             .filter(|p| std::path::Path::new(c).starts_with(&p.path))
             .max_by_key(|p| p.path.as_os_str().len())
             .map(|p| p.id.clone())
+            // A worktree beside the project's folder.
+            .or_else(|| super::locate_checkout(hub, Some(c), None).map(|(id, _)| id))
     });
     hub.project(project.or(at_cwd.as_deref()))
 }

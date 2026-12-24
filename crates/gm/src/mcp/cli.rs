@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::checkout::watch_body;
+use super::checkout::{checkout_paths, project_holding, watch_body};
 use super::{Client, http_as, urlencode};
 
 /// Why CI failed: `GET /ci/failure` for a run, a PR, or a branch (default: the one checked out here).
@@ -221,6 +221,10 @@ pub async fn wait(hub: &str, token: &str, what: WaitFor, as_json: bool) -> anyho
     }
     let mut seen = std::collections::HashSet::new();
     events.retain(|e| seen.insert(*e));
+    let project = match project {
+        Some(p) => p,
+        None => own_project(&c.get("/projects").await?, &checkout_paths())?,
+    };
     let args = json!({ "pr": pr, "branch": branch, "events": events, "project": project, "label": "gm wait" });
     let mut body = watch_body(&args, true);
     if events.contains(&"ready")
@@ -234,7 +238,7 @@ pub async fn wait(hub: &str, token: &str, what: WaitFor, as_json: bool) -> anyho
     body["seconds"] = json!(if timeout > 0 { timeout + 120 } else { 1800 });
     let w = c.post("/watches", body).await?;
     let id = w["id"].as_str().unwrap_or("").to_string();
-    let target = target_of(&w);
+    let target = format!("{} in {}", target_of(&w), w["project"].as_str().unwrap_or(&project));
     let r = tokio::select! {
         r = wait_events(&c, &id, &events, &target, seq, timeout, as_json) => r,
         _ = stopped() => Ok(130),
@@ -298,12 +302,27 @@ async fn stopped() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
+/// The hub project that holds the folder the command runs in. Not the hub's default instead: pull
+/// request 7 there is another one.
+fn own_project(projects: &Value, here: &[std::path::PathBuf]) -> anyhow::Result<String> {
+    if let Some(id) = project_holding(projects, here) {
+        return Ok(id);
+    }
+    let ids: Vec<&str> =
+        projects["projects"].as_array().into_iter().flatten().filter_map(|p| p["id"].as_str()).collect();
+    let place = match here.first() {
+        Some(p) => format!("no project on this hub holds {}", p.display()),
+        None => "this folder isn't in a git checkout".into(),
+    };
+    anyhow::bail!("{place}: pass --project ({}), or add the repository with `gm onboard`", ids.join(", "))
+}
+
 fn target_of(w: &Value) -> String {
     w["pr"]
         .as_u64()
         .map(|p| format!("#{p}"))
         .or_else(|| w["branch"].as_str().map(String::from))
-        .unwrap_or_else(|| "the project".into())
+        .unwrap_or_else(|| "any branch".into())
 }
 
 /// Long-poll a wait's watch until it fires: 0 on the event, 2 on a failure, 124 on timeout.
