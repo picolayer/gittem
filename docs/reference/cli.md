@@ -990,7 +990,7 @@ When the source lists a secret but reading it fails, `sync` prints the source's 
 
 ## `gm run`
 
-Run a command with the project's secrets as environment variables: the stage's set, or an app's set when run inside that app's folder. The exit code is the command's.
+Run a command with the project's secrets as environment variables: the stage's set, or an app's set when run inside that app's folder. The exit code is the command's, or 128 plus the signal that ended it, as in a shell. SIGTERM, SIGINT, SIGHUP, SIGQUIT, SIGUSR1 and SIGUSR2 sent to gm reach the command, and gm waits for it to end. Only SIGKILL doesn't: gm can't pass that on.
 
 ```
 gm run [--stage <S>] [--redact] [--ask <NAME>]... [--only <NAME>]... -- <command> [args...]

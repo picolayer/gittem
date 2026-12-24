@@ -4,9 +4,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 
 use super::approval::{self, Ask};
 use super::audit::audit;
+use super::command;
 use super::copies;
 use super::database::{self, Database, Databases};
 use super::envfile::{EnvFile, ambiguous};
@@ -375,23 +377,29 @@ pub fn run(root: &Path, args: &RunArgs) -> Result<i32> {
     } else {
         crate::build_cache::without(&mut c);
     }
-    if !redact {
-        let st = c.status().with_context(|| format!("running {prog}"))?;
-        return Ok(st.code().unwrap_or(1));
+    if !redact && file.is_none() && proxy.is_none() && serving.is_none() {
+        return Err(command::replace(c)).with_context(|| format!("running {prog}"));
     }
-    c.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = c.spawn().with_context(|| format!("running {prog}"))?;
-    let red = std::sync::Arc::new(Redactor::new(&with_values(items, &protected, &databases)));
-    let out = child.stdout.take().unwrap();
-    let err = child.stderr.take().unwrap();
-    let r1 = red.clone();
-    let t1 = std::thread::spawn(move || r1.pipe(out, std::io::stdout()));
-    let r2 = red;
-    let t2 = std::thread::spawn(move || r2.pipe(err, std::io::stderr()));
-    let st = child.wait()?;
-    let _ = t1.join();
-    let _ = t2.join();
-    Ok(st.code().unwrap_or(1))
+    if redact {
+        c.stdout(Stdio::piped()).stderr(Stdio::piped());
+    }
+    let mut running = command::start(&mut c)?;
+    let red = Arc::new(Redactor::new(&with_values(items, &protected, &databases)));
+    let out = running.child.stdout.take().map(|o| {
+        let r = red.clone();
+        std::thread::spawn(move || r.pipe(o, std::io::stdout()))
+    });
+    let err = running.child.stderr.take().map(|e| std::thread::spawn(move || red.pipe(e, std::io::stderr())));
+    let st = running.wait()?;
+    for t in [out, err].into_iter().flatten() {
+        let _ = t.join();
+    }
+    // Before gm ends: it may end by a signal, which cleans nothing up.
+    drop((file, proxy, serving));
+    if let Some(sig) = running.ended_by(st) {
+        command::end_with(sig);
+    }
+    Ok(command::exit_code(st))
 }
 
 /// Whether a command is given no secret at all: only then may it use the shared compile cache. A

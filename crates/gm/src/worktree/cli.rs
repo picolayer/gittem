@@ -167,7 +167,7 @@ pub async fn run(cmd: Cmd) -> Result<i32> {
                     .current_dir(&c.path)
                     .status()
                     .map_err(|e| anyhow!("{cmd}: {e}"))?;
-                return Ok(st.code().unwrap_or(1));
+                return Ok(crate::secrets::exit_code(st));
             }
             Ok(0)
         }
