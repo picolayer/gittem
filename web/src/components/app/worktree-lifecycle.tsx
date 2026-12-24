@@ -114,6 +114,7 @@ export function NewWorktreeButton({
         New worktree
       </Button>
       <Dialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>
+        {/* It focuses the branch itself; see add-project-dialog.tsx on `autoFocus`. */}
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>New worktree</DialogTitle>
@@ -129,7 +130,6 @@ export function NewWorktreeButton({
               <Label htmlFor="wt-branch">Branch</Label>
               <Input
                 id="wt-branch"
-                autoFocus
                 value={branch}
                 onChange={(e) => setBranch(e.target.value)}
                 placeholder="feat/login"

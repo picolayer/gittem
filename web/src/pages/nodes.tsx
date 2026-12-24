@@ -204,7 +204,7 @@ function NodeCard({
       )}
     >
       <CardHeader className="gap-0">
-        <div className="flex items-start gap-3">
+        <div className="flex flex-wrap items-start gap-3 sm:flex-nowrap">
           <div
             className={cn(
               "flex size-11 shrink-0 items-center justify-center rounded-xl border",
@@ -216,8 +216,10 @@ function NodeCard({
             <NodeKindIcon kind={n.kind} className="size-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <CardTitle className="truncate text-base">{n.name}</CardTitle>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <CardTitle className="max-w-full truncate text-base">
+                {n.name}
+              </CardTitle>
               <span
                 className={cn(
                   "flex items-center gap-1.5 rounded-full px-2 py-px text-[11px] font-medium",
@@ -239,8 +241,9 @@ function NodeCard({
               <span className="capitalize">{n.kind}</span> · {n.hostname}
             </CardDescription>
           </div>
-          <div className="text-right text-[11px] text-muted-foreground">
-            <div className="font-mono">v{n.version}</div>
+          {/* On a phone it has its own line, so the name keeps its room. */}
+          <div className="flex w-full justify-between gap-3 text-[11px] text-muted-foreground sm:block sm:w-auto sm:shrink-0 sm:text-right">
+            <div className="truncate font-mono">v{n.version}</div>
             <div>
               {online
                 ? `up ${timeAgo(n.connected_at, now).replace(" ago", "")}`

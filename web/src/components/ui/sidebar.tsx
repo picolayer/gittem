@@ -297,9 +297,10 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   )
 }
 
-function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
+// Not a <main>: it also holds the phone's top bar and banners. The page inside is the <main>.
+function SidebarInset({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <main
+    <div
       data-slot="sidebar-inset"
       className={cn(
         "relative flex w-full flex-1 flex-col bg-background peer-data-[variant=inset]:h-svh peer-data-[variant=inset]:bg-transparent peer-data-[variant=inset]:p-2 md:peer-data-[variant=inset]:pl-0 md:peer-data-[variant=inset]:peer-data-[collapsible=offcanvas]:pl-2",

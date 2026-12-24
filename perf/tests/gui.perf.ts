@@ -30,6 +30,7 @@ test.describe("hub GUI · interactions", () => {
   test("symbol search", ({ page }) => flow.symbolSearch(page, "gui"))
   test("run a job", ({ page }) => flow.runJob(page, "gui"))
   test("a job that prints a lot", ({ page }) => flow.chattyJob(page, "gui"))
+  test("dialogs give the focus back", ({ page }) => flow.dialogFocus(page))
   test("theme toggle", ({ page }) => flow.themeToggle(page, "gui"))
   test("scrolling", ({ page }) => flow.scrolling(page, "gui"))
   test("idle with live updates", ({ page }) => flow.idleLiveUpdates(page, "gui"))

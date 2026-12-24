@@ -159,6 +159,28 @@ export async function chattyJob(page: Page, label: string) {
   expect(gap, "the log follows its end").toBeLessThan(40)
 }
 
+/** A dialog opened with the keyboard gives the focus back to its button, and each page has one <main>. */
+export async function dialogFocus(page: Page) {
+  for (const [route, name] of [
+    ["/worktrees", "New worktree"],
+    ["/nodes", "Add node"],
+    ["/", "Switch project"],
+  ] as const) {
+    await open(page, route)
+    await expect(page.locator("main"), `${route} has one <main>`).toHaveCount(1)
+    const button = page.getByRole("button", { name }).first()
+    await button.focus()
+    await page.keyboard.press("Enter")
+    if (name === "Switch project") await page.getByRole("menuitem", { name: "Add project" }).press("Enter")
+    const dialog = page.getByRole("dialog")
+    await dialog.waitFor()
+    await expect.poll(() => dialog.evaluate((d) => d.contains(document.activeElement)), `${name}: the focus is in the dialog`).toBe(true)
+    await page.keyboard.press("Escape")
+    await dialog.waitFor({ state: "hidden" })
+    await expect(button, `${name}: the focus is back on the button`).toBeFocused()
+  }
+}
+
 /** The theme toggle repaints the whole app; it must stay instant. */
 export async function themeToggle(page: Page, label: string) {
   await open(page, "/nodes")
