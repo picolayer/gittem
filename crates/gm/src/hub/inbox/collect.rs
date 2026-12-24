@@ -217,7 +217,7 @@ fn pull(hub: &SharedHub, project: &str, v: &ForgeView, pr: &ChangeRequest, f: &m
         };
         let mut causes: BTreeSet<String> = threads.iter().cloned().collect();
         if changes {
-            causes.insert("changes requested".into());
+            causes.insert(super::CHANGES.into());
         }
         f.needs.push(need(
             Kind::Review,
@@ -270,6 +270,10 @@ fn pair(between: &str) -> String {
 /// One item for each piece of your work that will conflict, whatever number of others it is with.
 fn conflicts(hub: &SharedHub, p: &Project, trees: &[Worktree], my_pulls: &HashSet<u64>, now: u64, f: &mut Found) {
     let Some(rep) = hub.conflicts_for(&p.id) else { return };
+    // Soon after a start, a conflict can be missing because GitHub hasn't answered yet.
+    if now < hub.started_at + AWAY && hub.watches.lacks_pulls(&p.id, &rep) {
+        return;
+    }
     f.judged.insert((Kind::Conflict, Some(p.id.clone())));
     let touched = |path: &str| {
         let w = trees.iter().find(|w| w.path == path)?;

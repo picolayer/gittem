@@ -417,3 +417,44 @@ fn a_refresh_tells_the_gui_only_what_changed() {
     assert!(Path::new(&d).exists());
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn what_was_resolved_and_comes_back_is_news() {
+    let conflict = |causes: &[&str]| found(vec![need("conflict:red", Kind::Conflict, causes)]);
+    let done = |b: &Inbox| b.act(&[only(b).id], Action::Done, None).map(|_| ()).unwrap();
+    let b = Inbox::default();
+    b.update(conflict(&["blue|red"]), 1000);
+    done(&b);
+    b.update(conflict(&["blue|red"]), 2000);
+    assert_eq!(only(&b).state(), State::Done, "the one the person knows about");
+    b.update(found(vec![]), 3000);
+    assert!(b.update(conflict(&["blue|red"]), 4000));
+    let i = only(&b);
+    assert_eq!((i.state(), i.read, i.at), (State::Open, false, 4000));
+
+    // One of two is resolved and comes back.
+    b.update(conflict(&["blue|red", "green|red"]), 5000);
+    done(&b);
+    b.update(conflict(&["green|red"]), 6000);
+    assert_eq!(only(&b).state(), State::Done);
+    b.update(conflict(&["blue|red", "green|red"]), 7000);
+    assert_eq!(only(&b).state(), State::Open);
+
+    let b = Inbox::default();
+    let review = |causes: &[&str]| found(vec![need("review:7", Kind::Review, causes)]);
+    b.update(review(&[CHANGES, "thread-1"]), 1000);
+    done(&b);
+    b.update(review(&["thread-1"]), 2000);
+    b.update(review(&[CHANGES, "thread-1"]), 3000);
+    assert_eq!(only(&b).state(), State::Open);
+
+    let b = Inbox::default();
+    let disk = |level: &str| found(vec![need("disk:here", Kind::Disk, &[level])]);
+    for level in ["low", "nearly"] {
+        b.update(disk(level), 1000);
+        assert_eq!(only(&b).state(), State::Open);
+        done(&b);
+    }
+    b.update(disk("low"), 2000);
+    assert_eq!(only(&b).state(), State::Done, "more room than before");
+}

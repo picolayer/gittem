@@ -32,6 +32,8 @@ const CLOSED_FOR: u64 = 7 * DAY;
 /// Causes kept per item, and characters per text.
 const CAUSES: usize = 100;
 const TITLE: usize = 160;
+/// The cause of a review that asks for changes.
+const CHANGES: &str = "changes requested";
 const DETAIL: usize = 400;
 /// The longest an item can be snoozed.
 pub const SNOOZE_MAX: u64 = 30 * DAY;
@@ -130,6 +132,25 @@ impl Item {
             self.handled.clear();
         }
         self.handled.extend(self.need.causes.iter().cloned());
+    }
+
+    /// A cause that names one event (a commit, a thread) is the same when it returns. The others
+    /// only say what holds now: once gone, the next one like it is another. `back`: the whole
+    /// item had closed.
+    fn forget_resolved(&mut self, back: bool) {
+        let kind = self.need.kind;
+        let again = |c: &String| match kind {
+            Kind::Conflict => true,
+            Kind::Review => c == CHANGES,
+            // `nearly` full to `low` is no news.
+            Kind::Disk => back,
+            _ => false,
+        };
+        if back {
+            self.need.causes.retain(|c| !again(c));
+        }
+        let now = &self.need.causes;
+        self.handled.retain(|c| !again(c) || now.contains(c));
     }
 
     fn news(&mut self, now: u64) {
@@ -273,6 +294,7 @@ impl Inbox {
                 continue;
             };
             let back = i.closed_at.take().is_some();
+            i.forget_resolved(back);
             let news = n.causes.iter().any(|c| !i.need.causes.contains(c) && !i.handled.contains(c));
             let same = !back && !news && serde_json::to_value(&i.need).ok() == serde_json::to_value(&n).ok();
             if back && news {

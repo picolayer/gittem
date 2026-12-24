@@ -37,7 +37,7 @@ The hub makes the list from what it already knows, so the inbox asks GitHub for 
 - A piece of work that will conflict with five others is one item.
 - An item closes by itself when its cause is gone.
 
-An item becomes unread again, and leaves **Done**, only when there is news about it: a new commit fails, another thread is opened, a different branch conflicts.
+An item becomes unread again, and leaves **Done**, only when there is news about it: a new commit fails, another thread is opened, a different branch conflicts. A conflict that was resolved and then comes back is news too, and so are changes requested a second time and a disk that fills up again.
 
 ## What you do with an item
 

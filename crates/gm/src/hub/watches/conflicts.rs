@@ -40,6 +40,14 @@ fn unread(g: &Inner, id: &str, rep: &crate::hub::conflicts::ConflictReport, key:
     })
 }
 
+impl super::Watches {
+    /// Whether the report lacks a pull request, still open as last seen, with a known conflict.
+    pub fn lacks_pulls(&self, id: &str, rep: &crate::hub::conflicts::ConflictReport) -> bool {
+        let g = self.inner.lock().unwrap();
+        g.conflicts.get(id).is_some_and(|known| known.iter().any(|k| unread(&g, id, rep, k)))
+    }
+}
+
 /// A conflict as watches hear about it: who it is between, and the files it is in.
 pub(in crate::hub) struct Found {
     /// The two pieces of work, in the same order each time, or one and the base.
