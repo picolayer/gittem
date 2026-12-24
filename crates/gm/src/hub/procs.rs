@@ -19,6 +19,8 @@ use tokio::sync::oneshot;
 
 use crate::sysdetect::now_ms;
 
+mod failed;
+
 /// How messages name where services are declared.
 pub const FILE: &str = "`services` in gittem.toml";
 const KEEP_LINES: usize = 3000;
@@ -71,7 +73,8 @@ const MAX_CRASHES: usize = 5;
 /// again with the hub.
 static SHUTTING_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Where the services a person had running are kept, to start them again with the hub.
+/// Where the services a person had running are kept, to start them again with the hub, and those
+/// that failed, to show them as failed.
 fn running_file() -> PathBuf {
     crate::sysdetect::gittem_dir().join("services-running.json")
 }
@@ -592,8 +595,8 @@ impl Procs {
         let tx = {
             let mut g = self.inner.lock().unwrap();
             let Some(e) = g.get_mut(&k) else { return false };
-            // Waiting to start again after a crash: it stays stopped.
-            if e.status.state == "restarting" {
+            // Waiting to start again after a crash, or given up on: it stays stopped.
+            if e.status.state == "restarting" || (e.status.state == "failed" && name != super::agents::NAME) {
                 e.status.state = "stopped".into();
                 drop(g);
                 self.save();
@@ -615,7 +618,7 @@ impl Procs {
     }
 
     /// Keep the list of services a person has running (agents' aren't kept), to start them
-    /// again with the hub.
+    /// again with the hub, and of those that failed, with how they ended.
     fn save(&self) {
         if SHUTTING_DOWN.load(std::sync::atomic::Ordering::SeqCst) {
             return;
@@ -625,13 +628,16 @@ impl Procs {
             .lock()
             .unwrap()
             .iter()
-            .filter(|(_, e)| {
-                e.status.agent.is_none()
-                    && (live(&e.status.state) && e.status.state != "stopping" || e.status.state == "restarting")
+            .filter_map(|(k, e)| {
+                let state = e.status.state.as_str();
+                let runs = live(state) && state != "stopping" || state == "restarting";
+                let failed = failed::Failed::of(k, e);
+                ((runs && e.status.agent.is_none()) || failed.is_some())
+                    .then(|| serde_json::json!({ "checkout": k.0, "name": k.1, "failed": failed }))
             })
-            .map(|(k, _)| serde_json::json!({ "checkout": k.0, "name": k.1 }))
             .collect();
-        crate::files::save(&running_file(), serde_json::to_vec_pretty(&list).unwrap_or_default());
+        // Only its owner's to read: it has output.
+        crate::files::save_private(&running_file(), serde_json::to_vec_pretty(&list).unwrap_or_default());
     }
 
     /// Start again the services a person had running when the hub last stopped. Their names.
@@ -639,9 +645,8 @@ impl Procs {
         let list: Vec<serde_json::Value> =
             std::fs::read(running_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let mut started = Vec::new();
-        for v in list {
-            let (Some(c), Some(n)) = (v["checkout"].as_str(), v["name"].as_str()) else { continue };
-            let checkout = PathBuf::from(c);
+        for (checkout, name) in self.restore_failed(list) {
+            let (c, n) = (checkout.display(), name.as_str());
             let Ok(defs) = load(&checkout) else { continue };
             if !defs.get(n).is_some_and(|d| d.restart != Some(Restart::No)) {
                 continue;
@@ -768,6 +773,39 @@ mod tests {
         assert_eq!(d["web"].env["API_URL"], "http://localhost:8020");
         assert_eq!(d["web"].env["GITTEM_PORT_API"], "8020");
         assert_eq!(d["web"].env["GITTEM_PORT_OFFSET"], "20");
+    }
+
+    #[test]
+    fn a_failed_service_is_still_failed_after_a_restart() {
+        let dir = std::env::temp_dir().join(format!("gm-procs-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("gittem.toml"), "[services.till]\nrun = 'exit 3'\n[services.web]\nrun = 'x'\n")
+            .unwrap();
+        let old = Procs::default();
+        let mut status = stopped(&dir, "till", &load(&dir).unwrap()["till"]);
+        (status.state, status.exit_code, status.ended_at) = ("failed".into(), Some(3), Some(77));
+        let k = key(&dir, "till");
+        let entry = Entry { status, logs: VecDeque::new(), stop: None, crashes: vec![] };
+        old.inner.lock().unwrap().insert(k.clone(), entry);
+        for n in 0..60 {
+            push(&old.inner, &k, "stderr", format!("line {n}"));
+        }
+        let saved = serde_json::json!({
+            "checkout": k.0, "name": k.1, "failed": failed::Failed::of(&k, &old.inner.lock().unwrap()[&k]),
+        });
+        let c = dir.to_str().unwrap();
+        let new = Procs::default();
+        // A list the last version wrote has only the ones to start.
+        let list = vec![saved, serde_json::json!({ "checkout": c, "name": "web" })];
+        assert_eq!(new.restore_failed(list), [(dir.clone(), "web".to_string())]);
+        let all = new.all();
+        assert_eq!(
+            (all.len(), all[0].state.as_str(), all[0].exit_code, all[0].ended_at),
+            (1, "failed", Some(3), Some(77))
+        );
+        let (lines, seq) = new.logs(&dir, "till", 0, 1000);
+        assert_eq!((lines.len(), lines[49].text.as_str(), lines[49].seq, seq), (50, "line 59", 60, 60));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

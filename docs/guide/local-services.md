@@ -62,7 +62,7 @@ In the GUI, each service has Start, Stop and Restart, a link to `localhost:<port
 - The hub runs each service. It keeps running when you close the terminal and stops when the hub stops.
 - **A crash starts it again**, after 1 s, then 2, 4, 8 and 16 s (at most 30). After 5 crashes within 2 minutes it stays down, and its output says so. Once it has stayed up for a minute, the count starts over. A clean exit (code 0) isn't restarted unless `restart: always`. Stopping it while it waits keeps it stopped.
 - **A deleted worktree's services stop** within 2 seconds of its folder going away, for tools that delete a worktree without running `gm worktree teardown` first.
-- **The hub starts them again** when it starts: the services a person had running when it last stopped or crashed. Ones stopped by hand, ones agents started and ones with `restart: no` stay stopped.
+- **The hub starts them again** when it starts: the services a person had running when it last stopped or crashed. Ones stopped by hand, ones agents started and ones with `restart: no` stay stopped. One that had failed stays down and is still shown as failed, with its exit code and last output.
 - Each service runs in its own process group. Stopping it stops everything it started; whatever is still running after 5 s is killed.
 - Services belong to a checkout, so each worktree can run its own `api`. In a worktree gittem made, ports are shifted so they don't collide: the n-th worktree's `api` on 8000 runs on 8000 + 10 × n. Write `{port}` or `{port:api}` in `run` and `env` to get the shifted ports ([details](worktrees.md#ports)). If a port is already taken when a service starts, its output says so.
 - The last 3,000 lines of output are kept for each service.
