@@ -32,7 +32,7 @@ removed /src/app.worktrees/feat-login (gm worktree restore feat-login-1797452657
 - `-x CMD` then runs a command in it: `gm worktree new fix/retry -x claude`.
 - `rm` takes a branch, a worktree's folder name or its path, or `.` for the one you're in. It stops the worktree's local services, runs the teardown commands, and moves the worktree to the trash. With uncommitted changes it refuses unless you pass `-f`; the changes go to the trash with it. `-d` also deletes the branch, but only when every commit on it is pushed or already in the default branch.
 - `restore` lists the trash, and `restore ID` puts a worktree back, branch included. If the branch has moved since, a worktree without uncommitted changes comes back at the branch's new commit. One with changes comes back at the commit they were made on, without a branch, and gm prints the commands that take them to the branch. The trash keeps removed worktrees for 3 days.
-- `clean` removes worktrees whose work has landed and that have nothing uncommitted. Landed means the pull request was merged, the remote branch was deleted, or the branch's commits are all in the default branch. A branch that never had commits of its own doesn't count as landed. `--dry-run` lists them first.
+- `clean` removes worktrees whose work has landed and that have nothing uncommitted. Landed means the pull request was merged, the remote branch was deleted, or the branch's commits are all in the default branch. A branch that never had commits of its own doesn't count as landed, also after a rebase or a fast-forward. `--dry-run` lists them first.
 
 ## How a worktree is ready in a second
 

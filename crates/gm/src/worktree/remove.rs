@@ -432,9 +432,19 @@ pub fn landed(repo: &Repo, merged_prs: &[String]) -> Vec<(PathBuf, String, Strin
     out
 }
 
-/// Whether commits were made on the branch (a fresh branch is "in its base" too, but hasn't
-/// landed anything): its reflog has more than the entry that created it.
+/// Whether commits were made on the branch (a fresh branch is "in its base" too, but hasn't landed
+/// anything). Its reflog says how it got each commit: creating, rebasing and fast-forwarding it
+/// add entries without a commit of its own.
 fn had_commits(main: &Path, branch: &str) -> bool {
-    git::read_trimmed(main, &["reflog", "show", "--format=%H", &format!("refs/heads/{branch}")])
-        .is_some_and(|s| s.lines().count() > 1)
+    git::read_trimmed(main, &["reflog", "show", "--format=%gs", &format!("refs/heads/{branch}")])
+        .is_some_and(|s| s.lines().any(made_a_commit))
+}
+
+fn made_a_commit(entry: &str) -> bool {
+    let (action, how) = entry.split_once(':').unwrap_or((entry, ""));
+    match action.split(' ').next().unwrap_or_default() {
+        "commit" | "cherry-pick" | "revert" | "am" => true,
+        "merge" | "pull" => how.contains("Merge made by"),
+        _ => false,
+    }
 }

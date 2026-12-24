@@ -311,6 +311,16 @@ fn landed_needs_commits() {
     let c = new(&repo, &NewOpts { branch: "done".into(), no_setup: true, ..Default::default() }, &nolog).unwrap();
     let p = PathBuf::from(&c.path);
     assert!(landed(&repo, &[]).is_empty(), "fresh branch hasn't landed anything");
+    // The base moves, and the branch with it.
+    for (n, update) in [["merge", "-q", "origin/main"], ["rebase", "-q", "origin/main"]].iter().enumerate() {
+        std::fs::write(repo.main.join("lock.txt"), format!("{n}")).unwrap();
+        sh(&repo.main, &["commit", "-qam", "base"]);
+        sh(&repo.main, &["push", "-q", "origin", "main"]);
+        let before = sh(&p, &["rev-parse", "HEAD"]);
+        sh(&p, update);
+        assert_ne!(sh(&p, &["rev-parse", "HEAD"]), before);
+        assert!(landed(&repo, &[]).is_empty(), "{update:?} is no commit of its own");
+    }
     std::fs::write(p.join("new.txt"), "x").unwrap();
     sh(&p, &["add", "."]);
     sh(&p, &["commit", "-qm", "feature"]);
