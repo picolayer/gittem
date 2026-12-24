@@ -122,6 +122,9 @@ pub(super) fn shell_edits(hub: &Hub, req: &Request, root: &Path) -> Vec<String> 
         if req.moment == "session_start" { vec![] } else { changed_since(root, before.as_ref(), &now, since) };
     let mut sessions = hub.context.sessions.lock().unwrap();
     let ss = sessions.entry(s.to_string()).or_default();
+    let clean = |f: &&String| before.as_ref().is_some_and(|b| !b.files.contains_key(*f)) && now.files.contains_key(*f);
+    ss.clean_before.retain(|f| !f.starts_with(root));
+    ss.clean_before.extend(changed.iter().filter(clean).map(|f| root.join(f)));
     ss.looks.insert(root.to_path_buf(), now);
     let at = crate::sysdetect::now_ms();
     for f in &changed {
