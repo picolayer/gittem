@@ -247,6 +247,11 @@ fn input_ok(a: &str, b: &str) -> bool {
     }
 }
 
+/// [`input_ok`] for an argument or an input field: a default makes a required one optional.
+fn takes(a: &str, b: &str, default: bool) -> bool {
+    input_ok(a, b) || default && input_ok(a, b.trim_end_matches('!'))
+}
+
 fn inner(t: &str) -> Option<&str> {
     t.strip_prefix('[')?.strip_suffix(']')
 }
@@ -349,7 +354,7 @@ pub fn compare(files: &[File]) -> Vec<Change> {
                     continue;
                 };
                 let line = here(y.line);
-                let fine = if input { input_ok(&x.ty, &y.ty) } else { output_ok(&x.ty, &y.ty) };
+                let fine = if input { takes(&x.ty, &y.ty, y.default) } else { output_ok(&x.ty, &y.ty) };
                 if !fine {
                     let what = format!("type changed from `{}` to `{}`", x.ty, y.ty);
                     let side = if input { Side::Writers } else { Side::Readers };
@@ -359,6 +364,18 @@ pub fn compare(files: &[File]) -> Vec<Change> {
                     let level = if same(&x.ty) == same(&y.ty) { Level::Unclear } else { Level::Breaking };
                     say(&at, line, what, level, side, fix, find());
                 }
+                if input && fine && x.default && !y.default && y.ty.ends_with('!') {
+                    let what = "lost its default and is now required".to_string();
+                    say(
+                        &at,
+                        line,
+                        what,
+                        Level::Breaking,
+                        Side::Writers,
+                        "keep the default, or make it optional",
+                        find(),
+                    );
+                }
                 for (arg, p) in &x.args {
                     let at = format!("{at}({arg}:)");
                     match y.args.get(arg) {
@@ -367,13 +384,14 @@ pub fn compare(files: &[File]) -> Vec<Change> {
                             let what = "argument removed".to_string();
                             say(&at, line, what, Level::Breaking, Side::Writers, fix, find());
                         }
-                        // A default makes a required argument optional.
-                        Some(q)
-                            if !input_ok(&p.ty, &q.ty)
-                                && !(q.default && input_ok(&p.ty, q.ty.trim_end_matches('!'))) =>
-                        {
+                        Some(q) if !takes(&p.ty, &q.ty, q.default) => {
                             let what = format!("type changed from `{}` to `{}`", p.ty, q.ty);
                             let fix = "keep the type, and add a new argument for the new one";
+                            say(&at, line, what, Level::Breaking, Side::Writers, fix, find());
+                        }
+                        Some(q) if p.default && !q.default && q.ty.ends_with('!') => {
+                            let what = "lost its default and is now required".to_string();
+                            let fix = "keep the default, or make it optional";
                             say(&at, line, what, Level::Breaking, Side::Writers, fix, find());
                         }
                         Some(_) => {}

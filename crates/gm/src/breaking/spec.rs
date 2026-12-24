@@ -420,7 +420,26 @@ fn contents<'a>(
             None => {}
         }
     }
+    if same_version && b.is_empty() && !a.is_empty() {
+        let (what, level, fix) = if side == Side::Writers {
+            let what = format!("the {part} no longer says what it holds: what is sent in it may be ignored");
+            (what, Level::Unclear, "check that nobody relies on it")
+        } else if a.values().all(|x| x.as_object().is_none_or(serde_json::Map::is_empty)) {
+            // Its content was never described, so nobody can say what a reader loses.
+            (format!("the {part} no longer has a body"), Level::Unclear, "check that nobody reads it")
+        } else {
+            (
+                format!("the {part} no longer has a body"),
+                Level::Breaking,
+                "keep sending it until its readers have moved",
+            )
+        };
+        out.op(op, what, level, side, fix);
+    }
 }
+
+/// Fields of one file that got their first limit, past which they're said in one line.
+const MANY_FIRST: usize = 8;
 
 /// The differences inside schemas, as changes of the file.
 fn schemas(
@@ -431,7 +450,21 @@ fn schemas(
     text: &str,
     unstable_ops: &BTreeSet<String>,
 ) {
-    for (f, reach) in cmp.finish() {
+    let mut found = cmp.finish();
+    // A file that starts to write its limits down does it for every field at once: said once.
+    let first = found.iter().filter(|(f, _)| f.first).count();
+    if first > MANY_FIRST {
+        let one = found.iter().position(|(f, _)| f.first).expect("counted");
+        let f = &mut found[one].0;
+        f.first = false;
+        f.what = format!(
+            "and {} more request fields got a limit or a list of values they didn't have, so values accepted before may be refused",
+            first - 1
+        );
+        f.fix = "keep accepting what was valid; if the API always had these limits, accept this once".into();
+        found.retain(|(f, _)| !f.first);
+    }
+    for (f, reach) in found {
         let mut c = Change::new(file, format, f.name.clone(), f.what, f.side, &f.fix);
         c.level = f.level;
         if !reach.is_empty() && reach.iter().all(|r| unstable_ops.contains(r)) {

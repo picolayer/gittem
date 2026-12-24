@@ -275,9 +275,9 @@ It fails when something is sure to use what broke, and warns when no user was fo
 
 | Contract | Breaking | Not breaking |
 |---|---|---|
-| OpenAPI 2, 3.0 and 3.1 | an operation removed; a parameter or request field newly required, or accepting less (a type, an enum value, a tighter limit); a response field removed or no longer always there, or a value readers don't know | an optional request field, a new response field, a new operation, a reordered or moved schema |
+| OpenAPI 2, 3.0 and 3.1 | an operation removed; a parameter or request field newly required, or accepting less (a type, an enum value, a tighter limit, a first limit or list of values); a response that loses its body; a response field removed or no longer always there, or a value readers don't know | an optional request field, a new response field, a new operation, a reordered or moved schema |
 | AsyncAPI 2 and 3, JSON Schema | a channel or message removed; for events and schemas, what breaks their readers or their writers as above | an optional field added |
-| GraphQL | a type, field, argument, enum value or union member removed; an argument or input field newly required; a field that can now be null; a type changed | a field, type or optional argument added; a nullable field made non-null |
+| GraphQL | a type, field, argument, enum value or union member removed; an argument or input field newly required, also by losing its default; a field that can now be null; a type changed | a field, type or optional argument added; a nullable field made non-null |
 | protobuf | a field's number or type changed to one that reads differently; a number used again for something else; an enum value, service or call removed; a call's messages or streaming changed | a new field; a type changed to one with the same encoding |
 | Routes read from code | a route or GraphQL field removed, or its method changed, and nothing else serves it | a route moved to another file or behind another mount |
 
@@ -303,5 +303,7 @@ except = ["internal/**"]
 ```
 
 `enabled = false` switches it off. `gm check --json` has every change under `contracts`, with its users and what accepted it.
+
+A file that writes down its limits for the first time, on more than eight request fields at once, is one break and not one per field.
 
 **Limits.** A `$ref` to another file isn't followed, so a specification split over several files is compared only in the files that hold whole contracts. Only successful responses are compared; security schemes and callbacks aren't. Schemas a tool builds from code (zod, Pydantic) are seen only through the file it writes. A change of more than 400 contract files, or 6 MB of them, is compared in part, and the note says so.

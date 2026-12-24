@@ -153,6 +153,8 @@ pub struct Found {
     pub field: Option<String>,
     /// A field writers must now send.
     pub demanded: bool,
+    /// Writers could send any value, and now there's a limit or a list of values.
+    pub first: bool,
     node: usize,
 }
 
@@ -204,6 +206,25 @@ fn types(s: &BTreeSet<&str>) -> String {
 /// Every type of `a` is one of `b`'s; an integer is a number.
 fn within(a: &BTreeSet<&str>, b: &BTreeSet<&str>) -> bool {
     a.iter().all(|t| b.contains(t) || *t == "integer" && b.contains("number"))
+}
+
+/// Whether a limit where there was none refuses values that `x` took: not `minLength: 0`, not the
+/// ends of a number's own range, and not what the old list of values or format settled already.
+fn first_limit(x: &Shape, k: &str, n: f64) -> bool {
+    const INT32: f64 = 2_147_483_647.0;
+    // The largest whole number every JSON reader keeps.
+    const SAFE: f64 = 9_007_199_254_740_991.0;
+    let number = x.types.contains("integer") || x.types.contains("number");
+    let end = if x.format == Some("int32") { INT32 } else { SAFE };
+    x.values.is_none()
+        && match k {
+            "minLength" => x.types.contains("string") && x.format.is_none() && n > 0.0,
+            "maxLength" => x.types.contains("string") && x.format.is_none(),
+            "minItems" => x.types.contains("array") && n > 0.0,
+            "maxItems" => x.types.contains("array"),
+            "minimum" => number && n > -end,
+            _ => number && n < end,
+        }
 }
 
 fn quoted(values: &[&String]) -> String {
@@ -267,6 +288,7 @@ impl<'a> Compare<'a> {
             owner: self.nodes[at.node].owner.clone(),
             field: at.field.clone(),
             demanded: false,
+            first: false,
             node: at.node,
         });
     }
@@ -343,7 +365,14 @@ impl<'a> Compare<'a> {
         }
         self.values(at, &x, &y, side);
         for (k, n) in &y.limits {
-            let Some(o) = x.limits.get(k) else { continue };
+            let Some(o) = x.limits.get(k) else {
+                if !reads && first_limit(&x, k, *n) {
+                    let what = format!("`{k}` is now {n} and had no limit, so values accepted before are refused");
+                    self.say(at, Level::Breaking, side, what, "keep accepting what was valid");
+                    self.found.last_mut().expect("just said").first = true;
+                }
+                continue;
+            };
             if !reads && if UPPER.contains(k) { n < o } else { n > o } {
                 let what = format!("`{k}` went from {o} to {n}, so values accepted before are refused");
                 self.say(at, Level::Breaking, side, what, "keep accepting what was valid");
@@ -359,6 +388,14 @@ impl<'a> Compare<'a> {
     }
 
     fn values(&mut self, at: &At, x: &Shape, y: &Shape, side: Side) {
+        if let (None, Some(w)) = (&x.values, &y.values)
+            && side == Side::Writers
+            && !(x.types.contains("boolean") && w.len() > 1)
+        {
+            let what = format!("took any value and now accepts only {}", quoted(&w.iter().collect::<Vec<_>>()));
+            self.say(at, Level::Breaking, side, what, "keep accepting the other values");
+            self.found.last_mut().expect("just said").first = true;
+        }
         let (Some(v), Some(w)) = (&x.values, &y.values) else { return };
         let gone: Vec<&String> = v.difference(w).collect();
         let new: Vec<&String> = w.difference(v).collect();

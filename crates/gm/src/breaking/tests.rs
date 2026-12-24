@@ -144,10 +144,46 @@ fn openapi_what_a_writer_must_change() {
         shop("- { name: lang, in: query, schema", "- { name: lang, in: query, required: true, schema"),
         ["BREAK GET /api/orders/{id} query parameter `lang` is now required"]
     );
+    // The first limit, or the first list of values, refuses what was taken before.
+    let isbn = |to: &str| {
+        let to = format!("        isbn: {{ type: string{to} }}\n        gift");
+        shop("        isbn: { type: string }\n        gift", &to)
+    };
+    assert_eq!(
+        isbn(", maxLength: 13"),
+        ["BREAK NewOrder.isbn `maxLength` is now 13 and had no limit, so values accepted before are refused"]
+    );
+    assert_eq!(isbn(", enum: [a, b]"), ["BREAK NewOrder.isbn took any value and now accepts only `a`, `b`"]);
+    assert!(isbn(", minLength: 0").is_empty());
+    assert!(shop("gift: { type: boolean }", "gift: { type: boolean, enum: [true, false] }").is_empty());
+    // A file that writes all its limits down at once says it once.
+    let many = |to: &str| {
+        let fields: String = (0..12).map(|i| format!("        f{i:02}: {{ type: string{to} }}\n")).collect();
+        SHOP.replace("        gift: { type: boolean }\n", &fields)
+    };
+    let all = of("a.yaml", &many(""), &many(", maxLength: 9"));
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(all[0].starts_with("BREAK NewOrder.f00 and 11 more request fields got a limit"), "{all:?}");
+    // What is only read may get narrower.
+    assert!(shop("isbn: { type: string }, parent", "isbn: { type: string, maxLength: 13 }, parent").is_empty());
     assert_eq!(
         shop("        gift: { type: boolean }\n", ""),
         ["maybe NewOrder.gift no longer read: what is sent in it may be ignored"]
     );
+}
+
+#[test]
+fn openapi_a_response_that_loses_its_body() {
+    let spec = |body: &str| {
+        format!(
+            "openapi: 3.0.0\ninfo: {{ title: Shop }}\npaths:\n  /orders/{{id}}:\n    get:\n      responses:\n        '200': {{ description: ok{body} }}\n"
+        )
+    };
+    let typed =
+        spec(", content: { application/json: { schema: { type: object, properties: { id: { type: string } } } } }");
+    assert_eq!(of("a.yaml", &typed, &spec("")), ["BREAK GET /orders/{id} the response no longer has a body"]);
+    let bare = spec(", content: { application/json: { schema: {} } }");
+    assert_eq!(of("a.yaml", &bare, &spec("")), ["maybe GET /orders/{id} the response no longer has a body"]);
 }
 
 #[test]
@@ -243,6 +279,17 @@ fn graphql_types_fields_and_arguments() {
     assert_eq!(lib("pages: Int", "pages: Int!"), none);
     assert_eq!(lib("first: Int = 10", "first: Int! = 10"), none);
     assert_eq!(lib("first: Int = 10", "first: Int!"), ["BREAK Query.books(first:) type changed from `Int` to `Int!`"]);
+    // Required with a default, then without; and a default that makes a required field optional.
+    let first = LIBRARY.replace("first: Int = 10", "first: Int! = 10").replace("year: Int = 1.5", "year: Int! = 1");
+    assert_eq!(
+        of("s.graphql", &first, &first.replace("first: Int! = 10", "first: Int!")),
+        ["BREAK Query.books(first:) lost its default and is now required"]
+    );
+    assert_eq!(
+        of("s.graphql", &first, &first.replace("year: Int! = 1", "year: Int!")),
+        ["BREAK Filter.year lost its default and is now required"]
+    );
+    assert_eq!(lib("year: Int = 1.5", "year: Int! = 1"), none);
     assert_eq!(lib("book(id: ID!)", "book(id: ID!, lang: String!)"), ["BREAK Query.book new required argument `lang`"]);
     assert_eq!(lib("book(id: ID!)", "book(id: ID!, lang: String)"), none);
     assert_eq!(lib("sort: Sort ", "sort: Sort by: String! "), ["BREAK Filter.by new required field"]);
