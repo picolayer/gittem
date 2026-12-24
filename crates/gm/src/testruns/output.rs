@@ -19,10 +19,19 @@ pub fn parse(output: &str) -> Parsed {
     let mut cargo_bin = String::new();
     let mut in_doctests = false;
     let mut js_current: Option<String> = None;
+    let mut js_failed: Vec<String> = Vec::new();
+    let mut panicked = false;
     for raw in output.lines() {
         let clean = ANSI.replace_all(raw, "");
         let line = clean.trim_end();
         let t = line.trim_start();
+        if let Some(what) = broken(t, &p) {
+            p.broken.push(what);
+        }
+        if let Some(f) = js_failed_file(t) {
+            js_failed.push(f);
+        }
+        panicked |= line.starts_with("panic: ");
         if js_line(t, &mut js_current, &mut p) {
             continue;
         }
@@ -37,7 +46,15 @@ pub fn parse(output: &str) -> Parsed {
             match (act, test) {
                 ("pass", Some(tn)) if !tn.contains('/') => p.passed.push(format!("{pkg}.{tn}")),
                 ("fail", Some(tn)) if !tn.contains('/') => p.failed.push(format!("{pkg}.{tn}")),
-                ("pass" | "fail", None) => p.complete = true,
+                ("pass" | "fail", None) => {
+                    p.complete = true;
+                    if act == "fail" && !p.failed.iter().any(|t| in_package(t, pkg)) {
+                        p.broken.push(match v.get("FailedBuild") {
+                            Some(_) => format!("{pkg} didn't build"),
+                            None => format!("{pkg} failed outside its tests"),
+                        });
+                    }
+                }
                 _ => {}
             }
             continue;
@@ -74,6 +91,17 @@ pub fn parse(output: &str) -> Parsed {
             if let Some(pkg) = go_pkg(line) {
                 p.runner = "go";
                 p.complete = true;
+                if line.starts_with("FAIL") {
+                    let test = go_pending.iter().any(|(_, pass)| !pass);
+                    if line.contains(" failed]") {
+                        p.broken.push(format!("{} didn't build", pkg.split(" [").next().unwrap_or(&pkg)));
+                    } else if panicked {
+                        p.broken.push(format!("{pkg} panicked, and the tests after that didn't run"));
+                    } else if !test {
+                        p.broken.push(format!("{pkg} failed outside its tests"));
+                    }
+                }
+                panicked = false;
                 for (n, pass) in go_pending.drain(..) {
                     if pass { p.passed.push(format!("{pkg}.{n}")) } else { p.failed.push(format!("{pkg}.{n}")) }
                 }
@@ -102,6 +130,10 @@ pub fn parse(output: &str) -> Parsed {
         if let Some(rest) = t.strip_prefix("test ") {
             if let Some((name, result)) = rest.rsplit_once(" ... ") {
                 if in_doctests || name.contains(' ') {
+                    // Not kept as a test: its name has a line number, which moves.
+                    if result.trim() == "FAILED" {
+                        p.broken.push(format!("the doc test {name}"));
+                    }
                     continue;
                 }
                 let id = if cargo_bin.is_empty() { name.to_string() } else { format!("{cargo_bin}::{name}") };
@@ -118,6 +150,14 @@ pub fn parse(output: &str) -> Parsed {
             p.complete = true;
         }
     }
+    // A JS file that failed with no failed test in it couldn't be loaded.
+    for f in js_failed {
+        if !p.failed.iter().any(|t| t.starts_with(&format!("{f} > "))) {
+            p.broken.push(format!("{f} couldn't be run"));
+        }
+    }
+    let mut seen = HashSet::new();
+    p.broken.retain(|x| seen.insert(x.clone()));
     for v in [&mut p.failed, &mut p.passed, &mut p.ok_pkgs] {
         let mut seen = HashSet::new();
         v.retain(|x| seen.insert(x.clone()));
@@ -137,29 +177,82 @@ pub fn parse(output: &str) -> Parsed {
     p
 }
 
+/// Whether a Go test id (`path/pkg.TestX`) is of `pkg`.
+fn in_package(id: &str, pkg: &str) -> bool {
+    id.strip_prefix(pkg).is_some_and(|r| r.starts_with('.') && !r[1..].contains(['.', '/']))
+}
+
+/// What a line says failed that no test's result says.
+fn broken(t: &str, p: &Parsed) -> Option<String> {
+    static COLLECT: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^ERROR (\S+\.py)(?: - (.*))?$").unwrap());
+    static STOPPED: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^!{5,} (.+?) !{5,}$").unwrap());
+    static COVERAGE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"^(?:FAIL Required test coverage of .+ not reached|ERROR: Coverage (?:failure: |for )|(?:Jest: )?.*coverage threshold for .+ not met)",
+        )
+        .unwrap()
+    });
+    // pytest: a file it couldn't import, and a run that ended early.
+    if let Some(c) = COLLECT.captures(t) {
+        let why = c.get(2).map(|w| format!(" ({})", w.as_str())).unwrap_or_default();
+        return Some(format!("{} couldn't be collected{why}", &c[1]));
+    }
+    if let Some(c) = STOPPED.captures(t) {
+        return Some(format!("pytest: {}", &c[1]));
+    }
+    if t.starts_with("INTERNALERROR> ") {
+        return Some("pytest itself failed".into());
+    }
+    if COVERAGE.is_match(t) {
+        return Some(t.to_string());
+    }
+    // vitest: an error no test caught fails the run.
+    if p.runner == "vitest" && t.starts_with("Errors ") && t.trim_end_matches('s').ends_with(" error") {
+        return Some("vitest: errors outside the tests".into());
+    }
+    // cargo: a test program that didn't compile, or that a signal ended.
+    if let Some(rest) = t.strip_prefix("error: could not compile ") {
+        return Some(format!("{} didn't compile", rest.split(" due to").next().unwrap_or(rest)));
+    }
+    if t.starts_with("process didn't exit successfully: ") && t.contains("(signal: ") {
+        return Some("a test program crashed, and the tests after that didn't run".into());
+    }
+    None
+}
+
+/// `FAIL src/a.test.ts` (jest), ` FAIL  src/a.test.ts [ src/a.test.ts ]` (vitest): the file.
+fn js_failed_file(t: &str) -> Option<String> {
+    let rest = unproject(t.strip_prefix("FAIL ")?);
+    let path = rest.split(" (").next().unwrap_or(&rest).split(" [").next().unwrap_or("").trim();
+    js_file(path).then(|| path.to_string())
+}
+
 /// A JS/TS file a test runner runs.
 pub(super) fn js_file(f: &str) -> bool {
     [".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".mts", ".cts"].iter().any(|e| f.ends_with(e)) && !f.contains(' ')
 }
 
+/// A vitest line without its workspace project: `|unit| src/a.test.ts`, or with a plain label,
+/// `build  playground/a.spec.ts`.
+fn unproject(s: &str) -> String {
+    let s = s.trim();
+    if let Some((_, rest)) = s.strip_prefix('|').and_then(|r| r.split_once("| ")) {
+        return rest.trim().to_string();
+    }
+    match s.split_once("  ") {
+        Some((label, rest))
+            if !label.contains('/') && rest.trim_start().split([' ', ':']).next().is_some_and(js_file) =>
+        {
+            rest.trim_start().to_string()
+        }
+        _ => s.to_string(),
+    }
+}
+
 /// vitest and jest lines. `current` is the file whose tests are being listed.
 fn js_line(t: &str, current: &mut Option<String>, p: &mut Parsed) -> bool {
-    // vitest workspaces prefix a project: `|unit| src/a.test.ts`.
-    // or with a plain label: `build  playground/a.spec.ts`.
-    let unproject = |s: &str| -> String {
-        let s = s.trim();
-        if let Some((_, rest)) = s.strip_prefix('|').and_then(|r| r.split_once("| ")) {
-            return rest.trim().to_string();
-        }
-        match s.split_once("  ") {
-            Some((label, rest))
-                if !label.contains('/') && rest.trim_start().split([' ', ':']).next().is_some_and(js_file) =>
-            {
-                rest.trim_start().to_string()
-            }
-            _ => s.to_string(),
-        }
-    };
     let untime = |s: &str| JS_TIME.replace(s.trim(), "").trim().to_string();
     // vitest file lines: `✓ src/a.test.ts (3 tests) 5ms`, `❯ src/b.test.ts (2 tests | 1 failed) 7ms`.
     for (mark, ok) in [("✓ ", true), ("❯ ", false), ("× ", false)] {

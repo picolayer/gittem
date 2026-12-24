@@ -75,9 +75,10 @@ impl Quarantine {
         self.tests.iter().find(|e| crate::cireport::same_test(&e.test, test))
     }
 
-    /// Whether every one of `failing` is quarantined (and there is at least one).
-    pub fn covers(&self, failing: &[String]) -> bool {
-        !failing.is_empty() && failing.iter().all(|t| self.find(t).is_some())
+    /// Whether every one of `failing` is quarantined (and there is at least one), and nothing else
+    /// failed: `broken` is what isn't a test, such as a package that didn't build.
+    pub fn covers(&self, failing: &[String], broken: &[String]) -> bool {
+        broken.is_empty() && !failing.is_empty() && failing.iter().all(|t| self.find(t).is_some())
     }
 
     /// One line per failing test that is quarantined: who owns it and where it's tracked.
@@ -215,9 +216,23 @@ pub fn ci_quarantined(root: &Path, log: &Path, base: Option<String>) -> (bool, S
             Err(e) => return (false, format!("can't read {}: {e}", log.display())),
         }
     };
-    let mut failing = crate::testruns::parse(&text).failed;
+    let run = crate::testruns::parse(&text);
+    let (mut failing, mut broken) = (run.failed, run.broken);
     if failing.is_empty() {
-        failing = crate::cifail::summarize(&text, 40).tests;
+        let s = crate::cifail::summarize(&text, 40);
+        (failing, broken) = (s.tests, s.broken);
+    }
+    if !broken.is_empty() {
+        let more = broken.len().saturating_sub(10);
+        broken.truncate(10);
+        return (
+            false,
+            format!(
+                "more than tests failed, and that can't be quarantined: {}{}",
+                broken.join("; "),
+                if more > 0 { format!("; and {more} more") } else { String::new() }
+            ),
+        );
     }
     if failing.is_empty() {
         return (false, "the log names no failing test, so this failure can't be told apart from a real one".into());
@@ -228,7 +243,7 @@ pub fn ci_quarantined(root: &Path, log: &Path, base: Option<String>) -> (bool, S
         Ok(None) => return (false, format!("nothing is quarantined: {rev} has no {LIST}")),
         Err(e) => return (false, e),
     };
-    if q.covers(&failing) {
+    if q.covers(&failing, &broken) {
         return (
             true,
             format!(
@@ -321,16 +336,46 @@ mod tests {
         let q = parse("tests:\n  - test: tests/test_net.py::test_retry\n    owner: \"@ana\"\n    issue: https://example.com/1\n  - test: playground/hmr/__tests__/hmr.spec.ts > hmr > reload\n    owner: \"@bo\"\n").unwrap();
         // A CI id run from another folder ends with the listed one.
         assert!(q.find("pkg/tests/test_net.py::test_retry").is_some());
-        assert!(q.covers(&[
-            "tests/test_net.py::test_retry".into(),
-            "playground/hmr/__tests__/hmr.spec.ts > hmr > reload".into()
-        ]));
-        assert!(!q.covers(&["tests/test_net.py::test_retry".into(), "tests/test_net.py::test_other".into()]));
-        assert!(!q.covers(&[]));
+        let both =
+            ["tests/test_net.py::test_retry".to_string(), "playground/hmr/__tests__/hmr.spec.ts > hmr > reload".into()];
+        assert!(q.covers(&both, &[]));
+        assert!(!q.covers(&both, &["example.com/shop/price didn't build".into()]));
+        assert!(!q.covers(&["tests/test_net.py::test_retry".into(), "tests/test_net.py::test_other".into()], &[]));
+        assert!(!q.covers(&[], &[]));
         let n = q.note(&["tests/test_net.py::test_retry".into(), "tests/test_x.py::test_y".into()]);
         assert!(n.contains("owner @ana, https://example.com/1") && !n.contains("test_y"));
         assert!(parse("tests:\n  - test: a::b\n").unwrap_err().contains("owner"));
         assert!(parse("test:\n  - test: a::b\n    owner: x\n").is_err());
+    }
+
+    #[test]
+    fn a_run_with_a_broken_package_is_no_quarantined_failure() {
+        let d = std::env::temp_dir().join(format!("gm-quarantined-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&d).unwrap();
+        let git = |a: &[&str]| {
+            let who = ["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"];
+            assert!(std::process::Command::new("git").arg("-C").arg(&d).args(who).args(a).status().unwrap().success());
+        };
+        std::fs::write(
+            d.join("gittem.toml"),
+            "[[quarantine]]\ntest = 'example.com/shop/cart.TestFlaky'\nowner = 'x'\n",
+        )
+        .unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "base"]);
+        let flaky = "--- FAIL: TestFlaky (0.00s)\nFAIL\nFAIL\texample.com/shop/cart\t0.102s\n";
+        let gate = |log: &str| {
+            std::fs::write(d.join("test.log"), log).unwrap();
+            ci_quarantined(&d, &d.join("test.log"), Some("HEAD".into()))
+        };
+        let (ok, why) = gate(&format!("{flaky}ok  \texample.com/shop/price\t0.1s\nFAIL\n"));
+        assert!(ok, "{why}");
+        let (ok, why) = gate(&format!(
+            "{flaky}# example.com/shop/price [example.com/shop/price.test]\nprice/price_test.go:6:11: not enough arguments in call to Total\nFAIL\texample.com/shop/price [build failed]\nFAIL\n"
+        ));
+        assert!(!ok && why.ends_with("example.com/shop/price didn't build"), "{why}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

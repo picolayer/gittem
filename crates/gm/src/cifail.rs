@@ -14,6 +14,9 @@ use serde::Serialize;
 pub struct Summary {
     /// The failing tests, as the runner names them.
     pub tests: Vec<String>,
+    /// What failed and isn't a test: a package that didn't build, a file that couldn't be loaded.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub broken: Vec<String>,
     /// The lines that say why, grouped by test or by error.
     pub text: String,
     /// Lines in the part of the log that failed, and in the whole log.
@@ -80,6 +83,8 @@ pub fn summarize(log: &str, max_lines: usize) -> Summary {
     let parsed = crate::testruns::parse(&text);
     let mut tests = parsed.failed;
     let mut blocks: Vec<Vec<String>> = Vec::new();
+    // What isn't a test comes first: the tests can be flaky, a build error isn't.
+    broken_blocks(step, &parsed.broken, &mut blocks);
     pytest_blocks(step, &mut blocks);
     go_blocks(step, &mut blocks);
     cargo_blocks(step, &mut blocks);
@@ -112,7 +117,13 @@ pub fn summarize(log: &str, max_lines: usize) -> Summary {
         out.push(e.trim_start_matches("##[error]").to_string());
     }
     tests.dedup();
-    Summary { tests, text: out.join("\n").trim().to_string(), step_lines: step.len(), log_lines: log.lines().count() }
+    Summary {
+        tests,
+        broken: parsed.broken,
+        text: out.join("\n").trim().to_string(),
+        step_lines: step.len(),
+        log_lines: log.lines().count(),
+    }
 }
 
 /// pytest's FAILURES section: per test, the failing line and its `E` lines.
@@ -171,6 +182,27 @@ fn pytest_blocks(step: &[String], blocks: &mut Vec<Vec<String>>) {
         }
     }
     flush(&mut cur, &mut body, blocks);
+}
+
+/// What stopped a package or a suite: the compiler's lines, or else what is known of it.
+fn broken_blocks(step: &[String], broken: &[String], blocks: &mut Vec<Vec<String>>) {
+    for what in broken {
+        // `# example.com/shop/price [example.com/shop/price.test]`, then go's errors.
+        let go = what.strip_suffix(" didn't build").and_then(|pkg| {
+            let head = |l: &String| l.strip_prefix("# ").is_some_and(|r| r.split(' ').next() == Some(pkg));
+            let i = step.iter().position(head)?;
+            let ends =
+                |l: &&String| !["# ", "FAIL", "ok  \t", "--- ", "?   \t", "##["].iter().any(|p| l.starts_with(p));
+            Some(step[i..].iter().take(1).chain(step[i + 1..].iter().take_while(ends).take(11)).cloned().collect())
+        });
+        // rustc's errors: each with where it is.
+        let rust = what.ends_with(" didn't compile").then(|| {
+            let at = |l: &&String| l.starts_with("error[") || l.starts_with("error: ") || l.trim().starts_with("--> ");
+            step.iter().filter(at).take(12).cloned().collect::<Vec<_>>()
+        });
+        blocks.push(go.or(rust).filter(|b: &Vec<String>| !b.is_empty()).unwrap_or_else(|| vec![what.clone()]));
+    }
+    blocks.dedup();
 }
 
 /// `go test`: each `--- FAIL` with the lines the test logged under it, and panics.
@@ -232,13 +264,17 @@ fn js_blocks(step: &[String], tests: &mut Vec<String>, blocks: &mut Vec<Vec<Stri
         let t = step[i].trim_start();
         let jest = t.starts_with("● ") && !t.starts_with("● Console");
         let vitest = t.starts_with("FAIL ") && t.contains(" > ");
-        if jest || vitest {
+        // `● Test suite failed to run`, ` FAIL  src/a.test.ts [ src/a.test.ts ]`: a file, not a test.
+        let suite = jest && t.contains("Test suite failed to run")
+            || t.starts_with("FAIL ") && t.ends_with(" ]") && t.contains(" [ ");
+        if jest || vitest || suite {
             let name = t.trim_start_matches("● ").trim_start_matches("FAIL ").trim().to_string();
             // Already read, with its file, from the runner's output.
             let short = name.replace(" › ", " > ");
-            if !tests
-                .iter()
-                .any(|x| x.ends_with(&short) || crate::cireport::test_key(x) == crate::cireport::test_key(&short))
+            if !suite
+                && !tests
+                    .iter()
+                    .any(|x| x.ends_with(&short) || crate::cireport::test_key(x) == crate::cireport::test_key(&short))
             {
                 tests.push(name.clone());
             }
@@ -403,6 +439,26 @@ mod tests {
             s.text.contains("Expected: 10")
                 && s.text.contains("src/cart.test.ts:8:27")
                 && !s.text.contains("node_modules"),
+            "{}",
+            s.text
+        );
+    }
+
+    #[test]
+    fn a_build_error_is_shown_before_the_failing_tests() {
+        let go = "##[group]Run go test ./...\n# shop/price [shop/price.test]\nprice/price_test.go:6:11: not enough arguments in call to Total\n\thave (number)\n--- FAIL: TestFlaky (0.00s)\n    cart_test.go:3: x\nFAIL\nFAIL\tshop/cart\t0.1s\nFAIL\tshop/price [build failed]\nFAIL\n##[error]Process completed with exit code 1.\n";
+        let s = summarize(go, 150);
+        assert_eq!((s.tests, s.broken), (vec!["shop/cart.TestFlaky".into()], vec!["shop/price didn't build".into()]));
+        assert!(
+            s.text.starts_with("$ go test ./...\n# shop/price [shop/price.test]\nprice/price_test.go:6:11: not enough arguments in call to Total\n\thave (number)\n\n--- FAIL: TestFlaky"),
+            "{}",
+            s.text
+        );
+        let jest = "FAIL src/a.test.js\n  ● math › flaky\n\n    expect(x)\n\nFAIL src/price.test.js\n  ● Test suite failed to run\n\n    Cannot find module './price'\n\nTest Suites: 2 failed, 2 total\n";
+        let s = summarize(jest, 150);
+        assert_eq!(s.tests, ["src/a.test.js > math > flaky"]);
+        assert!(
+            s.text.starts_with("src/price.test.js couldn't be run") && s.text.contains("Cannot find module"),
             "{}",
             s.text
         );

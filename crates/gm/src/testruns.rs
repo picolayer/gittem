@@ -75,6 +75,9 @@ pub struct Parsed {
     pub failed: Vec<String>,
     pub passed: Vec<String>,
     pub ok_pkgs: Vec<String>,
+    /// What failed and isn't a test: a package that didn't build, a suite or a file that couldn't
+    /// be loaded, tests that weren't reached, coverage under its limit. Each as a few words.
+    pub broken: Vec<String>,
     /// pytest's rootdir, when its header names it.
     pub rootdir: Option<String>,
     /// The run reached its summary.
@@ -550,6 +553,74 @@ mod tests {
         assert_eq!(
             (p.passed, p.failed),
             (vec!["gm::history::tests::reads".to_string()], vec!["gm::notes::tests::x".to_string()])
+        );
+    }
+
+    #[test]
+    fn what_failed_besides_tests() {
+        let broken = |log: &str| parse(log).broken;
+        let flaky = "--- FAIL: TestFlaky (0.00s)\n    a_test.go:3: x\nFAIL\nFAIL\tshop/cart\t0.1s\n";
+        assert!(broken(&format!("{flaky}ok  \tshop/price\t0.1s\nFAIL\n")).is_empty());
+        for (line, says) in [
+            ("FAIL\tshop/price [build failed]\n", "shop/price didn't build"),
+            ("FAIL\tshop/price [setup failed]\n", "shop/price didn't build"),
+            ("exit status 3\nFAIL\tshop/price\t0.1s\n", "shop/price failed outside its tests"),
+        ] {
+            assert_eq!(broken(&format!("{flaky}{line}")), [says]);
+        }
+        let panics = "--- FAIL: TestFlaky (0.00s)\npanic: boom [recovered]\n\tpanic: boom\n\ngoroutine 7 [running]:\nFAIL\tshop/cart\t0.1s\n";
+        assert_eq!(broken(panics), ["shop/cart panicked, and the tests after that didn't run"]);
+        let json = |more: &str| {
+            format!(
+                "{{\"Action\":\"fail\",\"Package\":\"shop/cart\",\"Test\":\"TestFlaky\"}}\n{{\"Action\":\"fail\",\"Package\":\"shop/cart\"}}\n{more}"
+            )
+        };
+        assert!(broken(&json("")).is_empty());
+        assert_eq!(
+            broken(&json(
+                "{\"Action\":\"fail\",\"Package\":\"shop/price\",\"FailedBuild\":\"shop/price [shop/price.test]\"}\n"
+            )),
+            ["shop/price didn't build"]
+        );
+
+        let vitest = " ❯ src/a.test.ts (2 tests | 1 failed) 7ms\n   × flaky 3ms\n FAIL  src/a.test.ts > flaky\nAssertionError: x\n";
+        assert!(broken(&format!("{vitest} Test Files  1 failed (1)\n")).is_empty());
+        let suite = " FAIL  src/price.test.ts [ src/price.test.ts ]\nError: Cannot find module './price'\n";
+        assert_eq!(broken(&format!("{suite}{vitest}")), ["src/price.test.ts couldn't be run"]);
+        assert_eq!(broken(&format!("{vitest} Test Files  1 failed (1)\n     Errors  1 error\n")).len(), 1);
+        assert_eq!(
+            broken(&format!("{vitest}ERROR: Coverage for lines (50%) does not meet global threshold (80%)\n")).len(),
+            1
+        );
+
+        let jest = "FAIL src/a.test.js\n  ● math › flaky\n\n    expect(x)\n";
+        assert!(broken(jest).is_empty());
+        let suite = "FAIL src/price.test.js\n  ● Test suite failed to run\n\n    Cannot find module './price'\n";
+        assert_eq!(broken(&format!("{jest}{suite}")), ["src/price.test.js couldn't be run"]);
+
+        let pytest = "=== short test summary info ===\nFAILED tests/test_a.py::test_flaky - x\n";
+        assert!(broken(&format!("{pytest}=== 1 failed, 2 passed in 0.1s ===\n")).is_empty());
+        assert!(broken("ERROR tests/test_a.py::test_flaky - fixture\n=== 1 error in 0.1s ===\n").is_empty());
+        assert_eq!(
+            broken(&format!("{pytest}ERROR tests/test_price.py - ModuleNotFoundError: No module named 'x'\n")),
+            ["tests/test_price.py couldn't be collected (ModuleNotFoundError: No module named 'x')"]
+        );
+        assert_eq!(broken(&format!("{pytest}!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!\n")).len(), 1);
+        assert_eq!(broken(&format!("{pytest}FAIL Required test coverage of 80% not reached. Total: 50%\n")).len(), 1);
+
+        let cargo = "     Running unittests src/lib.rs (target/debug/deps/shop-0123abcd)\ntest flaky ... FAILED\ntest result: FAILED. 0 passed; 1 failed\nerror: test failed, to rerun pass `--lib`\n";
+        assert!(broken(cargo).is_empty());
+        assert_eq!(
+            broken(&format!("{cargo}error: could not compile `price` (test \"x\") due to 1 previous error\n")),
+            ["`price` (test \"x\") didn't compile"]
+        );
+        assert_eq!(broken(&format!("{cargo}   Doc-tests shop\ntest src/lib.rs - f (line 3) ... FAILED\n")).len(), 1);
+        assert_eq!(
+            broken(&format!(
+                "{cargo}  process didn't exit successfully: `t/shop-0` (signal: 11, SIGSEGV: invalid memory reference)\n"
+            ))
+            .len(),
+            1
         );
     }
 

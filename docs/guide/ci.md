@@ -203,7 +203,7 @@ In a CI job, let only quarantined failures through. Keep the test step's output,
   run: gm ci quarantined --log test.log
 ```
 
-It exits `0` when every failing test the log names is quarantined, and `1` otherwise, or when the log names no failing test, since that failure can't be told apart from a real one:
+It exits `0` when every failing test the log names is quarantined, and `1` otherwise, or when the log names no failing test, since that failure can't be told apart from a real one. It also exits `1` when something other than a test failed, such as a package that didn't build or a test file that couldn't be loaded:
 
 ```text
 only quarantined tests failed (1 from 4445cafb03f4):

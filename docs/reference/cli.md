@@ -332,8 +332,8 @@ why = "failed, then passed on a re-run of the same commit 4 times since 2026-12-
 
 The list counts only as it is on the default branch (in CI: on the base commit), so a change can't quarantine its own failing test. Where it counts:
 
-- `gm verify`: a test step whose only failing tests are quarantined counts as passed, marked `!`, with each test's owner. A verified record keeps them in the step's `quarantined`.
-- `gm ci quarantined --log FILE [--base SHA]`: in a CI job, exit 0 when every test the log says failed is quarantined, else 1. A log that names no failing test exits 1, because that failure can't be told apart from a real one.
+- `gm verify`: a test step where only quarantined tests failed, and nothing else such as a build, counts as passed, marked `!`, with each test's owner. A verified record keeps them in the step's `quarantined`.
+- `gm ci quarantined --log FILE [--base SHA]`: in a CI job, exit 0 when every test the log says failed is quarantined, else 1. A log that names no failing test exits 1, because that failure can't be told apart from a real one. So does one where something else failed too: a package that didn't build, a test file that couldn't be loaded, a crash, or coverage under its limit.
 - `gm ci`, `ci_failure` and `ci_failed` events: a line for each failing test that's quarantined, so an agent re-runs instead of changing code.
 
 ```yaml

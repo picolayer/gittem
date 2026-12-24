@@ -687,6 +687,9 @@ impl RunFailure {
                     if n > 10 { format!(" and {} more", n - 10) } else { String::new() }
                 ));
             }
+            if !j.summary.broken.is_empty() {
+                out.push_str(&format!("Failed, and not a test: {}\n", j.summary.broken.join("; ")));
+            }
             out.push_str("```\n");
             out.push_str(&j.summary.text);
             out.push_str("\n```\n");
