@@ -244,6 +244,61 @@ fn closes_what_is_gone_from_the_machine() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// What a hook reads of a command that succeeded.
+fn read(cmd: &str, output: &str) -> Vec<String> {
+    recognize_in(cmd, output, true, None).into_iter().map(|e| e.undo.unwrap_or(e.what)).collect()
+}
+
+#[test]
+fn reads_commands_inside_others_and_each_ones_address() {
+    let i = |n: u32| format!("https://github.com/acme/garden/issues/{n}");
+    let close = |n: u32| format!("gh issue close {}", i(n));
+    assert_eq!(read("url=$(gh issue create -t a); echo \"$url\"", &i(2)), [close(2)]);
+    assert_eq!(
+        read("gh issue create -t a; gh issue create -t b", &format!("{}\n{}\n", i(4), i(5))),
+        [close(4), close(5)]
+    );
+    let both = format!("https://github.com/acme/garden/pull/9\n{}\n", i(6));
+    assert_eq!(
+        read("PR=`gh pr create --fill`; gh issue create -t a; echo $PR", &both),
+        ["gh pr close https://github.com/acme/garden/pull/9".to_string(), close(6)]
+    );
+    // A loop: over written-out words, and over what another command lists.
+    let two = format!("{}\n{}\n", i(6), i(7));
+    assert_eq!(read("for t in x y; do gh issue create -t $t; done", &two), [close(6), close(7)]);
+    assert_eq!(read("cat t.txt | while read t; do gh issue create -t \"$t\"; done", &two), [close(6), close(7)]);
+    // Its address went into another command.
+    let lost = read("N=$(gh issue create -t 'Wilted beds' | grep -o \"[0-9]*$\"); echo \"$N\"", "3\n");
+    assert_eq!(lost, ["opened an issue \"Wilted beds\", whose address isn't in the output"]);
+    // It opened nothing, or that isn't known.
+    let exists = "a pull request for branch \"beds\" already exists:\nhttps://github.com/acme/garden/pull/3\n";
+    assert_eq!(read("gh pr create --fill || true", exists), [""; 0]);
+    assert_eq!(read("gh issue create --web; ls", ""), [""; 0]);
+    assert!(recognize_in("gh issue create -t a; false", "", false, None).is_empty());
+}
+
+#[test]
+fn reads_a_loop_over_written_out_words() {
+    let cmd = "for n in a b c; do git worktree add -b x/$n dir/$n; done";
+    assert_eq!(read(cmd, ""), ["a", "b", "c"].map(|n| format!("git worktree remove dir/{n}")));
+}
+
+#[test]
+fn what_a_line_undoes_itself_isnt_left() {
+    assert_eq!(read("docker run -d --name soup redis && make test; docker rm -f soup", ""), [""; 0]);
+    assert_eq!(read("docker rm -f soup; docker run -d --name soup redis", ""), ["docker rm -f soup"]);
+}
+
+#[test]
+fn an_undo_runs_where_the_command_did() {
+    let t = std::env::temp_dir().join(format!("gm-fxdir-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(t.join("infra")).unwrap();
+    let e = recognize_in("cd infra && docker compose up -d", "", true, Some(&t)).remove(0);
+    assert_eq!(e.dir.as_deref(), t.canonicalize().unwrap().join("infra").to_str());
+    assert_eq!(recognize_in("docker compose up -d", "", true, Some(&t))[0].dir, None);
+    std::fs::remove_dir_all(&t).unwrap();
+}
+
 #[test]
 fn a_merged_pull_request_is_no_longer_open() {
     let store = Store::open(None);

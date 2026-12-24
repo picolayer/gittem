@@ -139,6 +139,14 @@ function Row({ e, onDone }: { e: Effect; onDone: () => void }) {
         <span className="min-w-0 flex-1 truncate" title={e.what}>
           <Ticks text={e.what} />
         </span>
+        {e.unsure && (
+          <span
+            className="shrink-0 text-xs text-muted-foreground"
+            title="The container engine or the database server didn't answer"
+          >
+            may be gone
+          </span>
+        )}
         {e.url && (
           <a
             href={e.url}
@@ -318,11 +326,11 @@ export function EffectsPage() {
         The context hooks read each shell command an agent runs and record what
         it leaves outside the repository, with the command that undoes it. A
         later command that runs the undo closes the entry, and so does finding
-        that a container, worktree or branch is gone. The watches and jobs an
-        agent started on this hub are listed while they run. At its first stop
-        after leaving something running, the agent is asked once to clean up or
-        to tell you what stays. Agents and the CLI read the same list with{" "}
-        <Mono>effects</Mono> and <Mono>gm effects</Mono>.
+        that a container, worktree, branch or database is gone. The watches and
+        jobs an agent started on this hub are listed while they run. At its
+        first stop after leaving something running, the agent is asked once to
+        clean up or to tell you what stays. Agents and the CLI read the same
+        list with <Mono>effects</Mono> and <Mono>gm effects</Mono>.
       </p>
     </Page>
   )

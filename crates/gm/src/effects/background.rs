@@ -15,7 +15,7 @@ const RECENT_S: u64 = 11 * 60;
 /// Give each background effect the process it is, run by a command in `cwd`. One whose process
 /// has already ended left nothing and is dropped; one that can't be told from others of the same
 /// command line has no undo and says so.
-pub fn locate(effects: Vec<Effect>, command: &str, cwd: &Path) -> Vec<Effect> {
+pub(super) fn locate(effects: Vec<Effect>, command: &str, cwd: &Path) -> Vec<Effect> {
     if effects.iter().all(|e| e.kind != "background") {
         return effects;
     }

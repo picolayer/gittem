@@ -2,7 +2,7 @@
 
 mod expand;
 
-pub use expand::steps;
+pub use expand::{OUTPUT, VAR, expanded, steps};
 
 /// Lowercase hex of `bytes`.
 pub fn hex(bytes: &[u8]) -> String {
@@ -97,6 +97,8 @@ pub struct ShellCommand {
     pub joined: Joined,
     /// The subshells it's in, outermost first, each by the number of its first command.
     pub subshells: Vec<usize>,
+    /// It ran inside the command after it, in a `$(…)` (read by [`expanded`] only).
+    pub inner: bool,
 }
 
 /// How a command follows the one before it.
@@ -196,7 +198,7 @@ pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
                 if !cmd.is_empty() {
                     let subshells = parens.iter().flatten().copied().collect();
                     let words = std::mem::take(&mut cmd);
-                    out.push(ShellCommand { words, piped, background: false, joined, subshells });
+                    out.push(ShellCommand { words, piped, background: false, joined, subshells, inner: false });
                 }
                 group = parens.pop().flatten();
             }
@@ -213,7 +215,14 @@ pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
                 let background = c == '&' && prev != '&' && prev != '|' && it.peek() != Some(&'&');
                 if !cmd.is_empty() {
                     let subshells = parens.iter().flatten().copied().collect();
-                    out.push(ShellCommand { words: std::mem::take(&mut cmd), piped, background, joined, subshells });
+                    out.push(ShellCommand {
+                        words: std::mem::take(&mut cmd),
+                        piped,
+                        background,
+                        joined,
+                        subshells,
+                        inner: false,
+                    });
                 } else if background {
                     let first = group.unwrap_or(out.len().saturating_sub(1));
                     out[first..].iter_mut().for_each(|c| c.background = true);
@@ -250,7 +259,7 @@ pub fn shell_commands(line: &str) -> Vec<ShellCommand> {
     cmd.extend(word.take());
     if !cmd.is_empty() && group.is_none() {
         let subshells = parens.iter().flatten().copied().collect();
-        out.push(ShellCommand { words: cmd, piped, background: false, joined, subshells });
+        out.push(ShellCommand { words: cmd, piped, background: false, joined, subshells, inner: false });
     }
     out
 }

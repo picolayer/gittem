@@ -20,7 +20,6 @@ const MARK: char = '\u{1}';
 /// Commands read from one line, at most: loops in loops multiply.
 const MOST: usize = 200;
 
-#[cfg(test)]
 /// The commands a command line runs, in order, with the ones inside others before them.
 pub fn expanded(line: &str) -> Vec<ShellCommand> {
     let mut out = Vec::new();
@@ -62,7 +61,9 @@ fn commands(
         for w in &c.words {
             for n in w.split(MARK).skip(1).step_by(2).filter_map(|n| n.parse::<usize>().ok()) {
                 if let (Some(cmd), Some(d)) = (inner.get(n), depth.filter(|d| *d < 5)) {
+                    let first = out.len();
                     run(cmd, &mut known.clone(), Some(d + 1), out);
+                    out.iter_mut().skip(first).for_each(|c| c.inner = true);
                 }
             }
         }

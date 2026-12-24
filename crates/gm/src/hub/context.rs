@@ -17,7 +17,7 @@
 //! Every item has a reason. A session gets an item once unless it changes; whatever doesn't fit
 //! the moment's budget is named, so the agent can ask for it. Each answer is written to a ledger.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -162,6 +162,12 @@ pub struct Request {
     /// What the command did outside the repository, read by the hook, for `did` and `tested`.
     #[serde(default)]
     pub effects: Vec<crate::effects::Effect>,
+    /// Which subagent of the session asks. None: the session's own agent, or it doesn't say.
+    #[serde(default)]
+    pub agent_id: Option<String>,
+    /// For `stop`: the agent says that none of its subagents or tasks still runs.
+    #[serde(default)]
+    pub all_done: bool,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
@@ -263,6 +269,8 @@ struct Session {
     /// Its last test run that said something about a test.
     last_run: Option<crate::testruns::Run>,
     held_back: feedback::HeldBack,
+    /// The hub's watches and jobs it was told of at a stop.
+    left_told: HashSet<String>,
 }
 
 impl Session {

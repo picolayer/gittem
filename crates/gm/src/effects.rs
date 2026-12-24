@@ -6,17 +6,20 @@
 //! still there.
 
 mod background;
+mod database;
 mod docker;
 mod exists;
+mod opened;
 mod store;
 mod vars;
+mod worktrees;
 
 use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-pub use background::{exited, locate};
+pub use background::exited;
 pub use store::{Entry, Store, Who};
 
 /// Something done outside the repository.
@@ -36,6 +39,9 @@ pub struct Effect {
     /// The undo runs in the folder the command ran in.
     #[serde(default)]
     pub here: bool,
+    /// That folder, when it isn't the one the command line started in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
     /// The process, for one left in the background: its number, and when it started (seconds
     /// since 1970), which tells it from a later one with the same number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -53,6 +59,9 @@ pub struct Effect {
 impl Effect {
     /// Whether `command` undoes this.
     fn undone_by(&self, command: &str) -> bool {
+        if self.kind == "database" {
+            return database::dropped(command, self);
+        }
         let Some(undo) = self.undo.as_deref() else { return false };
         undoes(command, undo)
             || (self.auto_remove
@@ -86,13 +95,26 @@ fn line(words: &[&str]) -> String {
     words.iter().map(|w| quote(w)).collect::<Vec<_>>().join(" ")
 }
 
+fn line_of(c: &crate::text::ShellCommand) -> String {
+    line(&c.words.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+fn added_worktree(path: &str) -> Effect {
+    let undo = format!("git worktree remove {}", quote(path));
+    Effect { here: true, ..effect("worktree", format!("added worktree `{path}`"), Some(undo)) }
+}
+
+/// What the machine says of the effects just read: which process each background one is, and the
+/// names of worktrees the command line made without writing them out.
+pub fn locate(effects: Vec<Effect>, command: &str, cwd: &std::path::Path) -> Vec<Effect> {
+    worktrees::name(background::locate(effects, command, cwd), cwd)
+}
+
 /// The first match of `re` in `text`, group 0.
 fn find<'a>(re: &Regex, text: &'a str) -> Option<&'a str> {
     re.find(text).map(|m| m.as_str())
 }
 
-static PR_URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https://\S+/pull/\d+").unwrap());
-static ISSUE_URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https://\S+/issues/\d+").unwrap());
 static RELEASE_URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https://\S+/releases/tag/\S+").unwrap());
 static VERCEL_URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https://[\w.-]+\.vercel\.app\b").unwrap());
 static CONTAINER_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^[0-9a-f]{64}$").unwrap());
@@ -101,13 +123,24 @@ static MUTATION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bmutation\b[^{
 static NEW_REF: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^\s*\*\s+\[new (tag|branch)\]\s+\S+\s+->\s+(\S+)").unwrap());
 static INSTANCE_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""InstanceId":\s*"(i-[0-9a-f]+)""#).unwrap());
-static CREATE_DB: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?i)\bcreate\s+database\s+(?:if\s+not\s+exists\s+)?"?(\w+)"?"#).unwrap());
 
 /// What a shell command line did outside the repository, read from its words and its output.
-pub fn recognize(command: &str, output: &str) -> Vec<Effect> {
-    let mut out = Vec::new();
-    for c in vars::expand(crate::text::shell_commands(command)) {
+/// Without knowing that it succeeded, only what the output shows was opened counts.
+#[cfg(test)]
+fn recognize(command: &str, output: &str) -> Vec<Effect> {
+    recognize_in(command, output, false, None)
+}
+
+/// [`recognize`] for a command line run in `cwd`. `ok`: it is known to have succeeded.
+pub fn recognize_in(command: &str, output: &str, ok: bool, cwd: Option<&std::path::Path>) -> Vec<Effect> {
+    let mut out: Vec<Effect> = Vec::new();
+    let commands = crate::text::expanded(command);
+    let mut opened = opened::Opened::read(&commands, output, ok);
+    let folders = cwd.map(|d| crate::testruns::folder::each(&commands, d)).unwrap_or_default();
+    // Which command each effect is from.
+    let mut from: Vec<usize> = Vec::new();
+    let mut databases = database::created(&commands, output).into_iter().peekable();
+    for (n, c) in commands.iter().enumerate() {
         let words: Vec<&str> = c.words.iter().map(String::as_str).collect();
         let peeled = crate::text::peel(&words, c.background);
         // `FOO=1 cmd`: a flag that keeps test data is an effect of its own.
@@ -126,7 +159,11 @@ pub fn recognize(command: &str, output: &str) -> Vec<Effect> {
         let Some((prog, args)) = rest.split_first() else { continue };
         let prog = prog.rsplit('/').next().unwrap_or(prog);
         let before = out.len();
-        one(prog, args, output, &mut out);
+        match (prog, args) {
+            ("gh", [what @ ("pr" | "issue"), "create", args @ ..]) => opened.take(n, *what == "pr", args, &mut out),
+            _ => one(prog, args, output, &mut out),
+        }
+        out.extend(std::iter::from_fn(|| databases.next_if(|(at, _)| *at == n)).map(|(_, e)| e));
         // `xargs -a packages.txt sudo apt install -y`: the names come from the file.
         if let Some(from) = &fed
             && out.len() == before
@@ -144,7 +181,20 @@ pub fn recognize(command: &str, output: &str) -> Vec<Effect> {
             let argv = rest.iter().map(|w| w.to_string()).collect();
             out.push(Effect { argv, ..effect("background", what, None) });
         }
+        // Undone where it was made, which may not be where the command line started.
+        if let Some(Some(dir)) = folders.get(n)
+            && cwd.is_some_and(|c| c.canonicalize().is_ok_and(|c| c != *dir))
+        {
+            for e in out[before..].iter_mut().filter(|e| e.here) {
+                e.dir = Some(dir.to_string_lossy().into_owned());
+            }
+        }
+        from.resize(out.len(), n);
     }
+    // What a later command of the same line undid is gone: `createdb x && pytest; dropdb x`.
+    let kept =
+        |(e, n): &(Effect, usize)| e.kind == "database" || !commands[n + 1..].iter().any(|c| e.undone_by(&line_of(c)));
+    let out = out.into_iter().zip(from).filter(kept).map(|(e, _)| e);
     // A command line's output is all its commands': two pushes read the same new refs.
     let mut unique: Vec<Effect> = Vec::new();
     for e in out {
@@ -190,23 +240,6 @@ fn one(prog: &str, a: &[&str], output: &str, out: &mut Vec<Effect>) {
     let sub = |i: usize| a.get(i).copied().unwrap_or("");
     match prog {
         "gh" => match (sub(0), sub(1)) {
-            ("pr", "create") => {
-                if let Some(url) = find(&PR_URL, output) {
-                    let n = url.rsplit('/').next().unwrap_or("");
-                    let mut e =
-                        effect("pull_request", format!("opened pull request #{n}"), Some(format!("gh pr close {url}")));
-                    e.url = Some(url.into());
-                    out.push(e);
-                }
-            }
-            ("issue", "create") => {
-                if let Some(url) = find(&ISSUE_URL, output) {
-                    let n = url.rsplit('/').next().unwrap_or("");
-                    let mut e = effect("issue", format!("opened issue #{n}"), Some(format!("gh issue close {url}")));
-                    e.url = Some(url.into());
-                    out.push(e);
-                }
-            }
             ("release", "upload") => {
                 let p = positional(&a[2..], &["-R", "--repo"]);
                 if let Some((tag, files)) = p.split_first() {
@@ -362,13 +395,7 @@ fn one(prog: &str, a: &[&str], output: &str, out: &mut Vec<Effect>) {
                 }
                 ("worktree", "add") => {
                     if let Some(path) = positional(&a[i + 2..], &["-b", "-B", "--reason"]).first() {
-                        let mut e = effect(
-                            "worktree",
-                            format!("added worktree `{path}`"),
-                            Some(format!("git worktree remove {}", quote(path))),
-                        );
-                        e.here = true;
-                        out.push(e);
+                        out.push(added_worktree(path));
                     }
                 }
                 _ => {}
@@ -377,50 +404,6 @@ fn one(prog: &str, a: &[&str], output: &str, out: &mut Vec<Effect>) {
         "docker" | "podman" if sub(0) == "compose" => compose(prog, &a[1..], out),
         "docker-compose" => compose(prog, a, out),
         "docker" | "podman" => docker::one(prog, a, output, out),
-        "createdb" => {
-            if let Some(db) = positional(
-                a,
-                &[
-                    "-h",
-                    "--host",
-                    "-p",
-                    "--port",
-                    "-U",
-                    "--username",
-                    "-O",
-                    "--owner",
-                    "-T",
-                    "--template",
-                    "-E",
-                    "--encoding",
-                    "-D",
-                    "--tablespace",
-                    "-l",
-                    "--locale",
-                ],
-            )
-            .first()
-            {
-                let flags = carried(a, &["-h", "-p", "-U"]);
-                out.push(effect(
-                    "database",
-                    format!("created database `{db}`"),
-                    Some(format!("dropdb{flags} {}", quote(db))),
-                ));
-            }
-        }
-        "psql" => {
-            if let Some(sql) = option(a, &["-c", "--command"])
-                && let Some(c) = CREATE_DB.captures(sql)
-            {
-                let flags = carried(a, &["-h", "-p", "-U"]);
-                out.push(effect(
-                    "database",
-                    format!("created database `{}`", &c[1]),
-                    Some(format!("dropdb{flags} {}", &c[1])),
-                ));
-            }
-        }
         "npm" | "pnpm" | "bun" if has(a, &["-g", "--global"]) && matches!(sub(0), "i" | "install" | "add") => {
             let undo = match prog {
                 "npm" => "npm uninstall -g",
@@ -723,13 +706,14 @@ pub fn may_undo(command: &str) -> bool {
         "kill-session",
         "-X",
     ];
-    crate::text::shell_commands(command).iter().any(|c| {
+    if database::may_drop(command) {
+        return true;
+    }
+    crate::text::expanded(command).iter().any(|c| {
         let w: Vec<&str> =
             c.words.iter().map(String::as_str).skip_while(|w| crate::text::is_assignment(w) || *w == "sudo").collect();
         let prog = w.first().map(|p| p.rsplit('/').next().unwrap_or(p)).unwrap_or("");
-        matches!(prog, "pkill" | "kill" | "killall" | "dropdb")
-            || (prog == "psql" && command.to_ascii_lowercase().contains("drop database"))
-            || w.iter().skip(1).any(|x| VERBS.contains(x))
+        matches!(prog, "pkill" | "kill" | "killall") || w.iter().skip(1).any(|x| VERBS.contains(x))
     })
 }
 
@@ -740,7 +724,7 @@ pub fn undoes(command: &str, undo: &str) -> bool {
     let Some(u) = crate::text::shell_commands(undo).into_iter().next() else { return false };
     let needed: Vec<&str> = u.words.iter().map(String::as_str).filter(|w| !w.starts_with('-')).collect();
     let Some((prog, rest)) = needed.split_first() else { return false };
-    vars::expand(crate::text::shell_commands(command)).iter().any(|c| {
+    crate::text::expanded(command).iter().any(|c| {
         let w: Vec<&str> =
             c.words.iter().map(String::as_str).skip_while(|w| crate::text::is_assignment(w) || *w == "sudo").collect();
         w.first().is_some_and(|p| p.rsplit('/').next() == Some(prog))

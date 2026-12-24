@@ -1,6 +1,7 @@
 //! The hub's ledger of side effects: each with who made it (session, agent, checkout), when, and
 //! whether it was undone since. Kept in `hub-effects.json` beside the hub's projects file.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -21,6 +22,9 @@ pub struct Entry {
     pub session: Option<String>,
     #[serde(default)]
     pub agent: Option<String>,
+    /// The subagent of the session that did it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent: Option<String>,
     #[serde(default)]
     pub project: Option<String>,
     /// The folder the command ran in.
@@ -43,6 +47,11 @@ impl Entry {
     pub fn open(&self) -> bool {
         self.closed_at.is_none()
     }
+
+    /// The folder its undo runs in.
+    pub fn folder(&self) -> Option<&str> {
+        self.effect.dir.as_deref().or(self.cwd.as_deref())
+    }
 }
 
 /// Who did something: the session, its agent and checkout.
@@ -50,6 +59,7 @@ impl Entry {
 pub struct Who {
     pub session: Option<String>,
     pub agent: Option<String>,
+    pub subagent: Option<String>,
     pub project: Option<String>,
     pub cwd: Option<String>,
 }
@@ -60,6 +70,8 @@ pub struct Store {
     entries: Mutex<Vec<Entry>>,
     /// When everything open was last looked for on this machine.
     looked: Mutex<Option<Instant>>,
+    /// The ids of entries that couldn't be looked for the last time: a server that didn't answer.
+    unsure: Mutex<HashSet<String>>,
 }
 
 impl Store {
@@ -81,7 +93,7 @@ impl Store {
         for e in entries.iter_mut().filter(|e| e.closed_at.is_none() && !e.effect.what.contains("value not known")) {
             e.effect = super::vars::unknown(std::mem::take(&mut e.effect));
         }
-        Store { file, entries: Mutex::new(entries), looked: Mutex::new(None) }
+        Store { file, entries: Mutex::new(entries), looked: Mutex::new(None), unsure: Mutex::default() }
     }
 
     fn save(&self, entries: &[Entry]) {
@@ -106,6 +118,7 @@ impl Store {
                 at: crate::sysdetect::now_ms(),
                 session: who.session.clone(),
                 agent: who.agent.clone(),
+                subagent: who.subagent.clone(),
                 project: who.project.clone(),
                 cwd: who.cwd.clone(),
                 effect,
@@ -183,7 +196,7 @@ impl Store {
     }
 
     /// Close what is no longer on this machine: containers, volumes, images, worktrees, pushed
-    /// branches. For one session now; for all of them, not again within `every`. Runs commands,
+    /// branches, databases. For one session now; for all of them, not again within `every`. Runs commands,
     /// so never on an async thread.
     pub fn close_gone(&self, session: Option<&str>, every: Duration) {
         if session.is_none() {
@@ -198,9 +211,20 @@ impl Store {
                 && super::exists::can_tell(&e.effect.kind)
                 && (session.is_none() || e.session.as_deref() == session)
         });
-        for id in super::exists::gone(&open) {
+        let said = super::exists::ask(&open);
+        for id in said.gone {
             self.close(&id, "gone");
         }
+        let mut unsure = self.unsure.lock().unwrap();
+        for e in &open {
+            unsure.remove(&e.id);
+        }
+        unsure.extend(said.unsure);
+    }
+
+    /// Whether the machine couldn't say if it's still there.
+    pub fn unsure(&self, e: &Entry) -> bool {
+        self.unsure.lock().unwrap().contains(&e.id)
     }
 
     /// Close the pull requests that were merged or closed since: `state` gives one's state by its

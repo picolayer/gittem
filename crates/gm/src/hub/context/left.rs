@@ -17,11 +17,17 @@ pub(super) fn record(hub: &Hub, req: &Request, project: Option<&str>) {
     if req.effects.is_empty() && req.command.is_none() {
         return;
     }
-    let who = Who { session, agent: req.agent.clone(), project: project.map(String::from), cwd: req.cwd.clone() };
-    let mut changed = !hub.effects.record(&who, req.effects.clone()).is_empty();
-    if let Some(c) = req.command.as_deref().filter(|_| matches!(req.moment.as_str(), "did" | "tested")) {
-        changed |= hub.effects.undone_by(&who, c) > 0;
-    }
+    let who = Who {
+        session,
+        agent: req.agent.clone(),
+        subagent: req.agent_id.clone(),
+        project: project.map(String::from),
+        cwd: req.cwd.clone(),
+    };
+    // First what it undid, among what was there before: `dropdb x; createdb x` leaves one.
+    let undid = req.command.as_deref().filter(|_| matches!(req.moment.as_str(), "did" | "tested"));
+    let mut changed = undid.is_some_and(|c| hub.effects.undone_by(&who, c) > 0);
+    changed |= !hub.effects.record(&who, req.effects.clone()).is_empty();
     if changed {
         hub.emit("effects", &serde_json::json!({ "project": project }));
     }
@@ -41,6 +47,7 @@ pub(super) fn live(
         at,
         session: None,
         agent,
+        subagent: None,
         project: Some(project.into()),
         cwd: None,
         effect,
@@ -101,22 +108,22 @@ pub fn line(e: &Entry) -> String {
         e.effect.url.as_deref().filter(|u| !e.effect.what.contains(u)).map(|u| format!(" ({u})")).unwrap_or_default();
     match &e.effect.undo {
         Some(u) => {
-            let at = e.cwd.as_deref().filter(|_| e.effect.here).map(|c| format!(" in `{c}`")).unwrap_or_default();
+            let at = e.folder().filter(|_| e.effect.here).map(|c| format!(" in `{c}`")).unwrap_or_default();
             format!("{}{url}: undo with `{u}`{at}", e.effect.what)
         }
         None => format!("{}{url}", e.effect.what),
     }
 }
 
-/// At a stop: what this session left that is usually only for a session (a container, a
-/// watch, a job), and with it, everything else it made outside the repository. Nothing when
-/// all of the first kind was given before.
+/// At a stop: what this session left that is usually only for a session (a container, a watch, a
+/// job) and that it wasn't told of before, whatever happened to its context or the hub since. The
+/// rest is only counted: there is nothing new to do about it.
 pub(super) fn stop(hub: &Hub, req: &Request, project: &str, root: &Path, items: &mut Vec<Item>) {
     let Some(session) = req.session.as_deref().filter(|s| !s.is_empty()) else { return };
-    let (since, given) = {
+    let since = {
         let sessions = hub.context.sessions.lock().unwrap();
         let Some(ss) = sessions.get(session) else { return };
-        (ss.started_at, ss.given.keys().cloned().collect::<std::collections::HashSet<_>>())
+        ss.started_at
     };
     hub.effects.close_exited();
     hub.effects.close_gone(Some(session), std::time::Duration::ZERO);
@@ -132,21 +139,45 @@ pub(super) fn stop(hub: &Hub, req: &Request, project: &str, root: &Path, items: 
             || (w.pr.is_some() && w.pr == pr)
     };
     left.extend(live(hub, Some(project), since.max(1), &mine));
-    let key = |e: &Entry| format!("left:{}", e.id);
-    if !left.iter().any(|e| crate::effects::leftover(&e.effect.kind) && !e.told && !given.contains(&key(e))) {
-        return;
-    }
-    // Things to clean up first, then what the work was for.
-    left.sort_by_key(|e| (!crate::effects::leftover(&e.effect.kind), e.at));
-    let shown = &left[..left.len().min(12)];
-    hub.effects.told(&shown.iter().map(|e| e.id.as_str()).collect::<Vec<_>>());
-    for e in shown {
+    let new: Vec<Entry> = {
+        let mut sessions = hub.context.sessions.lock().unwrap();
+        let Some(ss) = sessions.get_mut(session) else { return };
+        // The hub's own watches and jobs aren't in the ledger, which keeps who was told.
+        let mut new: Vec<Entry> = left
+            .iter()
+            .filter(|e| crate::effects::leftover(&e.effect.kind) && !e.told && !ss.left_told.contains(&e.id))
+            .filter(|e| !others(req, e))
+            .cloned()
+            .collect();
+        new.sort_by_key(|e| e.at);
+        new.truncate(12);
+        ss.left_told.extend(new.iter().filter(|e| e.session.is_none()).map(|e| e.id.clone()));
+        new
+    };
+    let Some(first) = new.first() else { return };
+    hub.effects.told(&new.iter().map(|e| e.id.as_str()).collect::<Vec<_>>());
+    for e in &new {
         items.push(Item {
-            key: key(e),
+            key: format!("left:{}", e.id),
             kind: "left",
             text: line(e),
-            reason: if crate::effects::leftover(&e.effect.kind) { "still there" } else { "made by this session" }
+            reason: if hub.effects.unsure(e) { "couldn't check whether it's still there" } else { "still there" }
                 .into(),
         });
     }
+    let more = left.len() - new.len();
+    if more > 0 {
+        items.push(Item {
+            key: format!("left:more:{}", first.id),
+            kind: "left",
+            text: format!("{more} more, told before or meant to last"),
+            reason: "made by this session".into(),
+        });
+    }
+}
+
+/// Whether a process belongs to a subagent of the session that may still use it. An agent that
+/// says what still runs has no subagent left when it stops (the hook asks nothing before that).
+fn others(req: &Request, e: &Entry) -> bool {
+    e.effect.kind == "background" && e.subagent.is_some() && e.subagent != req.agent_id && !req.all_done
 }

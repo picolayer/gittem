@@ -64,13 +64,15 @@ pub(super) async fn effects(State(hub): State<SharedHub>, Query(q): Query<Effect
     list.truncate(q.limit.unwrap_or(50).clamp(1, 500));
     let mut text = String::new();
     let group = |e: &Entry| match () {
-        _ if !e.open() => 3,
+        _ if !e.open() => 4,
+        _ if crate::effects::leftover(&e.effect.kind) && hub.effects.unsure(e) => 1,
         _ if crate::effects::leftover(&e.effect.kind) => 0,
-        _ if e.effect.undo.is_some() => 1,
-        _ => 2,
+        _ if e.effect.undo.is_some() => 2,
+        _ => 3,
     };
     let heads = [
         "Still there:",
+        "Not known whether still there (what they're on didn't answer):",
         "Made outside the repository, and can be undone:",
         "Done outside the repository, with nothing to undo:",
         "Undone or handled:",
@@ -98,6 +100,7 @@ pub(super) async fn effects(State(hub): State<SharedHub>, Query(q): Query<Effect
         .map(|e| {
             let mut v = json!(e);
             v["open"] = json!(e.open());
+            v["unsure"] = json!(e.open() && hub.effects.unsure(e));
             v["leftover"] = json!(crate::effects::leftover(&e.effect.kind));
             v
         })

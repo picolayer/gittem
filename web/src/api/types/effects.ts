@@ -18,6 +18,8 @@ export interface Effect {
   url: string | null
   /** Only on this machine (a container, a server), not somewhere shared. */
   here: boolean
+  /** What it's on (a container engine, a database server) didn't say whether it's still there. */
+  unsure?: boolean
   closed_at: number | null
   closed_by: string | null
   open: boolean

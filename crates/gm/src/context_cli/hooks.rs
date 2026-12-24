@@ -111,7 +111,8 @@ fn shell_after(cmd: &str, cwd: &Path, ended: Ended) -> Option<Ask> {
     let Ended { failed, output } = ended;
     // One command that failed made nothing; of several, the ones before it may have.
     let one = failed == Some(true) && crate::text::shell_commands(cmd).len() == 1;
-    let effects = if one { vec![] } else { crate::effects::recognize(cmd, &output) };
+    let effects =
+        if one { vec![] } else { crate::effects::recognize_in(cmd, &output, failed == Some(false), Some(cwd)) };
     let effects = crate::effects::locate(effects, cmd, cwd);
     if is_test_command(cmd) {
         return Some(Ask {
@@ -194,6 +195,8 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
                 ("PostToolUse", "Bash") => shell_after(&command()?, &cwd, ended(d, v)?),
                 // Claude Code's own event for a call that failed: a command that exits with an error.
                 ("PostToolUseFailure", "Bash") => shell_after(&command()?, &cwd, ended(d, v)?),
+                // Something it waits for will wake it: it isn't done, and stops again later.
+                ("Stop", _) if waits(v) => None,
                 ("Stop", _) => lifecycle("stop", 25),
                 _ => None,
             }
@@ -259,6 +262,49 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
             _ => None,
         },
     }
+}
+
+/// Whether the agent has work in flight that wakes it when it ends. A server or a watcher in the
+/// background never does.
+fn waits(v: &Value) -> bool {
+    v["background_tasks"].as_array().into_iter().flatten().any(|t| {
+        let ended = matches!(
+            t["status"].as_str().unwrap_or(""),
+            "completed" | "failed" | "killed" | "stopped" | "cancelled" | "canceled" | "idle"
+        );
+        let shell = t["type"] == "shell";
+        !ended && !(shell && t["command"].as_str().is_some_and(stays))
+    })
+}
+
+/// Whether a command line is one that runs until it's stopped, by its first words.
+fn stays(cmd: &str) -> bool {
+    const SERVERS: &[&str] = &[
+        "dev",
+        "serve",
+        "server",
+        "start",
+        "watch",
+        "preview",
+        "up",
+        "runserver",
+        "http.server",
+        "port-forward",
+        "uvicorn",
+        "gunicorn",
+        "vite",
+        "nodemon",
+        "storybook",
+        "hub",
+    ];
+    crate::text::shell_commands(cmd).iter().any(|c| {
+        let words: Vec<&str> = c.words.iter().map(String::as_str).collect();
+        let rest = crate::text::peel(&words, false).rest;
+        let named = |w: &&str| SERVERS.contains(&w.split(':').next().unwrap_or(w));
+        rest.iter().take(3).any(named)
+            || rest.iter().any(|w| matches!(*w, "--watch" | "--follow"))
+            || (matches!(rest.first(), Some(&("tail" | "docker" | "kubectl" | "journalctl"))) && rest.contains(&"-f"))
+    })
 }
 
 /// The files an `apply_patch` patch changes, each with its hunks' text as it was (`old`) or will be.
@@ -382,6 +428,8 @@ async fn answer(
             "reset": reset,
             "mcp": mcp,
             "effects": a.effects,
+            "agent_id": v["agent_id"],
+            "all_done": v["background_tasks"].is_array(),
         });
         let Some(r) = ask(hub, token, &body, left).await else { continue };
         any = true;
@@ -632,6 +680,23 @@ mod tests {
         assert_eq!(unstash(&v), "note");
         assert_eq!(unstash(&v), "", "once");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stop_while_something_runs_asks_nothing() {
+        let asks = |tasks: Value| {
+            let v = json!({ "hook_event_name": "Stop", "cwd": ".", "background_tasks": tasks });
+            ask_for(Dialect::Claude, &v).is_some()
+        };
+        let shell = |c: &str| json!({ "id": "1", "type": "shell", "status": "running", "command": c });
+        assert!(!asks(json!([shell("git commit -F msg.txt")])) && !asks(json!([{ "id": "2", "type": "subagent" }])));
+        assert!(!asks(json!([shell("cargo test -p server")])));
+        // Nothing in flight, or only what never ends by itself.
+        assert!(asks(json!([])) && asks(Value::Null));
+        for c in ["npm run dev", "cd web && pnpm dev:web", "python3 -m http.server 8000", "tail -f a.log"] {
+            assert!(asks(json!([shell(c)])), "{c}");
+        }
+        assert!(asks(json!([{ "id": "1", "type": "shell", "status": "completed", "command": "make" }])));
     }
 
     #[test]

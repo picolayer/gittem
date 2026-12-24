@@ -240,3 +240,48 @@ fn a_search_gives_the_checkouts_own_lines() {
     assert_eq!(search("c"), "");
     std::fs::remove_dir_all(main.parent().unwrap()).unwrap();
 }
+
+/// A stop says what's new since the last one, whatever happened to the agent's context, and
+/// counts the rest.
+#[test]
+fn a_stop_tells_of_each_leftover_once() {
+    let (main, _, hub) = garden();
+    let effect = |kind: &str, what: &str| crate::effects::Effect {
+        kind: kind.into(),
+        what: what.into(),
+        undo: (kind == "schedule").then(|| format!("crontab -r {what}")),
+        ..Default::default()
+    };
+    let ask = |moment: &str, effects: Vec<crate::effects::Effect>, agent_id: Option<&str>, all_done: bool| {
+        let req = Request {
+            moment: moment.into(),
+            session: Some("s".into()),
+            cwd: Some(main.to_string_lossy().into()),
+            command: (moment == "did").then(|| "true".into()),
+            failed: (moment == "did").then_some(false),
+            reset: moment == "compacted",
+            agent_id: agent_id.map(String::from),
+            all_done,
+            effects,
+            ..Default::default()
+        };
+        answer(&hub, &req).block.unwrap_or_default()
+    };
+    ask("did", vec![effect("github", "changed GitHub: PATCH issues/11")], None, false);
+    assert_eq!(ask("stop", vec![], None, false), "", "nothing to undo, and nothing left running");
+    ask("did", vec![effect("schedule", "one")], None, false);
+    let first = ask("stop", vec![], None, false);
+    assert!(first.contains("- one: undo with") && first.contains("- 1 more, "), "{first}");
+    assert!(!first.contains("PATCH"), "{first}");
+    ask("compacted", vec![], None, false);
+    assert_eq!(ask("stop", vec![], None, false), "");
+    ask("did", vec![effect("schedule", "two")], None, false);
+    let last = ask("stop", vec![], None, false);
+    assert!(last.contains("- two: undo with") && !last.contains("- one") && last.contains("- 2 more, "), "{last}");
+
+    // A subagent's server, while it may still use it, and once nothing of the session runs.
+    let server = vec![effect("background", "left running in the background: `python3 -m http.server`")];
+    ask("did", server, Some("helper"), false);
+    assert_eq!(ask("stop", vec![], None, false), "");
+    assert!(ask("stop", vec![], None, true).contains("http.server"));
+}

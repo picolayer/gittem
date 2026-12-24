@@ -107,6 +107,11 @@ pub fn each(commands: &[ShellCommand], cwd: &Path) -> Vec<Option<PathBuf>> {
     let mut block = false;
     let mut out = Vec::new();
     for (i, c) in parsed.iter().enumerate() {
+        // It has a shell of its own.
+        if c.of.inner {
+            out.push(at.dir().map(Path::to_path_buf));
+            continue;
+        }
         at.enter(&c.of.subshells);
         at.join(c.of.joined);
         block |= c.block;

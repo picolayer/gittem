@@ -1,6 +1,7 @@
 //! Whether what an entry names is still there, asked of the machine: a container can end on its
-//! own, and a worktree or a branch be removed by someone else. Only a clear no counts. An engine
-//! that is off, or an answer that takes too long, leaves the entry open.
+//! own, and a worktree, a branch or a database be removed by someone else. Only a clear no counts.
+//! An engine that is off, or an answer that takes too long, leaves the entry open, and known not
+//! to be checked.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -8,20 +9,36 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::Entry;
+use super::{Entry, database};
 
 /// For all the questions of one call together.
 const LIMIT: Duration = Duration::from_millis(1500);
 
-/// The ids of the entries whose thing is gone.
-pub(super) fn gone(entries: &[Entry]) -> Vec<String> {
-    let mut asked = Asked { until: Instant::now() + LIMIT, lists: HashMap::new() };
-    entries.iter().filter(|e| is_gone(e, &mut asked)).map(|e| e.id.clone()).collect()
+/// What the machine said.
+#[derive(Default)]
+pub(super) struct Answers {
+    /// The ids of the entries whose thing is gone.
+    pub gone: Vec<String>,
+    /// And of those it said nothing about.
+    pub unsure: Vec<String>,
 }
 
-/// Whether [`gone`] can say anything about this kind.
+pub(super) fn ask(entries: &[Entry]) -> Answers {
+    let mut asked = Asked { until: Instant::now() + LIMIT, lists: HashMap::new() };
+    let mut out = Answers::default();
+    for e in entries {
+        match is_there(e, &mut asked) {
+            Some(false) => out.gone.push(e.id.clone()),
+            None => out.unsure.push(e.id.clone()),
+            Some(true) => {}
+        }
+    }
+    out
+}
+
+/// Whether [`ask`] can say anything about this kind.
 pub(super) fn can_tell(kind: &str) -> bool {
-    matches!(kind, "worktree" | "container" | "image" | "branch")
+    matches!(kind, "worktree" | "container" | "image" | "branch" | "database")
 }
 
 struct Asked {
@@ -38,45 +55,52 @@ impl Asked {
     }
 }
 
-fn is_gone(e: &Entry, asked: &mut Asked) -> bool {
-    let Some(undo) = e.effect.undo.as_deref().and_then(|u| crate::text::shell_commands(u).into_iter().next()) else {
-        return false;
-    };
+/// None when that can't be asked, or the answer isn't clear.
+fn is_there(e: &Entry, asked: &mut Asked) -> Option<bool> {
+    let text = e.effect.undo.as_deref()?;
+    let undo = crate::text::shell_commands(text).into_iter().next()?;
     let words: Vec<&str> = undo.words.iter().map(String::as_str).collect();
-    let Some(cwd) = e.cwd.as_deref().map(Path::new) else { return false };
+    let cwd = Path::new(e.folder()?);
     if let ("worktree", Some(path)) = (e.effect.kind.as_str(), words.last()) {
         // With its parent folder: without it, this may be another machine's path.
         let path = cwd.join(path);
-        return !path.exists() && (cwd.exists() || path.parent().is_some_and(Path::exists));
+        let here = cwd.exists() || path.parent().is_some_and(Path::exists);
+        return if path.exists() { Some(true) } else { here.then_some(false) };
     }
     // An agent on another machine has other containers.
     if !cwd.exists() {
-        return false;
+        return None;
+    }
+    if e.effect.kind == "database" {
+        let q = database::question(text)?;
+        let words: Vec<&str> = q.words.iter().map(String::as_str).collect();
+        // Compose finds its project by the folder.
+        let there = database::lists(asked.list(Some(cwd), &words)?, &q.name);
+        return (there || q.named).then_some(there);
     }
     match words.as_slice() {
         [prog @ ("docker" | "podman"), "rm", "-f", name] => asked
             .list(None, &[prog, "ps", "-a", "--no-trunc", "--format", "{{.ID}} {{.Names}}"])
-            .is_some_and(|l| !lists_container(l, name)),
-        [prog @ ("docker" | "podman"), kind @ ("volume" | "network"), "rm", name] => asked
-            .list(None, &[prog, kind, "ls", "--format", "{{.Name}}"])
-            .is_some_and(|l| !l.lines().any(|x| x.trim() == *name)),
+            .map(|l| lists_container(l, name)),
+        [prog @ ("docker" | "podman"), kind @ ("volume" | "network"), "rm", name] => {
+            asked.list(None, &[prog, kind, "ls", "--format", "{{.Name}}"]).map(|l| l.lines().any(|x| x.trim() == *name))
+        }
         // Podman lists images under their registry's name.
         ["docker", "rmi", name] if !name.contains('@') => asked
             .list(None, &["docker", "images", "--format", "{{.Repository}}:{{.Tag}}"])
-            .is_some_and(|l| !lists_image(l, name)),
+            .map(|l| lists_image(l, name)),
         ["git", "push", remote, "--delete", name] => {
             // Only where a fetch keeps a copy of every branch does a missing copy say anything.
-            asked
-                .list(Some(cwd), &["git", "config", "--get-all", &format!("remote.{remote}.fetch")])
-                .is_some_and(|f| f.contains("refs/heads/*:"))
-                && asked
-                    .list(Some(cwd), &["git", "for-each-ref", "--format=%(refname)", &format!("refs/remotes/{remote}")])
-                    .is_some_and(|l| {
-                        let full = format!("refs/remotes/{remote}/{name}");
-                        !l.is_empty() && !l.lines().any(|x| x == full)
-                    })
+            let all = asked
+                .list(Some(cwd), &["git", "config", "--get-all", &format!("remote.{remote}.fetch")])?
+                .contains("refs/heads/*:");
+            let refs = asked
+                .list(Some(cwd), &["git", "for-each-ref", "--format=%(refname)", &format!("refs/remotes/{remote}")])
+                .filter(|l| all && !l.is_empty())?;
+            let full = format!("refs/remotes/{remote}/{name}");
+            Some(refs.lines().any(|x| x == full))
         }
-        _ => false,
+        _ => None,
     }
 }
 
@@ -98,6 +122,10 @@ fn lists_image(list: &str, name: &str) -> bool {
 fn output(dir: Option<&Path>, words: &[&str], until: Instant) -> Option<String> {
     let mut c = Command::new(words[0]);
     c.args(&words[1..]).env("PATH", crate::resources::path_env());
+    // The agent's shell may have others: only what its command said counts.
+    for v in ["PGHOST", "PGHOSTADDR", "PGPORT", "PGSERVICE"] {
+        c.env_remove(v);
+    }
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     if let Some(d) = dir {
         c.current_dir(d);
