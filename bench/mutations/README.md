@@ -19,7 +19,7 @@ These are other people's test suites with the code broken on purpose. On macOS t
 
 ## Results, 2026-12-23
 
-*Before* is gm at `358959b`, *after* the build that came with this benchmark. The mutations are the same for both.
+*Before* is the gm in use until then (`0.1.1-343-g5aa9c4d`, built with uncommitted changes), *after* the build that came with this benchmark. The mutations are the same for both.
 
 | Repository | Mutations | Failing test files selected, before | after | Files selected (median), before | after |
 |---|---|---|---|---|---|
