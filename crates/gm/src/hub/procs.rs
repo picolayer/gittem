@@ -264,6 +264,12 @@ impl Procs {
             if !lines.is_empty() || tokio::time::Instant::now() >= deadline {
                 return (lines, seq);
             }
+            if since > seq {
+                // A number of the hub before this one: nothing to wait for. Not at once, for a
+                // reader that asks again with the same.
+                tokio::time::sleep(wait.min(Duration::from_secs(1))).await;
+                return self.logs(checkout, name, since, last);
+            }
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
     }
@@ -806,6 +812,15 @@ mod tests {
         let (lines, seq) = new.logs(&dir, "till", 0, 1000);
         assert_eq!((lines.len(), lines[49].text.as_str(), lines[49].seq, seq), (50, "line 59", 60, 60));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn output_after_a_number_never_reached_is_not_waited_for() {
+        let p = Procs::default();
+        let at = std::time::Instant::now();
+        let r = p.follow(Path::new("/shop"), "web", 40, 10, Duration::from_secs(25)).await;
+        assert_eq!((r.0.len(), r.1), (0, 0));
+        assert!(at.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

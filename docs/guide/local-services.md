@@ -55,7 +55,7 @@ gm services restart api
 gm services stop             # everything
 ```
 
-In the GUI, each service has Start, Stop and Restart, a link to `localhost:<port>` once it is ready, and its output.
+In the GUI, each service has Start, Stop and Restart, a link to `localhost:<port>` once it is ready, and its output. With several worktrees, choose above the list whose services to show. Below it are the ones that run, or failed, in other worktrees: a click shows one with its output.
 
 **How they run:**
 

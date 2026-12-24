@@ -1063,11 +1063,11 @@ All take `path=<a folder in the checkout>` or `project=`. Start, stop and restar
 
 | Route | |
 |---|---|
-| `GET /api/local-services` | `{checkout, file, configured, error, services:[{name, def, status}], elsewhere:[status]}`. `def` is the entry from `gittem.toml`; `status` is `{name, checkout, state, pid, started_at, ready_at, ended_at, exit_code, agent, stage, port, log_lines, restarts?}`, where `state` is `stopped`, `starting`, `running`, `ready`, `stopping`, `restarting` (waiting to start again after a crash), `exited` or `failed`. `restarts`: times it was started again in the current run of crashes. `elsewhere`: services running in the project's other checkouts. |
+| `GET /api/local-services` | `{checkout, file, configured, error, services:[{name, def, status}], elsewhere:[status]}`. `def` is the entry from `gittem.toml`; `status` is `{name, checkout, state, pid, started_at, ready_at, ended_at, exit_code, agent, stage, port, log_lines, restarts?}`, where `state` is `stopped`, `starting`, `running`, `ready`, `stopping`, `restarting` (waiting to start again after a crash), `exited` or `failed`. `restarts`: times it was started again in the current run of crashes. `elsewhere`: services that run, or failed, in the project's other checkouts. `?path=` names a worktree; without it, the project's folder. |
 | `POST /api/local-services/{name}/start` | Start it and what it depends on → its `status`. Already running: unchanged. |
 | `POST /api/local-services/{name}/stop` | Stop its process group (SIGTERM, then SIGKILL after 5 s) → `status`. |
 | `POST /api/local-services/{name}/restart` | → `status` |
-| `GET /api/local-services/{name}/logs?since=&last=&wait=` | `{lines:[{seq, at, stream, text}], seq, status}`. Lines after `since`, at most `last` (default 200). With `wait=N` (max 30 s) the request is held until a new line arrives. Secret values are already replaced. |
+| `GET /api/local-services/{name}/logs?since=&last=&wait=` | `{lines:[{seq, at, stream, text}], seq, run, status}`. `run` changes when the hub restarts, and `seq` then counts from the start again: ask without `since`. Lines after `since`, at most `last` (default 200). With `wait=N` (max 30 s) the request is held until a new line arrives. Secret values are already replaced. |
 
 The `local_service` event on `/api/events` carries a `status` whenever a service starts, becomes ready, stops or exits.
 

@@ -339,6 +339,12 @@ fn conflicts(hub: &SharedHub, p: &Project, trees: &[Worktree], my_pulls: &HashSe
 
 // ---- this machine and its nodes ----
 
+/// The Services page with this service's output open, in the worktree it belongs to.
+fn service_link(name: &str, worktree: Option<&str>) -> String {
+    let at = worktree.map(|w| format!("&checkout={}", urlencode(w))).unwrap_or_default();
+    format!("/services?service={}{at}", urlencode(name))
+}
+
 /// Services that ended by themselves and that the hub isn't starting again.
 fn services(hub: &SharedHub, p: &Project, trees: &[Worktree], now: u64, f: &mut Found) {
     f.judged.insert((Kind::ServiceDied, Some(p.id.clone())));
@@ -361,8 +367,12 @@ fn services(hub: &SharedHub, p: &Project, trees: &[Worktree], now: u64, f: &mut 
             priority: if s.agent.is_some() { Priority::Low } else { Priority::Urgent },
             project: Some(p.id.clone()),
             title: format!("{} stopped working{place}", s.name),
-            detail: format!("{code}{whose}. `gm services logs {}` shows its last output", s.name),
-            link: "/services".into(),
+            detail: if w.main {
+                format!("{code}{whose}. `gm services logs {}` shows its last output", s.name)
+            } else {
+                format!("{code}{whose}. `gm services logs {}` in {} shows its last output", s.name, w.path)
+            },
+            link: service_link(&s.name, (!w.main).then_some(w.path.as_str())),
             url: None,
             branches: w.branch.clone().into_iter().collect(),
             causes: [s.ended_at.unwrap_or(0).to_string()].into(),

@@ -314,7 +314,7 @@ pub async fn logs(State(hub): State<SharedHub>, Query(q): Query<At>) -> Response
     };
     let wait = Duration::from_secs(q.wait.min(30));
     let (lines, seq) = hub.procs.follow(&at, NAME, q.since, q.last.unwrap_or(500).min(3000), wait).await;
-    Json(json!({ "lines": lines, "seq": seq })).into_response()
+    Json(json!({ "lines": lines, "seq": seq, "run": hub.started_at })).into_response()
 }
 
 #[cfg(test)]

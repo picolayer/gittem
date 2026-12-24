@@ -17,7 +17,7 @@ use crate::hub::state::SharedHub;
 
 /// The checkout's local services (`gittem.toml`) and their state.
 pub(super) async fn local_services(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
-    let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
+    let Some((project, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
         return err(StatusCode::NOT_FOUND, "that folder isn't in a project this hub knows");
     };
     let (defs, error) = match crate::hub::procs::load(&root) {
@@ -26,13 +26,15 @@ pub(super) async fn local_services(State(hub): State<SharedHub>, Query(q): Query
     };
     let services: Vec<Value> =
         defs.iter().map(|(n, d)| json!({ "name": n, "def": d, "status": hub.procs.status(&root, n, d) })).collect();
-    // Running elsewhere: the same project's other checkouts.
+    // Running, or failed, elsewhere: the same project's other checkouts.
     let here = root.display().to_string();
     let elsewhere: Vec<_> = hub
         .procs
         .all()
         .into_iter()
-        .filter(|s| s.checkout != here && s.pid.is_some() && s.name != crate::hub::agents::NAME)
+        .filter(|s| s.checkout != here && (s.pid.is_some() || s.state == "failed"))
+        .filter(|s| s.name != crate::hub::agents::NAME)
+        .filter(|s| locate_checkout(&hub, Some(&s.checkout), None).is_some_and(|(p, _)| p == project))
         .collect();
     Json(json!({ "checkout": here, "file": crate::config::FILE, "configured": crate::config::has(&root, crate::config::Section::Services), "error": error, "services": services, "elsewhere": elsewhere })).into_response()
 }
@@ -110,5 +112,5 @@ pub(super) async fn local_service_logs(
     let (lines, seq) = hub.procs.follow(&root, &name, since, last, wait).await;
     let status =
         crate::hub::procs::load(&root).ok().and_then(|d| d.get(&name).map(|d| hub.procs.status(&root, &name, d)));
-    Json(json!({ "lines": lines, "seq": seq, "status": status })).into_response()
+    Json(json!({ "lines": lines, "seq": seq, "run": hub.started_at, "status": status })).into_response()
 }

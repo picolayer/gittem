@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import {
   BotIcon,
   CheckIcon,
@@ -8,16 +8,12 @@ import {
   SquareIcon,
 } from "lucide-react"
 
-import { api, withSignal } from "@/api/client"
+import { api } from "@/api/client"
 import { useHub } from "@/api/store"
-import type {
-  AgentMode,
-  AgentRun,
-  JobLogLine,
-  WorktreeAgents,
-} from "@/api/types"
+import type { AgentMode, AgentRun, WorktreeAgents } from "@/api/types"
 import { useApi } from "@/api/use-api"
 import { LogView } from "@/components/app/log-view"
+import { useFollowedLog } from "@/components/app/use-followed-log"
 import { Mono } from "@/components/app/page"
 import { StatusDot } from "@/components/app/status"
 import { Button } from "@/components/ui/button"
@@ -305,34 +301,10 @@ export function WorktreeAgent({
   )
 }
 
-/** Follows what the agent says with long polls while it is on screen. */
+/** What the agent says, followed while it is on screen. */
 function AgentLog({ path, running }: { path: string; running: boolean }) {
-  const [lines, setLines] = useState<JobLogLine[]>([])
-  useEffect(() => {
-    const abort = new AbortController()
-    const { signal } = abort
-    let since = 0
-    const loop = async () => {
-      while (!signal.aborted) {
-        try {
-          const r = await withSignal(signal, () =>
-            api.worktreeAgentLogs(path, since, since ? 25 : 0)
-          )
-          if (signal.aborted) return
-          if (r.lines.length) {
-            const add = r.lines.map((l) => ({ ...l, ts: l.at }))
-            setLines((prev) => [...prev, ...add].slice(-3000))
-          }
-          since = Math.max(since, r.seq)
-          if (!since) await new Promise((res) => setTimeout(res, 1000))
-        } catch {
-          if (signal.aborted) return
-          await new Promise((res) => setTimeout(res, 2000))
-        }
-      }
-    }
-    void loop()
-    return () => abort.abort()
-  }, [path])
+  const lines = useFollowedLog(path, (since) =>
+    api.worktreeAgentLogs(path, since, since ? 25 : 0)
+  )
   return <LogView lines={lines} running={running} />
 }

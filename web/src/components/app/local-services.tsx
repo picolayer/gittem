@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
+import { useSearchParams } from "react-router"
 import {
   Loader2Icon,
   PlayIcon,
@@ -7,13 +8,9 @@ import {
   SquareIcon,
 } from "lucide-react"
 
-import { api, withSignal } from "@/api/client"
+import { api } from "@/api/client"
 import { currentProjectId, useHub } from "@/api/store"
-import type {
-  JobLogLine,
-  LocalServiceStatus,
-  LocalServicesView,
-} from "@/api/types"
+import type { LocalServiceStatus, LocalServicesView } from "@/api/types"
 import { useApi } from "@/api/use-api"
 import { DocsLink, Mono, SectionTitle } from "@/components/app/page"
 import { LoadError } from "@/components/app/load-error"
@@ -21,6 +18,14 @@ import { StatusDot } from "@/components/app/status"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { LogView } from "@/components/app/log-view"
+import { useFollowedLog } from "@/components/app/use-followed-log"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { timeAgo } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { showError } from "@/lib/errors"
@@ -46,34 +51,71 @@ const live = (s: LocalServiceStatus["state"]) =>
   s === "stopping" ||
   s === "restarting"
 
-/** This checkout's local services (`gittem.toml`): run, stop, follow output. */
+const folder = (path: string) => path.split("/").at(-1) ?? path
+
+/** A checkout's local services (`gittem.toml`): run, stop, follow output. The address names the
+ * checkout (none: the project's folder) and the service whose output is open. */
 export function LocalServices() {
   const project = useHub(currentProjectId)
+  const [params, setParams] = useSearchParams()
+  const checkout = params.get("checkout") ?? undefined
+  const open = params.get("service")
+  const show = (at: string | undefined, service: string | null) => {
+    const next = new URLSearchParams(params)
+    for (const [k, v] of [
+      ["checkout", at],
+      ["service", service],
+    ] as const) {
+      if (v) next.set(k, v)
+      else next.delete(k)
+    }
+    setParams(next, { replace: true })
+  }
   const version = useHub((s) => s.localServicesVersion)
   const { data, error, reload } = useApi(
-    () => api.localServices(),
-    [project, version]
+    () => api.localServices(checkout),
+    [project, version, checkout]
   )
-  const [open, setOpen] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
 
   if (!data)
     return error ? (
-      <LoadError what="local services" error={error} onRetry={reload} />
+      <div className="flex flex-col items-start gap-2">
+        <LoadError what="local services" error={error} onRetry={reload} />
+        {checkout && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => show(undefined, null)}
+          >
+            Show the project's folder
+          </Button>
+        )}
+      </div>
     ) : null
+  const elsewhere = <Elsewhere v={data} onShow={show} />
+  const select = (
+    <CheckoutSelect value={data.checkout} onChange={(c) => show(c, null)} />
+  )
   if (!data.configured && !data.error)
     return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        No local services declared for this project.
-        <DocsLink path="guide/local-services.md">Add them</DocsLink>
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          {checkout && select}
+          {checkout
+            ? "No local services declared in this checkout."
+            : "No local services declared for this project."}
+          <DocsLink path="guide/local-services.md">Add them</DocsLink>
+        </div>
+        {elsewhere}
       </div>
     )
 
   const act = async (name: string, action: "start" | "stop" | "restart") => {
     setBusy(`${name}:${action}`)
     try {
-      await api.localServiceAction(name, action)
-      if (action !== "stop") setOpen(name)
+      await api.localServiceAction(name, action, checkout)
+      if (action !== "stop") show(checkout, name)
     } catch (e) {
       showError(`Couldn't ${action} ${name}`, e)
     } finally {
@@ -85,7 +127,8 @@ export function LocalServices() {
     <section className="flex flex-col gap-3">
       <SectionTitle
         right={
-          <span className="text-xs text-muted-foreground">
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">
+            {select}
             <Mono>{data.file}</Mono>
           </span>
         }
@@ -195,7 +238,7 @@ export function LocalServices() {
                   variant={open === name ? "secondary" : "ghost"}
                   title="Output"
                   disabled={s.log_lines === 0 && !live(s.state)}
-                  onClick={() => setOpen(open === name ? null : name)}
+                  onClick={() => show(checkout, open === name ? null : name)}
                 >
                   <ScrollTextIcon />
                 </Button>
@@ -203,66 +246,98 @@ export function LocalServices() {
             </div>
             {open === name && (
               <div className="h-72 border-t p-3">
-                <Output key={name} name={name} running={live(s.state)} />
+                <Output
+                  key={`${data.checkout}:${name}`}
+                  name={name}
+                  checkout={data.checkout}
+                  running={live(s.state)}
+                />
               </div>
             )}
           </div>
         ))}
       </div>
-      <Elsewhere v={data} />
+      {elsewhere}
     </section>
   )
 }
 
-function Elsewhere({ v }: { v: LocalServicesView }) {
+/** The project's services in its other checkouts that run, or failed: a click shows them. */
+function Elsewhere({
+  v,
+  onShow,
+}: {
+  v: LocalServicesView
+  onShow: (checkout: string, service: string) => void
+}) {
   if (v.elsewhere.length === 0) return null
   return (
-    <div className="text-xs text-muted-foreground">
-      Also running:{" "}
-      {v.elsewhere.map((s, i) => (
-        <span key={`${s.checkout}:${s.name}`}>
-          {i > 0 && ", "}
-          <span className="font-medium text-foreground">{s.name}</span> in{" "}
-          <Mono>{s.checkout.split("/").slice(-1)[0]}</Mono>
-        </span>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      In other checkouts:
+      {v.elsewhere.map((s) => (
+        <button
+          key={`${s.checkout}:${s.name}`}
+          type="button"
+          title={`Show it, with its output, in ${s.checkout}`}
+          className="flex items-center gap-1.5 hover:text-foreground"
+          onClick={() => onShow(s.checkout, s.name)}
+        >
+          <StatusDot label={null} tone={TONE[s.state]} />
+          <span className="font-medium text-foreground">{s.name}</span>
+          {s.state}
+          {s.exit_code != null && !live(s.state)
+            ? ` (exit ${s.exit_code})`
+            : ""}
+          {" in "}
+          <Mono>{folder(s.checkout)}</Mono>
+        </button>
       ))}
     </div>
   )
 }
 
-/** Follows a service's output with long polls while it is open (keyed by name: a new
- * service starts empty). */
-function Output({ name, running }: { name: string; running: boolean }) {
-  const [lines, setLines] = useState<JobLogLine[]>([])
-  useEffect(() => {
-    const abort = new AbortController()
-    const { signal } = abort
-    let since = 0
-    const loop = async () => {
-      while (!signal.aborted) {
-        try {
-          // `wait` holds the connection: closing the output ends it.
-          const r = await withSignal(signal, () =>
-            api.localServiceLogs(name, since, 25)
-          )
-          if (signal.aborted) return
-          if (r.lines.length) {
-            const add = r.lines.map((l) => ({ ...l, ts: l.at }))
-            setLines((prev) => [...prev, ...add].slice(-3000))
-          }
-          since = Math.max(since, r.seq)
-          if (!since) await new Promise((res) => setTimeout(res, 1000))
-        } catch {
-          if (signal.aborted) return
-          await new Promise((res) => setTimeout(res, 2000))
-        }
-      }
-    }
-    void loop()
-    return () => {
-      abort.abort()
-    }
-  }, [name])
+/** Which of the project's checkouts the services are of. */
+function CheckoutSelect({
+  value,
+  onChange,
+}: {
+  value: string
+  onChange: (checkout: string) => void
+}) {
+  const worktrees = useHub((s) => s.worktrees)
+  const all = Object.values(worktrees).filter((w) => !w.prunable)
+  if (all.length < 2 && all.some((w) => w.path === value)) return null
+  const names = new Map(all.map((w) => [w.path, w.branch ?? folder(w.path)]))
+  if (!names.has(value)) names.set(value, folder(value))
+  return (
+    <Select value={value} onValueChange={(v) => v && onChange(v)}>
+      <SelectTrigger size="sm" aria-label="Checkout">
+        <SelectValue>{(v: string) => names.get(v) ?? folder(v)}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {[...names].map(([path, name]) => (
+          <SelectItem key={path} value={path}>
+            {name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+/** A service's output, followed while it is open. */
+function Output({
+  name,
+  checkout,
+  running,
+}: {
+  name: string
+  checkout: string
+  running: boolean
+}) {
+  const lines = useFollowedLog(`${checkout}:${name}`, (since) =>
+    api.localServiceLogs(name, since, 25, checkout)
+  )
   return (
     <div className={cn("h-full [&>div]:min-h-0")}>
       <LogView lines={lines} running={running} />

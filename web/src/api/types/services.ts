@@ -94,7 +94,7 @@ export interface LocalServicesView {
     def: LocalServiceDef
     status: LocalServiceStatus
   }[]
-  /** Running in the project's other checkouts. */
+  /** Running, or failed, in the project's other checkouts. */
   elsewhere: LocalServiceStatus[]
 }
 

@@ -225,8 +225,11 @@ export const api = {
     request<CodeSummary>(scoped("/api/code/reindex"), { method: "POST" }),
   design: () => request<DesignSystem>(scoped("/api/design")),
   services: () => request<Topology>(scoped("/api/services")),
-  localServices: () =>
-    request<LocalServicesView>(scoped("/api/local-services")),
+  /** Of `checkout`, a worktree's folder, or of the project's own. */
+  localServices: (checkout?: string) =>
+    request<LocalServicesView>(
+      scoped(`/api/local-services${checkout ? `?path=${q(checkout)}` : ""}`)
+    ),
   worktreeLifecycle: () =>
     request<WorktreeLifecycle>(scoped("/api/worktrees/lifecycle")),
   createWorktree: (body: { branch: string; base?: string }) =>
@@ -259,7 +262,7 @@ export const api = {
       body: JSON.stringify({ path }),
     }),
   worktreeAgentLogs: (path: string, since: number, wait: number) =>
-    request<{ lines: LocalServiceLine[]; seq: number }>(
+    request<{ lines: LocalServiceLine[]; seq: number; run: number }>(
       `/api/worktrees/agents/logs?path=${q(path)}&since=${since}&wait=${wait}&last=3000`
     ),
   /** Stop the services gittem started in `path`. */
@@ -286,19 +289,31 @@ export const api = {
     request<WorktreeTemplate>(scoped("/api/worktrees/template"), {
       method: "POST",
     }),
-  localServiceAction: (name: string, action: "start" | "stop" | "restart") =>
+  localServiceAction: (
+    name: string,
+    action: "start" | "stop" | "restart",
+    checkout?: string
+  ) =>
     request<LocalServiceStatus>(
-      scoped(`/api/local-services/${q(name)}/${action}`),
+      scoped(
+        `/api/local-services/${q(name)}/${action}${checkout ? `?path=${q(checkout)}` : ""}`
+      ),
       { method: "POST" }
     ),
-  localServiceLogs: (name: string, since: number, wait = 0) =>
+  localServiceLogs: (
+    name: string,
+    since: number,
+    wait: number,
+    checkout: string
+  ) =>
     request<{
       lines: LocalServiceLine[]
       seq: number
+      run: number
       status: LocalServiceStatus | null
     }>(
       scoped(
-        `/api/local-services/${q(name)}/logs?${since ? `since=${since}&wait=${wait}&last=3000` : "last=500"}`
+        `/api/local-services/${q(name)}/logs?path=${q(checkout)}&${since ? `since=${since}&wait=${wait}&last=3000` : "last=500"}`
       )
     ),
   worktrees: () =>
