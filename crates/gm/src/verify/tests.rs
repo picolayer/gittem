@@ -382,7 +382,7 @@ fn steps_with_side_effects_are_listed_and_left_out() {
     // Nothing that runs has side effects.
     let pat = super::effects::Patterns::new(&[]);
     for s in p.steps.iter().filter(|s| s.skip.is_none()) {
-        assert!(pat.find(s.command.as_deref().unwrap_or(""), &repo.0, &s.dir).is_none(), "{s:?}");
+        assert!(pat.find(s.command.as_deref().unwrap_or(""), &repo.0, &s.dir).0.is_none(), "{s:?}");
     }
     let mut ran = jobs(&p);
     ran.sort();

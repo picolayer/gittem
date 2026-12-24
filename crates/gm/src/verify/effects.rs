@@ -1,8 +1,14 @@
 //! Steps with side effects outside the worktree: cloud CLIs, deploys and publishes, secret
 //! pulls, stopping processes, pushes. `gm verify` leaves them out unless `--allow-side-effects`
-//! is given. A step's own script is read, and so are the repository's scripts, make targets and
-//! package scripts it runs, a few levels down.
+//! is given. A step's own script is read, and so are the repository's scripts, make targets,
+//! package scripts and the recipes of `just`, `mise` and `task` it runs, a few levels down.
 
+mod just;
+mod mise;
+mod runners;
+mod taskfile;
+
+use std::cell::RefCell;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -26,6 +32,37 @@ impl Effect {
         match &self.via {
             Some(v) => format!("{}: `{line}` in {v}", self.what),
             None => format!("{}: `{line}`", self.what),
+        }
+    }
+}
+
+/// The repository a script is read in, and what it runs that couldn't be read.
+struct Look<'a> {
+    root: &'a Path,
+    seen: RefCell<Unread>,
+}
+
+/// What a script runs that wasn't checked for side effects, and why.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Unread {
+    /// A recipe or task of a runner gittem reads, which it couldn't find or read.
+    pub(super) tasks: Vec<String>,
+    /// A runner gittem doesn't read the files of.
+    pub(super) runners: Vec<String>,
+}
+
+impl Look<'_> {
+    fn unread(&self, why: String) {
+        let mut s = self.seen.borrow_mut();
+        if !s.tasks.contains(&why) {
+            s.tasks.push(why);
+        }
+    }
+
+    fn other(&self, why: String) {
+        let mut s = self.seen.borrow_mut();
+        if !s.runners.contains(&why) {
+            s.runners.push(why);
         }
     }
 }
@@ -122,22 +159,28 @@ impl Patterns {
         })
     }
 
-    /// The first side effect of a step's script run in `dir` (repository-relative).
-    pub(super) fn find(&self, script: &str, root: &Path, dir: &str) -> Option<Effect> {
-        self.scan(script, root, dir, None, 0)
+    /// The first side effect of a step's script run in `dir` (repository-relative), and what it
+    /// runs that couldn't be checked.
+    pub(super) fn find(&self, script: &str, root: &Path, dir: &str) -> (Option<Effect>, Unread) {
+        let look = Look { root, seen: RefCell::default() };
+        let found = self.scan(script, &look, dir, None, 0);
+        (found, look.seen.into_inner())
     }
 
-    fn scan(&self, script: &str, root: &Path, dir: &str, via: Option<&str>, depth: usize) -> Option<Effect> {
+    fn scan(&self, script: &str, look: &Look, dir: &str, via: Option<&str>, depth: usize) -> Option<Effect> {
         for line in logical_lines(script) {
             if let Some(what) = self.line(&line) {
                 return Some(Effect { what, line, via: via.map(str::to_string) });
             }
-            if depth >= 3 {
-                continue;
-            }
             for cmd in line.split(['&', '|', ';']).map(str::trim).filter(|c| !c.is_empty()) {
                 let words = words(cmd);
-                if let Some(e) = self.follow(&words, root, dir, depth) {
+                if depth >= 3 {
+                    if words.first().is_some_and(|w| matches!(w.as_str(), "make" | "just" | "task" | "mise")) {
+                        look.unread(format!("`{cmd}`: too many levels down"));
+                    }
+                    continue;
+                }
+                if let Some(e) = self.follow(&words, look, dir, depth) {
                     return Some(e);
                 }
             }
@@ -145,8 +188,10 @@ impl Patterns {
         None
     }
 
-    /// What a command runs from the repository: a make target, a package script, a shell script.
-    fn follow(&self, words: &[String], root: &Path, dir: &str, depth: usize) -> Option<Effect> {
+    /// What a command runs from the repository: a make target, a package script, a recipe or task
+    /// of a runner, a shell script.
+    fn follow(&self, words: &[String], look: &Look, dir: &str, depth: usize) -> Option<Effect> {
+        let root = look.root;
         let mut w: &[String] = words;
         // What runs the command: `sudo`, `timeout 900`, `nice -n 5`, `env A=1`, `if !`, …
         loop {
@@ -193,7 +238,14 @@ impl Patterns {
         let (first, rest) = w.split_first()?;
         let first = first.trim_start_matches("$(").trim_end_matches(')');
         if matches!(first, "make" | "gmake" | "MAKE") {
-            return self.make(rest, root, dir, depth);
+            return self.make(rest, look, dir, depth);
+        }
+        if let Some(inner) = in_environment(first, rest) {
+            let inner: Vec<String> = inner.iter().map(|w| w.to_string()).collect();
+            return self.follow(&inner, look, dir, depth);
+        }
+        if let Some(found) = self.runner(first, rest, look, dir, depth) {
+            return found;
         }
         if matches!(first, "npm" | "pnpm" | "yarn" | "bun") {
             let name = match rest {
@@ -209,13 +261,11 @@ impl Patterns {
             let v: serde_json::Value = serde_json::from_str(&pkg).ok()?;
             let body = v["scripts"][*name].as_str()?;
             let at = format!("the package script `{name}`");
-            return self.scan(body, root, dir, Some(&at), depth + 1);
+            return self.scan(body, look, dir, Some(&at), depth + 1);
         }
         if let Some(py) = python_file(first, rest, root, dir) {
             let text = std::fs::read_to_string(root.join(&py)).ok().filter(|t| t.len() < 400_000)?;
-            let (re, what) = PYTHON.iter().find(|(re, _)| re.is_match(&text))?;
-            let line = text.lines().find(|l| re.is_match(l)).unwrap_or("").trim().to_string();
-            return Some(Effect { what: what.to_string(), line, via: Some(py.to_string_lossy().into_owned()) });
+            return python_effect(&text, &py.to_string_lossy());
         }
         let file = match (first, rest) {
             ("bash" | "sh" | "zsh" | "source" | ".", [f, ..]) if !f.starts_with('-') => *f,
@@ -224,11 +274,15 @@ impl Patterns {
         };
         let rel = Path::new(dir).join(file.trim_start_matches("./"));
         let text = std::fs::read_to_string(root.join(&rel)).ok().filter(|t| t.len() < 200_000)?;
+        if file.ends_with(".py") || runners::python_shebang(&text) {
+            return python_effect(&text, &rel.to_string_lossy());
+        }
         // It runs where the step runs, not where it's kept.
-        self.scan(&text, root, dir, Some(&rel.to_string_lossy()), depth + 1)
+        self.scan(&text, look, dir, Some(&rel.to_string_lossy()), depth + 1)
     }
 
-    fn make(&self, args: &[&str], root: &Path, dir: &str, depth: usize) -> Option<Effect> {
+    fn make(&self, args: &[&str], look: &Look, dir: &str, depth: usize) -> Option<Effect> {
+        let root = look.root;
         let mut dir = dir.to_string();
         let mut file = None;
         let mut targets = Vec::new();
@@ -243,10 +297,12 @@ impl Patterns {
                         it.next();
                     }
                 }
-                a if a.starts_with('-') || is_assignment(a) => {}
+                // `test-flags=` is a variable too: only a shell is strict about its name.
+                a if a.starts_with('-') || a.contains('=') => {}
                 t => targets.push(t.to_string()),
             }
         }
+        let named = targets.first().cloned();
         let mk = match file {
             Some(f) => Path::new(&dir).join(f),
             None => {
@@ -257,8 +313,13 @@ impl Patterns {
                     .flatten()
                     .map(|e| e.file_name().to_string_lossy().into_owned())
                     .collect();
-                let name =
-                    ["GNUmakefile", "makefile", "Makefile"].into_iter().find(|f| names.iter().any(|n| n == f))?;
+                let found = ["GNUmakefile", "makefile", "Makefile"].into_iter().find(|f| names.iter().any(|n| n == f));
+                let Some(name) = found else {
+                    if let Some(t) = named {
+                        look.unread(format!("`make {t}`: no Makefile here"));
+                    }
+                    return None;
+                };
                 Path::new(&dir).join(name)
             }
         };
@@ -274,10 +335,17 @@ impl Patterns {
                 continue;
             }
             seen.push(t.clone());
-            let Some((prereqs, recipe)) = rules.rule(&t) else { continue };
+            let Some((prereqs, recipe)) = rules.rule(&t) else {
+                // A prerequisite without a rule is a file; a target without one is in a file the
+                // Makefile includes, or isn't there.
+                if d == 0 {
+                    look.unread(format!("`make {t}`: no rule for it in {}", mk.to_string_lossy()));
+                }
+                continue;
+            };
             let at = format!("make {t} ({})", mk.to_string_lossy());
             let body = recipe.join("\n").replace("$(MAKE)", "make").replace("${MAKE}", "make");
-            if let Some(e) = self.scan(&body, root, &dir, Some(&at), depth + 1) {
+            if let Some(e) = self.scan(&body, look, &dir, Some(&at), depth + 1) {
                 return Some(e);
             }
             if d < 3 {
@@ -306,6 +374,25 @@ static PYTHON: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     .map(|(p, w)| (Regex::new(p).unwrap(), w))
     .collect()
 });
+
+/// The first side effect in a Python script's source, read at `at`.
+fn python_effect(text: &str, at: &str) -> Option<Effect> {
+    let (re, what) = PYTHON.iter().find(|(re, _)| re.is_match(text))?;
+    let line = text.lines().find(|l| re.is_match(l)).unwrap_or("").trim().to_string();
+    Some(Effect { what: what.to_string(), line, via: Some(at.to_string()) })
+}
+
+/// The command `uv run …` or `mise exec -- …` runs in an environment, when it isn't Python
+/// itself (`python_file` reads that).
+fn in_environment<'a>(first: &str, rest: &'a [&'a str]) -> Option<&'a [&'a str]> {
+    let inner = match (first, rest) {
+        ("mise", ["exec" | "x", ..]) => rest.iter().position(|a| *a == "--").map(|i| &rest[i + 1..])?,
+        ("uv" | "poetry" | "pipenv" | "pdm" | "hatch", ["run", inner @ ..]) => inner,
+        _ => return None,
+    };
+    let known = inner.first().is_some_and(|w| !w.starts_with('-') && !w.starts_with("python") && *w != "py");
+    known.then_some(inner)
+}
 
 /// The repository's Python file a command runs: `python x.py`, `uv run python -m pkg.mod`, …
 fn python_file(first: &str, rest: &[&str], root: &Path, dir: &str) -> Option<std::path::PathBuf> {
@@ -537,87 +624,4 @@ fn expand(s: &str, vars: &std::collections::HashMap<String, String>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn side_effects_in_commands() {
-        let p = Patterns::new(&[]);
-        let what = |s: &str| p.find(s, Path::new("/nonexistent"), "").map(|e| e.what);
-        assert_eq!(what("aws ecr put-lifecycle-policy --repository-name x").as_deref(), Some("calls a cloud CLI"));
-        assert_eq!(what("npx cdk@2.100.0 gc --action full").as_deref(), Some("calls a cloud CLI"));
-        assert_eq!(what("pnpm cdk diff").as_deref(), Some("calls a cloud CLI"));
-        assert_eq!(what("terraform apply -auto-approve").as_deref(), Some("calls a cloud CLI"));
-        assert_eq!(what("terraform fmt -check"), None);
-        assert_eq!(what("kubectl apply -f k8s/").as_deref(), Some("talks to a Kubernetes cluster"));
-        assert_eq!(what("pkill -f \"vite preview\" || true").as_deref(), Some("stops processes on this machine"));
-        assert_eq!(what("kill $(lsof -t -i:3000)").as_deref(), Some("stops processes on this machine"));
-        assert_eq!(what("server & PID=$!\nkill $PID"), None, "its own background process");
-        assert_eq!(what("make secrets-fetch-dev").as_deref(), Some("pulls secrets"));
-        assert_eq!(what("uv run app env pull --stage dev").as_deref(), Some("pulls secrets"));
-        assert_eq!(what("git push origin HEAD").as_deref(), Some("pushes to a remote"));
-        assert_eq!(what("echo \"next: aws deploy\"\nruff check ."), None, "messages aren't commands");
-        assert_eq!(what("# aws s3 sync\nruff check ."), None);
-        assert_eq!(what("cargo test --workspace"), None);
-        assert_eq!(what("pytest tests/aws_test.py"), None);
-        assert_eq!(what("ruff check src/deploy/ tests/deploy"), None);
-        assert_eq!(what("make deploy").as_deref(), Some("deploys"));
-        assert_eq!(what("npm run deploy:prod").as_deref(), Some("deploys"));
-        assert_eq!(what("./scripts/deploy.sh staging").as_deref(), Some("deploys"));
-        assert_eq!(what("bash scripts/deploy-preview.sh").as_deref(), Some("deploys"));
-        assert_eq!(what("make cdk-diff"), None, "a make target named cdk-…, with no Makefile here");
-        assert_eq!(what("kubectl kustomize overlays/dev"), None);
-        assert_eq!(what("helm lint charts/app"), None);
-        assert_eq!(what("vercel pull --yes --environment=preview").as_deref(), Some("pulls secrets"));
-        assert_eq!(
-            what("curl -fsS -X POST https://hooks.example.com/x -d @body.json").as_deref(),
-            Some("sends data to a web service")
-        );
-        assert_eq!(what("curl -fsS -X POST http://localhost:8080/health"), None, "a server the step started");
-        assert_eq!(what("curl -fsSL https://example.com/install.sh -o install.sh"), None);
-        let own = Patterns::new(&[r"\binternal-sync\b".to_string()]);
-        assert!(own.find("internal-sync --all", Path::new("/x"), "").unwrap().what.contains("side_effects"));
-    }
-
-    #[test]
-    fn side_effects_through_scripts_and_make() {
-        let d = std::env::temp_dir().join(format!("gm-effects-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(d.join("scripts/ci")).unwrap();
-        std::fs::write(
-            d.join("scripts/ci/retention.sh"),
-            "#!/bin/sh\nset -e\n# Apply the policy\naws ecr put-lifecycle-policy --repository-name \"$1\"\n",
-        )
-        .unwrap();
-        std::fs::write(d.join("scripts/ci/lint.sh"), "ruff check .\n").unwrap();
-        std::fs::write(
-            d.join("Makefile"),
-            "STAGES = dev\n.PHONY: check diff\ncheck: lint ## lint\n\truff check .\nlint:\n\tbash scripts/ci/lint.sh\ndiff: synth-$(STAGES)\nsynth-%:\n\t$(MAKE) cdk-$*\ncdk-dev:\n\t@npx cdk diff --all\n",
-        )
-        .unwrap();
-        std::fs::write(d.join("package.json"), r#"{"scripts":{"ship":"wrangler deploy","test":"vitest"}}"#).unwrap();
-        std::fs::write(
-            d.join("scripts/ci/notify.py"),
-            "import boto3\n\ndef main():\n    boto3.client(\"sqs\").send_message(QueueUrl=q, MessageBody=b)\n",
-        )
-        .unwrap();
-        std::fs::write(d.join("scripts/ci/scope.py"), "import json, sys\nprint(json.dumps(sys.argv))\n").unwrap();
-        let p = Patterns::new(&[]);
-        let e = p.find("scripts/ci/retention.sh apply", &d, "").unwrap();
-        assert_eq!(e.what, "calls a cloud CLI");
-        assert_eq!(e.via.as_deref(), Some("scripts/ci/retention.sh"));
-        assert!(p.find("bash scripts/ci/lint.sh", &d, "").is_none());
-        assert!(p.find("make -j4 check", &d, "").is_none());
-        let e = p.find("if [[ x == y ]]; then\n  timeout 900 make diff || echo slow\nfi", &d, "").unwrap();
-        assert!(e.via.as_deref().unwrap().starts_with("make cdk-dev"));
-        let e = p.find("make diff", &d, "").unwrap();
-        assert_eq!(e.what, "calls a cloud CLI");
-        assert!(e.via.unwrap().starts_with("make cdk-dev"));
-        assert_eq!(p.find("pnpm ship", &d, "").map(|e| e.what).as_deref(), Some("deploys"));
-        assert!(p.find("pnpm test", &d, "").is_none());
-        let e = p.find("git diff --name-only | uv run python -m scripts.ci.notify --pr 1", &d, "").unwrap();
-        assert_eq!((e.what.as_str(), e.via.as_deref()), ("calls a cloud API (boto3)", Some("scripts/ci/notify.py")));
-        assert!(p.find("python3 scripts/ci/scope.py a b", &d, "").is_none());
-        let _ = std::fs::remove_dir_all(&d);
-    }
-}
+mod tests;

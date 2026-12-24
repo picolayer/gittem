@@ -288,10 +288,24 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
         && let Some(cmd) = s.command.clone()
     {
         let names = format!("{} {}", j.job, label).to_lowercase();
-        let effect = cx.effects.find(&cmd, cx.root, &s.dir).map(|e| e.describe()).or_else(|| {
+        let (found, unread) = cx.effects.find(&cmd, cx.root, &s.dir);
+        let effect = found.map(|e| e.describe()).or_else(|| {
             (matches!(s.kind, "run" | "build") && (names.contains("publish") || names.contains("deploy")))
                 .then(|| "publishes or deploys, by its name".to_string())
         });
+        // A check or a test with a runner of its own (`nx lint`) is what it says; anything else
+        // could be a deploy.
+        let mut unread_why = unread.tasks;
+        if s.kind == "run" {
+            unread_why.extend(unread.runners);
+        }
+        if effect.is_none() && !unread_why.is_empty() {
+            let why = format!("not checked for side effects: {}", unread_why.join("; "));
+            s.note = Some(match s.note.take() {
+                Some(prev) => format!("{prev}; {why}"),
+                None => why,
+            });
+        }
         if let Some(what) = effect {
             plan.side_effects.push(SideEffect {
                 workflow: s.workflow.clone(),
