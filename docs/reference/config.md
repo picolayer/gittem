@@ -8,7 +8,7 @@ gittem's settings are in two files, both called `gittem.toml`: one the repositor
 |---|---|---|
 | [`~/.config/gittem/gittem.toml`](#your-settings) | Yours, on this machine | The hub's memory, resources, compile caches |
 
-The repository's file can be in either place, not both: with two of them gittem stops and says to keep one. `gm config` shows which files there are, the sections they have, and what in them nothing reads, such as a section with a typo.
+The repository's file can be in either place, not both: with two of them gittem stops and says to keep one. `gm config` shows which files there are, the sections they have, and what in them isn't used: a section or key gm doesn't know, or a value that isn't allowed, each with its line and the name it's probably meant to be.
 
 ### From an older gittem
 
@@ -93,7 +93,8 @@ The data folder is `$GITTEM_HOME`, or `~/.gittem` when it isn't set (see [enviro
 | An extension, for everyone | The checkout, when that content is what a person trusted last; else the default branch on `origin`, when a person trusted that one |
 
 - A mistake in the file's TOML never counts as "no settings": secrets for agents are refused, CI runs every job, and `gm check` reports the line.
-- Sections differ in how strict they are. Some stop with an error on an unknown key, so a typo can't turn into a silent default. Others ignore what they don't know. Each section below says which. A top-level section nothing reads is named by `gm config` and `gm check`.
+- A section or key gm doesn't know, and a value that isn't allowed, are never passed over in silence. `gm config`, `gm check`, `check_changes` and **Agent context → Checks** name each with its line and the nearest name gm knows, or the version of gm that is running, in case it's from a newer one. This goes for the old files too.
+- What a command then does depends on the section. Some stop with an error, so a typo can't turn into a default. The others go on with the defaults, and a command run in a shell says so on stderr. Each section below says which.
 
 ## gittem.toml
 
@@ -103,22 +104,22 @@ Each section is read on its own by the commands that use it, and ignored by the 
 
 | Section | Read by | Unknown keys | When it doesn't parse |
 |---|---|---|---|
-| [`[tools]`](#tools) | `gm tools`, `gm up`, `gm diag`, `gm coverage`, `diagnostics`, `coverage`, the hub | ignored | the configured tools are ignored; detected and default tools are used |
+| [`[tools]`](#tools) | `gm tools`, `gm up`, `gm diag`, `gm coverage`, `diagnostics`, `coverage`, the hub | named, not used | detected and default tools are used, and it says so |
 | [`diagnostics`](#diagnostics-and-coverage) | the hub | — | read as a line, see below |
 | [`coverage`](#diagnostics-and-coverage) | the hub | — | read as a line, see below |
-| [`[branches]`](#branches) | `gm base`, every command that measures a change, the hub's background fetch, session-start context | ignored | defaults |
-| [`[deps]`](#deps) | `gm deps`, the hub's dependency views | ignored | defaults |
-| [`[design]`](#design) | `gm design`, `design_system` | ignored | defaults |
+| [`[branches]`](#branches) | `gm base`, every command that measures a change, the hub's background fetch, session-start context | named, not used | defaults, and it says so |
+| [`[deps]`](#deps) | `gm deps`, the hub's dependency views | named, not used | defaults, and it says so |
+| [`[design]`](#design) | `gm design`, `design_system` | named, not used | defaults, and it says so |
 | [`[release]`](#release) | `gm changelog release` | error | the command stops with an error |
-| [`[context]`](#context) | the context engine (agent hooks, `gm context`) | ignored | defaults |
-| [`[feedback]`](#feedback) | `gm feedback issue`, the Feedback tab | ignored | gittem's own tracker |
-| [`[verify]`](#verify) | `gm verify`, `verify` | ignored | defaults |
+| [`[context]`](#context) | the context engine (agent hooks, `gm context`) | named, not used | defaults, and it says so |
+| [`[feedback]`](#feedback) | `gm feedback issue`, the Feedback tab | named, not used | gittem's own tracker |
+| [`[verify]`](#verify) | `gm verify`, `verify` | error | nothing is planned or run, and the answer says why |
 | [`[ci]`](#ci) | `gm ci check`, `gm ci verified`, `ci` | error | no exception applies, CI skips nothing, and the answer says so |
 | [`[ready]`](#ready) | `gm wait --until ready`, `ready` and `not_ready` events | error | defaults, and the readiness summary says why |
-| [`[explore]`](#explore) | `gm explore`, `explore` | error | defaults, silently |
-| [`[topology]`](#topology) | `gm index --services`, `services`, `explore` | error | defaults, silently |
-| [`[build_cache]`](#build_cache) | what gittem runs: worktree steps, services, jobs, agents, `gm run` | ignored | defaults |
-| [`[test]`](#test) | `gm test --affected`, `detect_changes` | ignored | defaults |
+| [`[explore]`](#explore) | `gm explore`, `explore` | error | defaults, and it says so |
+| [`[topology]`](#topology) | `gm index --services`, `services`, `explore` | error | defaults, and it says so |
+| [`[build_cache]`](#build_cache) | what gittem runs: worktree steps, services, jobs, agents, `gm run` | named, not used | defaults, and it says so |
+| [`[test]`](#test) | `gm test --affected`, `detect_changes` | named, not used | defaults, and it says so |
 | [`[[checks]]`](#checks) | `gm check`, `check_changes`, `gm verify`, the hub | error | the error, with its line |
 | [`[worktrees]`](#worktrees) | `gm worktree`, the hub | error | the command stops with an error |
 | [`[generate]`](#generate) | `gm generate`, `gm check`, `gm worktree` | error | the command stops with an error |
@@ -126,8 +127,8 @@ Each section is read on its own by the commands that use it, and ignored by the 
 | [`[secrets]`](#secrets) | `gm secrets`, `gm run`, services and jobs with a stage | [see there](#secrets) | no secrets for agents |
 | [`[[quarantine]]`](#quarantine) | `gm verify`, `gm ci quarantined`, `gm ci`, `ci_failure`, `ci_failed` events | error | nothing is quarantined, and the answer says so |
 | [`[licenses]`](#licenses) | `gm deps`, the hub's dependency views | error | `gm deps` stops with an error |
-| [`[docs]`](#docs) | `gm docs`, `architecture_docs`, the context engine | ignored | defaults |
-| [`[changelog]`](#changelog) | `gm changelog diff`, `gm changelog check`, `changelog` | ignored | defaults |
+| [`[docs]`](#docs) | `gm docs`, `architecture_docs`, the context engine | named, not used | defaults, and it says so |
+| [`[changelog]`](#changelog) | `gm changelog diff`, `gm changelog check`, `changelog` | named, not used | defaults, and it says so |
 
 `name`, `origin`, `default_branch` and `tests` at the top describe the project for people. No command reads them. To set the default branch, use [`default` under `[branches]`](#branches). For what agents may use of [secrets](#secrets) and [extensions](../guide/extensions.md), it counts as merged on `origin`, not as in the checkout.
 
@@ -233,7 +234,7 @@ The tool for each language and job: type checking, linting, formatting, tests an
 
 - A job takes the configured tool, else a tool the repository's manifests mention, else the default. A default applies only when the repository has that language's project file.
 - `off` turns a job off for that language.
-- A name that isn't in the table, or belongs to another language or job, is ignored for that job.
+- A name that isn't in the table, or belongs to another language or job, isn't used, and `gm config` names it.
 - `gm up` adds the section only when there is none, so your edits are kept.
 - `gm tools` shows the result, and for each tool whether it is `configured`, `detected` or a `default`.
 
@@ -264,6 +265,7 @@ What a change is measured against, and which long-lived branches the hub keeps c
 | `keep_current` | list of branch names | `main`, `master`, `develop`, `dev`, `staging`, those the remote has | Long-lived branches besides the default branch. On one of these, the base is its remote copy |
 | `fetch` | bool | `true` | Whether the hub fetches these branches in the background. `GITTEM_FETCH=off` turns it off everywhere |
 | `every` | integer, seconds | `300` | Time between fetches. Values under 30 count as 30 |
+| `checks_base` | branch or commit | the base branch | What `gm check` measures the change against, when it should always be the same one |
 | `rebase_after_commits` | integer | `30` | Advise a rebase when the branch is this many commits behind |
 | `rebase_after_days` | integer | `3` | …or when the oldest commit it is missing is this many days old |
 | `instructions` | list of git pathspecs | `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` in any folder, `.claude/rules`, `.claude/skills`, `.claude/agents`, `.claude/commands`, `.cursor/rules`, `.github/copilot-instructions.md`, `.github/instructions` | Agent instruction files. When the base changed one since the branch parted from it, the session is told which, and how to read the current version |
@@ -323,6 +325,8 @@ Where a [report about gittem](../guide/feedback.md#make-an-issue-of-one) goes wh
 | `undecided_jobs` | `run` or `skip` | `run` | CI jobs whose condition only CI can work out (a script's outputs, repository variables): run them here, or skip them |
 | `side_effects` | list of regular expressions | none | More commands with side effects, on top of gittem's own. Steps that match are left out unless `gm verify --allow-side-effects` |
 | `services` | bool | `false` | Run jobs that declare `services:` when each service's port is open on this machine. Off by default, because such jobs often write to the databases they find |
+
+These settings say what must not run, so with a mistake in them, or in the file's TOML, `gm verify` plans and runs nothing and says which line to fix.
 
 Used by [`gm verify`](cli.md#gm-verify) and the `verify` tool.
 
@@ -397,7 +401,7 @@ Unknown keys, in `[ready]` or in a reviewer, make the whole section fall back to
 | `apps` | list of globs | the folders of package manifests | Folders that are apps or packages of their own |
 | `test_infrastructure` | list of globs | conftest files and the non-test files in test folders | Test files that are machinery (helpers, builders, fixtures), not tests |
 
-Unknown keys make the section fall back to the defaults without a message. Used by [`gm explore`](cli.md#gm-explore) and `explore`.
+With an unknown key the defaults count, and `gm explore` says so on stderr. Used by [`gm explore`](cli.md#gm-explore) and `explore`.
 
 ### topology
 
@@ -415,7 +419,7 @@ Each deployable:
 | `declared` | glob | none | Files that each declare one deployable. The part of the file name the `*` matches is its name |
 | `entry` | string | required | The file that holds its code. `{name}` stands for the name |
 
-An entry with neither `name` nor `declared` is skipped. Unknown keys make the section fall back to the defaults without a message. Used by [`gm index --services`](cli.md#gm-index), `services` and `explore`.
+An entry with neither `name` nor `declared` is skipped. With an unknown key the defaults count, and `gm index` says so on stderr. Used by [`gm index --services`](cli.md#gm-index), `services` and `explore`.
 
 ### test
 
@@ -624,7 +628,7 @@ Read by [`gm services`](cli.md#gm-services), `local_services`, `GET /api/local-s
 
 ### secrets
 
-The secrets policy: where secrets come from, how their names map to variables, and what agents may use. It holds no values. An unknown key at the top level stops agents, who get no secrets until it is fixed, and gives people a warning with the nearest known key. Unknown keys under `agents`, and patterns that can't match, are errors for everyone. Inside the other sections, unknown keys are ignored. The [secrets guide](../guide/secrets.md) explains the rules for agents.
+The secrets policy: where secrets come from, how their names map to variables, and what agents may use. It holds no values. An unknown key at the top level stops agents, who get no secrets until it is fixed, and gives people a warning with the nearest known key. Unknown keys under `agents`, and patterns that can't match, are errors for everyone. Unknown keys inside the other sections are named by `gm check` and not used. The [secrets guide](../guide/secrets.md) explains the rules for agents.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -742,7 +746,7 @@ The [codebase guide](../guide/codebase.md#licenses) explains the checks.
 
 ### docs
 
-Which Markdown files are architecture docs, for [`gm docs`](cli.md#gm-docs) and `architecture_docs`. Unknown keys are ignored; a mistake gives the defaults.
+Which Markdown files are architecture docs, for [`gm docs`](cli.md#gm-docs) and `architecture_docs`. A mistake gives the defaults, and `gm docs` says so on stderr.
 
 ```toml
 # gittem.toml
@@ -758,7 +762,7 @@ records = ["architecture/history/**"]
 
 ### changelog
 
-Which folders are libraries and which are applications, where the manifests don't say, so `gm changelog diff` and `gm changelog check` know what counts as a public API. Unknown keys are ignored; a mistake gives the defaults.
+Which folders are libraries and which are applications, where the manifests don't say, so `gm changelog diff` and `gm changelog check` know what counts as a public API. A mistake gives the defaults, and the command says so on stderr.
 
 ```toml
 # gittem.toml
@@ -819,7 +823,7 @@ Payments that time out are retried once before the order fails.
 | `breaking` | bool | unset | `true`: it breaks callers (a major bump; minor before 1.0). `false`: a public signature changed but callers keep working. Unset: nobody said |
 | `scope` | string | none | The package, app or area, in a monorepo |
 
-The text after the front matter is required. Other front-matter keys are ignored, and so are hidden files. A file that doesn't parse is reported with its name.
+The text after the front matter is required. Other front-matter keys are errors. Hidden files are ignored. A file that doesn't parse is reported with its name.
 
 - `gm changelog add` and the `changelog` tool write an entry named after the branch (for example `fix-retry-payment.md`), with `-2`, `-3` added when the name is taken.
 - `gm changelog check`, `pending` and the context engine read them.

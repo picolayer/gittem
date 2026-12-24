@@ -129,6 +129,19 @@ async fn run() -> anyhow::Result<()> {
         .with_writer(std::io::stderr)
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| level.into()))
         .init();
+    // `gm check` and `gm config` list what's wrong with the settings themselves; the hub, `gm mcp`
+    // and hooks have nobody reading their stderr.
+    if !matches!(
+        cli.cmd,
+        Cmd::Check { .. }
+            | Cmd::Config { .. }
+            | Cmd::Hub { .. }
+            | Cmd::Mcp { .. }
+            | Cmd::Node { .. }
+            | Cmd::Context { .. }
+    ) {
+        config::say_problems();
+    }
     match cli.cmd {
         Cmd::Init { path, name, hub, token, no_hub, json } => {
             let (created, report) = onboard::init(&path, name, &onboard::hub_target(hub, token, no_hub)).await?;

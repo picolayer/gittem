@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 use serde_yaml_ng::Value as Yaml;
 
 use super::convert::{At, Doc, Step, key};
-use super::{FILE, NESTED, PROJECT, REPO_KEYS, Section, USER, USER_KEYS};
+use super::known::sections as all_sections;
+use super::{FILE, NESTED, PROJECT, Section, USER, USER_KEYS};
 
 /// The settings files of a checkout and of this machine, for the hub and the command line.
 pub fn view(root: &Path, home: &Path) -> Value {
@@ -18,7 +19,7 @@ pub fn view(root: &Path, home: &Path) -> Value {
     let mut sections: Vec<String> = Vec::new();
     match &own {
         Ok(Some((name, text))) => match super::parsed(name, text) {
-            Ok(t) => sections = REPO_KEYS.iter().filter(|k| t.contains_key(**k)).map(|k| k.to_string()).collect(),
+            Ok(t) => sections = all_sections().iter().filter(|k| t.contains_key(**k)).map(|k| k.to_string()).collect(),
             Err(e) => problems.push(e),
         },
         Ok(None) => {}
@@ -27,7 +28,8 @@ pub fn view(root: &Path, home: &Path) -> Value {
     let old: Vec<&str> = old_files(root);
     for (s, f) in Section::REPO.iter().map(|s| (s, s.old())).filter(|(s, f)| old.contains(f) && **s != Section::Keys) {
         let text = std::fs::read_to_string(root.join(f)).map_err(|e| e.to_string());
-        problems.extend(read(text.map(Some)).err().map(|e| format!("{f}: {e}")));
+        let bad = read(text.map(Some)).err().map(|e| format!("{f}: {e}"));
+        problems.extend(bad.filter(|e| !problems.contains(e)));
         // With both, the new one counts.
         if own.is_ok()
             && !matches!(s, Section::Checks)
@@ -235,7 +237,7 @@ pub fn migrate(root: &Path, nested: bool, dry_run: bool) -> Result<Option<Moved>
     let kind = |f: &str| Section::REPO.iter().copied().find(|s| s.old() == f);
     let old =
         from.iter().map(|f| Ok((kind(f), *f, std::fs::read_to_string(root.join(f)).map_err(|e| format!("{f}: {e}"))?)));
-    let text = build(&old.collect::<Result<Vec<_>, String>>()?, REPO_KEYS)?;
+    let text = build(&old.collect::<Result<Vec<_>, String>>()?, &all_sections())?;
     let name = if nested { NESTED } else { FILE };
     if !dry_run {
         super::write(root, name, &text)?;
@@ -276,7 +278,7 @@ pub fn migrate_user(home: &Path, dry_run: bool) -> Result<Option<Moved>, String>
 
 /// A policy or another section written as YAML, as TOML to put in the file.
 pub fn as_toml(s: Section, yaml: &str) -> Result<String, String> {
-    build(&[(Some(s), s.old(), yaml.to_string())], REPO_KEYS)
+    build(&[(Some(s), s.old(), yaml.to_string())], &all_sections())
 }
 
 #[derive(clap::Subcommand)]

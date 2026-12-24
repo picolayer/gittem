@@ -68,7 +68,8 @@ fn switches_and_unknown_sections() {
     assert!(switch(&t.0, "diagnostics", "off"));
     assert!(!switch(&t.0, "coverage", "track"), "in a table it's something else");
     let u = unread(&t.0);
-    assert_eq!(u.len(), 1);
+    assert_eq!(u.len(), 2);
+    assert!(u[1].contains("line 4: `coverage` isn't a setting of `verify`"), "{u:?}");
     assert!(u[0].contains("`coverge`") && u[0].contains("did you mean `coverage`?"), "{u:?}");
 }
 
@@ -139,7 +140,8 @@ fn old_files_move_with_their_comments() {
     assert!(after.path == FILE && after.base == before.base);
     let ids = |c: &crate::checks::Config| c.checks.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
     assert_eq!(ids(&after), ids(&before));
-    assert!(unread(&t.0).is_empty());
+    let u = unread(&t.0);
+    assert!(u.len() == 1 && u[0].contains("`release.files` takes a list of text"), "{u:?}");
     assert!(migrate(&t.0, false, false).unwrap().is_none(), "nothing is left to move");
 }
 
@@ -191,5 +193,143 @@ fn strings_are_quoted_so_that_they_read_back() {
     ] {
         let t: toml::Table = format!("a = {}", quoted(s)).parse().unwrap_or_else(|e| panic!("{s:?}: {e}"));
         assert_eq!(t["a"].as_str(), Some(s));
+    }
+}
+
+/// One setting of every section, written right and with a typo or a value that isn't allowed:
+/// (section, right, wrong, what the problem says).
+const CASES: &[(&str, &str, &str, &str)] = &[
+    ("tools", "python = { lint = 'ruff' }", "python = { lnt = 'ruff' }", "did you mean `lint`?"),
+    ("tools", "rust = { lint = 'off' }", "rust = { lint = 'eslint' }", "takes `clippy` or `off`, not `eslint`"),
+    ("branches", "default = 'develop'", "defualt = 'develop'", "did you mean `default`?"),
+    ("branches", "fetch = false", "fetch = 'no'", "`branches.fetch` takes true or false, not `no`"),
+    ("context", "hints = 'exact'", "hints = 'exat'", "takes `default` or `exact` or `off`"),
+    ("test", "commands = { web = 'x' }", "comands = { web = 'x' }", "did you mean `commands`?"),
+    ("verify", "side_effects = ['seed']", "side_effect = ['seed']", "did you mean `side_effects`?"),
+    ("verify", "side_effects = ['seed']", "side_effects = ['see[d']", "isn't a regular expression"),
+    ("ready", "checks = 'all'", "cheks = 'all'", "did you mean `checks`?"),
+    ("ready", "reviewers = [{ login = 'a' }]", "reviewers = [{ login = 'a', draft = true }]", "`drafts`?"),
+    ("ci", "verified_skips = ['main']", "verified_skip = ['main']", "`verified_skips`?"),
+    ("worktrees", "copy = ['.env']", "copy = '.env'", "`worktrees.copy` takes a list, not `.env`"),
+    ("generate", "skip = ['buf']", "skipp = ['buf']", "`skip`?"),
+    ("services", "api = { run = 'x' }", "api = { run = 'x', prot = 1 }", "`prot` isn't a setting of `services.api`"),
+    ("secrets", "agents = { deny = ['A'] }", "agents = { dent = ['A'] }", "`deny`?"),
+    ("build_cache", "sccache = true", "scache = true", "`sccache`?"),
+    ("explore", "apps = ['a']", "app = ['a']", "`apps`?"),
+    ("topology", "deployables = [{ entry = 'a' }]", "deployables = [{ entri = 'a' }]", "`entry`?"),
+    ("deps", "prototypes = ['a']", "prototype = ['a']", "`prototypes`?"),
+    ("licenses", "allow = ['MIT']", "alow = ['MIT']", "`allow`?"),
+    ("design", "theme = ['a']", "them = ['a']", "`theme`?"),
+    ("docs", "files = ['a.md']", "file = ['a.md']", "`files`?"),
+    ("changelog", "libraries = ['a']", "library = ['a']", "`libraries`?"),
+    ("release", "tag = 'v{version}'", "tags = 'v{version}'", "`tag`?"),
+    ("feedback", "tracker = 'a/b'", "traker = 'a/b'", "`tracker`?"),
+];
+
+#[test]
+fn a_mistake_in_any_section_is_named_with_its_line() {
+    let t = Tmp::new("every", &[]);
+    for (section, right, wrong, says) in CASES {
+        t.write(FILE, &format!("# settings\n[{section}]\n{right}\n"));
+        assert_eq!(unread(&t.0), Vec::<String>::new(), "{section}: {right}");
+        t.write(FILE, &format!("# settings\n[{section}]\n{wrong}\n"));
+        let u = unread(&t.0);
+        assert!(u.len() == 1 && u[0].starts_with("gittem.toml line 3: ") && u[0].contains(says), "{section}: {u:?}");
+        assert_eq!(problems_of(&t.0, section), u);
+        assert!(problems_of(&t.0, "name").is_empty());
+    }
+    // `checks` has a reader of its own; the rest are the sections above and what nothing reads.
+    let covered = |k: &&str| CASES.iter().any(|(s, ..)| s == k);
+    let left: Vec<&str> = known::sections().into_iter().filter(|k| !covered(k)).collect();
+    assert_eq!(left, ["name", "default_branch", "origin", "tests", "diagnostics", "coverage", "checks", "quarantine"]);
+    t.write(FILE, "[[quarantine]]\ntest = 'a'\nowner = 'b'\n\n[[quarantine]]\ntest = 'c'\nowners = 'b'\n");
+    assert_eq!(unread(&t.0), ["gittem.toml line 7: `owners` isn't a setting of `quarantine`, did you mean `owner`?"]);
+    // A section that isn't there under another name is about that section.
+    t.write(FILE, "[branch]\ndefault = 'develop'\n[telepathy]\n");
+    let u = unread(&t.0);
+    assert!(u[0].contains("line 1: `branch` isn't a section gm knows, did you mean `branches`?"), "{u:?}");
+    assert!(u[1].ends_with(&format!("`telepathy` isn't a section gm knows (this is gm {})", crate::VERSION)), "{u:?}");
+    assert_eq!(problems_of(&t.0, "branches"), u[..1]);
+    assert!(problems_of(&t.0, "verify").is_empty());
+}
+
+#[test]
+fn old_files_are_read_for_mistakes_too() {
+    let t = Tmp::new("old", &[]);
+    for (section, right, wrong, says) in CASES {
+        let yaml = |line: &str| {
+            let v: toml::Table = line.parse().unwrap();
+            serde_yaml_ng::to_string(&mapping(&v)).unwrap()
+        };
+        let own = Section::REPO.into_iter().find(|s| s.key() == Some(section));
+        let at = own.map_or(PROJECT, Section::old);
+        let write = |line: &str| {
+            let y = yaml(line);
+            t.write(
+                at,
+                &match (own, *section) {
+                    (Some(_), "services") => format!("version: 1\nservices:\n  {}", y.replace('\n', "\n  ")),
+                    (Some(_), "docs") => y.replace("files:", "docs:"),
+                    (Some(_), _) => y,
+                    (None, _) => format!("{section}:\n  {}", y.replace('\n', "\n  ")),
+                },
+            );
+        };
+        write(right);
+        assert_eq!(unread(&t.0), Vec::<String>::new(), "{at}: {right}");
+        write(wrong);
+        let u = unread(&t.0);
+        assert!(u.len() == 1 && u[0].starts_with(&format!("{at} line ")), "{section}: {u:?}");
+        assert!(u[0].contains(says), "{section}: {u:?}");
+        std::fs::remove_file(t.0.join(at)).unwrap();
+    }
+    t.write(".gittem/quarantine.yaml", "tests:\n  - test: a\n    owner: b\n    sinse: x\n");
+    assert_eq!(
+        unread(&t.0),
+        [".gittem/quarantine.yaml line 4: `sinse` isn't a setting of `quarantine.tests`, did you mean `since`?"]
+    );
+    t.write(PROJECT, "branches: { default: develop\n");
+    assert!(problems_of(&t.0, "branches")[0].starts_with(PROJECT));
+    assert!(problems_of(&t.0, "verify")[0].starts_with(PROJECT));
+}
+
+#[test]
+fn the_reference_lists_the_settings_gm_knows() {
+    fn keys(is: &known::Is, out: &mut std::collections::BTreeSet<String>) {
+        match is {
+            known::Is::Table(k) | known::Is::Tables(k) => {
+                for (k, is) in *k {
+                    out.insert(k.to_string());
+                    keys(is, out);
+                }
+            }
+            known::Is::Named(is) => keys(is, out),
+            _ => {}
+        }
+    }
+    let docs = include_str!("../../../../docs/reference/config.md");
+    for (section, is) in known::REPO {
+        let mut known = std::collections::BTreeSet::new();
+        keys(is, &mut known);
+        // The headings of its part, and the one the page gives the `[build_cache]` of a repository.
+        let Some(part) = docs.split(&format!("\n### {section}\n")).nth(1).filter(|_| !known.is_empty()) else {
+            continue;
+        };
+        let part = part.split("\n### ").next().unwrap().split("\n## ").next().unwrap();
+        for k in &known {
+            let word = regex::Regex::new(&format!(r"\b{k}\b")).unwrap();
+            assert!(word.is_match(part), "{section}: {k}");
+        }
+        // And the other way: the first cell of each table.
+        for row in part.lines().filter_map(|l| l.strip_prefix("| `")) {
+            for cell in row.split('|').next().unwrap().split(", ") {
+                let k = cell.trim().trim_matches('`').rsplit('.').next().unwrap().trim_end_matches("[]");
+                let word = k.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+                assert!(
+                    !word || k == *section || known.contains(k) || matches!(*section, "tools" | "checks"),
+                    "{section}: {k}"
+                );
+            }
+        }
     }
 }

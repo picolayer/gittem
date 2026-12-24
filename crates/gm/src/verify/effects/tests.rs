@@ -1,3 +1,5 @@
+//! Side effects found in a step's script, and in what it runs from the repository.
+
 use super::*;
 
 #[test]

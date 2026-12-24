@@ -8,10 +8,12 @@
 
 pub mod cli;
 mod convert;
+mod known;
 #[cfg(test)]
 mod tests;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_yaml_ng::{Mapping, Value};
@@ -64,6 +66,22 @@ impl Section {
     ];
     const USER: [Section; 2] = [Section::Resources, Section::BuildCache];
 
+    /// Its name in `gittem.toml`; None for what has a reader that names its own mistakes.
+    fn key(self) -> Option<&'static str> {
+        Some(match self {
+            Section::Checks | Section::Keys | Section::Resources | Section::BuildCache => return None,
+            Section::Worktrees => "worktrees",
+            Section::Generate => "generate",
+            Section::Services => "services",
+            Section::Secrets => "secrets",
+            Section::Quarantine => "quarantine",
+            Section::Ci => "ci",
+            Section::Licenses => "licenses",
+            Section::Docs => "docs",
+            Section::Changelog => "changelog",
+        })
+    }
+
     /// The file it had.
     pub fn old(self) -> &'static str {
         match self {
@@ -84,39 +102,6 @@ impl Section {
     }
 }
 
-/// Sections of a repository's file, in the order `gm config migrate` writes them. The first four
-/// describe the project for people; nothing reads them.
-const REPO_KEYS: &[&str] = &[
-    "name",
-    "default_branch",
-    "origin",
-    "tests",
-    "diagnostics",
-    "coverage",
-    "tools",
-    "branches",
-    "context",
-    "test",
-    "verify",
-    "ready",
-    "ci",
-    "checks",
-    "quarantine",
-    "worktrees",
-    "services",
-    "generate",
-    "secrets",
-    "build_cache",
-    "explore",
-    "topology",
-    "deps",
-    "licenses",
-    "design",
-    "docs",
-    "changelog",
-    "release",
-    "feedback",
-];
 const USER_KEYS: &[&str] = &["hub", "resources", "build_cache"];
 
 /// Whether `path` (repository-relative) is a settings file, of either kind.
@@ -206,9 +191,32 @@ pub fn try_project(root: &Path, rev: Option<&str>, key: &str) -> Result<Option<S
     Ok(files.into_iter().find(|(p, _)| *p == PROJECT).map(|(_, t)| t))
 }
 
-/// The same for settings that fall back to their defaults when the file can't be read.
+/// The same for settings that fall back to their defaults when the file can't be read. A command
+/// says on stderr what of them it didn't use.
 pub fn project(root: &Path, key: &str) -> String {
+    if TELL.load(Ordering::Relaxed) {
+        tell(problems_of(root, key), key);
+    }
     try_project(root, None, key).ok().flatten().unwrap_or_default()
+}
+
+/// Whether this process answers one command, whose stderr somebody reads.
+static TELL: AtomicBool = AtomicBool::new(false);
+
+/// From now on, settings that aren't used are named on stderr, each once.
+pub fn say_problems() {
+    TELL.store(true, Ordering::Relaxed);
+}
+
+fn tell(problems: Vec<String>, key: &str) {
+    static TOLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let mut told = TOLD.lock().unwrap_or_else(|e| e.into_inner());
+    for p in problems {
+        if !told.contains(&p) {
+            eprintln!("gm: part of `{key}` isn't used: {p}");
+            told.push(p);
+        }
+    }
 }
 
 /// Whether `key` is set to `value` at the top of the file. Read without parsing it, so a mistake
@@ -317,14 +325,73 @@ fn unknown(t: &toml::Table, known: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// What of the repository's file nothing reads.
-pub fn unread(root: &Path) -> Vec<String> {
-    let Ok(Some((name, text))) = file(root, None) else { return vec![] };
-    let Ok(t) = parsed(name, &text) else { return vec![] };
-    unknown(&t, REPO_KEYS).into_iter().map(|u| format!("{name}: {u}")).collect()
+/// Stands for every section of a file.
+const ALL: &str = "*";
+
+/// What of the repository's settings nothing reads, or not as it's written: a section or key with
+/// a typo, a value that isn't allowed. Each with its file and line, and the section it's about
+/// (`ALL`: about every one in the file).
+fn found(root: &Path) -> Vec<(Option<String>, String)> {
+    let mut out = Vec::new();
+    let at = |file: &str, line: Option<usize>, p: known::Problem| {
+        let line = line.map(|l| format!(" line {l}")).unwrap_or_default();
+        (p.section, format!("{file}{line}: {}", p.what))
+    };
+    let mut new = None;
+    if let Ok(Some((name, text))) = file(root, None)
+        && let Ok(t) = parsed(name, &text)
+    {
+        let ps = known::of_file(&mapping(&t)).into_iter();
+        let mut ps: Vec<_> = ps.map(|p| (known::toml_line(&text, &p.at), p)).collect();
+        ps.sort_by_key(|(line, _)| *line);
+        out.extend(ps.into_iter().map(|(line, p)| at(name, line, p)));
+        new = Some(t);
+    }
+    // An old file counts for what the new one doesn't have.
+    let there = |k: &str| new.as_ref().is_some_and(|t| t.contains_key(k));
+    let old = Section::REPO.iter().filter_map(|s| Some((Some(s.key()?), s.old()))).chain([(None, PROJECT)]);
+    for (section, path) in old {
+        let Ok(text) = std::fs::read_to_string(root.join(path)) else { continue };
+        if section.is_some_and(there) {
+            continue;
+        }
+        match serde_yaml_ng::from_str::<Value>(&text) {
+            Ok(Value::Null) => {}
+            Ok(Value::Mapping(mut m)) => {
+                let ps = match section {
+                    Some(k) => known::of_old(k, &m),
+                    None => {
+                        m.remove("version");
+                        known::of_file(&m)
+                    }
+                };
+                for p in ps {
+                    if section.is_none() && p.section.as_deref().is_some_and(there) {
+                        continue;
+                    }
+                    out.push(at(path, known::yaml_line(&text, &p.at), p));
+                }
+            }
+            Ok(_) => out.push((Some(section.unwrap_or(ALL).into()), format!("{path}: it isn't a set of keys"))),
+            Err(e) => out.push((Some(section.unwrap_or(ALL).into()), format!("{path}: {e}"))),
+        }
+    }
+    out
 }
 
-// ---- writing ----
+/// What's wrong in the settings files that can be read, for `gm config` and `gm check`.
+pub fn unread(root: &Path) -> Vec<String> {
+    found(root).into_iter().map(|(_, p)| p).collect()
+}
+
+/// What of the section `key` isn't used, with the reason when the whole file can't be read.
+pub fn problems_of(root: &Path, key: &str) -> Vec<String> {
+    if let Err(e) = try_project(root, None, key) {
+        return vec![e];
+    }
+    let about = |s: &Option<String>| s.as_deref().is_some_and(|s| s == key || s == ALL);
+    found(root).into_iter().filter(|(s, _)| about(s)).map(|(_, p)| p).collect()
+}
 
 /// Which file of the repository a new setting goes to, and what's in it now. An error when the old
 /// file still has the section: writing the new one would turn all of the old one off.

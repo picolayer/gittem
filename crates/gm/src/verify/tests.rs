@@ -492,3 +492,27 @@ fn the_repository_own_checks_run_after_ci_steps() {
     let p = repo.change(&[("app/main.py", "x = 2\n")], Options::default());
     assert!(!p.steps.iter().any(|s| s.workflow == ".pre-commit-config.yaml"), "{:#?}", p.steps);
 }
+
+#[test]
+fn nothing_runs_while_the_verify_settings_have_a_mistake() {
+    let wf = "on: pull_request\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./scripts/seed-shared.sh\n";
+    let with = |settings: &str| {
+        let repo = Repo::new(&[(".github/workflows/ci.yml", wf), ("gittem.toml", settings), ("a.py", "x = 1\n")]);
+        repo.write(&[("a.py", "x = 2\n")]);
+        plan(&repo.0, &Options { base: Some("main".into()), ..Default::default() }).map_err(|e| format!("{e:#}"))
+    };
+    let p = with("[verify]\nside_effects = ['seed-shared']\n").unwrap();
+    assert_eq!(p.side_effects.len(), 1);
+    // A mistake in another section doesn't stop it.
+    assert!(with("[verify]\nside_effects = ['seed-shared']\n[context]\nhint = 'off'\n").is_ok());
+    for (settings, says) in [
+        ("[verify]\nside_effect = ['seed-shared']\n", "did you mean `side_effects`?"),
+        ("[verfy]\nside_effects = ['seed-shared']\n", "did you mean `verify`?"),
+        ("[verify]\nside_effects = 'seed-shared'\n", "takes a list"),
+        ("[verify]\nside_effects = ['seed-(shared']\n", "isn't a regular expression"),
+        ("[verify\nside_effects = ['seed-shared']\n", "gittem.toml: line 1"),
+    ] {
+        let e = with(settings).unwrap_err();
+        assert!(e.starts_with("nothing was run") && e.contains(says), "{e}");
+    }
+}

@@ -95,6 +95,8 @@ pub struct SemanticDiff {
 
 /// An entry: one line for the changelog, with its type.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+// A typo in `breaking` would hide that callers break.
+#[serde(deny_unknown_fields)]
 pub struct Entry {
     #[serde(skip_deserializing, default)]
     pub id: String,

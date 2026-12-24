@@ -633,7 +633,7 @@ gm config [--repo DIR] [--json]
 gm config migrate [--nested] [--dry-run]
 ```
 
-Shows which settings files there are: the repository's `gittem.toml` (at its root or in `.gittem/`) with its sections, and yours on this machine. It names what nothing reads, such as a section with a typo, and files of an older gittem. Exits 1 when something is wrong with the files. The [configuration reference](config.md) lists every section and key.
+Shows which settings files there are: the repository's `gittem.toml` (at its root or in `.gittem/`) with its sections, and yours on this machine. It names what isn't used, with its line: a section or key gm doesn't know, a value that isn't allowed, and files of an older gittem that a new section replaced. Exits 1 when something is wrong with the files. The [configuration reference](config.md) lists every section and key.
 
 `migrate` moves the files of an older gittem (`.gittem/project.yaml`, `.gittem/checks.yaml` and the rest) into `gittem.toml`, comments included, checks that the new file says the same, and deletes the old ones. A person running it also gets their own `~/.gittem/resources.yaml` and `build-cache.yaml` moved to `~/.config/gittem/gittem.toml`. Until then, gittem keeps reading the old files.
 

@@ -18,6 +18,14 @@ use super::{CARRIED, Cx, Options, Plan, Sel, Vars, step_key};
 
 /// What `gm verify` would run for the change against `opts.base`.
 pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
+    // They say what must not run here: with a mistake in them nobody knows what that is.
+    let wrong = crate::config::problems_of(root, "verify");
+    if !wrong.is_empty() {
+        anyhow::bail!(
+            "nothing was run, because the `verify` settings can't be used as written:\n  {}",
+            wrong.join("\n  ")
+        );
+    }
     let idx = crate::index::CodeIndex::build(root)?;
     let req = crate::impact::Request {
         base: opts.base.as_deref(),

@@ -150,6 +150,8 @@ fn versions() {
         Some((1, 4, 0))
     );
     assert!(parse_entry("x", "---\ntype: nope\n---\nhi\n").is_err());
+    let typo = parse_entry("x", "---\ntype: fixed\nbraking: true\n---\nhi\n").unwrap_err();
+    assert!(format!("{typo:#}").contains("unknown field `braking`"), "{typo:#}");
     let e = parse_entry("x", "---\ntype: fixed\nscope: web\n---\nA fix.\n").unwrap();
     assert_eq!((e.kind.as_str(), e.scope.as_deref(), e.text.as_str()), ("fixed", Some("web"), "A fix."));
     assert_eq!(parse_entry("x", &render_entry(&e)).unwrap(), e);
