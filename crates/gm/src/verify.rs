@@ -173,7 +173,12 @@ struct Sel {
     files: Vec<String>,
     total: usize,
     crates: Vec<String>,
-    /// No test is reached, and nothing changed outside what the index reads.
+    /// Folders of the Go packages to test.
+    go: Vec<String>,
+    /// Part of the change couldn't be followed to its tests.
+    unfollowed: bool,
+    /// No test is reached, nothing changed outside what the index reads, and all of it was
+    /// followed.
     nothing: bool,
 }
 

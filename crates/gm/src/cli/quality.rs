@@ -127,7 +127,10 @@ pub(crate) fn coverage(
             (None, Some(crate::diagnostics::merge_base(&root, base.as_deref())?))
         } else {
             if run.is_empty() {
-                let note = "No tests are affected by this change, so none of its lines are run by tests.";
+                let note = report.unfollowed_note().map_or(
+                    "No tests are affected by this change, so none of its lines are run by tests.".to_string(),
+                    |n| format!("Found no tests for this change, but {n}."),
+                );
                 if json {
                     let v = serde_json::json!({ "run": null, "patch": null, "note": note });
                     println!("{}", serde_json::to_string_pretty(&v)?);
@@ -278,7 +281,7 @@ pub(crate) fn affected_tests(
                 "selection": sel, "index_ms": index_ms, "paths": run, "command": command, "changed": report.changed.iter().map(|c| &c.path).collect::<Vec<_>>(),
                 "contract_links": report.contract_links, "commands": report.commands, "plan": report.plan,
                 "reasons": report.reasons, "shortlist": report.shortlist, "estimate": report.estimate,
-                "infrastructure": report.infrastructure, "uncovered": report.uncovered, "vendored": report.vendored,
+                "infrastructure": report.infrastructure, "uncovered": report.uncovered, "unfollowed": report.unfollowed, "vendored": report.vendored,
                 "graph": report.graph,
             }))?
         );
@@ -301,6 +304,9 @@ pub(crate) fn affected_tests(
                 _ => String::new(),
             }
         ),
+        (None, false) if !report.unfollowed.is_empty() => {
+            format!("found no tests for {} changed file(s)", sel.changed_files)
+        }
         (None, false) => format!("no tests affected by {} changed file(s)", sel.changed_files),
     };
     let what = if report.uncovered.is_empty() {
@@ -318,6 +324,9 @@ pub(crate) fn affected_tests(
         _ => String::new(),
     };
     eprintln!("gm test: {what}{against} (index {index_ms} ms, analysis {} ms)", report.duration_ms);
+    if let Some(note) = report.unfollowed_note().filter(|_| sel.full_suite.is_none()) {
+        eprintln!("gm test: {note}");
+    }
     if rev.is_some() {
         eprintln!("gm test: the code graph is {}", report.graph);
     }

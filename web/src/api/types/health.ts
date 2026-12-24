@@ -89,6 +89,8 @@ export interface ChangeImpact {
   }
   /** Set when the change can affect every test: run the full suite. */
   full_suite: string | null
+  /** Changes whose tests couldn't be told, each with why. */
+  unfollowed?: string[]
   /** With `deploys=true`: the deployables the change ships in, those it edits first. */
   deploys?: {
     id: string

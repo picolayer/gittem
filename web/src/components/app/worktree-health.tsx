@@ -227,6 +227,15 @@ function Reaches() {
               ? `run the full suite: ${r.full_suite}`
               : `${r.tests.length} of ${r.tests_total} test files to run (${Math.round(r.estimate.percent)}% of the suite${r.estimate.seconds != null ? `, about ${duration(r.estimate.seconds * 1000)}` : ""}).`}
           </span>
+          {!!r.unfollowed?.length && !r.full_suite && (
+            <span className="text-muted-foreground">
+              Couldn&apos;t tell what uses{" "}
+              {r.unfollowed.slice(0, 3).join(", ").replaceAll("`", "")}
+              {r.unfollowed.length > 3 &&
+                ` and ${r.unfollowed.length - 3} more`}
+              : run the tests that cover it yourself.
+            </span>
+          )}
           {r.shortlist.tests.length > 0 && (
             <ul className="flex flex-col gap-0.5">
               {r.shortlist.tests.map((t) => (

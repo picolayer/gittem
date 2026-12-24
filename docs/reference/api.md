@@ -67,7 +67,7 @@ interface Job {
   project: string | null;    // project id the job ran in
   project_name: string | null;
   // Affected-tests jobs only: what the change selected (tests = paths run; 0 on a full-suite run).
-  selection?: { base: string | null; base_sha: string | null; rev: string | null; changed_files: number; tests: number; tests_total: number; full_suite: string | null; uncovered: number; analyze_ms: number };
+  selection?: { base: string | null; base_sha: string | null; rev: string | null; changed_files: number; tests: number; tests_total: number; full_suite: string | null; uncovered: number; unfollowed: string[]; analyze_ms: number };
 }
 
 interface Project {
@@ -250,6 +250,7 @@ type ImpactReport = {
   estimate: { files: number; tests: number; suite_files: number; suite_tests: number; percent: number; seconds?: number; seconds_from?: string }
   full_suite: string | null // why the whole suite should run, if it should
   uncovered: string[] // changed code in languages gittem doesn't trace to tests (Swift, Java, ...)
+  unfollowed: string[] // changes whose users couldn't be told, each with why: having no tests for them isn't an answer
   vendored: string[] // changed files that aren't the project's own code
   contract_links: { from: string; to: string; via: string }[]
   duration_ms: number

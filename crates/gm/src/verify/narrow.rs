@@ -35,6 +35,27 @@ fn words(s: &str) -> Vec<(usize, usize)> {
     out
 }
 
+impl Sel {
+    /// The tests, crates and packages a change reaches.
+    pub(super) fn of(report: &crate::impact::ImpactReport, root: &Path, all: bool) -> Sel {
+        let files = report.runnable_tests(root);
+        let cargo = report.packages.iter().filter(|p| p.kind == "cargo" && p.changed + p.impacted > 0);
+        Sel {
+            all,
+            full: report.full_suite.clone(),
+            nothing: files.is_empty()
+                && report.full_suite.is_none()
+                && report.uncovered.is_empty()
+                && report.unfollowed.is_empty(),
+            unfollowed: !report.unfollowed.is_empty(),
+            total: report.tests_total,
+            crates: cargo.filter_map(|p| p.name.clone()).collect(),
+            go: report.go_packages.clone(),
+            files,
+        }
+    }
+}
+
 enum Narrow {
     Keep(Option<String>),
     To(String, String),
@@ -183,6 +204,8 @@ fn narrow_go(seg: &str, w: &[(usize, usize)], at: usize, dir: &str, sel: &Sel) -
     let mut pos = Vec::new();
     let mut i = at + 1;
     let mut last = at;
+    // `go test -C tools ./...`: its packages are under that folder.
+    let mut dir = dir.to_string();
     while i < w.len() {
         let x = word(i);
         if is_end(&x) || x == "-args" {
@@ -193,6 +216,10 @@ fn narrow_go(seg: &str, w: &[(usize, usize)], at: usize, dir: &str, sel: &Sel) -
         if x.starts_with('-') {
             if matches!(flag.as_str(), "run" | "skip") {
                 return Narrow::Keep(Some("runs as written: it picks its tests itself".into()));
+            }
+            if flag == "C" {
+                let to = x.split_once('=').map(|(_, d)| d.to_string());
+                dir = join(&dir, &to.unwrap_or_else(|| if i + 1 < w.len() { word(i + 1) } else { String::new() }));
             }
             if !x.contains('=')
                 && matches!(
@@ -232,6 +259,7 @@ fn narrow_go(seg: &str, w: &[(usize, usize)], at: usize, dir: &str, sel: &Sel) -
         i += 1;
     }
     // Package patterns: `./...`, `./x/...`, `./x`, `.`.
+    let dir = dir.as_str();
     let scopes: Vec<(String, bool)> = if pos.is_empty() {
         vec![(dir.to_string(), false)]
     } else {
@@ -245,17 +273,14 @@ fn narrow_go(seg: &str, w: &[(usize, usize)], at: usize, dir: &str, sel: &Sel) -
             })
             .collect()
     };
-    let dirs: BTreeSet<String> = sel
-        .files
-        .iter()
-        .filter(|f| f.ends_with("_test.go"))
-        .map(|f| f.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default())
-        .filter(|d| scopes.iter().any(|(s, deep)| if *deep { under(d, s) } else { d == s }))
-        .collect();
+    // The packages `gm test --affected` runs, not those of the selected test files: an embedded
+    // file or type reaches a package without naming it.
+    let dirs: BTreeSet<&String> =
+        sel.go.iter().filter(|d| scopes.iter().any(|(s, deep)| if *deep { under(d, s) } else { *d == s })).collect();
     let picked: Vec<String> = dirs
         .iter()
-        .filter_map(|d| rel_to(dir, d).or_else(|| (d == dir).then(|| ".".into())))
-        .map(|r| if r == "." { r } else { format!("./{r}") })
+        .filter_map(|d| if *d == dir { Some(".".into()) } else { rel_to(dir, d) })
+        .map(|r| if r == "." { r } else { crate::impact::shell_quote(&format!("./{r}")) })
         .collect();
     if picked.is_empty() {
         return Narrow::Skip("no package it tests is affected".into());
@@ -537,6 +562,9 @@ pub(super) fn narrow(script: &str, dir: &str, root: &Path, sel: &Sel) -> Result<
                     notes.push(note);
                     segs.push(s);
                 }
+                Narrow::Skip(why) if sel.unfollowed => {
+                    notes.push(format!("{why}, but part of the change couldn't be followed"))
+                }
                 Narrow::Skip(why) => notes.push(why),
             }
         }
@@ -564,7 +592,9 @@ mod tests {
             files: vec!["tests/test_a.py".into(), "pkg/b/b_test.go".into(), "web/src/x.test.ts".into()],
             total: 40,
             crates: vec!["core".into()],
+            go: vec!["pkg/b".into()],
             nothing: false,
+            unfollowed: false,
         };
         let root = Path::new("/nonexistent");
         let n = |s: &str, dir: &str| narrow(s, dir, root, &sel);
@@ -583,9 +613,65 @@ mod tests {
         assert!(n("cargo test -p cli", "").is_err());
         assert_eq!(n("cargo nextest run --workspace", "").unwrap().0, "cargo nextest run -p core");
         assert_eq!(n("npx vitest run", "web").unwrap().0, "npx vitest run src/x.test.ts --passWithNoTests");
+        assert_eq!(n("go test -C pkg ./...", "").unwrap().0, "go test -C pkg ./b");
         assert_eq!(n("make test", "").unwrap().0, "make test");
         assert_eq!(localize("tox run -e py313 --installpkg `find dist/*.tar.gz`"), "tox run -e py313");
         assert_eq!(py_versions("tox run -e py313-xdist; python3.10 -m x; PY=3.12"), vec![(3, 13), (3, 10), (3, 12)]);
         assert_eq!(unversioned("tox -e py313-xdist"), unversioned("tox -e py310-xdist"));
+    }
+
+    /// `gm verify` runs the Go packages `gm test --affected` does: with an embedded template or an
+    /// embedded struct too.
+    #[test]
+    fn go_packages_are_those_of_the_affected_tests() {
+        let t = std::env::temp_dir().join(format!("gm-verify-go-{}", uuid::Uuid::new_v4()));
+        let w = |p: &str, s: &str| {
+            std::fs::create_dir_all(t.join(p).parent().unwrap()).unwrap();
+            std::fs::write(t.join(p), s).unwrap();
+        };
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new(crate::sysdetect::git()).arg("-C").arg(&t).args(args).output();
+            assert!(out.unwrap().status.success());
+        };
+        w("go.mod", "module example.invalid/shop\n\ngo 1.24\n");
+        w("mail/hello.tmpl", "hi\n");
+        w("mail/bye.txt", "bye\n");
+        w(
+            "mail/mail.go",
+            "package mail\n\nimport _ \"embed\"\n\n//go:embed hello.tmpl\nvar hello string\n\n//go:embed *.txt\nvar bye string\n",
+        );
+        w("mail/mail_test.go", "package mail\n\nimport \"testing\"\n\nfunc TestHello(t *testing.T) {}\n");
+        w("base/base.go", "package base\n\ntype ID struct{}\n\nfunc (ID) String() string { return \"a\" }\n");
+        w("order/order.go", "package order\n\nimport \"example.invalid/shop/base\"\n\ntype Order struct{ base.ID }\n");
+        w("order/order_test.go", "package order\n\nimport \"testing\"\n\nfunc TestOrder(t *testing.T) {}\n");
+        git(&["init", "-q", "-b", "main"]);
+        git(&["add", "-A"]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base"]);
+        for (path, text, want) in [
+            ("mail/hello.tmpl", "hello\n", "go test ./mail"),
+            ("mail/bye.txt", "so long\n", "go test ./mail"),
+            (
+                "base/base.go",
+                "package base\n\ntype ID struct{}\n\nfunc (ID) String() string { return \"b\" }\n",
+                "go test ./base ./order",
+            ),
+        ] {
+            w(path, text);
+            let req = crate::impact::Request {
+                base: Some("HEAD"),
+                configured_base: None,
+                rev: None,
+                depth: 2,
+                sources_only: false,
+                mentions: true,
+                exact_base: false,
+                tree_index: false,
+            };
+            let rep = crate::impact::analyze(&t, &crate::index::CodeIndex::build(&t).unwrap(), &req).unwrap();
+            assert_eq!(rep.commands, [want], "{path}");
+            assert_eq!(narrow("go test ./...", "", &t, &Sel::of(&rep, &t, false)).unwrap().0, want, "{path}");
+            git(&["checkout", "-q", "--", "."]);
+        }
+        let _ = std::fs::remove_dir_all(&t);
     }
 }

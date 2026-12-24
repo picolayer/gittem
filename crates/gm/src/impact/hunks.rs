@@ -6,6 +6,8 @@
 use std::collections::BTreeSet;
 
 use super::reach::{Owner, owner_of};
+use super::rebound::Rebound;
+use super::users::followable;
 use crate::index::{CodeIndex, Sym};
 
 /// What a file's changed lines touch.
@@ -19,8 +21,15 @@ pub(super) struct Touched {
     /// A changed line of module-level code (it runs on import): the whole file counts.
     pub module_line: Option<usize>,
     /// Symbols the change removed (in the old version, not the new one): their users break.
-    pub removed: Vec<String>,
+    pub removed: Vec<Gone>,
+    /// Names whose import changed: they mean something else now, or nothing.
+    pub rebound: BTreeSet<String>,
+    /// Of the names the file hands on (a barrel, `__init__.py`), those that changed; `*` for all.
+    pub handed: BTreeSet<String>,
 }
+
+/// A symbol that isn't there any more: its name and container.
+pub(super) type Gone = (String, Option<String>);
 
 /// Lines (1-based; index 0 unused) that hold no code: blank, comment, or docstring. Code in a
 /// `if __name__ == "__main__":` block is marked too: importers don't run it.
@@ -83,12 +92,74 @@ pub(super) fn prose_lines(path: &str, text: &[&str]) -> Vec<bool> {
     out
 }
 
-/// Special methods run without being called by name (`Foo()` runs `__init__`): a change to one is
-/// a change to its class.
-fn implicit(s: &Sym) -> bool {
-    s.kind == "constructor"
+/// A type without its parameters: `Timeout<S>` → `Timeout`.
+pub(super) fn bare_type(t: &str) -> &str {
+    t.split('<').next().unwrap_or(t).trim_end()
+}
+
+/// Methods that run without being called by name: a change to one is a change to its class.
+/// `Foo()` runs `__init__`, `format!` runs `fmt`; and of the names too common to follow (`run`,
+/// `get`), those a base class or a trait asks for: it's the framework that calls them.
+fn implicit(text: &[&str], all: &[Sym], s: &Sym) -> bool {
+    /// What Rust's operators, loops and `?` call.
+    const OPERATORS: &[&str] = &[
+        "cmp",
+        "partial_cmp",
+        "next",
+        "drop",
+        "deref",
+        "deref_mut",
+        "index_mut",
+        "add",
+        "sub",
+        "mul",
+        "div",
+        "neg",
+        "not",
+        "hash",
+        "into_iter",
+        "from_iter",
+        "from_str",
+        "try_from",
+        "borrow",
+    ];
+    if s.kind == "constructor"
         || s.name == "constructor"
         || (s.name.starts_with("__") && s.name.ends_with("__") && s.name.len() > 4)
+    {
+        return true;
+    }
+    let Some(class) = s.container else { return false };
+    if s.path.ends_with(".rs") {
+        let of_a_trait = || {
+            let above = text[..s.line.saturating_sub(1).min(text.len())].iter().rev();
+            let head = above.map(|l| l.trim_start()).find(|l| l.starts_with("impl") || l.starts_with("unsafe impl"));
+            head.is_some_and(|l| l.contains(" for "))
+        };
+        return (!followable(s.name) || OPERATORS.contains(&s.name)) && of_a_trait();
+    }
+    if s.path.ends_with(".cs") && matches!(s.name, "ToString" | "Equals" | "GetHashCode" | "Dispose") {
+        return true;
+    }
+    // What React calls on a component. Its class is what others use.
+    const REACT: &[&str] = &[
+        "render",
+        "componentDidMount",
+        "componentDidUpdate",
+        "componentWillUnmount",
+        "componentDidCatch",
+        "shouldComponentUpdate",
+        "getSnapshotBeforeUpdate",
+        "getDerivedStateFromProps",
+        "getDerivedStateFromError",
+    ];
+    // `class NightlyExport(Job)`, `class NightlyExport extends Job`.
+    (!followable(s.name) || super::statements::is_js(s.path) && REACT.contains(&s.name))
+        && all.iter().filter(|c| c.name == class && c.line <= s.line && s.line <= c.end_line).any(|c| {
+            let rest = c.sig.and_then(|sig| sig.split_once(c.name)).map_or("", |(_, r)| r);
+            let bases = rest.trim().trim_start_matches('(').trim_end_matches([')', ':', '{']).trim();
+            !matches!(bases, "" | "object") && (s.path.ends_with(".py") || rest.contains("extends"))
+        })
 }
 
 /// Whether an occurrence of a method's name at `(line, col)` is a use of the method: an attribute
@@ -105,7 +176,7 @@ fn method_use(text: &[&str], line: usize, col: usize, csharp: bool) -> bool {
 
 /// The symbols of `path` its changed lines touch. `ranges` are the new version's changed lines;
 /// `deleted_at` the lines after which lines were only removed; `old` the old version's text and
-/// removed line ranges, read when a removal falls outside every symbol.
+/// its removed or replaced line ranges.
 pub(super) fn touched(
     idx: &CodeIndex,
     path: &str,
@@ -118,16 +189,20 @@ pub(super) fn touched(
     let text: Vec<&str> = content.lines().collect();
     let prose = prose_lines(path, &text);
     let mut t = Touched::default();
+    // Whether symbols may have gone where these lines are now: a definition, or no code at all.
+    let mut replaced = false;
     for &(a, b) in ranges {
         for l in a..=b.min(text.len()) {
             if prose.get(l).copied().unwrap_or(false) {
+                replaced = true;
                 continue;
             }
-            match owner_of(&syms, &text, l) {
+            match owner_of(path, &syms, &text, l) {
                 Owner::Sym(i) => {
+                    replaced |= syms[i].line == l;
                     t.direct.insert(i);
                 }
-                Owner::Nothing => {}
+                Owner::Nothing => replaced = true,
                 Owner::Module => {
                     t.module_line.get_or_insert(l);
                 }
@@ -151,34 +226,52 @@ pub(super) fn touched(
             None => between = true,
         }
     }
-    if between {
-        match old.and_then(|(src, rs)| old_symbols(path, src, rs)) {
-            Some(olds) => {
-                for (name, container) in olds {
-                    match syms.iter().position(|s| s.name == name && s.container == container.as_deref()) {
-                        // Its last lines went: it changed.
-                        Some(i) => {
-                            t.direct.insert(i);
-                        }
-                        None => t.removed.push(name),
-                    }
+    if between || (replaced && old.is_some_and(|(_, rs)| !rs.is_empty())) {
+        let olds = old.and_then(|(src, rs)| old_symbols(path, src, rs));
+        if between && olds.as_ref().is_none_or(|o| o.1) {
+            t.module_line.get_or_insert(deleted_at.first().copied().unwrap_or(1));
+        }
+        for (name, container) in olds.into_iter().flat_map(|o| o.0) {
+            match syms.iter().position(|s| s.name == name && s.container == container.as_deref()) {
+                // Its last lines went: it changed.
+                Some(i) => {
+                    t.direct.insert(i);
                 }
-            }
-            None => {
-                t.module_line.get_or_insert(deleted_at.first().copied().unwrap_or(1));
+                None => t.removed.push((name, container)),
             }
         }
     }
+    // An import that changed changes the code that uses its names.
+    if let Some((old, _)) = old {
+        let r = Rebound::between(idx, path, old, &text);
+        if let Some(l) = r.module_line {
+            t.module_line.get_or_insert(l);
+        }
+        for (l, _) in r.names.iter().flat_map(|n| idx.occurrences(path, n)) {
+            match owner_of(path, &syms, &text, l) {
+                Owner::Sym(i) => {
+                    t.direct.insert(i);
+                }
+                Owner::Module if !prose.get(l).copied().unwrap_or(false) => {
+                    t.module_line.get_or_insert(l);
+                }
+                _ => {}
+            }
+        }
+        (t.rebound, t.handed) = (r.names, r.handed);
+    }
     // A special method stands for its class.
-    let classes: Vec<usize> = t
-        .direct
-        .iter()
-        .filter(|&&i| implicit(&syms[i]))
-        .filter_map(|&i| {
-            let c = syms[i].container?;
-            syms.iter().position(|s| s.name == c && s.line <= syms[i].line && syms[i].end_line <= s.end_line)
-        })
-        .collect();
+    let class_of = |i: usize| -> Option<usize> {
+        if !implicit(&text, &syms, &syms[i]) {
+            return None;
+        }
+        let c = bare_type(syms[i].container?);
+        // Rust's `impl` blocks are beside the type.
+        let around = |s: &Sym| path.ends_with(".rs") || s.line <= syms[i].line && syms[i].end_line <= s.end_line;
+        let named = |s: &Sym| s.name == c && around(s);
+        syms.iter().position(|s| named(s) && s.container.is_none()).or_else(|| syms.iter().position(named))
+    };
+    let classes: Vec<usize> = t.direct.iter().filter_map(|&i| class_of(i)).collect();
     t.direct.extend(classes);
 
     // Closed over the file's own symbols that use them: a function calling a changed helper
@@ -191,15 +284,17 @@ pub(super) fn touched(
         for &i in &seed {
             let s = syms[i];
             for (l, col) in idx.occurrences(path, s.name) {
-                if s.container.is_some() && !implicit(&s) && !method_use(&text, l, col, csharp) {
+                if s.container.is_some() && !implicit(&text, &syms, &s) && !method_use(&text, l, col, csharp) {
                     continue;
                 }
-                match owner_of(&syms, &text, l) {
+                match owner_of(path, &syms, &text, l) {
                     // Its own definition of a name isn't a use of it.
                     Owner::Sym(j) if syms[j].line == l && syms[j].name == s.name => {}
                     Owner::Sym(j) => {
-                        if t.hit.insert(j) {
-                            grew.push(j);
+                        for j in [Some(j), class_of(j)].into_iter().flatten() {
+                            if t.hit.insert(j) {
+                                grew.push(j);
+                            }
                         }
                     }
                     Owner::Nothing | Owner::Module => {}
@@ -214,22 +309,21 @@ pub(super) fn touched(
     t
 }
 
-/// The old version's symbols (name, container) the removed lines were in (None: the removed
-/// lines were module-level code, or the old version doesn't parse).
-fn old_symbols(path: &str, old: &str, ranges: &[(usize, usize)]) -> Option<Vec<(String, Option<String>)>> {
+/// The old version's symbols the removed lines were in, and whether some were module-level code
+/// (None: the old version doesn't parse).
+fn old_symbols(path: &str, old: &str, ranges: &[(usize, usize)]) -> Option<(BTreeSet<Gone>, bool)> {
     let lang = crate::index::Lang::from_path(std::path::Path::new(path))?;
-    let parsed = crate::index::parse_source(lang, path, old)?;
+    let syms = crate::index::parse_source(lang, path, old)?.syms;
     let text: Vec<&str> = old.lines().collect();
     let prose = prose_lines(path, &text);
-    let syms = &parsed.syms;
-    let mut names: BTreeSet<(String, Option<String>)> = BTreeSet::new();
+    let mut names = BTreeSet::new();
     let mut module = false;
     for &(a, b) in ranges {
         for l in a..=b.min(text.len()) {
             if prose.get(l).copied().unwrap_or(false) {
                 continue;
             }
-            match owner_of(syms, &text, l) {
+            match owner_of(path, &syms, &text, l) {
                 Owner::Sym(i) => {
                     names.insert((syms[i].name.clone(), syms[i].container.clone()));
                 }
@@ -238,7 +332,7 @@ fn old_symbols(path: &str, old: &str, ranges: &[(usize, usize)]) -> Option<Vec<(
             }
         }
     }
-    (!module).then(|| names.into_iter().collect())
+    Some((names, module))
 }
 
 #[cfg(test)]

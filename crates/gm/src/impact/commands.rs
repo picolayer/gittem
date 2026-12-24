@@ -24,6 +24,8 @@ pub struct Selection {
     pub tests_total: usize,
     pub full_suite: Option<String>,
     pub uncovered: usize,
+    /// Changes whose tests couldn't be told (`ImpactReport::unfollowed`).
+    pub unfollowed: Vec<String>,
     pub analyze_ms: u64,
 }
 
@@ -39,8 +41,20 @@ impl ImpactReport {
             tests_total: self.tests_total,
             full_suite: self.full_suite.clone(),
             uncovered: self.uncovered.len(),
+            unfollowed: self.unfollowed.clone(),
             analyze_ms: self.duration_ms,
         }
+    }
+
+    /// What couldn't be followed to its tests, in words for the end of a sentence.
+    pub fn unfollowed_note(&self) -> Option<String> {
+        let shown = self.unfollowed.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+        let more = match self.unfollowed.len() {
+            0 => return None,
+            n if n > 3 => format!(" and {} more", n - 3),
+            _ => String::new(),
+        };
+        Some(format!("couldn't tell what uses {shown}{more}: run the tests that cover it yourself"))
     }
 
     /// Paths to hand a test runner: selected test files that exist (in the commit's tree, for a

@@ -3,16 +3,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::ChangedFile;
+use super::{ChangedFile, Link, is_test_path};
 use crate::index::CodeIndex;
 
 /// A string from changed lines found in more test files than this doesn't single any out.
-pub(super) const MAX_LITERAL_TESTS: usize = 12;
+const MAX_LITERAL_TESTS: usize = 12;
 
 /// Distinctive string literals on the changed lines of code files, with the file: names with
 /// `_`, `-`, `.` or `:` inside, such as option names, flags and keys. Plain words and prose are
 /// left out.
-pub(super) fn changed_literals(idx: &CodeIndex, changed: &[ChangedFile]) -> Vec<(String, String)> {
+fn changed_literals(idx: &CodeIndex, changed: &[ChangedFile]) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for c in changed.iter().filter(|c| !c.test && c.status == "modified") {
         let Some(content) = idx.file_content(&c.path) else { continue };
@@ -85,12 +85,12 @@ pub(super) const GENERIC_STEMS: &[&str] = &[
 ];
 
 /// A string whose presence in a test file links it to a changed file.
-pub(super) struct Mention {
-    pub pattern: String,
+struct Mention {
+    pattern: String,
     /// `mentions src/pricing.py`
-    pub label: String,
+    label: String,
     /// The changed file.
-    pub source: String,
+    source: String,
 }
 
 /// Strings whose presence in a test file links it to a changed file. A module whose change is
@@ -98,7 +98,7 @@ pub(super) struct Mention {
 /// or distinctive file name. A change inside its functions and classes already reaches the tests
 /// using them by name; then only a test that runs a changed script by path counts. (Tests named
 /// after a changed module are found by name, in the same language.)
-pub(super) fn mention_patterns(
+fn mention_patterns(
     changed: &[ChangedFile],
     module_level: &BTreeMap<String, usize>,
     scripts: &BTreeSet<&str>,
@@ -113,13 +113,7 @@ pub(super) fn mention_patterns(
         let p = c.path.as_str();
         let Some((noext, ext)) = p.rsplit_once('.') else { continue };
         if !["py", "rs", "go", "ts", "tsx", "js", "jsx", "mjs", "cjs"].contains(&ext) {
-            // Config and data files (workflows, schemas, fixtures) are read by path.
-            let segs: Vec<&str> = p.split('/').collect();
-            if segs.len() >= 2 {
-                add(segs[segs.len() - 2..].join("/"), p);
-            } else if p.len() >= 10 {
-                add(p.to_string(), p);
-            }
+            // Data files are read by name: `files::readers`.
             continue;
         }
         let parts: Vec<&str> = noext.split('/').collect();
@@ -149,6 +143,53 @@ pub(super) fn mention_patterns(
         if !generic && stem.len() >= 8 {
             add(stem.to_string(), p);
         }
+    }
+    out
+}
+
+/// The tests that mention a changed module (`code_changed`, those whose code changed), or a
+/// distinctive string from the changed lines: an option, a flag, a setting or a key
+/// (`"max_warnings"`, `"--strict-markers"`). Strings in many tests say nothing about which ones;
+/// nor do comments.
+pub(super) fn tests(
+    idx: &CodeIndex,
+    changed: &[ChangedFile],
+    code_changed: &[ChangedFile],
+    module_level: &BTreeMap<String, usize>,
+    scripts: &BTreeSet<&str>,
+) -> Vec<(String, Link)> {
+    let mut out = Vec::new();
+    let mentions = mention_patterns(code_changed, module_level, scripts);
+    let search = |patterns: Vec<&str>| aho_corasick::AhoCorasick::new(&patterns).ok().filter(|_| !patterns.is_empty());
+    let ac = search(mentions.iter().map(|m| m.pattern.as_str()).collect());
+    let literals = changed_literals(idx, changed);
+    let literal = search(literals.iter().map(|l| l.0.as_str()).collect());
+    if ac.is_none() && literal.is_none() {
+        return out;
+    }
+    let paths: BTreeSet<&str> = changed.iter().map(|c| c.path.as_str()).collect();
+    let mut hits: Vec<Vec<&str>> = vec![Vec::new(); literals.len()];
+    for f in idx.files.iter().filter(|f| is_test_path(&f.path) && !paths.contains(f.path.as_str())) {
+        let text = f.text();
+        let prose = std::cell::OnceCell::new();
+        let in_prose = |at: usize| {
+            let ranges = prose.get_or_init(|| crate::contracts::prose_ranges(&text, f.path.ends_with(".py")));
+            ranges.iter().any(|&(a, z)| at >= a && at < z)
+        };
+        if let Some(m) = ac.iter().flat_map(|ac| ac.find_iter(text.as_bytes())).find(|m| !in_prose(m.start())) {
+            let m = &mentions[m.pattern().as_usize()];
+            out.push((f.path.clone(), Link { depth: 1, from: m.source.clone(), uses: m.label.clone() }));
+        }
+        let mut seen = std::collections::HashSet::new();
+        for m in literal.iter().flat_map(|ac| ac.find_overlapping_iter(text.as_bytes())) {
+            if !in_prose(m.start()) && seen.insert(m.pattern().as_usize()) {
+                hits[m.pattern().as_usize()].push(&f.path);
+            }
+        }
+    }
+    for ((lit, source), tests) in literals.iter().zip(&hits).filter(|(_, t)| t.len() <= MAX_LITERAL_TESTS) {
+        let link = Link { depth: 1, from: source.clone(), uses: format!("mentions \"{lit}\"") };
+        out.extend(tests.iter().map(|t| (t.to_string(), link.clone())));
     }
     out
 }

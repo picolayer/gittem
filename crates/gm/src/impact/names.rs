@@ -5,31 +5,12 @@
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
-use super::reach::{Owner, owner_of};
 use crate::index::{CodeIndex, Sym};
 
 /// Whether `user` defines `name` itself at its top level: its uses of the name are of its own
 /// definition, not another file's.
 pub(super) fn defines_own(idx: &CodeIndex, user: &str, name: &str) -> bool {
     idx.symbols_in(user).iter().any(|s| s.container.is_none() && s.name == name)
-}
-
-/// A method is called on an object: another file that uses it names its class or its module
-/// (an import), or a class that inherits the method. Without any, the same name is another
-/// object's (`row.status` isn't `Query.status`). Names `path` defines at top level aren't methods.
-pub(super) fn knows_owner(idx: &CodeIndex, kin: &Kin, path: &str, user: &str, name: &str) -> bool {
-    let syms = idx.symbols_in(path);
-    let named: Vec<_> = syms.iter().filter(|s| s.name == name).collect();
-    if named.is_empty() || named.iter().any(|s| s.container.is_none()) {
-        return true;
-    }
-    let stem = path.rsplit('/').next().and_then(|f| f.split('.').next()).unwrap_or("");
-    let stem = if matches!(stem, "__init__" | "index" | "mod") { path.rsplit('/').nth(1).unwrap_or("") } else { stem };
-    let names = |c: &str| !idx.occurrence_lines(user, c).is_empty();
-    let owners = || named.iter().filter_map(|s| s.container);
-    owners().any(names)
-        || (stem.len() >= 3 && names(stem))
-        || owners().any(|c| kin.heirs(idx, c, idx.family_of(path)).iter().any(|h| names(h)))
 }
 
 /// Most classes followed down from one: past it, a base everything extends says nothing about who
@@ -41,7 +22,31 @@ const MAX_HEIRS: usize = 500;
 pub(super) struct Kin(RefCell<HashMap<String, std::rc::Rc<BTreeSet<String>>>>);
 
 impl Kin {
-    fn heirs(&self, idx: &CodeIndex, class: &str, family: Option<u8>) -> std::rc::Rc<BTreeSet<String>> {
+    /// A method is called on an object: another file that uses it names its class or its module
+    /// (an import), or a class that inherits the method. Without any, the same name is another
+    /// object's (`row.status` isn't `Query.status`). `top`: `path` defines the name at its top
+    /// level, so it isn't a method.
+    pub(super) fn knows_owner(
+        &self,
+        idx: &CodeIndex,
+        path: &str,
+        user: &str,
+        classes: &BTreeSet<&str>,
+        top: bool,
+    ) -> bool {
+        if top || classes.is_empty() {
+            return true;
+        }
+        let stem = path.rsplit('/').next().and_then(|f| f.split('.').next()).unwrap_or("");
+        let stem =
+            if matches!(stem, "__init__" | "index" | "mod") { path.rsplit('/').nth(1).unwrap_or("") } else { stem };
+        let names = |c: &str| !idx.occurrence_lines(user, c).is_empty();
+        classes.iter().any(|c| names(c))
+            || (stem.len() >= 3 && names(stem))
+            || classes.iter().any(|c| self.heirs(idx, c, idx.family_of(path)).iter().any(|h| names(h)))
+    }
+
+    pub(super) fn heirs(&self, idx: &CodeIndex, class: &str, family: Option<u8>) -> std::rc::Rc<BTreeSet<String>> {
         if let Some(h) = self.0.borrow().get(class) {
             return h.clone();
         }
@@ -169,13 +174,15 @@ pub(super) fn is_script(idx: &CodeIndex, path: &str) -> bool {
 }
 
 /// Files that load one of `files` (file names such as `orderStatus.graphql`) by name in code, not
-/// in a comment or string of prose, other than those `skip` says: each with the first name it
-/// loads (its position in `files`) and the symbols around the mentions (`=name`; `*` for
-/// module-level code).
-pub(super) fn loaders<'a>(
+/// in a comment or string of prose, other than those `skip` says: each file once per name it
+/// loads (its position in `files`), with the names around the mentions (`=name` for a symbol,
+/// the name it's imported under, `*` for module-level code). `means` tells from a file, its text
+/// and a position whether the name there is the file meant.
+pub(super) fn loaders(
     idx: &CodeIndex,
-    files: impl IntoIterator<Item = &'a str>,
+    files: &[&str],
     skip: impl Fn(&str) -> bool,
+    means: impl Fn(&str, &str, usize, usize) -> bool,
 ) -> Vec<(String, usize, BTreeSet<String>)> {
     let Ok(ac) = aho_corasick::AhoCorasick::new(files) else { return Vec::new() };
     let mut found = Vec::new();
@@ -183,8 +190,8 @@ pub(super) fn loaders<'a>(
         let content = f.text();
         let bytes = content.as_bytes();
         let prose = std::cell::OnceCell::new();
-        let mut lines: Vec<(usize, usize)> = Vec::new();
-        for m in ac.find_iter(bytes) {
+        let mut lines: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+        for m in ac.find_overlapping_iter(bytes) {
             if m.start() > 0 && (bytes[m.start() - 1].is_ascii_alphanumeric() || bytes[m.start() - 1] == b'_') {
                 continue;
             }
@@ -192,19 +199,21 @@ pub(super) fn loaders<'a>(
             if ranges.iter().any(|&(a, z)| m.start() >= a && m.start() < z) {
                 continue;
             }
-            lines.push((m.pattern().as_usize(), bytes[..m.start()].iter().filter(|&&b| b == b'\n').count() + 1));
+            let i = m.pattern().as_usize();
+            if means(&f.path, &content, m.start(), i) {
+                let line = bytes[..m.start()].iter().filter(|&&b| b == b'\n').count() + 1;
+                lines.entry(i).or_default().push(line);
+            }
         }
-        let Some(&(doc, _)) = lines.first() else { continue };
+        if lines.is_empty() {
+            continue;
+        }
         let syms = idx.symbols_in(&f.path);
         let text: Vec<&str> = content.lines().collect();
-        let names: BTreeSet<String> = lines
-            .iter()
-            .map(|&(_, l)| match owner_of(&syms, &text, l) {
-                Owner::Sym(i) => format!("={}", syms[i].name),
-                _ => "*".to_string(),
-            })
-            .collect();
-        found.push((f.path.clone(), doc, names));
+        for (i, at) in lines {
+            let names = at.iter().flat_map(|&l| super::files::owner_names(&f.path, &syms, &text, l)).collect();
+            found.push((f.path.clone(), i, names));
+        }
     }
     found
 }

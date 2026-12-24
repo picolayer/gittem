@@ -38,6 +38,8 @@ export interface JobSelection {
   tests_total: number
   full_suite: string | null
   uncovered: number
+  /** Changes whose tests couldn't be told, each with why. */
+  unfollowed?: string[]
   analyze_ms: number
 }
 

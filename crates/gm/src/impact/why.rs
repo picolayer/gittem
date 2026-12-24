@@ -147,7 +147,7 @@ pub(super) fn consumer_names(idx: &CodeIndex, user: &str, how: &str) -> BTreeSet
         if !found {
             continue;
         }
-        match owner_of(&syms, &text, l) {
+        match owner_of(user, &syms, &text, l) {
             Owner::Sym(i) => {
                 names.insert(syms[i].name.to_string());
             }
@@ -268,7 +268,7 @@ fn node_ids(idx: &CodeIndex, path: &str, uses: &str) -> Option<Vec<String>> {
     let syms = idx.symbols_in(path);
     let mut ids: BTreeSet<String> = BTreeSet::new();
     for l in idx.occurrence_lines(path, uses) {
-        match owner_of(&syms, &text, l) {
+        match owner_of(path, &syms, &text, l) {
             Owner::Sym(i) => {
                 let s = syms[i];
                 match (s.container, s.kind) {

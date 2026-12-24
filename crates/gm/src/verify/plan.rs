@@ -38,20 +38,7 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
         tree_index: false,
     };
     let report = crate::impact::analyze(root, &idx, &req)?;
-    let files = report.runnable_tests(root);
-    let sel = Sel {
-        all: opts.all,
-        full: report.full_suite.clone(),
-        nothing: files.is_empty() && report.full_suite.is_none() && report.uncovered.is_empty(),
-        total: report.tests_total,
-        crates: report
-            .packages
-            .iter()
-            .filter(|p| p.kind == "cargo" && p.changed + p.impacted > 0)
-            .filter_map(|p| p.name.clone())
-            .collect(),
-        files,
-    };
+    let sel = Sel::of(&report, root, opts.all);
     // The diff since a verified commit, for the test steps that passed there.
     let inc = match &opts.since {
         Some(x) => {
@@ -71,20 +58,7 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
                     tree_index: false,
                 },
             )?;
-            let files = r.runnable_tests(root);
-            Some(Sel {
-                all: false,
-                full: r.full_suite.clone(),
-                nothing: files.is_empty() && r.full_suite.is_none() && r.uncovered.is_empty(),
-                total: r.tests_total,
-                crates: r
-                    .packages
-                    .iter()
-                    .filter(|p| p.kind == "cargo" && p.changed + p.impacted > 0)
-                    .filter_map(|p| p.name.clone())
-                    .collect(),
-                files,
-            })
+            Some(Sel::of(&r, root, false))
         }
         None => None,
     };
@@ -97,7 +71,12 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
         selection: match (&sel.full, sel.all) {
             (_, true) => "every test (--all)".into(),
             (Some(why), _) => format!("the full suite: {why}"),
-            (None, _) => format!("{} of {} test files", sel.files.len(), sel.total),
+            (None, _) => format!(
+                "{} of {} test files{}",
+                sel.files.len(),
+                sel.total,
+                report.unfollowed_note().map(|n| format!("; {n}")).unwrap_or_default()
+            ),
         },
         side_effects_allowed: opts.allow_side_effects,
         ..Default::default()

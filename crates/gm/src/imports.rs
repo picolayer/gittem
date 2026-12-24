@@ -476,14 +476,20 @@ impl RustModules {
 /// The paths a `use` brings in: `crate::hub::{procs::{self, key}, state as st}` →
 /// `crate::hub::procs::self`, `crate::hub::procs::key`, `crate::hub::state`.
 fn use_paths(text: &str) -> Vec<String> {
+    use_names(text).into_iter().map(|(path, _)| path).collect()
+}
+
+/// The same, each with the name it is given (`st`).
+pub(crate) fn use_names(text: &str) -> Vec<(String, Option<String>)> {
     let mut out = Vec::new();
     // What stands before each open brace.
     let mut before: Vec<String> = vec![String::new()];
     let mut path = String::new();
     let mut end = |before: &[String], path: &mut String| {
-        let p = path.split(" as ").next().unwrap_or("").trim();
+        let (p, alias) = path.split_once(" as ").map_or((path.trim(), None), |(p, a)| (p.trim(), Some(a.trim())));
         if !p.is_empty() {
-            out.push(format!("{}{p}", before.last().map(String::as_str).unwrap_or("")));
+            let whole = format!("{}{p}", before.last().map(String::as_str).unwrap_or(""));
+            out.push((whole, alias.map(str::to_string)));
         }
         path.clear();
     };
@@ -509,7 +515,7 @@ fn use_paths(text: &str) -> Vec<String> {
 }
 
 /// `a/b/button.tsx` → `a/b/button`; `a/b/index.ts` and `a/b/__init__.py` → `a/b`.
-fn module_of(path: &str) -> String {
+pub(crate) fn module_of(path: &str) -> String {
     let mut p = path;
     for e in EXTS {
         if let Some(s) = p.strip_suffix(e) {

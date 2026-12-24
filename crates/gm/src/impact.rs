@@ -16,24 +16,31 @@ use serde::Serialize;
 
 use crate::checks::{BaseInfo, resolve_base};
 use crate::git;
-use crate::index::{CodeIndex, STOP_NAMES};
+use crate::index::CodeIndex;
 
 mod commands;
 pub mod deploys;
+mod diff;
+mod files;
 mod go;
 mod hunks;
 mod mentions;
 mod names;
 mod reach;
+mod rebound;
 pub mod rules;
+mod statements;
+mod users;
 mod why;
 
 pub(crate) use commands::shell_quote;
 use commands::{Packages, commands_for, pytest_testpaths};
 pub use commands::{Planned, Selection};
-use mentions::{MAX_LITERAL_TESTS, changed_literals, mention_patterns};
+use diff::{DiffFile, parse_diff};
 
 use reach::{Reach, carried_names, conftest_changed, conftest_uses};
+use statements::is_js;
+use users::{Follow, followable};
 pub use why::{Estimate, Shortlist};
 
 /// Above this many definitions a name is too common to trust on its own.
@@ -138,6 +145,13 @@ pub struct ImpactReport {
     /// Changed code files in languages without test selection (e.g. Java, Kotlin, Swift): their
     /// tests are not selected here and need their own suite. Vendored and built files are left out.
     pub uncovered: Vec<String>,
+    /// Changes gm looked for the users of and couldn't tell, each with why: a data file no code
+    /// names, a method called `run` whose class nothing names. Not having tests for these isn't
+    /// having none.
+    pub unfollowed: Vec<String>,
+    /// The Go packages to test, by folder: those `commands` runs `go test` on.
+    #[serde(skip)]
+    pub go_packages: Vec<String>,
     /// Cross-language links the change crosses (API provider → consumer in another language).
     pub contract_links: Vec<ContractLink>,
     /// The deployables the change ships in, when asked for (`deploys::of`).
@@ -228,72 +242,6 @@ pub fn is_test_path(p: &str) -> bool {
         [".py", ".rs", ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".cs"].iter().any(|e| file.ends_with(e));
     let named = named || cs_test_dir;
     code && (named || in_test_dir)
-}
-
-/// One file of a `git diff -U0`.
-#[derive(Debug, Clone, Default, PartialEq)]
-struct DiffFile {
-    /// added, modified, deleted
-    status: String,
-    /// Changed line ranges in the new version (1-based, inclusive).
-    ranges: Vec<(usize, usize)>,
-    /// Lines of the new version after which lines were only removed.
-    deleted_at: Vec<usize>,
-    /// Removed or replaced line ranges in the old version.
-    old: Vec<(usize, usize)>,
-}
-
-/// Parses `git diff -U0` into path → its changes.
-fn parse_diff(out: &str) -> BTreeMap<String, DiffFile> {
-    let mut files: BTreeMap<String, DiffFile> = BTreeMap::new();
-    let mut old_path: Option<String> = None;
-    let mut cur: Option<String> = None;
-    let side = |s: &str| -> (usize, usize) {
-        let mut it = s.split(',');
-        let start: usize = it.next().and_then(|x| x.parse().ok()).unwrap_or(1);
-        let count: usize = it.next().and_then(|x| x.parse().ok()).unwrap_or(1);
-        (start, count)
-    };
-    for line in out.lines() {
-        if line.starts_with("diff --git ") {
-            old_path = None;
-            cur = None;
-        } else if let Some(p) = line.strip_prefix("--- ") {
-            old_path = crate::git::diff_path(p, "a/");
-        } else if let Some(p) = line.strip_prefix("+++ ") {
-            match crate::git::diff_path(p, "b/") {
-                Some(new) => {
-                    let status = if old_path.is_none() { "added" } else { "modified" };
-                    files.insert(new.clone(), DiffFile { status: status.into(), ..Default::default() });
-                    cur = Some(new);
-                }
-                None => {
-                    if let Some(old) = old_path.take() {
-                        files.insert(old, DiffFile { status: "deleted".into(), ..Default::default() });
-                    }
-                    cur = None;
-                }
-            }
-        } else if line.starts_with("@@") {
-            let Some(path) = &cur else { continue };
-            // @@ -a,b +c,d @@
-            let mut w = line.split_whitespace();
-            let (Some(minus), Some(plus)) = (w.nth(1), w.next()) else { continue };
-            let (a, b) = side(minus.trim_start_matches('-'));
-            let (c, d) = side(plus.trim_start_matches('+'));
-            let Some(f) = files.get_mut(path) else { continue };
-            if d == 0 {
-                f.ranges.push((c.max(1), c.max(1)));
-                f.deleted_at.push(c);
-            } else {
-                f.ranges.push((c, c + d - 1));
-            }
-            if b > 0 {
-                f.old.push((a, a + b - 1));
-            }
-        }
-    }
-    files
 }
 
 /// Why a file is impacted: the file whose code reached it, and what of it the file uses.
@@ -409,24 +357,26 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     //    own symbols that use them.
     let mut changed: Vec<ChangedFile> = Vec::new();
     let mut module_level: BTreeMap<String, usize> = BTreeMap::new();
-    let mut removed: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut removed: BTreeMap<String, Vec<hunks::Gone>> = BTreeMap::new();
+    let mut handed: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut rebound: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let olds = diff::old_texts(root, from.as_deref(), &diffs);
     let mut direct: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (path, d) in &diffs {
         let all = idx.symbols_in(path);
         let hit: BTreeSet<usize> = if d.status == "added" {
             (0..all.len()).collect()
         } else if d.status == "modified" && idx.has_file(path) {
-            let old_text = (!d.deleted_at.is_empty())
-                .then(|| from.as_deref().and_then(|f| git::read(root, &["show", &format!("{f}:{path}")])))
-                .flatten();
-            let t =
-                hunks::touched(idx, path, &d.ranges, &d.deleted_at, old_text.as_deref().map(|o| (o, d.old.as_slice())));
+            let old = olds.get(path).map(|o| (&**o, d.old.as_slice()));
+            let t = hunks::touched(idx, path, &d.ranges, &d.deleted_at, old);
             if let Some(l) = t.module_line {
                 module_level.insert(path.clone(), l);
             }
             if !t.removed.is_empty() {
                 removed.insert(path.clone(), t.removed);
             }
+            handed.insert(path.clone(), t.handed);
+            rebound.insert(path.clone(), t.rebound);
             direct.insert(path.clone(), t.direct.iter().map(|&i| all[i].name.to_string()).collect());
             // An overriding method nothing calls by name is a framework's hook
             // (`ConfigureWebHost`, `setUp`, `do_GET`): it changes how its class behaves for every
@@ -476,40 +426,64 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     let mut links: HashMap<String, Link> = HashMap::new();
     // The names that reached each impacted file; `*` when a whole file did.
     let mut reached: HashMap<String, BTreeSet<String>> = HashMap::new();
-    let usable = |n: &str| n.len() >= 3 && !STOP_NAMES.contains(&n);
-    let kin = names::Kin::default();
+    let follow = Follow::new(idx, root);
+    // Names too common to follow alone, that nothing was found to use.
+    let mut lost: Vec<(String, String)> = Vec::new();
     for c in &changed {
         let deps: BTreeSet<&str> = idx.dependents(&c.path).into_iter().collect();
-        let family = idx.family_of(&c.path);
-        let mut names: BTreeSet<&str> = c.symbols.iter().map(|s| s.name.as_str()).collect();
-        names.extend(removed.get(&c.path).into_iter().flatten().map(String::as_str));
-        names.retain(|n| usable(n));
+        let gone = removed.get(&c.path).map(Vec::as_slice).unwrap_or_default();
+        let names: BTreeSet<&str> =
+            c.symbols.iter().map(|s| s.name.as_str()).chain(gone.iter().map(|g| g.0.as_str())).collect();
+        let mut users: BTreeSet<(String, String, String)> = BTreeSet::new();
+        // Nothing uses what a test file defines but by importing it from there.
+        let own = runnable(&c.path) && (c.path.ends_with(".py") || is_js(&c.path));
         for name in names {
-            let common = idx.definitions_named(name) > AMBIGUOUS_DEFS;
-            for (user, _) in idx.files_using(name) {
-                if changed_paths.contains(user)
-                    || (common && !deps.contains(user))
-                    || names::defines_own(idx, user, name)
-                    || !names::knows_owner(idx, &kin, &c.path, user, name)
-                {
-                    continue;
+            let found = if own { follow.importing(&c.path, name) } else { follow.of(&c.path, name, &deps, gone) };
+            if found.is_empty() && !followable(name) && name != "main" && !c.test && follow.others_have(&c.path, name) {
+                lost.push((c.path.clone(), name.to_string()));
+            }
+            users.extend(found.into_iter().map(|(user, local)| (user, name.to_string(), local)));
+        }
+        // What it hands on from another module: the files that import it from here.
+        for name in handed.get(&c.path).into_iter().flatten() {
+            users.extend(follow.importing(&c.path, name).into_iter().map(|(user, l)| (user, name.clone(), l)));
+        }
+        if c.status == "deleted" && !(c.test && runnable(&c.path)) {
+            let had = files::deleted_names(&c.path, olds.get(&c.path).map(|o| &**o));
+            for (user, local) in files::importers_of_deleted(idx, &follow, &c.path, &had) {
+                users.insert((user, "imports it, and it's gone".to_string(), local));
+            }
+            // Fixtures are used by name, without an import.
+            if c.path.ends_with("conftest.py") {
+                let old = olds.get(&c.path).map_or("", |o| &**o);
+                let under = c.path.trim_end_matches("conftest.py");
+                let every = old.contains("autouse=True") || old.contains("def pytest_");
+                for f in idx.files.iter().filter(|f| f.path.starts_with(under) && runnable(&f.path)) {
+                    if let Some(n) = had.iter().find(|n| every || !idx.occurrences(&f.path, n).is_empty()) {
+                        users.insert((f.path.clone(), n.clone(), n.clone()));
+                    }
                 }
-                // Same name in another language is a coincidence; contracts link languages.
-                if family.is_some() && idx.family_of(user) != family {
-                    continue;
+            }
+            // C# names no files: the types that are defined nowhere now.
+            if c.path.ends_with(".cs") {
+                for name in had.iter().filter(|n| followable(n) && idx.definitions_named(n) == 0) {
+                    let using = idx.files_using(name).into_iter().filter(|(f, _)| f.ends_with(".cs"));
+                    users.extend(using.map(|(f, _)| (f.to_string(), name.clone(), name.clone())));
                 }
-                links.entry(user.to_string()).or_insert(Link {
-                    depth: 1,
-                    from: c.path.clone(),
-                    uses: name.to_string(),
-                });
-                reached.entry(user.to_string()).or_default().insert(name.to_string());
+            }
+        }
+        for (user, uses, local) in users {
+            if !changed_paths.contains(user.as_str()) {
+                links.entry(user.clone()).or_insert(Link { depth: 1, from: c.path.clone(), uses });
+                reached.entry(user).or_default().insert(local);
             }
         }
         // Module-level code changed (it runs on import): every file using the file's names.
         if module_level.contains_key(&c.path) {
             let line = module_level[&c.path];
-            for user in deps {
+            let importers = if own { follow.importing(&c.path, "*") } else { BTreeSet::new() };
+            let users: BTreeSet<&str> = if own { importers.iter().map(|u| u.0.as_str()).collect() } else { deps };
+            for user in users {
                 if !changed_paths.contains(user) {
                     links.entry(user.to_string()).or_insert(Link {
                         depth: 1,
@@ -561,7 +535,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
                 let calls: BTreeSet<usize> = direct_fns
                     .iter()
                     .flat_map(|n| idx.occurrence_lines(&c.path, n))
-                    .filter_map(|l| match reach::owner_of(&all, &text, l) {
+                    .filter_map(|l| match reach::owner_of(&c.path, &all, &text, l) {
                         reach::Owner::Sym(i) => Some(i),
                         _ => None,
                     })
@@ -628,13 +602,37 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         .collect();
     if !docs.is_empty() {
         let skip = |p: &str| changed_paths.contains(p) || links.contains_key(p);
-        let found = names::loaders(idx, docs.iter().map(|d| d.0.as_str()), skip);
+        let names: Vec<&str> = docs.iter().map(|d| d.0.as_str()).collect();
+        let found = names::loaders(idx, &names, skip, |_, _, _, _| true);
         for (user, doc, around) in found {
             let (file, path, d, from) = &docs[doc];
             contract_links.push(ContractLink { from: from.clone(), to: user.clone(), via: format!("loads {file}") });
             reached.entry(user.clone()).or_default().extend(around);
             links.entry(user).or_insert(Link { depth: *d, from: path.clone(), uses: "loads it".into() });
         }
+    }
+
+    // 2a'. Code that reads a changed data file by its name, in a test or on the way to one.
+    let mut unread_data: Vec<String> = Vec::new();
+    let unread: Vec<&str> = changed.iter().map(|c| c.path.as_str()).filter(|p| files::is_data(idx, p)).collect();
+    if req.mentions {
+        let found = files::readers(idx, root, &unread, |p| changed_paths.contains(p));
+        for (data, users) in &found {
+            for (user, names) in users.iter().filter(|u| !changed_paths.contains(u.0.as_str())) {
+                links.entry(user.clone()).or_insert(Link {
+                    depth: 1,
+                    from: data.clone(),
+                    uses: format!("mentions {data}"),
+                });
+                reached.entry(user.clone()).or_default().extend(names.iter().cloned());
+            }
+        }
+        unread_data.extend(
+            unread
+                .iter()
+                .filter(|p| files::is_read(p) && !found.contains_key(**p) && !contracts.providers.contains_key(**p))
+                .map(|p| p.to_string()),
+        );
     }
 
     // 2b. Tests that mention a changed module (co-located tests, scripts run by path): for a
@@ -656,50 +654,10 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         })
         .cloned()
         .collect();
-    let mentions = if req.mentions { mention_patterns(&code_changed, &module_level, &scripts) } else { vec![] };
-    let ac = aho_corasick::AhoCorasick::new(mentions.iter().map(|m| m.pattern.as_str()))
-        .ok()
-        .filter(|_| !mentions.is_empty());
-    //     Tests that mention a distinctive string from the changed lines: an option, a flag, a
-    //     setting or a key (`"max_warnings"`, `"--strict-markers"`). Strings in many tests say
-    //     nothing about which ones; nor do comments.
-    let literals = if req.mentions { changed_literals(idx, &changed) } else { vec![] };
-    let literal =
-        aho_corasick::AhoCorasick::new(literals.iter().map(|l| l.0.as_str())).ok().filter(|_| !literals.is_empty());
-    let mut hits: Vec<Vec<usize>> = vec![Vec::new(); literals.len()];
-    let tests: Vec<&crate::index::FileEntry> =
-        idx.files.iter().filter(|f| is_test_path(&f.path) && !changed_paths.contains(f.path.as_str())).collect();
-    for (k, f) in tests.iter().enumerate().filter(|_| ac.is_some() || literal.is_some()) {
-        let text = f.text();
-        let prose = std::cell::OnceCell::new();
-        let in_prose = |at: usize| {
-            let ranges = prose.get_or_init(|| crate::contracts::prose_ranges(&text, f.path.ends_with(".py")));
-            ranges.iter().any(|&(a, z)| at >= a && at < z)
-        };
-        if let Some(m) = ac.iter().flat_map(|ac| ac.find_iter(text.as_bytes())).find(|m| !in_prose(m.start())) {
-            let m = &mentions[m.pattern().as_usize()];
-            links.entry(f.path.clone()).or_insert(Link { depth: 1, from: m.source.clone(), uses: m.label.clone() });
-            reached.entry(f.path.clone()).or_default().insert("*".into());
-        }
-        let mut seen = std::collections::HashSet::new();
-        for m in literal.iter().flat_map(|ac| ac.find_overlapping_iter(text.as_bytes())) {
-            if !in_prose(m.start()) && seen.insert(m.pattern().as_usize()) {
-                hits[m.pattern().as_usize()].push(k);
-            }
-        }
-    }
-    for (i, files) in hits.iter().enumerate() {
-        if files.len() > MAX_LITERAL_TESTS {
-            continue;
-        }
-        for &k in files {
-            let (lit, source) = &literals[i];
-            links.entry(tests[k].path.clone()).or_insert(Link {
-                depth: 1,
-                from: source.clone(),
-                uses: format!("mentions \"{lit}\""),
-            });
-            reached.entry(tests[k].path.clone()).or_default().insert("*".into());
+    if req.mentions {
+        for (test, link) in mentions::tests(idx, &changed, &code_changed, &module_level, &scripts) {
+            links.entry(test.clone()).or_insert(link);
+            reached.entry(test).or_default().insert("*".into());
         }
     }
 
@@ -718,29 +676,27 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         let names = reached.get(&p).cloned().unwrap_or_default();
         let carried = carried_names(idx, &p, &names);
         let deps: BTreeSet<&str> = idx.dependents(&p).into_iter().collect();
-        let family = idx.family_of(&p);
-        for name in carried.iter().filter(|n| usable(n)) {
-            let common = idx.definitions_named(name) > AMBIGUOUS_DEFS;
-            for (user, _) in idx.files_using(name) {
-                if user == p
-                    || changed_paths.contains(user)
-                    || (common && !deps.contains(user))
-                    || (family.is_some() && idx.family_of(user) != family)
-                    || names::defines_own(idx, user, name)
-                    || !names::knows_owner(idx, &kin, &p, user, name)
-                {
-                    continue;
+        let mut users: BTreeSet<(String, String, String)> = BTreeSet::new();
+        for name in &carried {
+            users.extend(follow.of(&p, name, &deps, &[]).into_iter().map(|(user, l)| (user, name.clone(), l)));
+        }
+        // `export default memo(Button)` of a `Button` from elsewhere.
+        if !names.contains("*") && !follow.default_export(&p).is_disjoint(&names) {
+            users.extend(follow.importing(&p, "default").into_iter().map(|(user, l)| (user, "default".into(), l)));
+        }
+        for (user, uses, local) in users {
+            if user == p || changed_paths.contains(user.as_str()) {
+                continue;
+            }
+            let fresh = !links.contains_key(&user);
+            if fresh {
+                links.insert(user.clone(), Link { depth: d + 1, from: p.clone(), uses });
+                if carries(&user) {
+                    queue.push_back((user.clone(), d + 1));
                 }
-                let fresh = !links.contains_key(user);
-                if fresh {
-                    links.insert(user.to_string(), Link { depth: d + 1, from: p.clone(), uses: name.clone() });
-                    if carries(user) {
-                        queue.push_back((user.to_string(), d + 1));
-                    }
-                }
-                if fresh || links.get(user).is_some_and(|x| x.depth == d + 1 && x.from == p) {
-                    reached.entry(user.to_string()).or_default().insert(name.clone());
-                }
+            }
+            if fresh || links.get(&user).is_some_and(|x| x.depth == d + 1 && x.from == p) {
+                reached.entry(user).or_default().insert(local);
             }
         }
     }
@@ -802,13 +758,13 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     //     module-level code reaches the change. Otherwise it stands for the tests that use the
     //     fixtures that do (and the fixtures built on those).
     let changed_names: BTreeSet<&str> =
-        changed.iter().flat_map(|c| c.symbols.iter().map(|s| s.name.as_str())).filter(|n| usable(n)).collect();
+        changed.iter().flat_map(|c| c.symbols.iter().map(|s| s.name.as_str())).filter(|n| followable(n)).collect();
     let mut folder_wide: Option<String> = None;
     let conftests: Vec<String> =
         tests.iter().filter(|t| t.rsplit('/').next() == Some("conftest.py")).cloned().collect();
     for cf in conftests {
         let reach = match changed.iter().find(|c| c.path == cf) {
-            Some(c) => conftest_changed(idx, c),
+            Some(c) => conftest_changed(idx, c, rebound.get(&cf).into_iter().flatten()),
             None => match reached.get(&cf) {
                 Some(n) if n.contains("*") => Reach::Folder("uses a changed contract".into()),
                 Some(n) => conftest_uses(idx, &cf, &n.iter().map(String::as_str).collect()),
@@ -872,7 +828,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     // 5. Packages and commands.
     let mut pk = Packages::new(root);
     let mut per_pkg: BTreeMap<String, (usize, usize)> = BTreeMap::new();
-    for c in changed.iter().filter(|c| c.status != "deleted") {
+    for c in &changed {
         if let Some(d) = pk.owner(&c.path) {
             per_pkg.entry(d).or_default().0 += 1;
         }
@@ -942,6 +898,15 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
     let mut vendored: Vec<String> = rules::vendored(root, &code_ext, &settings.vendored).into_iter().collect();
     vendored.sort();
     let uncovered: Vec<String> = code_ext.into_iter().filter(|p| !vendored.contains(p)).collect();
+    // What a package's whole test command covers was tested, followed or not.
+    let whole = |path: &str| {
+        plan.iter()
+            .filter(|p| p.tests.is_empty())
+            .filter_map(|p| p.package.as_deref())
+            .any(|d| matches!(d, "" | ".") || path.strip_prefix(d).is_some_and(|r| r.starts_with('/')))
+    };
+    let unfollowed = files::unfollowed(idx, unread_data.into_iter().filter(|p| !whole(p)).collect(), lost, &links);
+    let go_packages = pk.go.values().flatten().map(|p| p.dir.clone()).collect();
     let full_suite = changed
         .iter()
         .find(|c| global_change(&c.path))
@@ -964,6 +929,8 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         impacted: imp,
         full_suite,
         uncovered,
+        unfollowed,
+        go_packages,
         contract_links,
         deploys: None,
         tests: tests.into_iter().collect(),

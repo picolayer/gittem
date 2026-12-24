@@ -39,9 +39,9 @@ Without the plan, `gm test --affected` runs the command and exits with the tests
 
 ## How a change reaches its tests
 
-1. **Changed symbols.** Each changed line belongs to the innermost function, method or class around it. A one-line change in a method is that method's, not its file's. Comments, docstrings and blank lines change no code. A changed line of module-level code, which runs on import, makes the whole file count.
-2. **Users.** A file that uses a changed name is impacted. A name defined in more than three places only counts in files that already depend on the changed file, so a common method name doesn't pull in the whole repository.
-3. **Mentions.** Test files that name a changed file by path, or are named after it (`test_pricing.py` for `pricing.py`), count. So do test files that mention a distinctive string from the changed lines, such as an option or a key, when at most 12 test files do.
+1. **Changed symbols.** Each changed line belongs to the innermost function, method or class around it. A one-line change in a method is that method's, not its file's. Comments, docstrings and blank lines change no code. A changed line of module-level code, which runs on import, makes the whole file count. A changed import counts for the functions that use the names it brings in, and in a barrel or an `__init__.py` for the files that take those names from there.
+2. **Users.** A file that uses a changed name is impacted. A name defined in more than three places only counts in files that already depend on the changed file, so a common method name doesn't pull in the whole repository. Names that are everywhere (`run`, `get`, `new`) and names under three letters aren't followed alone: a method counts in files that also name its class, a function in files that import it or its module. A default export is followed under the name each importer gives it. A deleted module counts in the files that still import it.
+3. **Mentions.** Test files that name a changed file by path, or are named after it (`test_pricing.py` for `pricing.py`), count. So do test files that mention a distinctive string from the changed lines, such as an option or a key, when at most 12 test files do. A changed data file (JSON, YAML, SQL, a template, a snapshot) counts as a change to the code that names it, by path or by a distinctive file name, in tests and in the code they test.
 4. **Contracts between services.** A GraphQL resolver or HTTP route the change touched links to the code that calls it in other files and languages, such as the web app's query for an API's field. Only the code that names that operation or route carries the change on.
 5. **Further out.** In an impacted file, only the functions that contain a use carry the change on, by their own names, for 2 hops (`--depth`, at most 6). Test helpers, builders and fake servers carry it on to the tests that use them. In a `conftest.py`, a fixture carries it to the tests that use the fixture; a hook or an autouse fixture, to its whole folder.
 6. **Tests.** What a runner collects among the files reached: pytest's `python_files`, `*.test.*` and `*.spec.*` for JavaScript, a Playwright suite's `testMatch`, `*_test.go`, C# test classes.
@@ -56,6 +56,7 @@ How it falls back when a trace can't say more:
 | Go code | `go test` on the changed packages, those whose code uses the change and those that import a changed package: `go test ./doc ./cmd` (more than 60: the whole module) |
 | A JavaScript package whose `test` script isn't one vitest or jest command | the whole package's script, unless `commands` under `[test]` gives its command |
 | Code in a language gittem doesn't trace to tests (Swift, Java, …) | nothing; listed under `uncovered`, to run its suite yourself |
+| A data file that no code names, or a symbol called `run` whose users can't be told from others' | nothing; the answer names it as not followed (`unfollowed`), so you can run the tests that cover it |
 | Vendored or generated files | nothing; listed under `vendored` |
 
 gittem's own Rust tests live inside its modules, so a change to a Rust function runs the crate's tests:
@@ -197,7 +198,7 @@ It advises a rebase when the branch is 30 commits behind or more, misses a commi
 
 ## Limits
 
-- Selection follows names in the code. A test that reaches changed code only through a name built at run time, or through configuration, isn't selected; CI's full run on the default branch still catches it.
+- Selection follows names in the code. A test that reaches changed code or data only through a name built at run time (`f"{country}.json"`), or through configuration, isn't selected; CI's full run on the default branch still catches it.
 - `detect_changes` answers for the agent's own checkout, a linked worktree included. **What the change reaches** answers for the checkout the hub serves, and `run_job` with `affected` for the node's copy of the project: in a worktree, run `gm test --affected` there, or pass `rev` for a commit.
 - Flaky tests are recorded from pytest, `go test` and `cargo test` output. `--baseline` narrows the command to the failing tests for pytest, `go test`, `cargo test`, vitest and jest, and runs other commands whole.
 - `gm coverage --affected` runs the affected tests under coverage, so it takes at least as long as they do. Rust coverage needs `cargo-llvm-cov` and LLVM tools that match rustc.

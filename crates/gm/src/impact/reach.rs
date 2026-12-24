@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use super::ChangedFile;
 use super::names::aliases;
+use super::statements::in_import;
 use crate::index::{CodeIndex, Placed};
 
 /// What a conftest.py's use of the change reaches.
@@ -18,11 +19,6 @@ pub(super) enum Reach {
     Nothing,
 }
 
-fn is_import(line: &str) -> bool {
-    let t = line.trim_start();
-    t.starts_with("import ") || t.starts_with("from ") || t.starts_with(')') || (t.ends_with(',') && !t.contains('('))
-}
-
 /// What a line of a file belongs to, for deciding what a use there affects.
 pub(super) enum Owner {
     /// The symbol (index into the list given) whose lines hold it; a decorator belongs to the
@@ -34,7 +30,7 @@ pub(super) enum Owner {
     Module,
 }
 
-pub(super) fn owner_of<S: Placed>(syms: &[S], text: &[&str], l: usize) -> Owner {
+pub(super) fn owner_of<S: Placed>(path: &str, syms: &[S], text: &[&str], l: usize) -> Owner {
     if let Some(i) = syms
         .iter()
         .enumerate()
@@ -45,6 +41,19 @@ pub(super) fn owner_of<S: Placed>(syms: &[S], text: &[&str], l: usize) -> Owner 
         return Owner::Sym(i);
     }
     let t = text.get(l.wrapping_sub(1)).map(|t| t.trim()).unwrap_or("");
+    // Inside a decorator that takes several lines (`@pytest.mark.parametrize(`).
+    if path.ends_with(".py")
+        && !t.is_empty()
+        && let Some(start) = syms.iter().map(|s| s.lines().0).filter(|&s| s > l).min()
+    {
+        let goes_on = |t: &&str| t.is_empty() || t.starts_with([' ', '\t', ')', ']', '}', '#']);
+        let head = text[..l].iter().rev().find(|t| !goes_on(t));
+        let to_it = text[l..(start - 1).max(l).min(text.len())].iter().all(|t| goes_on(t) || t.starts_with('@'));
+        if head.is_some_and(|t| t.starts_with('@')) && to_it {
+            let at = syms.iter().enumerate().filter(|(_, s)| s.lines().0 == start);
+            return at.max_by_key(|(_, s)| s.lines().1).map_or(Owner::Module, |(i, _)| Owner::Sym(i));
+        }
+    }
     if t.starts_with('@')
         && let Some(i) = syms
             .iter()
@@ -55,7 +64,7 @@ pub(super) fn owner_of<S: Placed>(syms: &[S], text: &[&str], l: usize) -> Owner 
     {
         return Owner::Sym(i);
     }
-    if t.is_empty() || t.starts_with('#') || t.starts_with("//") || is_import(t) {
+    if t.is_empty() || t.starts_with('#') || t.starts_with("//") || in_import(path, text, l) {
         Owner::Nothing
     } else {
         Owner::Module
@@ -86,7 +95,7 @@ pub(super) fn carried_names(idx: &CodeIndex, path: &str, names: &BTreeSet<String
         let before = hit.len();
         for n in &seed {
             for l in idx.occurrence_lines(path, n) {
-                match owner_of(&syms, &text, l) {
+                match owner_of(path, &syms, &text, l) {
                     // Its own definition of a name isn't a use of it.
                     Owner::Sym(i) if syms[i].line == l && syms[i].name == *n => {}
                     Owner::Sym(i) => {
@@ -115,7 +124,7 @@ fn conftest_reach(idx: &CodeIndex, path: &str, lines: &[usize], what: &str) -> R
     let text: Vec<&str> = content.lines().collect();
     let mut hit: BTreeSet<usize> = BTreeSet::new();
     for &l in lines {
-        match owner_of(&top, &text, l) {
+        match owner_of(path, &top, &text, l) {
             Owner::Sym(i) => {
                 hit.insert(i);
             }
@@ -173,11 +182,16 @@ pub(super) fn conftest_uses(idx: &CodeIndex, path: &str, names: &BTreeSet<&str>)
     conftest_reach(idx, path, &lines, &what)
 }
 
-/// A changed conftest.py: its changed lines.
-pub(super) fn conftest_changed(idx: &CodeIndex, c: &ChangedFile) -> Reach {
+/// A changed conftest.py: its changed lines, and those that use a name whose import changed.
+pub(super) fn conftest_changed<'a>(
+    idx: &CodeIndex,
+    c: &ChangedFile,
+    rebound: impl Iterator<Item = &'a String>,
+) -> Reach {
     if c.status == "added" || c.ranges.is_empty() {
         return Reach::Folder("is new".into());
     }
-    let lines: Vec<usize> = c.ranges.iter().flat_map(|&(a, b)| a..=b).collect();
+    let mut lines: Vec<usize> = c.ranges.iter().flat_map(|&(a, b)| a..=b).collect();
+    lines.extend(rebound.flat_map(|n| idx.occurrence_lines(&c.path, n)));
     conftest_reach(idx, &c.path, &lines, "changed code")
 }

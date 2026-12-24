@@ -1,6 +1,8 @@
 //! Tests of impact analysis end to end: test paths, diffs, and what a change selects in small
 //! repositories.
 
+mod follow;
+
 use std::process::Command;
 
 use super::*;

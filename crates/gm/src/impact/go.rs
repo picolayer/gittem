@@ -62,12 +62,20 @@ pub(super) fn packages(
     };
     let mut why: BTreeMap<String, String> = BTreeMap::new();
     let prose = |p: &str| p.ends_with(".md") || p.ends_with(".txt") && !p.contains("testdata/");
-    for c in changed.iter().filter(|c| !prose(&c.path)) {
-        if let Some(d) = package_of(&c.path) {
-            why.entry(d).or_insert_with(|| format!("`{}` changed", c.path));
+    // Packages that are gone: nothing to test there, but whoever imports them.
+    let mut gone: BTreeSet<String> = BTreeSet::new();
+    for c in changed {
+        match package_of(&c.path) {
+            Some(d) if !prose(&c.path) || embedded(idx, &d, &c.path) => {
+                why.entry(d).or_insert_with(|| format!("`{}` changed", c.path));
+            }
+            None if c.status == "deleted" && c.path.ends_with(".go") => {
+                gone.insert(folder(&c.path).to_string());
+            }
+            _ => {}
         }
     }
-    let edited: Vec<String> = why.keys().cloned().collect();
+    let edited: Vec<String> = why.keys().cloned().chain(gone).collect();
     for i in impacted.iter().filter(|i| i.path.ends_with(".go")) {
         why.entry(folder(&i.path).to_string()).or_insert_with(|| format!("`{}` uses {}", i.path, i.uses));
     }
@@ -99,6 +107,21 @@ pub(super) fn packages(
         }
     }
     out
+}
+
+/// Whether the package in `dir` embeds `path` (`//go:embed greeting.txt`, `*.txt`, `texts`).
+fn embedded(idx: &CodeIndex, dir: &str, path: &str) -> bool {
+    let inner = path.strip_prefix(dir).unwrap_or(path).trim_start_matches('/');
+    let covers = |pattern: &str| {
+        let p = pattern.trim_matches(['"', '`']);
+        let p = p.strip_prefix("all:").unwrap_or(p);
+        p == inner
+            || inner.strip_prefix(p).is_some_and(|r| r.starts_with('/'))
+            || globset::Glob::new(p).is_ok_and(|g| g.compile_matcher().is_match(inner))
+    };
+    idx.files.iter().filter(|f| f.path.ends_with(".go") && folder(&f.path) == dir).any(|f| {
+        f.text().lines().filter_map(|l| l.strip_prefix("//go:embed ")).any(|l| l.split_whitespace().any(covers))
+    })
 }
 
 /// Those of `files` that import one of `paths` (as (`"import/path"`, its folder)), each with the
