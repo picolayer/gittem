@@ -18,29 +18,19 @@ use crate::hub::watch_tree::keep_git;
 /// Remembered answers per checkout, at most: a walk over all its folders asks about thousands.
 const REMEMBER: usize = 2000;
 
-fn skip_component(name: &str) -> bool {
+/// What tools keep beside the code, whether or not it's ignored.
+fn cache(name: &str) -> bool {
     matches!(
         name,
-        "node_modules"
-            | "target"
-            | "dist"
-            | "build"
-            | ".next"
-            | ".venv"
-            | "venv"
-            | "__pycache__"
-            | "coverage"
-            | ".turbo"
-            | ".cache"
-            | ".pytest_cache"
-            | ".mypy_cache"
-            | ".ruff_cache"
-            | "storybook-static"
-            | ".DS_Store"
-            | ".idea"
-            | "bin"
-            | "obj"
+        ".next" | ".turbo" | ".cache" | ".pytest_cache" | ".mypy_cache" | ".ruff_cache" | ".DS_Store" | ".idea"
     )
+}
+
+/// Folders nobody commits, usually. Names the code index reads (`bin`, `obj`, `coverage`) aren't
+/// here: an edit there that isn't heard about leaves the index wrong while it says it's current.
+/// `vendor` it doesn't read, but people do commit it.
+fn skip_component(name: &str) -> bool {
+    cache(name) || (crate::index::skip_dir(name) && name != "vendor")
 }
 
 /// Files git tracks where nobody would look for them: in folders with the names above, or in
@@ -238,13 +228,33 @@ impl Ignores {
 
     /// Whether `rel` is in a folder the code index leaves out by its name.
     pub fn in_skipped(rel: &Path) -> bool {
-        rel.iter().any(|c| c.to_str().is_some_and(skip_component))
+        rel.iter().any(|c| c.to_str().is_some_and(|c| cache(c) || crate::index::skip_dir(c)))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hears_about_what_the_index_reads() {
+        let dir = std::env::temp_dir().join(format!("gm-ignores-{}", uuid::Uuid::new_v4().simple()));
+        let folders = "src src/bin bin obj coverage src/coverage storybook-static node_modules target dist build vendor \
+                       venv .venv __pycache__ .next .turbo .cache .pytest_cache .mypy_cache .ruff_cache .idea";
+        let files: Vec<String> = folders.split_whitespace().map(|d| format!("{d}/a.py")).collect();
+        for f in &files {
+            std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(f), "a = 1\n").unwrap();
+        }
+        let idx = crate::index::CodeIndex::build(&dir).unwrap();
+        let i = Ignores::new(&dir, &dir, std::rc::Rc::default());
+        for f in files.iter().map(Path::new) {
+            let read = idx.has_file(&f.to_string_lossy());
+            assert_eq!(read, !Ignores::in_skipped(f), "{}", f.display());
+            assert!(!read || i.change(f, &Tracked::default()) == Folder::Kept, "{}", f.display());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn knows_what_git_ignores() {
@@ -276,6 +286,9 @@ mod tests {
         for p in ["a.log", "logs/new.log", "out/x.txt", "out/deep/x.txt", "docs/draft.md", "shelf/a", "scratch/n"] {
             assert_eq!(ask(&i, &t, p), Folder::Ignored, "{p}");
         }
+        for p in ["src/bin/checkout.rs", "bin/cli.js", "obj/mesh.py", "src/coverage/mod.rs", "vendor/x/x.go"] {
+            assert_eq!(ask(&i, &t, p), Folder::Kept, "a new file: {p}");
+        }
         assert_eq!(ask(&i, &t, "node_modules/x/index.js"), Folder::Unlisted);
         assert_eq!(ask(&i, &t, "build/node_modules/x.js"), Folder::Unlisted);
         assert!(!i.keep(Path::new("node_modules"), &t) && i.keep(Path::new("build"), &t));
@@ -283,10 +296,10 @@ mod tests {
         assert!(i.keep(Path::new(".git/refs/heads"), &t) && !i.keep(Path::new(".git/objects/ab"), &t));
 
         // A file added in spite of the ignore file, and an ignore file that changed.
-        assert!(i.learn(&["bin/tool.sh".into(), "src/a.rs".into()], &mut t));
+        assert!(i.learn(&["dist/tool.sh".into(), "src/a.rs".into()], &mut t));
         i.forget();
-        assert!(!i.learn(&["bin/tool.sh".into()], &mut t));
-        assert_eq!(ask(&i, &t, "bin/tool.sh"), Folder::Kept);
+        assert!(!i.learn(&["dist/tool.sh".into()], &mut t));
+        assert_eq!(ask(&i, &t, "dist/tool.sh"), Folder::Kept);
         write(".gitignore", "/out/\n");
         i.forget();
         assert_eq!(ask(&i, &t, "a.log"), Folder::Kept);
