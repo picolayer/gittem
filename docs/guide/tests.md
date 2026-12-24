@@ -55,7 +55,7 @@ How it falls back when a trace can't say more:
 | Code in a Cargo crate, with no test file selected | that crate's own tests, such as `cargo test -p gm` |
 | Go code | `go test` on the changed packages, those whose code uses the change and those that import a changed package: `go test ./doc ./cmd` (more than 60: the whole module) |
 | A JavaScript package whose `test` script isn't one vitest or jest command | the whole package's script, unless `commands` under `[test]` gives its command |
-| Code in a language the index doesn't parse (Swift, Java, …) | nothing; listed under `uncovered`, to run its suite yourself |
+| Code in a language gittem doesn't trace to tests (Swift, Java, …) | nothing; listed under `uncovered`, to run its suite yourself |
 | Vendored or generated files | nothing; listed under `vendored` |
 
 gittem's own Rust tests live inside its modules, so a change to a Rust function runs the crate's tests:

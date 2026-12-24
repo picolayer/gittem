@@ -244,7 +244,7 @@ type ImpactReport = {
   shortlist: { tests: { path: string; ids?: string[]; why: string }[]; commands: string[]; more: number }
   estimate: { files: number; tests: number; suite_files: number; suite_tests: number; percent: number; seconds?: number; seconds_from?: string }
   full_suite: string | null // why the whole suite should run, if it should
-  uncovered: string[] // changed code in languages the index doesn't parse (Swift, Java, ...): not traced to tests
+  uncovered: string[] // changed code in languages gittem doesn't trace to tests (Swift, Java, ...)
   vendored: string[] // changed files that aren't the project's own code
   contract_links: { from: string; to: string; via: string }[]
   duration_ms: number

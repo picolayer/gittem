@@ -355,12 +355,26 @@ def check(gm):
             problems.append(f"docs/{rel}: not in docs/SUMMARY.md, so the site doesn't publish it")
     problems += gui_links()
     problems += site_meta()
+    problems += repeated_ids()
     if gm:
         problems += coverage(gm)
     for p in problems:
         print(p)
     print(f"docs: {len(problems)} problem(s) in {sum(1 for p in PAGES.values() if p)} pages")
     return 1 if problems else 0
+
+
+def repeated_ids():
+    """Ids of stories and roadmap items that a document gives to two rows, so a link to one is unclear."""
+    problems = []
+    for d in ("spec", "ux"):
+        for f in sorted((DOCS / d).rglob("*.md")):
+            seen = set()
+            for i in re.findall(r"^\| ([A-Z]{1,3}\d+) \|", f.read_text(), re.M):
+                if i in seen:
+                    problems.append(f"{f.relative_to(ROOT)}: two rows have the id {i}")
+                seen.add(i)
+    return problems
 
 
 def site_meta():

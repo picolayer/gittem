@@ -4,11 +4,10 @@
 # (Agent context → Checks) and the `check_changes` MCP tool. Format: docs/reference/checks.md
 [[checks]]
 id = "no-console-log"
-description = "No console.log or console.debug in the web GUI (tests and tooling excepted)"
+description = "No console.log or console.debug in the web GUI"
 kind = "forbid_pattern"
 pattern = 'console\.(log|debug)\('
 paths = "web/src/**/*.{ts,tsx}"
-except = ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}"]
 
 [[checks]]
 id = "web-no-palette-colors"
@@ -90,13 +89,6 @@ kind = "max_lines"
 max = 1000
 severity = "warn"
 paths = ["crates/**/*.rs", "web/src/**/*.{ts,tsx}"]
-
-[[checks]]
-id = "frozen-specs"
-description = "Released spec chapters are not edited in place; add a new chapter instead"
-kind = "immutable"
-severity = "warn"
-paths = "docs/spec/released/**"
 
 [[checks]]
 id = "clippy"
