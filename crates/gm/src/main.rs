@@ -426,7 +426,11 @@ async fn run() -> anyhow::Result<()> {
         Cmd::Docs { cmd, repo } => std::process::exit(docs::run(&repo, cmd)?),
         Cmd::Notes { cmd, repo } => std::process::exit(notes::run(&repo, cmd)?),
         Cmd::Worktree { cmd } => std::process::exit(worktree::cli::run(cmd).await?),
-        Cmd::Services { cmd, hub, token } => std::process::exit(services_cli::run(hub, token, cmd).await?),
+        Cmd::Services { cmd, json, hub, token } => {
+            // `gm services --json` is `gm services list --json`.
+            let cmd = if json && cmd.is_none() { Some(services_cli::Cmd::List { json }) } else { cmd };
+            std::process::exit(services_cli::run(hub, token, cmd).await?)
+        }
         Cmd::Run(args) => {
             let cwd = std::env::current_dir()?;
             let root = up::git_root(&cwd).unwrap_or(cwd);

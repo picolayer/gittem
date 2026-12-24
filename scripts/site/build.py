@@ -8,7 +8,8 @@ a search index, a sitemap and 404.html.
     python3 scripts/site/build.py OUT                    write the site to OUT
     python3 scripts/site/build.py --check [--gm GM]     check links, anchors and the GUI's docs links; with --gm,
                                                          that the reference covers every command,
-                                                         MCP tool and hub route. Exits 1 on a problem.
+                                                         MCP tool and hub route, and that the commands
+                                                         and flags the docs mention exist. Exits 1 on a problem.
 
 Python 3 standard library only.
 """
@@ -420,6 +421,73 @@ def commands(help_text):
     return names
 
 
+def documented(text):
+    """What a page says to type: (line, the words after `gm`), from code spans and code blocks."""
+    fenced = False
+    for n, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+            continue
+        if fenced:
+            found = re.findall(r"^\s*(?:\$ )?gm (.*)", line)
+        else:
+            found = re.findall(r"`(?:\$ )?gm ([^`]*)`", line)
+        for cmd in found:
+            # Quoted text is a message or a question, not flags.
+            cmd = re.sub(r"\"[^\"]*\"|'[^']*'", "TEXT", cmd)
+            # Up to a comment, the next command of the line, or another program's arguments.
+            yield n, re.split(r"\s+(?:#|&&|\|\||\||;|--)(?:\s|$)|\s{2,}", cmd)[0].split()
+
+
+def takes_argument(help_text):
+    """Whether a command with subcommands also takes a word that isn't one."""
+    usage = re.search(r"^Usage: .*$", help_text, re.M)
+    return bool(usage and re.search(r"[\[<](?!OPTIONS|COMMAND)[A-Z_]+[\]>]", usage[0]))
+
+
+def unknown_commands(gm):
+    """Commands, subcommands and long flags that the docs mention and gm doesn't have."""
+    helps = {}
+
+    def text(*path):
+        if path not in helps:
+            helps[path] = run(gm, "help", *path)
+        return helps[path]
+
+    tops = set(all_commands(run(gm, "--help"))) | {"help"}
+    pages = [p for d in ("guide", "reference", "walkthroughs") for p in sorted((DOCS / d).rglob("*.md"))]
+    problems = []
+    for page in [ROOT / "README.md", DOCS / "README.md", *pages]:
+        for n, words in documented(page.read_text()):
+            # `gm test: 4 passed` is output, `gm <command>` a placeholder.
+            if not words or (words[0] not in tops and not re.fullmatch(r"[a-z][a-z-]*", words[0])):
+                continue
+            where = f"{page.relative_to(ROOT)}:{n}"
+            # The list of commands leaves out aliases, such as `gm wt`.
+            if words[0] not in tops and not text(words[0]):
+                problems.append(f"{where}: `gm {words[0]}` doesn't exist")
+                continue
+            path = [words[0]]
+            if words[0] == "help":
+                continue
+            subs = commands(text(*path))
+            if subs and len(words) > 1 and re.fullmatch(r"[a-z][a-z-]*", words[1]):
+                if words[1] in subs:
+                    path.append(words[1])
+                elif not takes_argument(text(*path)):
+                    problems.append(f"{where}: `gm {words[0]} {words[1]}` doesn't exist")
+                    continue
+            # What follows is the command line of another program.
+            if path in (["run"], ["ext", "run"]):
+                continue
+            known = set(re.findall(r"--[a-z][a-z-]*", " ".join(text(*path[: i + 1]) for i in range(len(path)))))
+            for w in words[1:]:
+                flag = re.match(r"\[?(--[a-z][a-z-]*)", w)
+                if flag and flag[1] not in known:
+                    problems.append(f"{where}: `gm {' '.join(path)}` has no {flag[1]}")
+    return problems
+
+
 def coverage(gm):
     """Every command, MCP tool and hub route is in the reference."""
     problems = []
@@ -442,6 +510,7 @@ def coverage(gm):
         t = line.split()[0]
         if not re.search(rf"^#+ `{t}`|\[`{t}`\]\(#", mcp, re.M):
             problems.append(f"docs/reference/mcp.md: no section or row for the `{t}` tool")
+    problems += unknown_commands(gm)
     api = (DOCS / "reference/api.md").read_text()
     routes = set()
     for f in (ROOT / "crates/gm/src/hub").rglob("*.rs"):

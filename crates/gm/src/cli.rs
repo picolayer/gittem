@@ -457,6 +457,9 @@ pub(super) enum Cmd {
     Services {
         #[command(subcommand)]
         cmd: Option<services_cli::Cmd>,
+        /// With no subcommand: the list as JSON.
+        #[arg(long)]
+        json: bool,
         #[arg(long, global = true, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420")]
         hub: String,
         #[arg(long, global = true, env = "GITTEM_TOKEN")]

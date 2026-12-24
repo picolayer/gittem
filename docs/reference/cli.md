@@ -1671,9 +1671,9 @@ tag = "v{version}" # the release tag (the default)
 
 ### The base branch
 
-What a change is measured against when no `--base` is given: `gm check`, `gm test --affected`, `gm verify`, `gm quality`, `gm changelog`, `gm docs check` and the session-start context all use the same one, and print it with the reason they picked it.
+What a change is measured against when no `--base` is given: `gm check`, `gm test --affected`, `gm verify`, `gm coverage`, `gm changelog`, `gm docs check` and the session-start context all use the same one, and print it with the reason they picked it.
 
-1. On a long-lived branch (the default branch, or one in `branches: keep_current:`): its copy on the remote, so a clean checkout has no changes.
+1. On a long-lived branch (the default branch, or one in `keep_current` under `[branches]`): its copy on the remote, so a clean checkout has no changes.
 2. Elsewhere: the long-lived branch this one was started from, the one with the fewest of its commits since they parted. On a tie, one that hasn't moved since, then the default branch.
 3. The default branch is `default` under `[branches]`, else the remote's HEAD (`origin/HEAD`), else the first of main, master, develop and trunk that exists. When gm has to assume, it says so: `git remote set-head origin --auto` or the setting fixes it.
 

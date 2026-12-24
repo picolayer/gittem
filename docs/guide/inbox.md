@@ -29,7 +29,7 @@ One list, over all your projects, of what waits for a person, with the most urge
 
 The hub makes the list from what it already knows, so the inbox asks GitHub for nothing. Two things follow:
 - An item about GitHub is as fresh as the hub's last look at it.
-- The list of pull requests doesn't say which review threads are open. The inbox knows about threads once something asked whether the pull request is ready: `gm ready`, **Is it ready?** on Pull requests, or a watch for `ready`.
+- The list of pull requests doesn't say which review threads are open. The inbox knows about threads once something asked whether the pull request is ready: `gm wait --until ready`, **Ready?** on Pull requests, or a watch for `ready`.
 
 ## One thing is one item
 
