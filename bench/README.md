@@ -8,6 +8,7 @@ gittem claims to make shipping faster and agents cheaper. This directory checks 
 - [`build-cache.md`](build-cache.md): compile caches shared between worktrees (sccache, ccache), and where they don't pay off
 - [`context/`](context/README.md): gittem's code index and context against sgx, codegraph, codebase-memory-mcp, Graphify, GitNexus, repowise, gortex and Serena (spec §20.5, B1–B6)
 - [`features/`](features/README.md): newer features on 17 pinned public repositories
+- [`mutations/`](mutations/README.md): whether `gm test --affected` selects the tests that fail, on about 30 broken places in each of four public repositories
 - [`index_compare.py`](index_compare.py): two gm binaries on one repository: whether about a thousand code queries get the same answers from both, and the memory and time each takes. Run it on a change to how the index is stored.
 - [`../perf/ast/bench.py`](../perf/ast/bench.py): what reading code by symbol puts in an agent's context, against ripgrep and file reads, on five public repositories
 - [gittem.com/benchmarks](https://gittem.com/benchmarks/): the published results of all of these, each against the alternatives, with where gittem is behind
