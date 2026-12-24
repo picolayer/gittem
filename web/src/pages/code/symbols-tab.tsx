@@ -12,7 +12,7 @@ import {
 import { api } from "@/api/client"
 import { usePrefs, useShowPreviews } from "@/lib/prefs"
 import { currentProjectId, useHub } from "@/api/store"
-import type { CodeSymbol } from "@/api/types"
+import type { CodeSymbol, ElsewhereUse } from "@/api/types"
 import { useApi } from "@/api/use-api"
 import { EmptyState } from "@/components/app/page"
 import { SidePanel } from "@/components/app/panels"
@@ -231,6 +231,22 @@ function SymbolDetailPanel({ id }: { id: string }) {
           </div>
         </div>
 
+        {data.elsewhere?.spelled && (
+          <OtherName
+            title={`As ${data.elsewhere.spelled.name}, in other languages`}
+            word={data.elsewhere.spelled.name}
+            uses={data.elsewhere.spelled.uses}
+          />
+        )}
+        {data.elsewhere?.routes?.map((r) => (
+          <OtherName
+            key={r.route}
+            title={`Code with its route, ${r.route}`}
+            word=""
+            uses={r.uses}
+          />
+        ))}
+
         <Elsewhere name={s.name} />
 
         <Why
@@ -264,6 +280,42 @@ function SymbolDetailPanel({ id }: { id: string }) {
         </div>
       </CardContent>
     </Card>
+  )
+}
+
+/** Uses without the symbol's own name: another language's spelling, or a route's path. */
+function OtherName({
+  title,
+  word,
+  uses,
+}: {
+  title: string
+  word: string
+  uses: ElsewhereUse[]
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="text-xs font-semibold text-muted-foreground">{title}</div>
+      {uses.length === 0 && (
+        <div className="text-sm text-muted-foreground">No use found.</div>
+      )}
+      <div className="gm-scroll flex max-h-60 flex-col gap-1.5 overflow-auto pr-1">
+        {uses.map((u) => (
+          <Link
+            key={`${u.path}:${u.line}`}
+            to={fileHref(u.path, u.line)}
+            className="shrink-0 rounded-lg border bg-muted/20 px-3 py-2 font-mono transition-colors hover:border-primary/40"
+          >
+            <div className="text-[11px] text-muted-foreground">
+              {u.path}:{u.line}
+            </div>
+            <div className="mt-1 truncate text-[12.5px]">
+              {highlight(u.snippet, word)}
+            </div>
+          </Link>
+        ))}
+      </div>
+    </div>
   )
 }
 

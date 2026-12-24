@@ -186,7 +186,7 @@ fn aside(path: &str) -> bool {
 
 /// The files that use the same name as another language writes it: a Python `cart_total` is
 /// `cartTotal` to the app that asks for it over GraphQL or JSON. None when it has one spelling.
-fn other_spelling(idx: &CodeIndex, s: &Symbol) -> Option<(String, Vec<String>)> {
+pub(super) fn other_spelling(idx: &CodeIndex, s: &Symbol) -> Option<(String, Vec<String>)> {
     let camel =
         Some(crate::contracts::camel(&s.name)).filter(|c| s.name.trim_matches('_').contains('_') && *c != s.name);
     let other = camel.or_else(|| crate::index::explore::snake_case(&s.name))?;
@@ -211,14 +211,17 @@ fn no_use(idx: &CodeIndex, s: &Symbol, spelled: bool) -> String {
     if !named.is_empty() {
         return format!("; {} the name without importing it", count_verb(named.len(), "other file", "has", "have"));
     }
-    let decorated = || {
-        let content = idx.file_content(&s.path)?;
-        let above = content.lines().nth(s.line.checked_sub(2)?)?.trim_start();
-        let at = content.lines().nth(s.line - 1)?.trim_start();
-        let mark = |l: &str| l.starts_with('@') || l.starts_with("#[") || l.starts_with('[');
-        Some(mark(above) || mark(at))
-    };
-    if spelled || decorated().unwrap_or(false) { String::new() } else { "; no other file here names it".into() }
+    if spelled || decorator(idx, s).is_some() { String::new() } else { "; no other file here names it".into() }
+}
+
+/// The decorator or attribute on a symbol, up to its arguments: `@app.get`, `#[tool`.
+pub(super) fn decorator(idx: &CodeIndex, s: &crate::index::Symbol) -> Option<String> {
+    let content = idx.file_content(&s.path)?;
+    let above = content.lines().nth(s.line.checked_sub(2)?)?.trim_start();
+    let at = content.lines().nth(s.line - 1)?.trim_start();
+    let mark = |l: &&str| l.starts_with('@') || l.starts_with("#[") || l.starts_with('[');
+    let line = [above, at].into_iter().find(mark)?;
+    Some(line.split(['(', ']', ' ']).next().unwrap_or(line).to_string())
 }
 
 /// What uses a symbol, saying how each was found: files that import it (an import backs the

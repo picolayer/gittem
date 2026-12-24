@@ -8,14 +8,19 @@ use super::code::{ambiguous, def_line, find_defs, local_parse};
 use super::{Client, proj, urlencode};
 
 pub(super) async fn find_references(c: &Client, args: &Value) -> anyhow::Result<Value> {
-    let Here { v, precise, made, defs } = here(c, args).await?;
-    let (Value::String(text), Some(root)) = (&v, local_root()) else { return Ok(v) };
+    let Here { v, precise, made, defs, elsewhere } = here(c, args).await?;
+    let Value::String(text) = &v else { return Ok(v) };
+    let root = local_root();
+    let mut text = text.trim_end().to_string();
+    for e in &elsewhere {
+        text.push_str(&other_names(e, root.as_deref()));
+    }
+    let Some(root) = root else { return Ok(Value::String(text)) };
     let name = args["name"].as_str().unwrap_or("");
     if name.is_empty() || text.contains(" definitions match; call find_references again") {
-        return Ok(v);
+        return Ok(Value::String(text));
     }
     let bare = super::code::split_qualified(name).1;
-    let mut text = text.trim_end().to_string();
     let mut words = by_word(&root, &bare);
     words.generated.retain(|h| !defs.iter().any(|(p, l)| *p == h.0 && l.to_string() == h.1));
     // Defined only in generated code: the index has no uses to give, so the lines naming it are
@@ -97,6 +102,62 @@ pub(super) async fn find_references(c: &Client, args: &Value) -> anyhow::Result<
         text.trim_end(),
         uses.join("\n")
     )))
+}
+
+/// The uses of a symbol that don't have its name (`hub::context::elsewhere`): under the name
+/// another language gives it, and by its route. What was looked for is said when nothing was found.
+fn other_names(e: &Value, root: Option<&std::path::Path>) -> String {
+    let lines = |uses: &Value| -> Vec<Hit> {
+        let all = uses.as_array().into_iter().flatten();
+        let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+        all.map(|u| (text(&u["path"]), u["line"].to_string(), text(&u["snippet"]))).collect()
+    };
+    let mut out = String::new();
+    let mut found = false;
+    if let Some(name) = e["spelled"]["name"].as_str() {
+        let mut uses = lines(&e["spelled"]["uses"]);
+        // Query documents, and the files changed here.
+        if let Some(root) = root {
+            let w = by_word(root, name);
+            for h in w.plain.into_iter().chain(w.strings) {
+                let query = h.0.ends_with(".graphql") || h.0.ends_with(".gql");
+                if (query || uses.iter().any(|u| u.0 == h.0)) && !uses.iter().any(|u| u.0 == h.0 && u.1 == h.1) {
+                    uses.push(h);
+                }
+            }
+            uses.sort_by(|a, b| a.0.cmp(&b.0));
+        }
+        found |= !uses.is_empty();
+        out.push_str(&if uses.is_empty() {
+            format!(
+                "\n\nAlso looked for `{name}`, the name GraphQL or JSON gives it: no code in another language has it."
+            )
+        } else {
+            format!(
+                "\n\nAs `{name}`, the name GraphQL or JSON gives it (by name, in other languages):\n{}",
+                listing(&uses, &format!("`git grep -nw {name}`"))
+            )
+        });
+    }
+    for r in e["routes"].as_array().into_iter().flatten() {
+        let route = r["route"].as_str().unwrap_or("");
+        let path = route.split_once(' ').map_or(route, |(_, p)| p);
+        let path = path.split('{').next().unwrap_or(path);
+        let uses = lines(&r["uses"]);
+        found |= !uses.is_empty();
+        out.push_str(&if uses.is_empty() {
+            format!("\n\nIt handles the route `{route}`: no other file here has `{path}` in a string.")
+        } else {
+            format!(
+                "\n\nIt handles the route `{route}`; code with that path in a string:\n{}",
+                listing(&uses, &format!("`git grep -nF '{path}'`"))
+            )
+        });
+    }
+    if let Some(d) = e["framework"].as_str().filter(|_| !found) {
+        out.push_str(&format!("\n\n`{d}` may hand it to a framework, which calls it without naming it."));
+    }
+    out
 }
 
 /// A line of the checkout that names a symbol: path, line number, code.
@@ -258,6 +319,8 @@ struct Here {
     precise: bool,
     made: bool,
     defs: Vec<(String, u64)>,
+    /// Per definition, its uses under other names.
+    elsewhere: Vec<Value>,
 }
 
 /// The uses this checkout and the hub's index know.
@@ -266,11 +329,24 @@ async fn here(c: &Client, args: &Value) -> anyhow::Result<Here> {
     let at: Vec<(String, u64)> =
         defs.iter().map(|d| (d["path"].as_str().unwrap_or("").to_string(), d["line"].as_u64().unwrap_or(0))).collect();
     let made = defs.iter().all(|d| d["generated"] == true);
-    let answer = |v: String, precise: bool| Here { v: Value::String(v), precise, made, defs: at.clone() };
+    let answer = |v: String, precise: bool, elsewhere: Vec<Value>| Here {
+        v: Value::String(v),
+        precise,
+        made,
+        defs: at.clone(),
+        elsewhere,
+    };
+    // Two definitions of one name have the same uses elsewhere: said once.
+    let add = |all: &mut Vec<Value>, v: &Value| {
+        if !v.is_null() && !all.contains(v) {
+            all.push(v.clone());
+        }
+    };
+    let mut elsewhere: Vec<Value> = Vec::new();
     // An interface and its implementation, overloads, a declaration and its body: their uses
     // together are the answer. Many unrelated definitions need narrowing first.
     if defs.len() > 5 {
-        return Ok(answer(ambiguous(&defs, "find_references"), false));
+        return Ok(answer(ambiguous(&defs, "find_references"), false, vec![]));
     }
     let d = &defs[0];
     let name = d["name"].as_str().unwrap_or("").to_string();
@@ -346,6 +422,7 @@ async fn here(c: &Client, args: &Value) -> anyhow::Result<Here> {
                 else {
                     continue;
                 };
+                add(&mut elsewhere, &r["elsewhere"]);
                 for x in r["references"].as_array().into_iter().flatten().filter(|x| x["linked"] == true) {
                     by_name.push((
                         x["path"].as_str().unwrap_or("").to_string(),
@@ -359,7 +436,8 @@ async fn here(c: &Client, args: &Value) -> anyhow::Result<Here> {
             let aliases = aliases(&name, found.iter().chain(&by_name));
             by_name.retain(|r| !confirmed.contains(&r.0));
             by_name.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
-            return Ok(answer(precise_view(&defs, found, by_name, &aliases, &server, limit as usize), true));
+            let view = precise_view(&defs, found, by_name, &aliases, &server, limit as usize, !elsewhere.is_empty());
+            return Ok(answer(view, true, elsewhere));
         }
     }
     // Defined only in generated code, which the index doesn't read: it knows no uses.
@@ -373,7 +451,7 @@ async fn here(c: &Client, args: &Value) -> anyhow::Result<Here> {
                 def_line(d)
             ));
         }
-        return Ok(answer(out, false));
+        return Ok(answer(out, false, vec![]));
     }
     // (path, line, in, code)
     let mut refs: Vec<(String, u64, String, String)> = Vec::new();
@@ -388,6 +466,7 @@ async fn here(c: &Client, args: &Value) -> anyhow::Result<Here> {
                 proj(args, false)
             ))
             .await?;
+        add(&mut elsewhere, &r["elsewhere"]);
         total = total.max(r["total"].as_u64().unwrap_or(0));
         unlinked = if refs.is_empty() {
             r["unlinked"].as_u64().unwrap_or(0)
@@ -480,7 +559,7 @@ async fn here(c: &Client, args: &Value) -> anyhow::Result<Here> {
             }
         }
     }
-    Ok(answer(out.trim_end().to_string(), false))
+    Ok(answer(out.trim_end().to_string(), false, elsewhere))
 }
 
 /// Other names bound to this one at the top level (`Alias = Name`), from the uses found: their uses
@@ -544,7 +623,8 @@ fn alias_of(defs: &[Value]) -> Vec<String> {
 /// References from a language server, grouped like name-based ones: by file, then by the symbol
 /// each use sits in (from parsing the agent's checkout). Name matches in files that import the
 /// definition (directly or through a re-exporting package) but that the server didn't list come
-/// after, marked unconfirmed: with any, the answer isn't called exact.
+/// after, marked unconfirmed: with any, the answer isn't called exact. Nor is zero for a symbol
+/// with `other_names` (another language's spelling, a route, a decorator).
 fn precise_view(
     defs: &[Value],
     mut refs: Vec<(String, u64, String, String)>,
@@ -552,6 +632,7 @@ fn precise_view(
     aliases: &[String],
     server: &str,
     limit: usize,
+    other_names: bool,
 ) -> String {
     let total = refs.len();
     // Counted before the list is cut to `limit`: "93 uses in 3 files", not "in 1".
@@ -581,7 +662,9 @@ fn precise_view(
         out.push_str(&format!("{a}\n"));
     }
     let extra: std::collections::BTreeSet<&str> = unconfirmed.iter().map(|r| r.0.as_str()).collect();
-    if extra.is_empty() {
+    if extra.is_empty() && total == 0 && other_names {
+        out.push_str(&format!("0 uses found by {server}, which reads one language: not exact, see below"));
+    } else if extra.is_empty() {
         out.push_str(&format!("{} uses in {} files (exact, from {server})", total, file_count));
     } else {
         out.push_str(&format!(
@@ -657,6 +740,21 @@ mod tests {
         for sig in ["RATE = 0.2", "RATE = 50", "RATE = None", "RATE = true", "RATE = RATE", "RATE = f(x)"] {
             assert_eq!(of("RATE", sig), 0, "{sig}");
         }
+    }
+
+    #[test]
+    fn uses_under_another_name_are_listed_or_said_to_be_looked_for() {
+        let none = serde_json::json!({ "spelled": { "name": "leafCount", "uses": [] }, "framework": "@field" });
+        let text = other_names(&none, None);
+        assert!(text.contains("Also looked for `leafCount`") && text.contains("`@field` may hand it"), "{text}");
+        let used = [serde_json::json!({ "path": "web/beds.ts", "line": 3, "snippet": "fetch(url)" })];
+        let route =
+            serde_json::json!({ "routes": [{ "route": "GET /api/beds", "uses": used }], "framework": "@app.get" });
+        let text = other_names(&route, None);
+        assert!(text.ends_with("code with that path in a string:\nweb/beds.ts\n    3\tfetch(url)"), "{text}");
+        let def = [serde_json::json!({ "name": "leaf_count", "path": "api/plants.py", "line": 3 })];
+        assert!(!precise_view(&def, vec![], vec![], &[], "pyright", 10, true).contains("(exact"));
+        assert!(precise_view(&def, vec![], vec![], &[], "pyright", 10, false).contains("(exact"));
     }
 
     #[test]

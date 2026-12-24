@@ -572,6 +572,24 @@ pub(super) fn symbol_view(d: &Value, max_files: usize) -> Value {
         "impacted_files": impacted.len(),
         "matching": "by name: every use of this identifier counts, including same-named symbols elsewhere",
     });
+    // Its uses under another language's spelling, and by its route.
+    let places = |uses: &Value| -> Vec<String> {
+        let all = uses.as_array().into_iter().flatten().take(max_files);
+        all.map(|u| format!("{}:{}", u["path"].as_str().unwrap_or(""), u["line"])).collect()
+    };
+    let e = &d["elsewhere"];
+    if let Some(name) = e["spelled"]["name"].as_str() {
+        let uses = &e["spelled"]["uses"];
+        out["other_languages"] =
+            json!({ "name": name, "total": uses.as_array().map_or(0, Vec::len), "at": places(uses) });
+    }
+    if let Some(routes) = e["routes"].as_array() {
+        let view = |r: &Value| json!({ "route": r["route"], "total": r["uses"].as_array().map_or(0, Vec::len), "at": places(&r["uses"]) });
+        out["routes"] = routes.iter().map(view).collect();
+    }
+    if let Some(f) = e["framework"].as_str() {
+        out["framework"] = json!(format!("`{f}` may hand it to a framework, which calls it without naming it"));
+    }
     if !rest.is_empty() {
         out["references"]["other_files"] = json!(rest.iter().take(30).collect::<Vec<_>>());
         if rest.len() > 30 {

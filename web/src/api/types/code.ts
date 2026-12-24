@@ -47,10 +47,27 @@ export interface SymbolReference {
   snippet: string
 }
 
+/** Uses of a symbol that don't have its name. */
+export interface SymbolElsewhere {
+  /** The name another language gives it (`leafCount` for `leaf_count`). */
+  spelled?: { name: string; uses: ElsewhereUse[] }
+  /** The routes it handles, with the code that has their path. */
+  routes?: { route: string; uses: ElsewhereUse[] }[]
+  /** The decorator that may hand it to a framework. */
+  framework?: string
+}
+
+export interface ElsewhereUse {
+  path: string
+  line: number
+  snippet: string
+}
+
 export interface SymbolDetail {
   symbol: CodeSymbol
   references: SymbolReference[]
   impacted_files: string[]
+  elsewhere?: SymbolElsewhere | null
 }
 
 export interface CodeGraph {

@@ -107,6 +107,8 @@ Both callers pass the setting through, so the next place to look is where `cfg` 
 
 | Section | What it holds |
 |---|---|
+| As `leafCount`, the name GraphQL or JSON gives it | uses of `leaf_count` in other languages, under the name they write it with |
+| It handles the route | code that has the path of the handler's route in a string |
 | Named in strings, not calls | string literals that are the name: `patch.object(Mailer, "send_digest")`, `getattr`, lists of names |
 | Named outside code | templates, config (YAML, TOML, JSON, INI, XML) and SQL that name it as a word, each file labelled |
 | In generated code | uses in files the index leaves out as generated, when no language server answered |

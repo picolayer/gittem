@@ -40,6 +40,7 @@ mod why;
 mod change;
 mod compacted;
 mod contracts;
+pub(crate) mod elsewhere;
 mod failed;
 mod feedback;
 mod files;

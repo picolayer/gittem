@@ -192,8 +192,16 @@ pub(super) async fn code_symbol(
     let (p, idx) = with_project_index!(hub, q.project);
     match idx.symbol_by_id(&id) {
         Some(i) => {
-            let v = json!(idx.symbol_detail(i));
-            answered(&p, &idx, v, None)
+            let ix = idx.clone();
+            let found = tokio::task::spawn_blocking(move || {
+                let mut v = json!(ix.symbol_detail(i));
+                v["elsewhere"] = crate::hub::context::elsewhere::elsewhere(&ix, &ix.sym(i).to_symbol());
+                v
+            });
+            match found.await {
+                Ok(v) => answered(&p, &idx, v, None),
+                Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+            }
         }
         None => err(StatusCode::NOT_FOUND, "no such symbol"),
     }
@@ -219,7 +227,8 @@ pub(super) async fn code_references(
     let ix = idx.clone();
     match tokio::task::spawn_blocking(move || {
         let (refs, total, unlinked) = ix.references(i, limit, all);
-        json!({ "symbol": ix.sym(i), "total": total, "unlinked": unlinked, "references": refs })
+        let elsewhere = crate::hub::context::elsewhere::elsewhere(&ix, &ix.sym(i).to_symbol());
+        json!({ "symbol": ix.sym(i), "total": total, "unlinked": unlinked, "references": refs, "elsewhere": elsewhere })
     })
     .await
     {

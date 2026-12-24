@@ -105,7 +105,7 @@ pub(crate) fn norm_path(p: &str) -> String {
 }
 
 /// The static prefix of a route (up to the first parameter), as consumers write it in literals.
-fn static_prefix(p: &str) -> &str {
+pub(crate) fn static_prefix(p: &str) -> &str {
     let end = p.find(['{', ':', '<']).unwrap_or(p.len());
     p[..end].trim_end_matches('/')
 }
@@ -161,7 +161,10 @@ fn python_providers(path: &str, text: &str, out: &mut Vec<Provider>) {
         r"^\s*(\w+)\s*(?::[^=]+)?=\s*strawberry\.(?:field|mutation|subscription)\([^)]*resolver\s*=\s*(\w+)",
     );
     let has_gql = text.contains("strawberry");
-    let has_http = text.contains("APIRouter") || text.contains("FastAPI");
+    // The app may be made in another file (`from main import app`).
+    static SERVED: OnceLock<Regex> = OnceLock::new();
+    let served = re(&SERVED, r#"(?m)^\s*@\w+\.(?:get|post|put|patch|delete|api_route)\(\s*["']/"#);
+    let has_http = text.contains("APIRouter") || text.contains("FastAPI") || served.is_match(text);
     if !has_gql && !has_http {
         return;
     }
@@ -535,6 +538,21 @@ pub fn mounted(files: &[(&str, &str)]) -> Vec<Provider> {
     out
 }
 
+/// Whether a route's path at `start..end` is in a literal: `"/path`, `'path`, `${base}/path`,
+/// `https://host/path`, ending where a string or a path segment ends.
+pub(crate) fn in_literal(text: &str, start: usize, end: usize, py: bool) -> bool {
+    let b = text.as_bytes();
+    let before = if start > 0 { b[start - 1] } else { b' ' };
+    let quote = |c: u8| c == b'"' || c == b'\'' || (c == b'`' && !py);
+    let starts = quote(before)
+        || (before == b'/' && start >= 2 && {
+            let c = b[start - 2];
+            quote(c) || c.is_ascii_alphanumeric() || matches!(c, b'}' | b'.' | b':' | b'-' | b'+')
+        });
+    let after = b.get(end).copied().unwrap_or(b'"');
+    starts && (quote(after) || matches!(after, b'/' | b'?' | b'{' | b'$' | b'#'))
+}
+
 pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
     let start = std::time::Instant::now();
     let mut c = Contracts::default();
@@ -690,25 +708,8 @@ pub fn build(root: &Path, idx: &CodeIndex) -> Contracts {
                 if lang == ext {
                     continue;
                 }
-                // A literal: `"/path`, `'path`, `${base}/path`, `https://host/path`, ending where a
-                // string or a path segment ends. Not prose: docstrings and comments name routes too.
-                let b = text.as_bytes();
-                let before = if m.start() > 0 { b[m.start() - 1] } else { b' ' };
-                let quote = |c: u8| c == b'"' || c == b'\'' || (c == b'`' && !py);
-                let starts = quote(before)
-                    || (before == b'/' && m.start() >= 2 && {
-                        let c = b[m.start() - 2];
-                        quote(c)
-                            || c == b'}'
-                            || c.is_ascii_alphanumeric()
-                            || c == b'.'
-                            || c == b':'
-                            || c == b'-'
-                            || c == b'+'
-                    });
-                let after = b.get(m.end()).copied().unwrap_or(b'"');
-                let ends = quote(after) || matches!(after, b'/' | b'?' | b'{' | b'$' | b'#');
-                if !starts || !ends {
+                // Not prose: docstrings and comments name routes too.
+                if !in_literal(text, m.start(), m.end(), py) {
                     continue;
                 }
                 let ranges = prose.get_or_insert_with(|| prose_ranges(text, py));
