@@ -185,7 +185,13 @@ pub(super) async fn attention(State(hub): State<SharedHub>, Query(q): Query<Proj
     };
     // The last inventory, however old: rescanning lockfiles is the Dependencies page's job,
     // not something a badge refresh should pay for once a minute.
-    let last_deps = hub.deps.last(&p.id).and_then(|i| serde_json::to_value(&i.summary).ok());
+    // The state of the registry lookup goes along: 0 vulnerable means nothing before one ended.
+    let summary = |i: &crate::deps::Inventory, status: String| {
+        let mut v = serde_json::to_value(&i.summary).ok()?;
+        v["lookup"] = status.into();
+        Some(v)
+    };
+    let last_deps = hub.deps.last(&p.id).and_then(|i| summary(&i, hub.deps.status(&p.id, &i)));
     let deps = {
         let (h, p) = (hub.clone(), p.clone());
         tokio::spawn(async move {
@@ -194,7 +200,7 @@ pub(super) async fn attention(State(hub): State<SharedHub>, Query(q): Query<Proj
                 None => crate::hub::deps::inventory(&h, &p, false)
                     .await
                     .ok()
-                    .and_then(|i| serde_json::to_value(&i.summary).ok()),
+                    .and_then(|i| summary(&i, i.enrichment.status.clone())),
             }
         })
     };
@@ -283,7 +289,7 @@ pub(super) async fn attention(State(hub): State<SharedHub>, Query(q): Query<Proj
         json!({ "score": s.score, "stale": s.stale, "inconsistent": s.inconsistent, "tokens": s.tokens_max, "violations": s.violations, "day": s.day })
     });
     let deps = ok(deps).map(|s| {
-        json!({ "vulnerable": n(&s, "vulnerable"), "license_errors": n(&s, "license_errors"), "license_warnings": n(&s, "license_warnings"), "deprecated": n(&s, "deprecated"), "outdated": n(&s, "outdated") })
+        json!({ "vulnerable": n(&s, "vulnerable"), "license_errors": n(&s, "license_errors"), "license_warnings": n(&s, "license_warnings"), "deprecated": n(&s, "deprecated"), "outdated": n(&s, "outdated"), "total": n(&s, "total"), "public": n(&s, "public"), "advisories_unchecked": n(&s, "advisories_unchecked"), "registry_unchecked": n(&s, "registry_unchecked"), "lookup": s["lookup"] })
     });
     let dead = dead.map(|d| json!({ "symbols": n(&d, "symbols_total"), "files": len(&d, "files"), "lines": n(&d, "symbol_lines") + n(&d, "file_lines") }));
     let comments = comments.map(|c| {

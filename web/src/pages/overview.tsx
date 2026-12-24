@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { duration, num, timeAgo } from "@/lib/format"
+import { lookedUp } from "@/lib/lookup"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
 
@@ -110,6 +111,14 @@ function Attention() {
   const w = a?.worktrees
   const ctx = a?.context
   const d = a?.deps
+  const vulnerable =
+    d &&
+    lookedUp(d.vulnerable, {
+      status: d.lookup,
+      total: d.total,
+      public: d.public,
+      unchecked: d.advisories_unchecked,
+    })
   const dead = a?.dead_code
   const cm = a?.comments
   const last = a?.watches.last
@@ -245,13 +254,13 @@ function Attention() {
             <AttentionCard
               to="/dependencies?filter=vulnerable"
               label="Vulnerable packages"
-              missing={missing("deps")}
+              missing={vulnerable?.why ?? missing("deps")}
               icon={BoxesIcon}
-              value={d ? num(d.vulnerable) : null}
+              value={vulnerable?.value ?? null}
               tone={d?.vulnerable ? "bad" : "ok"}
               hint={
                 d
-                  ? `${plural(d.license_errors, "license error")} · ${num(d.deprecated)} deprecated`
+                  ? `${vulnerable?.why ? `${vulnerable.why} · ` : ""}${plural(d.license_errors, "license error")} · ${num(d.deprecated)} deprecated`
                   : ""
               }
             />

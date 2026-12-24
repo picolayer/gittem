@@ -49,6 +49,8 @@ export interface DepComponent {
   deprecated?: string
   repo?: string
   vulns?: DepVuln[]
+  /** false: no advisory lookup has answered for it (yet), so no `vulns` says nothing. */
+  advisories_checked?: false
 }
 
 export interface LicenseFinding {
@@ -83,6 +85,11 @@ export interface DepsInventory {
     vulns_by_severity: Record<string, number>
     outdated: number
     deprecated: number
+    /** Public packages: the ones that can be looked up. */
+    public?: number
+    /** Of those, how many no lookup has answered for; older hubs don't send these. */
+    advisories_unchecked?: number
+    registry_unchecked?: number
   }
   /** none | running | done | partial | offline */
   enrichment: {

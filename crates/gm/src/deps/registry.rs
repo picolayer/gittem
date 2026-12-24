@@ -59,7 +59,13 @@ pub async fn enrich(inv: &mut Inventory, root: &Path) -> anyhow::Result<()> {
                 body["pageToken"] = json!(t);
             }
             let page: Value = match http.post("https://api.deps.dev/v3alpha/purlbatch").json(&body).send().await {
-                Ok(r) if r.status().is_success() => r.json().await.unwrap_or(Value::Null),
+                Ok(r) if r.status().is_success() => match r.json().await {
+                    Ok(v) => v,
+                    Err(e) => {
+                        errors.push(format!("deps.dev: {e}"));
+                        break;
+                    }
+                },
                 Ok(r) => {
                     errors.push(format!("deps.dev: HTTP {}", r.status()));
                     break;
@@ -71,6 +77,7 @@ pub async fn enrich(inv: &mut Inventory, root: &Path) -> anyhow::Result<()> {
             };
             for resp in page["responses"].as_array().into_iter().flatten() {
                 let Some(&i) = resp["request"]["purl"].as_str().and_then(|p| by_purl.get(p)) else { continue };
+                inv.components[i].registry_checked = true;
                 let v = &resp["result"]["version"];
                 if v.is_null() {
                     continue;
@@ -143,8 +150,17 @@ pub async fn enrich(inv: &mut Inventory, root: &Path) -> anyhow::Result<()> {
             chunk.iter().map(|&i| json!({ "package": { "purl": inv.components[i].purl } })).collect();
         match http.post("https://api.osv.dev/v1/querybatch").json(&json!({ "queries": queries })).send().await {
             Ok(r) if r.status().is_success() => {
-                let body: Value = r.json().await.unwrap_or(Value::Null);
+                let body: Value = match r.json().await {
+                    Ok(v) => v,
+                    Err(e) => {
+                        errors.push(format!("osv.dev: {e}"));
+                        continue;
+                    }
+                };
                 for (k, res) in body["results"].as_array().into_iter().flatten().enumerate() {
+                    if let Some(&i) = chunk.get(k) {
+                        inv.components[i].advisories_checked = true;
+                    }
                     let ids: Vec<String> = res["vulns"]
                         .as_array()
                         .into_iter()

@@ -66,7 +66,7 @@ Every command exits `0` on success, `1` on an error, and `3` when it needs a hub
 | `gm diag` | `1` when the change introduced an error |
 | `gm docs check` | `1` when a reference is broken; with `--base`, only references the change breaks or broken ones in docs it edits |
 | `gm changelog check` | `1` when the change moves the public surface without an entry, or can break callers and no entry says whether it does |
-| `gm deps --check` | `1` on license errors or a lockfile it can't read, or with `--fail-on`, on vulnerabilities at or above that severity |
+| `gm deps --check` | `1` on license errors or a lockfile it can't read, or with `--fail-on`, on vulnerabilities at or above that severity or packages that weren't looked up |
 
 ---
 
@@ -1227,9 +1227,9 @@ gm deps [OPTIONS]
 | Flag | Meaning |
 |---|---|
 | `--repo <PATH>` | Repository (default `.`) |
-| `--offline` | Don't look anything up online |
+| `--offline` | Don't look anything up online (always so with `GITTEM_OFFLINE=1`) |
 | `--check` | Exit 1 on license errors (and with `--fail-on`, on vulnerabilities): for CI |
-| `--fail-on <SEVERITY>` | Also exit 1 on vulnerabilities of this severity or worse (`critical`, `high`, `moderate` or `medium`, `low`), and on ones whose severity isn't known. Implies `--check`. |
+| `--fail-on <SEVERITY>` | Also exit 1 on vulnerabilities of this severity or worse (`critical`, `high`, `moderate` or `medium`, `low`), on ones whose severity isn't known, and when packages weren't looked up (offline, or a lookup failed). Implies `--check`. |
 | `--json` | Print the inventory as JSON |
 
 ```sh

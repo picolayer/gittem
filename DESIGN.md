@@ -129,6 +129,7 @@ Use these instead of raw elements (`<button>`, `<input>`, `<select>`, `<dialog>`
 - `RunIcon` (web/src/components/app/ci.tsx)
 - `SecretRequests` (web/src/components/app/secret-requests.tsx)
 - `SettingsFilesCard` (web/src/components/app/settings-files-card.tsx)
+- `SeverityBadge` (web/src/components/app/vulnerability.tsx)
 - `SidebarProjectSwitcher` (web/src/components/app/projects.tsx)
 - `Ticks` (web/src/components/app/ticks.tsx)
 - `TokenScreen` (web/src/components/app/token-screen.tsx)

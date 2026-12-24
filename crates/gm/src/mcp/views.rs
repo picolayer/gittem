@@ -416,6 +416,10 @@ pub(super) fn deps_view(inv: &Value, name: &str, filter: &str) -> Value {
                 r[k] = c[k].clone();
             }
         }
+        // Without this, no `vulns` would read as "none known".
+        if c["advisories_checked"] == false && c["public"] == true {
+            r["vulns"] = json!("not looked up");
+        }
         if let Some(v) = c["vulns"].as_array() {
             r["vulns"] = json!(v.iter().map(|x| json!({ "id": x["id"], "severity": x["severity"], "fixed": x["fixed"], "summary": x["summary"] })).collect::<Vec<_>>());
             let (pinned, by) = pins(inv, c);

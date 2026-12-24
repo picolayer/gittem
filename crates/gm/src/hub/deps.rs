@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::state::SharedHub;
-use crate::deps::{self, FactsFile, Inventory};
+use crate::deps::{self, FactsFile, Inventory, offline};
 use crate::licenses;
 use crate::sysdetect::now_ms;
 
@@ -21,6 +21,9 @@ use crate::sysdetect::now_ms;
 const RESCAN: Duration = Duration::from_secs(20);
 /// Registry facts are refreshed after this long.
 const REFRESH_MS: u64 = 12 * 3600 * 1000;
+/// A lookup that left packages out (it failed, or they are new since) is tried again after this
+/// long, when somebody asks.
+const RETRY_MS: u64 = 10 * 60 * 1000;
 
 #[derive(Default)]
 pub struct DepsCache {
@@ -40,10 +43,18 @@ impl DepsCache {
     pub fn last(&self, project: &str) -> Option<Arc<Inventory>> {
         self.entries.lock().unwrap().get(project).map(|e| e.inv.clone())
     }
-}
 
-pub fn offline() -> bool {
-    std::env::var("GITTEM_OFFLINE").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+    /// What the registry lookup is doing: `offline`, `running`, or how the last one ended
+    /// (`none` before the first).
+    pub fn status(&self, project: &str, inv: &Inventory) -> String {
+        if offline() {
+            return "offline".into();
+        }
+        if self.entries.lock().unwrap().get(project).is_some_and(|e| e.enriching) {
+            return "running".into();
+        }
+        inv.enrichment.status.clone()
+    }
 }
 
 fn facts_path(project: &str) -> PathBuf {
@@ -97,7 +108,9 @@ pub async fn inventory(
             inv
         }
     };
-    let stale = inv.enrichment.at.is_none_or(|at| now_ms().saturating_sub(at) > REFRESH_MS);
+    let missing = inv.summary.advisories_unchecked + inv.summary.registry_unchecked > 0;
+    let keep = if missing { RETRY_MS } else { REFRESH_MS };
+    let stale = inv.enrichment.at.is_none_or(|at| now_ms().saturating_sub(at) > keep);
     if stale && !offline() {
         let start = {
             let mut m = hub.deps.entries.lock().unwrap();
@@ -108,10 +121,10 @@ pub async fn inventory(
             spawn_enrich(hub.clone(), id.clone(), project.path.clone(), (*inv).clone());
         }
     }
-    let running = hub.deps.entries.lock().unwrap().get(&id).is_some_and(|e| e.enriching);
-    if running || offline() {
+    let status = hub.deps.status(&id, &inv);
+    if status != inv.enrichment.status {
         let mut v = (*inv).clone();
-        v.enrichment.status = if offline() { "offline".into() } else { "running".into() };
+        v.enrichment.status = status;
         return Ok(Arc::new(v));
     }
     Ok(inv)

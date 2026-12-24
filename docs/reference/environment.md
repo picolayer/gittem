@@ -21,7 +21,7 @@ When neither `--token` nor `GITTEM_TOKEN` is given, the commands above read `$GI
 | `GITTEM_FETCH` | the hub | `off`, `0`, `false` or `no` | fetch | Don't fetch the long-lived branches in the background. Same as `fetch = false` under `[branches]` in [`gittem.toml`](config.md#branches), for every project. `gm base --refresh` still fetches when asked |
 | `GITTEM_DIAGNOSTICS` | the hub | `off` | on | Don't type-check and lint worktrees after each edit. `diagnostics` and `check_changes` still check when asked |
 | `GITTEM_HELPERS_MEMORY_MB` | the hub | megabytes | an eighth of the memory, 1 to 8 GB | What the type checkers and language servers the hub keeps running may hold together |
-| `GITTEM_OFFLINE` | the hub | `1` or `true` | online | Don't look up packages on public registries (licenses, versions, vulnerabilities). `gm deps` has its own `--offline` flag |
+| `GITTEM_OFFLINE` | gm, the hub | `1` or `true` | online | Don't look up packages on public registries (licenses, versions, vulnerabilities). For one run of `gm deps` or `gm sbom` there is `--offline` |
 | `GITTEM_VERIFIED` | `gm ci verified` | `off` or `0` | on | Turn the verified-result check off: the job runs as usual |
 | `GITTEM_SPARE` | `gm worktree`, the hub | `0` | on | Don't keep a ready copy of the worktree template. For a disk short of room |
 | `GITTEM_PARSE_CACHE` | every command that indexes code | `0` | on | Don't use the on-disk parse cache (`$GITTEM_HOME/cache/parse/`). For troubleshooting |

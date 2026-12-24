@@ -89,6 +89,13 @@ pub struct Component {
     pub repo: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub vulns: Vec<Vuln>,
+    /// Whether an advisory lookup has answered for it: no `vulns` says nothing until one has.
+    /// Written out only when it's false.
+    #[serde(skip_serializing_if = "yes")]
+    pub advisories_checked: bool,
+    /// The same for the registry's facts (`latest`, `deprecated`).
+    #[serde(skip)]
+    pub registry_checked: bool,
     #[serde(skip)]
     deps: Vec<String>,
 }
@@ -208,6 +215,12 @@ pub struct Summary {
     pub vulns_by_severity: BTreeMap<String, usize>,
     pub outdated: usize,
     pub deprecated: usize,
+    /// Public packages that could be looked up. Private ones never are.
+    pub public: usize,
+    /// Of those, how many no advisory lookup has answered for: `vulnerable` leaves them out.
+    pub advisories_unchecked: usize,
+    /// The same for `outdated` and `deprecated`.
+    pub registry_unchecked: usize,
 }
 
 const LOCKFILES: &[&str] = &[
@@ -231,6 +244,15 @@ const UNSUPPORTED: &[&str] = &[
     "bun.lockb",
     "gradle.lockfile",
 ];
+
+fn yes(b: &bool) -> bool {
+    *b
+}
+
+/// GITTEM_OFFLINE: never look packages up, on the hub and in the commands.
+pub fn offline() -> bool {
+    std::env::var("GITTEM_OFFLINE").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+}
 
 // ---- inventory ----
 
@@ -345,6 +367,8 @@ pub fn inventory(root: &Path, prev: Option<&Inventory>) -> anyhow::Result<Invent
                 direct: false,
                 dev: true,
                 public: r.public,
+                advisories_checked: false,
+                registry_checked: false,
                 lockfiles: vec![],
                 used_as: "prototype",
                 dev_in: vec![],
@@ -474,6 +498,11 @@ pub struct Facts {
     pub vulns: Vec<Vuln>,
     /// Only when the license came from the registry.
     pub license: Option<String>,
+    /// Absent in files written before gm kept it: a lookup that finished answered for every package.
+    #[serde(default)]
+    pub advisories_checked: Option<bool>,
+    #[serde(default)]
+    pub registry_checked: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -499,6 +528,8 @@ impl Inventory {
                     repo: c.repo.clone(),
                     vulns: c.vulns.clone(),
                     license: c.license.clone().filter(|_| c.license_source.as_deref() == Some("registry")),
+                    advisories_checked: Some(c.advisories_checked),
+                    registry_checked: Some(c.registry_checked),
                 })
                 .collect(),
         }
@@ -515,6 +546,9 @@ impl Inventory {
                 c.deprecated = x.deprecated.clone();
                 c.repo = x.repo.clone();
                 c.vulns = x.vulns.clone();
+                let done = f.enrichment.status == "done";
+                c.advisories_checked = x.advisories_checked.unwrap_or(done);
+                c.registry_checked = x.registry_checked.unwrap_or(done);
                 if c.license.is_none()
                     && let Some(l) = &x.license
                 {
@@ -536,6 +570,8 @@ fn copy_registry_facts(c: &mut Component, o: &Component) {
     c.deprecated = o.deprecated.clone();
     c.repo = o.repo.clone();
     c.vulns = o.vulns.clone();
+    c.advisories_checked = o.advisories_checked;
+    c.registry_checked = o.registry_checked;
     if c.license.is_none() && o.license.is_some() {
         c.license = o.license.clone();
         c.license_class = o.license_class;
@@ -575,6 +611,11 @@ impl Inventory {
             }
             s.outdated += c.latest.as_ref().is_some_and(|l| *l != c.version) as usize;
             s.deprecated += c.deprecated.is_some() as usize;
+            if c.public {
+                s.public += 1;
+                s.advisories_unchecked += !c.advisories_checked as usize;
+                s.registry_unchecked += !c.registry_checked as usize;
+            }
         }
         s.by_license_class = licenses::class_counts(self.components.iter().map(|c| c.license.as_deref()));
         s.license_errors = self.findings.iter().filter(|f| f.severity == "error").count();
@@ -627,6 +668,57 @@ mod tests {
         w(".gittem/project.yaml", "deps:\n  prototypes: [labs/*, POC]\n");
         let inv = inventory(&t, None).unwrap();
         assert_eq!(inv.components.iter().find(|c| c.name == "chart-y").unwrap().used_as, "prototype");
+        std::fs::remove_dir_all(&t).ok();
+    }
+
+    /// "No vulnerabilities" and "nobody looked" are told apart, also for a package added since the
+    /// last lookup and for facts saved before gm kept that.
+    #[test]
+    fn packages_nobody_looked_up_are_counted() {
+        let t = std::env::temp_dir().join(format!("gm-deps-unlooked-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&t).unwrap();
+        let lock = |names: &[&str]| {
+            let mut pkgs = serde_json::json!({ "": { "dependencies": {} } });
+            for n in names {
+                pkgs[""]["dependencies"][*n] = serde_json::json!("1.0.0");
+                pkgs[format!("node_modules/{n}")] = serde_json::json!({ "version": "1.0.0", "resolved": format!("https://registry.npmjs.org/{n}/-/{n}-1.0.0.tgz") });
+            }
+            let text = serde_json::json!({ "lockfileVersion": 3, "packages": pkgs }).to_string();
+            std::fs::write(t.join("package-lock.json"), text).unwrap();
+            inventory(&t, None).unwrap()
+        };
+        let unchecked =
+            |i: &Inventory| (i.summary.public, i.summary.advisories_unchecked, i.summary.registry_unchecked);
+        let policy = licenses::Policy::default();
+
+        let mut inv = lock(&["left-pad", "chart-y"]);
+        assert_eq!(unchecked(&inv), (2, 2, 2));
+        assert_eq!(serde_json::to_value(&inv.components[0]).unwrap()["advisories_checked"], false);
+
+        // The advisory lookup answered for both, the registry for one.
+        inv.enrichment.status = "partial".into();
+        inv.components.iter_mut().for_each(|c| c.advisories_checked = true);
+        inv.components[0].registry_checked = true;
+        inv.recheck(&policy);
+        assert_eq!(unchecked(&inv), (2, 0, 1));
+        assert!(serde_json::to_value(&inv.components[0]).unwrap().get("advisories_checked").is_none());
+
+        // A package added since then has no answer yet; the others keep theirs.
+        let mut facts = inv.facts();
+        let mut later = lock(&["left-pad", "chart-y", "color-z"]);
+        later.apply_facts(&facts, &policy);
+        assert_eq!(unchecked(&later), (3, 1, 2));
+
+        // Saved by an older gm: only a lookup that finished answered for every package.
+        for f in &mut facts.facts {
+            (f.advisories_checked, f.registry_checked) = (None, None);
+        }
+        for (status, left) in [("done", 0), ("partial", 2)] {
+            facts.enrichment.status = status.into();
+            let mut old = lock(&["left-pad", "chart-y"]);
+            old.apply_facts(&facts, &policy);
+            assert_eq!(unchecked(&old), (2, left, left), "{status}");
+        }
         std::fs::remove_dir_all(&t).ok();
     }
 

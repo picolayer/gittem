@@ -54,6 +54,13 @@ export interface Attention {
     license_warnings: number
     deprecated: number
     outdated: number
+    /** What `vulnerable`, `deprecated` and `outdated` are worth; older hubs don't send these. */
+    total?: number
+    public?: number
+    advisories_unchecked?: number
+    registry_unchecked?: number
+    /** none | running | done | partial | offline */
+    lookup?: string
   } | null
   dead_code: { symbols: number; files: number; lines: number } | null
   comments: {

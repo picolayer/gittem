@@ -273,7 +273,7 @@ ignore = ["some-package"] # reviewed exceptions (names or purls)
 ```
 
   Errors: strong copyleft in a non-GPL project that ships (warning for `saas`, info for `internal`), network copyleft anywhere but an AGPL project, restricted terms, denied or not allowed licenses. Warnings: unknown licenses, LGPL in shipped code. Dev-only packages are one step softer. This is guidance, not legal advice.
-- **Registry facts** (online, public-registry packages only, never your private ones): `published_at`, `latest`, `deprecated`, `repo` from [deps.dev](https://deps.dev); `vulns` from [OSV](https://osv.dev), matched to the exact version, with the fix for the installed version's range (`fixed`). Cached on disk under `~/.gittem/cache/deps/`, refreshed after 12 h. `GITTEM_OFFLINE=1` turns lookups off.
+- **Registry facts** (online, public-registry packages only, never your private ones): `published_at`, `latest`, `deprecated`, `repo` from [deps.dev](https://deps.dev); `vulns` from [OSV](https://osv.dev), matched to the exact version, with the fix for the installed version's range (`fixed`). Cached on disk under `~/.gittem/cache/deps/`, refreshed after 12 h (after 10 min while packages are missing from it). `GITTEM_OFFLINE=1` turns lookups off. `summary.public` counts the packages that can be looked up, `advisories_unchecked` and `registry_unchecked` those without an answer (yet): `vulnerable`, or `outdated` and `deprecated`, don't include them. Such a component has `advisories_checked: false`.
 - CLI: `gm deps [--offline] [--json] [--check [--fail-on high]]` (exit 1 on license errors or vulnerabilities at or above `--fail-on`), `gm sbom --format cyclonedx|spdx [-o file] [--offline]`. MCP: `dependencies { name?, filter? }`.
 
 ```ts
@@ -777,7 +777,7 @@ Shown on **Home** (`/`) and as the sidebar's counts. One call returns a count pe
   watches: { active, events_24h, last: WatchEvent | null }
   pulls: { open, failing, changes_requested, approved, runs_failed, runs_running, issues } | null  // null: no GitHub repo
   context: { score, stale, inconsistent, tokens, violations, day } | null  // last daily snapshot
-  deps: { vulnerable, license_errors, license_warnings, deprecated, outdated } | null  // last inventory, however old
+  deps: { vulnerable, license_errors, license_warnings, deprecated, outdated, total, public, advisories_unchecked, registry_unchecked, lookup } | null  // last inventory, however old
   dead_code: { symbols, files, lines } | null
   comments: { todo, commented_out, suppressions, stale_refs } | null
   effects: { open, leftovers }  // open side-effect entries; leftovers: still running or holding something

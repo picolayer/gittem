@@ -21,7 +21,6 @@ import { api } from "@/api/client"
 import { useHub } from "@/api/store"
 import type {
   DepComponent,
-  DepVuln,
   DepsInventory,
   Ecosystem,
   LicenseClass,
@@ -36,6 +35,7 @@ import {
   SectionTitle,
   Stat,
 } from "@/components/app/page"
+import { SeverityBadge, VulnCard } from "@/components/app/vulnerability"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -67,6 +67,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { duration, num, timeAgo } from "@/lib/format"
+import { lookedUp } from "@/lib/lookup"
 import { useNow } from "@/lib/use-now"
 import { copyText } from "@/lib/copy"
 import { cn } from "@/lib/utils"
@@ -115,27 +116,6 @@ const SEV_RANK: Record<string, number> = {
   low: 3,
 }
 const sevRank = (s: string | null | undefined) => SEV_RANK[s ?? ""] ?? 4
-
-function SeverityBadge({ s }: { s: string | null }) {
-  const cls =
-    s === "critical"
-      ? "bg-destructive text-white"
-      : s === "high"
-        ? "bg-destructive/15 text-destructive"
-        : s === "moderate"
-          ? "bg-warning/15 text-warning"
-          : "bg-muted text-muted-foreground"
-  return (
-    <span
-      className={cn(
-        "inline-flex h-5 items-center rounded-md px-1.5 text-[11px] font-medium capitalize",
-        cls
-      )}
-    >
-      {s ?? "unrated"}
-    </span>
-  )
-}
 
 function LicenseBadge({ c }: { c: DepComponent }) {
   const tone =
@@ -324,6 +304,16 @@ export function DependenciesPage() {
   const s = data?.summary
   const ecos = Object.keys(s?.by_ecosystem ?? {})
   const sev = s?.vulns_by_severity ?? {}
+  const looked = (count: number, unchecked?: number) =>
+    lookedUp(count, {
+      status: data?.enrichment.status,
+      total: s?.total,
+      public: s?.public,
+      unchecked,
+    })
+  const vulnerable = looked(s?.vulnerable ?? 0, s?.advisories_unchecked)
+  const outdated = looked(s?.outdated ?? 0, s?.registry_unchecked)
+  const deprecated = looked(s?.deprecated ?? 0, s?.registry_unchecked)
 
   return (
     <Page>
@@ -410,16 +400,25 @@ export function DependenciesPage() {
             />
             <Stat
               label="Vulnerable"
-              value={num(s.vulnerable)}
-              tone={s.vulnerable ? "destructive" : "success"}
+              value={vulnerable.value ?? "—"}
+              tone={
+                s.vulnerable
+                  ? "destructive"
+                  : vulnerable.why
+                    ? "default"
+                    : "success"
+              }
               icon={ShieldAlertIcon}
               hint={
-                s.vulns
-                  ? ["critical", "high", "moderate", "low"]
-                      .filter((k) => sev[k])
-                      .map((k) => `${sev[k]} ${k}`)
-                      .join(" · ") || `${s.vulns} advisories`
-                  : "no known advisories"
+                [
+                  ...["critical", "high", "moderate", "low"]
+                    .filter((k) => sev[k])
+                    .map((k) => `${sev[k]} ${k}`),
+                  vulnerable.why,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") ||
+                (s.vulns ? `${s.vulns} advisories` : "no known advisories")
               }
             />
             <Stat
@@ -437,16 +436,16 @@ export function DependenciesPage() {
             />
             <Stat
               label="Outdated"
-              value={num(s.outdated)}
+              value={outdated.value ?? "—"}
               icon={ArrowUpIcon}
-              hint="a newer release exists"
+              hint={outdated.why ?? "a newer release exists"}
             />
             <Stat
               label="Deprecated"
-              value={num(s.deprecated)}
+              value={deprecated.value ?? "—"}
               tone={s.deprecated ? "warning" : "default"}
               icon={FileWarningIcon}
-              hint="marked by their authors"
+              hint={deprecated.why ?? "marked by their authors"}
             />
           </div>
 
@@ -659,7 +658,11 @@ function DepRow({
           </div>
         ) : (
           <span className="text-xs text-muted-foreground">
-            {c.public ? (c.published_at ? "none known" : "—") : "private"}
+            {!c.public
+              ? "private"
+              : c.advisories_checked === false
+                ? "not looked up"
+                : "none known"}
           </span>
         )}
       </TableCell>
@@ -739,9 +742,9 @@ function PackageSheet({
                 {(c.vulns ?? []).length === 0 ? (
                   <p className="text-sm text-muted-foreground">
                     {c.public
-                      ? c.published_at
-                        ? "No known vulnerabilities affect this version (OSV)."
-                        : "Not looked up yet."
+                      ? c.advisories_checked === false
+                        ? "Not looked up: gittem doesn't know whether it has vulnerabilities."
+                        : "No known vulnerabilities affect this version (OSV)."
                       : "Private package: not looked up."}
                   </p>
                 ) : (
@@ -937,32 +940,6 @@ function PackageSheet({
         )}
       </SheetContent>
     </Sheet>
-  )
-}
-
-function VulnCard({ v }: { v: DepVuln }) {
-  const cve = v.aliases.find((a) => a.startsWith("CVE-"))
-  return (
-    <div className="flex flex-col gap-1 rounded-lg border px-3 py-2">
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <SeverityBadge s={v.severity} />
-        <a
-          href={v.url}
-          target="_blank"
-          rel="noreferrer"
-          className="font-mono hover:underline"
-        >
-          {v.id}
-        </a>
-        {cve && <span className="font-mono text-muted-foreground">{cve}</span>}
-        <span className="ml-auto text-muted-foreground">
-          {v.fixed ? `fixed in ${v.fixed}` : "no fix listed"}
-        </span>
-      </div>
-      {v.summary && (
-        <p className="text-xs text-muted-foreground">{v.summary}</p>
-      )}
-    </div>
   )
 }
 

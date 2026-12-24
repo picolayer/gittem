@@ -37,7 +37,7 @@ pub(crate) async fn deps(
     json: bool,
 ) -> anyhow::Result<()> {
     let mut inv = deps::inventory(&repo, None)?;
-    if !offline {
+    if !offline && !deps::offline() {
         deps::enrich(&mut inv, &repo).await?;
     }
     if json {
@@ -53,6 +53,12 @@ pub(crate) async fn deps(
         let unknown = severities().filter(|v| Severity::of(*v).is_none()).count();
         if unknown > 0 {
             eprintln!("error: {unknown} advisories don't say how severe they are: they fail every --fail-on");
+        }
+        // Nothing found because nothing was looked up isn't a pass.
+        let (left, of) = (inv.summary.advisories_unchecked, inv.summary.public);
+        if left > 0 {
+            eprintln!("error: {left} of {of} public packages weren't looked up, so --fail-on can't pass");
+            vuln_fail = true;
         }
     }
     let mut unread = false;
@@ -71,7 +77,7 @@ pub(crate) async fn deps(
 /// `gm sbom`: a software bill of materials, CycloneDX or SPDX.
 pub(crate) async fn sbom(repo: PathBuf, format: String, out: Option<PathBuf>, offline: bool) -> anyhow::Result<()> {
     let mut inv = deps::inventory(&repo, None)?;
-    if !offline {
+    if !offline && !deps::offline() {
         deps::enrich(&mut inv, &repo).await?;
     }
     if !inv.unsupported.is_empty() {
@@ -152,6 +158,15 @@ fn render_deps(inv: &deps::Inventory) -> String {
         for e in &inv.enrichment.errors {
             let _ = writeln!(o, "  ! {e}");
         }
+        if s.advisories_unchecked > 0 {
+            let _ = writeln!(
+                o,
+                "  ! {} of {} public packages not looked up for vulnerabilities",
+                s.advisories_unchecked, s.public
+            );
+        }
+    } else if s.public > 0 {
+        let _ = writeln!(o, "  offline: not looked up for vulnerabilities, newer versions or deprecation");
     }
     if !inv.unsupported.is_empty() {
         let _ = writeln!(o, "  not read: {}", inv.unsupported.join(", "));
