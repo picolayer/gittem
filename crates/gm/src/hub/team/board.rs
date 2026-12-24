@@ -23,6 +23,8 @@ pub struct Task {
     pub claimed_by: Option<Actor>,
     pub claimed_hub: Option<String>,
     pub claimed_at: Option<u64>,
+    /// The event of the winning claim.
+    pub claim: Option<String>,
     /// Claims that lost the race (they arrived after the winner on every hub).
     pub lost_claims: Vec<Actor>,
     pub updated_at: u64,
@@ -62,6 +64,7 @@ pub fn board(events: &[TeamEvent]) -> Vec<Task> {
                     claimed_by: None,
                     claimed_hub: None,
                     claimed_at: None,
+                    claim: None,
                     lost_claims: vec![],
                     updated_at: e.at,
                     notes: vec![],
@@ -73,6 +76,7 @@ pub fn board(events: &[TeamEvent]) -> Vec<Task> {
                     t.claimed_by = Some(e.from.clone());
                     t.claimed_hub = Some(e.author.clone());
                     t.claimed_at = Some(e.at);
+                    t.claim = Some(e.id.clone());
                     t.status = "doing".into();
                 } else if t.claimed_by.as_ref() != Some(&e.from) {
                     t.lost_claims.push(e.from.clone());
@@ -89,6 +93,7 @@ pub fn board(events: &[TeamEvent]) -> Vec<Task> {
                         t.claimed_by = None;
                         t.claimed_hub = None;
                         t.claimed_at = None;
+                        t.claim = None;
                     }
                 }
                 if !e.text.is_empty() {

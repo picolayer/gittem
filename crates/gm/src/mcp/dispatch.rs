@@ -648,7 +648,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                     if action == "update" {
                         body["status"] = json!(if s("status").is_empty() { "doing".to_string() } else { s("status") });
                     }
-                    c.post("/team/events", body).await?;
+                    let posted = c.post("/team/events", body.clone()).await?;
                     // The fold decides who holds it; report the outcome.
                     let b = c.get(&format!("/team/board{}", proj(args, true))).await?;
                     let t = b["tasks"]
@@ -656,7 +656,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                         .and_then(|a| a.iter().find(|x| x["id"] == json!(s("task"))))
                         .cloned()
                         .unwrap_or(Value::Null);
-                    if action == "claim" && t["mine"] != json!(true) {
+                    if action == "claim" && t["claim"] != posted["id"] && !holds(&t, &body) {
                         json!({ "claimed": false, "held_by": t["claimed_by"], "task": t["title"], "hint": "Someone claimed it first. Pick another task or message them." })
                     } else {
                         json!({ "ok": true, "task": { "id": t["id"], "title": t["title"], "status": t["status"], "claimed_by": t["claimed_by"] } })
@@ -664,7 +664,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 }
                 _ => {
                     let b = c.get(&format!("/team/board{}", proj(args, true))).await?;
-                    let tasks: Vec<Value> = b["tasks"].as_array().map(|a| a.iter().map(|x| json!({ "id": x["id"], "title": x["title"], "text": x["text"], "status": x["status"], "by": x["by"]["user"], "claimed_by": x["claimed_by"], "yours": x["mine"], "paths": x["paths"] })).collect()).unwrap_or_default();
+                    let tasks: Vec<Value> = b["tasks"].as_array().map(|a| a.iter().map(|x| json!({ "id": x["id"], "title": x["title"], "text": x["text"], "status": x["status"], "by": x["by"]["user"], "claimed_by": x["claimed_by"], "yours": holds(x, &body), "paths": x["paths"] })).collect()).unwrap_or_default();
                     json!({ "tasks": tasks })
                 }
             }
@@ -747,6 +747,17 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
     })
 }
 
+/// Whether the caller (`team_actor`) holds a task of the board. `mine` says only that someone on
+/// this hub does, which may be another agent in another worktree. Checkouts with no branch can't
+/// be told apart.
+fn holds(task: &Value, caller: &Value) -> bool {
+    let by = &task["claimed_by"];
+    task["mine"] == true
+        && by["branch"].is_string()
+        && by["branch"] == caller["branch"]
+        && by["agent"] == caller["agent"]
+}
+
 /// A changelog diff or check with its items paged: counts by change and kind first.
 fn changelog_items(mut v: Value, args: &Value) -> Value {
     let items = v["items"].as_array().cloned().unwrap_or_default();
@@ -787,5 +798,24 @@ fn own_checkout(c: &Client, args: &Value) -> String {
             format!("&cwd={}", urlencode(&root.to_string_lossy()))
         }
         _ => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_task_is_held_by_one_agent_of_a_hub() {
+        let task = json!({ "mine": true, "claimed_by": { "user": "t", "agent": "Codex", "branch": "red" } });
+        let caller = |agent: &str, branch: Value| json!({ "agent": agent, "branch": branch });
+        assert!(holds(&task, &caller("Codex", json!("red"))));
+        assert!(!holds(&task, &caller("Codex", json!("blue"))), "another worktree");
+        assert!(!holds(&task, &caller("Cursor", json!("red"))), "another agent there");
+        let theirs = json!({ "mine": false, "claimed_by": { "user": "ann", "agent": "Codex", "branch": "red" } });
+        assert!(!holds(&theirs, &caller("Codex", json!("red"))), "on another hub");
+        let detached = json!({ "mine": true, "claimed_by": { "user": "t", "agent": "Codex", "branch": null } });
+        assert!(!holds(&detached, &caller("Codex", Value::Null)));
+        assert!(!holds(&json!({ "mine": false, "claimed_by": null }), &json!({ "agent": "Codex" })));
     }
 }
