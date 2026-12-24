@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use regex::Regex;
 
 use super::expr::runner_os;
-use super::{Outcome, Plan, Ran, Step, Vars};
+use super::{Outcome, Plan, Ran, Step, Vars, narrow};
 
 /// What earlier steps of the job wrote to `$GITHUB_ENV` and `$GITHUB_PATH`, as GitHub passes it
 /// to the steps after them: `K=V` lines and `K<<EOF` blocks; directories to put first on PATH.
@@ -290,6 +290,7 @@ pub fn run(
             summary: None,
             quarantined: Vec::new(),
             mismatch: None,
+            ran_none: false,
         };
         let cmd = s.command.clone().unwrap_or_default();
         if s.kind == "test" {
@@ -299,8 +300,28 @@ pub fn run(
                 r.failing_tests = run.failed.clone();
             }
         }
-        if passed && s.kind == "test" && crate::impact::found_none(&text) {
-            r.summary = Some("The runner found no test in the files it was given: these tests did not run.".into());
+        if passed && s.kind == "test" && !narrow::given(s).is_empty() && crate::impact::found_none(&text) {
+            let given = narrow::given(s);
+            // A runner whose config leaves the files out, next to the step of the config that has them.
+            let has = |o: &Step| {
+                let its = narrow::given(o);
+                o.skip.is_none() && o.kind == "test" && given.iter().all(|f| its.contains(f))
+            };
+            let other = plan.steps.iter().enumerate().find(|(j, o)| *j != i && has(o));
+            r.summary = Some(match other {
+                Some((_, o)) => {
+                    format!("The runner found no test in the files it was given; `{}` has them too.", o.name)
+                }
+                None => {
+                    r.ran_none = true;
+                    r.ok = false;
+                    ok &= s.may_fail;
+                    format!(
+                        "The runner found no test in the files it was given, so these did not run: {}. See that its config includes them.",
+                        given.join(", ")
+                    )
+                }
+            });
         }
         if !passed {
             let log = format!(

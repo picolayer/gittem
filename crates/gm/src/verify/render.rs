@@ -171,6 +171,8 @@ pub fn render_ran(s: &Step, r: &Ran) -> String {
         "✓"
     } else if r.mismatch.is_some() {
         "~"
+    } else if r.ran_none {
+        "?"
     } else if r.ok || s.may_fail {
         "!"
     } else {
@@ -204,9 +206,15 @@ pub fn render_end(out: &Outcome) -> String {
             out.wrote.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
         ));
     }
-    let failed = out.ran.iter().filter(|r| !r.ok && r.mismatch.is_none() && !out.plan.steps[r.step].may_fail).count();
+    let counts = |r: &&Ran| !r.ok && r.mismatch.is_none() && !out.plan.steps[r.step].may_fail;
+    let none = out.ran.iter().filter(counts).filter(|r| r.ran_none).count();
+    let failed = out.ran.iter().filter(counts).count() - none;
     let mismatched = out.ran.iter().filter(|r| r.mismatch.is_some()).count();
     let n = out.ran.len();
+    let unverified = match none {
+        0 => String::new(),
+        m => format!(" {m} step{} ran none of the tests given: not verified.", if m == 1 { "" } else { "s" }),
+    };
     let also = match mismatched {
         0 => String::new(),
         m => format!(
@@ -217,15 +225,15 @@ pub fn render_end(out: &Outcome) -> String {
     o.push_str(&if n == 0 {
         "\ngm verify: nothing to run here for this change.\n".to_string()
     } else if failed == 0 {
-        let passed = n - mismatched;
+        let passed = n - mismatched - out.ran.iter().filter(|r| r.ran_none).count();
         format!(
-            "\ngm verify: {passed} step{} passed in {}.{also}\n",
+            "\ngm verify: {passed} step{} passed in {}.{unverified}{also}\n",
             if passed == 1 { "" } else { "s" },
             secs(out.secs)
         )
     } else {
         format!(
-            "\ngm verify: {failed} of {n} step{} failed, in {}.{also}\n",
+            "\ngm verify: {failed} of {n} step{} failed, in {}.{unverified}{also}\n",
             if n == 1 { "" } else { "s" },
             secs(out.secs)
         )

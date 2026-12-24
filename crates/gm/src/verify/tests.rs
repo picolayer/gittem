@@ -569,3 +569,43 @@ jobs:
     let want: Vec<(String, bool, bool)> = want.iter().map(|(c, ok, m)| (c.to_string(), *ok, *m)).collect();
     assert_eq!(got, want);
 }
+
+/// A runner that finds none of the tests it was given exits with 0: nothing was verified, unless
+/// another step has the same files (a second config).
+#[test]
+fn a_step_that_ran_none_of_its_tests_is_not_verified() {
+    let step = |job: &str, dir: &str, run: &str| {
+        format!(
+            "  {job}:\n    runs-on: ubuntu-latest\n    steps:\n      - run: {run}\n        working-directory: {dir}\n"
+        )
+    };
+    let outcome = |jobs: &[String]| {
+        let none = "#!/bin/sh\necho 'No test files found, exiting with code 0'\n";
+        let ci = format!("on: pull_request\njobs:\n{}", jobs.concat());
+        let repo = Repo::new(&[
+            (".github/workflows/ci.yml", ci.as_str()),
+            ("web/package.json", "{\"devDependencies\": {\"vitest\": \"3\"}}"),
+            ("web/src/price.ts", "export const price = () => 1;\n"),
+            ("web/src/price.test.ts", "import { price } from './price';\nit('p', () => price());\n"),
+            ("web/node_modules/.bin/vitest", none),
+        ]);
+        let p = repo.change(&[("web/src/price.ts", "export const price = () => 2;\n")], Options::default());
+        let mut p = p;
+        for s in &mut p.steps {
+            // The stub says what vitest says; `npx` isn't needed for it.
+            s.command = s.command.take().map(|c| c.replace("npx vitest", "sh node_modules/.bin/vitest"));
+        }
+        super::run(&repo.0, p, std::time::Duration::from_secs(20), false, None, |_, _| ())
+    };
+    let o = outcome(&[step("unit", "web", "npx vitest run")]);
+    assert!(!o.ok && !o.ran[0].ok && o.ran[0].ran_none, "{:#?}", o.ran);
+    let said = o.ran[0].summary.as_deref().unwrap();
+    assert!(said.contains("web/src/price.test.ts"), "{said}");
+    let end = super::render_end(&o);
+    assert!(
+        end.contains("0 steps passed") && end.contains("1 step ran none of the tests given: not verified"),
+        "{end}"
+    );
+    let o = outcome(&[step("unit", "web", "npx vitest run"), step("e2e", "web", "npx vitest run --config e2e.ts")]);
+    assert!(o.ok, "{:#?}", o.ran);
+}

@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::Sel;
 use super::classify::{compound, lines};
+use super::{Sel, Step};
 
 /// Byte spans of a command's words, quotes kept: `a "b c" d` → three.
 fn words(s: &str) -> Vec<(usize, usize)> {
@@ -376,6 +376,15 @@ fn js_test(f: &str) -> bool {
     [".test.", ".spec.", "_test.", "-test."].iter().any(|m| name.contains(m))
         && [".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".mts", ".cts"].iter().any(|e| name.ends_with(e))
         || (f.contains("__tests__/") && [".js", ".ts", ".jsx", ".tsx"].iter().any(|e| name.ends_with(e)))
+}
+
+/// The JS test files a step's command names, by their path in the repository.
+pub(super) fn given(s: &Step) -> Vec<String> {
+    let words = s.command.as_deref().unwrap_or("").split_whitespace();
+    let files = words.map(|w| w.trim_matches(['"', '\''])).filter(|w| js_test(w));
+    files
+        .map(|f| if s.dir.is_empty() { f.to_string() } else { format!("{}/{f}", s.dir.trim_end_matches('/')) })
+        .collect()
 }
 
 /// `script`: the runner's own command (`vitest run`, a package.json script), which says whether it

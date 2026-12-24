@@ -209,7 +209,7 @@ The **Toolchain** tab and the `project_tools` tool show the same list.
 
 ## `gm verify`: what CI would run, run here
 
-`gm verify` reads the repository's GitHub Actions workflows and keeps the jobs a pull request with this change would start: workflows that run on pull requests or on pushes to any branch, whose path filters the change matches. Lint and type checks run as CI writes them. Test steps are narrowed to the tests the change reaches, as [`gm test`](tests.md) selects them. Then come the repository's own checks: the `kind = "command"` checks in `gittem.toml` whose `paths` the change touches, and its pre-commit hooks on the changed files when no workflow runs them. Everything left out is listed with its reason. `--plan` shows the plan without running anything:
+`gm verify` reads the repository's GitHub Actions workflows and keeps the jobs a pull request with this change would start: workflows that run on pull requests or on pushes to any branch, whose path filters the change matches. Lint and type checks run as CI writes them. Test steps are narrowed to the tests the change reaches, as [`gm test`](tests.md) selects them. Then come the repository's own checks: the `kind = "command"` checks in `gittem.toml` whose `paths` the change touches, and its pre-commit hooks on the changed files when no workflow runs them. Everything left out is listed with its reason. A test step whose runner finds no test in the files it was given isn't verified: it's marked `?`, its files are named and the exit code is 1, unless another step has the same files. `--plan` shows the plan without running anything:
 
 ```text
 $ gm verify --plan

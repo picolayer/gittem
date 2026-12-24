@@ -248,6 +248,10 @@ pub struct Ran {
     /// macOS): an environment mismatch, not a failure of the change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mismatch: Option<String>,
+    /// The runner found no test in the files it was given, and no other step has them: it exited
+    /// with 0 and verified nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ran_none: bool,
 }
 
 #[derive(Debug, Serialize)]
