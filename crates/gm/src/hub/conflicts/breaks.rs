@@ -449,7 +449,7 @@ pub fn events(rep: &ConflictReport) -> Vec<(String, Conflict)> {
     };
     let twins = rep.twins.iter().map(|t| {
         (
-            format!("twin|{}|{}|{}", t.a, t.b, t.name),
+            format!("twin|{}|{}|{}", (&t.a).min(&t.b), t.a.as_str().max(&t.b), t.name),
             (
                 involves([&t.a, &t.b]),
                 format!("{} and {} both add `{}`", label(&t.a), label(&t.b), t.name),

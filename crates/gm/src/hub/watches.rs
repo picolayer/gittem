@@ -24,9 +24,11 @@ use serde::{Deserialize, Serialize};
 
 use super::SharedHub;
 use crate::sysdetect::now_ms;
+pub(super) use conflicts::{Found, found};
 use past_list::{Asked, due};
 
 mod already;
+mod conflicts;
 mod past_list;
 pub mod ready;
 mod seen;
@@ -140,6 +142,8 @@ type PrSeen = (String, String, String, String, String);
 struct Inner {
     watches: Vec<Watch>,
     events: VecDeque<Event>,
+    /// The newest event's number. It starts at the clock's milliseconds, so a wait that saw
+    /// the last process's events takes this one's for newer.
     seq: u64,
     // Last seen state, to turn snapshots into transitions.
     prs: HashMap<(String, u64), PrSeen>,
@@ -177,6 +181,7 @@ impl Watches {
         if let Some(s) = file.as_deref().and_then(|f| seen::Seen::load(&seen::file(f))) {
             s.restore(&mut inner);
         }
+        inner.seq = inner.seq.max(now_ms());
         Watches {
             inner: Mutex::new(inner),
             notify: tokio::sync::Notify::new(),
@@ -725,21 +730,7 @@ fn tick(
             }
         }
 
-        // Conflicts: new overlapping lines between two pieces of work, or with the base.
-        if let Some(rep) = hub.conflicts_for(&id) {
-            let now = found(&rep);
-            let keys = now.iter().flat_map(Found::keys).collect();
-            let prev = hub.watches.inner.lock().unwrap().conflicts.insert(id.clone(), keys);
-            if let Some(prev) = prev {
-                for (involves, title, detail) in now.into_iter().filter_map(|f| f.since(&prev)) {
-                    let mut e = event(&id, "conflict", title, detail);
-                    e.branch = involves.iter().find(|i| !i.starts_with('/') && !i.starts_with("pr:")).cloned();
-                    e.pr = involves.iter().find_map(|i| i.strip_prefix("pr:").and_then(|n| n.parse().ok()));
-                    e.involves = involves;
-                    fire(hub, e);
-                }
-            }
-        }
+        conflicts::news(hub, &id);
 
         // The default branch moved (fetched, or merged into locally).
         if let Some(base) = super::worktrees::default_branch(&p.path)
@@ -760,75 +751,6 @@ fn tick(
             }
         }
     }
-}
-
-/// A conflict as watches hear about it: who it is between, and the files it is in.
-pub(super) struct Found {
-    /// The two pieces of work, or one and the base.
-    pub between: String,
-    /// Empty for one that isn't about files (a removed definition still used): it is one thing.
-    pub files: Vec<String>,
-    pub conflict: super::conflicts::breaks::Conflict,
-}
-
-impl Found {
-    /// One key per file, so a conflict that loses a file isn't a new one.
-    fn keys(&self) -> Vec<String> {
-        if self.files.is_empty() {
-            return vec![self.between.clone()];
-        }
-        self.files.iter().map(|f| format!("{}|{f}", self.between)).collect()
-    }
-
-    /// What is new since the conflicts in `prev`: None when nothing is, else the conflict with
-    /// only its new files named.
-    fn since(self, prev: &HashSet<String>) -> Option<super::conflicts::breaks::Conflict> {
-        let keys = self.keys();
-        if keys.iter().all(|k| prev.contains(k)) {
-            return None;
-        }
-        let (involves, title, detail) = self.conflict;
-        let new: Vec<&str> =
-            self.files.iter().zip(&keys).filter(|(_, k)| !prev.contains(*k)).map(|(f, _)| f.as_str()).collect();
-        let detail = if new.is_empty() { detail } else { new[..new.len().min(5)].join(", ") };
-        Some((involves, title, detail))
-    }
-}
-
-/// The conflicts of a report that watches hear about: overlapping lines between two pieces of
-/// work or with the base, and definitions one removes and another uses.
-pub(super) fn found(rep: &super::conflicts::ConflictReport) -> Vec<Found> {
-    let work = |id: &str| rep.work.iter().find(|w| w.id == id);
-    let label = |id: &str| work(id).map_or_else(|| id.to_string(), |w| w.label.clone());
-    let mut out = Vec::new();
-    for o in rep.overlaps.iter().filter(|o| o.risk == "high") {
-        let mut involves = vec![o.a.clone(), o.b.clone()];
-        involves.extend([&o.a, &o.b].into_iter().filter_map(|id| work(id)?.branch.clone()));
-        // Said as it is when images are all they share.
-        let whole = o.files.iter().filter(|f| f.conflicts()).all(|f| f.kind == "whole");
-        let what = if whole { "a file git can't merge" } else { "the same lines" };
-        out.push(Found {
-            between: format!("{}|{}", o.a, o.b),
-            files: o.files.iter().filter(|f| f.kind != "file").map(|f| f.path.clone()).collect(),
-            conflict: (involves, format!("{} and {} change {what}", label(&o.a), label(&o.b)), String::new()),
-        });
-    }
-    for w in rep.work.iter().filter(|w| !w.base_conflicts.is_empty()) {
-        let mut involves = vec![w.id.clone()];
-        involves.extend(w.branch.clone());
-        out.push(Found {
-            between: format!("base|{}", w.id),
-            files: w.base_conflicts.clone(),
-            conflict: (
-                involves,
-                format!("{} conflicts with {}", w.label, rep.base.as_deref().unwrap_or("the base")),
-                String::new(),
-            ),
-        });
-    }
-    let whole = super::conflicts::breaks::events(rep).into_iter().chain(super::conflicts::migrations::events(rep));
-    out.extend(whole.map(|(between, conflict)| Found { between, files: vec![], conflict }));
-    out
 }
 
 /// Whether a watch would hear what a base move means for the worktree at `path`. Tracing it takes

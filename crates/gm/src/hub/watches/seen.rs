@@ -1,8 +1,8 @@
 //! What the watch checker last saw, kept beside the watches. After a restart the checker
 //! compares against it, so a PR's checks or review that changed while the hub was down, a run
-//! that ended or a base that moved still fires.
+//! that ended, a base that moved or a conflict that began still fires.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,12 @@ pub(super) struct Seen {
     prs: Vec<(String, u64, PrSeen)>,
     runs: Vec<(String, u64)>,
     base_heads: Vec<(String, String)>,
+    /// Each project's conflicts in its last report.
+    #[serde(default)]
+    conflicts: BTreeMap<String, Vec<String>>,
+    /// The newest event's number: the next is higher, whatever the clock says.
+    #[serde(default)]
+    seq: u64,
 }
 
 /// Where it's kept, beside the watches' own file.
@@ -42,7 +48,12 @@ impl Seen {
         runs.sort();
         let mut base_heads: Vec<_> = g.base_heads.iter().map(|(a, b)| (a.clone(), b.clone())).collect();
         base_heads.sort();
-        Seen { prs, runs, base_heads }
+        let conflicts = g.conflicts.iter().map(|(p, keys)| {
+            let mut keys: Vec<_> = keys.iter().cloned().collect();
+            keys.sort();
+            (p.clone(), keys)
+        });
+        Seen { prs, runs, base_heads, conflicts: conflicts.collect(), seq: g.seq }
     }
 
     /// What was saved before the restart, unless it's older than any watch lives.
@@ -64,6 +75,8 @@ impl Seen {
             g.runs.insert((p, id));
         }
         g.base_heads.extend(self.base_heads);
+        g.conflicts.extend(self.conflicts.into_iter().map(|(p, keys)| (p, keys.into_iter().collect())));
+        g.seq = self.seq;
     }
 }
 
@@ -79,6 +92,8 @@ mod tests {
             g.runs.insert(("p".into(), id));
         }
         g.base_heads.insert("p".into(), "def".into());
+        g.conflicts.insert("p".into(), ["/wt/a|/wt/b|app.py".to_string()].into());
+        g.seq = 9;
         let s = Seen::of(&g);
         assert_eq!(s.runs.len(), RUNS_KEPT);
         assert!(s.runs.iter().all(|(_, id)| *id >= 20), "the oldest runs are dropped");
@@ -87,6 +102,7 @@ mod tests {
         back.restore(&mut fresh);
         assert_eq!(fresh.prs[&("p".to_string(), 7)].1, "pending");
         assert!(fresh.runs_ready.contains("p") && fresh.runs.contains(&("p".into(), 519)));
-        assert_eq!(fresh.base_heads["p"], "def");
+        assert_eq!((fresh.base_heads["p"].as_str(), fresh.seq), ("def", 9));
+        assert_eq!(fresh.conflicts, g.conflicts);
     }
 }

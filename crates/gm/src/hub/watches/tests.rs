@@ -147,3 +147,67 @@ fn matching() {
     assert!(asks_about(&ws, "p", "/wt/b", None) && asks_about(&ws, "p", "/wt/x", Some("fix-a")));
     assert!(!asks_about(&ws, "p", "/wt/a", Some("other")) && !asks_about(&ws, "q", "/wt/b", None));
 }
+
+/// Two worktrees that change the same line of `app.py`, `a` first in the report.
+fn both_change(a: &str, b: &str) -> crate::hub::conflicts::ConflictReport {
+    use crate::hub::conflicts::{ConflictReport, FileOverlap, Overlap, Work};
+    let work = |id: &str| Work { id: id.into(), kind: "worktree", label: id.into(), ..Default::default() };
+    let file = FileOverlap { path: "app.py".into(), kind: "lines", ranges: vec![] };
+    ConflictReport {
+        work: vec![work(a), work(b)],
+        overlaps: vec![Overlap { a: a.into(), b: b.into(), risk: "high", files: vec![file] }],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_conflict_is_the_same_one_whoever_wrote_last() {
+    let hub = crate::hub::state::Hub::new("t".into(), "tok".into(), None);
+    let start = hub.watches.events(0, None, None, 10).1;
+    let look = |rep| {
+        hub.set_conflicts("p", rep);
+        conflicts::news(&hub, "p");
+        hub.watches.events(start, None, None, 10).0.len()
+    };
+    assert_eq!(look(Default::default()), 0, "the first report is what later ones are compared with");
+    assert_eq!(look(both_change("/wt/a", "/wt/b")), 1);
+    assert_eq!(look(both_change("/wt/b", "/wt/a")), 1);
+    assert_eq!(look(Default::default()), 1);
+    assert_eq!(look(both_change("/wt/b", "/wt/a")), 2, "resolved and back is news");
+}
+
+#[test]
+fn a_restart_loses_no_event_and_repeats_none() {
+    let old = crate::hub::state::Hub::new("t".into(), "tok".into(), None);
+    let mut with_pr = both_change("/wt/a", "pr:7");
+    old.set_conflicts("p", with_pr.clone());
+    old.watches
+        .inner
+        .lock()
+        .unwrap()
+        .prs
+        .insert(("p".into(), 7), ("open".into(), String::new(), String::new(), String::new(), String::new()));
+    conflicts::news(&old, "p");
+    fire(&old, event("p", "base_moved", "main moved".into(), String::new()));
+    let since = old.watches.events(0, None, None, 10).1;
+    let seen = seen::Seen::of(&old.watches.inner.lock().unwrap());
+
+    let new = crate::hub::state::Hub::new("t".into(), "tok".into(), None);
+    seen.restore(&mut new.watches.inner.lock().unwrap());
+    // The first report, before GitHub answered: one conflict began while the hub was down.
+    new.set_conflicts("p", both_change("/wt/a", "/wt/b"));
+    conflicts::news(&new, "p");
+    let heard = |n: &crate::hub::SharedHub| n.watches.events(since, None, None, 10).0.len();
+    assert_eq!(heard(&new), 1);
+    // The pull request's conflict is back in the report, and was known.
+    let now = both_change("/wt/a", "/wt/b");
+    with_pr.overlaps.extend(now.overlaps);
+    with_pr.work.extend(now.work);
+    new.set_conflicts("p", with_pr);
+    conflicts::news(&new, "p");
+    assert_eq!(heard(&new), 1);
+
+    // Without anything saved, a number from the last process is still an old one.
+    let bare = Watches::new(None);
+    assert!(bare.events(0, None, None, 1).1 > 1_000_000);
+}

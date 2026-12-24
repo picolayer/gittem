@@ -102,7 +102,13 @@ pub fn events(rep: &ConflictReport) -> Vec<(String, Conflict)> {
                 Some(g) => format!("whichever merges second: {}; or {}", f.fix, g.fix),
                 None => f.fix.clone(),
             };
-            (format!("migration|{}|{}|{}", c.a, c.b.as_deref().unwrap_or(&c.target), f.mine), (involves, title, detail))
+            // Which is `a` depends on who wrote last.
+            let mut two = [
+                format!("{}|{}", c.a, f.mine),
+                format!("{}|{}", c.b.as_ref().unwrap_or(&c.target), c.for_b.as_ref().map_or("", |g| g.mine.as_str())),
+            ];
+            two.sort();
+            (format!("migration|{}", two.join("|")), (involves, title, detail))
         })
         .collect()
 }
