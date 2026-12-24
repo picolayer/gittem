@@ -102,7 +102,7 @@ pub(super) fn shell_edits(hub: &Hub, req: &Request, root: &Path) -> Vec<String> 
     if req.moment == "edited" {
         let rel = req.path.as_deref().and_then(|f| relative(root, f));
         if let (Some(rel), Some(l)) =
-            (rel, hub.context.sessions.lock().unwrap().get_mut(s).and_then(|ss| ss.look.as_mut()))
+            (rel, hub.context.sessions.lock().unwrap().get_mut(s).and_then(|ss| ss.looks.get_mut(root)))
         {
             saw(root, l, &rel);
         }
@@ -116,18 +116,30 @@ pub(super) fn shell_edits(hub: &Hub, req: &Request, root: &Path) -> Vec<String> 
     let now = look(root);
     let (before, since) = {
         let sessions = hub.context.sessions.lock().unwrap();
-        sessions.get(s).map_or((None, 0), |ss| (ss.look.clone(), ss.started_at))
+        sessions.get(s).map_or((None, 0), |ss| (ss.looks.get(root).cloned(), ss.started_at))
     };
     let changed =
         if req.moment == "session_start" { vec![] } else { changed_since(root, before.as_ref(), &now, since) };
     let mut sessions = hub.context.sessions.lock().unwrap();
     let ss = sessions.entry(s.to_string()).or_default();
-    ss.look = Some(now);
+    ss.looks.insert(root.to_path_buf(), now);
     let at = crate::sysdetect::now_ms();
     for f in &changed {
         ss.edited.insert(root.join(f), at);
     }
     changed
+}
+
+/// Before a command works in a checkout the session wasn't in yet: how it is now, so what others
+/// changed there isn't taken for the command's.
+pub(super) fn before(hub: &Hub, req: &Request, root: &Path) {
+    let Some(s) = req.session.as_deref().filter(|s| !s.is_empty()) else { return };
+    if hub.context.sessions.lock().unwrap().get(s).is_some_and(|ss| ss.looks.contains_key(root)) {
+        return;
+    }
+    let now = look(root);
+    let mut sessions = hub.context.sessions.lock().unwrap();
+    sessions.entry(s.to_string()).or_default().looks.entry(root.to_path_buf()).or_insert(now);
 }
 
 /// After an edit to `rels`: other work in flight on the same files, from the conflict report.

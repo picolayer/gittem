@@ -141,3 +141,102 @@ fn a_checkouts_session_is_the_one_that_works_in_it() {
     assert_eq!(of(&main).as_deref(), Some("in-main"), "nor is a nested worktree's session the main checkout's");
     let _ = std::fs::remove_dir_all(&main);
 }
+
+/// A repository of a small garden service, and a worktree of it beside it.
+fn garden() -> (PathBuf, PathBuf, Arc<Hub>) {
+    let t = std::env::temp_dir().join(format!("gm-garden-{}", uuid::Uuid::new_v4()));
+    let main = t.join("garden");
+    std::fs::create_dir_all(main.join("api")).unwrap();
+    std::fs::create_dir_all(main.join("tests")).unwrap();
+    let t = t.canonicalize().unwrap();
+    let (main, wt) = (t.join("garden"), t.join("garden-wt"));
+    std::fs::write(main.join("api/plants.py"), "def water_plan(x):\n    return x\n").unwrap();
+    let test = "from api.plants import water_plan\n\n\ndef test_plan():\n    assert water_plan(1) == 1\n";
+    std::fs::write(main.join("tests/test_plants.py"), test).unwrap();
+    for a in [
+        &["init", "-q", "-b", "main"][..],
+        &["add", "-A"],
+        &["-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "init"],
+        &["worktree", "add", "-q", "-b", "beds", "../garden-wt"],
+    ] {
+        crate::git::run(&main, a).unwrap();
+    }
+    let hub = Hub::new("t".into(), "tok".into(), None);
+    let p = hub.add_project(main.to_str().unwrap(), None, true).unwrap();
+    hub.reindex_project(&p).unwrap();
+    (main, wt, hub)
+}
+
+/// An agent that stays in the main checkout and works in a worktree through `cd … &&` is answered
+/// for the worktree, and its stop checks it.
+#[test]
+fn work_in_another_checkout_counts() {
+    let (main, wt, hub) = garden();
+    let ask = |moment: &str, command: Option<&str>| {
+        let req = Request {
+            moment: moment.into(),
+            session: Some("s".into()),
+            cwd: Some(main.to_string_lossy().into()),
+            command: command.map(String::from),
+            output: command.map(|_| "3 passed in 0.10s".into()),
+            failed: command.map(|_| false),
+            reset: moment == "compacted",
+            ..Default::default()
+        };
+        answer(&hub, &req)
+    };
+    ask("session_start", None);
+    // Someone else's change there, from before the session came.
+    std::fs::write(wt.join("theirs.py"), "x = 1\n").unwrap();
+    let edit = "cd ../garden-wt && sed -i s/x/y/ api/plants.py";
+    ask("before", Some(edit));
+    std::fs::write(wt.join("api/plants.py"), "def water_plan(x):\n    return x + 0\n").unwrap();
+    let said = ask("did", Some(edit)).text;
+    assert!(said.contains("1 test file uses `api/plants.py`: `tests/test_plants.py`"), "{said}");
+
+    let there = format!("In `{}`: ", wt.display());
+    let said = ask("compacted", None).text;
+    assert!(said.contains(&format!("{there}Branch `beds`")) && said.contains("edited `api/plants.py`."), "{said}");
+    assert!(!said.contains("Branch `main`"), "nothing happened there: {said}");
+    let said = ask("stop", None).text;
+    assert!(said.contains(&format!("{there}You edited `api/plants.py` without running tests")), "{said}");
+    assert!(!said.contains("theirs.py"), "{said}");
+
+    // Tests in the main checkout ran on other code; tests in the worktree on this.
+    ask("compacted", None);
+    ask("tests", Some("pytest"));
+    assert!(ask("stop", None).text.contains("without running tests"));
+    ask("compacted", None);
+    ask("tests", Some("cd ../garden-wt && pytest"));
+    let said = ask("stop", None).text;
+    assert!(!said.contains("running tests"), "{said}");
+    // A removed worktree has nothing left to finish.
+    std::fs::write(wt.join("api/plants.py"), "def water_plan(x):\n    return x + 1\n").unwrap();
+    ask("did", Some(edit));
+    crate::git::run(&main, &["worktree", "remove", "--force", "../garden-wt"]).unwrap();
+    assert_eq!(ask("stop", None).text, "");
+    std::fs::remove_dir_all(main.parent().unwrap()).unwrap();
+}
+
+/// A search in a worktree gives the lines the worktree has.
+#[test]
+fn a_search_gives_the_checkouts_own_lines() {
+    let (main, wt, hub) = garden();
+    let search = |session: &str| {
+        let req = Request {
+            moment: "search".into(),
+            session: Some(session.into()),
+            cwd: Some(wt.to_string_lossy().into()),
+            pattern: Some("water_plan".into()),
+            ..Default::default()
+        };
+        answer(&hub, &req).text
+    };
+    assert!(search("a").contains("at api/plants.py:1 "));
+    std::fs::write(wt.join("api/plants.py"), "import os\n\n\ndef water_plan(x, y):\n    return x\n").unwrap();
+    let said = search("b");
+    assert!(said.contains("at api/plants.py:4 `def water_plan(x, y)`"), "{said}");
+    std::fs::write(wt.join("api/plants.py"), "import os\n").unwrap();
+    assert_eq!(search("c"), "");
+    std::fs::remove_dir_all(main.parent().unwrap()).unwrap();
+}

@@ -22,6 +22,18 @@ pub(super) fn local_root() -> Option<PathBuf> {
     root
 }
 
+/// The checkout a call is about: the one holding its `path`, or the agent's own.
+pub(super) fn asked_root(args: &Value) -> anyhow::Result<PathBuf> {
+    let Some(path) = args.get("path").and_then(Value::as_str).filter(|p| !p.is_empty()) else {
+        return local_root().ok_or_else(|| anyhow::anyhow!("run this from inside a git checkout"));
+    };
+    let dir = std::env::current_dir()?.join(path);
+    let dir = if dir.is_file() { dir.parent().map(Path::to_path_buf).unwrap_or(dir) } else { dir };
+    git_line(&dir, &["rev-parse", "--show-toplevel"])
+        .map(PathBuf::from)
+        .ok_or_else(|| anyhow::anyhow!("`{path}` isn't in a git checkout"))
+}
+
 fn git_line(dir: &Path, args: &[&str]) -> Option<String> {
     let o = crate::git::read_command(dir).args(args).output().ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|s| !s.is_empty())

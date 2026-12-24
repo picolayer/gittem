@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::change::{changes_view, check_view, coverage_view, diagnostics_view};
-use super::checkout::{local_root, my_changed_paths, team_actor, watch_body};
+use super::checkout::{asked_root, local_root, my_changed_paths, team_actor, watch_body};
 use super::cli::ci_failure;
 use super::code::{ast_search, explore, outline, read_symbol};
 use super::references::find_references;
@@ -132,14 +132,19 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 q.push_str("&deploys=true");
             }
             q.push_str(&proj(args, false));
-            q.push_str(&own_checkout(c, args));
+            let checkout = own_checkout(c, args)?;
+            q.push_str(&checkout);
             let num = |k: &str| args.get(k).and_then(|v| v.as_u64()).map(|n| n as usize);
             let page = super::change::ChangesPage {
                 detail: args.get("detail").and_then(|v| v.as_bool()).unwrap_or(false),
                 offset: num("offset").unwrap_or(0),
                 limit: num("limit"),
             };
-            changes_view(&c.get(&q).await?, page)
+            let mut v = changes_view(&c.get(&q).await?, page);
+            if !checkout.is_empty() && v.is_object() {
+                v["checkout"] = json!(asked_root(args)?);
+            }
+            v
         }
         "code_summary" => c.get(&format!("/code/summary{}", proj(args, true))).await?,
         "agent_rules" => {
@@ -148,7 +153,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
         }
         "check_changes" => {
             if !s("message").is_empty() {
-                let root = local_root().ok_or_else(|| anyhow::anyhow!("run this from inside a git checkout"))?;
+                let root = asked_root(args)?;
                 let problems = crate::checks::check_message(&crate::checks::load(&root), &s("message"));
                 let ok = !problems.iter().any(|(_, sev, _)| sev == "error");
                 return Ok(json!({
@@ -158,15 +163,20 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 }));
             }
             let all = args.get("all").and_then(|v| v.as_bool()).unwrap_or(false);
+            let checkout = own_checkout(c, args)?;
             let mut q = format!("/checks?mode={}", if all { "tree" } else { "change" });
             if !s("base").is_empty() {
                 q.push_str(&format!("&base={}", urlencode(&s("base"))));
             }
             q.push_str(&proj(args, false));
-            q.push_str(&own_checkout(c, args));
+            q.push_str(&checkout);
             let mut v = check_view(&c.get(&q).await?);
+            // An agent that works in another checkout than its own sees that this wasn't it.
+            if !checkout.is_empty() {
+                v["checkout"] = json!(asked_root(args)?);
+            }
             // The type checkers' and linters' verdict on the same change, from the hub's warm checkers.
-            if let Some(root) = local_root()
+            if let Ok(root) = asked_root(args)
                 && let Ok(d) =
                     c.get(&format!("/diagnostics?path={}&wait=120", urlencode(&root.to_string_lossy()))).await
             {
@@ -188,7 +198,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
             v
         }
         "diagnostics" => {
-            let root = local_root().ok_or_else(|| anyhow::anyhow!("run this from inside a git checkout"))?;
+            let root = asked_root(args)?;
             let r = c.get(&format!("/diagnostics?path={}", urlencode(&root.to_string_lossy()))).await?;
             diagnostics_view(&r, args.get("all").and_then(|v| v.as_bool()).unwrap_or(false))
         }
@@ -794,14 +804,17 @@ fn with_ready(args: &Value) -> Value {
 /// `&cwd=` with the agent's own checkout when the call is about the project holding it, so a
 /// worktree's change is checked and traced in that worktree, not in the project's main checkout.
 /// A call that names another project, or that the hub's default project answers, has none.
-fn own_checkout(c: &Client, args: &Value) -> String {
-    let home = c.home.lock().unwrap().clone();
-    match (home, args.get("project").and_then(Value::as_str), local_root()) {
-        (Some(home), Some(asked), Some(root)) if home == asked => {
-            format!("&cwd={}", urlencode(&root.to_string_lossy()))
-        }
-        _ => String::new(),
+/// One it names itself (`path`) goes before.
+fn own_checkout(c: &Client, args: &Value) -> anyhow::Result<String> {
+    let cwd = |root: &std::path::Path| format!("&cwd={}", urlencode(&root.to_string_lossy()));
+    if args.get("path").and_then(Value::as_str).is_some_and(|p| !p.is_empty()) {
+        return Ok(cwd(&asked_root(args)?));
     }
+    let home = c.home.lock().unwrap().clone();
+    Ok(match (home, args.get("project").and_then(Value::as_str), local_root()) {
+        (Some(home), Some(asked), Some(root)) if home == asked => cwd(&root),
+        _ => String::new(),
+    })
 }
 
 #[cfg(test)]

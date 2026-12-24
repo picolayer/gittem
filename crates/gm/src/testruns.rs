@@ -273,7 +273,8 @@ pub fn record(root: &Path, cwd: &Path, cmd: &str, output: &str, source: &str) ->
     let Some(code) = folder::code(root, &ran) else { return Recorded::default() };
     let Some((tree, head)) = tree_id(&code) else { return Recorded::default() };
     let at = Ran { store: &code, code: &code, tree, head };
-    if code == root {
+    let canon = |d: &Path| d.canonicalize().unwrap_or_else(|_| d.to_path_buf());
+    if code == root && canon(cwd).starts_with(canon(root)) {
         return keep(at, cwd, &ran, cmd, output, p, source);
     }
     // Started elsewhere: kept so that it can run again from its own folder.

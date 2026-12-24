@@ -246,14 +246,15 @@ struct Session {
     seen_at: u64,
     /// Files the session edited (absolute) → when it last did, ms.
     edited: HashMap<PathBuf, u64>,
-    /// When it last started a test command, ms.
-    tests_at: u64,
+    /// When it last started a test command in each checkout, ms. Under an empty path: when it
+    /// did where that couldn't be told.
+    tests_at: HashMap<PathBuf, u64>,
     /// Hints about named code given since the session's last prompt.
     turn_hints: usize,
     /// When the hub first heard of it, ms.
     started_at: u64,
-    /// The checkout as last looked at: to tell what a shell command changed.
-    look: Option<overlap::Look>,
+    /// The checkouts it worked in as last looked at: to tell what a shell command changed.
+    looks: HashMap<PathBuf, overlap::Look>,
     /// Its commands that failed and haven't passed since.
     failing: Vec<crate::cmdfail::seen::Open>,
     /// Hints given about failed commands, by key: once in a session, whatever happens to its
@@ -262,6 +263,12 @@ struct Session {
     /// Its last test run that said something about a test.
     last_run: Option<crate::testruns::Run>,
     held_back: feedback::HeldBack,
+}
+
+impl Session {
+    fn tested_at(&self, root: &Path) -> u64 {
+        [root, Path::new("")].iter().filter_map(|r| self.tests_at.get(*r)).max().copied().unwrap_or(0)
+    }
 }
 
 /// The session `s`, noted when it is new. The ones seen longest ago make room for it.
@@ -445,13 +452,38 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
     }
     let located = locate(hub, req);
     left::record(hub, req, located.as_ref().map(|(p, _)| p.id.as_str()));
+    let (worked, sure) = place::worked(hub, req, located.as_ref());
+    if matches!(req.moment.as_str(), "before" | "tests") {
+        for (_, root) in worked.iter().filter(|(_, r)| located.as_ref().is_none_or(|(_, h)| h != r)) {
+            overlap::before(hub, req, root);
+        }
+    }
+    if req.moment == "before" {
+        a.ms = t.elapsed().as_millis() as u64;
+        return a;
+    }
     // The files a shell command changed count as the session's edits, as an edit tool's do.
-    let ran = match (&located, req.moment.as_str()) {
-        (Some((_, root)), "session_start" | "compacted" | "did" | "tested" | "failed" | "stop" | "edited") => {
-            overlap::shell_edits(hub, req, root)
+    let mut ran_in: Vec<(place::Place, Vec<String>)> = match req.moment.as_str() {
+        "session_start" | "compacted" | "did" | "tested" | "failed" | "stop" | "edited" => {
+            worked.iter().map(|w| (w.clone(), overlap::shell_edits(hub, req, &w.1))).collect()
         }
         _ => vec![],
     };
+    // Answered for the checkout the command changed, or else the one it ended in.
+    let i = ran_in.iter().position(|(_, ran)| !ran.is_empty()).or(ran_in.len().checked_sub(1));
+    let ran = i.map(|i| ran_in.remove(i).1).unwrap_or_default();
+    let own = located.as_ref().map(|(_, r)| r.clone());
+    let mut located = i.and_then(|i| worked.get(i)).or(worked.last()).cloned();
+    // What the session edited, by checkout: many stay in one and work in another.
+    let mut edits = vec![];
+    if matches!(req.moment.as_str(), "stop" | "compacted")
+        && let Some(s) = req.session.as_deref()
+    {
+        let all = hub.context.sessions.lock().unwrap().get(s).map(|ss| ss.edited.clone()).unwrap_or_default();
+        edits = place::by_checkout(hub, &all);
+        located = located.or_else(|| edits.first().map(|(place, _)| place.clone()));
+        edits.retain(|((_, r), _)| located.as_ref().is_none_or(|(_, root)| r != root));
+    }
     let fail_hint = located.as_ref().and_then(|(_, root)| failed::command(hub, req, root));
     // A command that made or undid something outside the repository and changed no file here:
     // recorded, nothing to say.
@@ -473,7 +505,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
     let rel = req.path.as_deref().and_then(|f| relative(&root, f));
     let history = hub.context.history(&p, &idx);
     hub.context.find_entities(&idx, &root);
-    // What this session edited, with this edit.
+    // What this session edited here, with this edit.
     let (session_edits, tests_at): (HashMap<PathBuf, u64>, u64) = match req.session.as_deref().filter(|s| !s.is_empty())
     {
         Some(s) => {
@@ -484,9 +516,17 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
                 crate::cmdfail::seen::edited(&mut ss.failing, r);
             }
             if req.moment == "tests" {
-                ss.tests_at = crate::sysdetect::now_ms();
+                let at = crate::sysdetect::now_ms();
+                ss.tests_at.extend(worked.iter().map(|(_, r)| (r.clone(), at)));
+                if !sure {
+                    ss.tests_at.insert(PathBuf::new(), at);
+                }
             }
-            (ss.edited.clone(), ss.tests_at)
+            let here = ss.edited.iter().filter(|(f, _)| {
+                f.starts_with(&root)
+                    && !edits.iter().any(|((_, r), files)| r.starts_with(&root) && files.contains_key(*f))
+            });
+            (here.map(|(f, t)| (f.clone(), *t)).collect(), ss.tested_at(&root))
         }
         None => (HashMap::new(), 0),
     };
@@ -505,7 +545,13 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
                 crate::rules::warm_scoped(&root, &|| idx.file_paths().into_iter().map(|(p, _)| p).collect());
             }
         }
-        "compacted" => compacted::compacted(Here { hub, p: &p, idx: &idx, root: &root }, req, &mut items),
+        "compacted" => {
+            let here = Here { hub, p: &p, idx: &idx, root: &root };
+            compacted::compacted(here, req, &session_edits, !edits.is_empty(), &mut items);
+            for ((_, root), files) in edits.iter().take(3) {
+                compacted::there(root, files, &mut items);
+            }
+        }
         "prompt" => {
             let notes = hub.context.notes(&idx, &root);
             let on = prompt(&idx, &notes, prompt_text.as_deref().unwrap_or(""), settings(&root).hints, &mut items);
@@ -543,16 +589,19 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
                 }
             }
             failed::add(fail_hint, &mut items);
-            // What the command changed, as after an edit (no symbols: the whole file).
-            for rel in ran.iter().take(5) {
-                edited(hub, &idx, &root, rel, &[], &mut items);
-                removed::removed(hub, &p, &idx, &root, rel, &mut items);
+            let here = Here { hub, p: &p, idx: &idx, root: &root };
+            changed(here, &ran, &mut items);
+            // The agent is in one checkout and changed another: said by name.
+            if own.as_ref().is_some_and(|o| *o != root) && !ran_in.iter().all(|(_, ran)| ran.is_empty()) {
+                place::name(&mut items, &root);
             }
-            contracts::broken(&root, &ran, &mut items);
-            overlap::in_flight(hub, &p, &root, &ran, &mut items);
-            overlap::teammates(hub, &p, &ran, &mut items);
-            overlap::twins(hub, &p, &root, Some(&ran), &mut items);
-            overlap::migrations(hub, &p, &root, Some(&ran), &mut items);
+            for ((p, root), ran) in ran_in.iter().filter(|(_, ran)| !ran.is_empty()) {
+                let Some(idx) = p.index() else { continue };
+                let mut there = vec![];
+                changed(Here { hub, p, idx: &idx, root }, ran, &mut there);
+                place::name(&mut there, root);
+                items.extend(there);
+            }
         }
         "edited" => {
             if let Some(rel) = &rel {
@@ -568,13 +617,16 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
         "search" => search(hub, &idx, &root, req.pattern.as_deref().unwrap_or(""), settings(&root).hints, &mut items),
         // A session that edited nothing here has nothing to finish: the change's other problems
         // are someone else's (or an earlier session's), and holding it at stop helps no one.
-        "stop" if !session_edits.is_empty() => {
-            stop(hub, &p, &idx, &root, &session_edits, &mut items);
-            untested(&idx, &root, &session_edits, tests_at, &mut items);
-            overlap::base_moved(&root, &mut items);
-            overlap::migrations(hub, &p, &root, None, &mut items);
-            let since = req.session.as_deref().and_then(|s| hub.context.started(s)).unwrap_or(u64::MAX);
-            lesson::offer(&root, history.as_deref(), &session_edits, since, &mut items);
+        "stop" => {
+            if !session_edits.is_empty() {
+                unfinished(hub, &(p.clone(), root.clone()), &idx, &session_edits, tests_at, &mut items);
+                let since = req.session.as_deref().and_then(|s| hub.context.started(s)).unwrap_or(u64::MAX);
+                lesson::offer(&root, history.as_deref(), &session_edits, since, &mut items);
+            }
+            stop_elsewhere(hub, req, t, own.as_deref(), &edits, &mut items);
+            if own.as_ref().is_none_or(|o| *o != root) {
+                place::name(&mut items, &root);
+            }
         }
         _ => {}
     }
@@ -659,6 +711,73 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
     a.ms = t.elapsed().as_millis() as u64;
     record(hub, req, &a);
     a
+}
+
+/// What there is to say of the files a shell command changed, as after an edit (no symbols: the
+/// whole file).
+fn changed(here: Here, rels: &[String], items: &mut Vec<Item>) {
+    let Here { hub, p, idx, root } = here;
+    for rel in rels.iter().take(5) {
+        edited(hub, idx, root, rel, &[], items);
+        removed::removed(hub, p, idx, root, rel, items);
+    }
+    contracts::broken(root, rels, items);
+    overlap::in_flight(hub, p, root, rels, items);
+    overlap::teammates(hub, p, rels, items);
+    overlap::twins(hub, p, root, Some(rels), items);
+    overlap::migrations(hub, p, root, Some(rels), items);
+}
+
+/// What the session's change in a checkout still needs.
+fn unfinished(
+    hub: &Hub,
+    (p, root): &place::Place,
+    idx: &Arc<CodeIndex>,
+    edits: &HashMap<PathBuf, u64>,
+    tests_at: u64,
+    items: &mut Vec<Item>,
+) {
+    stop(hub, p, idx, root, edits, items);
+    untested(idx, root, edits, tests_at, items);
+    overlap::base_moved(root, items);
+    overlap::migrations(hub, p, root, None, items);
+}
+
+/// The same for the other checkouts the session edited. An agent's hook waits 25 s: the ones there
+/// is no time for are named.
+fn stop_elsewhere(
+    hub: &Hub,
+    req: &Request,
+    t: Instant,
+    own: Option<&Path>,
+    edits: &[(place::Place, HashMap<PathBuf, u64>)],
+    items: &mut Vec<Item>,
+) {
+    let mut late: Vec<String> = vec![];
+    for (place, files) in edits {
+        let (p, root) = place;
+        if t.elapsed() > Duration::from_secs(9) {
+            late.push(root.display().to_string());
+            continue;
+        }
+        let Some(idx) = p.index() else { continue };
+        let session = req.session.as_deref().unwrap_or("");
+        let tested = hub.context.sessions.lock().unwrap().get(session).map_or(0, |ss| ss.tested_at(root));
+        let mut there = vec![];
+        unfinished(hub, place, &idx, files, tested, &mut there);
+        if own != Some(root) {
+            place::name(&mut there, root);
+        }
+        items.extend(there);
+    }
+    if !late.is_empty() {
+        items.push(Item {
+            key: format!("unchecked:{}", late.join("|")),
+            kind: "checks",
+            text: format!("Your edits in {} weren't checked: run `gm check` there", list(&late, 5)),
+            reason: "checking the other checkouts took the time a stop has".into(),
+        });
+    }
 }
 
 fn render(a: &Answer, session: Option<&str>) -> String {

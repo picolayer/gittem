@@ -4,7 +4,8 @@
 //! commands (said once in a session, so it wouldn't be said again). What it knew of the code
 //! itself comes back as it reads and edits.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use super::{Here, Item, Request, count, list};
 use crate::git;
@@ -12,7 +13,14 @@ use crate::git;
 /// Notes named, at most: the rest come as their files are read.
 const NOTES: usize = 5;
 
-pub(super) fn compacted(here: Here, req: &Request, items: &mut Vec<Item>) {
+/// `edits`: the files the session edited in this checkout. `elsewhere`: it edited others too.
+pub(super) fn compacted(
+    here: Here,
+    req: &Request,
+    edits: &HashMap<PathBuf, u64>,
+    elsewhere: bool,
+    items: &mut Vec<Item>,
+) {
     let Here { hub, idx, root, .. } = here;
     let mut unwanted: Vec<String> = vec![];
     let (mut edited, mut told, mut hints, mut failing, mut last, mut tests_at, mut edited_at) =
@@ -20,11 +28,8 @@ pub(super) fn compacted(here: Here, req: &Request, items: &mut Vec<Item>) {
     if let Some(s) = req.session.as_deref().filter(|s| !s.is_empty())
         && let Some(ss) = hub.context.sessions.lock().unwrap().get(s)
     {
-        let rel = |f: &Path| f.strip_prefix(root).ok().map(|r| r.to_string_lossy().into_owned());
-        let mut files: Vec<(u64, String)> = ss.edited.iter().filter_map(|(f, t)| Some((*t, rel(f)?))).collect();
-        files.sort_by(|a, b| b.cmp(a));
-        edited_at = files.first().map_or(0, |(t, _)| *t);
-        edited = files.into_iter().map(|(_, f)| f).collect();
+        edited_at = edits.values().max().copied().unwrap_or(0);
+        edited = newest_first(edits, root);
         told = ss.given.keys().filter_map(|k| k.strip_prefix("note:").map(String::from)).collect();
         // What the agent called irrelevant or wrong isn't said again.
         hints = ss
@@ -38,11 +43,14 @@ pub(super) fn compacted(here: Here, req: &Request, items: &mut Vec<Item>) {
         unwanted = ss.held_back.of("note:");
         failing = crate::cmdfail::seen::still(&ss.failing);
         last = ss.last_run.clone();
-        tests_at = ss.tests_at;
+        tests_at = ss.tested_at(root);
     }
-    let changed = where_(root, &edited, items);
-    if edited.is_empty() {
-        edited = changed;
+    // The work is in another checkout: this one's branch says nothing about it.
+    if !(edited.is_empty() && elsewhere) {
+        let changed = where_(root, &edited, items);
+        if edited.is_empty() {
+            edited = changed;
+        }
     }
 
     let red = last.as_ref().filter(|r| !r.failed.is_empty());
@@ -101,6 +109,21 @@ pub(super) fn compacted(here: Here, req: &Request, items: &mut Vec<Item>) {
             reason: "said earlier in this session, about a command that failed".into(),
         });
     }
+}
+
+/// Where the session's work in another checkout than its own stands.
+pub(super) fn there(root: &Path, edits: &HashMap<PathBuf, u64>, items: &mut Vec<Item>) {
+    let mut said = Vec::new();
+    where_(root, &newest_first(edits, root), &mut said);
+    super::place::name(&mut said, root);
+    items.extend(said);
+}
+
+fn newest_first(edits: &HashMap<PathBuf, u64>, root: &Path) -> Vec<String> {
+    let rel = |f: &Path| f.strip_prefix(root).ok().map(|r| r.to_string_lossy().into_owned());
+    let mut files: Vec<(u64, String)> = edits.iter().filter_map(|(f, t)| Some((*t, rel(f)?))).collect();
+    files.sort_by(|a, b| b.cmp(a));
+    files.into_iter().map(|(_, f)| f).collect()
 }
 
 /// The branch and the files changed on it, which it returns.

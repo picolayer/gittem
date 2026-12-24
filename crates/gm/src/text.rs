@@ -1,5 +1,9 @@
 //! Small text encodings and formats shared across gm.
 
+mod expand;
+
+pub use expand::steps;
+
 /// Lowercase hex of `bytes`.
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -290,22 +294,7 @@ pub fn peel<'a>(words: &[&'a str], background: bool) -> Peeled<'a> {
             }
             // `timeout 300 cmd`, `nice -n 10 cmd`, `retry -t 3 cmd`, `./ci/apt-retry.sh cmd`.
             n if matches!(n, "timeout" | "nice") || n.contains("retry") => {
-                let valued: &[&str] = match n {
-                    "timeout" => &["-s", "--signal", "-k", "--kill-after"],
-                    "nice" => &["-n", "--adjustment"],
-                    _ => &["-t", "--times", "-n", "--tries", "-d", "--delay", "-s", "--sleep"],
-                };
-                let mut i = 0;
-                while let Some(a) = tail.get(i) {
-                    if valued.contains(a) {
-                        i += 2;
-                    } else if a.starts_with('-') || a.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-                        i += 1;
-                    } else {
-                        break;
-                    }
-                }
-                rest = &tail[i.min(tail.len())..];
+                rest = &tail[wrapper_options(n, tail)..];
             }
             "nohup" | "setsid" => {
                 background = true;
@@ -317,6 +306,26 @@ pub fn peel<'a>(words: &[&'a str], background: bool) -> Peeled<'a> {
         }
     }
     Peeled { assigned: words[..assigned].to_vec(), rest: rest.to_vec(), background, fed }
+}
+
+/// How many words of `timeout`, `nice` or a retry script come before the command it runs.
+pub fn wrapper_options(name: &str, tail: &[&str]) -> usize {
+    let valued: &[&str] = match name {
+        "timeout" => &["-s", "--signal", "-k", "--kill-after"],
+        "nice" => &["-n", "--adjustment"],
+        _ => &["-t", "--times", "-n", "--tries", "-d", "--delay", "-s", "--sleep"],
+    };
+    let mut i = 0;
+    while let Some(a) = tail.get(i) {
+        if valued.contains(a) {
+            i += 2;
+        } else if a.starts_with('-') || a.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    i.min(tail.len())
 }
 
 /// The words without redirections (`> log`, `2>&1`, `<in`).

@@ -335,6 +335,7 @@ fn own_tools() -> Value {
                 "project": project,
                 "base": { "type": "string", "description": "Base revision (default: the base branch, as `gm base` shows it)." },
                 "rev": { "type": "string", "description": "Analyze this commit instead of the working tree." },
+                "path": { "type": "string", "description": "A folder of the checkout to look at, e.g. `../shop-fix` for a worktree you work in from elsewhere (default: the checkout this runs in)." },
                 "depth": { "type": "integer", "description": "How many dependency hops to follow (default 2, max 6)." },
                 "detail": { "type": "boolean", "description": "A longer answer (up to 40 KB instead of 8 KB): more files, symbols and tests." },
                 "offset": { "type": "integer", "description": "Page through the selected tests: skip this many." },
@@ -437,14 +438,16 @@ fn own_tools() -> Value {
                 "project": project,
                 "base": { "type": "string", "description": "Base revision to compare with (default: the file's `base:`, else the base branch)." },
                 "all": { "type": "boolean", "description": "Check the whole tree instead of only the change." },
-                "message": { "type": "string", "description": "A commit message to check instead of the change." }
+                "message": { "type": "string", "description": "A commit message to check instead of the change." },
+                "path": { "type": "string", "description": "A folder of the checkout to look at, e.g. `../shop-fix` for a worktree you work in from elsewhere (default: the checkout this runs in)." }
             } }
         },
         {
             "name": "diagnostics",
             "description": "Type-check and lint errors YOUR change introduced in this checkout, from the project's own tools (tsc, ty/mypy/pyright, ruff, eslint/oxlint/biome, cargo check/clippy, dotnet build). Problems that already exist on the base branch are left out, so every item listed is yours to fix. The hub keeps checkers warm and re-checks after edits, so this is usually instant; call it after editing and before you say you are done, instead of running the type checker yourself.",
             "inputSchema": { "type": "object", "properties": {
-                "all": { "type": "boolean", "description": "Also list warnings (default: errors only, plus a warning count)." }
+                "all": { "type": "boolean", "description": "Also list warnings (default: errors only, plus a warning count)." },
+                "path": { "type": "string", "description": "A folder of the checkout to look at, e.g. `../shop-fix` for a worktree you work in from elsewhere (default: the checkout this runs in)." }
             } }
         },
         {

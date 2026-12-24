@@ -313,7 +313,7 @@ A job is skipped only when the record is for the pull request's head and its sig
 
 - `gm check` and `check_changes` never run commands. `kind = "command"` checks run only in `gm verify`.
 - `forbid_import` reads imports line by line for Rust, TypeScript and JavaScript, Python and Go. Imports in other languages aren't checked.
-- `check_changes` checks the agent's own checkout, a linked worktree included. The **Checks** tab, and `GET /api/checks` without `cwd`, check the checkout the hub serves (the folder added to the hub).
+- `check_changes` checks the agent's own checkout, a linked worktree included, or the one its `path` is in. `checkout` in the answer says which. The **Checks** tab, and `GET /api/checks` without `cwd`, check the checkout the hub serves (the folder added to the hub).
 - `gm verify` reads GitHub Actions workflows only. Without them, it runs the repository's own checks. A job that runs on Windows, uses `services:` (unless `services = true` under `[verify]` and each port is open here), or has a matrix CI computes doesn't run here, and the plan says so.
 - `--publish` posts the commit status on github.com only.
 - The signature shows which hub made a result and that nobody edited it since. It doesn't stop a process running as the same OS user from reading the hub's key.

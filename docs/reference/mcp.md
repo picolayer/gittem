@@ -588,6 +588,7 @@ The answer stays under about 8 KB (40 KB with `detail`). When it leaves somethin
 |---|---|---|
 | `base` | string | base revision (default: the base branch (see `gm` [The base branch](cli.md#the-base-branch))) |
 | `rev` | string | analyze this commit instead of the working tree; one that isn't checked out is traced through its own tree (`graph` says which) |
+| `path` | string | a folder of the checkout to look at, such as `../shop-fix` for a worktree you work in from elsewhere (default: the checkout the agent runs in) |
 | `depth` | integer | dependency hops to follow (default 2, max 6) |
 | `detail` | boolean | a longer answer: more files, symbols and tests |
 | `offset`, `limit` | integer | page through the selected tests |
@@ -744,6 +745,7 @@ Verify the change against the enforced rules in `gittem.toml`. By default it che
 | `base` | string | base revision (default: the file's `base:`, else the base branch (see `gm` [The base branch](cli.md#the-base-branch))) |
 | `all` | boolean | check the whole tree instead of only the change |
 | `message` | string | a commit message to check against the `commit_message` checks instead (call it before `git commit`) |
+| `path` | string | a folder of the checkout to look at, such as `../shop-fix` for a worktree you work in from elsewhere (default: the checkout the agent runs in) |
 | `project` | string | optional |
 
 ```json
@@ -767,7 +769,7 @@ With `message`, the answer is about that message alone:
 
 It also reports [breaking changes to contracts](checks.md#breaking-changes-to-contracts), with or without a checks file: `failing` names each break, who uses it and what to do instead, `contracts_unclear` lists changes it isn't sure about, and `contracts_hint` says how to record a break that's meant.
 
-In the result, `type_and_lint_errors` lists the type and lint errors the change introduced (as [`diagnostics`](#diagnostics) reports them). When there are any, `ok` is false and `hint` says so.
+`checkout` in the result is the folder that was checked. `type_and_lint_errors` lists the type and lint errors the change introduced (as [`diagnostics`](#diagnostics) reports them). When there are any, `ok` is false and `hint` says so.
 
 ### `verify`
 
@@ -816,6 +818,7 @@ Type and lint errors **your change introduced**, from the project's own tools (s
 | Parameter | Type | |
 |---|---|---|
 | `all` | boolean | also list warnings (default: errors only, plus a warning count) |
+| `path` | string | a folder of the checkout to look at, such as `../shop-fix` for a worktree you work in from elsewhere (default: the checkout the agent runs in) |
 
 ```
 // diagnostics {}

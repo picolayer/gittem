@@ -36,7 +36,7 @@ pub(super) fn read_target(cmd: &str, cwd: &Path) -> Option<String> {
 /// `ag`, `ack` or `git grep` in the command line. None for any other command.
 #[cfg(test)]
 fn search_pattern(cmd: &str) -> Option<String> {
-    shell_search(cmd).map(|(p, _)| p)
+    shell_search(cmd, Path::new("/")).map(|(p, ..)| p)
 }
 
 /// Whether a path a search names is in the repository the session works in. A search of files
@@ -75,12 +75,15 @@ pub(super) fn elsewhere(cwd: &Path, paths: &[String]) -> bool {
     !paths.is_empty() && !paths.iter().any(|p| in_repo(cwd, p))
 }
 
-/// A shell search's pattern and the paths it searches (none: the current folder).
-pub(super) fn shell_search(cmd: &str) -> Option<(String, Vec<String>)> {
-    for (piped, words) in piped_commands(cmd) {
-        if piped {
+/// A shell search's pattern, the paths it searches (none: the current folder), and the folder it
+/// runs in, when that can be told.
+pub(super) fn shell_search(cmd: &str, cwd: &Path) -> Option<(String, Vec<String>, Option<PathBuf>)> {
+    let commands = crate::text::steps(cmd);
+    for (n, c) in commands.iter().enumerate() {
+        if c.piped {
             continue; // it filters the output of the command before it
         }
+        let words = &c.words;
         let mut w = words.iter().map(String::as_str).skip_while(|x| x.contains('=') && !x.starts_with('-')).peekable();
         let Some(prog) = w.next() else { continue };
         let prog = prog.rsplit('/').next().unwrap_or(prog);
@@ -156,7 +159,8 @@ pub(super) fn shell_search(cmd: &str) -> Option<(String, Vec<String>)> {
             None if !positional.is_empty() => positional.remove(0),
             None => return None,
         };
-        return Some((pattern, positional));
+        let dir = crate::testruns::folder::each(&commands[..=n], cwd).pop().flatten();
+        return Some((pattern, positional, dir));
     }
     None
 }
@@ -167,6 +171,7 @@ pub(crate) fn is_test_command(cmd: &str) -> bool {
     commands(cmd).iter().any(|words| {
         let w: Vec<&str> =
             words.iter().map(String::as_str).skip_while(|x| x.contains('=') && !x.starts_with('-')).collect();
+        let w: Vec<&str> = w.into_iter().skip_while(|x| matches!(*x, "if" | "then" | "do" | "!" | "while")).collect();
         test_runner(&w).is_some()
     })
 }
@@ -177,19 +182,22 @@ pub(crate) fn test_runner<'a, 'b>(w: &'b [&'a str]) -> Option<&'b [&'a str]> {
     let base = |i: usize| w.get(i).map(|p| p.rsplit('/').next().unwrap_or(p)).unwrap_or("");
     // Wrappers: `uv run pytest`, `python -m pytest`, `npx vitest`, `bundle exec rspec`, `gm run -- …`.
     let mut i = 0;
-    loop {
+    while i < w.len() {
         match (base(i), base(i + 1)) {
             ("uv" | "poetry" | "pdm" | "hatch" | "rye" | "pipenv", "run") | ("bundle", "exec") => i += 2,
-            ("timeout", d) if d.starts_with(|c: char| c.is_ascii_digit()) => i += 2,
-            ("nice", "-n") => i += 3,
-            ("npx" | "bunx" | "pnpx" | "time" | "nice" | "env", _) => i += 1,
+            // Their options and numbers: `nice -n 15`, `timeout -k 5 600`.
+            (n @ ("timeout" | "nice"), _) => i += 1 + crate::text::wrapper_options(n, &w[i + 1..]),
+            ("npx" | "bunx" | "pnpx" | "time" | "env" | "sudo" | "exec" | "command" | "caffeinate", _) => i += 1,
             ("gm", "run") => i += if base(i + 2) == "--" { 3 } else { 2 },
             (p, "-m") if p.starts_with("python") => i += 2,
+            // The project's own script around it: `./ci/slot cargo test`, `sh ci/slot.sh pytest`.
+            ("sh" | "bash" | "zsh", _) if w.get(i + 1).is_some_and(|s| wrapper(s)) => i += 1,
+            _ if wrapper(w[i]) && test_runner(&w[i + 1..]).is_some() => i += 1,
             _ => break,
         }
-        if i >= w.len() {
-            return None;
-        }
+    }
+    if i >= w.len() {
+        return None;
     }
     // Where it runs, before what it does: `pnpm -C web test`, `make -C app test`.
     let mut j = i + 1;
@@ -224,6 +232,16 @@ pub(crate) fn test_runner<'a, 'b>(w: &'b [&'a str]) -> Option<&'b [&'a str]> {
         || (a == "make" && b.starts_with("test"))
         || (a == "gm" && matches!(b, "test" | "coverage"));
     is.then(|| &w[i..])
+}
+
+/// Whether a program named by its path is a script that may run the command after it, not one that
+/// takes it as a name (`/usr/bin/which pytest`, `./install.sh pytest`).
+fn wrapper(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    path.contains('/')
+        && !path.starts_with('-')
+        && !["/usr/", "/bin/", "/sbin/", "/opt/"].iter().any(|p| path.starts_with(p))
+        && !["install", "setup", "add", "find", "grep", "which"].iter().any(|v| name.contains(v))
 }
 
 /// Whether a command line only reads: each of its commands is a reader (`grep`, `cat`, `sed -n`,
@@ -340,13 +358,7 @@ fn git_reads(args: &[&str]) -> bool {
 /// A command line's simple commands, as words: split at unquoted `|`, `;` and `&`; quotes and
 /// backslashes as a POSIX shell reads them. `$(…)` and redirections aren't interpreted.
 fn commands(line: &str) -> Vec<Vec<String>> {
-    piped_commands(line).into_iter().map(|(_, c)| c).collect()
-}
-
-/// The commands of a command line, each with whether it reads the one before it through a pipe:
-/// `make | grep error` filters make's output and searches nothing.
-fn piped_commands(line: &str) -> Vec<(bool, Vec<String>)> {
-    crate::text::shell_commands(line).into_iter().map(|c| (c.piped, c.words)).collect()
+    crate::text::shell_commands(line).into_iter().map(|c| c.words).collect()
 }
 
 #[cfg(test)]
@@ -371,6 +383,11 @@ mod tests {
             "nice -n 15 cargo test",
             "pnpm -C web test",
             "make -C app test",
+            "/work/bin/slot cargo test -p shop",
+            "nice -15 ./ci/slot.sh uv run pytest -q",
+            "timeout -k 5 600 cargo test",
+            "bash ci/slot.sh go test ./...",
+            "if ! cargo test; then echo no; fi",
         ] {
             assert!(is_test_command(yes), "{yes}");
         }
@@ -382,6 +399,11 @@ mod tests {
             "echo pytest",
             "npm install",
             "python -m venv .venv",
+            "/usr/bin/which pytest",
+            "./scripts/install.sh pytest",
+            "./ci/slot cargo build",
+            ".venv/bin/pip install pytest",
+            "nice -n 15",
         ] {
             assert!(!is_test_command(no), "{no}");
         }
@@ -451,7 +473,7 @@ mod tests {
         std::fs::create_dir_all(here.join("src")).unwrap();
         std::fs::create_dir_all(repo.join("docs")).unwrap();
         crate::git::run(&repo, &["init", "-q", "-b", "main"]).unwrap();
-        let s = |c: &str| shell_search(c).map(|(_, paths)| elsewhere(&here, &paths));
+        let s = |c: &str| shell_search(c, &here).map(|(_, paths, _)| elsewhere(&here, &paths));
         assert_eq!(s("rg -n QuerySet /private/tmp/notes"), Some(true));
         // The agent works in crates/gm: three folders up is outside the repository, two is its root.
         assert_eq!(s("grep -rn retry_policy ../../../elsewhere/x.md"), Some(true));
@@ -461,8 +483,8 @@ mod tests {
         assert_eq!(s(&format!("rg -e QuerySet {}", here.join("src").display())), Some(false));
         assert_eq!(s("rg -n QuerySet /private/tmp/notes src"), Some(false), "one path in the repository is enough");
         assert_eq!(
-            shell_search("rg -t py -C 3 -e parse_file src lib"),
-            Some(("parse_file".into(), vec!["src".into(), "lib".into()]))
+            shell_search("rg -t py -C 3 -e parse_file src lib", Path::new("/")),
+            Some(("parse_file".into(), vec!["src".into(), "lib".into()], Some("/".into())))
         );
         std::fs::remove_dir_all(&repo).unwrap();
     }

@@ -63,6 +63,71 @@ pub fn of(cmd: &str, cwd: &Path) -> Option<PathBuf> {
     ran
 }
 
+/// Where a command line works.
+#[derive(Debug, Default, PartialEq)]
+pub struct Worked {
+    /// The folders its commands run in, and the checkouts of files elsewhere that they name.
+    pub folders: Vec<PathBuf>,
+    /// The folder of every command could be told.
+    pub sure: bool,
+}
+
+pub fn worked(cmd: &str, cwd: &Path) -> Worked {
+    let commands = crate::text::steps(cmd);
+    let mut out = Worked { folders: vec![], sure: true };
+    let mut add = |d: PathBuf| {
+        if !out.folders.contains(&d) {
+            out.folders.push(d);
+        }
+    };
+    for (c, dir) in commands.iter().zip(each(&commands, cwd)) {
+        let Some(dir) = dir else {
+            out.sure = false;
+            continue;
+        };
+        let named = c.words.iter().skip(1).map(|w| w.trim_start_matches(|c: char| c.is_ascii_digit() || c == '>'));
+        for w in named.filter(|w| w.starts_with(['/', '.']) && w.contains('/')) {
+            let Ok(p) = dir.join(w).canonicalize() else { continue };
+            if !p.starts_with(&dir)
+                && let Some(top) = checkout(&p).filter(|t| !dir.starts_with(t))
+            {
+                add(top);
+            }
+        }
+        add(dir);
+    }
+    out
+}
+
+/// The folder each of `commands` runs in, started in `cwd` (for a `cd`, the one it goes to). None
+/// where it isn't sure.
+pub fn each(commands: &[ShellCommand], cwd: &Path) -> Vec<Option<PathBuf>> {
+    let parsed: Vec<Command> = commands.iter().map(Command::read).collect();
+    let mut at = Shell::new(cwd);
+    let mut block = false;
+    let mut out = Vec::new();
+    for (i, c) in parsed.iter().enumerate() {
+        at.enter(&c.of.subshells);
+        at.join(c.of.joined);
+        block |= c.block;
+        let own = c.of.piped || c.of.background || parsed.get(i + 1).is_some_and(|n| n.of.piped);
+        match c.prog() {
+            "cd" | "pushd" | "popd" if own => {}
+            // It may not run, or run several times.
+            "cd" | "pushd" | "popd" if block => at.set(None),
+            "cd" | "pushd" | "popd" => at.go(c),
+            "git" if c.words.get(1) == Some(&"-C") => {
+                out.push(folder(at.dir(), c.words.get(2).copied().unwrap_or("")));
+                at.certain = false;
+                continue;
+            }
+            _ => at.certain = false,
+        }
+        out.push(at.dir().map(Path::to_path_buf));
+    }
+    out
+}
+
 /// Only the test commands of a command line, to run again from the folder they ran in.
 pub fn tests_only(cmd: &str) -> String {
     let commands = shell_commands(cmd);
@@ -338,6 +403,39 @@ fn changes_code(words: &[&str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn follows_a_command_line_to_where_it_works() {
+        let t = std::env::temp_dir().join(format!("gm-worked-{}", uuid::Uuid::new_v4()));
+        for d in ["shop/.git", "shop/web", "other/.git", "other/web", "notes"] {
+            std::fs::create_dir_all(t.join(d)).unwrap();
+        }
+        std::fs::write(t.join("other/web/a.ts"), "").unwrap();
+        let t = t.canonicalize().unwrap();
+        let at = |cmd: &str| {
+            let w = worked(&cmd.replace('@', &t.display().to_string()), &t.join("shop"));
+            let names = w.folders.iter().map(|d| d.strip_prefix(&t).unwrap().to_string_lossy().into_owned());
+            (names.collect::<Vec<_>>().join(" "), w.sure)
+        };
+        for (cmd, want) in [
+            ("make", "shop"),
+            ("cd ../other && sed -i s/a/b/ web/a.ts", "other"),
+            ("W=@/other; cd \"$W/web\" && make", "shop other/web"),
+            ("cd ../other && for f in a b; do touch $f; done", "other"),
+            ("(cd ../other && make); make", "other shop"),
+            ("git -C ../other commit -m x", "other"),
+            ("sed -i s/a/b/ ../other/web/a.ts", "other shop"),
+            ("ls ../notes", "shop"),
+            ("cd ../other && git commit -m \"$(cat <<'EOF'\nfix; don't (a)\nEOF\n)\"", "other"),
+            ("make; cd ../other; make", "shop other"),
+        ] {
+            assert_eq!(at(cmd), (want.to_string(), true), "{cmd}");
+        }
+        for cmd in ["cd $ELSEWHERE && make", "if make; then cd ../other; fi; make", "make && cd ../other; make"] {
+            assert!(!at(cmd).1, "{cmd}: {:?}", at(cmd));
+        }
+        std::fs::remove_dir_all(&t).unwrap();
+    }
 
     #[test]
     fn follows_a_command_line_to_its_tests() {

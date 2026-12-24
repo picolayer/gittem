@@ -43,7 +43,8 @@ pub(super) fn search(hub: &Hub, idx: &CodeIndex, root: &Path, pattern: &str, hin
     // A mock or a benchmark of the same name is rarely what the search is for.
     found.sort_by_key(|(_, defs)| aside(&defs[0].path));
     for (name, defs) in found.into_iter().take(2) {
-        for s in defs.iter().take(2) {
+        for s in defs.iter().filter_map(|s| in_checkout(root, s)).take(2) {
+            let s = &s;
             let q = s.qualified();
             let at = format!(
                 "`{q}` {} at {}:{}{}",
@@ -72,6 +73,20 @@ pub(super) fn search(hub: &Hub, idx: &CodeIndex, root: &Path, pattern: &str, hin
             }
         }
     }
+}
+
+/// A symbol of the project's index as the checkout has it: a worktree's lines may be others, and
+/// it may not define it at all.
+fn in_checkout(root: &Path, s: &crate::index::Symbol) -> Option<crate::index::Symbol> {
+    let text = std::fs::read_to_string(root.join(&s.path)).ok()?;
+    let line = text.lines().nth(s.line.checked_sub(1)?);
+    if line.is_some_and(|l| {
+        l.contains(&s.name) && s.sig.as_deref().is_none_or(|g| g.lines().next().is_some_and(|g| l.contains(g.trim())))
+    }) {
+        return Some(s.clone());
+    }
+    let parsed = crate::index::parse_source(crate::index::Lang::from_path(Path::new(&s.path))?, &s.path, &text)?;
+    parsed.syms.into_iter().find(|x| x.name == s.name && x.container == s.container)
 }
 
 /// Code beside the product's own: tests, mocks, fixtures, benchmarks and examples.

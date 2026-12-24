@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::shell::{elsewhere, is_test_command, only_reads, read_target, shell_search};
 use super::{Dialect, absolute, ask};
+use crate::testruns::folder;
 
 /// The symbols around each piece of text in a file: the innermost one at its first and last
 /// line, and the top-level ones it covers.
@@ -66,6 +67,8 @@ struct Ask {
     failed: Option<bool>,
     /// What a shell command did outside the repository.
     effects: Vec<crate::effects::Effect>,
+    /// The folder a shell search runs in, when a `cd` came before it.
+    dir: Option<PathBuf>,
 }
 
 fn file_ask(moment: &'static str, limit: u64, file: Option<String>, needles: Vec<String>) -> Option<Ask> {
@@ -73,21 +76,32 @@ fn file_ask(moment: &'static str, limit: u64, file: Option<String>, needles: Vec
     Some(Ask { moment, limit, files: vec![(file?, needles)], ..Default::default() })
 }
 
-/// A shell command before it runs: a search, a test run or (`reads`) a file read through the shell.
+/// A shell command before it runs: a search, a test run, (`reads`) a file read through the shell,
+/// or work in another checkout, which the hub looks at first to tell later what it changed there.
 fn shell_before(cmd: &str, cwd: &Path, reads: bool) -> Option<Ask> {
-    if let Some((p, paths)) = shell_search(cmd) {
-        if elsewhere(cwd, &paths) {
+    if let Some((p, paths, dir)) = shell_search(cmd, cwd) {
+        // Where it searches isn't known: nothing said is better than something about other files.
+        let dir = dir?;
+        if elsewhere(&dir, &paths) {
             return None;
         }
-        return Some(Ask { moment: "search", limit: 2, pattern: Some(p), ..Default::default() });
+        return Some(Ask { moment: "search", limit: 2, pattern: Some(p), dir: Some(dir), ..Default::default() });
     }
     if is_test_command(cmd) {
         return Some(Ask { moment: "tests", limit: 2, command: Some(cmd.into()), ..Default::default() });
     }
-    if reads {
-        return file_ask("read", 3, read_target(cmd, cwd), vec![]);
+    if let Some(f) = read_target(cmd, cwd).filter(|_| reads) {
+        return file_ask("read", 3, Some(f), vec![]);
     }
-    None
+    let here = folder::checkout(cwd);
+    let leaves =
+        || folder::worked(cmd, cwd).folders.iter().any(|d| folder::checkout(d).is_some_and(|c| Some(c) != here));
+    (!only_reads(cmd) && leaves()).then(|| Ask {
+        moment: "before",
+        limit: 2,
+        command: Some(cmd.into()),
+        ..Default::default()
+    })
 }
 
 /// A shell command after it ran: a test run's output, what it did outside the repository (a
@@ -356,7 +370,7 @@ async fn answer(
         let body = json!({
             "moment": a.moment,
             "session": v["session_id"],
-            "cwd": v["cwd"],
+            "cwd": a.dir.as_ref().map_or_else(|| v["cwd"].clone(), |d| json!(d)),
             "agent": d.name(),
             "path": f.map(|f| f.0.clone()),
             "prompt": v["prompt"],
