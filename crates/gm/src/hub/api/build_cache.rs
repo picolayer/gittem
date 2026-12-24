@@ -10,13 +10,13 @@ use axum::{
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{DiagQuery, err, locate_checkout};
+use super::{DiagQuery, err, locate_checkout, no_checkout};
 use crate::build_cache::{cli, detect};
 use crate::hub::state::SharedHub;
 
 pub(super) async fn build_caches(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
     let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(StatusCode::NOT_FOUND, "unknown project");
+        return no_checkout(&hub, q.path.as_deref(), q.project.as_deref());
     };
     match tokio::task::spawn_blocking(move || detect::report(&root)).await {
         Ok(r) => {
@@ -41,7 +41,7 @@ pub(super) async fn switch_build_cache(
     Json(b): Json<SwitchBody>,
 ) -> Response {
     let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(StatusCode::NOT_FOUND, "unknown project");
+        return no_checkout(&hub, q.path.as_deref(), q.project.as_deref());
     };
     match tokio::task::spawn_blocking(move || cli::switch(&root, Some(&b.tool), b.on, b.size)).await {
         Ok(Ok(text)) => {

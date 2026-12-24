@@ -136,6 +136,27 @@ export function currentProjectId(
   return s.defaultProject
 }
 
+/**
+ * Whether there is a project to ask the hub about. `loading`: the hub hasn't said which it has.
+ * `none`: it has none. `error`: it can't read the current one, as when its folder was moved.
+ */
+export type ProjectState = "loading" | "none" | "error" | "ok"
+
+export function projectState(
+  s: Pick<
+    State,
+    "hub" | "connection" | "projects" | "selectedProject" | "defaultProject"
+  >
+): ProjectState {
+  // A hub that can't be reached: ask, so that pages say so.
+  if (!s.hub) return s.connection === "down" ? "ok" : "loading"
+  // Older than projects: it has one repository.
+  if (s.hub.projects === undefined) return "ok"
+  const p = s.projects[currentProjectId(s) ?? ""]
+  if (!p) return "none"
+  return p.status === "error" ? "error" : "ok"
+}
+
 export const useHub = create<State & Actions>()((set, get) => {
   let es: { close: () => void } | null = null
   let retryTimer: number | undefined
@@ -300,6 +321,7 @@ export const useHub = create<State & Actions>()((set, get) => {
     })
 
   const loadWorktrees = () => {
+    if (projectState(get()) !== "ok") return
     const id = currentProjectId(get())
     api.worktrees().then(
       (r) => {
@@ -323,6 +345,7 @@ export const useHub = create<State & Actions>()((set, get) => {
     loadWorktrees()
     const p = id ? get().projects[id] : null
     set({ code: p?.summary ?? null, codeVersion: get().codeVersion + 1 })
+    if (projectState(get()) !== "ok") return
     api.codeSummary().then(
       (s) => {
         if (currentProjectId(get()) === id) set({ code: s })
@@ -362,15 +385,19 @@ export const useHub = create<State & Actions>()((set, get) => {
     })
   }
 
+  /** The hub answered: which projects it has comes with that. */
+  const met = (hub: HubInfo) => {
+    if (hub.projects)
+      get().setProjects(hub.projects, hub.default_project ?? null)
+    set({ hub, auth: "ok" })
+  }
+
   const connect = async () => {
     if (paused) return
     window.clearTimeout(retryTimer)
     set({ connection: get().connection === "live" ? "live" : "connecting" })
     try {
-      const hub = await api.hub()
-      set({ hub, auth: "ok" })
-      if (hub.projects)
-        get().setProjects(hub.projects, hub.default_project ?? null)
+      met(await api.hub())
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) return
       set({ connection: "down" })
@@ -456,8 +483,7 @@ export const useHub = create<State & Actions>()((set, get) => {
     submitToken: async (token) => {
       setToken(token)
       try {
-        const hub = await api.hub()
-        set({ hub, auth: "ok" })
+        met(await api.hub())
         void connect()
         return true
       } catch (err) {
@@ -480,7 +506,7 @@ export const useHub = create<State & Actions>()((set, get) => {
       const [nodes, jobs, code, projects] = await Promise.allSettled([
         api.nodes(),
         api.jobs(),
-        api.codeSummary(),
+        projectState(get()) === "ok" ? api.codeSummary() : null,
         api.projects(),
       ])
       if (projects.status === "fulfilled")
@@ -552,8 +578,11 @@ export const useHub = create<State & Actions>()((set, get) => {
             projects[k] = { ...projects[k], default: false }
       projects[p.id] = p
       const before = currentProjectId(get())
+      const was = projectState(get())
       set({ projects, defaultProject: p.default ? p.id : get().defaultProject })
-      if (currentProjectId(get()) !== before) syncProject()
+      // Also when its folder is back.
+      if (currentProjectId(get()) !== before || projectState(get()) !== was)
+        syncProject()
     },
 
     setProjects: (list, def) => {

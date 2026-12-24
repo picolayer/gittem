@@ -78,6 +78,8 @@ interface Project {
   default: boolean;        // the --repo project, else the first one
   status: "pending" | "indexing" | "ready" | "error";
   error: string | null;
+  error_at: number | null; // when it was first seen to be in error, unix ms
+  gone: boolean;           // its folder isn't there: moved, deleted or on a drive that isn't connected
   summary: CodeSummary | null; // same shape as GET /api/code/summary
 }
 
@@ -176,7 +178,7 @@ interface Symbol {
 | GET | `/api/nodes/connect` | WebSocket that nodes (`gm node`) connect to. Not for clients. |
 | GET | `/api/events` | SSE stream |
 
-Every `/api/code/*` route and `/api/repo/snapshot` take an optional `?project=<id>`; without it they use the default project, so clients older than projects keep working. Unknown project → `404`, no projects → `503`.
+Every `/api/code/*` route and `/api/repo/snapshot` take an optional `?project=<id>`; without it they use the default project, so clients older than projects keep working. Unknown project → `404`, no projects → `503`, and `410` for a project whose folder is gone, with where it was.
 
 Projects persist in `$GITTEM_HOME/hub-projects.json` (`GITTEM_HOME` defaults to `~/.gittem`). `gm hub --repo PATH` adds PATH as a project if needed and makes it the default.
 

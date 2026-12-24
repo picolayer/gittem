@@ -23,6 +23,8 @@ pub struct Project {
     /// When something last asked for the index (ms).
     used_at: AtomicU64,
     status: Mutex<(&'static str, Option<String>)>,
+    /// When it was first seen to be in error (ms); 0 while it isn't.
+    error_at: AtomicU64,
     /// One build at a time, so a later build starts from an earlier one's result and an older
     /// build can't replace a newer one.
     build: Mutex<()>,
@@ -55,6 +57,7 @@ impl Project {
             index: RwLock::new(Held::None),
             used_at: AtomicU64::new(now_ms()),
             status: Mutex::new(("pending", None)),
+            error_at: AtomicU64::new(0),
             build: Mutex::new(()),
             building: AtomicBool::new(false),
             pending: Mutex::new(BTreeMap::new()),
@@ -151,6 +154,20 @@ impl Project {
     pub fn status(&self) -> &'static str {
         self.status.lock().unwrap().0
     }
+    fn set_status(&self, status: &'static str, error: Option<String>) {
+        match status {
+            "error" => {
+                let _ = self.error_at.compare_exchange(0, now_ms(), Ordering::Relaxed, Ordering::Relaxed);
+            }
+            "ready" => self.error_at.store(0, Ordering::Relaxed),
+            _ => {}
+        }
+        *self.status.lock().unwrap() = (status, error);
+    }
+    /// Its folder was moved or deleted (or its drive isn't there).
+    pub fn gone(&self) -> bool {
+        !self.path.is_dir()
+    }
     /// The watcher saw a code file change.
     pub fn note_changed(&self, rel: String) {
         let mut p = self.pending.lock().unwrap();
@@ -180,6 +197,10 @@ pub struct ProjectView {
     /// pending | indexing | ready | error
     pub status: String,
     pub error: Option<String>,
+    /// When it was first seen to be in error (ms).
+    pub error_at: Option<u64>,
+    /// The error is that its folder isn't there.
+    pub gone: bool,
     pub summary: Option<Summary>,
     /// Its index was dropped to save memory, and is loaded when it is asked for.
     pub asleep: bool,
@@ -203,6 +224,8 @@ struct StoredProject {
 pub enum ProjectError {
     NotFound(String),
     NoProjects,
+    /// The hub has it, but its folder was moved or deleted: (name, folder).
+    Gone(String, PathBuf),
     Invalid(String),
     Exists(String),
 }
@@ -212,6 +235,11 @@ impl std::fmt::Display for ProjectError {
         match self {
             ProjectError::NotFound(id) => write!(f, "no project `{id}`"),
             ProjectError::NoProjects => write!(f, "no projects yet: add one, or start the hub with --repo"),
+            ProjectError::Gone(name, path) => write!(
+                f,
+                "the folder of project `{name}` is gone: {} (if it was moved, run `gm up` in the new place)",
+                path.display()
+            ),
             ProjectError::Invalid(m) | ProjectError::Exists(m) => f.write_str(m),
         }
     }
@@ -309,8 +337,28 @@ impl Hub {
             .or_else(|| list.first().map(|p| p.id.clone()))
     }
 
-    /// The project with `id`, or the default project when `id` is None or empty.
+    /// The project with `id`, or the default project when `id` is None or empty. One whose folder
+    /// is gone is an error: what is left of it in memory would pass for the state of the project.
     pub fn project(&self, id: Option<&str>) -> Result<Arc<Project>, ProjectError> {
+        let p = self.listed_project(id)?;
+        if p.gone() {
+            self.note_gone(&p);
+            return Err(ProjectError::Gone(p.name.clone(), p.path.clone()));
+        }
+        Ok(p)
+    }
+
+    /// Tell the GUI once: nothing may say so otherwise, as when the project's index is asleep.
+    fn note_gone(&self, p: &Project) {
+        let why = ("error", Some("folder not found".to_string()));
+        if *p.status.lock().unwrap() != why {
+            p.set_status(why.0, why.1);
+            self.emit("project", &self.project_view(p));
+        }
+    }
+
+    /// Like [`Hub::project`], also when its folder is gone.
+    pub fn listed_project(&self, id: Option<&str>) -> Result<Arc<Project>, ProjectError> {
         let id = match id.filter(|s| !s.is_empty()) {
             Some(i) => i.to_string(),
             None => self.default_project_id().ok_or(ProjectError::NoProjects)?,
@@ -328,6 +376,8 @@ impl Hub {
             default: self.default_project_id().as_deref() == Some(&p.id),
             status: status.into(),
             error,
+            error_at: Some(p.error_at.load(Ordering::Relaxed)).filter(|at| status == "error" && *at > 0),
+            gone: status == "error" && p.gone(),
             summary: p.summary(),
             asleep: p.asleep(),
         }
@@ -398,7 +448,7 @@ impl Hub {
         let new_default = self.default_project_id();
         self.emit("project_removed", &serde_json::json!({ "id": id, "default": new_default }));
         if new_default != old_default
-            && let Ok(d) = self.project(None)
+            && let Ok(d) = self.listed_project(None)
         {
             self.emit("project", &self.project_view(&d));
         }
@@ -408,15 +458,20 @@ impl Hub {
     /// Build the project's code index (blocking; call from `spawn_blocking`).
     pub fn reindex_project(&self, p: &Arc<Project>) -> anyhow::Result<Arc<CodeIndex>> {
         let _one = p.build.lock().unwrap_or_else(|e| e.into_inner());
+        // Without "indexing" in between: while the folder is gone, every page is about that.
+        if p.gone() {
+            self.note_gone(p);
+            anyhow::bail!("folder not found: {}", p.path.display());
+        }
         p.building.store(true, Ordering::Relaxed);
-        *p.status.lock().unwrap() = ("indexing", None);
+        p.set_status("indexing", None);
         self.emit("project", &self.project_view(p));
         let built = CodeIndex::build_incremental(&p.path, p.loaded().as_deref());
         p.building.store(false, Ordering::Relaxed);
         match built {
             Ok(idx) => {
                 let idx = p.set(idx);
-                *p.status.lock().unwrap() = ("ready", None);
+                p.set_status("ready", None);
                 self.emit("project", &self.project_view(p));
                 let mut code = serde_json::to_value(idx.summary())?;
                 code["project"] = serde_json::Value::String(p.id.clone());
@@ -435,7 +490,7 @@ impl Hub {
                 Ok(idx)
             }
             Err(e) => {
-                *p.status.lock().unwrap() = ("error", Some(e.to_string()));
+                p.set_status("error", Some(e.to_string()));
                 self.emit("project", &self.project_view(p));
                 Err(e)
             }

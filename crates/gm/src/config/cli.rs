@@ -10,10 +10,11 @@ use super::convert::{At, Doc, Step, key};
 use super::known::sections as all_sections;
 use super::{FILE, NESTED, PROJECT, Section, USER, USER_KEYS};
 
-/// The settings files of a checkout and of this machine, for the hub and the command line.
-pub fn view(root: &Path, home: &Path) -> Value {
-    let mut problems = super::unread(root);
-    let own = super::file(root, None);
+/// The settings files of a checkout and of this machine, for the hub and the command line. Without
+/// a checkout, only this machine's.
+pub fn view(root: Option<&Path>, home: &Path) -> Value {
+    let mut problems = root.map(super::unread).unwrap_or_default();
+    let own = root.map_or(Ok(None), |r| super::file(r, None));
     let read =
         |r: Result<Option<String>, String>| r.and_then(|t| t.map_or(Ok(()), |t| super::yaml::<Yaml>(&t).map(|_| ())));
     let mut sections: Vec<String> = Vec::new();
@@ -25,7 +26,9 @@ pub fn view(root: &Path, home: &Path) -> Value {
         Ok(None) => {}
         Err(e) => problems.push(e.clone()),
     }
-    let old: Vec<&str> = old_files(root);
+    let old: Vec<&str> = root.map(old_files).unwrap_or_default();
+    let checkout = root.is_some();
+    let root = root.unwrap_or(home);
     for (s, f) in Section::REPO.iter().map(|s| (s, s.old())).filter(|(s, f)| old.contains(f) && **s != Section::Keys) {
         let text = std::fs::read_to_string(root.join(f)).map_err(|e| e.to_string());
         let bad = read(text.map(Some)).err().map(|e| format!("{f}: {e}"));
@@ -54,7 +57,7 @@ pub fn view(root: &Path, home: &Path) -> Value {
         "problems": problems,
         "user": { "file": mine.display().to_string(), "exists": mine.exists(), "old": user_old, "problems": user_problems },
     });
-    v["text"] = text(&v).into();
+    v["text"] = text(&v, checkout).into();
     v
 }
 
@@ -66,10 +69,11 @@ fn list(v: &Value) -> String {
     v.as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")
 }
 
-fn text(v: &Value) -> String {
+fn text(v: &Value, checkout: bool) -> String {
     let mut o = String::new();
     match v["file"].as_str() {
         Some(f) => o.push_str(&format!("The repository's settings: {f} ({})\n", list(&v["sections"]))),
+        None if !checkout => {}
         None if v["old"].as_array().is_none_or(Vec::is_empty) && v["problems"].as_array().is_none_or(Vec::is_empty) => {
             o.push_str(&format!("The repository has no settings: they go in {FILE}\n"));
         }
@@ -297,7 +301,7 @@ pub enum Cmd {
 pub fn run(root: &Path, cmd: Option<Cmd>, as_json: bool) -> anyhow::Result<i32> {
     let home = crate::sysdetect::gittem_dir();
     let Some(Cmd::Migrate { nested, dry_run }) = cmd else {
-        let v = view(root, &home);
+        let v = view(Some(root), &home);
         if as_json {
             println!("{}", serde_json::to_string_pretty(&v)?);
         } else {

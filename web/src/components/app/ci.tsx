@@ -31,7 +31,9 @@ export const ms = (iso: string) => Date.parse(iso) || 0
 export function useCiRuns() {
   const projectId = useHub(currentProjectId)
   const tick = useRefresh()
-  const res = useApi(() => api.forge(), [projectId, tick])
+  const res = useApi(() => api.forge(), [projectId, tick], {
+    needsProject: true,
+  })
   return {
     runs: res.data?.runs ?? [],
     repo: res.data?.repo ?? null,

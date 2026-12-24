@@ -1,4 +1,5 @@
 import { api } from "@/api/client"
+import { projectState, useHub } from "@/api/store"
 import { useApi } from "@/api/use-api"
 import { Mono } from "@/components/app/page"
 import { Badge } from "@/components/ui/badge"
@@ -31,6 +32,7 @@ function Problems({ items }: { items: string[] }) {
 
 /** Which settings files the project and this machine have, and what's wrong with them. */
 export function SettingsFilesCard() {
+  const project = useHub(projectState)
   const { data: v, error } = useApi(api.settingsFiles, [])
   return (
     <Card size="sm">
@@ -46,7 +48,15 @@ export function SettingsFilesCard() {
           <>
             <div className="flex flex-col gap-1.5">
               <span className="text-xs text-muted-foreground">Project</span>
-              <Mono>{v.file ?? "no gittem.toml yet"}</Mono>
+              {project === "none" || project === "error" ? (
+                <span className="text-muted-foreground">
+                  {project === "none"
+                    ? "No project yet."
+                    : "The project's folder can't be read."}
+                </span>
+              ) : (
+                <Mono>{v.file ?? "no gittem.toml yet"}</Mono>
+              )}
               {v.sections.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {v.sections.map((s) => (

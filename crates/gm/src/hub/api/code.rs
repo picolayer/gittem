@@ -332,7 +332,7 @@ pub(super) async fn services_topology(State(hub): State<SharedHub>, Query(q): Qu
 }
 
 pub(super) async fn code_reindex(State(hub): State<SharedHub>, Query(q): Query<ProjQ>) -> Response {
-    let p = match hub.project(q.project.as_deref()) {
+    let p = match hub.listed_project(q.project.as_deref()) {
         Ok(p) => p,
         Err(e) => return project_err(e),
     };

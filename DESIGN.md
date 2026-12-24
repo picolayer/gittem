@@ -104,6 +104,7 @@ Use these instead of raw elements (`<button>`, `<input>`, `<select>`, `<dialog>`
 
 ### Shared components
 
+- `AddFirstProject` (web/src/components/app/no-project.tsx)
 - `AddProjectDialog` (web/src/components/app/add-project-dialog.tsx)
 - `AppSidebar` (web/src/components/app/app-sidebar.tsx)
 - `BuildCachesSection` (web/src/components/app/build-caches.tsx)
@@ -126,6 +127,7 @@ Use these instead of raw elements (`<button>`, `<input>`, `<select>`, `<dialog>`
 - `OfflineBanner` (web/src/components/app/offline-banner.tsx)
 - `PanelGroup` (web/src/components/app/panels.tsx)
 - `PreviewBadge` (web/src/components/app/preview.tsx)
+- `ProjectGate` (web/src/components/app/project-gate.tsx)
 - `RunIcon` (web/src/components/app/ci.tsx)
 - `SecretRequests` (web/src/components/app/secret-requests.tsx)
 - `SettingsFilesCard` (web/src/components/app/settings-files-card.tsx)

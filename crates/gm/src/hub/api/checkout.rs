@@ -9,7 +9,7 @@ use axum::{
 };
 use serde::Deserialize;
 
-use super::{DiagQuery, err, locate_checkout};
+use super::{DiagQuery, err, locate_checkout, no_checkout};
 use crate::hub::state::SharedHub;
 
 /// Type-check and lint problems a checkout's change introduced (vs its base), checking it first
@@ -19,10 +19,7 @@ pub(super) async fn diagnostics(State(hub): State<SharedHub>, Query(q): Query<Di
         return Json(hub.diag.all()).into_response();
     }
     let Some((project, wt)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(
-            StatusCode::NOT_FOUND,
-            "that folder isn't in a project this hub knows: add it with `gm project add`",
-        );
+        return no_checkout(&hub, q.path.as_deref(), q.project.as_deref());
     };
     let wait = std::time::Duration::from_secs(q.wait.unwrap_or(300).min(1800));
     match tokio::task::spawn_blocking(move || crate::hub::diag::report(&hub, &project, &wt, wait)).await {
@@ -48,7 +45,7 @@ pub(super) struct PreciseQuery {
 /// matching guesses. `status: loading` while the server reads a big project.
 pub(super) async fn precise_references(State(hub): State<SharedHub>, Query(q): Query<PreciseQuery>) -> Response {
     let Some((_, wt)) = locate_checkout(&hub, Some(&q.path), None) else {
-        return err(StatusCode::NOT_FOUND, "that folder isn't in a project this hub knows");
+        return no_checkout(&hub, Some(&q.path), None);
     };
     let wait = std::time::Duration::from_secs(q.wait.unwrap_or(20).min(300));
     match tokio::task::spawn_blocking(move || crate::hub::lsp::references(&hub, &wt, &q.file, q.line, &q.name, wait))
@@ -62,7 +59,7 @@ pub(super) async fn precise_references(State(hub): State<SharedHub>, Query(q): Q
 /// The project's coverage over time: one point per kept run, newest last.
 pub(super) async fn coverage_history(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
     let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(StatusCode::NOT_FOUND, "unknown project");
+        return no_checkout(&hub, q.path.as_deref(), q.project.as_deref());
     };
     let tracked = crate::hub::cov::tracking_enabled(&root);
     let running = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref())
@@ -88,7 +85,7 @@ pub(super) async fn coverage_history(State(hub): State<SharedHub>, Query(q): Que
 /// Run the whole suite under coverage now, in the background (`coverage` event when done).
 pub(super) async fn coverage_run(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
     let Some((project, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(StatusCode::NOT_FOUND, "unknown project");
+        return no_checkout(&hub, q.path.as_deref(), q.project.as_deref());
     };
     let started = crate::hub::cov::start_full(&hub, &project, &root);
     Json(serde_json::json!({ "started": started, "running": true })).into_response()
@@ -97,7 +94,7 @@ pub(super) async fn coverage_run(State(hub): State<SharedHub>, Query(q): Query<D
 /// Which changed lines of a checkout no test runs (runs the affected tests under coverage).
 pub(super) async fn coverage_patch(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
     let Some((project, wt)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(StatusCode::NOT_FOUND, "that folder isn't in a project this hub knows");
+        return no_checkout(&hub, q.path.as_deref(), q.project.as_deref());
     };
     let wait = std::time::Duration::from_secs(q.wait.unwrap_or(50).min(1800));
     match tokio::task::spawn_blocking(move || crate::hub::cov::patch(&hub, &project, &wt, wait)).await {
@@ -109,7 +106,7 @@ pub(super) async fn coverage_patch(State(hub): State<SharedHub>, Query(q): Query
 /// The project's resolved toolchain (see `gm tools`).
 pub(super) async fn tools(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
     let Some((project, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(StatusCode::NOT_FOUND, "unknown project");
+        return no_checkout(&hub, q.path.as_deref(), q.project.as_deref());
     };
     let langs = hub
         .project(Some(&project))
@@ -126,7 +123,7 @@ pub(super) async fn tools(State(hub): State<SharedHub>, Query(q): Query<DiagQuer
 /// the change's (AS12): with the base branch's CI as already read, without waiting on GitHub.
 pub(super) async fn failures(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
     let Some((project, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(StatusCode::NOT_FOUND, "unknown project");
+        return no_checkout(&hub, q.path.as_deref(), q.project.as_deref());
     };
     let folder = hub.project(Some(&project)).map(|p| p.path.clone()).unwrap_or_else(|_| root.clone());
     let answer = tokio::task::spawn_blocking(move || {

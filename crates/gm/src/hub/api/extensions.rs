@@ -9,7 +9,7 @@ use axum::{
 };
 use serde_json::{Value, json};
 
-use super::{DiagQuery, err, locate_checkout, request_agent};
+use super::{DiagQuery, err, locate_checkout, no_checkout, request_agent};
 use crate::ext::{self, By, Place};
 use crate::hub::state::SharedHub;
 
@@ -20,7 +20,7 @@ async fn on_disk<T: Send + 'static>(
     f: impl FnOnce(&SharedHub, Place) -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T, Response> {
     let Some((_, root)) = locate_checkout(hub, q.path.as_deref(), q.project.as_deref()) else {
-        return Err(err(StatusCode::NOT_FOUND, "unknown project"));
+        return Err(no_checkout(hub, q.path.as_deref(), q.project.as_deref()));
     };
     let hub = hub.clone();
     match tokio::task::spawn_blocking(move || f(&hub, Place::of(&root)?)).await {

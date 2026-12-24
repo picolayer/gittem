@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { FolderPlusIcon, Loader2Icon } from "lucide-react"
 import { toast } from "sonner"
 
@@ -17,12 +17,13 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { errorText } from "@/lib/errors"
 
-export function AddProjectDialog({
-  open,
-  onOpenChange,
+/** The folder and name of a new project. `actions` go before the button that adds it. */
+export function AddProjectForm({
+  onAdded,
+  actions,
 }: {
-  open: boolean
-  onOpenChange: (o: boolean) => void
+  onAdded?: () => void
+  actions?: ReactNode
 }) {
   const hub = useHub((s) => s.hub)
   const upsertProject = useHub((s) => s.upsertProject)
@@ -31,12 +32,6 @@ export function AddProjectDialog({
   const [name, setName] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-
-  const reset = () => {
-    setPath("")
-    setName("")
-    setError(null)
-  }
 
   const submit = async () => {
     if (busy) return
@@ -53,8 +48,7 @@ export function AddProjectDialog({
       })
       upsertProject(p)
       setProject(p.id)
-      onOpenChange(false)
-      reset()
+      onAdded?.()
       toast.success(`Added ${p.name}`, {
         description:
           "Indexing in the background. The code pages switch to it now.",
@@ -67,13 +61,83 @@ export function AddProjectDialog({
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        onOpenChange(o)
-        if (!o) reset()
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void submit()
       }}
     >
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="project-path">Folder path</Label>
+        <Input
+          id="project-path"
+          value={path}
+          onChange={(e) => {
+            setPath(e.target.value)
+            setError(null)
+          }}
+          placeholder="/Users/you/code/my-app"
+          className="font-mono"
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={error ? true : undefined}
+          aria-describedby="project-path-hint"
+        />
+        {error ? (
+          <p
+            id="project-path-hint"
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            {error}
+          </p>
+        ) : (
+          <p id="project-path-hint" className="text-xs text-muted-foreground">
+            An absolute path on the hub's machine
+            {hub ? (
+              <>
+                {" "}
+                (<span className="font-medium">{hub.name}</span>)
+              </>
+            ) : null}
+            , not necessarily this computer.{" "}
+            <span className="font-mono">~/</span> works too.
+          </p>
+        )}
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="project-name">
+          Name{" "}
+          <span className="font-normal text-muted-foreground">(optional)</span>
+        </Label>
+        <Input
+          id="project-name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Defaults to the folder name"
+        />
+      </div>
+      <DialogFooter>
+        {actions}
+        <Button type="submit" disabled={busy}>
+          {busy ? <Loader2Icon className="animate-spin" /> : <FolderPlusIcon />}{" "}
+          Add project
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}
+
+export function AddProjectDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (o: boolean) => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Add a project</DialogTitle>
@@ -82,70 +146,11 @@ export function AddProjectDialog({
             it in place and never changes or moves its files.
           </DialogDescription>
         </DialogHeader>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void submit()
-          }}
-        >
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="project-path">Folder path</Label>
-            <Input
-              id="project-path"
-              value={path}
-              onChange={(e) => {
-                setPath(e.target.value)
-                setError(null)
-              }}
-              placeholder="/Users/you/code/my-app"
-              className="font-mono"
-              autoFocus
-              autoComplete="off"
-              spellCheck={false}
-              aria-invalid={error ? true : undefined}
-              aria-describedby="project-path-hint"
-            />
-            {error ? (
-              <p
-                id="project-path-hint"
-                role="alert"
-                className="text-xs text-destructive"
-              >
-                {error}
-              </p>
-            ) : (
-              <p
-                id="project-path-hint"
-                className="text-xs text-muted-foreground"
-              >
-                An absolute path on the hub's machine
-                {hub ? (
-                  <>
-                    {" "}
-                    (<span className="font-medium">{hub.name}</span>)
-                  </>
-                ) : null}
-                , not necessarily this computer.{" "}
-                <span className="font-mono">~/</span> works too.
-              </p>
-            )}
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="project-name">
-              Name{" "}
-              <span className="font-normal text-muted-foreground">
-                (optional)
-              </span>
-            </Label>
-            <Input
-              id="project-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Defaults to the folder name"
-            />
-          </div>
-          <DialogFooter>
+        {/* The dialog focuses its first field itself. `autoFocus` would do it before the dialog
+            noted what had the focus, and closing it would then give the focus to nothing. */}
+        <AddProjectForm
+          onAdded={() => onOpenChange(false)}
+          actions={
             <Button
               type="button"
               variant="outline"
@@ -153,16 +158,8 @@ export function AddProjectDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? (
-                <Loader2Icon className="animate-spin" />
-              ) : (
-                <FolderPlusIcon />
-              )}{" "}
-              Add project
-            </Button>
-          </DialogFooter>
-        </form>
+          }
+        />
       </DialogContent>
     </Dialog>
   )

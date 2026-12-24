@@ -18,7 +18,7 @@ use super::state::SharedHub;
 use crate::worktree::{self as wt, NewOpts, RemoveOpts, Repo};
 
 fn repo_for(hub: &SharedHub, project: Option<&str>) -> Result<(String, Repo), Response> {
-    let p = hub.project(project).map_err(|e| err(StatusCode::NOT_FOUND, format!("{e:?}")))?;
+    let p = hub.project(project).map_err(super::api::project_err)?;
     let repo = Repo::cached(&p.path).map_err(|e| err(StatusCode::BAD_REQUEST, e.to_string()))?;
     Ok((p.id.clone(), repo))
 }

@@ -97,7 +97,7 @@ function Row({ c, onDone }: { c: BuildCache; onDone: () => void }) {
 
 /** The compile and package caches of the current project's tools, shared between worktrees. */
 export function BuildCachesSection({ version }: { version: number }) {
-  const res = useApi(() => api.buildCaches(), [version])
+  const res = useApi(() => api.buildCaches(), [version], { needsProject: true })
   const v = res.data
   if (res.error && !v)
     return (

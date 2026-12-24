@@ -91,7 +91,9 @@ function RunForm() {
   const [affected, setAffected] = useState(false)
   const [stage, setStage] = useState("none")
   const [busy, setBusy] = useState(false)
-  const secrets = useApi(() => api.secrets(projectId), [projectId]).data
+  const secrets = useApi(() => api.secrets(projectId), [projectId], {
+    needsProject: true,
+  }).data
   const stages = secrets?.configured ? secrets.stages.map((s) => s.stage) : []
   const inputRef = useRef<HTMLInputElement>(null)
 

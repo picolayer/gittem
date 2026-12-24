@@ -56,7 +56,7 @@ fn known_project(hub: &SharedHub, dir: &str) -> Result<(std::path::PathBuf, std:
         Some(p) => Ok((root, p.clone())),
         None => Err(err(
             StatusCode::NOT_FOUND,
-            format!("{} is not a project this hub knows (gm project add)", root.display()),
+            format!("{} isn't in a project this hub knows: add it with `gm up`, run there", root.display()),
         )),
     }
 }

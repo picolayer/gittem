@@ -64,6 +64,9 @@ export interface Project {
   default: boolean
   status: ProjectStatus
   error: string | null
+  /** When it was first seen to be in error, and whether that is because its folder isn't there. */
+  error_at?: number | null
+  gone?: boolean
   summary: CodeSummary | null
   /** Its index was unloaded to save memory, and comes back when asked for. */
   asleep?: boolean

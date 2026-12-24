@@ -45,7 +45,7 @@ pub(super) async fn remove_project(State(hub): State<SharedHub>, Path(id): Path<
 }
 
 pub(super) async fn reindex_project(State(hub): State<SharedHub>, Path(id): Path<String>) -> Response {
-    let p = match hub.project(Some(&id)) {
+    let p = match hub.listed_project(Some(&id)) {
         Ok(p) => p,
         Err(e) => return project_err(e),
     };

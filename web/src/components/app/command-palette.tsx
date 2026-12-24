@@ -3,7 +3,7 @@ import { useNavigate } from "react-router"
 import { BracesIcon, MoonIcon, PlayIcon, RefreshCwIcon } from "lucide-react"
 
 import { api } from "@/api/client"
-import { sortNodes, useHub } from "@/api/store"
+import { projectState, sortNodes, useHub } from "@/api/store"
 import type { CodeSymbol } from "@/api/types"
 import {
   Command,
@@ -39,7 +39,7 @@ export function CommandPalette({
 
   useEffect(() => {
     const q = query.trim()
-    if (!open || !q) return
+    if (!open || !q || projectState(useHub.getState()) !== "ok") return
     // A slower answer to an older query must not replace a newer one.
     let current = true
     const t = window.setTimeout(() => {

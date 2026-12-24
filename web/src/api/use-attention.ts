@@ -3,7 +3,7 @@ import { create } from "zustand"
 
 import { errorText } from "@/lib/errors"
 import { api } from "./client"
-import { currentProjectId, useHub } from "./store"
+import { currentProjectId, projectState, useHub } from "./store"
 import type { Attention } from "./types"
 
 interface AttentionState {
@@ -61,10 +61,12 @@ export function useAttention(): Attention | null {
   const teamVersion = useHub((s) => s.teamVersion)
   const reconnectVersion = useHub((s) => s.reconnectVersion)
   const { data, project: loadedFor, load } = useAttentionStore()
+  const ask = useHub((s) => projectState(s) === "ok")
 
   useEffect(() => {
-    load(project)
+    if (ask) load(project)
   }, [
+    ask,
     project,
     conflictsVersion,
     watchVersion,
@@ -76,6 +78,7 @@ export function useAttention(): Attention | null {
 
   const pending = !data || loadedFor !== project || !!data.pending?.length
   useEffect(() => {
+    if (!ask) return
     // A part that stays pending (a repository with no commits, say) isn't asked for forever.
     let soon = pending ? FAST_POLLS : 0
     let t: number
@@ -90,9 +93,9 @@ export function useAttention(): Attention | null {
     }
     next()
     return () => window.clearTimeout(t)
-  }, [project, pending, load])
+  }, [ask, project, pending, load])
 
-  return loadedFor === project ? data : null
+  return ask && loadedFor === project ? data : null
 }
 
 /** Why the counts couldn't be loaded, and a way to ask again. */

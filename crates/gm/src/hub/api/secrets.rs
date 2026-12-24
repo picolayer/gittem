@@ -7,14 +7,14 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use super::{DiagQuery, err, locate_checkout, request_agent};
+use super::{DiagQuery, err, locate_checkout, no_checkout, project_err, request_agent};
 use crate::hub::state::SharedHub;
 
 /// The project's secrets as names only (never values): per stage what is on this machine and
 /// where each came from, what agents get under the policy they work under, and the recent audit log.
 pub(super) async fn secrets_view(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
     let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(StatusCode::NOT_FOUND, "unknown project");
+        return no_checkout(&hub, q.path.as_deref(), q.project.as_deref());
     };
     match tokio::task::spawn_blocking(move || crate::secrets::view(&root)).await {
         Ok(v) => Json(v).into_response(),
@@ -37,7 +37,7 @@ pub(super) async fn secrets_sync(
     Query(q): Query<SecretsSyncQuery>,
 ) -> Response {
     let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(StatusCode::NOT_FOUND, "unknown project");
+        return no_checkout(&hub, q.path.as_deref(), q.project.as_deref());
     };
     let agent = request_agent(&headers);
     let (policy, _) = match crate::secrets::load_policy(&root, agent.is_some()) {
@@ -107,7 +107,10 @@ pub(super) async fn approve(
     if let Some(a) = request_agent(&headers) {
         return err(StatusCode::FORBIDDEN, format!("{a} can't approve secrets: a person does"));
     }
-    let Ok(p) = hub.project(Some(&b.project)) else { return err(StatusCode::NOT_FOUND, "unknown project") };
+    let p = match hub.project(Some(&b.project)) {
+        Ok(p) => p,
+        Err(e) => return project_err(e),
+    };
     match tokio::task::spawn_blocking(move || crate::secrets::decide(&p.path, &id, b.approve)).await {
         Ok(Ok(_)) => {
             hub.emit("approvals", &serde_json::json!({}));

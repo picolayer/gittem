@@ -422,12 +422,13 @@ fn due_reindex(hub: &SharedHub, reindexing: &Arc<Mutex<HashSet<String>>>, todo: 
             continue; // one at a time per project; the pending mark stays for the next round
         }
         todo.src.remove(&id);
-        let Ok(p) = hub.project(Some(&id)) else {
+        let Ok(p) = hub.listed_project(Some(&id)) else {
             reindexing.lock().unwrap().remove(&id);
             continue;
         };
-        // Its index is built from the files as they are when someone asks for it.
-        if p.asleep() && !p.building() {
+        // Its index is built from the files as they are when someone asks for it. Unless the folder
+        // is gone, which building it says.
+        if p.asleep() && !p.building() && p.path.is_dir() {
             reindexing.lock().unwrap().remove(&id);
             continue;
         }
@@ -520,7 +521,8 @@ impl Watching {
             p.handle.watched_at.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
             // An index whose walk began before the watch may have missed edits made in
             // between: catch up with an incremental build (one not begun yet will see them).
-            if p.handle.loaded().is_some() || p.handle.status() == "indexing" {
+            // A folder that is back where it was is built too.
+            if p.handle.loaded().is_some() || matches!(p.handle.status(), "indexing" | "error") {
                 todo.src.entry(p.id.clone()).or_insert((now, now, 1));
             }
         } else if self.cant_watch.insert(p.root.clone()) {

@@ -531,7 +531,7 @@ fn errors(r: &Report) -> usize {
 /// `background`: nobody waits for it.
 fn check_now(hub: &SharedHub, project: &str, wt: &Path, background: Option<&Background>) -> anyhow::Result<Report> {
     let t = Instant::now();
-    let p = hub.project(Some(project)).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let p = hub.project(Some(project)).map_err(|e| anyhow::anyhow!("{e}"))?;
     let langs = p.summary().map(|s| s.languages.into_iter().collect()).unwrap_or_default();
     let t_idx = t.elapsed().as_millis();
     let tc = crate::toolchain::resolve(wt, &langs);

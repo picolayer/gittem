@@ -12,13 +12,14 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{DiagQuery, err, locate_checkout, request_agent};
+use super::{DiagQuery, err, locate_checkout, no_checkout, request_agent};
+use crate::hub::projects::ProjectError;
 use crate::hub::state::SharedHub;
 
 /// The checkout's local services (`gittem.toml`) and their state.
 pub(super) async fn local_services(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
     let Some((project, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(StatusCode::NOT_FOUND, "that folder isn't in a project this hub knows");
+        return no_checkout(&hub, q.path.as_deref(), q.project.as_deref());
     };
     let (defs, error) = match crate::hub::procs::load(&root) {
         Ok(d) => (d, None),
@@ -41,11 +42,18 @@ pub(super) async fn local_services(State(hub): State<SharedHub>, Query(q): Query
 
 /// The checkout's settings files and this machine's, and what's wrong with them.
 pub(super) async fn settings_files(State(hub): State<SharedHub>, Query(q): Query<SvcQ>) -> Response {
-    let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(StatusCode::NOT_FOUND, "that folder isn't in a project this hub knows");
+    let root = match locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) {
+        Some((_, root)) => Some(root),
+        // This machine's settings are there without a project too.
+        None if q.path.is_none()
+            && matches!(hub.project(q.project.as_deref()), Err(ProjectError::NoProjects | ProjectError::Gone(..))) =>
+        {
+            None
+        }
+        None => return no_checkout(&hub, q.path.as_deref(), q.project.as_deref()),
     };
     let home = crate::sysdetect::gittem_dir();
-    match tokio::task::spawn_blocking(move || crate::config::cli::view(&root, &home)).await {
+    match tokio::task::spawn_blocking(move || crate::config::cli::view(root.as_deref(), &home)).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
@@ -69,7 +77,7 @@ pub(super) async fn local_service_action(
     Query(q): Query<SvcQ>,
 ) -> Response {
     let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(StatusCode::NOT_FOUND, "that folder isn't in a project this hub knows");
+        return no_checkout(&hub, q.path.as_deref(), q.project.as_deref());
     };
     let agent = request_agent(&headers);
     let defs = match crate::hub::procs::load(&root) {
@@ -104,7 +112,7 @@ pub(super) async fn local_service_logs(
     Query(q): Query<SvcQ>,
 ) -> Response {
     let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(StatusCode::NOT_FOUND, "that folder isn't in a project this hub knows");
+        return no_checkout(&hub, q.path.as_deref(), q.project.as_deref());
     };
     let since = q.since.unwrap_or(0);
     let last = q.last.unwrap_or(200).min(3000);

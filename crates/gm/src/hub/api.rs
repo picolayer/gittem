@@ -205,10 +205,11 @@ async fn hub_info(State(hub): State<SharedHub>) -> Response {
     .into_response()
 }
 
-fn project_err(e: ProjectError) -> Response {
+pub(super) fn project_err(e: ProjectError) -> Response {
     let status = match e {
         ProjectError::NotFound(_) => StatusCode::NOT_FOUND,
         ProjectError::NoProjects => StatusCode::SERVICE_UNAVAILABLE,
+        ProjectError::Gone(..) => StatusCode::GONE,
         ProjectError::Invalid(_) => StatusCode::BAD_REQUEST,
         ProjectError::Exists(_) => StatusCode::CONFLICT,
     };
@@ -275,6 +276,27 @@ fn locate_checkout(hub: &SharedHub, path: Option<&str>, project: Option<&str>) -
             Some((pr.id.clone(), pr.path.canonicalize().ok()?))
         }
     }
+}
+
+/// Why [`locate_checkout`] found nothing, in terms of what was asked for.
+fn no_checkout(hub: &SharedHub, path: Option<&str>, project: Option<&str>) -> Response {
+    let Some(path) = path else {
+        return match hub.project(project) {
+            Err(e) => project_err(e),
+            Ok(p) => err(StatusCode::NOT_FOUND, format!("can't open {}", p.path.display())),
+        };
+    };
+    let path = std::path::Path::new(path);
+    if let Some(p) = hub.projects().into_iter().find(|p| path.starts_with(&p.path) && p.gone()) {
+        return project_err(ProjectError::Gone(p.name.clone(), p.path.clone()));
+    }
+    if !path.exists() {
+        return err(StatusCode::NOT_FOUND, format!("no such folder: {}", path.display()));
+    }
+    err(
+        StatusCode::NOT_FOUND,
+        format!("{} isn't in a project this hub knows: add it with `gm up`, run there", path.display()),
+    )
 }
 
 /// The project and checkout a question about "my change" is asked from: the checkout holding `cwd`
@@ -355,6 +377,77 @@ mod tests {
         let pending: Vec<&str> = v["pending"].as_array().unwrap().iter().filter_map(|x| x.as_str()).collect();
         assert!(v["pulls"].is_null() && !pending.contains(&"pulls"), "{v}");
         assert!(v["conflicts"].is_null() && pending.contains(&"conflicts"), "{v}");
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    /// A project whose folder is gone says so everywhere. Some routes answered from what was left
+    /// in memory, a clean bill of health, and others that they didn't know the project.
+    #[tokio::test]
+    async fn a_project_whose_folder_is_gone_says_so() {
+        let d = std::env::temp_dir().join(format!("gm-gone-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        git(&d, &["init", "-q"]);
+        std::fs::write(d.join("till.py"), "def total():\n    return 1\n").unwrap();
+        let hub = crate::hub::Hub::new("t".into(), "tok".into(), None);
+        let p = hub.add_project(d.to_str().unwrap(), Some("till".into()), false).unwrap();
+        hub.reindex_project(&p).unwrap();
+        // The hub doesn't have to be told: the next question notices, and open pages hear of it.
+        std::fs::remove_dir_all(&d).unwrap();
+        let mut events = hub.events.subscribe();
+
+        let q = || axum::extract::Query(DiagQuery { path: None, project: Some(p.id.clone()), wait: None });
+        let by_id = || axum::extract::Query(ProjQ { project: Some(p.id.clone()) });
+        let answers = [
+            work::attention(State(hub.clone()), by_id()).await,
+            work::worktrees_view(State(hub.clone()), by_id()).await,
+            code::code_summary(State(hub.clone()), by_id()).await,
+            checkout::coverage_history(State(hub.clone()), q()).await,
+            secrets::secrets_view(State(hub.clone()), q()).await,
+            extensions::list(State(hub.clone()), q()).await,
+            changelog::changelog(State(hub.clone()), q()).await,
+            local_services::local_services(State(hub.clone()), q()).await,
+        ];
+        for (n, r) in answers.into_iter().enumerate() {
+            assert_eq!(r.status(), StatusCode::GONE, "answer {n}");
+            let body = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+            let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert!(v["error"].as_str().unwrap().contains(p.path.to_str().unwrap()), "{v}");
+        }
+        let e = events.try_recv().unwrap();
+        assert_eq!((e.name, &e.data["gone"]), ("project", &json!(true)));
+        assert!(events.try_recv().is_err(), "said once");
+        let since = hub.project_view(&p).error_at;
+        assert!(since.is_some());
+
+        // Asking to index it changes nothing until the folder is back.
+        assert!(hub.reindex_project(&p).is_err());
+        assert_eq!((p.status(), hub.project_view(&p).error_at), ("error", since));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("till.py"), "def total():\n    return 1\n").unwrap();
+        hub.reindex_project(&p).unwrap();
+        let v = hub.project_view(&p);
+        assert_eq!((v.status.as_str(), v.gone, v.error_at), ("ready", false, None));
+        assert!(hub.project(None).is_ok());
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    /// A folder outside every project, and a hub without projects, get their own answers.
+    #[tokio::test]
+    async fn a_checkout_that_is_not_found_says_why() {
+        let hub = crate::hub::Hub::new("t".into(), "tok".into(), None);
+        let d = std::env::temp_dir().join(format!("gm-no-checkout-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        let why = async |path: Option<&std::path::Path>| {
+            let r = no_checkout(&hub, path.map(|p| p.to_str().unwrap()), None);
+            let status = r.status();
+            let body = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+            (status, String::from_utf8_lossy(&body).to_string())
+        };
+        assert_eq!(why(None).await.0, StatusCode::SERVICE_UNAVAILABLE);
+        let (status, text) = why(Some(&d)).await;
+        assert!(status == StatusCode::NOT_FOUND && text.contains("`gm up`"), "{text}");
+        let (status, text) = why(Some(&d.join("nowhere"))).await;
+        assert!(status == StatusCode::NOT_FOUND && text.contains("no such folder"), "{text}");
         std::fs::remove_dir_all(&d).ok();
     }
 

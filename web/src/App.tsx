@@ -15,6 +15,7 @@ import { CommandPalette } from "@/components/app/command-palette"
 import { WordmarkSvg } from "@/components/app/logo"
 import { Notifier } from "@/components/app/notifier"
 import { OfflineBanner } from "@/components/app/offline-banner"
+import { ProjectGate } from "@/components/app/project-gate"
 import { TokenScreen } from "@/components/app/token-screen"
 import { Panel, PanelGroup } from "@/components/app/panels"
 import {
@@ -211,60 +212,75 @@ function Shell() {
             {pathname !== INBOX.to && <SecretRequests />}
             <main className="gm-scroll flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
               <Suspense fallback={<PageLoading />}>
-                <Routes>
-                  <Route path="/" element={<OverviewPage />} />
-                  <Route path="/nodes" element={<NodesPage />} />
-                  <Route path="/resources" element={<ResourcesPage />} />
-                  <Route path="/jobs" element={<JobsPage />} />
-                  <Route path="/jobs/:id" element={<JobsPage />} />
-                  <Route path="/code" element={<CodeRoute />} />
-                  <Route path="/dead-code" element={<DeadCodePage />} />
-                  <Route path="/coverage" element={<CoveragePage />} />
-                  <Route path="/roadmap" element={<RoadmapPage />} />
-                  <Route path="/dependencies" element={<DependenciesPage />} />
-                  <Route path="/design" element={<DesignPage />} />
-                  <Route path="/services" element={<ServicesPage />} />
-                  <Route path="/context" element={<AgentRulesPage />} />
-                  <Route path="/intents" element={<IntentsPage />} />
-                  <Route path="/intents/:id" element={<IntentsPage />} />
-                  <Route path="/inbox" element={<InboxPage />} />
-                  <Route path="/agents" element={<AgentsPage />} />
-                  <Route path="/agent-evals" element={<AgentEvalsPage />} />
-                  <Route path="/memory" element={<MemoryPage />} />
-                  <Route path="/health" element={<HealthPage />} />
-                  <Route path="/security" element={<SecurityPage />} />
-                  <Route path="/benchmarks" element={<BenchmarksPage />} />
-                  <Route path="/contracts" element={<ContractsPage />} />
-                  <Route path="/promotion" element={<PromotionPage />} />
-                  <Route path="/events" element={<EventLogPage />} />
-                  <Route path="/environments" element={<EnvironmentsPage />} />
-                  <Route
-                    path="/observability"
-                    element={<ObservabilityPage />}
-                  />
-                  <Route path="/apps" element={<AppsPage />} />
-                  <Route path="/extensions" element={<ExtensionsPage />} />
-                  <Route path="/secrets" element={<SecretsPage />} />
-                  <Route path="/integrations" element={<IntegrationsPage />} />
-                  <Route path="/settings" element={<SettingsPage />} />
-                  <Route path="/ci-import" element={<CiImportPage />} />
-                  <Route path="/pulls" element={<ForgePage />} />
-                  <Route path="/worktrees" element={<WorktreesPage />} />
-                  <Route path="/comments" element={<CommentsPage />} />
-                  <Route path="/conflicts" element={<ConflictsPage />} />
-                  <Route path="/watches" element={<WatchesPage />} />
-                  <Route path="/effects" element={<EffectsPage />} />
-                  <Route path="/changelog" element={<ChangelogPage />} />
-                  <Route path="/ci-wait" element={<CiWaitPage />} />
-                  <Route path="/team" element={<TeamPage />} />
-                  <Route path="/releases" element={<ReleasesPage />} />
-                  <Route path="/telemetry" element={<TelemetryPage />} />
-                  <Route path="/ui-tests" element={<UiTestsPage />} />
-                  {Object.entries(REDIRECTS).map(([from, to]) => (
-                    <Route key={from} path={from} element={<Moved to={to} />} />
-                  ))}
-                  <Route path="*" element={<NotFoundPage />} />
-                </Routes>
+                <ProjectGate pathname={pathname}>
+                  <Routes>
+                    <Route path="/" element={<OverviewPage />} />
+                    <Route path="/nodes" element={<NodesPage />} />
+                    <Route path="/resources" element={<ResourcesPage />} />
+                    <Route path="/jobs" element={<JobsPage />} />
+                    <Route path="/jobs/:id" element={<JobsPage />} />
+                    <Route path="/code" element={<CodeRoute />} />
+                    <Route path="/dead-code" element={<DeadCodePage />} />
+                    <Route path="/coverage" element={<CoveragePage />} />
+                    <Route path="/roadmap" element={<RoadmapPage />} />
+                    <Route
+                      path="/dependencies"
+                      element={<DependenciesPage />}
+                    />
+                    <Route path="/design" element={<DesignPage />} />
+                    <Route path="/services" element={<ServicesPage />} />
+                    <Route path="/context" element={<AgentRulesPage />} />
+                    <Route path="/intents" element={<IntentsPage />} />
+                    <Route path="/intents/:id" element={<IntentsPage />} />
+                    <Route path="/inbox" element={<InboxPage />} />
+                    <Route path="/agents" element={<AgentsPage />} />
+                    <Route path="/agent-evals" element={<AgentEvalsPage />} />
+                    <Route path="/memory" element={<MemoryPage />} />
+                    <Route path="/health" element={<HealthPage />} />
+                    <Route path="/security" element={<SecurityPage />} />
+                    <Route path="/benchmarks" element={<BenchmarksPage />} />
+                    <Route path="/contracts" element={<ContractsPage />} />
+                    <Route path="/promotion" element={<PromotionPage />} />
+                    <Route path="/events" element={<EventLogPage />} />
+                    <Route
+                      path="/environments"
+                      element={<EnvironmentsPage />}
+                    />
+                    <Route
+                      path="/observability"
+                      element={<ObservabilityPage />}
+                    />
+                    <Route path="/apps" element={<AppsPage />} />
+                    <Route path="/extensions" element={<ExtensionsPage />} />
+                    <Route path="/secrets" element={<SecretsPage />} />
+                    <Route
+                      path="/integrations"
+                      element={<IntegrationsPage />}
+                    />
+                    <Route path="/settings" element={<SettingsPage />} />
+                    <Route path="/ci-import" element={<CiImportPage />} />
+                    <Route path="/pulls" element={<ForgePage />} />
+                    <Route path="/worktrees" element={<WorktreesPage />} />
+                    <Route path="/comments" element={<CommentsPage />} />
+                    <Route path="/conflicts" element={<ConflictsPage />} />
+                    <Route path="/watches" element={<WatchesPage />} />
+                    <Route path="/effects" element={<EffectsPage />} />
+                    <Route path="/changelog" element={<ChangelogPage />} />
+                    <Route path="/ci-wait" element={<CiWaitPage />} />
+                    <Route path="/team" element={<TeamPage />} />
+                    <Route path="/releases" element={<ReleasesPage />} />
+                    <Route path="/telemetry" element={<TelemetryPage />} />
+                    <Route path="/ui-tests" element={<UiTestsPage />} />
+                    {Object.entries(REDIRECTS).map(([from, to]) => (
+                      <Route
+                        key={from}
+                        path={from}
+                        element={<Moved to={to} />}
+                      />
+                    ))}
+                    <Route path="*" element={<NotFoundPage />} />
+                  </Routes>
+                </ProjectGate>
               </Suspense>
             </main>
           </Panel>

@@ -9,12 +9,12 @@ use axum::{
 };
 use serde_json::json;
 
-use super::{DiagQuery, err, locate_checkout};
+use super::{DiagQuery, err, locate_checkout, no_checkout};
 use crate::hub::state::SharedHub;
 
 pub(super) async fn changelog(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
     let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
-        return err(StatusCode::NOT_FOUND, "unknown project");
+        return no_checkout(&hub, q.path.as_deref(), q.project.as_deref());
     };
     let answer = tokio::task::spawn_blocking(move || {
         let (es, invalid) = crate::changelog::entries(&root);

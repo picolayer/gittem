@@ -67,6 +67,8 @@ export interface NavItem {
   description?: string
   /** Sample data, for a planned area: hidden unless Settings → Show previews is on. */
   preview?: boolean
+  /** It is about machines, people or you, so it's there on a hub without a project. */
+  withoutProject?: boolean
   keywords?: string[]
 }
 
@@ -89,6 +91,7 @@ export const HOME: NavItem = {
 export const INBOX: NavItem = {
   title: "Inbox",
   to: "/inbox",
+  withoutProject: true,
   description: "What needs you, over all projects, most urgent first",
   icon: InboxIcon,
   keywords: ["notifications", "approvals", "attention", "todo", "snooze"],
@@ -120,6 +123,7 @@ export const NAV: NavGroup[] = [
       {
         title: "Team",
         to: "/team",
+        withoutProject: true,
         description:
           "Teammates' work and agents, the shared board, messages and cache",
         icon: UsersIcon,
@@ -210,6 +214,7 @@ export const NAV: NavGroup[] = [
       {
         title: "Left behind",
         to: "/effects",
+        withoutProject: true,
         description:
           "What agents started outside the repository, and how to undo it",
         icon: FootprintsIcon,
@@ -458,6 +463,7 @@ export const NAV: NavGroup[] = [
       {
         title: "Jobs",
         to: "/jobs",
+        withoutProject: true,
         description: "Commands on your machines and GitHub Actions runs",
         icon: TerminalSquareIcon,
         keywords: ["run", "command", "ci", "cd", "actions", "workflow runs"],
@@ -587,6 +593,7 @@ export const NAV: NavGroup[] = [
       {
         title: "Nodes",
         to: "/nodes",
+        withoutProject: true,
         description: "Your machines, as one fabric",
         icon: CpuIcon,
         keywords: ["devices", "machines", "fabric"],
@@ -594,6 +601,7 @@ export const NAV: NavGroup[] = [
       {
         title: "Resources",
         to: "/resources",
+        withoutProject: true,
         description:
           "Docker and other software this machine runs for agents, started when needed",
         icon: ContainerIcon,
@@ -619,6 +627,7 @@ export const NAV: NavGroup[] = [
       {
         title: "Settings",
         to: "/settings",
+        withoutProject: true,
         description: "Hub, appearance, previews, sign out",
         icon: SettingsIcon,
         keywords: [
@@ -712,12 +721,22 @@ export const ROADMAP: NavGroup[] = NAV.map((g) => ({
   items: g.items.filter((n) => n.preview),
 })).filter((g) => g.items.length > 0)
 
-/** What a page is called, for the browser's title: its entry above, by the longest path. */
-export function pageTitle(pathname: string): string | null {
-  const at = [...EVERY_PAGE, ROADMAP_PAGE]
+/** The entry above that a path belongs to: the one with the longest path. */
+function entry(pathname: string): NavItem | undefined {
+  return [...EVERY_PAGE, ROADMAP_PAGE]
     .filter((n) => pathname === n.to || pathname.startsWith(`${n.to}/`))
     .sort((a, b) => b.to.length - a.to.length)[0]
-  return at?.title ?? null
+}
+
+/** What a page is called, for the browser's title. */
+export function pageTitle(pathname: string): string | null {
+  return entry(pathname)?.title ?? null
+}
+
+/** Whether a page shows a project's data, and is empty without one. */
+export function needsProject(pathname: string): boolean {
+  const at = entry(pathname)
+  return !!at && at !== ROADMAP_PAGE && !at.preview && !at.withoutProject
 }
 
 /** Old URLs that moved, so links and bookmarks keep working. */
