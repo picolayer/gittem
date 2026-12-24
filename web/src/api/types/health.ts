@@ -93,6 +93,8 @@ export interface ChangeImpact {
   unfollowed?: string[]
   /** Test files that use the change from further than it was followed: not in `tests`. */
   further?: { tests: number; depth: number }
+  /** Test files that load a changed file, and weren't seen to use what changed: not in `tests`. */
+  loaded?: number
   /** With `deploys=true`: the deployables the change ships in, those it edits first. */
   deploys?: {
     id: string

@@ -618,7 +618,7 @@ The answer stays under about 8 KB (40 KB with `detail`). When it leaves somethin
 | `base` | string | base revision (default: the base branch (see `gm` [The base branch](cli.md#the-base-branch))) |
 | `rev` | string | analyze this commit instead of the working tree; one that isn't checked out is traced through its own tree (`graph` says which) |
 | `path` | string | a folder of the checkout to look at, such as `../shop-fix` for a worktree you work in from elsewhere (default: the checkout the agent runs in) |
-| `depth` | integer | files to follow the change through, 1 to 6 (default: 2, and up to 5 while few tests are reached). `further` in the answer counts the tests past that and gives the `depth` that selects them |
+| `depth` | integer | files to follow the change through, 1 to 6 (default: 2, and up to 5 while few tests are reached). `further` in the answer counts the tests past that and gives the `depth` that selects them; without it, `loaded` says how many more tests load the changed code and weren't seen to use what changed |
 | `detail` | boolean | a longer answer: more files, symbols and tests |
 | `offset`, `limit` | integer | page through the selected tests |
 | `deploys` | boolean | also list the deployables the change ships in, as [`gm deploy --affected`](cli.md#gm-deploy) does (`deploys`, one line each) |

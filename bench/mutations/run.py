@@ -133,7 +133,7 @@ def selected(gm, cfg, r, work):
         sys.exit(f"{gm}: {p.stdout[-500:]}{p.stderr[-1500:]}")
     every, s = ran(cfg, r), j.get("selection") or {}
     if s.get("full_suite"):
-        return every, True, [], 0
+        return every, True, [], 0, 0
     got = set()
     for x in j.get("paths", []):
         got |= {f for f in every if f.startswith(x)} if x.endswith("/") else {x}
@@ -141,7 +141,7 @@ def selected(gm, cfg, r, work):
         for d in re.findall(r"\./[^\s'\"\\]*|(?<=\s)\.(?=\s|$)", " " + dirs):
             d = d.removeprefix("./") or "."
             got |= {f for f in every if (f.startswith(d[:-3]) if d.endswith("...") else str(Path(f).parent) == d)}
-    return got & every, False, j.get("unfollowed") or [], (j.get("further") or {}).get("tests", 0)
+    return got & every, False, j.get("unfollowed") or [], (j.get("further") or {}).get("tests", 0), j.get("loaded", 0)
 
 
 # ---- mutations: (path, line, what, new text) ----
@@ -263,8 +263,8 @@ def measure(cfg, r, work, gms, base, rec):
     git(r, "commit", "-qam", "mutated")
     try:
         for name, gm in gms.items():
-            got, full, unfollowed, further = selected(gm, cfg, r, work)
-            rec["arms"][name] = {"selected": len(got), "full": full, "missed": sorted(set(rec["failed"]) - got), "unfollowed": unfollowed, "further": further}
+            got, full, unfollowed, further, loaded = selected(gm, cfg, r, work)
+            rec["arms"][name] = {"selected": len(got), "full": full, "missed": sorted(set(rec["failed"]) - got), "unfollowed": unfollowed, "further": further, "loaded": loaded}
     finally:
         git(r, "reset", "-q", "--hard", base)
 
@@ -331,7 +331,7 @@ def report(work):
             print(f"| {path.stem} | {len(recs)} | {arm} | {failing - missed} of {failing} ({1 - missed / failing:.3f}) | {sum(bool(x['missed']) for x in xs)} "
                   f"| {statistics.median(x['selected'] for x in xs):g} | {sum(x['full'] for x in xs)} |")
             misses += [f"{arm} {x['repo']} {x['kind']} {x['path']}:{x['line']} {x['what']}: {len(x['arms'][arm]['missed'])} of {len(x['failed'])} "
-                       f"missed, {x['arms'][arm]['selected']} selected{', said it can’t tell' if x['arms'][arm]['unfollowed'] else ''}{', said more are further away' if x['arms'][arm].get('further') else ''}: "
+                       f"missed, {x['arms'][arm]['selected']} selected{', said it can’t tell' if x['arms'][arm]['unfollowed'] else ''}{', said more are further away' if x['arms'][arm].get('further') else ', said more load it' if x['arms'][arm].get('loaded') else ''}: "
                        f"{', '.join(x['arms'][arm]['missed'][:4])}" for x in recs if x["arms"][arm]["missed"]]
     print("\n" + "\n".join(misses))
 

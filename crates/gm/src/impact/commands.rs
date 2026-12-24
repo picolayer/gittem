@@ -57,6 +57,19 @@ impl ImpactReport {
         Some(format!("couldn't tell what uses {shown}{more}: run the tests that cover it yourself"))
     }
 
+    /// The tests that load the changed code and aren't selected, in words. Nothing when the whole
+    /// suite runs, or when tests further away are already said to be left out.
+    pub fn loaded_note(&self) -> Option<String> {
+        let silent = self.loaded == 0 || self.full_suite.is_some() || self.further.is_some();
+        (!silent).then(|| {
+            format!(
+                "{} more test file(s) load the changed code, and none was seen to use what changed: \
+                 the full suite tells for sure",
+                self.loaded
+            )
+        })
+    }
+
     /// Paths to hand a test runner: selected test files that exist (in the commit's tree, for a
     /// graph of one), with a changed non-root conftest.py standing for its whole directory.
     pub fn runnable_tests(&self, root: &Path) -> Vec<String> {

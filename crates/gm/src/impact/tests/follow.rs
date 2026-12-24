@@ -335,3 +335,41 @@ fn jest_is_given_paths_not_patterns() {
     let rep = r.analyze(None, true);
     assert_eq!(rep.commands, [r"npx playwright test 'app/\(shop\)/\[slug\]/title.test.js'"]);
 }
+
+/// A builder that a function returns: its users never name the builder's class. And a test that
+/// only loads the changed code is counted, not selected.
+#[test]
+fn a_method_is_followed_to_who_gets_the_object_from_a_function() {
+    let builder = |n: u32| {
+        format!(
+            "export class OrderBuilder {{\n  constructor(private x: number) {{}}\n  settle() {{\n    return this.x + {n};\n  }}\n}}\n"
+        )
+    };
+    let files = [
+        ("package.json", "{\"name\": \"@shop/orders\"}"),
+        ("packages/orders/package.json", "{\"name\": \"@shop/orders\"}"),
+        (
+            "packages/orders/index.ts",
+            "export * from './builder.js';\nexport * from './desk.js';\nexport * from './tax.js';\n",
+        ),
+        ("packages/orders/builder.ts", &builder(1)),
+        ("packages/orders/tax.ts", "export function taxOf(n: number) {\n  return n;\n}\n"),
+        (
+            "packages/orders/desk.ts",
+            "import { OrderBuilder } from './builder.js';\n\nexport class Desk {\n  static openOrder(x: number) {\n    return new OrderBuilder(x);\n  }\n}\n",
+        ),
+        (
+            "e2e/desk.spec.ts",
+            "import { Desk } from '@shop/orders';\ntest('it', () => {\n  Desk.openOrder(1).settle();\n});\n",
+        ),
+        (
+            "e2e/bank.spec.ts",
+            "import { taxOf } from '@shop/orders';\ntest('it', () => {\n  bank.settle(taxOf(1));\n});\n",
+        ),
+        ("e2e/alone.spec.ts", "test('it', () => {\n  bank.settle(2);\n});\n"),
+    ];
+    let (_r, rep) = Repo::after("maker", &files, &[("packages/orders/builder.ts", &builder(2))]);
+    assert_eq!(rep.tests, ["e2e/desk.spec.ts"], "{:?}", rep.reasons);
+    assert_eq!(rep.loaded, 1);
+    assert!(rep.loaded_note().unwrap().starts_with("1 more test file"));
+}

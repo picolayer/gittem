@@ -30,10 +30,22 @@ These are other people's test suites with the code broken on purpose. On macOS t
 
 No failing test file was selected before and missed after. In flask most of the code reaches most of the tests, and *after* selects the whole suite for 21 of 33 mutations.
 
+## Results, 2026-12-24: nest
+
+The same mutations, recorded again in a Linux VM without network. *Before* is the build of the table above, *after* follows a method to the code that gets the object from a function (`Test.createTestingModule(…).compile()`), and knows a workspace's packages by the names they are imported by (`@nestjs/common`).
+
+| Repository | Mutations | Failing test files selected, before | after | Files selected (median), before | after |
+|---|---|---|---|---|---|
+| nest | 33 | 539 of 2,477 (0.218) | 903 of 2,477 (0.365) | 25 | 33 |
+
+- **What gm says about a miss.** 21 mutations have one after the change. For 13 gm says that more tests are further away, and for 6 how many more test files load the changed code. The other 2 are an emptied fixture with one failing test that doesn't read it and passes when run again: nest's suite fails a test at random now and then, on unchanged code too, and the recording counts it.
+- **Fewer selected for four mutations**, by 1 to 5 failing files each: more tests are in reach now, so the change is followed less far, and gm says how many are left out.
+- **The others:** flask (0.977) and gin (1.000) are as before. For caddy, 29 mutations select the same tests with both builds; its suite wasn't run again. On 56 recent commits of hono, vite, vue-core, celery, preact, excalidraw and eShop, both builds select the same tests.
+
 What is still missed:
 
-- **nest: core code that every application runs.** A test starts an application with `Test.createTestingModule(...).compile()`, and the way from there to the broken code goes through objects that a factory returns and modules loaded by name, which names in the code don't show. For 6 of the 17 mutations with a miss gm says that more tests are further away, and for one that it can't tell; for the other 10 the answer doesn't say that anything is missing.
-- **nest: an import that doesn't load.** A swapped import in one exception class stops `@nestjs/common` from loading, and with it 425 test files. gm selects the tests of what the file defines.
+- **nest: an import that doesn't load.** A swapped import in one exception class stops `@nestjs/common` from loading, and with it 426 test files: three such mutations are 1,107 of the 1,574 misses. gm selects the tests of what the file defines, which fail too, and says that there are more. Selecting them all would run most of the suite for every changed import.
+- **nest: `websockets`.** Two mutations miss 158 failing test files each, of 179 and 176. gm says that more are further away.
 - **caddy: modules that register themselves.** An `init` that panics fails every package that imports the module for its registration only (`import _`), and `caddytest` with nearly every mutation.
 - **flask:** two methods that Jinja calls by itself, in 3 test files, and a settings file that a test opens by a path put together from parts. For the file, gm says that it can't tell.
 

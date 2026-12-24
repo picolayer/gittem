@@ -154,6 +154,9 @@ pub struct ImpactReport {
     /// Tests the change reaches past `depth`, which it was followed to: they aren't selected.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub further: Option<Further>,
+    /// Test files that load a changed file, directly or through others, and aren't selected: no
+    /// use of what changed was found, and a framework may still call it for them.
+    pub loaded: usize,
     /// The Go packages to test, by folder: those `commands` runs `go test` on.
     #[serde(skip)]
     pub go_packages: Vec<String>,
@@ -841,6 +844,11 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         })
         .collect();
     let run: BTreeSet<String> = tests.iter().filter(|t| runnable(t)).cloned().collect();
+    let loaded = follow
+        .loading(code_changed.iter().filter(|c| !c.test).map(|c| c.path.as_str()))
+        .into_iter()
+        .filter(|p| runnable(p) && !run.contains(*p))
+        .count();
     let ranked = why::rank(&run, &links, &changed, &changed_paths);
     let why_of = |t: &str| reasons.get(t).cloned().unwrap_or_default();
     let mut plan = commands_for(&run, &packages, &mut pk, &settings.commands, &why_of);
@@ -911,6 +919,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         uncovered,
         unfollowed,
         further,
+        loaded,
         go_packages,
         contract_links,
         deploys: None,

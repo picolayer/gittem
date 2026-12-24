@@ -4,8 +4,9 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 
-use crate::index::{CodeIndex, Sym};
+use crate::index::{CodeIndex, Placed, Sym};
 
 /// Whether `user` defines `name` itself at its top level: its uses of the name are of its own
 /// definition, not another file's.
@@ -17,13 +18,18 @@ pub(super) fn defines_own(idx: &CodeIndex, user: &str, name: &str) -> bool {
 /// uses the method.
 const MAX_HEIRS: usize = 500;
 
-/// The classes that extend a class, through others too, looked up once per analysis.
+/// Names related to a class, looked up once per analysis: the classes that extend it, through
+/// others too, and the functions that return one.
 #[derive(Default)]
-pub(super) struct Kin(RefCell<HashMap<String, std::rc::Rc<BTreeSet<String>>>>);
+pub(super) struct Kin {
+    heirs: RefCell<HashMap<String, Rc<BTreeSet<String>>>>,
+    makers: RefCell<HashMap<String, Rc<BTreeSet<String>>>>,
+}
 
 impl Kin {
     /// A method is called on an object: another file that uses it names its class or its module
-    /// (an import), or a class that inherits the method. Without any, the same name is another
+    /// (an import), a class that inherits the method, or a function that returns the object
+    /// (`Test.createTestingModule(…).compile()`). Without any, the same name is another
     /// object's (`row.status` isn't `Query.status`). `top`: `path` defines the name at its top
     /// level, so it isn't a method.
     pub(super) fn knows_owner(
@@ -44,10 +50,54 @@ impl Kin {
         classes.iter().any(|c| names(c))
             || (stem.len() >= 3 && names(stem))
             || classes.iter().any(|c| self.heirs(idx, c, idx.family_of(path)).iter().any(|h| names(h)))
+            || self.gets_one(idx, path, user, classes)
     }
 
-    pub(super) fn heirs(&self, idx: &CodeIndex, class: &str, family: Option<u8>) -> std::rc::Rc<BTreeSet<String>> {
-        if let Some(h) = self.0.borrow().get(class) {
+    /// Whether `user` names a function that returns one of `classes`, which `path` defines.
+    pub(super) fn gets_one(&self, idx: &CodeIndex, path: &str, user: &str, classes: &BTreeSet<&str>) -> bool {
+        let names = |m: &String| !idx.occurrence_lines(user, m).is_empty();
+        classes.iter().any(|c| self.makers(idx, c, idx.family_of(path)).iter().any(names))
+    }
+
+    /// The functions that return a `class`: their signature or a `return` says so. Not those with
+    /// a name so common that it says nothing (`create`).
+    fn makers(&self, idx: &CodeIndex, class: &str, family: Option<u8>) -> Rc<BTreeSet<String>> {
+        if let Some(m) = self.makers.borrow().get(class) {
+            return m.clone();
+        }
+        let mut found = BTreeSet::new();
+        for (file, _) in idx.files_using(class) {
+            if idx.family_of(file) != family {
+                continue;
+            }
+            let syms = idx.symbols_in(file);
+            let text = idx.file_content(file).unwrap_or_default();
+            let lines: Vec<&str> = text.lines().collect();
+            for (l, col) in idx.occurrences(file, class) {
+                let line = lines.get(l - 1).copied().unwrap_or("");
+                let (Some(before), Some(after)) = (line.get(..col - 1), line.get(col - 1 + class.len()..)) else {
+                    continue;
+                };
+                if !returns(before, after) {
+                    continue;
+                }
+                let holds = syms.iter().filter(|s| matches!(s.kind, "function" | "method") && s.holds(l));
+                if let Some(s) = holds.min_by_key(|s| s.lines().1 - s.lines().0)
+                    && super::users::followable(s.name)
+                    && s.name != "constructor"
+                    && idx.definitions_named(s.name) <= super::AMBIGUOUS_DEFS
+                {
+                    found.insert(s.name.to_string());
+                }
+            }
+        }
+        let found = Rc::new(found);
+        self.makers.borrow_mut().insert(class.to_string(), found.clone());
+        found
+    }
+
+    pub(super) fn heirs(&self, idx: &CodeIndex, class: &str, family: Option<u8>) -> Rc<BTreeSet<String>> {
+        if let Some(h) = self.heirs.borrow().get(class) {
             return h.clone();
         }
         let mut found = BTreeSet::new();
@@ -68,10 +118,22 @@ impl Kin {
                 }
             }
         }
-        let found = std::rc::Rc::new(found);
-        self.0.borrow_mut().insert(class.to_string(), found.clone());
+        let found = Rc::new(found);
+        self.heirs.borrow_mut().insert(class.to_string(), found.clone());
         found
     }
+}
+
+/// Whether a class with `before` and `after` it on its line is what a function returns:
+/// `): Order {`, `-> Order:`, `return new Order(`, `return Order(`.
+fn returns(before: &str, after: &str) -> bool {
+    let says = |at: &str| before.rsplit_once(at).is_some_and(|(_, t)| !t.contains(['(', '{', '=', ';']));
+    let made = match before.trim() {
+        "return new" => true,
+        "return" => after.starts_with(['(', '{']) || after.starts_with("::new("),
+        _ => false,
+    };
+    made || says("):") || says("->")
 }
 
 /// Whether the declaration of `s` names `base` after its own name: `class Square(Shape)`,
@@ -216,4 +278,31 @@ pub(super) fn loaders(
         }
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_says_what_is_returned() {
+        for (before, after) in [
+            ("  ): ", " {"),
+            ("  build(): Promise<", "> {"),
+            ("def build() -> ", ":"),
+            ("fn build() -> Result<", "> {"),
+            ("    return new ", "(this.x);"),
+            ("    return ", "(x)"),
+        ] {
+            assert!(returns(before, after), "{before}|{after}");
+        }
+        for (before, after) in [
+            ("  build(x: ", ") {"),
+            ("  run(): void { const x = new ", "()"),
+            ("    return ", ".all()"),
+            ("import { ", " } from './x'"),
+        ] {
+            assert!(!returns(before, after), "{before}|{after}");
+        }
+    }
 }

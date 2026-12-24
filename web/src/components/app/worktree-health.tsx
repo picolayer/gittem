@@ -244,6 +244,13 @@ function Reaches() {
               <code>gm test --affected --depth {r.further.depth}</code>.
             </span>
           )}
+          {!!r.loaded && !r.further && !r.full_suite && (
+            <span className="text-muted-foreground">
+              {r.loaded} more test file{r.loaded === 1 ? " loads" : "s load"}{" "}
+              the changed code, and none was seen to use what changed: the full
+              suite tells for sure.
+            </span>
+          )}
           {r.shortlist.tests.length > 0 && (
             <ul className="flex flex-col gap-0.5">
               {r.shortlist.tests.map((t) => (

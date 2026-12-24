@@ -105,6 +105,23 @@ impl<'a> Follow<'a> {
         })
     }
 
+    /// The files that load any of `paths` when they are imported: directly or through others.
+    /// Only for Python and JavaScript, where importing a file runs it.
+    pub(super) fn loading<'p>(&self, paths: impl Iterator<Item = &'p str>) -> BTreeSet<&'a str> {
+        let at: HashMap<&str, usize> = self.idx.files.iter().enumerate().map(|(i, f)| (f.path.as_str(), i)).collect();
+        let mut queue: Vec<usize> =
+            paths.filter(|p| p.ends_with(".py") || is_js(p)).filter_map(|p| at.get(p).copied()).collect();
+        let mut seen = BTreeSet::new();
+        while let Some(i) = queue.pop() {
+            for &by in &self.importers()[i] {
+                if seen.insert(by) {
+                    queue.push(by);
+                }
+            }
+        }
+        seen.into_iter().map(|i| self.idx.files[i].path.as_str()).collect()
+    }
+
     fn stars(&self) -> &[&'a str] {
         self.stars.get_or_init(|| {
             let any = |f: &&crate::index::FileEntry| {
@@ -183,7 +200,7 @@ impl<'a> Follow<'a> {
         let family = idx.family_of(path).or_else(|| crate::index::Lang::from_path(Path::new(path)).map(|l| l.family()));
         for (user, _) in idx.files_using(name) {
             if user != path
-                && (!common || deps.contains(user))
+                && (!common || deps.contains(user) || self.kin.gets_one(idx, path, user, &classes))
                 && (family.is_none() || idx.family_of(user) == family)
                 && !names::defines_own(idx, user, name)
                 && self.kin.knows_owner(idx, path, user, &classes, top)

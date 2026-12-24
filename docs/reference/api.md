@@ -253,6 +253,7 @@ type ImpactReport = {
   unfollowed: string[] // changes whose users couldn't be told, each with why: having no tests for them isn't an answer
   depth: number // how far the change was followed
   further?: { tests: number; depth: number } // test files past that, not in `tests`, and the depth that selects them
+  loaded: number // test files that load a changed Python, JavaScript or TypeScript file, directly or through others, and aren't in `tests`: no use of what changed was found
   vendored: string[] // changed files that aren't the project's own code
   contract_links: { from: string; to: string; via: string }[]
   duration_ms: number

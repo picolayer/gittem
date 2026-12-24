@@ -137,6 +137,10 @@ pub(super) fn changes_view(r: &Value, page: ChangesPage) -> Value {
         });
         if !r["further"].is_null() {
             v["further"] = r["further"].clone();
+        } else if let Some(n) = r["loaded"].as_u64().filter(|&n| n > 0 && r["full_suite"].is_null()) {
+            v["loaded"] = json!(format!(
+                "{n} more test files load the changed code, and none was seen to use what changed: the full suite tells for sure"
+            ));
         }
         for k in ["full_suite", "uncovered", "unfollowed", "vendored", "contract_links", "infrastructure"] {
             match &r[k] {
