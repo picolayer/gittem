@@ -284,4 +284,4 @@ gittem speaks the protocols agents and ADEs use, at their current versions.
 - **ACP (Agent Client Protocol)** for ADEs that drive agents ([§11.4](#114-ades-what-people-like-and-what-gittem-should-do-about-it-f4)).
 - **Agent-to-agent.** We evaluate A2A for the agent channel ([§7.6](03-agents-and-devices.md#76-team-fabric-and-agent-coordination-c6)). This is open question 14.
 
-The demo's `gm mcp` uses the 2025 stdio style. Upgrading it to the 2026-07-28 revision and adding the hub's HTTP endpoint is a stage 1 item.
+`gm mcp` speaks the 2026-07-28 revision and the 2025 ones over stdio. The hub's HTTP endpoint is a stage 1 item.

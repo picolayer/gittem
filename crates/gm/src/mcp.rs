@@ -5,6 +5,7 @@
 //! - `catalog`: every tool's description and parameters, and which ones are listed;
 //! - `dispatch`: one tool call by name;
 //! - `code` and `references`: code tools that read the agent's checkout;
+//! - `protocol`: the revisions of MCP it speaks;
 //! - `workdir`: notes, why, edit and context;
 //! - `views` and `change`: hub answers cut down for an agent;
 //! - `checkout`: the checkout the agent runs in;
@@ -22,6 +23,7 @@ mod code;
 mod dispatch;
 mod extensions;
 mod feedback;
+mod protocol;
 mod references;
 mod views;
 mod workdir;
@@ -32,6 +34,7 @@ pub use cli::{WaitFor, ci_cli, ci_report_cli, verified_cli, verify_record_cli, w
 use catalog::{help, listed, selected, takes_project};
 use checkout::{checkout_paths, local_root, project_holding, root_dir};
 use dispatch::call;
+use protocol::Era;
 
 pub struct McpArgs {
     pub hub: String,
@@ -259,6 +262,11 @@ fn enter_roots(result: &Value) {
     }
 }
 
+async fn send(out: &mut tokio::io::Stdout, message: &Value) -> std::io::Result<()> {
+    out.write_all(format!("{message}\n").as_bytes()).await?;
+    out.flush().await
+}
+
 pub async fn run(args: McpArgs) -> anyhow::Result<()> {
     // Whoever talks MCP is an agent; name it if we can tell which.
     let agent = crate::secrets::detect_agent().unwrap_or_else(|| "agent".into());
@@ -298,21 +306,23 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
         }
         if ask_roots && matches!(method, "notifications/initialized" | "notifications/roots/list_changed") {
             let ask = json!({ "jsonrpc": "2.0", "id": ROOTS_ID, "method": "roots/list" });
-            stdout.write_all(format!("{ask}\n").as_bytes()).await?;
-            stdout.flush().await?;
+            send(&mut stdout, &ask).await?;
         }
         let Some(id) = req.get("id").cloned() else { continue }; // notification
+        let era = match protocol::era(&req) {
+            Ok(era) => era,
+            Err(e) => {
+                send(&mut stdout, &protocol::response(Era::PerRequest, &id, Err(e))).await?;
+                continue;
+            }
+        };
         if method == "initialize" {
             ask_roots = args.repo.is_none() && req["params"]["capabilities"]["roots"].is_object();
         }
         let result = match method {
-            "initialize" => Ok(json!({
-                "protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
-                "capabilities": { "tools": {} },
-                "serverInfo": { "name": "gittem", "version": crate::VERSION },
-                "instructions": "gittem: code intelligence over the hub's projects, and jobs on the user's machines. Find code with explore, read_symbol and find_references before grepping, and call check_changes before finishing. If gittem is wrong, unhelpful or lacks something, say so with its feedback tool. Other tools (worktrees, conflicts, CI watches, team, services) are one call away through the gittem tool. Tools answer for the hub project that holds your checkout; pass `project` for another repository."
-            })),
-            "ping" => Ok(json!({})),
+            "initialize" => Ok(protocol::initialize(&req["params"])),
+            "server/discover" if era == Era::PerRequest => Ok(protocol::discover()),
+            "ping" if era == Era::Handshake => Ok(json!({})),
             "tools/list" => {
                 let mut tools = listed(&only);
                 // `--tools` with names lists those and nothing else.
@@ -353,9 +363,7 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
                     // Already an MCP result: images and all.
                     match r {
                         Ok(v) => {
-                            let resp = json!({ "jsonrpc": "2.0", "id": id, "result": v });
-                            stdout.write_all(format!("{resp}\n").as_bytes()).await?;
-                            stdout.flush().await?;
+                            send(&mut stdout, &protocol::response(era, &id, Ok(v))).await?;
                             continue;
                         }
                         Err(e) => Err(e),
@@ -392,12 +400,7 @@ pub async fn run(args: McpArgs) -> anyhow::Result<()> {
             }
             _ => Err(json!({ "code": -32601, "message": format!("method not found: {method}") })),
         };
-        let resp = match result {
-            Ok(r) => json!({ "jsonrpc": "2.0", "id": id, "result": r }),
-            Err(e) => json!({ "jsonrpc": "2.0", "id": id, "error": e }),
-        };
-        stdout.write_all(format!("{resp}\n").as_bytes()).await?;
-        stdout.flush().await?;
+        send(&mut stdout, &protocol::response(era, &id, result)).await?;
     }
     extensions::stop().await;
     Ok(())

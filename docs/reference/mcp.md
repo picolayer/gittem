@@ -2,6 +2,8 @@
 
 `gm mcp` is a stdio [MCP](https://modelcontextprotocol.io) server that gives a coding agent the hub's tools. It is a thin client: every tool calls the [hub API](api.md) and returns compact JSON shaped for an agent (grouped, truncated, with hints), not the raw API response.
 
+It speaks the protocol revisions `2024-11-05` to `2025-11-25`, which open with `initialize`, and `2026-07-28`, where each request says its version and `server/discover` lists what the server has. A client that asks for another version gets the newest `initialize` one, or, without a handshake, an error with the versions there are. The `2026-07-28` revision has no roots: the agent's repository is then the directory `gm mcp` runs in, or `--repo`.
+
 ```sh
 claude mcp add gittem -- gm mcp --hub http://127.0.0.1:7420 --token <token>
 ```
