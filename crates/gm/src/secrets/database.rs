@@ -162,10 +162,10 @@ fn from_url(name: &str, text: &str) -> Result<Database> {
     let host = url.host_str().filter(|h| one_host(h)).context("it names no single host")?;
     let password = url.password().filter(|p| !p.is_empty()).context("it has no password before the host")?;
     let user = decode(url.username())?;
-    if user.is_empty() || url.query_pairs().any(|(k, _)| ["password", "host", "user", "service"].contains(&&*k)) {
+    if user.is_empty() || parameters(&url).any(|(k, _, _)| ["password", "host", "user", "service"].contains(&&*k)) {
         bail!("its user, password and host have to be before the path, not in the query");
     }
-    let q = |n: &str| url.query_pairs().find(|(k, _)| k == n).map(|(_, v)| v.to_string());
+    let q = |n: &str| parameters(&url).find(|(k, _, _)| k == n).map(|(_, v, _)| v);
     let tls = match q("sslmode").or(q("ssl")).as_deref() {
         Some("disable" | "false") => Tls::Off,
         Some("require" | "true") => Tls::Require,
@@ -180,6 +180,16 @@ fn from_url(name: &str, text: &str) -> Result<Database> {
         tls,
         roots: q("sslrootcert").filter(|r| r != "system").map(PathBuf::from),
         vars: Vars::Url { names: vec![name.into()], url },
+    })
+}
+
+/// The parameters of a database URL: name, value, and the text of both. As libpq reads them, which
+/// is not as a web form: a `+` is a plus, and only `%20` a space.
+fn parameters(url: &Url) -> impl Iterator<Item = (String, String, &str)> {
+    let decode = |s: &str| percent_decode(s).unwrap_or_else(|| s.into());
+    url.query().unwrap_or_default().split('&').filter(|t| !t.is_empty()).map(move |t| {
+        let (k, v) = t.split_once('=').unwrap_or((t, ""));
+        (decode(k), decode(v), t)
     })
 }
 
@@ -240,18 +250,14 @@ impl Database {
                 }
                 // gm checks the server; its own certificate is made for this run.
                 let ours = ["sslrootcert", "channel_binding", "sslnegotiation", "sslcert", "sslkey"];
-                let kept: Vec<(String, String)> = url
-                    .query_pairs()
-                    .filter(|(k, _)| !ours.contains(&&**k))
-                    .map(|(k, v)| {
-                        let v = if k == "sslmode" && v.starts_with("verify") { "require".into() } else { v };
-                        (k.to_string(), v.to_string())
-                    })
+                // The others as they are written: encoding them again would change some.
+                let kept: Vec<&str> = parameters(url)
+                    .filter(|(k, _, _)| !ours.contains(&k.as_str()))
+                    .map(
+                        |(k, v, text)| if k == "sslmode" && v.starts_with("verify") { "sslmode=require" } else { text },
+                    )
                     .collect();
-                u.set_query(None);
-                if !kept.is_empty() {
-                    u.query_pairs_mut().extend_pairs(kept);
-                }
+                u.set_query((!kept.is_empty()).then(|| kept.join("&")).as_deref());
                 Ok(names.iter().map(|n| (n.clone(), plain(u.as_str()))).collect())
             }
         }

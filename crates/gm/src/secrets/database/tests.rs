@@ -40,6 +40,23 @@ fn urls_point_at_gm() {
     assert_eq!((&given["PLAIN"].value, given["OTHER"].value.as_str()), (ph, "x"));
 }
 
+/// libpq takes `%20` for a space and `+` for a plus, so neither may become the other.
+#[test]
+fn the_other_parameters_stay_as_written() {
+    let kept = "options=-c%20search_path%3Dbooks&application_name=a+b%2Bc&connect_timeout=3&flag";
+    let url = format!("postgres://app:p%40ss@db.example.com/shop?sslmode=verify-ca&{kept}&sslrootcert=/a+b/c%20d.pem");
+    let (found, _, _) = planned("    - { url: DATABASE_URL }\n", &[("DATABASE_URL", &url)]);
+    let given = found[0].variables(6000).unwrap().remove(0).1.value;
+    assert_eq!(given.split_once('?').unwrap().1, format!("sslmode=require&{kept}"));
+    assert_eq!(found[0].roots.as_deref(), Some(Path::new("/a+b/c d.pem")));
+    // A password in the query is refused, however its name is written.
+    let (found, notes, given) = planned(
+        "    - { url: DATABASE_URL }\n",
+        &[("DATABASE_URL", "postgres://app:p@db.example.com/shop?pass%77ord=x")],
+    );
+    assert!(found.is_empty() && given.is_empty() && notes.len() == 1, "{notes:?}");
+}
+
 #[test]
 fn what_gm_cant_stand_in_for_is_left_out() {
     let bad = [
