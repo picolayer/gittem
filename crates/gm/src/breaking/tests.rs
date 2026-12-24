@@ -353,6 +353,35 @@ fn protobuf_by_the_wire() {
         ["BREAK Loan.id number 1 is now `late`, of type bool instead of string"]
     );
     assert_eq!(loan("int32 days = 2", "int32 days = 8"), ["BREAK Loan.days number changed from 2 to 8"]);
+    // A field put in the middle, with the rest moved along; two that swapped; one taken out.
+    let order = |fields: &str| format!("syntax = \"proto3\"; package shop.v1; message Order {{ {fields} }}");
+    let old = order("string id = 1; string customer = 2; string note = 3;");
+    let shop = |fields: &str| of("shop.proto", &old, &order(fields));
+    assert_eq!(
+        shop("string id = 1; string sku = 2; string customer = 3; string note = 4;"),
+        [
+            "BREAK Order.customer number changed from 2 to 3, and 2 is now `sku`",
+            "BREAK Order.note number changed from 3 to 4, and 3 is now `customer`"
+        ]
+    );
+    assert_eq!(
+        shop("string id = 1; string note = 2; string customer = 3;"),
+        [
+            "BREAK Order.customer number changed from 2 to 3, and 2 is now `note`",
+            "BREAK Order.note number changed from 3 to 2, and 3 is now `customer`"
+        ]
+    );
+    assert_eq!(
+        shop("string id = 1; string note = 2;"),
+        [
+            "BREAK Order.customer removed, and its number 2 is now `note`, which was 3",
+            "BREAK Order.note number changed from 3 to 2"
+        ]
+    );
+    assert_eq!(
+        shop("string id = 1; string buyer = 2; string note = 3;"),
+        ["maybe Order.customer renamed to `buyer`: the same bytes, but another name in JSON and in code"]
+    );
     assert_eq!(loan("int32 days", "string days"), ["BREAK Loan.days type changed from int32 to string"]);
     assert_eq!(loan("int32 days", "int64 days"), ["maybe Loan.days type changed from int32 to int64"]);
     assert_eq!(loan("repeated string isbn", "string isbn"), ["BREAK Loan.isbn is no longer repeated"]);

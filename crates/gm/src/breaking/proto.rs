@@ -427,9 +427,11 @@ pub fn compare(files: &[File]) -> Vec<Change> {
             for (n, x) in &m.fields {
                 let at = format!("{at}.{}", x.name);
                 let find = || Find::Words { owner: last(name).to_string(), name: x.name.clone() };
+                let at_name =
+                    |f: &BTreeMap<i64, Field>, name: &str| f.iter().find(|(_, y)| y.name == name).map(|(k, _)| *k);
+                let moved = at_name(&now.fields, &x.name).filter(|k| k != n);
                 let Some(y) = now.fields.get(n) else {
-                    let moved = now.fields.iter().find(|(k, y)| y.name == x.name && !m.fields.contains_key(*k));
-                    let (what, level, fix) = if let Some((k, _)) = moved {
+                    let (what, level, fix) = if let Some(k) = moved {
                         (format!("number changed from {n} to {k}"), Level::Breaking, format!("keep number {n}"))
                     } else if now.kept.has(*n) {
                         let what =
@@ -446,6 +448,20 @@ pub fn compare(files: &[File]) -> Vec<Change> {
                     say(at, line(now.line), what, level, Side::Both, &fix, find());
                     continue;
                 };
+                // Its number taken by another field is no rename: readers built before the change
+                // get that field's value under this name.
+                if let Some(k) = moved {
+                    let what = format!("number changed from {n} to {k}, and {n} is now `{}`", y.name);
+                    let fix = format!("keep number {n}, and give `{}` one that was never used", y.name);
+                    say(at, line(y.line), what, Level::Breaking, Side::Both, &fix, find());
+                    continue;
+                }
+                if let Some(k) = at_name(&m.fields, &y.name).filter(|k| k != n) {
+                    let what = format!("removed, and its number {n} is now `{}`, which was {k}", y.name);
+                    let fix = format!("keep `{}` at {k}, and reserve {n}", y.name);
+                    say(at, line(y.line), what, Level::Breaking, Side::Both, &fix, find());
+                    continue;
+                }
                 let kind = all.types(&x.ty, &y.ty);
                 if x.name != y.name && kind == Some(Level::Breaking) {
                     let what = format!("number {n} is now `{}`, of type {} instead of {}", y.name, y.ty, x.ty);
