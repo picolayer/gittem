@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use super::env::scope;
 use super::redact::Redactor;
 use super::store::{Item, open, seal};
-use super::sync::{Place, names_other_stage, place};
+use super::sync::{Place, Read, fill, names_other_stage, place, plan};
 use super::*;
 
 /// Agents read the policy as merged on origin, whether or not the clone knows origin/HEAD
@@ -327,6 +327,76 @@ fn a_policy_with_a_broken_rule_is_refused() {
         assert!(why(&format!("agents: {{ {rule} }}")).contains(&format!("agents.{key}")), "{rule}");
     }
     assert!(why("personal: [{ match: '^{STAGE}_(' }]").contains("personal"));
+}
+
+fn listed(names: &[&str]) -> Vec<(String, BTreeMap<String, String>)> {
+    names.iter().map(|n| (n.to_string(), BTreeMap::new())).collect()
+}
+
+/// `API_KEY` for every stage and `DEVELOPMENT_API_KEY` beside it: the stage's own is used,
+/// whichever the source lists first.
+#[test]
+fn the_more_specific_secret_wins_in_any_order() {
+    let mut p = policy();
+    p.cross_stage = serde_yaml_ng::from_str("development: [{ from: test, name: HOST, as: API_KEY }]").unwrap();
+    let mut names = vec![
+        "API_KEY",
+        "DEVELOPMENT_API_KEY",
+        "TEST_HOST",
+        "DB_ADMIN_EMPLOYEE_PASSWORD",
+        "DEVELOPMENT_DB_ADMIN_PASSWORD_ana_example_com",
+    ];
+    for _ in 0..names.len() {
+        names.rotate_left(1);
+        for order in [names.clone(), names.iter().rev().copied().collect()] {
+            let plan = plan(&p, "development", &listed(&order), Some("ana_example_com"), false);
+            assert_eq!(plan.keep["API_KEY"].from, "DEVELOPMENT_API_KEY", "{order:?}");
+            assert_eq!(plan.keep["DB_ADMIN_EMPLOYEE_PASSWORD"].kind, "personal", "{order:?}");
+            let hidden: Vec<&str> = plan.hidden.iter().map(|h| h.instead_of.as_str()).collect();
+            assert_eq!(hidden, ["API_KEY", "TEST_HOST", "DB_ADMIN_EMPLOYEE_PASSWORD"], "{order:?}");
+        }
+    }
+    let alone = plan(&p, "production", &listed(&names), None, false);
+    assert_eq!((alone.keep["API_KEY"].from.as_str(), alone.hidden.len()), ("API_KEY", 0));
+}
+
+/// A sync that can't read a secret leaves the value it had, with its date.
+#[test]
+fn a_failed_read_keeps_the_working_copy() {
+    let p = policy();
+    let old: BTreeMap<String, Item> = [
+        ("API_KEY", synced("API_KEY", "old-1")),
+        ("MAIL_KEY", synced("MAIL_KEY", "old-2")),
+        ("GONE", synced("GONE", "old-3")),
+        ("EMPTY", synced("EMPTY", "old-4")),
+        ("MINE", Item { value: "m".into(), from: "local".into(), kind: "local".into() }),
+    ]
+    .map(|(k, i)| (k.to_string(), i))
+    .into();
+    let names = ["DEVELOPMENT_API_KEY", "API_KEY", "DEVELOPMENT_MAIL_KEY", "DEVELOPMENT_NEW_KEY", "DEVELOPMENT_EMPTY"];
+    let plan = plan(&p, "development", &listed(&names), None, false);
+    let failed = || Read::Failed("throttled".into());
+    let read = [
+        ("DEVELOPMENT_API_KEY", failed()),
+        ("DEVELOPMENT_MAIL_KEY", Read::Value("new-2".into())),
+        ("DEVELOPMENT_NEW_KEY", failed()),
+        ("DEVELOPMENT_EMPTY", Read::NoText),
+    ]
+    .map(|(k, r)| (k.to_string(), r))
+    .into();
+    let mut last = super::store::Meta { synced_at: Some(5), ..Default::default() };
+    let new = fill(&plan, &read, old.clone(), &last, None);
+    let values: Vec<(&str, &str)> = new.items.iter().map(|(k, i)| (k.as_str(), i.value.as_str())).collect();
+    // GONE isn't listed any more. API_KEY isn't the shared one, which could be another account's.
+    assert_eq!(values, [("API_KEY", "old-1"), ("MAIL_KEY", "new-2"), ("MINE", "m")]);
+    assert_eq!(new.failed.keys().collect::<Vec<_>>(), ["DEVELOPMENT_API_KEY", "DEVELOPMENT_NEW_KEY"]);
+    assert_eq!(new.kept, [("DEVELOPMENT_API_KEY".to_string(), Some(5))].into());
+    assert!(new.no_text.contains("DEVELOPMENT_EMPTY"));
+    // After a second failure it still has the date it was read.
+    (last.synced_at, last.kept) = (Some(9), new.kept);
+    let again = fill(&plan, &read, new.items, &last, None);
+    assert_eq!(again.kept, [("DEVELOPMENT_API_KEY".to_string(), Some(5))].into());
+    assert_eq!(again.items["API_KEY"].value, "old-1");
 }
 
 /// The same value inside a URL or JSON is written differently there.

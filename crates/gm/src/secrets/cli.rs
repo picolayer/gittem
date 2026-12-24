@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use super::audit::audit;
 use super::env::{Given, env_for};
 use super::store::{Item, Meta, read_items, write_items};
-use super::sync::{sync, sync_opts};
+use super::sync::{SyncReport, sync, sync_opts};
 use super::{
     Every, POLICY, Policy, PolicyFrom, decide, detect_agent, dir, hash, keystore, load_policy, read_audit, read_meta,
     requests,
@@ -124,38 +124,33 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
             }
             if dry_run {
                 for r in sync_opts(root, &p, &stages, detect_agent(), true).await? {
-                    let skipped: Vec<String> = r.skipped.iter().map(|(k, n)| format!("{n} {k}")).collect();
-                    println!("{}: would get {} names (skipped: {})", r.stage, r.synced, skipped.join(", "));
+                    println!("{}: would get {} names (skipped: {})", r.stage, r.synced, skipped(&r));
                     for n in &r.names {
                         println!("  {n}");
                     }
-                    print_look_alikes(&r);
+                    print_remarks(&r);
                 }
                 return Ok(0);
             }
+            let mut code = 0;
             for r in sync(root, &p, &stages, detect_agent()).await? {
-                let skipped: Vec<String> = r.skipped.iter().map(|(k, n)| format!("{n} {k}")).collect();
-                println!(
-                    "✓ {}: {} secrets synced in {:.1}s (skipped: {})",
-                    r.stage,
-                    r.synced,
-                    r.ms as f64 / 1000.0,
-                    if skipped.is_empty() { "none".into() } else { skipped.join(", ") }
-                );
-                print_look_alikes(&r);
-                if !r.failed.is_empty() {
-                    println!(
-                        "· {} couldn't be read (no access?): {}",
-                        r.failed.len(),
-                        r.failed.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
-                    );
+                let secs = r.ms as f64 / 1000.0;
+                if r.failed.is_empty() {
+                    println!("✓ {}: {} secrets synced in {secs:.1}s (skipped: {})", r.stage, r.synced, skipped(&r));
+                } else {
+                    code = 1;
+                    print_failed(&r);
+                }
+                print_remarks(&r);
+                if !r.no_text.is_empty() {
+                    println!("· no text value in the source, so left out: {}", some(&r.no_text));
                 }
             }
             println!(
                 "Run commands with them: gm run -- <command>   (stored encrypted, key in the {})",
                 keystore().replace('-', " ")
             );
-            Ok(0)
+            Ok(code)
         }
         Cmd::List { stage, json } => {
             let (p, from) = load_policy(root, false)?;
@@ -192,6 +187,7 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
                             m.synced_at.map(crate::sysdetect::fmt_ms_date).unwrap_or_else(|| "never".into()),
                             kinds.join(", ")
                         );
+                        print_kept(&m.kept);
                         let names: Vec<&String> = m.names.keys().collect();
                         for chunk in names.chunks(4) {
                             println!("  {}", chunk.iter().map(|n| format!("{n:<34}")).collect::<String>().trim_end());
@@ -332,14 +328,58 @@ pub async fn cli(root: &Path, cmd: Cmd) -> Result<i32> {
     }
 }
 
-/// Shared secrets named after another stage: a person decides whether they belong here.
-fn print_look_alikes(r: &super::sync::SyncReport) {
+fn skipped(r: &SyncReport) -> String {
+    let each: Vec<String> = r.skipped.iter().map(|(k, n)| format!("{n} {k}")).collect();
+    if each.is_empty() { "none".into() } else { each.join(", ") }
+}
+
+/// The first few names, and how many more.
+fn some(names: &[String]) -> String {
+    let more = names.len().saturating_sub(8);
+    let first = names.iter().take(8).cloned().collect::<Vec<_>>().join(", ");
+    if more > 0 { format!("{first} and {more} more") } else { first }
+}
+
+/// A sync that couldn't read everything: what the source said, and what is still here.
+fn print_failed(r: &SyncReport) {
+    println!("✗ {}: {} secret(s) couldn't be read (skipped: {})", r.stage, r.failed.len(), skipped(r));
+    let mut why: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (n, e) in &r.failed {
+        why.entry(e).or_default().push(n.clone());
+    }
+    for (e, names) in why.iter().take(3) {
+        println!("  {}: {}", some(names), visible(e));
+    }
+    if why.len() > 3 {
+        println!("  and {} other error(s)", why.len() - 3);
+    }
+    print_kept(&r.kept);
+    let gone: Vec<String> = r.failed.iter().map(|f| f.0.clone()).filter(|n| !r.kept.contains_key(n)).collect();
+    if !gone.is_empty() {
+        println!("· not on this machine: {}", some(&gone));
+    }
+}
+
+/// Values from an earlier sync, by when they were read.
+fn print_kept(kept: &BTreeMap<String, Option<u64>>) {
+    let mut by: BTreeMap<Option<u64>, Vec<String>> = BTreeMap::new();
+    for (n, at) in kept {
+        by.entry(*at).or_default().push(n.clone());
+    }
+    for (at, names) in by {
+        let when = at.map_or_else(|| "earlier".into(), crate::sysdetect::fmt_ms_date);
+        println!("· still the value read {when}: {}", some(&names));
+    }
+}
+
+/// What a person should look at, though nothing went wrong.
+fn print_remarks(r: &SyncReport) {
     let n = &r.look_like_other_stage;
     if !n.is_empty() {
-        println!(
-            "· shared with every stage, though another stage's name is in the middle: {}{}",
-            n.iter().take(8).cloned().collect::<Vec<_>>().join(", "),
-            if n.len() > 8 { format!(" and {} more", n.len() - 8) } else { String::new() }
-        );
+        println!("· shared with every stage, though another stage's name is in the middle: {}", some(n));
+    }
+    let two: Vec<String> = r.hidden.iter().map(|h| format!("{} is {}, not {}", h.name, h.used, h.instead_of)).collect();
+    if !two.is_empty() {
+        println!("· two secrets for one name: {}", some(&two));
     }
 }

@@ -986,6 +986,8 @@ $ gm secrets sync
 Run commands with them: gm run -- <command>   (stored encrypted, key in the keychain)
 ```
 
+When the source lists a secret but reading it fails, `sync` prints the source's error, keeps the value from the last sync that read it, with its date, and exits with 1. `list` shows such values too. A secret the source no longer lists goes. Of two secrets with the same name in a stage, the more specific is used: one person's own, then the stage's, then the shared one. `sync` and `sync --dry-run` name those left out.
+
 ## `gm run`
 
 Run a command with the project's secrets as environment variables: the stage's set, or an app's set when run inside that app's folder. The exit code is the command's.

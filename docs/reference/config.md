@@ -634,7 +634,7 @@ The secrets policy: where secrets come from, how their names map to variables, a
 | `stages` | list | none | Stages (environments) the source holds |
 | `default_stage` | string | the first stage, else `development` | The stage used when none is given |
 | `naming.stage_prefix` | bool | `true` | `STAGE_NAME` belongs to that stage and is used as `NAME` |
-| `naming.shared` | bool | `true` | Names without any stage's prefix go to every stage |
+| `naming.shared` | bool | `true` | Names without any stage's prefix go to every stage. With both `API_KEY` and `DEVELOPMENT_API_KEY`, development uses its own; `gm secrets sync` names the one it leaves out |
 | `skip_tags` | map of tag to value | none | Secrets with any of these tags sync only in CI (`CI` is `true` or `1`, or `GITHUB_ACTIONS` is set), never to laptops |
 | `personal` | list of `{match, as}` | none | Secrets that belong to one person; only the caller's own are fetched. `match` is a regular expression over the secret name, with `{STAGE}` for the stage in capitals and a group `user` for whose it is. `as` names the caller's own copy, with `{group}` filled from the match |
 | `cross_stage` | map of stage to list of `{from, name, as}` | none | Another stage's secret under a name of its own. All three keys are required |

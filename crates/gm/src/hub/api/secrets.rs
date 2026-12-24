@@ -51,7 +51,13 @@ pub(super) async fn secrets_sync(
     match crate::secrets::sync(&root, &policy, std::slice::from_ref(&stage), agent).await {
         Ok(r) => Json(serde_json::json!(
             r.iter()
-                .map(|r| serde_json::json!({ "stage": r.stage, "synced": r.synced, "failed": r.failed, "ms": r.ms }))
+                .map(|r| {
+                    let failed: Vec<&String> = r.failed.iter().map(|f| &f.0).chain(&r.no_text).collect();
+                    let error = r.failed.first().map(|f| &f.1);
+                    serde_json::json!({
+                        "stage": r.stage, "synced": r.synced, "failed": failed, "error": error, "kept": r.kept, "ms": r.ms,
+                    })
+                })
                 .collect::<Vec<_>>()
         ))
         .into_response(),

@@ -113,6 +113,18 @@ pub async fn run(a: UpArgs) -> anyhow::Result<()> {
                 }
                 let stage = p.default_stage();
                 match crate::secrets::sync(&root, &p, std::slice::from_ref(&stage), agent).await {
+                    Ok(r) if r.iter().any(|r| !r.failed.is_empty()) => {
+                        for r in &r {
+                            let why = r.failed.first().map_or("", |f| &f.1);
+                            let (failed, kept) = (r.failed.len(), r.kept.len());
+                            step(
+                                false,
+                                &format!(
+                                    "secrets: {failed} {stage} secrets couldn't be read ({why}), and {kept} of them keep their value from an earlier sync. Try again with gm secrets sync"
+                                ),
+                            );
+                        }
+                    }
                     Ok(r) => step(
                         true,
                         &format!(

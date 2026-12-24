@@ -25,6 +25,8 @@ For an agent, it is the same `gm run`. The `secrets` MCP tool tells it which nam
 
 The store belongs to the repository, not the folder: every checkout and worktree of it uses one sync. A checkout without the policy file still shows the synced names on the Secrets page.
 
+A sync that can't read a secret (the network drops, your sign-in expires) keeps the value it had. It says which ones and from when, and exits with 1, so a script notices.
+
 The page shows what agents get under the policy they work under: the reviewed one, or a copy you trusted. When `[secrets]` in the checkout's own `gittem.toml` says something else, the page names the sections that differ.
 
 ## Programs that only read a file
@@ -113,6 +115,8 @@ databases = [{ url = "DATABASE_URL" }] # gm logs in to these, so the password is
 approve = [{ name = "PROD_DATABASE_URL", every = "run" }] # left out until a person says yes
 commands = [] # if set: the only commands agents may run with secrets (globs)
 ```
+
+Two secrets can end up with one name in a stage: `API_KEY` for every stage and `DEVELOPMENT_API_KEY` for development. The stage's own is used, and `gm secrets sync` names the one it leaves out.
 
 gm refuses a policy with a key it doesn't know under `agents`, or a pattern that isn't one, rather than run without that rule.
 

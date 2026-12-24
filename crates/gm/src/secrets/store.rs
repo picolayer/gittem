@@ -51,7 +51,11 @@ pub struct Meta {
     pub source: String,
     pub names: BTreeMap<String, NameMeta>,
     pub skipped: Vec<String>,
+    /// Secrets the last sync couldn't read.
     pub failed: Vec<String>,
+    /// Those of them whose value is from an earlier sync, with when that read it.
+    #[serde(default)]
+    pub kept: BTreeMap<String, Option<u64>>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

@@ -7,7 +7,7 @@ use std::path::Path;
 use super::Policy;
 use super::agent::in_ci;
 use super::audit::audit;
-use super::store::{Item, Meta, read_items, write_items};
+use super::store::{Item, Meta, read_items, read_meta, write_items};
 use crate::sysdetect::now_ms;
 use anyhow::{Result, anyhow, bail};
 
@@ -126,11 +126,152 @@ pub struct SyncReport {
     pub stage: String,
     /// Shared names with another stage's name inside them.
     pub look_like_other_stage: Vec<String>,
+    /// Secrets not used, because another gives the same variable.
+    pub hidden: Vec<Hidden>,
     pub synced: usize,
-    pub failed: Vec<String>,
+    /// Secrets that couldn't be read, with the store's own error.
+    pub failed: Vec<(String, String)>,
+    /// Those of them whose value is still here from an earlier sync, with when it was read.
+    pub kept: BTreeMap<String, Option<u64>>,
+    /// Secrets that have no text in the store, so there is nothing to give a command.
+    pub no_text: Vec<String>,
     pub skipped: BTreeMap<&'static str, usize>,
     pub ms: u128,
     pub names: Vec<String>,
+}
+
+/// What one stage takes, decided before any value is read.
+#[derive(Debug, Default)]
+pub(super) struct Plan {
+    /// By the name a command sees.
+    pub keep: BTreeMap<String, Wanted>,
+    pub hidden: Vec<Hidden>,
+    pub skipped: BTreeMap<&'static str, usize>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Wanted {
+    /// The secret's name in the source.
+    pub from: String,
+    pub kind: &'static str,
+    alias: bool,
+}
+
+/// Two secrets for the variable `name`: `used` is the one a command gets.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hidden {
+    pub name: String,
+    pub used: String,
+    pub instead_of: String,
+}
+
+impl Wanted {
+    /// Which of two secrets with one name is used: the more specific. A stage's own comes before
+    /// one that every stage shares.
+    fn strength(&self) -> u8 {
+        match self.kind {
+            "personal" if self.alias => 4,
+            "personal" => 3,
+            "stage" => 2,
+            "shared" => 1,
+            _ => 0,
+        }
+    }
+}
+
+/// Which secrets `stage` takes of the ones `listed`, whatever order they are listed in.
+pub(super) fn plan(
+    p: &Policy,
+    stage: &str,
+    listed: &[(String, BTreeMap<String, String>)],
+    user: Option<&str>,
+    ci: bool,
+) -> Plan {
+    let mut out = Plan::default();
+    let mut found: Vec<(String, Wanted)> = Vec::new();
+    for (n, tags) in listed {
+        match place(p, stage, n, tags, user, ci) {
+            Place::Keep { name, kind, alias } => {
+                let named = |alias| Wanted { from: n.clone(), kind, alias };
+                found.extend(alias.map(|a| (a, named(true))));
+                found.push((name, named(false)));
+            }
+            Place::Skip(why) => *out.skipped.entry(why).or_insert(0) += 1,
+        }
+    }
+    for c in p.cross_stage.get(stage).into_iter().flatten() {
+        let from = format!("{}_{}", c.from.to_uppercase(), c.name);
+        if listed.iter().any(|(n, _)| *n == from) {
+            found.push((c.alias.clone(), Wanted { from, kind: "cross", alias: true }));
+        }
+    }
+    // Strongest first, and by name between equals.
+    found.sort_by(|(_, a), (_, b)| b.strength().cmp(&a.strength()).then_with(|| a.from.cmp(&b.from)));
+    for (name, w) in found {
+        match out.keep.get(&name) {
+            Some(used) if used.from != w.from => {
+                out.hidden.push(Hidden { name, used: used.from.clone(), instead_of: w.from });
+            }
+            Some(_) => {}
+            None => drop(out.keep.insert(name, w)),
+        }
+    }
+    out.hidden.sort_by(|a, b| (&a.name, &a.instead_of).cmp(&(&b.name, &b.instead_of)));
+    out
+}
+
+/// What reading a secret gave.
+pub(super) enum Read {
+    Value(String),
+    /// The store says there is none, or none that is text.
+    NoText,
+    Failed(String),
+}
+
+/// A stage's new content.
+#[derive(Default)]
+pub(super) struct Filled {
+    pub items: BTreeMap<String, Item>,
+    pub failed: BTreeMap<String, String>,
+    pub kept: BTreeMap<String, Option<u64>>,
+    pub no_text: BTreeSet<String>,
+}
+
+/// The values for a plan. A secret that is listed and couldn't be read keeps the value it had: a
+/// dropped connection must not take a working copy away. One that isn't listed any more goes.
+pub(super) fn fill(
+    plan: &Plan,
+    read: &BTreeMap<String, Read>,
+    old: BTreeMap<String, Item>,
+    last: &Meta,
+    plain: Option<&BTreeMap<String, String>>,
+) -> Filled {
+    let mut out = Filled::default();
+    for (name, w) in &plan.keep {
+        let value = match read.get(&w.from) {
+            Some(Read::Value(v)) => v.clone(),
+            Some(Read::NoText) => {
+                out.no_text.insert(w.from.clone());
+                continue;
+            }
+            r => {
+                let why = if let Some(Read::Failed(e)) = r { e.clone() } else { "it wasn't read".into() };
+                out.failed.insert(w.from.clone(), why);
+                let had = old.values().find(|i| i.from == w.from && !matches!(i.kind.as_str(), "local" | "value"));
+                let Some(had) = had else { continue };
+                let at = last.kept.get(&w.from).copied().unwrap_or(last.synced_at);
+                out.kept.insert(w.from.clone(), at);
+                had.value.clone()
+            }
+        };
+        out.items.insert(name.clone(), Item { value, from: w.from.clone(), kind: w.kind.into() });
+    }
+    // Set by a person on this machine.
+    out.items.extend(old.into_iter().filter(|(_, i)| i.kind == "local"));
+    for (k, v) in plain.into_iter().flatten() {
+        out.items.insert(k.clone(), Item { value: v.clone(), from: "policy".into(), kind: "value".into() });
+    }
+    out
 }
 
 async fn aws_conf(p: &Policy) -> aws_config::SdkConfig {
@@ -210,114 +351,77 @@ pub async fn sync_opts(
             listed.push((n.to_string(), tags));
         }
     }
-    // What each stage takes, then one read per distinct secret.
-    /// What one stage takes: (secret, name in the stage, kind, also named) per secret, and the
-    /// secrets left out with why.
-    struct Plan {
-        stage: String,
-        keep: Vec<(String, String, &'static str, Option<String>)>,
-        skipped: BTreeMap<&'static str, usize>,
-    }
-    let mut plans: Vec<Plan> = Vec::new();
-    let mut wanted: BTreeSet<String> = BTreeSet::new();
-    for stage in stages {
-        let mut keep = Vec::new();
-        let mut skipped = BTreeMap::new();
-        for (n, tags) in &listed {
-            match place(p, stage, n, tags, user.as_deref(), ci) {
-                Place::Keep { name, kind, alias } => {
-                    wanted.insert(n.clone());
-                    keep.push((n.clone(), name, kind, alias));
-                }
-                Place::Skip(why) => *skipped.entry(why).or_insert(0) += 1,
-            }
+    let plans: Vec<(&String, Plan)> = stages.iter().map(|s| (s, plan(p, s, &listed, user.as_deref(), ci))).collect();
+    let report = |stage: &str, plan: &Plan, names: Vec<String>| {
+        let shared: BTreeSet<&String> = plan.keep.values().filter(|w| w.kind == "shared").map(|w| &w.from).collect();
+        SyncReport {
+            stage: stage.into(),
+            look_like_other_stage: shared.into_iter().filter(|n| names_other_stage(p, stage, n)).cloned().collect(),
+            hidden: plan.hidden.clone(),
+            synced: names.len(),
+            failed: Vec::new(),
+            kept: BTreeMap::new(),
+            no_text: Vec::new(),
+            skipped: plan.skipped.clone(),
+            ms: started.elapsed().as_millis(),
+            names,
         }
-        for c in p.cross_stage.get(stage).into_iter().flatten() {
-            let src = format!("{}_{}", c.from.to_uppercase(), c.name);
-            if listed.iter().any(|(n, _)| *n == src) {
-                wanted.insert(src.clone());
-                keep.push((src, c.alias.clone(), "cross", None));
-            }
-        }
-        plans.push(Plan { stage: stage.clone(), keep, skipped });
-    }
-    let look_alikes = |stage: &str, keep: &[(String, String, &'static str, Option<String>)]| -> Vec<String> {
-        let shared = keep.iter().filter(|k| k.2 == "shared").map(|k| k.0.clone());
-        shared.filter(|n| names_other_stage(p, stage, n)).collect()
     };
     if dry {
-        return Ok(plans
-            .into_iter()
-            .map(|Plan { stage, keep, skipped }| {
-                let mut names: Vec<String> =
-                    keep.iter().flat_map(|(_, n, _, a)| std::iter::once(n.clone()).chain(a.clone())).collect();
-                names.extend(p.values.get(&stage).into_iter().flatten().map(|(k, _)| k.clone()));
-                names.sort();
-                names.dedup();
-                SyncReport {
-                    look_like_other_stage: look_alikes(&stage, &keep),
-                    stage,
-                    synced: names.len(),
-                    failed: Vec::new(),
-                    skipped,
-                    ms: started.elapsed().as_millis(),
-                    names,
-                }
-            })
-            .collect());
+        let names = |stage: &str, plan: &Plan| {
+            let plain = p.values.get(stage).into_iter().flat_map(|v| v.keys());
+            plan.keep.keys().chain(plain).collect::<BTreeSet<_>>().into_iter().cloned().collect()
+        };
+        return Ok(plans.iter().map(|(s, plan)| report(s, plan, names(s, plan))).collect());
     }
+    // One read per distinct secret. The SDK tries again after a throttled or dropped request.
+    let wanted: BTreeSet<String> = plans.iter().flat_map(|(_, p)| p.keep.values().map(|w| w.from.clone())).collect();
     use futures_util::StreamExt;
     let reads = futures_util::stream::iter(wanted.into_iter().map(|n| {
         let sm = sm.clone();
         async move {
             let r = sm.get_secret_value().secret_id(&n).send().await;
-            (n, r.ok().and_then(|o| o.secret_string().map(str::to_string)))
+            let r = match r {
+                Ok(o) => o.secret_string().map_or(Read::NoText, |v| Read::Value(v.to_string())),
+                Err(e) if e.as_service_error().is_some_and(|e| e.is_resource_not_found_exception()) => Read::NoText,
+                Err(e) => Read::Failed(aws_err(&e)),
+            };
+            (n, r)
         }
     }))
     .buffer_unordered(24)
     .collect::<Vec<_>>()
     .await;
-    let values: BTreeMap<String, Option<String>> = reads.into_iter().collect();
+    let read: BTreeMap<String, Read> = reads.into_iter().collect();
 
     let mut out = Vec::new();
-    for Plan { stage, keep, skipped } in plans {
-        let old = read_items(root, &stage).unwrap_or_default();
-        let mut items: BTreeMap<String, Item> = old.into_iter().filter(|(_, i)| i.kind == "local").collect();
-        let mut failed = Vec::new();
-        let look_like_other_stage = look_alikes(&stage, &keep);
-        for (src, name, kind, alias) in keep {
-            match values.get(&src).cloned().flatten() {
-                Some(v) => {
-                    if let Some(a) = alias {
-                        items.insert(a, Item { value: v.clone(), from: src.clone(), kind: kind.into() });
-                    }
-                    items.entry(name).or_insert(Item { value: v, from: src, kind: kind.into() });
-                }
-                None => failed.push(src),
-            }
-        }
-        for (k, v) in p.values.get(&stage).into_iter().flatten() {
-            items.insert(k.clone(), Item { value: v.clone(), from: "policy".into(), kind: "value".into() });
-        }
-        let n = items.len();
+    for (stage, plan) in &plans {
+        let last = read_meta(root, stage).unwrap_or_default();
+        let old = read_items(root, stage).unwrap_or_default();
+        let new = fill(plan, &read, old, &last, p.values.get(*stage));
+        let n = new.items.len();
+        let any = plan.keep.values().any(|w| matches!(read.get(&w.from), Some(Read::Value(_))));
         let meta = Meta {
-            stage: stage.clone(),
-            synced_at: Some(now_ms()),
+            stage: stage.to_string(),
+            // When nothing could be read, the last sync is still the earlier one.
+            synced_at: if any || new.failed.is_empty() { Some(now_ms()) } else { last.synced_at },
             source: p.source.kind.clone(),
             names: BTreeMap::new(),
             skipped: Vec::new(),
-            failed: failed.clone(),
+            failed: new.failed.keys().chain(&new.no_text).cloned().collect(),
+            kept: new.kept.clone(),
         };
-        write_items(root, &stage, &items, meta)?;
-        audit(root, &who, "sync", &stage, &format!("{} from {}", n, p.source.kind), n, true);
+        write_items(root, stage, &new.items, meta)?;
+        let unread = match new.failed.len() {
+            0 => String::new(),
+            f => format!(", {f} couldn't be read"),
+        };
+        audit(root, &who, "sync", stage, &format!("{n} from {}{unread}", p.source.kind), n, true);
         out.push(SyncReport {
-            stage,
-            look_like_other_stage,
-            synced: n,
-            failed,
-            skipped,
-            ms: started.elapsed().as_millis(),
-            names: items.keys().cloned().collect(),
+            failed: new.failed.into_iter().collect(),
+            kept: new.kept,
+            no_text: new.no_text.into_iter().collect(),
+            ..report(stage, plan, new.items.into_keys().collect())
         });
     }
     Ok(out)
