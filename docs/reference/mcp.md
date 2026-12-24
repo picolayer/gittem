@@ -1109,7 +1109,7 @@ Returns the lease, plus `already_there`: teammates changing those paths and thei
 | `to` | string | `all` (default), `user:<name>`, `branch:<name>` |
 | `re` | string | the id of the message you are replying to |
 
-The message is signed by your hub and shows which agent and branch sent it. CLI: [`gm send`](cli.md#gm-send).
+`branch:<name>` also reaches an agent in another worktree on this machine. When nobody would get it now (no worktree or teammate on that branch, no teammates for `all`), the answer has `kept` and `nobody_yet` with the reason instead of `sent`. The message is signed by your hub and shows which agent and branch sent it. CLI: [`gm send`](cli.md#gm-send).
 
 ### `inbox`
 

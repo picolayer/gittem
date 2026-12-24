@@ -4,6 +4,7 @@
 use serde::Deserialize;
 use serde_json::json;
 
+use super::sync::{nobody, wake_here};
 use super::{Actor, TeamEvent, signed};
 use crate::hub::state::SharedHub;
 use crate::sysdetect::now_ms;
@@ -34,7 +35,8 @@ pub struct Post {
     pub branch: Option<String>,
 }
 
-pub fn post(hub: &SharedHub, p: Post) -> Result<TeamEvent, String> {
+/// Post it. For a message that may reach nobody, also why.
+pub fn post(hub: &SharedHub, p: Post) -> Result<(TeamEvent, Option<String>), String> {
     let t = &hub.team;
     if !matches!(p.kind.as_str(), "msg" | "task" | "claim" | "update" | "lease" | "release") {
         return Err("kind must be msg, task, claim, update, lease or release".into());
@@ -81,6 +83,11 @@ pub fn post(hub: &SharedHub, p: Post) -> Result<TeamEvent, String> {
     };
     let e = t.append_local(e);
     t.bump();
+    let mut note = None;
+    if let (Some(pr), Some(to)) = (&project, e.to.as_deref()) {
+        note = nobody(hub, pr, e.repo.as_deref(), to);
+        wake_here(hub, pr, &e);
+    }
     hub.emit("team", &json!({ "event": e.id }));
     // Tell teammates to pull now.
     let peers = t.peers.lock().unwrap().clone();
@@ -90,5 +97,5 @@ pub fn post(hub: &SharedHub, p: Post) -> Result<TeamEvent, String> {
             let _ = signed(&hub.team, reqwest::Method::POST, &peer.id, &peer.url, "/team/nudge", None).await;
         });
     }
-    Ok(e)
+    Ok((e, note))
 }

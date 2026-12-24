@@ -5,8 +5,9 @@ use std::collections::HashSet;
 
 use serde_json::{Value, json};
 
-use super::board::{addressed, board};
+use super::board::{addressed, board, local_to};
 use super::{Peer, Presence, TeamEvent, WorkItem, signed};
+use crate::hub::projects::Project;
 use crate::hub::state::{Hub, SharedHub};
 use crate::sysdetect::now_ms;
 
@@ -124,6 +125,45 @@ fn wake(hub: &SharedHub, e: &TeamEvent) {
     }
     ev.url = Some(format!("/team?tab={}&event={}", if kind == "message" { "messages" } else { "board" }, e.id));
     crate::hub::watches::fire(hub, ev);
+}
+
+/// A message written on this hub to another branch: wake the agent waiting there.
+pub(super) fn wake_here(hub: &SharedHub, project: &Project, e: &TeamEvent) {
+    let Some(to) = local_to(e) else { return };
+    let from = e.from.branch.as_ref().map_or_else(|| e.from.user.clone(), |b| format!("{} on {b}", e.from.user));
+    let line: String = e.text.lines().next().unwrap_or("").chars().take(120).collect();
+    let mut ev = crate::hub::watches::event(
+        &project.id,
+        "message",
+        format!("{from}: {line}"),
+        e.text.chars().take(2000).collect(),
+    );
+    ev.branch = Some(to.to_string());
+    ev.involves.push(to.to_string());
+    ev.url = Some(format!("/team?tab=messages&event={}", e.id));
+    crate::hub::watches::fire(hub, ev);
+}
+
+/// Why a message may reach nobody: no worktree of the project and no teammate, as far as their
+/// hubs say, is on the branch it names, or there are no teammates.
+pub(super) fn nobody(hub: &Hub, project: &Project, repo: Option<&str>, to: &str) -> Option<String> {
+    let t = &hub.team;
+    let Some(b) = to.strip_prefix("branch:") else {
+        let alone = to == "all" && t.peers.lock().unwrap().is_empty();
+        return alone.then(|| "you have no teammates yet; `branch:<name>` reaches an agent on this machine".into());
+    };
+    let here = || crate::hub::worktrees::list(&project.path).iter().any(|w| w.branch.as_deref() == Some(b));
+    let same = |r: &str| repo.is_none_or(|x| x == r);
+    let there = || {
+        let known = t.presence.lock().unwrap();
+        known.values().flat_map(|p| &p.work).any(|w| same(&w.repo) && w.branch.as_deref() == Some(b))
+    };
+    let wrote = || {
+        let all = t.all_events();
+        all.iter().any(|e| e.author != t.me.id && e.from.branch.as_deref() == Some(b))
+    };
+    (!here() && !there() && !wrote())
+        .then(|| format!("no worktree here and no teammate's work is on `{b}`; an agent that starts there gets it"))
 }
 
 pub fn spawn(hub: SharedHub) {

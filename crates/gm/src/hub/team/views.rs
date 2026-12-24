@@ -109,7 +109,9 @@ pub fn messages(hub: &Hub, repo: Option<&str>, reader: Option<&str>, since: Opti
     let read = t.read.lock().unwrap().get(&read_key).cloned().unwrap_or_default();
     let acked = t.acked.lock().unwrap().get(&read_key).cloned().unwrap_or_default();
     let is_unread = |e: &TeamEvent| {
-        read.get(&e.author).is_none_or(|seq| e.seq > *seq) && e.author != t.me.id && !acked.contains(&e.id)
+        // The person has seen what this hub wrote; an agent it was sent to may not have.
+        let own = e.author == t.me.id && branches.is_empty();
+        read.get(&e.author).is_none_or(|seq| e.seq > *seq) && !own && !acked.contains(&e.id)
     };
     let unread = msgs.iter().filter(|(_, e)| is_unread(e)).count();
     let after: Vec<&(u64, &TeamEvent)> = msgs.iter().filter(|(n, _)| since.is_none_or(|s| *n > s)).collect();

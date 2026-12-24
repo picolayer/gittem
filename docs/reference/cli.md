@@ -1360,7 +1360,7 @@ echo "long text" | gm send -
 
 | Flag | Meaning |
 |---|---|
-| `--to` | `all` (the default), `user:<name>` (a person and all their agents) or `branch:<name>` (the agent on that branch) |
+| `--to` | `all` (the default), `user:<name>` (a person and all their agents) or `branch:<name>` (the agent on that branch, in a worktree on this machine or on a teammate's) |
 | `--re <id>` | Reply in the thread of this message (its id, from `gm inbox`) |
 | `--project` | The project, when the hub serves several |
 

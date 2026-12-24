@@ -186,6 +186,42 @@ fn a_remote_added_later_is_seen() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[tokio::test]
+async fn a_message_reaches_another_branch_of_the_same_hub() {
+    let dir = std::env::temp_dir().join(format!("gm-team-branch-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    crate::git::run(&dir, &["init", "-q", "-b", "blue"]).unwrap();
+    let hub = crate::hub::Hub::new("t".into(), "tok".into(), None);
+    hub.add_project(dir.to_str().unwrap(), Some("fares".into()), true).unwrap();
+    // The tests of a run share a folder.
+    hub.team.peers.lock().unwrap().clear();
+    hub.team.logs.lock().unwrap().clear();
+    let wait = |branch: &str| {
+        let w = serde_json::json!({ "branch": branch, "events": ["message"], "once": true });
+        hub.watches.add("fares", serde_json::from_value(w).unwrap()).unwrap().id
+    };
+    let (red, blue) = (wait("red"), wait("blue"));
+    let send = |to: &str| {
+        let p =
+            serde_json::json!({ "kind": "msg", "to": to, "text": "I change fare()", "agent": "a", "branch": "red" });
+        super::post(&hub, serde_json::from_value(p).unwrap()).unwrap()
+    };
+    let (e, note) = send("branch:blue");
+    assert_eq!(note, None);
+    let unread = |reader: &str| messages(&hub, None, Some(reader), None, 50)["unread"].clone();
+    assert_eq!((unread("branch:blue"), unread("branch:red"), unread("me")), (1.into(), 0.into(), 0.into()));
+    let fired = |id: &str| hub.watches.events(0, Some(id), None, 10).0.len();
+    assert_eq!((fired(&blue), fired(&red)), (1, 0), "only the one it is for is woken");
+    ack(&hub, "branch:blue", None, &[e.id], &serde_json::Value::Null);
+    assert_eq!(unread("branch:blue"), 0);
+
+    send("branch:red");
+    assert_eq!((unread("branch:red"), fired(&red)), (0.into(), 0), "to itself");
+    assert!(send("branch:bleu").1.unwrap().contains("`bleu`"));
+    assert!(send("all").1.is_some(), "no teammates");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 pub(super) fn peer(id: &str, user: &str, introduced_by: Option<&str>) -> Peer {
     Peer {
         id: id.into(),

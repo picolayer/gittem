@@ -230,7 +230,11 @@ pub async fn send(
     if let Some(n) = note {
         eprintln!("{n}");
     }
-    println!("Sent {} to {}.", r["sent"].as_str().unwrap_or("?"), r["to"].as_str().unwrap_or("all"));
+    let to = r["to"].as_str().unwrap_or("all");
+    match r["nobody_yet"].as_str() {
+        Some(why) => println!("Nobody gets {} (to {to}) now: {why}.", r["kept"].as_str().unwrap_or("?")),
+        None => println!("Sent {} to {to}.", r["sent"].as_str().unwrap_or("?")),
+    }
     Ok(())
 }
 

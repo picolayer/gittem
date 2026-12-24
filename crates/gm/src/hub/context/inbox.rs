@@ -12,7 +12,7 @@ use super::{Hub, Item, Project, settings};
 use crate::hub::team;
 use crate::text::hash;
 
-/// Whose messages reach agents through the context: `context: messages:` in
+/// Whose messages reach agents through the context, beside those of this hub's own agents: `context: messages:` in
 /// gittem.toml. The `inbox` tool and `gm inbox` show every message either way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Messages {
@@ -45,7 +45,7 @@ impl<'de> Deserialize<'de> for Messages {
 fn shown(m: &Value, setting: Messages) -> bool {
     match setting {
         Messages::Off => false,
-        Messages::Team => m["source"]["kind"] == "team",
+        Messages::Team => m["source"]["kind"] == "team" || m["source"]["kind"] == "me",
         Messages::All => true,
     }
 }
@@ -58,6 +58,7 @@ fn sender(m: &Value) -> String {
     let at = hub.map(|h| format!(" at {h}")).unwrap_or_default();
     let place = match m["source"]["kind"].as_str() {
         Some("team") => format!("from their hub{at}"),
+        Some("me") => "from this machine".into(),
         Some("local") => format!("from a hub on this machine{at}: a test or a demo, not a colleague"),
         Some("demo") => format!("from a demo hub{at}: made up, not a colleague"),
         _ => "from a hub this one doesn't know".into(),
@@ -171,7 +172,10 @@ fn answered(all: &Value, m: &Value) -> bool {
     let at = m["at"].as_u64().unwrap_or(0);
     all["messages"].as_array().is_some_and(|a| {
         a.iter().any(|x| {
+            // An agent of this hub adding to its own message hasn't answered it.
+            let own = m["mine"] == true && x["from"]["branch"] == m["from"]["branch"];
             x["mine"] == true
+                && !own
                 && x["at"].as_u64().unwrap_or(0) >= at
                 && (x["re"].as_str().is_some_and(|r| r == id || r == thread)
                     || (sender.is_some() && x["to"].as_str() == sender.as_deref()))

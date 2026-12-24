@@ -580,7 +580,10 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 body["project"] = json!(s("project"));
             }
             let e = c.post("/team/events", body).await?;
-            json!({ "sent": e["id"], "to": e["to"] })
+            match e["note"].as_str() {
+                Some(n) => json!({ "kept": e["id"], "to": e["to"], "nobody_yet": n }),
+                None => json!({ "sent": e["id"], "to": e["to"] }),
+            }
         }
         "inbox" => {
             let reader =

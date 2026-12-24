@@ -239,7 +239,13 @@ async fn settings(State(hub): State<SharedHub>, Json(b): Json<team::Settings>) -
 
 async fn post_event(State(hub): State<SharedHub>, Json(b): Json<team::Post>) -> Response {
     match team::post(&hub, b) {
-        Ok(e) => Json(e).into_response(),
+        Ok((e, note)) => {
+            let mut v = serde_json::to_value(e).unwrap_or_default();
+            if let Some(n) = note {
+                v["note"] = json!(n);
+            }
+            Json(v).into_response()
+        }
         Err(e) => err(StatusCode::BAD_REQUEST, e),
     }
 }

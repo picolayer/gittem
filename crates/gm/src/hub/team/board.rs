@@ -127,6 +127,12 @@ pub fn leases(events: &[TeamEvent], me: &str, now: u64) -> Vec<Lease> {
         .collect()
 }
 
+/// The branch a message names, unless it was written there.
+pub(super) fn local_to(e: &TeamEvent) -> Option<&str> {
+    let to = e.to.as_deref()?.strip_prefix("branch:")?;
+    (e.kind == "msg" && e.from.branch.as_deref() != Some(to)).then_some(to)
+}
+
 /// Does `path` fall under `pat` (a path, a folder, or a glob)?
 pub fn path_matches(pat: &str, path: &str) -> bool {
     let pat = pat.trim_start_matches("./").trim_end_matches('/');
@@ -139,7 +145,8 @@ pub fn path_matches(pat: &str, path: &str) -> bool {
 /// Is a message for this reader? `branches` are the reader's own branches (empty: the person).
 pub(super) fn addressed(e: &TeamEvent, me: &Identity, branches: &[String]) -> bool {
     if e.author == me.id && e.kind == "msg" {
-        return false;
+        // Written on this hub: it reaches the agent of another branch it names.
+        return local_to(e).is_some_and(|b| branches.iter().any(|x| x == b));
     }
     match e.to.as_deref() {
         None | Some("all") => true,
