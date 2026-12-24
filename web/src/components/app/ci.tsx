@@ -52,14 +52,19 @@ export function RunIcon({
     return <LoaderCircleIcon className={cn(cls, "animate-spin text-warning")} />
   if (r.conclusion === "success")
     return <CircleCheckIcon className={cn(cls, "text-success")} />
-  if (r.conclusion === "failure" || r.conclusion === "timed_out")
+  if (
+    !r.no_runner &&
+    (r.conclusion === "failure" || r.conclusion === "timed_out")
+  )
     return <CircleXIcon className={cn(cls, "text-destructive")} />
   return <CircleDashedIcon className={cn(cls, "text-muted-foreground")} />
 }
 
 export function runState(r: PipelineRun) {
   return r.status === "completed"
-    ? (r.conclusion ?? "done").replace("_", " ")
+    ? r.no_runner
+      ? "no runner"
+      : (r.conclusion ?? "done").replace("_", " ")
     : r.status.replace("_", " ")
 }
 
@@ -68,6 +73,7 @@ export function ciHealth(runs: PipelineRun[]) {
   const done = runs.filter(
     (r) =>
       r.status === "completed" &&
+      !r.no_runner &&
       ["success", "failure", "timed_out"].includes(r.conclusion ?? "")
   )
   const passed = done.filter((r) => r.conclusion === "success").length

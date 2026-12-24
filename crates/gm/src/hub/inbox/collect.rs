@@ -165,7 +165,11 @@ fn ci(
             names.push(&r.workflow);
         }
     }
-    let what = if names.is_empty() { String::new() } else { format!("{} failed ", some(&names, 3)) };
+    // Nothing in the change failed: it only has to run again.
+    let no_runner = !bad.is_empty() && bad.iter().all(|r| r.no_runner);
+    let how = if no_runner { "had no runner" } else { "failed" };
+    let what = if names.is_empty() { String::new() } else { format!("{} {how} ", some(&names, 3)) };
+    let title = if no_runner { "CI found no runner" } else { "CI failed" };
     let sha: String = sha.chars().take(7).collect();
     f.needs.push(Need {
         key: format!("ci:{project}:{branch}"),
@@ -173,10 +177,10 @@ fn ci(
         priority: if pr.is_some_and(|p| p.state == "draft") { Priority::Low } else { Priority::Normal },
         project: Some(project.into()),
         title: match pr {
-            Some(p) => format!("CI failed on #{}: {}", p.number, p.title),
-            None => format!("CI failed on {branch}"),
+            Some(p) => format!("{title} on #{}: {}", p.number, p.title),
+            None => format!("{title} on {branch}"),
         },
-        detail: if what.is_empty() { format!("for commit {sha}") } else { format!("{what}for commit {sha}") },
+        detail: format!("{what}for commit {sha}{}", if no_runner { ": run it again" } else { "" }),
         link: match pr {
             Some(p) => format!("/pulls?q={}", p.number),
             None => format!("/jobs?source=ci&q={}", urlencode(branch)),

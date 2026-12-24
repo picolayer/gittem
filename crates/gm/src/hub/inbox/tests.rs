@@ -192,6 +192,7 @@ fn run(id: u64, workflow: &str, branch: &str, sha: &str, actor: &str, conclusion
         event: "push".into(),
         status: "completed".into(),
         conclusion: Some(conclusion.into()),
+        no_runner: false,
         actor: actor.into(),
         sha: sha.into(),
         started_at: String::new(),
@@ -255,6 +256,14 @@ fn github_makes_items_of_your_pull_requests_only() {
     let ci = f.needs.iter().find(|n| n.key == format!("ci:{p}:tax")).unwrap();
     assert_eq!(ci.detail, "job1, job2, job3 and 17 more failed for commit 0000007");
     assert_eq!(ci.causes.len(), 1, "twenty failed checks are one item with one cause");
+    // No runner for one of two failed runs is still a failure; for the only one, it isn't.
+    let mut v = hub.forge.peek(&p).unwrap();
+    v.runs.iter_mut().find(|r| r.id == 1).unwrap().no_runner = true;
+    v.runs.iter_mut().find(|r| r.id == 30).unwrap().no_runner = true;
+    hub.forge.put(&p, v);
+    let titles = titles(&hub);
+    assert!(titles.contains(&"CI failed on #7: Change 7".into()), "{titles:?}");
+    assert!(titles.contains(&"CI found no runner on main".into()), "{titles:?}");
     let _ = std::fs::remove_dir_all(&d);
 }
 

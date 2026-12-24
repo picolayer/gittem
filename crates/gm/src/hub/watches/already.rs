@@ -63,8 +63,11 @@ pub async fn already(hub: SharedHub, w: Watch, head: Option<String>, head_branch
     if runs.is_empty() || runs.iter().any(|r| r.conclusion.is_none()) {
         return;
     }
-    let failed =
-        runs.iter().any(|r| matches!(r.conclusion.as_deref(), Some("failure" | "timed_out" | "startup_failure")));
+    let bad: Vec<_> = runs
+        .iter()
+        .filter(|r| matches!(r.conclusion.as_deref(), Some("failure" | "timed_out" | "startup_failure")))
+        .collect();
+    let failed = !bad.is_empty();
     let kind = if failed { "ci_failed" } else { "ci_passed" };
     if !wants(kind) {
         return;
@@ -72,7 +75,11 @@ pub async fn already(hub: SharedHub, w: Watch, head: Option<String>, head_branch
     let mut e = event(
         &w.project,
         kind,
-        format!("CI had already {} on {b}", if failed { "failed" } else { "passed" }),
+        match (failed, bad.iter().all(|r| r.no_runner)) {
+            (false, _) => format!("CI had already passed on {b}"),
+            (true, false) => format!("CI had already failed on {b}"),
+            (true, true) => format!("CI on {b} had no runner: nothing in the change failed, run it again"),
+        },
         format!(
             "{} run{} on {}",
             runs.len(),

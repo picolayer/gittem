@@ -66,6 +66,8 @@ pub struct PipelineRun {
     pub status: String,
     /// success, failure, cancelled, skipped… when completed.
     pub conclusion: Option<String>,
+    /// It failed only because no runner picked up a job: nothing in the change did.
+    pub no_runner: bool,
     pub actor: String,
     pub sha: String,
     pub started_at: String,
@@ -588,7 +590,11 @@ async fn github(gh: &GitHub) -> Result<ForgeView, String> {
         view.error = Some(format!("The CI runs couldn't be read. {e}"));
         None
     });
-    if let Some(v) = runs {
+    if let Some(mut v) = runs {
+        // Finished attempts' jobs are kept, so each is read once.
+        if let Some(list) = v["workflow_runs"].as_array_mut() {
+            crate::cireport::mark_no_runner(gh, list, 10).await;
+        }
         view.runs = v["workflow_runs"]
             .as_array()
             .map(|a| {
@@ -601,7 +607,10 @@ async fn github(gh: &GitHub) -> Result<ForgeView, String> {
                         branch: s(&w["head_branch"]),
                         event: s(&w["event"]),
                         status: s(&w["status"]),
-                        conclusion: w["conclusion"].as_str().map(String::from),
+                        no_runner: w["conclusion"].as_str() == Some(crate::cireport::NO_RUNNER),
+                        conclusion: w["conclusion"]
+                            .as_str()
+                            .map(|c| if c == crate::cireport::NO_RUNNER { "failure" } else { c }.to_string()),
                         actor: w["actor"]["login"].as_str().unwrap_or("").to_string(),
                         sha: s(&w["head_sha"]).chars().take(7).collect(),
                         started_at: w["run_started_at"]
@@ -863,6 +872,7 @@ mod tests {
             event: String::new(),
             status: String::new(),
             conclusion: None,
+            no_runner: false,
             actor: String::new(),
             sha: String::new(),
             started_at: String::new(),

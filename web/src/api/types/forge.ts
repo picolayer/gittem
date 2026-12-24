@@ -35,6 +35,8 @@ export interface PipelineRun {
   event: string
   status: string
   conclusion: string | null
+  /** It failed only because no runner picked up a job. */
+  no_runner: boolean
   actor: string
   sha: string
   started_at: string
