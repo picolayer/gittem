@@ -13,6 +13,14 @@ fn repo(files: &[(&str, &str)]) -> PathBuf {
     t
 }
 
+fn commit(t: &Path) {
+    for args in
+        [&["init", "-q"][..], &["add", "."], &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]]
+    {
+        crate::git::run(t, args).unwrap();
+    }
+}
+
 const SRC: &str = "class Batcher:\n    def flush(self, items):\n        \"\"\"Send what's queued.\"\"\"\n        for i in range(3):\n            if self.send(items):\n                return True\n        return False\n\n\ndef helper(x):\n    return x + 1\n";
 
 #[test]
@@ -105,4 +113,52 @@ fn a_namesake_is_not_the_same_symbol() {
     let idx = CodeIndex::build(&t).unwrap();
     assert_eq!(Resolver::new(&t, &idx).resolve(&n).state, State::Orphaned);
     let _ = std::fs::remove_dir_all(&t);
+}
+
+#[test]
+fn a_block_follows_its_function_to_a_new_name() {
+    const FARE: &str = "def base_fare(zones):\n    total = 0\n    for z in zones:\n        total += z.price * z.weight\n        z.seen = True\n    return total\n\n\ndef other(zones):\n    return len(zones)\n";
+    let t = repo(&[("src/fare.py", FARE)]);
+    commit(&t);
+    let idx = CodeIndex::build(&t).unwrap();
+    let mut rs = Resolver::new(&t, &idx);
+    let a = Anchor::parse("src/fare.py#base_fare > for[0]");
+    let note = add(&mut rs, &a, "gotcha", None, "The order of these two matters.", false, None).unwrap();
+    let state = |src: &str| {
+        let mut rs = Resolver::new(&t, &idx);
+        rs.overrides.insert("src/fare.py".into(), src.to_string());
+        let r = rs.resolve(&note);
+        (r.state, r.moved_to)
+    };
+    let to = |s: &str| Some(s.to_string());
+    let renamed = FARE.replace("base_fare", "zone_fare");
+    assert_eq!(state(&renamed), (State::Moved, to("src/fare.py#zone_fare > for[0]")));
+    let edited = renamed.replace("        z.seen = True\n", "        z.seen = False\n");
+    assert_eq!(state(&edited), (State::Changed, to("src/fare.py#zone_fare > for[0]")));
+    // Taken out into a function of its own.
+    let out =
+        "def base_fare(zones):\n    return add_up(zones)\n\n\n".to_string() + &FARE.replace("base_fare", "add_up");
+    assert_eq!(state(&out), (State::Moved, to("src/fare.py#add_up > for[0]")));
+    // Two functions with it are no answer, and neither is one with something else.
+    let two = renamed.clone() + "\n\n" + &FARE.replace("base_fare", "night_fare").replace("other", "more");
+    assert_eq!(state(&two), (State::Orphaned, None));
+    let gone = "def other(zones):\n    for z in zones:\n        print(z)\n";
+    assert_eq!(state(gone), (State::Orphaned, None));
+}
+
+#[test]
+fn a_block_does_not_follow_to_a_copy_that_was_there_before() {
+    let copy = |name: &str| format!("def {name}(xs):\n    for x in xs:\n        x.send()\n        x.done = True\n\n\n");
+    let both = copy("red") + &copy("blue");
+    let t = repo(&[("src/a.py", &both)]);
+    commit(&t);
+    let idx = CodeIndex::build(&t).unwrap();
+    let mut rs = Resolver::new(&t, &idx);
+    let note = add(&mut rs, &Anchor::parse("src/a.py#red > for[0]"), "gotcha", None, "Why.", false, None).unwrap();
+    let mut rs = Resolver::new(&t, &idx);
+    rs.overrides.insert("src/a.py".into(), copy("blue"));
+    assert_eq!(rs.resolve(&note).state, State::Orphaned);
+    let mut rs = Resolver::new(&t, &idx);
+    rs.overrides.insert("src/a.py".into(), copy("blue") + &copy("green"));
+    assert_eq!(rs.resolve(&note).moved_to.as_deref(), Some("src/a.py#green > for[0]"));
 }

@@ -11,6 +11,8 @@ use super::print::{Print, Tsx, blocks_in, is_block, parse, print_of, print_text,
 use super::{Anchor, Note, Places, Step};
 use crate::index::{CodeIndex, Lang, Symbol};
 
+mod blocks;
+
 /// How close two versions of a symbol's code must be (share of matching minhashes) for a symbol
 /// of the same name in another file to count as the same one, moved and edited.
 const SIMILAR: f32 = 0.6;
@@ -486,6 +488,15 @@ impl<'a> Resolver<'a> {
                     r.print = Some(p2);
                     return;
                 }
+                // Taken out into a function of its own, unchanged.
+                if let Some(f) = self.block_elsewhere(note, &file, qual, steps).filter(|f| f.exact) {
+                    set_moved(r, anchor_at(&file, &f.qual, &f.steps));
+                    (r.path, r.line, r.end_line) = (Some(file), Some(f.first), Some(f.last));
+                    r.state = State::Moved;
+                    r.why = format!("the block moved to `{}`, same code", f.qual);
+                    r.print = Some(f.print);
+                    return;
+                }
                 r.state = State::Orphaned;
                 r.why = "the block is gone from the function".into();
                 return;
@@ -523,6 +534,16 @@ impl<'a> Resolver<'a> {
                     "moved with its function, and edited".into()
                 };
                 r.print = Some(p);
+                return;
+            }
+            // The function has another name now: in its file, whichever holds the block.
+            if let Some(f) = self.block_elsewhere(note, &file, qual, steps) {
+                set_moved(r, anchor_at(&file, &f.qual, &f.steps));
+                (r.path, r.line, r.end_line) = (Some(file), Some(f.first), Some(f.last));
+                r.state = if f.exact { State::Moved } else { State::Changed };
+                let how = if f.exact { "same code" } else { "and edited" };
+                r.why = format!("the block is in `{}` now, {how}", f.qual);
+                r.print = Some(f.print);
                 return;
             }
         }
