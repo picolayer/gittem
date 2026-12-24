@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use regex::Regex;
 
 use crate::index::CodeIndex;
-use crate::paths::normalize;
+use crate::paths::{dir_of, normalize};
 
 const EXTS: &[&str] = &[".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".py"];
 
@@ -107,6 +107,7 @@ pub fn resolve(idx: &CodeIndex) -> Vec<Option<HashSet<usize>>> {
             py_top.entry(m.rsplit('/').next().unwrap_or(m).to_string()).or_default().push(m.clone());
         }
     }
+    let packages = npm_packages(idx, &files);
     let rust = RustModules::new(idx, &files);
     let js = Regex::new(r#"(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"'\n]+)["']"#).unwrap();
 
@@ -184,6 +185,10 @@ pub fn resolve(idx: &CodeIndex) -> Vec<Option<HashSet<usize>>> {
                         let spec = &c[1];
                         if spec.starts_with('.') {
                             pick(&module_of(&normalize(dir, spec)), true);
+                        } else if let Some(m) =
+                            in_package(&packages, path, spec).into_iter().find(|m| by_module.contains_key(m))
+                        {
+                            pick(&m, true);
                         } else {
                             // `@/x`, `~/x`, `#/x` are app-root aliases: match on the rest.
                             let spec = spec.trim_start_matches(['@', '~', '#']).trim_start_matches('/');
@@ -514,6 +519,44 @@ pub(crate) fn use_names(text: &str) -> Vec<(String, Option<String>)> {
     out
 }
 
+/// The repository's own npm packages, by name: the folders of their package.json. (A workspace
+/// imports its parts by these names: `@shop/ui/button`.) Several may have one name: the root's own
+/// is often its main package's, and templates and fixtures repeat others.
+fn npm_packages(idx: &CodeIndex, files: &[(String, String)]) -> HashMap<String, Vec<String>> {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    for (path, _) in files.iter().filter(|(_, l)| matches!(l.as_str(), "typescript" | "tsx" | "javascript")) {
+        let mut d = dir_of(path);
+        while seen.insert(d) {
+            if let Ok(t) = std::fs::read_to_string(idx.root.join(d).join("package.json"))
+                && let Ok(v) = serde_json::from_str::<serde_json::Value>(&t)
+                && let Some(name) = v["name"].as_str().filter(|n| !n.is_empty())
+            {
+                out.entry(name.to_string()).or_default().push(d.to_string());
+            }
+            d = dir_of(d);
+        }
+    }
+    out
+}
+
+/// The module paths `spec`, in the file `from`, may stand for when it names one of `packages`: its
+/// entry point, or a file in it, in the package nearest to `from` first. What a package builds
+/// (`dist/`) comes from `src/`.
+fn in_package(packages: &HashMap<String, Vec<String>>, from: &str, spec: &str) -> Vec<String> {
+    let cut = spec.match_indices('/').nth(usize::from(spec.starts_with('@'))).map_or(spec.len(), |(i, _)| i);
+    let Some(dirs) = packages.get(&spec[..cut]) else { return vec![] };
+    let mut dirs: Vec<&String> = dirs.iter().collect();
+    dirs.sort_by_key(|d| (std::cmp::Reverse(common_prefix(d, from)), d.split('/').count(), *d));
+    let rest = module_of(spec[cut..].trim_start_matches('/'));
+    let built = ["dist/", "lib/", "build/"].iter().find_map(|b| rest.strip_prefix(b)).unwrap_or(&rest);
+    let inner = match rest.as_str() {
+        "" | "index" => vec!["index.ts".to_string(), "src/index.ts".to_string()],
+        _ => vec![rest.clone(), format!("src/{rest}"), format!("src/{built}")],
+    };
+    dirs.iter().flat_map(|d| inner.iter().map(|i| module_of(&normalize(d, i)))).collect()
+}
+
 /// `a/b/button.tsx` → `a/b/button`; `a/b/index.ts` and `a/b/__init__.py` → `a/b`.
 pub(crate) fn module_of(path: &str) -> String {
     let mut p = path;
@@ -719,6 +762,45 @@ mod tests {
                 ("src/shop/legacy.py".into(), Some(false)),
             ]
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Parts of a workspace import each other by package name, not by folder.
+    #[test]
+    fn workspace_packages_are_found_by_name() {
+        let d = std::env::temp_dir().join(format!("gm-npm-imports-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let w = |p: &str, s: &str| {
+            let f = d.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, s).unwrap();
+        };
+        // The root has the name of its main package, as nest's does.
+        w("package.json", "{\"name\": \"@shop/ui\"}");
+        w("packages/ui-kit/package.json", "{\"name\": \"@shop/ui\"}");
+        w("packages/ui-kit/index.ts", "export * from './button.js'\n");
+        w("packages/ui-kit/button.ts", "export const button = 1\n");
+        w("packages/money/package.json", "{\"name\": \"money\"}");
+        w("packages/money/src/index.ts", "export const cents = 1\n");
+        w("packages/money/src/round.ts", "export const round = 1\n");
+        w("app/ui.ts", "export const other = 1\n");
+        w(
+            "app/main.ts",
+            "import { button } from '@shop/ui'\nimport { cents } from 'money'\nimport { round } from 'money/dist/round.js'\n",
+        );
+        w("app/direct.ts", "const b = await import('@shop/ui/button.js')\nimport react from 'react'\n");
+        let idx = crate::index::CodeIndex::build(&d).unwrap();
+        let of = |p: &str| {
+            let to = idx.imports()[idx.file_index(p).unwrap()].as_ref().unwrap();
+            let mut v: Vec<&str> = to.iter().map(|&i| idx.files[i].path.as_str()).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(
+            of("app/main.ts"),
+            ["packages/money/src/index.ts", "packages/money/src/round.ts", "packages/ui-kit/index.ts"]
+        );
+        assert_eq!(of("app/direct.ts"), ["packages/ui-kit/button.ts"]);
         let _ = std::fs::remove_dir_all(&d);
     }
 }
