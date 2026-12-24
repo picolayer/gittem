@@ -198,27 +198,58 @@ pub fn set_elsewhere(root: &Path, tool: Tool, own: &Path, env: &dyn Fn(&str) -> 
         .map(|f| f.display().to_string())
 }
 
-/// Whether `root` or a folder two levels down has `file`: enough to tell a Rust or CMake
-/// repository, without listing what git tracks before every command.
-fn has(root: &Path, file: &str) -> bool {
-    fn look(dir: &Path, file: &str, depth: usize) -> bool {
-        if dir.join(file).is_file() {
-            return true;
-        }
-        if depth == 0 {
-            return false;
-        }
-        let Ok(rd) = std::fs::read_dir(dir) else { return false };
-        rd.flatten().any(|e| {
-            let name = e.file_name();
-            let name = name.to_string_lossy();
-            !name.starts_with('.')
-                && !matches!(name.as_ref(), "node_modules" | "target" | "vendor" | "build" | "dist")
-                && e.file_type().is_ok_and(|t| t.is_dir())
-                && look(&e.path(), file, depth - 1)
-        })
+/// The file that says a repository has something for `tool` to cache.
+fn marker(tool: Tool) -> &'static str {
+    match tool {
+        Tool::Sccache => "Cargo.toml",
+        Tool::Ccache => "CMakeLists.txt",
     }
-    look(root, file, 2)
+}
+
+/// Whether the repository has code `tool` caches: its file at the top, or tracked in any folder
+/// that isn't test data. The report and the commands gittem runs both go by this.
+fn uses(root: &Path, files: &[String], tool: Tool) -> bool {
+    let name = marker(tool);
+    root.join(name).is_file()
+        || files.iter().any(|f| f.rsplit('/').next() == Some(name) && !crate::worktree::steps::test_data(f))
+}
+
+/// [`uses`] before a command. Listing what git tracks takes tens of milliseconds in a big
+/// repository, so the answers are kept until the checkout's index changes, as it does when a
+/// file is added.
+fn has(root: &Path, tool: Tool) -> bool {
+    use std::sync::Mutex;
+    type Key = (Option<std::time::SystemTime>, u64);
+    type Seen = BTreeMap<PathBuf, (PathBuf, Key, [bool; 2])>;
+    static SEEN: Mutex<Seen> = Mutex::new(BTreeMap::new());
+    if root.join(marker(tool)).is_file() {
+        return true;
+    }
+    let key = |index: &Path| -> Key {
+        let m = std::fs::metadata(index).ok();
+        (m.as_ref().and_then(|m| m.modified().ok()), m.map_or(0, |m| m.len()))
+    };
+    let place = tool as usize;
+    let known = SEEN.lock().unwrap().get(root).cloned();
+    if let Some((index, k, found)) = &known
+        && *k == key(index)
+    {
+        return found[place];
+    }
+    let index = match known {
+        Some((index, ..)) => index,
+        // A worktree's index is in the main checkout's `.git`.
+        None => match crate::git::read_trimmed(root, &["rev-parse", "--git-path", "index"]) {
+            Some(p) => root.join(p),
+            None => return false,
+        },
+    };
+    // Read before the list: a file added meanwhile is looked for again.
+    let k = key(&index);
+    let files = crate::worktree::steps::tracked(root);
+    let found = TOOLS.map(|t| uses(root, &files, t));
+    SEEN.lock().unwrap().insert(root.to_path_buf(), (index, k, found));
+    found[place]
 }
 
 /// What stands in for the compiler.
@@ -341,10 +372,9 @@ pub fn env(root: &Path) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for tool in TOOLS {
         let d = dir(&home, &user, tool);
-        let marker = if tool == Tool::Sccache { "Cargo.toml" } else { "CMakeLists.txt" };
         if !wanted(tool, &user, &repo)
             || set_elsewhere(&root, tool, &d, &|k| std::env::var(k).ok()).is_some()
-            || !has(&root, marker)
+            || !has(&root, tool)
         {
             continue;
         }

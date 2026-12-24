@@ -301,11 +301,7 @@ pub fn how_to_install(tool: Tool) -> String {
 fn managed(r: &Repo, data: &Path, user: &Settings, repo: &RepoSettings) -> Vec<Cache> {
     let mut out = Vec::new();
     for tool in TOOLS {
-        let used = match tool {
-            Tool::Sccache => r.any(&["Cargo.toml"]),
-            Tool::Ccache => r.any(&["CMakeLists.txt"]),
-        };
-        if !used {
+        if !super::uses(r.root, r.files, tool) {
             continue;
         }
         let (title, keeps) = match tool {

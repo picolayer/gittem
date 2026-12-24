@@ -299,3 +299,30 @@ fn lockfiles_in_test_data_dont_count() {
     let s = states("fixtures", &[("tests/fixtures/app/go.mod", ""), ("vendor/x/pom.xml", "")], &[]);
     assert!(s.is_empty(), "{s:?}");
 }
+
+#[test]
+fn a_nested_manifest_counts_as_in_the_report() {
+    let t = Tmp::new("nested", &[("README.md", ""), ("tests/fixtures/app/Cargo.toml", "")]);
+    let git = |args: &[&str]| {
+        let ok = std::process::Command::new("git").args(args).current_dir(&t.0).output().unwrap().status.success();
+        assert!(ok, "{args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    let both = || {
+        let files = crate::worktree::steps::tracked(&t.0);
+        let said = TOOLS.map(|tool| uses(&t.0, &files, tool));
+        assert_eq!(TOOLS.map(|tool| has(&t.0, tool)), said);
+        said
+    };
+    assert_eq!(both(), [false, false], "test data isn't the repository's code");
+    // Added after the first answer: looked for again.
+    for (file, want) in
+        [("apps/desktop/src-tauri/Cargo.toml", [true, false]), ("native/audio/codec/CMakeLists.txt", [true, true])]
+    {
+        std::fs::create_dir_all(t.0.join(file).parent().unwrap()).unwrap();
+        std::fs::write(t.0.join(file), "").unwrap();
+        git(&["add", "-A"]);
+        assert_eq!(both(), want, "{file}");
+    }
+}
