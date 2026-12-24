@@ -265,6 +265,19 @@ fn impact_follows_users_to_tests() {
     let _ = std::fs::remove_dir_all(&t);
 }
 
+fn request<'a>() -> Request<'a> {
+    Request {
+        base: None,
+        configured_base: None,
+        rev: None,
+        depth: 2,
+        sources_only: false,
+        mentions: true,
+        exact_base: false,
+        tree_index: true,
+    }
+}
+
 /// A throwaway git repository for one test.
 struct Repo(std::path::PathBuf);
 
@@ -293,16 +306,7 @@ impl Repo {
     }
     fn analyze(&self, rev: Option<&str>, mentions: bool) -> ImpactReport {
         let idx = CodeIndex::build(&self.0).unwrap();
-        let req = Request {
-            base: None,
-            configured_base: None,
-            rev,
-            depth: 2,
-            sources_only: false,
-            mentions,
-            exact_base: false,
-            tree_index: true,
-        };
+        let req = Request { rev, mentions, ..request() };
         analyze(&self.0, &idx, &req).unwrap()
     }
 }
@@ -586,28 +590,18 @@ fn a_changed_hook_method_reaches_its_class_users() {
     assert_eq!(rep.tests, vec!["tests/test_client.py"], "{:?}", rep.reasons);
     assert_eq!(rep.reasons["tests/test_client.py"], "tests/support/fake_api.py:FakeApi → tests/test_client.py");
 
-    // A helper method nobody calls yet isn't a hook: it reaches nothing.
-    r.write(
-        "tests/support/fake_api.py",
-        &format!(
-            "{}
-    def arrange_outage(self):
-        return 503
-",
-            support("self.send_response(200)")
-        ),
-    );
+    // Which of its methods the base class calls can't be told: one that nobody here calls counts.
+    // Without a base, it is a helper nobody uses yet, and reaches nothing.
+    let helper =
+        |n: u32| format!("{}\n    def arrange_outage(self):\n        return {n}\n", support("self.send_response(200)"));
+    r.write("tests/support/fake_api.py", &helper(503));
     r.commit("helper");
-    r.write(
-        "tests/support/fake_api.py",
-        &format!(
-            "{}
-    def arrange_outage(self):
-        return 504
-",
-            support("self.send_response(200)")
-        ),
-    );
+    r.write("tests/support/fake_api.py", &helper(504));
+    assert_eq!(r.analyze(None, false).tests, vec!["tests/test_client.py"]);
+    let plain = |n: u32| helper(n).replace("(BaseHTTPRequestHandler)", "");
+    r.write("tests/support/fake_api.py", &plain(503));
+    r.commit("no base");
+    r.write("tests/support/fake_api.py", &plain(504));
     assert!(r.analyze(None, false).tests.is_empty());
 }
 
@@ -822,4 +816,100 @@ fn a_deployable_ships_the_local_packages_it_builds_in() {
     assert_eq!(got, [("Server", "includes"), ("apps/shop", "includes")], "{d:?}");
     assert_eq!(d[0].files, ["Core/Hashing.cs (in Core)"]);
     assert_eq!(d[1].files, ["packages/ui/button.ts (in packages/ui)"]);
+}
+
+/// What a module's `__getattr__` answers is module-level code: whoever takes a name from the
+/// module is reached, by the module's variables too, and through the package that hands them on.
+#[test]
+fn a_module_getattr_reaches_the_users_of_the_modules_names() {
+    let r = Repo::new("getattr");
+    let globals = |old: &str| {
+        format!(
+            "from shop.local import Proxy\n\nbasket = Proxy(\"basket\")\n\n\ndef __getattr__(name):\n    if name == \"{old}\":\n        return basket\n    raise AttributeError(name)\n"
+        )
+    };
+    r.write("shop/local.py", "class Proxy:\n    pass\n");
+    r.write("shop/globals.py", &globals("cart"));
+    r.write("shop/__init__.py", "from .globals import basket as basket\n");
+    r.write("tests/test_basket.py", "from shop import basket\n\ndef test_basket():\n    assert basket\n");
+    r.write("tests/test_local.py", "from shop.local import Proxy\n\ndef test_local():\n    assert Proxy()\n");
+    r.commit("base");
+    r.write("shop/globals.py", &globals("trolley"));
+    assert_eq!(r.analyze(None, false).tests, vec!["tests/test_basket.py"]);
+}
+
+/// A method that a base class calls stands for its class, wherever on the way the change meets it;
+/// a function that defines another one changes with it.
+#[test]
+fn unnamed_methods_and_nested_functions_carry_the_change_on() {
+    let r = Repo::new("unnamed");
+    let rates = |n: u32| format!("def surcharge(day):\n    return {n}\n");
+    let wrap = |n: u32| {
+        format!(
+            "def rounded(prices):\n    class Rounded(dict):\n        def __getitem__(self, key):\n            return round(super().__getitem__(key), {n})\n\n    return Rounded(prices)\n"
+        )
+    };
+    r.write("shop/rates.py", &rates(1));
+    r.write("shop/wrap.py", &wrap(1));
+    r.write(
+        "shop/app.py",
+        "from shop.rates import surcharge\nfrom vendor import Base\n\n\nclass Till(Base):\n    def on_payment(self, day):\n        super().on_payment(day)\n        self.total += surcharge(day)\n",
+    );
+    r.write("tests/test_till.py", "from shop.app import Till\n\ndef test_till():\n    assert Till().pay(3)\n");
+    r.write("tests/test_wrap.py", "from shop.wrap import rounded\n\ndef test_wrap():\n    assert rounded({})\n");
+    r.commit("base");
+    r.write("shop/rates.py", &rates(2));
+    assert_eq!(r.analyze(None, false).tests, vec!["tests/test_till.py"]);
+    r.write("shop/rates.py", &rates(1));
+    r.write("shop/wrap.py", &wrap(2));
+    assert_eq!(r.analyze(None, false).tests, vec!["tests/test_wrap.py"]);
+}
+
+/// A change is followed on while few tests are reached; past that the report says what is left out.
+#[test]
+fn a_change_is_followed_as_far_as_few_tests_go() {
+    let r = Repo::new("further");
+    let core = |n: u32| format!("def settle_order(order):\n    return {n}\n");
+    r.write("shop/m0.py", &core(1));
+    for i in 1..=4 {
+        let (p, f) = (i - 1, |i: u32| if i == 0 { "settle_order".to_string() } else { format!("layer_{i}_order") });
+        r.write(
+            &format!("shop/m{i}.py"),
+            &format!("from shop.m{p} import {0}\n\ndef {1}(order):\n    return {0}(order)\n", f(p), f(i)),
+        );
+    }
+    let test = |i: usize| {
+        let text = "from shop.m4 import layer_4_order\n\ndef test_order():\n    assert layer_4_order(1)\n";
+        r.write(&format!("tests/test_order_{i}.py"), text);
+    };
+    test(0);
+    r.commit("base");
+    r.write("shop/m0.py", &core(2));
+    let idx = || CodeIndex::build(&r.0).unwrap();
+    let req = Request { depth: 0, ..request() };
+    let rep = analyze(&r.0, &idx(), &req).unwrap();
+    assert_eq!((rep.tests.len(), rep.depth, rep.further), (1, 5, None));
+
+    (1..60).for_each(test);
+    r.write("shop/m0.py", &core(1));
+    r.commit("many");
+    r.write("shop/m0.py", &core(2));
+    let rep = analyze(&r.0, &idx(), &req).unwrap();
+    assert_eq!((rep.tests.len(), rep.further), (0, Some(Further { tests: 60, depth: 5 })));
+    let rep = analyze(&r.0, &idx(), &Request { depth: 5, ..request() }).unwrap();
+    assert_eq!((rep.tests.len(), rep.further), (60, None));
+}
+
+/// Code that nothing names isn't code without tests: the report says it couldn't tell.
+#[test]
+fn a_hook_nothing_names_is_said_not_to_be_followed() {
+    let r = Repo::new("silent");
+    let hook = |n: u32| format!("def pytest_collection_order(items):\n    return items[:{n}]\n");
+    r.write("plugin/ordering.py", &hook(1));
+    r.write("tests/test_other.py", "def test_other():\n    assert True\n");
+    r.commit("base");
+    r.write("plugin/ordering.py", &hook(2));
+    let rep = r.analyze(None, true);
+    assert_eq!(rep.tests.len(), 0);
+    assert!(rep.unfollowed_note().unwrap().contains("plugin/ordering.py"), "{:?}", rep.unfollowed);
 }

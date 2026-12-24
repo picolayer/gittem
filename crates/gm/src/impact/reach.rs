@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use super::ChangedFile;
+use super::hunks::stands_for;
 use super::names::aliases;
 use super::statements::in_import;
 use crate::index::{CodeIndex, Placed};
@@ -100,6 +101,7 @@ pub(super) fn carried_names(idx: &CodeIndex, path: &str, names: &BTreeSet<String
                     Owner::Sym(i) if syms[i].line == l && syms[i].name == *n => {}
                     Owner::Sym(i) => {
                         hit.insert(i);
+                        hit.extend(stands_for(path, &text, &syms, i));
                     }
                     Owner::Nothing => {}
                     Owner::Module if round == 0 => return all().into_iter().chain(handed_on).collect(),

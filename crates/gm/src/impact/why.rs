@@ -186,6 +186,16 @@ pub(super) fn stem_key(path: &str) -> Option<String> {
     (k.len() >= 5 && !super::mentions::GENERIC_STEMS.contains(&stem.to_ascii_lowercase().as_str())).then_some(k)
 }
 
+/// The same for a changed file, which a test may be named after with fewer letters, and by its
+/// folder: `mark/__init__.py` → `mark` (`test_mark.py`).
+fn changed_key(path: &str) -> Option<String> {
+    let (dir, file) = path.rsplit_once('/').unwrap_or(("", path));
+    let stem = file.split('.').next()?;
+    let stem = if matches!(stem, "__init__" | "index" | "mod") { dir.rsplit('/').next()? } else { stem };
+    let k: String = stem.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+    (k.len() >= 4 && !super::mentions::GENERIC_STEMS.contains(&stem.to_ascii_lowercase().as_str())).then_some(k)
+}
+
 /// What a test could be named after: the changed code and the code the change reaches, by
 /// [`stem_key`]. Of several with one name, the closest to the change.
 pub(super) fn stems(changed: &[ChangedFile], links: &HashMap<String, Link>) -> BTreeMap<String, String> {
@@ -194,12 +204,12 @@ pub(super) fn stems(changed: &[ChangedFile], links: &HashMap<String, Link>) -> B
         .filter(|c| {
             !c.test && c.status != "deleted" && crate::index::Lang::from_path(std::path::Path::new(&c.path)).is_some()
         })
-        .map(|c| &c.path);
+        .filter_map(|c| Some((changed_key(&c.path)?, c.path.clone())));
     let mut linked: Vec<(usize, &String)> =
         links.iter().filter(|(p, _)| !super::is_test_path(p)).map(|(p, l)| (l.depth, p)).collect();
     linked.sort_by(|a, b| b.cmp(a));
     // The last one of a name stays.
-    changed.chain(linked.into_iter().map(|(_, p)| p)).filter_map(|p| Some((stem_key(p)?, p.clone()))).collect()
+    linked.into_iter().filter_map(|(_, p)| Some((stem_key(p)?, p.clone()))).chain(changed).collect()
 }
 
 /// The module a test file is named after (`test_pricing_rules.py`, `PricingRulesTests.cs`,
@@ -216,7 +226,7 @@ pub(super) fn test_stem_key(path: &str) -> Option<String> {
         .or_else(|| lower.strip_suffix("spec"))
         .unwrap_or(if file.contains(".test.") || file.contains(".spec.") { &lower } else { "" });
     let k: String = core.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    (k.len() >= 5).then_some(k)
+    (k.len() >= 4).then_some(k)
 }
 
 /// The selected runnable tests, most relevant first: changed tests, then by how directly the
@@ -424,6 +434,7 @@ mod tests {
     #[test]
     fn test_names_match_their_modules() {
         assert_eq!(stem_key("src/pricing_rules.py").as_deref(), Some("pricingrules"));
+        assert_eq!(changed_key("src/pricing/mark/__init__.py").as_deref(), Some("mark"));
         assert_eq!(stem_key("src/utils.py"), None);
         for t in [
             "tests/test_pricing_rules.py",

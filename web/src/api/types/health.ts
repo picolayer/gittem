@@ -91,6 +91,8 @@ export interface ChangeImpact {
   full_suite: string | null
   /** Changes whose tests couldn't be told, each with why. */
   unfollowed?: string[]
+  /** Test files that use the change from further than it was followed: not in `tests`. */
+  further?: { tests: number; depth: number }
   /** With `deploys=true`: the deployables the change ships in, those it edits first. */
   deploys?: {
     id: string

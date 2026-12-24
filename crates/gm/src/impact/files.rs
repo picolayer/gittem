@@ -248,16 +248,21 @@ pub(super) fn importers_of_deleted(idx: &CodeIndex, follow: &Follow, path: &str,
 }
 
 /// The changes whose users weren't found, each with why: data that no code names, and symbols
-/// (`lost`: file and name) whose name is everywhere, in a file nothing else was reached from.
+/// (`lost`: file and name) whose name is everywhere, and code that no other names (`code`: a hook a
+/// framework calls), in files nothing else was reached from.
 pub(super) fn unfollowed(
     idx: &CodeIndex,
     data: Vec<String>,
     lost: Vec<(String, String)>,
+    code: Vec<String>,
     links: &HashMap<String, Link>,
 ) -> Vec<String> {
     let mut out: Vec<String> = data.into_iter().map(|p| format!("`{p}` (no code names this file)")).collect();
     let from: BTreeSet<&str> = links.values().map(|l| l.from.as_str()).collect();
-    for (path, name) in lost.into_iter().filter(|(p, _)| !from.contains(p.as_str())) {
+    let of = |p: &str| from.contains(p);
+    let code = code.into_iter().filter(|p| !of(p) && !lost.iter().any(|(l, _)| l == p));
+    out.extend(code.map(|p| format!("`{p}` (no other code names what changed in it)")));
+    for (path, name) in lost.into_iter().filter(|(p, _)| !of(p)) {
         let syms = idx.symbols_in(&path);
         let what = syms.iter().find(|s| s.name == name).map_or(name.clone(), |s| s.qualified());
         out.push(format!("`{what}` in {path} (`{name}` is too common a name to tell its uses from others)"));

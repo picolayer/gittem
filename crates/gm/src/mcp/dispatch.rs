@@ -122,7 +122,7 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
         }
         "file_outline" => outline(c, args).await?,
         "detect_changes" => {
-            let mut q = format!("/code/changes?depth={}", args.get("depth").and_then(|v| v.as_u64()).unwrap_or(2));
+            let mut q = format!("/code/changes?depth={}", args.get("depth").and_then(|v| v.as_u64()).unwrap_or(0));
             for k in ["base", "rev"] {
                 if !s(k).is_empty() {
                     q.push_str(&format!("&{k}={}", urlencode(&s(k))));

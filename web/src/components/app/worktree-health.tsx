@@ -236,6 +236,14 @@ function Reaches() {
               : run the tests that cover it yourself.
             </span>
           )}
+          {r.further && !r.full_suite && (
+            <span className="text-muted-foreground">
+              {r.further.tests} more test file
+              {r.further.tests === 1 ? " uses" : "s use"} the change from
+              further away: leave them to CI, or select them with{" "}
+              <code>gm test --affected --depth {r.further.depth}</code>.
+            </span>
+          )}
           {r.shortlist.tests.length > 0 && (
             <ul className="flex flex-col gap-0.5">
               {r.shortlist.tests.map((t) => (

@@ -8,7 +8,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use super::AMBIGUOUS_DEFS;
-use super::hunks::{Gone, bare_type};
+use super::hunks::{Gone, bare_type, has_base};
 use super::names::{self, Kin};
 use super::statements::{Bind, Statement, default_export, is_js, is_module, statements};
 use crate::index::{CodeIndex, STOP_NAMES, Sym};
@@ -122,11 +122,37 @@ impl<'a> Follow<'a> {
     /// The files that use `name`, which `path` defines (or handed on, or had until this change:
     /// `gone`).
     pub(super) fn of(&self, path: &str, name: &str, deps: &BTreeSet<&str>, gone: &[Gone]) -> BTreeSet<User> {
+        let syms = self.idx.symbols_in(path);
+        let (mut out, classes) = self.by_name(path, name, deps, gone, &syms);
+        // A method nobody calls by its name, here or elsewhere: a base class or a framework does, or
+        // code that doesn't say whose it is. Who has its class has it.
+        // (A method of a class without a base that no file names is dead code.) What it calls by its
+        // own name is another's: `super().close()`, `inner.close()`.
+        let called = |&(l, _): &(usize, usize)| !syms.iter().any(|s| s.name == name && s.line <= l && l <= s.end_line);
+        if out.is_empty() && !classes.is_empty() && !self.idx.occurrences(path, name).iter().any(called) {
+            let family = self.idx.family_of(path);
+            let named = self.idx.files_using(name).iter().any(|(f, _)| *f != path && self.idx.family_of(f) == family);
+            let based = |c: &str| syms.iter().any(|s| s.name == c && has_base(s));
+            for c in classes.iter().filter(|c| **c != name && (named || based(c))) {
+                out.extend(self.by_name(path, c, deps, &[], &syms).0);
+            }
+        }
+        out
+    }
+
+    /// The files that use `name` by its name, and the classes it is a method of.
+    fn by_name<'s>(
+        &self,
+        path: &str,
+        name: &str,
+        deps: &BTreeSet<&str>,
+        gone: &'s [Gone],
+        syms: &[Sym<'s>],
+    ) -> (BTreeSet<User>, BTreeSet<&'s str>) {
         let idx = self.idx;
-        let syms = idx.symbols_in(path);
         let mut out: BTreeSet<User> = BTreeSet::new();
         // The classes it is a method of; none for a function.
-        let mut classes: BTreeSet<&str> = BTreeSet::new();
+        let mut classes: BTreeSet<&'s str> = BTreeSet::new();
         let mut top = false;
         let gone = gone.iter().filter(|g| g.0 == name).map(|g| g.1.as_deref());
         for c in syms.iter().filter(|s| s.name == name).map(|s| s.container).chain(gone) {
@@ -145,12 +171,12 @@ impl<'a> Follow<'a> {
             for (user, _) in idx.files_using(name) {
                 if user != path
                     && idx.family_of(user) == family
-                    && classes.iter().any(|c| self.calls_on(path, user, name, c, &syms, deps))
+                    && classes.iter().any(|c| self.calls_on(path, user, name, c, syms, deps))
                 {
                     out.insert((user.to_string(), name.to_string()));
                 }
             }
-            return out;
+            return (out, classes);
         }
         let common = idx.definitions_named(name) > AMBIGUOUS_DEFS;
         // Same name in another language is a coincidence; contracts link languages.
@@ -172,7 +198,7 @@ impl<'a> Follow<'a> {
         if top && self.default_export(path).contains(name) {
             out.extend(self.importing(path, "default"));
         }
-        out
+        (out, classes)
     }
 
     pub(super) fn default_export(&self, path: &str) -> BTreeSet<String> {
@@ -240,6 +266,15 @@ impl<'a> Follow<'a> {
             }
         }
         out
+    }
+
+    /// The files that get anything from a Python module, by its names, also from the package that
+    /// imports them: its variables aren't symbols.
+    pub(super) fn importing_any(&self, path: &str) -> BTreeSet<User> {
+        if !path.ends_with(".py") {
+            return BTreeSet::new();
+        }
+        self.importing(path, "*").into_iter().filter(|(_, local)| local != "*").collect()
     }
 
     /// The files whose own import statements take `name` from `path`: what each calls it, and

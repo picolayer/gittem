@@ -9,7 +9,7 @@
 //! file, so common names don't pull in the whole repo; a file that defines the name itself uses
 //! its own.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use serde::Serialize;
@@ -22,6 +22,7 @@ mod commands;
 pub mod deploys;
 mod diff;
 mod files;
+mod further;
 mod go;
 mod hunks;
 mod mentions;
@@ -37,8 +38,9 @@ use commands::{Packages, commands_for, pytest_testpaths};
 pub use commands::{Planned, Selection};
 pub(crate) use commands::{found_none, shell_quote};
 use diff::{DiffFile, parse_diff};
+pub use further::Further;
 
-use reach::{Reach, carried_names, conftest_changed, conftest_uses};
+use reach::{Reach, conftest_changed, conftest_uses};
 use statements::is_js;
 use users::{Follow, followable};
 pub use why::{Estimate, Shortlist};
@@ -149,6 +151,9 @@ pub struct ImpactReport {
     /// names, a method called `run` whose class nothing names. Not having tests for these isn't
     /// having none.
     pub unfollowed: Vec<String>,
+    /// Tests the change reaches past `depth`, which it was followed to: they aren't selected.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub further: Option<Further>,
     /// The Go packages to test, by folder: those `commands` runs `go test` on.
     #[serde(skip)]
     pub go_packages: Vec<String>,
@@ -197,6 +202,7 @@ pub struct Request<'a> {
     pub base: Option<&'a str>,
     pub configured_base: Option<&'a str>,
     pub rev: Option<&'a str>,
+    /// How many files between the change and a test; 0 as many as pay (`further`).
     pub depth: usize,
     /// Ignore changes to test files: which tests do the source changes alone select?
     pub sources_only: bool,
@@ -279,7 +285,7 @@ pub fn rev_tree(root: &Path, rev: &str) -> Option<String> {
 
 pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<ImpactReport> {
     let start = std::time::Instant::now();
-    let depth = req.depth.clamp(1, 6);
+    let depth = req.depth.min(6);
     let mut base = BaseInfo::default();
     let short = |s: &str| s.get(..10).unwrap_or(s).to_string();
     let mut tree_idx: Option<CodeIndex> = None;
@@ -483,6 +489,12 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
             let line = module_level[&c.path];
             let importers = if own { follow.importing(&c.path, "*") } else { BTreeSet::new() };
             let users: BTreeSet<&str> = if own { importers.iter().map(|u| u.0.as_str()).collect() } else { deps };
+            let named = if own { BTreeSet::new() } else { follow.importing_any(&c.path) };
+            for (user, local) in named.iter().filter(|(u, _)| !changed_paths.contains(u.as_str())) {
+                let uses = format!("module-level code (line {line})");
+                links.entry(user.clone()).or_insert(Link { depth: 1, from: c.path.clone(), uses });
+                reached.entry(user.clone()).or_default().insert(local.clone());
+            }
             for user in users {
                 if !changed_paths.contains(user) {
                     links.entry(user.to_string()).or_insert(Link {
@@ -661,45 +673,9 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         }
     }
 
-    // 3. Depth 2+: in each impacted file, the functions and classes that use what reached it carry
-    //    the change on, to the files using their names. Tests don't carry it further; test
-    //    infrastructure (helpers, builders) does, to the tests that use it, one hop past `depth`.
-    let carries = |p: &str| !runnable(p) && p.rsplit('/').next() != Some("conftest.py");
-    let mut first: Vec<(String, usize)> =
-        links.iter().filter(|(p, _)| carries(p)).map(|(p, l)| (p.clone(), l.depth)).collect();
-    first.sort_by(|a, b| (a.1, &a.0).cmp(&(b.1, &b.0)));
-    let mut queue: VecDeque<(String, usize)> = first.into();
-    while let Some((p, d)) = queue.pop_front() {
-        if d > depth || (d == depth && !is_test_path(&p)) {
-            continue;
-        }
-        let names = reached.get(&p).cloned().unwrap_or_default();
-        let carried = carried_names(idx, &p, &names);
-        let deps: BTreeSet<&str> = idx.dependents(&p).into_iter().collect();
-        let mut users: BTreeSet<(String, String, String)> = BTreeSet::new();
-        for name in &carried {
-            users.extend(follow.of(&p, name, &deps, &[]).into_iter().map(|(user, l)| (user, name.clone(), l)));
-        }
-        // `export default memo(Button)` of a `Button` from elsewhere.
-        if !names.contains("*") && !follow.default_export(&p).is_disjoint(&names) {
-            users.extend(follow.importing(&p, "default").into_iter().map(|(user, l)| (user, "default".into(), l)));
-        }
-        for (user, uses, local) in users {
-            if user == p || changed_paths.contains(user.as_str()) {
-                continue;
-            }
-            let fresh = !links.contains_key(&user);
-            if fresh {
-                links.insert(user.clone(), Link { depth: d + 1, from: p.clone(), uses });
-                if carries(&user) {
-                    queue.push_back((user.clone(), d + 1));
-                }
-            }
-            if fresh || links.get(&user).is_some_and(|x| x.depth == d + 1 && x.from == p) {
-                reached.entry(user).or_default().insert(local);
-            }
-        }
-    }
+    // 3. Depth 2+: on to the tests behind the impacted files.
+    let (depth, further) =
+        further::carry(idx, &follow, &changed_paths, &|p| runnable(p), depth, &mut links, &mut reached);
 
     // 3a. Tests named after a changed or impacted module (`test_pricing.py`, `PricingTests.cs`,
     //     `pricing.test.ts`) test it, whichever of its names they use.
@@ -905,7 +881,11 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
             .filter_map(|p| p.package.as_deref())
             .any(|d| matches!(d, "" | ".") || path.strip_prefix(d).is_some_and(|r| r.starts_with('/')))
     };
-    let unfollowed = files::unfollowed(idx, unread_data.into_iter().filter(|p| !whole(p)).collect(), lost, &links);
+    // Changed code that reached nothing; Go's packages run their own tests.
+    let silent = changed.iter().filter(|c| c.status == "modified" && !c.test && !c.path.ends_with(".go"));
+    let silent = silent.filter(|c| !c.symbols.is_empty() || module_level.contains_key(&c.path)).map(|c| c.path.clone());
+    let unread = unread_data.into_iter().filter(|p| !whole(p)).collect();
+    let unfollowed = files::unfollowed(idx, unread, lost, silent.filter(|p| !whole(p)).collect(), &links);
     let go_packages = pk.go.values().flatten().map(|p| p.dir.clone()).collect();
     let full_suite = changed
         .iter()
@@ -930,6 +910,7 @@ pub fn analyze(root: &Path, idx: &CodeIndex, req: &Request) -> anyhow::Result<Im
         full_suite,
         uncovered,
         unfollowed,
+        further,
         go_packages,
         contract_links,
         deploys: None,

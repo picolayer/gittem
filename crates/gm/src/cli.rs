@@ -512,9 +512,9 @@ pub(super) enum Cmd {
         /// "uv run pytest -n 8 {tests}". Default: pytest / cargo test -p / pnpm --filter / go test.
         #[arg(long)]
         cmd: Option<String>,
-        /// How far to follow dependents.
-        #[arg(long, default_value_t = 2)]
-        depth: usize,
+        /// How far to follow dependents, 1 to 6 [default: 2, and further while few tests are reached].
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..=6))]
+        depth: Option<u8>,
         /// Print the plan, don't run it.
         #[arg(long)]
         plan: bool,

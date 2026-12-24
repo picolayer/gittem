@@ -336,7 +336,7 @@ fn own_tools() -> Value {
                 "base": { "type": "string", "description": "Base revision (default: the base branch, as `gm base` shows it)." },
                 "rev": { "type": "string", "description": "Analyze this commit instead of the working tree." },
                 "path": { "type": "string", "description": "A folder of the checkout to look at, e.g. `../shop-fix` for a worktree you work in from elsewhere (default: the checkout this runs in)." },
-                "depth": { "type": "integer", "description": "How many dependency hops to follow (default 2, max 6)." },
+                "depth": { "type": "integer", "description": "How many files to follow the change through, 1 to 6 (default: 2, and up to 5 while few tests are reached; `further` counts the tests past that)." },
                 "detail": { "type": "boolean", "description": "A longer answer (up to 40 KB instead of 8 KB): more files, symbols and tests." },
                 "offset": { "type": "integer", "description": "Page through the selected tests: skip this many." },
                 "limit": { "type": "integer", "description": "Selected tests to show (default 20, fewer when the answer is long)." },

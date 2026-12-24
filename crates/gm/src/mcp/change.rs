@@ -135,6 +135,9 @@ pub(super) fn changes_view(r: &Value, page: ChangesPage) -> Value {
             "tests_total": r["tests_total"],
             "matching": "by symbol: each changed line belongs to the innermost function, method or class around it, and a file is impacted when it uses one of those names (module-level code: every name the file defines)",
         });
+        if !r["further"].is_null() {
+            v["further"] = r["further"].clone();
+        }
         for k in ["full_suite", "uncovered", "unfollowed", "vendored", "contract_links", "infrastructure"] {
             match &r[k] {
                 Value::Array(a) if !a.is_empty() => {

@@ -38,6 +38,8 @@ pub(super) fn prose_lines(path: &str, text: &[&str]) -> Vec<bool> {
     let mut out = vec![false; text.len() + 1];
     let mut block = false;
     let mut doc: Option<&str> = None;
+    // A longer string that is a value (`NOTE = """`): its lines are code.
+    let mut value: Option<&str> = None;
     let mut main_block = false;
     for (i, line) in text.iter().enumerate() {
         let t = line.trim();
@@ -50,6 +52,12 @@ pub(super) fn prose_lines(path: &str, text: &[&str]) -> Vec<bool> {
                     out[l] = true;
                     continue;
                 }
+            }
+            if let Some(q) = value {
+                if let Some((_, rest)) = line.split_once(q) {
+                    value = left_open(rest);
+                }
+                continue;
             }
             if let Some(q) = doc {
                 out[l] = !t.starts_with(">>>");
@@ -73,6 +81,7 @@ pub(super) fn prose_lines(path: &str, text: &[&str]) -> Vec<bool> {
                 continue;
             }
             out[l] = t.is_empty() || t.starts_with('#');
+            value = left_open(line);
         } else {
             if block {
                 out[l] = true;
@@ -90,6 +99,36 @@ pub(super) fn prose_lines(path: &str, text: &[&str]) -> Vec<bool> {
         }
     }
     out
+}
+
+/// The quotes of the triple-quoted Python string that a line opens and doesn't close.
+fn left_open(line: &str) -> Option<&'static str> {
+    let mut rest = line;
+    while let Some(i) = rest.find(['"', '\'', '#']) {
+        let s = &rest[i..];
+        if s.starts_with('#') {
+            return None;
+        }
+        let q = ["\"\"\"", "'''", "\"", "'"].into_iter().find(|q| s.starts_with(q))?;
+        // To its end, past escaped quotes.
+        let mut end = q.len();
+        loop {
+            match s[end..].find([q.chars().next()?, '\\']) {
+                None => return (q.len() == 3).then_some(q),
+                Some(j) if s[end + j..].starts_with('\\') => {
+                    end += j + 1;
+                    end += s[end..].chars().next().map_or(0, char::len_utf8);
+                }
+                Some(j) if s[end + j..].starts_with(q) => {
+                    end += j + q.len();
+                    break;
+                }
+                Some(j) => end += j + 1,
+            }
+        }
+        rest = &s[end..];
+    }
+    None
 }
 
 /// A type without its parameters: `Timeout<S>` → `Timeout`.
@@ -155,11 +194,33 @@ fn implicit(text: &[&str], all: &[Sym], s: &Sym) -> bool {
     ];
     // `class NightlyExport(Job)`, `class NightlyExport extends Job`.
     (!followable(s.name) || super::statements::is_js(s.path) && REACT.contains(&s.name))
-        && all.iter().filter(|c| c.name == class && c.line <= s.line && s.line <= c.end_line).any(|c| {
-            let rest = c.sig.and_then(|sig| sig.split_once(c.name)).map_or("", |(_, r)| r);
-            let bases = rest.trim().trim_start_matches('(').trim_end_matches([')', ':', '{']).trim();
-            !matches!(bases, "" | "object") && (s.path.ends_with(".py") || rest.contains("extends"))
-        })
+        && all.iter().filter(|c| c.name == class && c.line <= s.line && s.line <= c.end_line).any(|c| has_base(c))
+}
+
+/// Whether a Python or JS class extends another: `class Nightly(Job)`, `class Nightly extends Job`.
+pub(super) fn has_base(class: &Sym) -> bool {
+    let rest = class.sig.and_then(|sig| sig.split_once(class.name)).map_or("", |(_, r)| r);
+    let bases = rest.trim().trim_start_matches('(').trim_end_matches([')', ':', '{']).trim();
+    !matches!(bases, "" | "object") && (class.path.ends_with(".py") || rest.contains("extends"))
+}
+
+/// What else a change to symbol `i` changes: the class of a method that runs unnamed, and the
+/// functions it is nested in.
+pub(super) fn stands_for(path: &str, text: &[&str], syms: &[Sym], i: usize) -> Vec<usize> {
+    let s = &syms[i];
+    let around = |o: &Sym| o.line <= s.line && s.end_line <= o.end_line;
+    let nested =
+        |o: &Sym| matches!(o.kind, "function" | "method") && around(o) && (o.line, o.end_line) != (s.line, s.end_line);
+    let mut out: Vec<usize> = (0..syms.len()).filter(|&j| nested(&syms[j])).collect();
+    if implicit(text, syms, s)
+        && let Some(c) = s.container.map(bare_type)
+    {
+        // Rust's `impl` blocks are beside the type.
+        let named = |o: &Sym| o.name == c && (path.ends_with(".rs") || around(o));
+        let top = syms.iter().position(|o| named(o) && o.container.is_none());
+        out.extend(top.or_else(|| syms.iter().position(named)));
+    }
+    out
 }
 
 /// Whether an occurrence of a method's name at `(line, col)` is a use of the method: an attribute
@@ -201,6 +262,10 @@ pub(super) fn touched(
                 Owner::Sym(i) => {
                     replaced |= syms[i].line == l;
                     t.direct.insert(i);
+                    // What a Python module answers for the names it doesn't define.
+                    if syms[i].container.is_none() && matches!(syms[i].name, "__getattr__" | "__dir__") {
+                        t.module_line.get_or_insert(l);
+                    }
                 }
                 Owner::Nothing => replaced = true,
                 Owner::Module => {
@@ -260,19 +325,9 @@ pub(super) fn touched(
         }
         (t.rebound, t.handed) = (r.names, r.handed);
     }
-    // A special method stands for its class.
-    let class_of = |i: usize| -> Option<usize> {
-        if !implicit(&text, &syms, &syms[i]) {
-            return None;
-        }
-        let c = bare_type(syms[i].container?);
-        // Rust's `impl` blocks are beside the type.
-        let around = |s: &Sym| path.ends_with(".rs") || s.line <= syms[i].line && syms[i].end_line <= s.end_line;
-        let named = |s: &Sym| s.name == c && around(s);
-        syms.iter().position(|s| named(s) && s.container.is_none()).or_else(|| syms.iter().position(named))
-    };
-    let classes: Vec<usize> = t.direct.iter().filter_map(|&i| class_of(i)).collect();
-    t.direct.extend(classes);
+    // A special method stands for its class, and a nested function changes the one around it.
+    let more: Vec<usize> = t.direct.iter().flat_map(|&i| stands_for(path, &text, &syms, i)).collect();
+    t.direct.extend(more);
 
     // Closed over the file's own symbols that use them: a function calling a changed helper
     // behaves differently too. Each use belongs to the innermost symbol around it.
@@ -291,7 +346,7 @@ pub(super) fn touched(
                     // Its own definition of a name isn't a use of it.
                     Owner::Sym(j) if syms[j].line == l && syms[j].name == s.name => {}
                     Owner::Sym(j) => {
-                        for j in [Some(j), class_of(j)].into_iter().flatten() {
+                        for j in std::iter::once(j).chain(stands_for(path, &text, &syms, j)) {
                             if t.hit.insert(j) {
                                 grew.push(j);
                             }
@@ -346,6 +401,11 @@ mod tests {
         let p = prose_lines("a.py", &text);
         let prose: Vec<usize> = (1..=text.len()).filter(|&l| p[l]).collect();
         assert_eq!(prose, vec![2, 4, 5, 6, 7, 8, 11, 12, 13, 14]);
+        // The end of a string that is a value doesn't start a docstring.
+        let py = "NOTE = \"\"\"\\\nHello.\n\"\"\"\nMARKS = ['\"\"\"', \"'''\"]  # \"\"\"\n\ndef f():\n    \"\"\"Doc.\"\"\"\n    return 1\n";
+        let text: Vec<&str> = py.lines().collect();
+        let p = prose_lines("a.py", &text);
+        assert_eq!((1..=text.len()).filter(|&l| p[l]).collect::<Vec<_>>(), vec![5, 7]);
         let ts = "/**\n * Doc.\n */\nexport function f() {\n  // note\n  return 1; // trailing\n}\n";
         let text: Vec<&str> = ts.lines().collect();
         let p = prose_lines("a.ts", &text);

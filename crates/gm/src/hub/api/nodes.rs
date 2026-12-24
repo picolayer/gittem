@@ -137,7 +137,7 @@ pub(super) async fn create_job(
             Err(r) => return r,
         };
         let base = a.get("base").and_then(Value::as_str).map(String::from);
-        let depth = a.get("depth").and_then(Value::as_u64).unwrap_or(2) as usize;
+        let depth = a.get("depth").and_then(Value::as_u64).unwrap_or(0) as usize;
         let template = command.clone();
         let planned = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
             let req = crate::impact::Request {

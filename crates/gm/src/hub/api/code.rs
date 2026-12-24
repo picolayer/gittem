@@ -384,7 +384,7 @@ pub(super) async fn code_changes(State(hub): State<SharedHub>, Query(q): Query<C
             base: q.base.as_deref(),
             configured_base: None,
             rev: q.rev.as_deref(),
-            depth: q.depth.unwrap_or(2),
+            depth: q.depth.unwrap_or(0),
             sources_only: q.sources_only,
             mentions: q.mentions.unwrap_or(true),
             exact_base: false,

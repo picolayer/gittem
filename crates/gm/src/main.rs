@@ -462,7 +462,7 @@ async fn run() -> anyhow::Result<()> {
                 base.as_deref(),
                 rev.as_deref(),
                 cmd.as_deref(),
-                depth,
+                depth.unwrap_or(0).into(),
                 plan,
                 json,
             )?);
