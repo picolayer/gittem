@@ -38,6 +38,9 @@ async fn failed_attempt(gh: &GitHub, run: Value) -> Option<(Value, FailedJobs)> 
         return None;
     }
     let jobs = gh.get_fixed(&format!("{base}/jobs?per_page=100"), 0).await.ok()?;
+    if !super::unclaimed(&jobs).is_empty() {
+        return None;
+    }
     let failed: Vec<Value> = jobs["jobs"]
         .as_array()
         .map(|a| {

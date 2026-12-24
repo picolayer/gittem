@@ -281,6 +281,12 @@ gm ci [--branch B | --pr N | --run ID] [--project ID]
 | `--pr <N>` | A pull request, for its branch |
 | `--run <ID>` | A GitHub Actions run id |
 
+When no runner picked up a job, GitHub cancels it after about 15 minutes and marks the run as failed. If nothing else failed, `gm ci` says so, with the command that runs it again:
+
+```
+No runner picked up `shop (macos-latest)`. Nothing in the change failed. Run it again: `gh run rerun 51309020836 --failed`
+```
+
 `gm wait` prints the same under a `ci_failed` event.
 
 ### `gm ci report`
@@ -289,6 +295,7 @@ Where the time goes between push and merge. It covers the pull requests merged i
 - how long they waited on CI: the time while at least one of their runs was going, over every commit pushed;
 - how many runs each took, and how many PRs had a failed run before merging;
 - runs that failed and then passed on a re-run of the same commit: flaky tests, not fixes;
+- runs GitHub ended because no runner picked up a job, and which labels had none. They aren't counted as failures or flaky;
 - PRs merged while their last commit's checks were still running, or after one had failed;
 - how often the base branch moved while a PR waited (pushes that started runs on it), and the PRs that took it in: a new head that merges the base, or the same commit message pushed again after the base moved (a rebase), with the runs that started for them. A rebase that also changed the message isn't counted;
 - the same by author, marking bots and the agent that wrote a PR when its branch or description says so (Claude Code, Codex, Copilot, Cursor, Devin);
@@ -464,7 +471,7 @@ gm ci escapes [--days N] [--json] [--project ID]
 
 It reads every push run on the default branch in the period, and each suspect's runs from its branch, so a busy day of pull request runs can't hide breaks. If GitHub can't list them all, the headline says how many were read of how many.
 
-A test that broke the default branch more than once in the period is marked, as is one on the `gm ci flaky` list. When a gittem verified result exists for the PR's head, it is named with what it ran: an escape there is what verification missed and the full suite caught. Each break also says how long the workflow stayed red. A failure right after another failure isn't a new break.
+A test that broke the default branch more than once in the period is marked, as is one on the `gm ci flaky` list. When a gittem verified result exists for the PR's head, it is named with what it ran: an escape there is what verification missed and the full suite caught. Each break also says how long the workflow stayed red. A failure right after another failure isn't a new break, and a run with a job no runner picked up counts as neither green nor red.
 
 ### `gm ci times`
 

@@ -12,11 +12,13 @@ use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::cireport::{epoch, is_gate, runs_from};
+use crate::cireport::{NO_RUNNER, epoch, is_gate, mark_no_runner, runs_from};
 use crate::github::{GitHub, Need};
 
 /// Breaks read in detail, newest first.
 const MAX_BREAKS: usize = 25;
+/// Failed push runs whose jobs are read for one no runner picked up, at most.
+const MAX_FAILED_READS: usize = 300;
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Suspect {
@@ -63,6 +65,8 @@ pub struct CiEscapes {
     /// Push runs on the base branch in the period.
     pub push_runs: usize,
     pub failed_push_runs: usize,
+    /// Push runs GitHub ended because no runner picked up a job: neither failed nor green here.
+    pub no_runner_runs: usize,
     /// Workflows that went from green to red on the base branch.
     pub breaks: usize,
     pub escapes: Vec<Escape>,
@@ -176,6 +180,9 @@ pub fn classify(
     let merged = pr["merged_at"].as_str().and_then(epoch).unwrap_or(i64::MAX);
     match last["conclusion"].as_str() {
         Some("success") => {}
+        Some(NO_RUNNER) => {
+            return ("merged_red".into(), format!("merged though no runner had picked up a job of {name} on the PR"));
+        }
         Some(c) => {
             // GitHub touches a run when its PR merges: an end at the merge is either.
             let end = t(last, "updated_at");
@@ -284,7 +291,8 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
     // The base branch's push runs only, so a busy day of pull request runs can't crowd them out;
     // three days more, for the green run before the first break.
     let filter = format!("branch={}&event=push", crate::mcp::urlencode(&base));
-    let listed = runs_from(gh, &filter, since - 3 * 86_400, now).await?;
+    let mut listed = runs_from(gh, &filter, since - 3 * 86_400, now).await?;
+    mark_no_runner(gh, &mut listed.runs, MAX_FAILED_READS).await;
     let (truncated, runs_counted, runs_listed) = (!listed.complete(), listed.counted, listed.runs.len());
     let base_pushes = pushes(&listed.runs, &owner_name, &base);
     let in_period: Vec<&&Value> = base_pushes.iter().filter(|r| t(r, "created_at") >= since).collect();
@@ -294,6 +302,7 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
         since: when(since)[..10].to_string(),
         days,
         push_runs: in_period.len(),
+        no_runner_runs: in_period.iter().filter(|r| r["conclusion"].as_str() == Some(NO_RUNNER)).count(),
         failed_push_runs: in_period
             .iter()
             .filter(|r| matches!(r["conclusion"].as_str(), Some("failure" | "timed_out")))
@@ -366,7 +375,13 @@ pub async fn escapes(root: &Path, days: u64) -> Result<CiEscapes, String> {
                 continue;
             }
             let url = format!("/actions/runs?branch={}&per_page=100", crate::mcp::urlencode(&head_ref));
-            let got = get(url).await.ok().and_then(|v| v["workflow_runs"].as_array().cloned()).unwrap_or_default();
+            let mut got = get(url).await.ok().and_then(|v| v["workflow_runs"].as_array().cloned()).unwrap_or_default();
+            // Only the run on the commit that was merged is judged.
+            let head = pr["head"]["sha"].as_str().unwrap_or("");
+            let last = |r: &&mut Value| r["head_sha"].as_str() == Some(head) && r["path"].as_str() == Some(&workflow);
+            for r in got.iter_mut().filter(last) {
+                mark_no_runner(gh, std::slice::from_mut(r), 1).await;
+            }
             branch_runs.insert(head_ref, got);
         }
         let runs: Vec<Value> = prs
@@ -508,9 +523,13 @@ impl CiEscapes {
         } else {
             String::new()
         };
+        let no_runner = match self.no_runner_runs {
+            0 => String::new(),
+            n => format!(", {n} had a job no runner picked up"),
+        };
         let mut s = format!(
-            "Escapes on {} of {}, since {}: {} push runs, {} failed; {} times a workflow went from green to red.{partial}\n",
-            self.base, self.repo, self.since, self.push_runs, self.failed_push_runs, self.breaks
+            "Escapes on {} of {}, since {}: {} push runs, {} failed{}; {} times a workflow went from green to red.{partial}\n",
+            self.base, self.repo, self.since, self.push_runs, self.failed_push_runs, no_runner, self.breaks
         );
         if self.escapes.is_empty() {
             s.push_str("No breaks: every failure on the base branch followed another failure, or there were none.\n");
@@ -585,6 +604,11 @@ mod tests {
             (b[0].run["id"].as_u64(), b[0].last_ok["id"].as_u64(), b[0].next_ok.and_then(|n| n["id"].as_u64())),
             (Some(4), Some(1), Some(6))
         );
+        // A run no runner picked up says nothing about the commit: passed over, like a cancelled one.
+        let mut idle = runs.clone();
+        idle[3]["conclusion"] = json!(NO_RUNNER);
+        let p2 = pushes(&idle, "o/x", "main");
+        assert_eq!(breaks(&p2, 0).iter().map(|b| b.run["id"].as_u64()).collect::<Vec<_>>(), [Some(5)]);
         // Before the period: not counted.
         assert!(breaks(&p, epoch("2026-12-01T11:30:00Z").unwrap()).is_empty());
         let pr =

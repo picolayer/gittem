@@ -19,6 +19,9 @@ export interface CiReport {
   runs_per_pr_median: number
   prs_with_failure: number
   passed_on_rerun: number
+  /** Runs GitHub ended because no runner picked up a job: no failure here. */
+  no_runner: number
+  no_runner_labels: [string, number][]
   merged_while_running: number
   merged_while_red: number
   base_moves_median: number
@@ -117,6 +120,7 @@ export interface CiEscapes {
   days: number
   push_runs: number
   failed_push_runs: number
+  no_runner_runs: number
   breaks: number
   escapes: {
     workflow: string

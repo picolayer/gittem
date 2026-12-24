@@ -61,6 +61,9 @@ struct Run {
     /// What the attempt before this one concluded, when read.
     previous: Option<String>,
     completed: bool,
+    /// The labels of its jobs that no runner picked up, when only that ended it: in this attempt,
+    /// or else in the one before.
+    no_runner: Vec<String>,
     /// `updated` was read from the run's jobs.
     checked: bool,
 }
@@ -99,6 +102,10 @@ fn run_of(v: &Value) -> Option<Run> {
         conclusion: v["conclusion"].as_str().map(String::from),
         previous: v["previous_conclusion"].as_str().map(String::from),
         completed: v["status"].as_str() == Some("completed"),
+        no_runner: v["no_runner"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|l| l.as_str().map(String::from)).collect())
+            .unwrap_or_default(),
         checked: v["end_from_jobs"].as_bool().unwrap_or(false),
     })
 }
@@ -278,6 +285,10 @@ pub fn compute(repo: &str, since: i64, pulls: &[Value], runs: &[Value], truncate
         runs_per_pr_median: pct(&mut rpp, 0.5) as f64,
         prs_with_failure: rows.iter().filter(|r| r.0.failed_runs > 0).count(),
         passed_on_rerun: runs.iter().filter(|r| r.created >= since && r.passed_after_failing()).count(),
+        no_runner: runs.iter().filter(|r| r.created >= since && !r.no_runner.is_empty()).count(),
+        no_runner_labels: super::runner::by_label(
+            runs.iter().filter(|r| r.created >= since).map(|r| r.no_runner.as_slice()),
+        ),
         merged_while_running: rows.iter().filter(|r| r.0.merged_while_running).count(),
         merged_while_red: rows.iter().filter(|r| r.0.merged_while_red).count(),
         base_moves_median: pct(&mut moves, 0.5) as f64,
@@ -402,6 +413,7 @@ pub fn critical_path(jobs: &[Value]) -> Option<(Vec<String>, &Value)> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::NO_RUNNER;
     use super::*;
     use serde_json::json;
 
@@ -438,6 +450,16 @@ mod tests {
         with_prev[1]["previous_conclusion"] = json!("action_required");
         let approved = compute("o/x", epoch("2026-12-01T00:00:00Z").unwrap(), &pulls, &with_prev, false);
         assert_eq!((approved.passed_on_rerun, approved.pulls.iter().find(|p| p.number == 1).unwrap().reruns), (0, 0));
+        // No runner picked up a job of run 10, nor one in the first attempt of run 11.
+        let mut idle = runs.clone();
+        idle[0]["conclusion"] = json!(NO_RUNNER);
+        idle[0]["no_runner"] = json!(["macos-latest"]);
+        idle[1]["previous_conclusion"] = json!(NO_RUNNER);
+        idle[1]["no_runner"] = json!(["macos-latest"]);
+        let i = compute("o/x", epoch("2026-12-01T00:00:00Z").unwrap(), &pulls, &idle, false);
+        assert_eq!((i.prs_with_failure, i.passed_on_rerun, i.workflows[0].failed), (0, 0, 0));
+        assert_eq!((i.no_runner, i.no_runner_labels.clone()), (2, vec![("macos-latest".to_string(), 2)]));
+        assert!(i.render().contains("No runner picked up a job: 2 runs (macos-latest 2×);"), "{}", i.render());
         // A PR none of whose runs were read: unknown, not 0, and out of the medians.
         let mut more = pulls.clone();
         more.push(pr(3, "ana", "docs", "2026-12-03T09:00:00Z", "2026-12-03T10:00:00Z", "d"));

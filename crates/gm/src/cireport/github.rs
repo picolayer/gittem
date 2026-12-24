@@ -9,6 +9,7 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 
 use super::compute::{compute, critical_path, ends_unknown, pr_of, slowest_ids};
+use super::runner::{NO_RUNNER, labels, mark, may_lack_runner};
 use super::time::{epoch, timestamp};
 use super::{Report, SlowRun};
 use crate::github::{GitHub, Need};
@@ -222,16 +223,29 @@ pub async fn report(path: &Path, days: u64) -> Result<Report, String> {
             .into_iter()
             .take(MAX_ATTEMPT_READS)
             // An attempt with another after it is over.
-            .map(|(id, path)| tagged(id, async move { gh.get_fixed(&path, 0).await })),
+            .map(|(id, path)| {
+                tagged(id, async move {
+                    let mut a = gh.get_fixed(&path, 0).await?;
+                    if may_lack_runner(&a) {
+                        let jobs = gh.get_fixed(&format!("{path}/jobs?per_page=100"), 0).await?;
+                        a["no_runner"] = json!(labels(&jobs));
+                    }
+                    Ok(a)
+                })
+            }),
     )
     .buffer_unordered(8)
     .collect()
     .await;
-    let previous: HashMap<u64, String> =
-        read.into_iter().filter_map(|(id, v)| Some((id, v.ok()?["conclusion"].as_str()?.to_string()))).collect();
+    let previous: HashMap<u64, Value> = read.into_iter().filter_map(|(id, v)| Some((id, v.ok()?))).collect();
+    unread += mark(gh, &mut runs, MAX_JOB_READS).await;
     for r in runs.iter_mut() {
         if let Some(p) = r["id"].as_u64().and_then(|id| previous.get(&id)) {
-            r["previous_conclusion"] = Value::String(p.clone());
+            let lacked = p["no_runner"].as_array().is_some_and(|l| !l.is_empty());
+            r["previous_conclusion"] = if lacked { json!(NO_RUNNER) } else { p["conclusion"].clone() };
+            if lacked && r["no_runner"].is_null() {
+                r["no_runner"] = p["no_runner"].clone();
+            }
         }
         let Some(v) = r["id"].as_u64().and_then(|id| ends.get(&id)) else { continue };
         let jobs = v["jobs"].as_array().cloned().unwrap_or_default();

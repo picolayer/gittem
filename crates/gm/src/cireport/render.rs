@@ -22,6 +22,14 @@ impl Report {
             String::new()
         };
         o.push_str(&format!("{}: {} pull requests merged since {}{partial}\n", self.repo, self.prs, self.since));
+        if self.no_runner > 0 {
+            let l: Vec<String> = self.no_runner_labels.iter().map(|(l, n)| format!("{l} {n}×")).collect();
+            o.push_str(&format!(
+                "No runner picked up a job: {} runs ({}); GitHub marks them failed, and they aren't counted as failures here\n",
+                self.no_runner,
+                l.join(", ")
+            ));
+        }
         if self.prs == 0 {
             return o.trim_end().to_string();
         }
@@ -58,7 +66,7 @@ impl Report {
         ));
         o.push_str(&format!("The base moved during the wait: median {} pushes per PR; {} PRs took it in (a merge of the base or a rebase), starting {} more runs\n", self.base_moves_median, self.prs_updated_from_base, self.runs_after_base_updates));
         if self.unread > 0 {
-            o.push_str(&format!("({} runs' ends or earlier attempts weren't read, past the limit of GitHub calls: counted as done by the merge and not flaky.)\n", self.unread));
+            o.push_str(&format!("({} runs' ends, jobs or earlier attempts weren't read, past the limit of GitHub calls: counted as done by the merge, as failed if GitHub says so, and not as flaky.)\n", self.unread));
         }
         o.push_str("\nBy author:\n");
         for a in &self.by_author {

@@ -132,6 +132,13 @@ function Report({ r }: { r: CiReport }) {
           hint={`PRs that merged or rebased onto it while waiting, starting ${num(r.runs_after_base_updates)} more runs; the base moved a median ${r.base_moves_median} times per PR`}
         />
       </div>
+      {r.no_runner > 0 && (
+        <p className="text-sm text-muted-foreground">
+          No runner picked up a job in {num(r.no_runner)} runs (
+          {r.no_runner_labels.map(([l, n]) => `${l} ${n}×`).join(", ")}). GitHub
+          marks them failed; they aren't counted as failures here.
+        </p>
+      )}
       {(r.truncated || r.unread > 0 || r.prs_without_runs > 0) && (
         <div className="text-xs text-muted-foreground">
           {r.truncated &&
@@ -139,7 +146,7 @@ function Report({ r }: { r: CiReport }) {
           {r.prs_without_runs > 0 &&
             `No runs found for ${num(r.prs_without_runs)} PRs: their wait is unknown and left out of the medians. `}
           {r.unread > 0 &&
-            `${num(r.unread)} runs' ends or earlier attempts weren't read, past the limit of GitHub calls: they count as done by the merge and not as flaky.`}
+            `${num(r.unread)} runs' ends, jobs or earlier attempts weren't read, past the limit of GitHub calls: they count as done by the merge, as failed if GitHub says so, and not as flaky.`}
         </div>
       )}
 
@@ -576,6 +583,12 @@ function Escapes({
           ? `No workflow went from green to red in ${num(e.push_runs)} pushes since ${e.since}.`
           : `A workflow went from green to red ${e.breaks} times in ${num(e.push_runs)} pushes since ${e.since}: ${e.reasons.map(([r, n]) => `${n} ${REASONS[r] ?? r}`).join(", ")}.`}
       </p>
+      {e.no_runner_runs > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {num(e.no_runner_runs)} pushes had a job no runner picked up. They
+          count as neither green nor red.
+        </p>
+      )}
       {e.truncated && (
         <p className="text-xs text-muted-foreground">
           Partial: {num(e.runs_listed)} of {num(e.runs_counted)} push runs read,

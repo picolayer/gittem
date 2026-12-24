@@ -15,6 +15,7 @@ mod compute;
 mod flaky;
 mod github;
 mod render;
+mod runner;
 mod time;
 
 pub use compute::critical_path;
@@ -22,6 +23,7 @@ pub(crate) use flaky::is_gate;
 pub use flaky::{FLAKY_DAYS, cached, flaky_cached, flaky_note, same_test, test_key};
 pub use github::report;
 pub(crate) use github::runs_from;
+pub(crate) use runner::{NO_RUNNER, mark as mark_no_runner, unclaimed};
 pub use time::{date, epoch, timestamp};
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -52,6 +54,10 @@ pub struct Report {
     pub prs_with_failure: usize,
     /// Runs that failed and then passed on a re-run of the same commit: flakiness, not a fix.
     pub passed_on_rerun: usize,
+    /// Runs GitHub ended because no runner picked up a job, counted in no other failure here, and
+    /// how often each label had none.
+    pub no_runner: usize,
+    pub no_runner_labels: Vec<(String, usize)>,
     pub merged_while_running: usize,
     pub merged_while_red: usize,
     /// Pushes to a PR's base branch between its first run and its merge: median over the PRs.

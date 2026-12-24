@@ -636,6 +636,9 @@ pub struct JobFailure {
 pub struct RunFailure {
     pub run: u64,
     pub jobs: Vec<JobFailure>,
+    /// The jobs no runner picked up, when that is all that ended the run.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub no_runner: Vec<String>,
     pub error: Option<String>,
 }
 
@@ -644,6 +647,16 @@ impl RunFailure {
         let mut out = String::new();
         if let Some(e) = &self.error {
             out.push_str(&format!("Couldn't read why run {} failed: {e}\n", self.run));
+        }
+        if !self.no_runner.is_empty() {
+            let names: Vec<String> = self.no_runner.iter().take(5).map(|j| format!("`{j}`")).collect();
+            let more = self.no_runner.len().saturating_sub(5);
+            out.push_str(&format!(
+                "No runner picked up {}{}. Nothing in the change failed. Run it again: `gh run rerun {} --failed`\n",
+                names.join(", "),
+                if more > 0 { format!(" and {more} more") } else { String::new() },
+                self.run
+            ));
         }
         let mut shown: Vec<(String, String)> = Vec::new();
         // A job that only checks the others passed says nothing new when they're listed.
@@ -717,7 +730,7 @@ pub async fn run_failure(path: &Path, run: u64) -> RunFailure {
     if let Some(f) = FAILURES.get(&key).filter(|f| f.error.is_none()) {
         return f;
     }
-    let mut f = RunFailure { run, jobs: Vec::new(), error: None };
+    let mut f = RunFailure { run, jobs: Vec::new(), no_runner: Vec::new(), error: None };
     match read_failure(repo, run, &mut f).await {
         Ok(()) => {}
         Err(e) => f.error = Some(e),
@@ -729,6 +742,10 @@ pub async fn run_failure(path: &Path, run: u64) -> RunFailure {
 async fn read_failure(repo: Option<RepoRef>, run: u64, f: &mut RunFailure) -> Result<(), String> {
     let repo = repo.ok_or("the project's `origin` isn't on GitHub")?;
     let gh = GitHub::of(repo.clone(), "why CI failed", Need::Now).await?;
+    read_failed_jobs(&gh, &repo, run, f).await
+}
+
+async fn read_failed_jobs(gh: &GitHub, repo: &RepoRef, run: u64, f: &mut RunFailure) -> Result<(), String> {
     let jobs = gh.get(&format!("/actions/runs/{run}/jobs?filter=latest&per_page=100")).await?;
     let all = jobs["jobs"].as_array().cloned().unwrap_or_default();
     if all.is_empty() {
@@ -736,6 +753,15 @@ async fn read_failure(repo: Option<RepoRef>, run: u64, f: &mut RunFailure) -> Re
             "the run failed before any job started, which usually means its workflow file is invalid: {}/actions/runs/{run}",
             repo.web_url
         ));
+    }
+    let none = crate::cireport::unclaimed(&jobs);
+    if !none.is_empty() {
+        // A run someone cancelled while it was queued has such jobs too.
+        let r = gh.get(&format!("/actions/runs/{run}")).await?;
+        if r["conclusion"].as_str() == Some("failure") {
+            f.no_runner = none.iter().map(|j| j["name"].as_str().unwrap_or("?").to_string()).collect();
+            return Ok(());
+        }
     }
     let failed: Vec<&Value> =
         all.iter().filter(|j| matches!(j["conclusion"].as_str(), Some("failure" | "timed_out"))).collect();
@@ -794,6 +820,36 @@ mod tests {
         assert!(token_vars("github.example.com", Some("github.example.org")).is_empty());
         assert_eq!(token_vars("github.example.com", Some("GitHub.example.com")), ENTERPRISE_VARS);
         assert_eq!(token_vars("github.com", Some("github.example.com")), ["GITHUB_TOKEN", "GH_TOKEN"]);
+    }
+
+    #[tokio::test]
+    async fn a_run_without_a_runner_is_run_again_not_fixed() {
+        // Run 1 lacked a runner; someone cancelled run 2 while its job was queued.
+        async fn answer(uri: axum::http::Uri) -> axum::Json<Value> {
+            let ended = if uri.path().contains("/runs/1") { "failure" } else { "cancelled" };
+            axum::Json(if uri.path().ends_with("/jobs") {
+                serde_json::json!({ "total_count": 2, "jobs": [
+                    { "id": 1, "name": "web", "conclusion": "success", "runner_id": 7, "runner_name": "r", "steps": [{ "name": "Set up job" }] },
+                    { "id": 2, "name": "shop (macos-latest)", "conclusion": "cancelled", "runner_id": 0, "runner_name": "", "steps": [], "labels": ["macos-latest"] },
+                ] })
+            } else {
+                serde_json::json!({ "conclusion": ended })
+            })
+        }
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, axum::Router::new().fallback(answer)).await.unwrap() });
+        let gh = GitHub::test(&api, &[("me", crate::github::Kind::Person)], Need::Now);
+        let repo = parse_remote("https://github.com/o/r").unwrap();
+        let empty = |run| RunFailure { run, jobs: Vec::new(), no_runner: Vec::new(), error: None };
+        let mut f = empty(1);
+        read_failed_jobs(&gh, &repo, 1, &mut f).await.unwrap();
+        assert_eq!(
+            f.render(),
+            "No runner picked up `shop (macos-latest)`. Nothing in the change failed. Run it again: `gh run rerun 1 --failed`"
+        );
+        let e = read_failed_jobs(&gh, &repo, 2, &mut empty(2)).await.unwrap_err();
+        assert!(e.starts_with("no job failed in the run's latest attempt"), "{e}");
     }
 
     #[test]

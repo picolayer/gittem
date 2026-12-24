@@ -466,8 +466,11 @@ fn fire_with_failure(hub: &SharedHub, path: std::path::PathBuf, run: u64, mut e:
             && let Ok(f) = rt.block_on(async {
                 tokio::time::timeout(Duration::from_secs(30), crate::forge::run_failure(&path, run)).await
             })
-            && f.error.is_none()
         {
+            // A run with no runner failed nothing: the agent it wakes has only to run it again.
+            if !f.no_runner.is_empty() {
+                e.title = e.title.replacen(" failed", " had no runner", 1);
+            }
             let tests: Vec<String> = f.jobs.iter().flat_map(|j| j.summary.tests.iter().cloned()).collect();
             e.failure = Some(
                 f.render() + &crate::cireport::flaky_note(&path, &tests) + &crate::quarantine::note_for(&path, &tests),

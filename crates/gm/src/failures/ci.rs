@@ -181,6 +181,10 @@ async fn read_into(project: &Path, out: &mut BaseCi) -> Result<(), String> {
             .map(|j| j.job.clone())
             .collect();
         for r in out.tip.iter_mut().chain(out.at_commit.iter_mut()).filter(|r| r.id == f.run) {
+            if !f.no_runner.is_empty() {
+                // Nothing was found wrong with the commit, or right: like a run that was cancelled.
+                r.conclusion = "cancelled".into();
+            }
             r.tests.clone_from(&tests);
             r.jobs.clone_from(&jobs);
         }

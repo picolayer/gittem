@@ -453,15 +453,17 @@ A person's limit is shared with their `gh` and other tools, so `used` includes t
 `GET /api/ci/failure?run=` reads why a GitHub Actions run failed. For each failed job (three at most), it gives:
 - the step that failed;
 - the failing tests, with their assertions and the log lines around them;
-- when no test failed, the errors that stopped the job;
+- what failed and isn't a test (`broken`), such as a package that didn't build, with its errors; and when no test failed, the errors that stopped the job;
 - where the whole log is kept, under `~/.gittem/ci-logs/`, which holds the newest 50 logs.
+
+When the only jobs that didn't succeed are ones no runner picked up, GitHub ends the run as failed although nothing was tried. Then `no_runner` names them, `jobs` is empty, and `text` says to run it again.
 
 Without `run`, it reads the newest failed run on `branch`, or on the branch of PR `pr`, among the newest run of each workflow there. `cwd` picks the project when `project` isn't given. Answers are kept for an hour.
 
 ```ts
-interface CiFailure { run: number; error: string | null; text: string;
+interface CiFailure { run: number; error: string | null; text: string; no_runner?: string[];
   jobs: { job: string; url: string; step: string | null; log: string | null;
-          summary: { tests: string[]; text: string; step_lines: number; log_lines: number } }[] }
+          summary: { tests: string[]; broken?: string[]; text: string; step_lines: number; log_lines: number } }[] }
 ```
 
 When the newest run of each workflow on the branch passed, only `text` is set and it says so.
@@ -479,6 +481,8 @@ interface CiReport { report: {
     prs_without_runs: number;             // PRs none of whose runs were found: wait_s and runs are null
     wait_median_s: number; wait_p90_s: number; wait_total_s: number; runs_per_pr_median: number;
     prs_with_failure: number; passed_on_rerun: number; merged_while_running: number; merged_while_red: number;
+    no_runner: number;                    // runs GitHub ended because no runner picked up a job: counted in no failure here
+    no_runner_labels: [string, number][]; // how often each label had none
     base_moves_median: number;            // pushes to a PR's base between its first run and its merge
     prs_updated_from_base: number;        // PRs that merged in or rebased onto the moved base
     runs_after_base_updates: number;      // runs those updates started
@@ -490,7 +494,7 @@ interface CiReport { report: {
   text: string }
 ```
 
-`truncated` is set when fewer runs were read than GitHub counted (`runs_listed` of `runs_counted`): a quarter of an hour still had more than 1,000. A PR none of whose runs were found has `wait_s` and `runs` null, and the medians leave it out (`prs_without_runs`). `unread` counts runs whose end or earlier attempt wasn't read, past 600 GitHub calls of each kind: they count as done by the merge and not as flaky.
+`truncated` is set when fewer runs were read than GitHub counted (`runs_listed` of `runs_counted`): a quarter of an hour still had more than 1,000. A PR none of whose runs were found has `wait_s` and `runs` null, and the medians leave it out (`prs_without_runs`). `unread` counts runs whose end, jobs or earlier attempt weren't read, past 600 GitHub calls of each kind: they count as done by the merge, as failed if GitHub says so, and not as flaky. A failed run's jobs are read only if it took 10 minutes or more, since GitHub waits about 15 for a runner.
 
 
 ## CI run times (`/api/ci/times`)
@@ -554,6 +558,7 @@ interface CiCheckView { check: {
 interface CiEscapesView { escapes: {
     repo: string; base: string; since: string; days: number;
     push_runs: number; failed_push_runs: number;
+    no_runner_runs: number;             // a job had no runner: neither failed nor green
     breaks: number;                     // green to red, per workflow
     escapes: {
       workflow: string; run: number; url: string; sha: string; at: string;
@@ -835,7 +840,7 @@ A watch names a target (`pr`, `branch` or `worktree`; none means the whole proje
 Event kinds:
 
 - `merged`, `closed`, `reopened`
-- `ci_failed`, `ci_passed`. A `ci_failed` event carries `failure`, why the run failed (see `GET /api/ci/failure`), when its logs could be read within 30 s.
+- `ci_failed`, `ci_passed`. A `ci_failed` event carries `failure`, why the run failed (see `GET /api/ci/failure`), or why that couldn't be read, when GitHub answered within 30 s. If no runner picked up a job, the title says "had no runner" and `failure` says to run it again.
 - `approved`, `changes_requested`
 - `conflict`: a new high-risk overlap or rebase conflict for that work
 - `base_moved`: the default branch moved. A watch on a worktree with a change of its own gets that worktree's assessment instead: title and detail say whether the move reaches the change's tests, which test files to run again, and files changed on both sides. `involves` holds the worktree and branch. The move itself goes to the other watches; its `involves` lists the worktrees and branches that were assessed, as `assessed:<path>`.
