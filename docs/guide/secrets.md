@@ -35,15 +35,23 @@ Next.js, Vite, Docker Compose, .NET and Python all take variables from the envir
 
 ```sh
 gm run --env-file .env.local -- ./start-kiosk                         # at a path the program expects
-gm run --env-file -- sh -c 'docker run --env-file "$GITTEM_ENV_FILE" shop'   # or tell the program where it is
+gm run --env-file -- sh -c './start-kiosk --config "$GITTEM_ENV_FILE"'   # or tell the program where it is
 ```
+
+`docker run` needs no file. Name the variables, and it takes their values from the environment:
+
+```sh
+gm run -- docker run -e MAIL_PASSWORD -e SEARCH_URL shop
+```
+
+Don't give it the file with `docker run --env-file`. Unlike Docker Compose, it doesn't take the quotes off, so most passwords and many URLs arrive with quotes around them.
 
 - **Where it is.** In `~/.gittem/secrets/run/`, readable only by you (`0600`). `.env.local` in the example is a link to it. gm refuses a path where a file already is.
 - **How long it lasts.** Until the command ends. If gm is stopped by a signal or killed, a small process it left waiting removes the file and the link. After a power cut, the next `gm run --env-file` does.
 - **What an agent's file holds.** What its environment holds, no more: placeholders for protected secrets, and nothing that is denied or waiting for approval. Output is redacted as usual, but only the command's: another program that opens the file while the command runs sees the values in it.
 - **In a service or job,** use it inside the command: `run: gm run --env-file .env.local -- ./start-kiosk`.
 
-Env files have no one format. gm quotes values so that dotenv for Node and Python and Docker Compose read them the same, and names the variables it can't do that for (a `'` or several lines, mixed with `"`, `$` or `\`).
+Env files have no one format. gm quotes values so that dotenv for Node and Python and Docker Compose (`docker compose --env-file`) read them the same, and names the variables it can't do that for (a `'` or several lines, mixed with `"`, `$` or `\`).
 
 Keep the link's name in `.gitignore`, as you would for a real `.env.local`.
 
