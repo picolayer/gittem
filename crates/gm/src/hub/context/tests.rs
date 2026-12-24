@@ -1,3 +1,5 @@
+//! Tests of what the context engine answers at each moment.
+
 use super::*;
 
 #[test]
