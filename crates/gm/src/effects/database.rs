@@ -83,8 +83,8 @@ pub(super) struct Question {
 
 pub(super) fn question(undo_line: &str) -> Option<Question> {
     let Act { name, on, .. } = undo(undo_line)?;
-    // It may ask for a password.
-    if on.inside.iter().any(|w| w.ends_with("sudo")) {
+    // `sudo` may ask for a password.
+    if !on.local() || on.inside.iter().any(|w| w.ends_with("sudo")) {
         return None;
     }
     let mut words = on.program("psql", true);
@@ -173,6 +173,23 @@ impl Server {
             port = p.or(port);
         }
         (host, port)
+    }
+
+    /// Whether it's surely on this machine. gm doesn't connect to another one by itself: that
+    /// would use the person's saved passwords on a server that may be in production.
+    fn local(&self) -> bool {
+        let here = |h: &str| matches!(h, "" | "localhost" | "127.0.0.1" | "::1" | "[::1]") || h.starts_with('/');
+        let env = self.env.iter().filter_map(|a| a.split_once('=')).all(|(k, v)| match k {
+            "PGHOST" | "PGHOSTADDR" => here(v),
+            "PGSERVICE" | "PGSERVICEFILE" => false,
+            _ => true,
+        });
+        // Either can send the connection elsewhere than the host says.
+        let plain = self.address.as_deref().is_none_or(|a| !a.contains("hostaddr") && !a.contains("service"));
+        let engine = self.inside.iter().any(|w| {
+            w.starts_with("-H") || w.starts_with("-c") || w.starts_with("--host") || w.starts_with("--context")
+        });
+        env && plain && !engine && self.place().0.is_none_or(|h| here(&h))
     }
 
     fn same(&self, other: &Server) -> bool {
@@ -681,9 +698,22 @@ mod tests {
         assert_eq!(ask("PGPORT=5433 dropdb beds"), Some(("env PGPORT=5433 psql -w -lqtA".into(), true)));
         assert_eq!(ask("docker exec db dropdb -U me beds"), Some(("docker exec db psql -U me -w -lqtA".into(), true)));
         assert_eq!(
-            ask("dropdb --maintenance-db=postgres://h:5433/postgres beds"),
-            Some(("psql -w -lqtA -d postgres://h:5433/postgres".into(), true))
+            ask("dropdb --maintenance-db=postgres://localhost:5433/postgres beds"),
+            Some(("psql -w -lqtA -d postgres://localhost:5433/postgres".into(), true))
         );
+        // Never one on another machine.
+        for undo in [
+            "dropdb -h db.example.com beds",
+            "PGHOST=db.example.com dropdb beds",
+            "PGSERVICE=garden dropdb beds",
+            "dropdb --maintenance-db=postgres://db.example.com/postgres beds",
+            "dropdb '--maintenance-db=host=localhost,db.example.com' beds",
+            "dropdb '--maintenance-db=host=localhost hostaddr=192.0.2.1' beds",
+            "docker --context garden exec db dropdb beds",
+            "docker -H tcp://192.0.2.1:2375 exec db dropdb beds",
+        ] {
+            assert_eq!(ask(undo), None, "{undo}");
+        }
         assert_eq!(ask("sudo -u postgres dropdb beds"), None);
         let list = "beds|me|UTF8|libc|C|C|||\npostgres|me|UTF8|libc|C|C|||=c/me\n";
         assert!(lists(list, "beds") && !lists(list, "bed"));
