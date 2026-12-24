@@ -516,3 +516,56 @@ fn nothing_runs_while_the_verify_settings_have_a_mistake() {
         assert!(e.starts_with("nothing was run") && e.contains(says), "{e}");
     }
 }
+
+#[test]
+fn a_shell_and_continue_on_error_count_as_on_github() {
+    let ci = r#"
+on: [pull_request]
+jobs:
+  pipe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: exit 3 | true
+      - run: exit 4 | true
+        shell: bash
+      - run: exit 5 | true
+        shell: bash -e {0}
+  optional:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - run: exit 6
+  matrix:
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      matrix:
+        include:
+          - { stock: old, experimental: false }
+          - { stock: new, experimental: true }
+    steps:
+      - run: test ${{ matrix.stock }} = none
+      - run: echo both && exit 7
+"#;
+    let r = Repo::new(&[(".github/workflows/ci.yml", ci), ("a.txt", "a")]);
+    let p = r.change(&[("a.txt", "b")], Options::default());
+    let out = super::run::run(&r.0, p, std::time::Duration::from_secs(60), false, None, |_, _| {});
+    let got: Vec<(String, bool, bool)> = out
+        .ran
+        .iter()
+        .map(|x| (&out.plan.steps[x.step], x.ok))
+        .map(|(s, ok)| (s.command.clone().unwrap_or_default(), ok, s.may_fail))
+        .collect();
+    let want = [
+        ("exit 3 | true", true, false),
+        ("exit 4 | true", false, false),
+        ("exit 5 | true", true, false),
+        ("exit 6", false, true),
+        ("test old = none", false, false),
+        // The same step in both copies runs once, in the one that has to pass.
+        ("echo both && exit 7", false, false),
+        ("test new = none", false, true),
+    ];
+    let want: Vec<(String, bool, bool)> = want.iter().map(|(c, ok, m)| (c.to_string(), *ok, *m)).collect();
+    assert_eq!(got, want);
+}

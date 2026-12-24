@@ -239,7 +239,7 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
             .push(i);
     }
     for idx in groups.into_values().filter(|g| g.len() > 1) {
-        let score = |i: usize| -> (bool, bool, Vec<u64>) {
+        let score = |i: usize| -> (bool, bool, bool, Vec<u64>) {
             let s = &plan.steps[i];
             let text = format!(
                 "{} {}",
@@ -250,11 +250,14 @@ pub fn plan(root: &Path, opts: &Options) -> anyhow::Result<Plan> {
             (
                 pythons.is_empty() || v.iter().all(|x| pythons.contains(x)),
                 os_here(&s.job),
+                !s.may_fail,
                 v.iter().map(|x| x.1).collect(),
             )
         };
         let keep = *idx.iter().max_by_key(|&&i| (score(i), std::cmp::Reverse(i))).unwrap();
         let kept = plan.steps[keep].job.to_string();
+        // It stands for the others: when one of them must pass, so must it.
+        plan.steps[keep].may_fail = idx.iter().all(|&i| plan.steps[i].may_fail);
         for i in idx.into_iter().filter(|&i| i != keep) {
             plan.steps[i].skip = Some(format!("the same as in {kept}"));
         }

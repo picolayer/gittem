@@ -52,6 +52,8 @@ struct JobCx<'a> {
     matrix: Vars,
     dir: Option<String>,
     shell: Option<String>,
+    /// `continue-on-error` of the job, or of the step that runs a composite action.
+    may_fail: bool,
     /// Paths another job's upload lands on, when this job downloads one.
     artifacts: Vec<String>,
     /// What's worked out for the job's expressions: its needs, its steps' outcomes and outputs.
@@ -84,6 +86,12 @@ fn reads_var(script: &str, name: &str) -> bool {
         let ends = !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
         (before.ends_with('$') && ends) || (before.ends_with("${") && matches!(after, Some('}' | ':' | '-' | '?')))
     })
+}
+
+/// Whether a job's or a step's `continue-on-error` is true, which can depend on the matrix. One
+/// that can't be worked out here counts as false.
+fn continues_on_error(v: &Y, ctx: &Ctx) -> bool {
+    v.get("continue-on-error").and_then(scalar).and_then(|v| subst(&v, ctx).ok()).is_some_and(|v| v.trim() == "true")
 }
 
 /// Why a step whose `${{ e }}` can't be known here doesn't run.
@@ -134,9 +142,9 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
         dir: String::new(),
         skip: None,
         note: None,
-        may_fail: st.get("continue-on-error").and_then(scalar).is_some_and(|v| v == "true"),
+        may_fail: j.may_fail || continues_on_error(st, &ctx),
         env: j.env.clone(),
-        shell: "bash".into(),
+        shell: String::new(),
     };
     let (env, missing) = mapping_vars(st.get("env"), &ctx);
     s.env.extend(env);
@@ -146,7 +154,8 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
     }
     let dir = st.get("working-directory").and_then(scalar).or_else(|| j.dir.clone()).unwrap_or_default();
     s.dir = norm_dir(&subst(&dir, &step_ctx).unwrap_or(dir));
-    s.shell = st.get("shell").and_then(scalar).or_else(|| j.shell.clone()).unwrap_or_else(|| "bash".into());
+    let shell = st.get("shell").and_then(scalar).or_else(|| j.shell.clone()).unwrap_or_default();
+    s.shell = subst(&shell, &step_ctx).unwrap_or(shell);
     if let Some(uses) = uses {
         // A local composite action: its steps, with its inputs.
         if let (Some(local), 0) = (uses.strip_prefix("./"), depth) {
@@ -177,6 +186,7 @@ fn add_step(cx: &Cx, j: &JobCx, st: &Y, prefix: &str, depth: usize, plan: &mut P
                     matrix: j.matrix.clone(),
                     dir: j.dir.clone(),
                     shell: j.shell.clone(),
+                    may_fail: s.may_fail,
                     artifacts: j.artifacts.clone(),
                     known: j.known.clone(),
                     secret_env: j.secret_env.clone(),
@@ -754,6 +764,7 @@ pub(super) fn add_jobs(cx: &Cx, wf: &Workflow, plan: &mut Plan) {
             } else {
                 cx.uploaded.iter().cloned().chain(downloads.iter().flat_map(|st| artifact_paths(st))).collect()
             };
+            let may_fail = continues_on_error(job, &mctx);
             let j = JobCx {
                 workflow: &cx.file,
                 job: name,
@@ -763,6 +774,7 @@ pub(super) fn add_jobs(cx: &Cx, wf: &Workflow, plan: &mut Plan) {
                 matrix,
                 dir: jdir.clone().or_else(|| wdef.0.clone()),
                 shell: jshell.clone().or_else(|| wdef.1.clone()),
+                may_fail,
                 artifacts,
                 known: state.known.clone(),
                 secret_env: secret_vars.clone(),

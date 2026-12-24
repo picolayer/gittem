@@ -65,10 +65,11 @@ pub struct Step {
     pub skip: Option<String>,
     /// How a test step was narrowed, or why it wasn't.
     pub note: Option<String>,
-    /// `continue-on-error`: its failure doesn't fail the job.
+    /// `continue-on-error`, its own or its job's: its failure doesn't fail the run.
     pub may_fail: bool,
     #[serde(skip)]
     env: Vars,
+    /// As the workflow names it; empty when it doesn't.
     #[serde(skip)]
     shell: String,
 }

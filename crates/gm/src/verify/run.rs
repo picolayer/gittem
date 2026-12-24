@@ -61,6 +61,26 @@ fn step_path(root: &Path) -> String {
     if venvs.is_empty() { path } else { format!("{}:{path}", venvs.join(":")) }
 }
 
+/// The options GitHub starts bash with: `-e` when no shell is named, `-eo pipefail` for
+/// `shell: bash`, and a template's own (`bash -el {0}`), a login shell's aside: this machine's
+/// profile isn't CI's.
+fn bash_options(shell: &str) -> Vec<&'static str> {
+    let Some(own) = shell.strip_prefix("bash ") else {
+        return if shell.is_empty() { vec!["-e"] } else { vec!["-e", "-o", "pipefail"] };
+    };
+    let short = |c: char| own.split_whitespace().any(|w| w.starts_with('-') && !w.starts_with("--") && w.contains(c));
+    let mut o = Vec::new();
+    for (c, flag) in [('e', "-e"), ('u', "-u"), ('x', "-x")] {
+        if short(c) {
+            o.push(flag);
+        }
+    }
+    if own.contains("pipefail") {
+        o.extend(["-o", "pipefail"]);
+    }
+    o
+}
+
 fn run_one(root: &Path, s: &Step, tmp: &Path, timeout: Duration) -> (Option<i32>, bool, String, f64) {
     let t = Instant::now();
     let script = clean_tree_checks(root, &super::repo_checks::script(s));
@@ -77,7 +97,8 @@ fn run_one(root: &Path, s: &Step, tmp: &Path, timeout: Duration) -> (Option<i32>
         }
         _ => {
             let mut c = Command::new("bash");
-            c.args(["--noprofile", "--norc", "-eo", "pipefail", "-c", &format!("exec 2>&1\n{script}")]);
+            c.args(["--noprofile", "--norc"]).args(bash_options(&s.shell));
+            c.args(["-c", &format!("exec 2>&1\n{script}")]);
             c
         }
     };
@@ -103,7 +124,14 @@ fn run_one(root: &Path, s: &Step, tmp: &Path, timeout: Duration) -> (Option<i32>
     }
     let mut child = match c.spawn() {
         Ok(ch) => ch,
-        Err(e) => return (None, false, format!("couldn't start {}: {e}", s.shell), 0.0),
+        Err(e) => {
+            return (
+                None,
+                false,
+                format!("couldn't start {}: {e}", if s.shell.is_empty() { "bash" } else { &s.shell }),
+                0.0,
+            );
+        }
     };
     let out = Arc::new(Mutex::new(Vec::<u8>::new()));
     let mut readers = Vec::new();
