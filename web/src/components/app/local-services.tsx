@@ -17,6 +17,7 @@ import { LoadError } from "@/components/app/load-error"
 import { StatusDot } from "@/components/app/status"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Pressable } from "@/components/ui/pressable"
 import { LogView } from "@/components/app/log-view"
 import { useFollowedLog } from "@/components/app/use-followed-log"
 import {
@@ -275,9 +276,8 @@ function Elsewhere({
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       In other checkouts:
       {v.elsewhere.map((s) => (
-        <button
+        <Pressable
           key={`${s.checkout}:${s.name}`}
-          type="button"
           title={`Show it, with its output, in ${s.checkout}`}
           className="flex items-center gap-1.5 hover:text-foreground"
           onClick={() => onShow(s.checkout, s.name)}
@@ -290,7 +290,7 @@ function Elsewhere({
             : ""}
           {" in "}
           <Mono>{folder(s.checkout)}</Mono>
-        </button>
+        </Pressable>
       ))}
     </div>
   )

@@ -85,11 +85,11 @@ Use these instead of raw elements (`<button>`, `<input>`, `<select>`, `<dialog>`
 - `Skeleton` (web/src/components/ui/skeleton.tsx)
 - `Switch` (web/src/components/ui/switch.tsx)
 - `Tooltip` (web/src/components/ui/tooltip.tsx) with TooltipTrigger, TooltipContent, TooltipProvider
+- `Select` (web/src/components/ui/select.tsx) with SelectContent, SelectGroup, SelectItem, SelectLabel, SelectScrollDownButton, SelectScrollUpButton, SelectSeparator, SelectTrigger, SelectValue
 - `Textarea` (web/src/components/ui/textarea.tsx)
 - `Alert` (web/src/components/ui/alert.tsx) with AlertTitle, AlertDescription, AlertAction. Variants: variant: default | destructive
 - `Checkbox` (web/src/components/ui/checkbox.tsx)
 - `DropdownMenu` (web/src/components/ui/dropdown-menu.tsx) with DropdownMenuPortal, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent
-- `Select` (web/src/components/ui/select.tsx) with SelectContent, SelectGroup, SelectItem, SelectLabel, SelectScrollDownButton, SelectScrollUpButton, SelectSeparator, SelectTrigger, SelectValue
 - `Sidebar` (web/src/components/ui/sidebar.tsx) with SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupAction, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInput, SidebarInset, SidebarMenu, SidebarMenuAction, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarMenuSkeleton, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, SidebarRail, SidebarSeparator, SidebarTrigger. Variants: variant: default | outline; size: default | sm | lg
 - `Kbd` (web/src/components/ui/kbd.tsx) with KbdGroup
 - `Progress` (web/src/components/ui/progress.tsx) with ProgressTrack, ProgressIndicator, ProgressLabel, ProgressValue
