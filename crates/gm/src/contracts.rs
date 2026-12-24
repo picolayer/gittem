@@ -110,6 +110,40 @@ fn static_prefix(p: &str) -> &str {
     p[..end].trim_end_matches('/')
 }
 
+/// Where the bracket at `open` of Python code closes: past strings, also triple-quoted ones, and
+/// comments.
+fn python_closing(text: &str, open: usize) -> Option<usize> {
+    let b = text.as_bytes();
+    let (mut depth, mut i) = (0usize, open);
+    while i < b.len() {
+        match b[i] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            b'#' => i += b[i..].iter().position(|c| *c == b'\n')?,
+            q @ (b'"' | b'\'') => {
+                let long = b.get(i + 1) == Some(&q) && b.get(i + 2) == Some(&q);
+                i += if long { 3 } else { 1 };
+                while !(b.get(i) == Some(&q) && (!long || b.get(i + 1) == Some(&q) && b.get(i + 2) == Some(&q))) {
+                    // A quote that never closes on its line isn't a string of this kind.
+                    if i >= b.len() || !long && b[i] == b'\n' {
+                        return None;
+                    }
+                    i += if b[i] == b'\\' { 2 } else { 1 };
+                }
+                i += if long { 2 } else { 0 };
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
 /// Python Strawberry resolvers and FastAPI routes.
 fn python_providers(path: &str, text: &str, out: &mut Vec<Provider>) {
     static DEF: OnceLock<Regex> = OnceLock::new();
@@ -118,7 +152,8 @@ fn python_providers(path: &str, text: &str, out: &mut Vec<Provider>) {
     static NAME: OnceLock<Regex> = OnceLock::new();
     static RESOLVER: OnceLock<Regex> = OnceLock::new();
     let def = re(&DEF, r"^\s*(?:async\s+)?def\s+(\w+)");
-    let route = re(&ROUTE, r#"^\s*@\w+\.(get|post|put|patch|delete|api_route)\(\s*["']([^"']*)["']"#);
+    let route =
+        re(&ROUTE, r#"^\s*@\w+\.(get|post|put|patch|delete|api_route)\((?:\s|#.*\n)*(?:path\s*=\s*)?["']([^"']*)["']"#);
     let prefix = re(&PREFIX, r#"APIRouter\([^)]*prefix\s*=\s*["']([^"']+)["']"#);
     let name_arg = re(&NAME, r#"name\s*=\s*["'](\w+)["']"#);
     let resolver = re(
@@ -147,6 +182,18 @@ fn python_providers(path: &str, text: &str, out: &mut Vec<Provider>) {
     };
     let mut class = String::new();
     let lines: Vec<&str> = text.lines().collect();
+    // Where each line starts, to go between lines and the text.
+    let starts: Vec<usize> = std::iter::once(0).chain(text.match_indices('\n').map(|(i, _)| i + 1)).collect();
+    // The statement that starts at a line, to the end of its brackets, and the line that is on.
+    let whole = |i: usize| -> (&str, usize) {
+        let (at, l) = (starts[i], lines[i]);
+        let end = l.find('(').and_then(|o| python_closing(text, at + o)).filter(|e| *e >= at + l.len());
+        end.map_or((l, i), |e| (&text[at..=e], starts.partition_point(|s| *s <= e) - 1))
+    };
+    // The function a decorator that ends on line `i` is on.
+    let decorated = |i: usize| {
+        lines.iter().enumerate().skip(i + 1).find_map(|(j, x)| def.captures(x).map(|c| (j, c[1].to_string())))
+    };
     for (i, l) in lines.iter().enumerate() {
         if let Some(rest) = l.strip_prefix("class ") {
             class = rest.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("").to_string();
@@ -161,14 +208,9 @@ fn python_providers(path: &str, text: &str, out: &mut Vec<Provider>) {
                 || t.starts_with("@strawberry.mutation")
                 || t.starts_with("@strawberry.subscription"))
         {
-            let renamed = name_arg.captures(t).map(|c| c[1].to_string());
-            if let Some((j, fname)) = lines
-                .iter()
-                .enumerate()
-                .skip(i + 1)
-                .take(8)
-                .find_map(|(j, x)| def.captures(x).map(|c| (j, c[1].to_string())))
-            {
+            let (all, last) = whole(i);
+            let renamed = name_arg.captures(all).map(|c| c[1].to_string());
+            if let Some((j, fname)) = decorated(last) {
                 let field = renamed.unwrap_or_else(|| camel(&fname));
                 out.push(Provider { key: format!("graphql:{field}"), path: path.into(), symbol: fname, line: j + 1 });
             }
@@ -184,13 +226,9 @@ fn python_providers(path: &str, text: &str, out: &mut Vec<Provider>) {
             }
         } else if has_http
             && t.starts_with('@')
-            && let Some(c) = route.captures(l)
-            && let Some((j, fname)) = lines
-                .iter()
-                .enumerate()
-                .skip(i + 1)
-                .take(8)
-                .find_map(|(j, x)| def.captures(x).map(|c| (j, c[1].to_string())))
+            && let (all, last) = whole(i)
+            && let Some(c) = route.captures(all)
+            && let Some((j, fname)) = decorated(last)
         {
             let method = if &c[1] == "api_route" { "ANY".to_string() } else { c[1].to_ascii_uppercase() };
             let full = format!("{}/{}", router_prefix.trim_end_matches('/'), c[2].trim_start_matches('/'));
@@ -242,11 +280,10 @@ fn csharp_providers(path: &str, text: &str, out: &mut Vec<Provider>) {
             } else {
                 format!("{}/{}", base.trim_end_matches('/'), sub)
             };
-            if let Some((j, m)) = lines
-                .iter()
-                .enumerate()
-                .skip(i + 1)
-                .take(6)
+            // The method after its attributes, however many lines those take; or on the same line.
+            let rest = &l[c.get(0).map_or(0, |m| m.end())..];
+            if let Some((j, m)) = std::iter::once((i, rest))
+                .chain(lines.iter().copied().enumerate().skip(i + 1))
                 .find_map(|(j, x)| method.captures(x).map(|c| (j, c[1].to_string())))
             {
                 out.push(Provider {
@@ -256,15 +293,21 @@ fn csharp_providers(path: &str, text: &str, out: &mut Vec<Provider>) {
                     line: j + 1,
                 });
             }
-        } else if let Some(c) = map.captures(l) {
-            let sym = c.get(3).map(|m| m.as_str().to_string()).unwrap_or_else(|| format!("Map{}", &c[1]));
-            out.push(Provider {
-                key: format!("http:{} {}", c[1].to_ascii_uppercase(), norm_path(&c[2])),
-                path: path.into(),
-                symbol: sym,
-                line: i + 1,
-            });
         }
+    }
+    // A minimal API's path can be on the line after `MapGet(`.
+    for c in map.captures_iter(text) {
+        let at = c.get(0).map_or(0, |m| m.start());
+        if text[..at].rsplit('\n').next().is_some_and(|l| l.trim_start().starts_with("//")) {
+            continue;
+        }
+        let sym = c.get(3).map(|m| m.as_str().to_string()).unwrap_or_else(|| format!("Map{}", &c[1]));
+        out.push(Provider {
+            key: format!("http:{} {}", c[1].to_ascii_uppercase(), norm_path(&c[2])),
+            path: path.into(),
+            symbol: sym,
+            line: text[..at].matches('\n').count() + 1,
+        });
     }
 }
 
@@ -753,6 +796,64 @@ mod tests {
         assert_eq!(out[0].key, "http:POST /api/login/verify");
         assert_eq!(out[0].symbol, "Verify");
         assert_eq!(pascal("orderTotals"), "OrderTotals");
+    }
+
+    #[test]
+    fn a_route_written_over_several_lines_is_the_same_route() {
+        let keys = |path: &str, text: &str| -> Vec<(String, String, usize)> {
+            providers_in(path, text).into_iter().map(|p| (p.key, p.symbol, p.line)).collect()
+        };
+        let route = |k: &str, s: &str, l: usize| (k.to_string(), s.to_string(), l);
+        let fast = r#"router = APIRouter()
+
+@router.get(
+    "/api/orders/{order_id}",
+    summary="One order :) (with its lines",  # not a ")"
+    description="""It's
+    long (""",
+    responses={
+        404: {"description": "none"},
+        410: {"description": "gone"},
+        422: {"description": "bad id"},
+        500: {"description": "ours"},
+    },
+)
+@cached(
+    seconds=60,
+)
+async def get_order(order_id: str): ...
+
+@router.post(  # makes one
+    path="/api/orders",
+)
+def make_order(): ...
+
+@router.delete("/api/orders")
+def clear(): ...
+"#;
+        assert_eq!(
+            keys("shop/orders.py", fast),
+            [
+                route("http:GET /api/orders/{}", "get_order", 18),
+                route("http:POST /api/orders", "make_order", 23),
+                route("http:DELETE /api/orders", "clear", 26)
+            ]
+        );
+        let gql = "import strawberry\nclass Query:\n    @strawberry.field(\n        name=\"bestSellers\",\n        description=\"The ten best\",\n    )\n    def top(self) -> int: ...\n";
+        assert_eq!(keys("shop/schema.py", gql), [route("graphql:bestSellers", "top", 7)]);
+        let cs = "app.MapGet(\n    \"/api/orders/{id}\",\n    GetOrder);\n// app.MapGet(\"/old\", Old);\napp.MapPost(\"/api/orders\", MakeOrder);\n";
+        assert_eq!(
+            keys("Api/Program.cs", cs),
+            [route("http:GET /api/orders/{}", "GetOrder", 1), route("http:POST /api/orders", "MakeOrder", 5)]
+        );
+        let attributes = "    [ProducesResponseType(404)]\n".repeat(8);
+        let cs = format!(
+            "[Route(\"api/orders\")]\npublic class OrdersController\n{{\n    [HttpGet(\"{{id}}\")]\n{attributes}    public Order Get(int id) => null;\n    [HttpDelete] public void Clear() {{ }}\n    public void Other() {{ }}\n}}\n"
+        );
+        assert_eq!(
+            keys("Api/OrdersController.cs", &cs),
+            [route("http:GET /api/orders/{}", "Get", 13), route("http:DELETE /api/orders", "Clear", 14)]
+        );
     }
 
     #[test]
