@@ -259,6 +259,9 @@ function SecretsBody({
           {w} It is ignored, and agents get no secrets from this copy.
         </Warning>
       ))}
+      {v.missing_apps.map((w) => (
+        <Warning key={w}>{w}</Warning>
+      ))}
       {v.agent_policy && v.differs.length > 0 && (
         <Warning>
           This checkout's <Mono>[secrets]</Mono> in <Mono>gittem.toml</Mono>{" "}

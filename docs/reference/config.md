@@ -640,7 +640,7 @@ The secrets policy: where secrets come from, how their names map to variables, a
 | `cross_stage` | map of stage to list of `{from, name, as}` | none | Another stage's secret under a name of its own. All three keys are required |
 | `values` | map of stage to map of name to value | none | Plain values (placeholders, local URLs) that win over synced ones. Of the rules under `agents`, only `deny` applies to them |
 | `apps` | list | none | Folders with a set of their own, used when a command runs inside them |
-| `apps[].path` | path | required | The app's folder |
+| `apps[].path` | path | required | The app's folder, from the root of the repository. gm warns when it isn't there |
 | `apps[].strip_prefix` | string | none | Synced names with this prefix move to the app, without it |
 | `apps[].take` | list | all with the prefix | Only these names move |
 | `apps[].share` | list | none | Names the app also gets, kept in the root set |

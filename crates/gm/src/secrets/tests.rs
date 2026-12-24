@@ -191,6 +191,30 @@ fn apps_split_and_sealing() {
     assert!(open(&[8u8; 32], "development", &blob).is_none());
 }
 
+/// However its path is written, an app's folder gets its set.
+#[test]
+fn an_apps_path_can_be_written_in_any_way() {
+    let it = |v: &str| Item { value: v.into(), from: "x".into(), kind: "stage".into() };
+    let items: BTreeMap<String, Item> = [("WEB_KEY".to_string(), it("w")), ("DSN".to_string(), it("d"))].into();
+    let policy = |path: &str| format!("apps: [{{ path: '{path}', strip_prefix: WEB_ }}]");
+    for path in ["apps/web", "./apps/web", "apps/web/", "apps//web", "/apps/./web/", " apps/web"] {
+        let p = Policy::parse(&policy(path)).unwrap();
+        let names = |rel: &str| scope(items.clone(), &p, "development", rel).0.into_keys().collect::<Vec<_>>();
+        assert_eq!((names("apps/web/src"), names("")), (vec!["KEY".to_string()], vec!["DSN".to_string()]), "{path}");
+        assert_eq!(names("apps/website"), ["DSN"], "{path}");
+    }
+    let root = std::env::temp_dir().join(format!("gm-apps-{}", std::process::id()));
+    std::fs::create_dir_all(root.join(".gittem")).unwrap();
+    std::fs::create_dir_all(root.join("apps/web")).unwrap();
+    for (path, missing) in [("./apps/web/", 0), ("web", 1), (".", 1)] {
+        std::fs::write(root.join(".gittem/secrets.yaml"), policy(path)).unwrap();
+        let said = super::missing_apps(&root);
+        assert_eq!(said.len(), missing, "{path}: {said:?}");
+        assert!(said.iter().all(|w| w.contains(&format!("`{path}` isn't a folder")) && w.contains("`WEB_*`")));
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// `name` as a sync of development stores it.
 fn synced(name: &str, value: &str) -> Item {
     Item { value: value.into(), from: format!("DEVELOPMENT_{name}"), kind: "stage".into() }

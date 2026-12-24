@@ -227,7 +227,10 @@ impl Policy {
     /// Read a policy, and refuse one with a pattern that can't match anything: a rule that is
     /// there and does nothing gives agents what it was meant to keep from them.
     pub fn parse(text: &str) -> Result<Policy> {
-        let p: Policy = crate::config::yaml(text).map_err(|e| anyhow!("{POLICY}: {e}"))?;
+        let mut p: Policy = crate::config::yaml(text).map_err(|e| anyhow!("{POLICY}: {e}"))?;
+        for a in &mut p.apps {
+            a.path = plain_path(&a.path);
+        }
         let a = &p.agents;
         let globs = (a.deny.iter().map(|g| ("deny", g)))
             .chain(a.commands.iter().map(|g| ("commands", g)))
@@ -389,10 +392,36 @@ pub fn policy_warnings(root: &Path) -> Vec<String> {
     Policy::unknown_keys(&text)
 }
 
+/// Apps in the checkout's policy whose folder isn't there, so no command gets their secrets.
+pub fn missing_apps(root: &Path) -> Vec<String> {
+    let text = working_policy(root).ok().flatten().unwrap_or_default();
+    let apps = Policy::parse(&text).map(|p| p.apps).unwrap_or_default();
+    let missing = apps.iter().filter(|a| a.path.is_empty() || !root.join(&a.path).is_dir());
+    missing
+        .map(|a| {
+            let path = if a.path.is_empty() { "." } else { &a.path };
+            let but = a.strip_prefix.as_ref().map(|p| format!(", and the other commands don't get `{p}*` either"));
+            format!(
+                "{POLICY}, apps: `{}` isn't a folder inside this checkout, so no command gets that app's secrets{}.",
+                crate::text::visible(path),
+                crate::text::visible(&but.unwrap_or_default())
+            )
+        })
+        .collect()
+}
+
+/// `./web/` and `web` name the same folder.
+fn plain_path(p: &str) -> String {
+    p.trim().replace('\\', "/").split('/').filter(|c| !matches!(*c, "" | ".")).collect::<Vec<_>>().join("/")
+}
+
 /// Say it at a terminal.
 pub fn warn_about_policy(root: &Path) {
     for w in policy_warnings(root) {
         eprintln!("warning: {w} It is ignored, and agents get no secrets from this copy.");
+    }
+    for w in missing_apps(root) {
+        eprintln!("warning: {w}");
     }
 }
 

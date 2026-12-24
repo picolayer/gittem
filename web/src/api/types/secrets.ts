@@ -82,6 +82,8 @@ export type SecretsView =
       agent_policy_error: string | null
       /** What a person should know about the checkout's own. */
       policy_warnings: string[]
+      /** Apps whose folder isn't in the checkout, each as a sentence. */
+      missing_apps: string[]
       /** The sections in which the checkout's own differs from the one agents use. */
       differs: string[]
       source: { kind: string; region?: string; profile?: string }

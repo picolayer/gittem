@@ -6,7 +6,9 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::store::Meta;
-use super::{Policy, PolicyFrom, dir, keystore, load_policy, policy_warnings, read_audit, read_meta, sync};
+use super::{
+    Policy, PolicyFrom, dir, keystore, load_policy, missing_apps, policy_warnings, read_audit, read_meta, sync,
+};
 use crate::text::visible_lines;
 
 pub fn view(root: &Path) -> Value {
@@ -48,6 +50,7 @@ fn configured(root: &Path, policy: &Policy, from: PolicyFrom, agents: Option<&Po
         "configured": true,
         "policy": from,
         "policy_warnings": policy_warnings(root),
+        "missing_apps": missing_apps(root),
         "differs": agents.map(|a| differs(policy, a)).unwrap_or_default(),
         "source": policy.source,
         "default_stage": policy.default_stage(),
