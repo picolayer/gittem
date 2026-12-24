@@ -121,11 +121,19 @@ pub fn human_text(prompt: &str) -> Option<String> {
         "command-args",
         "bash-stdout",
         "bash-stderr",
+        // What another agent reports, delivered as a turn.
+        "agent-message",
+        "teammate-message",
     ];
     let mut s = prompt.to_string();
     for b in BLOCKS {
-        let (open, close) = (format!("<{b}>"), format!("</{b}>"));
-        while let Some(a) = s.find(&open) {
+        let (open, close) = (format!("<{b}"), format!("</{b}>"));
+        // `<b>`, or `<b from="…">`.
+        let starts = |s: &str| {
+            let tag = |i: &usize| s[i + open.len()..].starts_with(|c: char| c == '>' || c.is_whitespace());
+            s.match_indices(&open).map(|(i, _)| i).find(tag)
+        };
+        while let Some(a) = starts(&s) {
             let end = s[a..].find(&close).map_or(s.len(), |e| a + e + close.len());
             s.replace_range(a..end, " ");
         }
@@ -169,6 +177,10 @@ mod tests {
             human_text("<system-reminder>x</system-reminder>Fix `Batcher.flush` please").as_deref(),
             Some("Fix `Batcher.flush` please")
         );
+        // A subagent's report: alone, and with something a person wrote.
+        let report = "<agent-message from=\"helper\">\nThe tests use `local_only`.\n</agent-message>";
+        assert_eq!(human_text(report), None);
+        assert_eq!(human_text(&format!("{report}\nMerge it")).as_deref(), Some("Merge it"));
         assert_eq!(human_text("Why does the build fail?").as_deref(), Some("Why does the build fail?"));
     }
 }

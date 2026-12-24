@@ -2,6 +2,7 @@
 //! its words match.
 
 use std::collections::HashSet;
+use std::path::Path;
 
 use super::notes::note_item;
 use super::search::used_by;
@@ -38,26 +39,41 @@ pub(super) fn named_paths(text: &str) -> Vec<String> {
 struct Named {
     word: String,
     explicit: bool,
+    /// Written as a call: only code is.
+    called: bool,
+}
+
+/// Whether a word is a branch, here or on a remote, or a tag: "rebase on `staging`" means that,
+/// whatever code shares the name.
+fn is_ref(root: &Path, w: &str) -> bool {
+    let plain = !w.is_empty() && w.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-');
+    let refs = [format!("refs/heads/{w}"), format!("refs/remotes/*/{w}"), format!("refs/tags/{w}")];
+    let args = ["for-each-ref", "--count=1", "--format=%(refname)", &refs[0], &refs[1], &refs[2]];
+    plain && crate::git::read(root, &args).is_some_and(|o| !o.trim().is_empty())
 }
 
 /// Identifiers a text names as code: in backticks, `call()`, `Class.method`, and words written
 /// like code (`CamelCase`, `snake_case`).
 fn named_idents(text: &str) -> Vec<Named> {
     let mut out: Vec<Named> = Vec::new();
-    let mut push = |w: &str, explicit: bool| {
+    let mut push = |w: &str, explicit: bool, call: bool| {
+        let called = call || w.ends_with("()");
         let w = w.trim_matches(|c: char| !(c.is_alphanumeric() || c == '_')).trim_end_matches("()");
         if w.len() < 3 {
             return;
         }
         match out.iter_mut().find(|x| x.word == w) {
-            Some(x) => x.explicit |= explicit,
-            None => out.push(Named { word: w.to_string(), explicit }),
+            Some(x) => {
+                x.explicit |= explicit;
+                x.called |= called;
+            }
+            None => out.push(Named { word: w.to_string(), explicit, called }),
         }
     };
     let mut in_tick = false;
     for part in text.split('`') {
         if in_tick && part.len() <= 80 && !part.contains(' ') {
-            push(part, true);
+            push(part, true, false);
         }
         in_tick = !in_tick;
     }
@@ -66,7 +82,7 @@ fn named_idents(text: &str) -> Vec<Named> {
         let start = text[..i].rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')).map_or(0, |j| j + 1);
         let w = text[start..i].trim_matches('.');
         if w.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_') {
-            push(w, true);
+            push(w, true, true);
         }
     }
     for w in text.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')) {
@@ -81,9 +97,9 @@ fn named_idents(text: &str) -> Vec<Named> {
             })
             && !w.split('.').next_back().is_some_and(|e| e.len() <= 4 && e.chars().all(|c| c.is_ascii_lowercase()));
         if dotted {
-            push(w, true);
+            push(w, true, false);
         } else if !w.contains('.') && code_shaped(w) {
-            push(w, false);
+            push(w, false, false);
         }
     }
     out
@@ -91,6 +107,7 @@ fn named_idents(text: &str) -> Vec<Named> {
 
 /// Adds what the prompt's names point to, and returns the files it names.
 pub(super) fn prompt(
+    root: &Path,
     idx: &CodeIndex,
     notes: &NotesView,
     text: &str,
@@ -134,7 +151,7 @@ pub(super) fn prompt(
     // hints are exact, only names written as code on purpose count.
     let mut syms_n = 0;
     let mut named: Vec<(String, String)> = Vec::new(); // (file, qualified name)
-    for Named { word: w, explicit } in named_idents(text) {
+    for Named { word: w, explicit, called } in named_idents(text) {
         if syms_n == 3 {
             break;
         }
@@ -156,11 +173,15 @@ pub(super) fn prompt(
         let defs: Vec<&crate::index::Symbol> = {
             let code: Vec<&crate::index::Symbol> =
                 defs.iter().filter(|s| !crate::impact::is_test_path(&s.path)).collect();
-            if code.is_empty() { defs.iter().collect() } else { code }
+            // Only tests define it: a helper there is rarely what a prompt means, unless it names the file.
+            if code.is_empty() { defs.iter().filter(|s| on.contains(&s.path)).collect() } else { code }
         };
         // A name defined in many places, or used everywhere, says nothing about where to look.
         let used = idx.files_using(&name).len();
         if defs.is_empty() || defs.len() > hints.max_definitions() || used > hints.max_files() {
+            continue;
+        }
+        if container.is_none() && !called && is_ref(root, &w) {
             continue;
         }
         let text = defs
@@ -242,7 +263,12 @@ pub(super) fn prompt(
         let specific = |w: &&str| match w.strip_prefix("defines ") {
             Some(d) => {
                 let name = d.rsplit('.').next().unwrap_or(d);
-                !common(name) && idx.defined_named(name).len() <= hints.max_definitions()
+                let defs = idx.defined_named(name);
+                let code = |i: &usize| {
+                    let path = idx.sym(*i).path;
+                    !crate::impact::is_test_path(path) || on.iter().any(|x| x == path)
+                };
+                !common(name) && defs.len() <= hints.max_definitions() && defs.iter().any(code) && !is_ref(root, name)
             }
             None => !w.starts_with("words:"),
         };
@@ -338,7 +364,10 @@ mod tests {
         let n = named_idents("see `flush` and buildPalette");
         assert_eq!(
             n,
-            [Named { word: "flush".into(), explicit: true }, Named { word: "buildPalette".into(), explicit: false }]
+            [
+                Named { word: "flush".into(), explicit: true, called: false },
+                Named { word: "buildPalette".into(), explicit: false, called: false }
+            ]
         );
     }
 
@@ -362,7 +391,7 @@ mod tests {
         let idx = CodeIndex::build(&t).unwrap();
         let ask = |p: &str, hints: Hints| {
             let mut items = Vec::new();
-            prompt(&idx, &NotesView::default(), p, hints, &mut items);
+            prompt(&t, &idx, &NotesView::default(), p, hints, &mut items);
             items.into_iter().map(|i| i.text).collect::<Vec<_>>()
         };
         let texts = ask("Check the `name` field, the `sha`, `impact` and `load_rows`", Hints::Default);
@@ -379,9 +408,39 @@ mod tests {
             "{two:?}"
         );
         assert!(ask("Check the `sha`", Hints::Off).is_empty());
-        let named = |p: &str| prompt(&idx, &NotesView::default(), p, Hints::Default, &mut Vec::new());
+        let named = |p: &str| prompt(&t, &idx, &NotesView::default(), p, Hints::Default, &mut Vec::new());
         assert_eq!(named("Change one.py, then `sha`, `to_rows` and `load_rows`"), ["one.py", "only.py"]);
         assert_eq!(ask("Check the `sha`", Hints::Exact).len(), 1);
         let _ = std::fs::remove_dir_all(&t);
+    }
+
+    /// A branch's name, and a helper only the tests have, aren't what a prompt asks about.
+    #[test]
+    fn a_branch_and_a_test_helper_are_not_code_to_look_at() {
+        let t = std::env::temp_dir().join(format!("gm-ctxref-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(t.join("tests")).unwrap();
+        std::fs::write(t.join("deploy.py"), "def staging():\n    return 1\n").unwrap();
+        std::fs::write(t.join("tests/helpers.py"), "def seed_beds():\n    return 1\n").unwrap();
+        for a in [
+            &["init", "-q", "-b", "main"][..],
+            &["add", "-A"],
+            &["-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "init"],
+            &["branch", "staging"],
+        ] {
+            crate::git::run(&t, a).unwrap();
+        }
+        let idx = CodeIndex::build(&t).unwrap();
+        let told = |p: &str| {
+            let mut items = vec![];
+            prompt(&t, &idx, &NotesView::default(), p, Hints::Default, &mut items);
+            items.into_iter().map(|i| i.key).collect::<Vec<_>>()
+        };
+        assert_eq!(told("Rebase my branch on `staging` and push it"), [""; 0]);
+        assert_eq!(told("Why does `staging()` return 1"), ["sym:deploy.py#staging"]);
+        assert_eq!(told("Look at what `seed_beds` does for us here"), [""; 0]);
+        assert!(
+            told("Look at `seed_beds` in tests/helpers.py").contains(&"sym:tests/helpers.py#seed_beds".to_string())
+        );
+        std::fs::remove_dir_all(&t).unwrap();
     }
 }

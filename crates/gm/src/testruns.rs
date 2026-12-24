@@ -20,8 +20,12 @@ use serde::{Deserialize, Serialize};
 
 pub mod folder;
 mod output;
+mod selects;
+#[cfg(test)]
+use output::js_selection;
 use output::{go_filtered, js_file, js_filtered};
-pub use output::{js_selection, parse, pytest_selection, timing};
+pub use output::{js_files, parse, pytest_selection, timing};
+pub use selects::selects;
 
 /// Runs kept: the newest, by line.
 const KEEP_RUNS: usize = 2000;

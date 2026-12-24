@@ -55,7 +55,7 @@ pub(super) fn untested(
     });
 }
 
-/// Before a test run: the tests in its selection known to be flaky here.
+/// Before a test run: the tests it is known to run that are flaky here.
 pub(super) fn flaky_before(root: &Path, req: &Request, items: &mut Vec<Item>) {
     let cmd = req.command.as_deref().unwrap_or("");
     let cwd = req.cwd.as_deref().map(PathBuf::from).unwrap_or_else(|| root.to_path_buf());
@@ -67,50 +67,7 @@ pub(super) fn flaky_before(root: &Path, req: &Request, items: &mut Vec<Item>) {
         return;
     }
     let cwd_rel = relative(&root, &ran.to_string_lossy()).unwrap_or_default();
-    let pytest = crate::testruns::pytest_selection(cmd, &cwd_rel);
-    let is_go = cmd.contains("go test");
-    let is_cargo = cmd.contains("cargo test") || cmd.contains("cargo nextest");
-    let is_js = [
-        "vitest",
-        "jest",
-        "npm test",
-        "pnpm test",
-        "yarn test",
-        "npm run test",
-        "pnpm run test",
-        "yarn run test",
-        "bun test",
-    ]
-    .iter()
-    .any(|w| cmd.contains(w));
-    let js = crate::testruns::js_selection(cmd);
-    let picked: Vec<&crate::testruns::Flaky> = flaky
-        .iter()
-        .filter(|f| match f.file() {
-            // pytest: in what the command selects (everything, when a filter hides it).
-            Some(file) if file.ends_with(".py") => {
-                cmd.contains("pytest")
-                    && pytest.as_ref().is_none_or(|sel| {
-                        sel.iter().any(|s| {
-                            s.is_empty()
-                                || file == s
-                                || file.starts_with(&format!("{s}/"))
-                                || f.id.starts_with(&format!("{s}::"))
-                                || s.starts_with(&format!("{file}::"))
-                        })
-                    })
-            }
-            // vitest, jest: in the directory the command runs in, matching its file filters.
-            Some(file) => {
-                is_js
-                    && (cwd_rel.is_empty() || file.starts_with(&format!("{cwd_rel}/")))
-                    && js.as_ref().is_none_or(|sel| sel.iter().any(|s| file.contains(s.as_str())))
-            }
-            None if f.id.contains("::") => is_cargo,
-            None => is_go,
-        })
-        .take(3)
-        .collect();
+    let picked = flaky.iter().filter(|f| crate::testruns::selects(cmd, &root, &cwd_rel, f)).take(3);
     for f in picked {
         items.push(Item {
             key: format!("flaky:{}", f.id),

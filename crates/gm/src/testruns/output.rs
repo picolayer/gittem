@@ -343,7 +343,15 @@ pub(super) fn js_filtered(cmd: &str) -> bool {
 
 /// What a vitest or jest command narrows its files to: the filters it names (substrings of a
 /// path), or None for every file.
+#[cfg(test)]
 pub fn js_selection(cmd: &str) -> Option<Vec<String>> {
+    let words: Vec<&str> = cmd.split_whitespace().collect();
+    let start = words.iter().position(|w| w.ends_with("vitest") || w.ends_with("jest"))?;
+    js_files(&words[start + 1..])
+}
+
+/// [`js_selection`], from the runner's arguments.
+pub fn js_files(args: &[&str]) -> Option<Vec<String>> {
     const TAKES: &[&str] = &[
         "-t",
         "-c",
@@ -362,11 +370,9 @@ pub fn js_selection(cmd: &str) -> Option<Vec<String>> {
         "--pool",
         "--mode",
     ];
-    let words: Vec<&str> = cmd.split_whitespace().collect();
-    let start = words.iter().position(|w| w.ends_with("vitest") || w.ends_with("jest"))?;
     let mut out = Vec::new();
     let mut skip = false;
-    for w in &words[start + 1..] {
+    for w in args {
         if skip {
             skip = false;
             continue;

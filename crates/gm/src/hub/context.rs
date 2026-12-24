@@ -53,6 +53,7 @@ mod removed;
 mod search;
 mod session;
 mod testing;
+mod users;
 mod words;
 
 pub(super) use feedback::checkout;
@@ -132,6 +133,12 @@ pub struct Request {
     /// The pattern of a search the agent runs (grep, rg, the Grep tool), for `search`.
     #[serde(default)]
     pub pattern: Option<String>,
+    /// The paths that search looks in, as written (none: `cwd`), and what limits its files: globs
+    /// (`*.py`) or the names of file types (`py`).
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub kinds: Vec<String>,
     /// What the edit touches, found by the caller in its own copy of the file.
     #[serde(default)]
     pub symbols: Vec<Touched>,
@@ -568,7 +575,8 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
         }
         "prompt" => {
             let notes = hub.context.notes(&idx, &root);
-            let on = prompt(&idx, &notes, prompt_text.as_deref().unwrap_or(""), settings(&root).hints, &mut items);
+            let on =
+                prompt(&root, &idx, &notes, prompt_text.as_deref().unwrap_or(""), settings(&root).hints, &mut items);
             overlap::teammates(hub, &p, &on, &mut items);
             // The base moved during the session, far enough to rebase.
             behind(&root, &mut items);
@@ -630,7 +638,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
                 overlap::migrations(hub, &p, &root, Some(std::slice::from_ref(rel)), &mut items);
             }
         }
-        "search" => search(hub, &idx, &root, req.pattern.as_deref().unwrap_or(""), settings(&root).hints, &mut items),
+        "search" => search(hub, &idx, &root, req, settings(&root).hints, &mut items),
         // A session that edited nothing here has nothing to finish: the change's other problems
         // are someone else's (or an earlier session's), and holding it at stop helps no one.
         "stop" => {

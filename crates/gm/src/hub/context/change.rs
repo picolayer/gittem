@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::files::users_of;
 use super::inbox::inbox;
 use super::notes::{stale_item, stale_notes};
+use super::users::users_of;
 use super::{Hub, Item, Project, Touched, count, list, within};
 use crate::checks::Kind;
 use crate::git;
@@ -110,7 +110,7 @@ pub(super) fn edited(hub: &Hub, idx: &CodeIndex, root: &Path, rel: &str, touched
     let mut tests: Vec<String> = Vec::new();
     let mut what: Vec<String> = Vec::new();
     for t in touched.iter().take(3) {
-        let Some(u) = users_of(idx, rel, t) else { continue };
+        let Some(u) = users_of(idx, rel, t).filter(|u| !u.unsettled) else { continue };
         what.push(u.name.clone());
         for f in u.linked.into_iter().chain(u.by_name) {
             if crate::impact::is_test_path(&f) && !tests.contains(&f) {

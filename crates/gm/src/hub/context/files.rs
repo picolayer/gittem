@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use super::notes::{entity_notes, note_items, pattern_notes};
+use super::users::users_of;
 use super::{Here, Hub, Item, Project, Touched, count, count_verb, generated, list};
 use crate::index::CodeIndex;
 
@@ -57,36 +58,6 @@ pub(super) fn read(here: Here, rel: &str, items: &mut Vec<Item>) {
     entity_notes(hub, &notes, root, rel, &[], items);
     pattern_notes(&notes, (idx, root), rel, &[], items);
     docs_item(hub, p, idx, rel, items);
-}
-
-/// Who uses a symbol the edit touches: files that import its file, then, for a method (called
-/// through instances, so imports say nothing), files that use the name.
-pub(super) struct Users {
-    pub(super) name: String,
-    pub(super) method: bool,
-    pub(super) linked: Vec<String>,
-    pub(super) by_name: Vec<String>,
-}
-
-pub(super) fn users_of(idx: &CodeIndex, rel: &str, t: &Touched) -> Option<Users> {
-    let i = idx.symbol_at(rel, &t.name, t.container.as_deref()).or_else(|| idx.symbol_at(rel, &t.name, None))?;
-    let s = idx.sym(i);
-    let method = s.container.is_some() && matches!(s.kind, "method" | "function" | "property");
-    let (refs, _, _) = idx.references(i, 500, method);
-    let mut u = Users { name: s.qualified(), method, linked: vec![], by_name: vec![] };
-    for r in &refs {
-        if r.path == rel {
-            continue;
-        }
-        // Only an import says a file uses this symbol; where imports aren't resolved, a use is a
-        // name match.
-        let bucket = if r.linked == Some(true) { &mut u.linked } else { &mut u.by_name };
-        if !bucket.contains(&r.path) {
-            bucket.push(r.path.clone());
-        }
-    }
-    u.by_name.retain(|f| !u.linked.contains(f));
-    Some(u)
 }
 
 /// The repository's own agent rules for a file about to be read or edited: rule files scoped to
@@ -210,7 +181,7 @@ pub(super) fn edit(
     pattern_notes(&notes, (idx, root), rel, &quals, items);
     let mut any = false;
     for t in touched.iter().take(3) {
-        let Some(u) = users_of(idx, rel, t) else { continue };
+        let Some(u) = users_of(idx, rel, t).filter(|u| !u.unsettled) else { continue };
         any = true;
         let q = &u.name;
         let text = match (u.linked.is_empty(), u.by_name.is_empty()) {

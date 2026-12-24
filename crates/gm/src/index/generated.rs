@@ -19,11 +19,16 @@ impl CodeIndex {
     /// Definitions named `name` in generated files, parsed now from disk: what `read_symbol`
     /// shows for a function only a `.pb.go` file defines. At most `limit`.
     pub fn generated_defs(&self, name: &str, limit: usize) -> Vec<Symbol> {
+        self.generated_defs_in(name, limit, |_| true)
+    }
+
+    /// [`generated_defs`](Self::generated_defs), in the files `within` accepts.
+    pub fn generated_defs_in(&self, name: &str, limit: usize, within: impl Fn(&str) -> bool) -> Vec<Symbol> {
         if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$') {
             return Vec::new();
         }
         let mut out = Vec::new();
-        for rel in self.generated_paths() {
+        for rel in self.generated_paths().into_iter().filter(|p| within(p)) {
             let path = self.root.join(rel);
             let Some(lang) = Lang::from_path(&path) else { continue };
             if std::fs::metadata(&path).map(|m| m.len() > MAX_BYTES).unwrap_or(true) {

@@ -2,38 +2,52 @@
 //! and the notes on it.
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
-use super::files::{Users, users_of};
 use super::notes::note_item;
 use super::prompt::symbol_key;
+use super::users::{Users, users_of};
 use super::words::{Hints, code_shaped, common};
-use super::{Hub, Item, Touched, count, count_verb, list};
-use crate::index::CodeIndex;
+use super::{Hub, Item, Request, Touched, count, count_verb, generated, list, relative};
+use crate::index::{CodeIndex, Lang, Symbol};
 use crate::notes::Anchor;
 
 /// A search the agent runs (X5): when its pattern names code the index defines, where that is,
 /// what uses it and the notes on it, next to the matching lines. A pattern that names no
 /// definition, a name with more than a few, or one used all over, adds nothing: the search
 /// answers that best.
-pub(super) fn search(hub: &Hub, idx: &CodeIndex, root: &Path, pattern: &str, hints: Hints, items: &mut Vec<Item>) {
+///
+/// Only of the code it can find: a search of Python files isn't for a TypeScript type of the name.
+pub(super) fn search(hub: &Hub, idx: &CodeIndex, root: &Path, req: &Request, hints: Hints, items: &mut Vec<Item>) {
     if hints == Hints::Off {
         return;
     }
-    let names = pattern_names(pattern, hints);
+    let names = pattern_names(req.pattern.as_deref().unwrap_or(""), hints);
     if names.is_empty() {
         return;
     }
     let notes = hub.context.notes(idx, root);
+    let scope = Scope::of(root, req);
     let mut found = Vec::new();
     for (container, name) in names.into_iter().take(8) {
-        let defs: Vec<crate::index::Symbol> = idx
+        let defs: Vec<Symbol> = idx
             .search(&name, 40)
             .into_iter()
             .filter(|s| s.name == name && (container.is_none() || s.container == container))
+            .filter(|s| scope.holds(&s.path))
             .collect();
-        let code: Vec<&crate::index::Symbol> = defs.iter().filter(|s| !crate::impact::is_test_path(&s.path)).collect();
-        let mut defs: Vec<crate::index::Symbol> =
-            if code.is_empty() { defs } else { code.into_iter().cloned().collect() };
+        // Generated code isn't in the index, and is often what a search of it is for.
+        if let Some(s) = scope.generated(idx, &name).filter(|s| container.is_none() || s.container == container) {
+            let from = generated::source(root, &s.path).map(|f| format!(", from `{f}`")).unwrap_or_default();
+            items.push(Item {
+                key: symbol_key(&[&s], &name),
+                kind: "symbol",
+                text: format!("`{}` {} at {}:{}, in generated code{from}", s.qualified(), s.kind, s.path, s.line),
+                reason: format!("the search is for `{name}`; a change goes in what it's generated from"),
+            });
+        }
+        let code: Vec<&Symbol> = defs.iter().filter(|s| !crate::impact::is_test_path(&s.path)).collect();
+        let mut defs: Vec<Symbol> = if code.is_empty() { defs } else { code.into_iter().cloned().collect() };
         if defs.is_empty() || defs.len() > hints.max_definitions() || idx.files_using(&name).len() > hints.max_files() {
             continue;
         }
@@ -75,9 +89,67 @@ pub(super) fn search(hub: &Hub, idx: &CodeIndex, root: &Path, pattern: &str, hin
     }
 }
 
+/// The files a search looks in.
+struct Scope {
+    /// Files it names, and folders (with a `/` at the end), in the repository.
+    files: Vec<String>,
+    folders: Vec<String>,
+    /// The language families of the files it names or is limited to. Empty: any.
+    families: Vec<u8>,
+}
+
+impl Scope {
+    fn of(root: &Path, req: &Request) -> Scope {
+        let mut s = Scope { files: vec![], folders: vec![], families: vec![] };
+        let cwd = Path::new(req.cwd.as_deref().unwrap_or("."));
+        for p in &req.paths {
+            let abs = cwd.join(p);
+            let Some(rel) = relative(root, &abs.to_string_lossy()) else { continue };
+            if abs.is_file() { s.files.push(rel) } else { s.folders.push(format!("{}/", rel.trim_end_matches('/'))) }
+        }
+        let family = |p: &str| Lang::from_path(Path::new(p)).map(Lang::family);
+        s.families.extend(s.files.iter().filter_map(|f| family(f)));
+        for k in &req.kinds {
+            // `*.py`, `src/**/*.{ts,tsx}`, or a type's name.
+            let ends = k.rsplit_once('.').map_or(k.as_str(), |(_, e)| e);
+            let ends =
+                ends.trim_matches(|c| c == '{' || c == '}').split(',').map(|e| match e.trim_start_matches("*.") {
+                    "python" => "py",
+                    "rust" => "rs",
+                    "ruby" => "rb",
+                    "kotlin" => "kt",
+                    "csharp" => "cs",
+                    "typescript" => "ts",
+                    "javascript" => "js",
+                    e => e,
+                });
+            s.families.extend(ends.filter_map(|e| family(&format!("x.{e}"))));
+        }
+        s
+    }
+
+    /// Whether a definition there may be what the search is for.
+    fn holds(&self, path: &str) -> bool {
+        self.families.is_empty()
+            || Lang::from_path(Path::new(path)).is_some_and(|l| self.families.contains(&l.family()))
+    }
+
+    /// A definition of the name in the generated files it looks in. Those are read from disk: only
+    /// for as long as nobody notices.
+    fn generated(&self, idx: &CodeIndex, name: &str) -> Option<Symbol> {
+        let all = self.files.is_empty() && self.folders.is_empty();
+        let within = |p: &str| {
+            self.holds(p)
+                && (all || self.files.iter().any(|f| f == p) || self.folders.iter().any(|d| p.starts_with(d.as_str())))
+        };
+        let until = Instant::now() + Duration::from_millis(80);
+        idx.generated_defs_in(name, 1, |p| within(p) && Instant::now() < until).into_iter().next()
+    }
+}
+
 /// A symbol of the project's index as the checkout has it: a worktree's lines may be others, and
 /// it may not define it at all.
-fn in_checkout(root: &Path, s: &crate::index::Symbol) -> Option<crate::index::Symbol> {
+fn in_checkout(root: &Path, s: &Symbol) -> Option<Symbol> {
     let text = std::fs::read_to_string(root.join(&s.path)).ok()?;
     let line = text.lines().nth(s.line.checked_sub(1)?);
     if line.is_some_and(|l| {
@@ -85,7 +157,7 @@ fn in_checkout(root: &Path, s: &crate::index::Symbol) -> Option<crate::index::Sy
     }) {
         return Some(s.clone());
     }
-    let parsed = crate::index::parse_source(crate::index::Lang::from_path(Path::new(&s.path))?, &s.path, &text)?;
+    let parsed = crate::index::parse_source(Lang::from_path(Path::new(&s.path))?, &s.path, &text)?;
     parsed.syms.into_iter().find(|x| x.name == s.name && x.container == s.container)
 }
 
@@ -114,11 +186,11 @@ fn aside(path: &str) -> bool {
 
 /// The files that use the same name as another language writes it: a Python `cart_total` is
 /// `cartTotal` to the app that asks for it over GraphQL or JSON. None when it has one spelling.
-fn other_spelling(idx: &CodeIndex, s: &crate::index::Symbol) -> Option<(String, Vec<String>)> {
+fn other_spelling(idx: &CodeIndex, s: &Symbol) -> Option<(String, Vec<String>)> {
     let camel =
         Some(crate::contracts::camel(&s.name)).filter(|c| s.name.trim_matches('_').contains('_') && *c != s.name);
     let other = camel.or_else(|| crate::index::explore::snake_case(&s.name))?;
-    let family = |p: &str| crate::index::Lang::from_path(Path::new(p)).map(|l| l.family());
+    let family = |p: &str| Lang::from_path(Path::new(p)).map(|l| l.family());
     let mut files: Vec<String> = idx
         .files_using(&other)
         .into_iter()
@@ -133,7 +205,7 @@ fn other_spelling(idx: &CodeIndex, s: &crate::index::Symbol) -> Option<(String, 
 /// else names it: not when files that don't import it have the name, when another language would
 /// write it differently (in a query's text, which isn't indexed as code), or when a decorator or
 /// attribute hands it to a framework.
-fn no_use(idx: &CodeIndex, s: &crate::index::Symbol, spelled: bool) -> String {
+fn no_use(idx: &CodeIndex, s: &Symbol, spelled: bool) -> String {
     let named: Vec<String> =
         idx.files_using(&s.name).into_iter().map(|(p, _)| p.to_string()).filter(|p| *p != s.path).collect();
     if !named.is_empty() {
@@ -151,7 +223,7 @@ fn no_use(idx: &CodeIndex, s: &crate::index::Symbol, spelled: bool) -> String {
 
 /// What uses a symbol, saying how each was found: files that import it (an import backs the
 /// use), then files that use its name (matched by name, where imports don't settle it).
-pub(super) fn used_by(idx: &CodeIndex, s: &crate::index::Symbol) -> (String, Option<Users>) {
+pub(super) fn used_by(idx: &CodeIndex, s: &Symbol) -> (String, Option<Users>) {
     let mut users = users_of(idx, &s.path, &Touched { name: s.name.clone(), container: s.container.clone() });
     if let Some(u) = &mut users {
         u.linked.sort_by_key(|p| aside(p));
@@ -173,6 +245,8 @@ pub(super) fn used_by(idx: &CodeIndex, s: &crate::index::Symbol) -> (String, Opt
         Some(u) if !u.by_name.is_empty() => {
             format!("; {} by name: {}", count_verb(u.by_name.len(), "file", "uses it", "use it"), list(&u.by_name, 5))
         }
+        // Several classes have a method of the name.
+        Some(u) if u.unsettled => String::new(),
         _ => no_use(idx, s, other.is_some()),
     };
     if let Some((name, files)) = other.filter(|(_, f)| !f.is_empty()) {
@@ -307,6 +381,48 @@ mod tests {
         assert!(aside("bench/soup.py") && aside("web/menu.mock.ts") && aside("tools/bench_menu.py"));
         assert!(!aside("api/menu.py") && !aside("src/benchmarking_page.ts"));
         let _ = std::fs::remove_dir_all(&t);
+    }
+
+    /// Generated Python and a TypeScript type share a name: a search of Python files is for the first.
+    #[test]
+    fn a_search_gets_the_definitions_it_can_find() {
+        let t = std::env::temp_dir().join(format!("gm-ctxscope-{}", uuid::Uuid::new_v4().simple()));
+        for (p, s) in [
+            ("gen/seed_pb2.py", "# Code generated by protoc. DO NOT EDIT.\nclass SeedPacket:\n    weight = 0\n"),
+            ("proto/seed.proto", "message SeedPacket { int32 weight = 1; }\n"),
+            ("web/src/seed.ts", "export interface SeedPacket { color: string }\n"),
+            ("api/a.py", "x = 1\n"),
+        ] {
+            std::fs::create_dir_all(t.join(p).parent().unwrap()).unwrap();
+            std::fs::write(t.join(p), s).unwrap();
+        }
+        crate::git::run(&t, &["init", "-q", "-b", "main"]).unwrap();
+        crate::git::run(&t, &["add", "-A"]).unwrap();
+        let t = t.canonicalize().unwrap();
+        let hub = Hub::new("t".into(), "tok".into(), None);
+        let idx = CodeIndex::build(&t).unwrap();
+        let ask = |paths: &[&str], kinds: &[&str]| {
+            let list = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+            let req = Request {
+                pattern: Some("class SeedPacket".into()),
+                cwd: Some(t.to_string_lossy().into()),
+                paths: list(paths),
+                kinds: list(kinds),
+                ..Default::default()
+            };
+            let mut items = vec![];
+            search(&hub, &idx, &t, &req, Hints::Default, &mut items);
+            items.into_iter().map(|i| i.text).collect::<Vec<_>>()
+        };
+        let py = "`SeedPacket` class at gen/seed_pb2.py:2, in generated code, from `proto/seed.proto`";
+        assert_eq!(ask(&["gen/seed_pb2.py"], &[]), [py]);
+        assert_eq!(ask(&[], &["py"]), [py]);
+        assert_eq!(ask(&["gen"], &["*.py"]), [py]);
+        assert!(ask(&["api/a.py"], &[]).is_empty() && ask(&["api"], &["*.{py,pyi}"]).is_empty());
+        let ts = ask(&["web"], &["*.tsx"]);
+        assert!(ts.len() == 1 && ts[0].starts_with("`SeedPacket` interface at web/src/seed.ts:1"), "{ts:?}");
+        assert_eq!(ask(&[], &[]).len(), 2);
+        std::fs::remove_dir_all(&t).unwrap();
     }
 
     fn n(p: &str) -> Vec<String> {

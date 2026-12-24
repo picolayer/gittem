@@ -61,6 +61,9 @@ struct Ask {
     limit: u64,
     files: Vec<(String, Vec<String>)>,
     pattern: Option<String>,
+    /// Where a search looks: its paths, and the globs or file types it's limited to.
+    paths: Vec<String>,
+    kinds: Vec<String>,
     command: Option<String>,
     output: Option<String>,
     /// Whether the shell command failed, when the agent's hook says.
@@ -79,13 +82,15 @@ fn file_ask(moment: &'static str, limit: u64, file: Option<String>, needles: Vec
 /// A shell command before it runs: a search, a test run, (`reads`) a file read through the shell,
 /// or work in another checkout, which the hub looks at first to tell later what it changed there.
 fn shell_before(cmd: &str, cwd: &Path, reads: bool) -> Option<Ask> {
-    if let Some((p, paths, dir)) = shell_search(cmd, cwd) {
+    if let Some(s) = shell_search(cmd, cwd) {
         // Where it searches isn't known: nothing said is better than something about other files.
-        let dir = dir?;
-        if elsewhere(&dir, &paths) {
+        let dir = s.dir?;
+        if elsewhere(&dir, &s.paths) {
             return None;
         }
-        return Some(Ask { moment: "search", limit: 2, pattern: Some(p), dir: Some(dir), ..Default::default() });
+        let (paths, kinds) = (s.paths, s.kinds);
+        let pattern = Some(s.pattern);
+        return Some(Ask { moment: "search", limit: 2, pattern, paths, kinds, dir: Some(dir), ..Default::default() });
     }
     if is_test_command(cmd) {
         return Some(Ask { moment: "tests", limit: 2, command: Some(cmd.into()), ..Default::default() });
@@ -181,6 +186,8 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
                         moment: "search",
                         limit: 2,
                         pattern: input["pattern"].as_str().map(String::from),
+                        paths: input["path"].as_str().map(String::from).into_iter().collect(),
+                        kinds: ["glob", "type"].iter().filter_map(|k| input[k].as_str()).map(String::from).collect(),
                         ..Default::default()
                     })
                 }
@@ -239,6 +246,17 @@ fn ask_for(d: Dialect, v: &Value) -> Option<Ask> {
                     moment: "search",
                     limit: 2,
                     pattern: input["pattern"].as_str().map(String::from),
+                    paths: ["path", "dir_path"]
+                        .iter()
+                        .find_map(|k| input[k].as_str())
+                        .map(String::from)
+                        .into_iter()
+                        .collect(),
+                    kinds: ["include", "include_pattern", "glob"]
+                        .iter()
+                        .filter_map(|k| input[k].as_str())
+                        .map(String::from)
+                        .collect(),
                     ..Default::default()
                 })
             }
@@ -421,6 +439,8 @@ async fn answer(
             "path": f.map(|f| f.0.clone()),
             "prompt": v["prompt"],
             "pattern": a.pattern,
+            "paths": a.paths,
+            "kinds": a.kinds,
             "symbols": symbols,
             "command": a.command,
             "output": a.output,

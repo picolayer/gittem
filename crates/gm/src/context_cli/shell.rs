@@ -36,12 +36,16 @@ pub(super) fn read_target(cmd: &str, cwd: &Path) -> Option<String> {
 /// `ag`, `ack` or `git grep` in the command line. None for any other command.
 #[cfg(test)]
 fn search_pattern(cmd: &str) -> Option<String> {
-    shell_search(cmd, Path::new("/")).map(|(p, ..)| p)
+    shell_search(cmd, Path::new("/")).map(|s| s.pattern)
 }
 
 /// Whether a path a search names is in the repository the session works in. A search of files
 /// elsewhere (notes in /tmp, another checkout) is about them, not about this code.
 fn in_repo(cwd: &Path, p: &str) -> bool {
+    // Where a variable or a command's output points isn't known.
+    if p.contains(['$', '`']) || p.starts_with('~') {
+        return false;
+    }
     let abs = absolute(cwd, p);
     if abs.starts_with(&*cwd.to_string_lossy()) && !p.split('/').any(|s| s == "..") {
         return true;
@@ -75,9 +79,19 @@ pub(super) fn elsewhere(cwd: &Path, paths: &[String]) -> bool {
     !paths.is_empty() && !paths.iter().any(|p| in_repo(cwd, p))
 }
 
-/// A shell search's pattern, the paths it searches (none: the current folder), and the folder it
-/// runs in, when that can be told.
-pub(super) fn shell_search(cmd: &str, cwd: &Path) -> Option<(String, Vec<String>, Option<PathBuf>)> {
+/// A search run through the shell.
+#[derive(Debug, PartialEq)]
+pub(super) struct Search {
+    pub(super) pattern: String,
+    /// The paths it searches (none: the current folder).
+    pub(super) paths: Vec<String>,
+    /// The files it's limited to: a glob (`*.py`), or a type's name (`py`).
+    pub(super) kinds: Vec<String>,
+    /// The folder it runs in, when that can be told.
+    pub(super) dir: Option<PathBuf>,
+}
+
+pub(super) fn shell_search(cmd: &str, cwd: &Path) -> Option<Search> {
     let commands = crate::text::steps(cmd);
     for (n, c) in commands.iter().enumerate() {
         if c.piped {
@@ -133,7 +147,8 @@ pub(super) fn shell_search(cmd: &str, cwd: &Path) -> Option<(String, Vec<String>
             "--sortr",
         ];
         let rg = prog == "rg"; // rg -r is --replace and -E --encoding; grep's are flags
-        let (mut pattern, mut positional) = (None, Vec::new());
+        const KINDS: &[&str] = &["-g", "--glob", "--iglob", "--include", "-t", "--type"];
+        let (mut pattern, mut positional, mut kinds) = (None, Vec::new(), Vec::new());
         let mut i = 0;
         let mut options = true;
         while i < args.len() {
@@ -145,7 +160,12 @@ pub(super) fn shell_search(cmd: &str, cwd: &Path) -> Option<(String, Vec<String>
                 i += 1;
             } else if let Some(p) = a.strip_prefix("--regexp=").filter(|_| options) {
                 pattern = pattern.or(Some(p.to_string()));
+            } else if options && let Some(k) = KINDS.iter().find_map(|k| joined(a, k, rg)) {
+                kinds.push(k.to_string());
             } else if options && a.starts_with('-') && a.len() > 1 {
+                if KINDS.contains(&a) && (rg || a.starts_with("--")) {
+                    kinds.extend(args.get(i + 1).map(|k| k.to_string()));
+                }
                 let takes = value.contains(&a) || (rg && matches!(a, "-r" | "--replace" | "-E"));
                 i += usize::from(takes);
             } else {
@@ -160,9 +180,16 @@ pub(super) fn shell_search(cmd: &str, cwd: &Path) -> Option<(String, Vec<String>
             None => return None,
         };
         let dir = crate::testruns::folder::each(&commands[..=n], cwd).pop().flatten();
-        return Some((pattern, positional, dir));
+        kinds.retain(|k| !k.starts_with('!'));
+        return Some(Search { pattern, paths: positional, kinds, dir });
     }
     None
+}
+
+/// The value written with its option: `--glob=*.py`, `-g*.py`, `-tpy`.
+fn joined<'a>(arg: &'a str, option: &str, rg: bool) -> Option<&'a str> {
+    let rest = arg.strip_prefix(option)?;
+    if option.starts_with("--") { rest.strip_prefix('=') } else { Some(rest).filter(|r| rg && !r.is_empty()) }
 }
 
 /// Whether a command line runs tests: a test runner, or a package manager's or build tool's test
@@ -473,19 +500,32 @@ mod tests {
         std::fs::create_dir_all(here.join("src")).unwrap();
         std::fs::create_dir_all(repo.join("docs")).unwrap();
         crate::git::run(&repo, &["init", "-q", "-b", "main"]).unwrap();
-        let s = |c: &str| shell_search(c, &here).map(|(_, paths, _)| elsewhere(&here, &paths));
+        let s = |c: &str| shell_search(c, &here).map(|s| elsewhere(&here, &s.paths));
         assert_eq!(s("rg -n QuerySet /private/tmp/notes"), Some(true));
         // The agent works in crates/gm: three folders up is outside the repository, two is its root.
         assert_eq!(s("grep -rn retry_policy ../../../elsewhere/x.md"), Some(true));
         assert_eq!(s("grep -rn retry_policy ../../docs"), Some(false));
+        assert_eq!(s("git merge-tree main beds > \"$T/out\"; grep OVERLAP \"$T/out\""), Some(true));
+        assert_eq!(s("T=/srv/notes; grep OVERLAP $T/out"), Some(true));
+        assert_eq!(s("D=src; grep OVERLAP $D/a.py"), Some(false));
+        assert_eq!(s("grep OVERLAP $(mktemp) ~/notes.txt"), Some(true));
         assert_eq!(s("rg -n QuerySet src/"), Some(false));
         assert_eq!(s("rg QuerySet"), Some(false));
         assert_eq!(s(&format!("rg -e QuerySet {}", here.join("src").display())), Some(false));
         assert_eq!(s("rg -n QuerySet /private/tmp/notes src"), Some(false), "one path in the repository is enough");
         assert_eq!(
             shell_search("rg -t py -C 3 -e parse_file src lib", Path::new("/")),
-            Some(("parse_file".into(), vec!["src".into(), "lib".into()], Some("/".into())))
+            Some(Search {
+                pattern: "parse_file".into(),
+                paths: vec!["src".into(), "lib".into()],
+                kinds: vec!["py".into()],
+                dir: Some("/".into())
+            })
         );
+        let kinds = |c: &str| shell_search(c, Path::new("/")).unwrap().kinds;
+        assert_eq!(kinds("rg -tpy -g '*.pyi' --glob='!tests' X"), ["py", "*.pyi"]);
+        assert_eq!(kinds("grep -rn --include=*.ts --include '*.tsx' X ."), ["*.ts", "*.tsx"]);
+        assert!(kinds("grep -rn -A 3 X .").is_empty());
         std::fs::remove_dir_all(&repo).unwrap();
     }
 
