@@ -61,8 +61,23 @@ fn plain(s: &str) -> String {
     s.chars().filter(|c| *c != '-' && *c != '_').flat_map(char::to_lowercase).collect()
 }
 
+/// What a property takes when it's given. The Python SDK writes an optional argument as
+/// `anyOf` its type and `null`, without a `type` of its own.
+fn when_set(schema: &Value) -> &Value {
+    if !schema["type"].is_null() || schema["enum"].is_array() {
+        return schema;
+    }
+    let of = ["anyOf", "oneOf"].iter().find_map(|k| schema[*k].as_array());
+    let mut some = of.into_iter().flatten().filter(|s| s["type"] != "null");
+    match (some.next(), some.next()) {
+        (Some(one), None) => one,
+        _ => schema,
+    }
+}
+
 /// A property's type; `["string", "null"]` counts as `string`.
 fn kind(schema: &Value) -> &str {
+    let schema = when_set(schema);
     match &schema["type"] {
         Value::String(s) => s,
         Value::Array(a) => a.iter().filter_map(Value::as_str).find(|t| *t != "null").unwrap_or("string"),
@@ -83,6 +98,7 @@ fn flag(name: &str) -> String {
 }
 
 fn value(name: &str, schema: &Value, text: &str) -> Result<Value> {
+    let schema = when_set(schema);
     let v = match kind(schema) {
         "string" => json!(text),
         "integer" => match text.parse::<i64>() {
@@ -144,7 +160,7 @@ pub fn arguments(tool: &Value, args: &[String]) -> Result<Value> {
             let list = out.entry(key.clone()).or_insert_with(|| json!([])).as_array_mut().expect("made above");
             match serde_json::from_str::<Value>(&text) {
                 Ok(Value::Array(all)) => list.extend(all),
-                _ => list.push(value(key, &p["items"], &text)?),
+                _ => list.push(value(key, &when_set(p)["items"], &text)?),
             }
         } else {
             out.insert(key.clone(), value(key, p, &text)?);
@@ -164,7 +180,7 @@ pub fn usage(tool: &Value) -> String {
     let mut s = format!("{}: {}\n", tool["name"].as_str().unwrap_or(""), tool["description"].as_str().unwrap_or(""));
     let required: Vec<&str> = schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     for (name, p) in schema["properties"].as_object().into_iter().flatten() {
-        let takes = match (kind(p), p["enum"].as_array()) {
+        let takes = match (kind(p), when_set(p)["enum"].as_array()) {
             ("boolean", _) => String::new(),
             (_, Some(of)) => {
                 let of: Vec<&str> = of.iter().filter_map(Value::as_str).collect();
@@ -224,6 +240,38 @@ mod tests {
         assert_eq!(args(&["{\"service\": \"api\"}"]).unwrap(), json!({ "service": "api" }));
         // Text stays text, also when it reads as a number.
         assert_eq!(args(&["--service", "42"]).unwrap()["service"], "42");
+    }
+
+    /// `find(isbn: str | None = None, …)` as the Python MCP SDK describes it.
+    #[test]
+    fn optional_arguments_of_the_python_sdk_keep_their_types() {
+        let or_null =
+            |t: Value, title: &str| json!({ "anyOf": [t, { "type": "null" }], "default": null, "title": title });
+        let tool = json!({ "name": "find", "description": "Find books.", "inputSchema": {
+            "properties": {
+                "isbn": or_null(json!({ "type": "string" }), "Isbn"),
+                "in_stock": or_null(json!({ "type": "boolean" }), "In Stock"),
+                "tags": or_null(json!({ "items": { "type": "string" }, "type": "array" }), "Tags"),
+                "format": or_null(json!({ "enum": ["paper", "audio"], "type": "string" }), "Format"),
+                "shelf": { "anyOf": [{ "type": "integer" }, { "type": "string" }, { "type": "null" }], "default": null }
+            },
+            "title": "findArguments",
+            "type": "object"
+        } });
+        let args = |a: &str| arguments(&tool, &a.split(' ').map(String::from).collect::<Vec<_>>());
+        assert_eq!(
+            args("--isbn 9780441013593 --in-stock --tags 1 --tags new --shelf 4").unwrap(),
+            json!({ "isbn": "9780441013593", "in_stock": true, "tags": ["1", "new"], "shelf": 4 })
+        );
+        assert_eq!(args("--no-in-stock").unwrap(), json!({ "in_stock": false }));
+        assert!(args("--format video").unwrap_err().to_string().contains("paper, audio"));
+        let u = usage(&tool);
+        assert!(
+            ["--isbn <string>", "--in-stock ", "--tags <array>", "--format <paper|audio>", "--shelf <any>"]
+                .iter()
+                .all(|f| u.contains(f)),
+            "{u}"
+        );
     }
 
     #[test]
