@@ -40,7 +40,7 @@ pub(super) fn command(hub: &Hub, req: &Request, root: &Path) -> Option<Hint> {
     // didn't get to them, or that lacked something.
     if req.moment == "tested" {
         let failing = crate::testruns::parse(out).failed;
-        if !failing.is_empty() && only_the_code(root, out, &failing) {
+        if !failing.is_empty() && only_the_code(root, cmd, out, &failing) {
             return None;
         }
     }
@@ -50,8 +50,8 @@ pub(super) fn command(hub: &Hub, req: &Request, root: &Path) -> Option<Hint> {
 }
 
 /// Whether no failing test's output says the machine lacks something.
-fn only_the_code(root: &Path, out: &str, failing: &[String]) -> bool {
-    crate::failures::environment(root, out, failing).is_empty()
+fn only_the_code(root: &Path, cmd: &str, out: &str, failing: &[String]) -> bool {
+    crate::failures::environment(root, cmd, out, failing).is_empty()
 }
 
 pub(super) fn add(hint: Option<Hint>, items: &mut Vec<Item>) {

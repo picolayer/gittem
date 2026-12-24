@@ -40,38 +40,75 @@ static PY_MISSING: LazyLock<Regex> =
 static JS_MISSING: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"Cannot find (?:module|package) '((?:@[^/'.][^/']*/)?[^/'.][^/']*)").unwrap());
 
+/// Where a test's part of a runner's output ends: another test's header, or the summary.
+static PART_ENDS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?:={3,}|_{3,} .+ _{3,}$|(?:---|===) |---- .+ ----$|failures:$|test result:|(?:ok|exit status|FAILED|ERROR)\s|\s*(?:FAIL|PASS)\b|\s*⎯|\s*● |\s*\d+\) .*›|\s*(?:Test Files|Test Suites|Tests|Suites|Snapshots|Start at|Duration)\b:?\s+\S|\d+ (?:failed|passed|skipped|error)|\s+\d+ (?:failed|passed|flaky)\b)",
+    )
+    .unwrap()
+});
+/// The test ran and what it checks is wrong, whatever else it printed.
+static ASSERTION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?:^|- |\.|\s)Assertion(?:Failed)?Error\b|^E\s+assert\b|- assert\b|\bassertion (?:`.*` )?failed|\bexpect\(received\)",
+    )
+    .unwrap()
+});
+/// `zsh: command not found: X`, `bash: line 1: X: command not found`, `sh: 1: X: not found`.
+static NOT_FOUND: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"command not found: (\S+)\s*$|^\S*sh: (?:(?:line )?\d+: )?(\S+): (?:command )?not found\s*$").unwrap()
+});
+
 /// The failing tests (as the runner printed them) whose failure says this machine lacks
 /// something: test → what, with the line that says so. `code` is the top of the code that ran,
-/// to tell a package the repository has from one that isn't installed.
-pub fn environment(code: &Path, output: &str, failing: &[String]) -> BTreeMap<String, String> {
+/// to tell a package the repository has from one that isn't installed. `cmd` is the command line,
+/// which may run other programs besides the tests.
+pub fn environment(code: &Path, cmd: &str, output: &str, failing: &[String]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     if failing.is_empty() {
         return out;
     }
-    let lines = crate::cifail::clean(output);
+    let programs = programs(cmd);
+    // The shell's own word on a program of the command line isn't about a test.
+    let of_the_line = |l: &String| {
+        let missing = NOT_FOUND.captures(l).and_then(|c| c.get(1).or_else(|| c.get(2)));
+        missing.is_some_and(|m| programs.iter().any(|p| p == m.as_str()))
+    };
+    let lines: Vec<String> = crate::cifail::clean(output).into_iter().filter(|l| !of_the_line(l)).collect();
     let names: Vec<&str> = failing.iter().map(|t| crate::testruns::short_name(t)).collect();
     for (i, test) in failing.iter().enumerate() {
-        let windows: Vec<&[String]> = if failing.len() == 1 {
-            vec![&lines[..]]
-        } else {
-            // From each line naming this test to the next one naming another, at most 300 lines.
-            let mut w = Vec::new();
-            for at in lines.iter().enumerate().filter(|(_, l)| l.contains(names[i])).map(|(at, _)| at) {
-                let end = lines[at + 1..]
-                    .iter()
-                    .position(|x| names.iter().enumerate().any(|(j, n)| j != i && n != &names[i] && x.contains(n)))
-                    .map(|k| at + 1 + k)
-                    .unwrap_or(lines.len())
-                    .min(at + 300);
-                w.push(&lines[at..end]);
+        // From each line naming this test to the end of its part, at most 300 lines.
+        let mut parts: Vec<&[String]> = Vec::new();
+        for at in lines.iter().enumerate().filter(|(_, l)| l.contains(names[i])).map(|(at, _)| at) {
+            // pytest's summary has one line for each.
+            if lines[at].starts_with("FAILED ") || lines[at].starts_with("ERROR ") {
+                parts.push(&lines[at..=at]);
+                continue;
             }
-            w
-        };
-        if let Some(why) = windows.iter().find_map(|w| sign(code, w)) {
+            let another = |x: &String| names.iter().any(|n| *n != names[i] && x.contains(n));
+            let end = lines[at + 1..]
+                .iter()
+                .position(|x| PART_ENDS.is_match(x) || another(x))
+                .map_or(lines.len(), |k| at + 1 + k)
+                .min(at + 300);
+            parts.push(&lines[at..end]);
+        }
+        if parts.iter().any(|p| p.iter().any(|l| ASSERTION.is_match(l))) {
+            continue;
+        }
+        if let Some(why) = parts.iter().find_map(|p| sign(code, p)) {
             out.insert(test.clone(), why);
         }
     }
     out
+}
+
+fn programs(cmd: &str) -> Vec<String> {
+    let program = |c: crate::text::ShellCommand| {
+        let words: Vec<&str> = c.words.iter().map(String::as_str).collect();
+        crate::text::peel(&words, false).rest.first().map(|w| w.to_string())
+    };
+    crate::text::expanded(cmd).into_iter().filter_map(program).collect()
 }
 
 /// What the lines say the machine lacks, with the line.
@@ -160,7 +197,7 @@ FAILED tests/test_a.py::test_own - ModuleNotFoundError
 ";
         let failing: Vec<String> =
             ["test_db", "test_sum", "test_dep", "test_own"].iter().map(|t| format!("tests/test_a.py::{t}")).collect();
-        let env = environment(&dir, out, &failing);
+        let env = environment(&dir, "pytest", out, &failing);
         assert!(env["tests/test_a.py::test_db"].starts_with("a service it connects to"), "{env:?}");
         assert!(env["tests/test_a.py::test_dep"].contains("(`yaml`) isn't installed"), "{env:?}");
         // The change's own failures, and a module the repository has, aren't the machine.
@@ -168,8 +205,41 @@ FAILED tests/test_a.py::test_own - ModuleNotFoundError
         assert!(!env.contains_key("tests/test_a.py::test_own"));
 
         let go = "--- FAIL: TestSed (0.01s)\nsed: 1: \"s/a/b/\": invalid command code s\nFAIL\n";
-        let env = environment(&dir, go, &["m/x.TestSed".to_string()]);
+        let env = environment(&dir, "go test ./...", go, &["m/x.TestSed".to_string()]);
         assert!(env["m/x.TestSed"].starts_with("sed here is BSD's"), "{env:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Another command of the same line lacks its program: that isn't why the test failed.
+    #[test]
+    fn another_commands_missing_program_isnt_the_tests() {
+        let dir = std::env::temp_dir();
+        let missing = "zsh: command not found: shfmt\n";
+        let vitest = " FAIL  src/plant.test.ts > label > says how many leaves\nAssertionError: expected '12 leafs' to be '12 leaves'\n\n ❯ src/plant.test.ts:4:1\n\n Test Files  1 failed (1)\n      Tests  1 failed | 2 passed (3)\n";
+        let failing = ["src/plant.test.ts > label > says how many leaves".to_string()];
+        for (cmd, out) in [
+            ("npx vitest run; shfmt -l .", format!("{vitest}{missing}")),
+            ("shfmt -l .; npx vitest run", format!("{missing}{vitest}")),
+        ] {
+            assert!(environment(&dir, cmd, &out, &failing).is_empty(), "{cmd}");
+        }
+        // An error that isn't an assertion, in a runner's output with and without an end.
+        let failing = ["tests/test_a.py::test_beds".to_string()];
+        let body = "____ test_beds ____\nE   ValueError: 3 beds\n";
+        let summary = "==== short test summary info ====\nFAILED tests/test_a.py::test_beds - ValueError: 3 beds\n";
+        let other = "bash: line 1: shfmt: command not found\n";
+        for (cmd, out) in [
+            ("pytest; shfmt -l .", format!("{body}{summary}{other}")),
+            ("pytest; shfmt -l .", format!("{body}{other}")),
+            ("make beds pytest", format!("{other}{body}{summary}")),
+            ("make pytest beds", format!("{body}{summary}{other}")),
+        ] {
+            let env = environment(&dir, cmd, &out, &failing);
+            assert!(env.is_empty(), "{cmd}: {env:?}");
+        }
+        // The test itself runs a program that isn't here.
+        let own = "____ test_beds ____\nE   FileNotFoundError: [Errno 2] No such file or directory: 'shfmt'\n";
+        let env = environment(&dir, "pytest; shfmt -l .", &format!("{own}{summary}{other}"), &failing);
+        assert!(env["tests/test_a.py::test_beds"].contains("isn't installed here: `E FileNotFoundError"), "{env:?}");
     }
 }

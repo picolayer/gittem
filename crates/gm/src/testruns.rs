@@ -341,8 +341,10 @@ fn keep(at: Ran, cwd: &Path, ran: &Path, cmd: &str, output: &str, p: Parsed, sou
         return Recorded::default();
     }
     let failed: Vec<String> = p.failed.iter().map(fix).collect();
-    let environment =
-        crate::failures::environment(at.code, output, &p.failed).into_iter().map(|(id, why)| (fix(&id), why)).collect();
+    let environment = crate::failures::environment(at.code, cmd, output, &p.failed)
+        .into_iter()
+        .map(|(id, why)| (fix(&id), why))
+        .collect();
     let run = Run {
         v: VERSION,
         at: crate::sysdetect::now_ms(),
