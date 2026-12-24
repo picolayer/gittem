@@ -22,7 +22,8 @@ export interface ConflictWork {
 
 export interface FileOverlap {
   path: string
-  kind: "lines" | "added" | "rebase" | "file"
+  /** `whole`: a file git can't merge, like an image, changed on both sides. */
+  kind: "lines" | "added" | "whole" | "rebase" | "file"
   /** [a first, a last, b first, b last] in the target's line numbers. */
   ranges: [number, number, number, number][]
 }

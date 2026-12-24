@@ -245,3 +245,155 @@ fn generated_files_are_listed_apart_where_merges_regenerate_them() {
     assert_eq!((r.regenerated[0].path.as_str(), r.regenerated[0].work.len()), ("titles.txt", 3));
     std::fs::remove_dir_all(&d).ok();
 }
+
+/// A repository whose worktrees `one` and `two` are compared.
+struct Pair(PathBuf);
+
+impl Pair {
+    fn new(files: &[(&str, &[u8])]) -> Pair {
+        let d = std::env::temp_dir().join(format!("gm-pair-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = Pair(d.canonicalize().unwrap());
+        git(&p.0, &["init", "-q", "-b", "main"]);
+        p.commit("", files);
+        for w in ["one", "two"] {
+            git(&p.0, &["worktree", "add", "-q", "-b", w, &format!("wt-{w}")]);
+        }
+        p
+    }
+
+    fn at(&self, w: &str) -> PathBuf {
+        if w.is_empty() { self.0.clone() } else { self.0.join(format!("wt-{w}")) }
+    }
+
+    fn write(&self, w: &str, files: &[(&str, &[u8])]) {
+        for (f, text) in files {
+            let f = self.at(w).join(f);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, text).unwrap();
+        }
+    }
+
+    fn commit(&self, w: &str, files: &[(&str, &[u8])]) {
+        self.write(w, files);
+        git(&self.at(w), &["add", "-A", "--", ".", ":!wt-*"]);
+        git(&self.at(w), &["commit", "-qm", "change"]);
+    }
+
+    fn report(&self) -> ConflictReport {
+        let base = crate::hub::worktrees::default_branch(&self.0);
+        let wts: Vec<Worktree> = crate::hub::worktrees::list(&self.0)
+            .iter()
+            .filter(|w| !w.main)
+            .map(|l| crate::hub::worktrees::inspect(l, base.as_deref(), None))
+            .collect();
+        compute(&self.0.to_string_lossy(), &self.0, base.as_deref(), &wts, &[], &|_| 0)
+    }
+
+    /// Each file both change, with how they meet.
+    fn meet(&self) -> Vec<(String, &'static str)> {
+        let mut all: Vec<_> =
+            self.report().overlaps.into_iter().flat_map(|o| o.files).map(|f| (f.path, f.kind)).collect();
+        all.sort();
+        all
+    }
+}
+
+impl Drop for Pair {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+fn is(all: &[(String, &'static str)], want: &[(&str, &str)]) {
+    assert_eq!(all.iter().map(|(p, k)| (p.as_str(), *k)).collect::<Vec<_>>(), want);
+}
+
+#[test]
+fn a_file_git_cannot_merge_conflicts_as_a_whole() {
+    let p = Pair::new(&[
+        ("img/logo.png", b"\0logo"),
+        ("img/same.png", b"\0same"),
+        ("a b/icon.png", b"\0icon"),
+        ("rates.csv", b"1\n2\n3\n4\n5\n6\n"),
+        ("deps.lock", b"1\n2\n3\n4\n5\n6\n"),
+        ("NEWS", b"news\n"),
+        (".gitattributes", b"rates.csv merge=binary\ndeps.lock -diff\nNEWS merge=union\n"),
+    ]);
+    p.commit(
+        "one",
+        &[
+            ("img/logo.png", b"\0one"),
+            ("img/cover.png", b"\0one"),
+            ("img/same.png", b"\0new"),
+            ("a b/icon.png", b"\0one"),
+            ("rates.csv", b"one\n2\n3\n4\n5\n6\n"),
+            ("deps.lock", b"one\n2\n3\n4\n5\n6\n"),
+            ("NEWS", b"one\n"),
+        ],
+    );
+    p.commit("two", &[("img/cover.png", b"\0two"), ("img/same.png", b"\0new"), ("NEWS", b"two\n")]);
+    // Not committed yet.
+    p.write(
+        "two",
+        &[
+            ("img/logo.png", b"\0two"),
+            ("a b/icon.png", b"\0two"),
+            ("rates.csv", b"1\n2\n3\n4\n5\ntwo\n"),
+            ("deps.lock", b"1\n2\n3\n4\n5\ntwo\n"),
+        ],
+    );
+    is(
+        &p.meet(),
+        &[
+            ("NEWS", "file"),
+            ("a b/icon.png", "whole"),
+            ("deps.lock", "file"),
+            ("img/cover.png", "added"),
+            ("img/logo.png", "whole"),
+            ("rates.csv", "whole"),
+        ],
+    );
+    assert_eq!(p.report().overlaps[0].risk, "high");
+
+    p.write("two", &[("deps.lock", b"two\n2\n3\n4\n5\n6\n")]);
+    git(&p.at("two"), &["commit", "-qam", "lock"]);
+    assert!(p.meet().contains(&("deps.lock".into(), "lines")), "`-diff` only hides the lines");
+
+    // The base changed the logo too: both rebase first.
+    p.commit("", &[("img/logo.png", b"\0main")]);
+    let rep = p.report();
+    assert!(rep.work.iter().all(|w| w.base_conflicts == ["img/logo.png"]), "{:?}", rep.work);
+    assert_eq!(base_moved(&p.at("one")).unwrap().files, ["img/logo.png"]);
+}
+
+#[test]
+fn an_edit_follows_a_file_the_other_side_renamed() {
+    let text = |at: usize, new: &str| -> Vec<u8> {
+        (1..=20).map(|n| if n == at { format!("{new}\n") } else { format!("line {n}\n") }).collect::<String>().into()
+    };
+    let p = Pair::new(&[("price.py", &text(0, "")), ("tax.py", &text(0, "tax")), ("old.png", b"\0old")]);
+    git(&p.at("one"), &["mv", "price.py", "fare.py"]);
+    git(&p.at("one"), &["mv", "old.png", "new.png"]);
+    p.commit("one", &[("fare.py", &text(5, "one"))]);
+    p.commit("two", &[("price.py", &text(15, "two")), ("old.png", b"\0two")]);
+    is(&p.meet(), &[("old.png", "file"), ("price.py", "file")]);
+    assert_eq!(p.report().overlaps[0].risk, "low");
+
+    p.commit("two", &[("price.py", &text(5, "two"))]);
+    is(&p.meet(), &[("old.png", "file"), ("price.py", "lines")]);
+
+    // One deletes what the other renamed.
+    git(&p.at("two"), &["rm", "-q", "price.py"]);
+    git(&p.at("two"), &["commit", "-qm", "gone"]);
+    is(&p.meet(), &[("old.png", "file"), ("price.py", "lines")]);
+
+    // The base renamed a file: an edit elsewhere in it rebases cleanly.
+    git(&p.0, &["mv", "tax.py", "vat.py"]);
+    p.commit("", &[("vat.py", &text(5, "main"))]);
+    p.commit("two", &[("tax.py", &text(15, "two"))]);
+    let conflicts = || p.report().work.iter().find(|w| w.label == "two").unwrap().base_conflicts.clone();
+    assert!(conflicts().is_empty(), "{:?}", conflicts());
+    p.commit("two", &[("tax.py", &text(5, "two"))]);
+    assert_eq!(conflicts(), ["tax.py"]);
+}

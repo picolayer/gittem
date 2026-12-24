@@ -162,7 +162,7 @@ pub(super) fn conflicts_view(r: &Value, with_paths: bool) -> Value {
     if with_paths {
         out["paths"] = r["paths"].clone();
     } else {
-        let high: Vec<Value> = r["overlaps"].as_array().map(|a| a.iter().filter(|o| o["risk"] == "high").take(15).map(|o| json!({ "a": who(o["a"].as_str().unwrap_or("")), "b": who(o["b"].as_str().unwrap_or("")), "files": o["files"].as_array().map(|f| f.iter().filter(|x| x["kind"] == "lines" || x["kind"] == "added").cloned().collect::<Vec<_>>()) })).collect()).unwrap_or_default();
+        let high: Vec<Value> = r["overlaps"].as_array().map(|a| a.iter().filter(|o| o["risk"] == "high").take(15).map(|o| json!({ "a": who(o["a"].as_str().unwrap_or("")), "b": who(o["b"].as_str().unwrap_or("")), "files": o["files"].as_array().map(|f| f.iter().filter(|x| matches!(x["kind"].as_str(), Some("lines" | "added" | "whole"))).cloned().collect::<Vec<_>>()) })).collect()).unwrap_or_default();
         out["likely_conflicts"] = json!(high);
         out["breaks"] = json!(r["breaks"].as_array().map(|a| a.iter().take(15).map(|b| json!({ "removes": who(b["removes"].as_str().unwrap_or("")), "name": b["name"], "defined_in": b["defined_in"], "used_by": who(b["user"].as_str().unwrap_or("")), "at": b["used_at"] })).collect::<Vec<_>>()));
         out["both_add"] = json!(r["twins"].as_array().map(|a| a.iter().take(15).map(|t| json!({ "name": t["name"], "a": who(t["a"].as_str().unwrap_or("")), "a_at": t["a_at"], "b": who(t["b"].as_str().unwrap_or("")), "b_at": t["b_at"] })).collect::<Vec<_>>()));

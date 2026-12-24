@@ -22,6 +22,7 @@ use serde::Serialize;
 
 pub mod breaks;
 mod generated;
+mod merge;
 pub mod migrations;
 pub mod now;
 
@@ -71,17 +72,25 @@ pub struct FileOverlap {
     pub path: String,
     /// lines: the same (or touching) lines changed on both sides, a conflict; added: both add
     /// the file, differently; rebase: overlapping, but one side already conflicts with its target
-    /// there, so rebasing comes first; file: different parts of one file, merges cleanly.
+    /// there, so rebasing comes first; whole: a file git can't merge (an image, or one marked so
+    /// in `.gitattributes`), changed differently; file: different parts of one file, merges cleanly.
     pub kind: &'static str,
     /// First overlapping ranges (base line numbers), a and b.
     pub ranges: Vec<[u32; 4]>,
+}
+
+impl FileOverlap {
+    /// Whether the second of the two to merge stops here.
+    pub fn conflicts(&self) -> bool {
+        matches!(self.kind, "lines" | "added" | "whole")
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Overlap {
     pub a: String,
     pub b: String,
-    /// high: overlapping lines; low: same files only.
+    /// high: a conflict; low: same files only.
     pub risk: &'static str,
     pub files: Vec<FileOverlap>,
 }
@@ -127,6 +136,13 @@ struct Diff {
     files: HashMap<String, Vec<Range>>,
     /// Files this work adds → hash of what it adds.
     added: HashMap<String, u64>,
+    /// Files → hash of the blob id they have after the change.
+    ids: HashMap<String, u64>,
+    /// Files with no lines to compare.
+    binary: HashSet<String>,
+    deleted: HashSet<String>,
+    /// Old → new name. `files` has what changed in them under the old one.
+    renamed: HashMap<String, String>,
     mass: bool,
     merge_base: Option<String>,
     target: Option<String>,
@@ -159,12 +175,23 @@ fn shift(line: u32, moves: &[(u32, u32, u32, u32)]) -> u32 {
     (line as i64 + delta).max(0) as u32
 }
 
+/// The path in `a/<path> b/<path>`, the same on both sides (a rename's header has other lines
+/// that name it).
+fn header_path(rest: &str) -> Option<String> {
+    let half = rest.len().checked_sub(1)? / 2;
+    let (a, b) = (rest.get(..half)?, rest.get(half + 1..)?);
+    let path = git::diff_path(b, "b/")?;
+    (git::diff_path(a, "a/")? == path).then_some(path)
+}
+
 /// `@@ -a,b +c,d @@` hunks of a `-U0` diff → per file, base line ranges, each with a hash of
 /// its text (the same change made on two branches, by a cherry-pick or a stacked PR, merges
 /// cleanly and isn't a conflict).
 fn parse_hunks(diff: &str, into: &mut Diff) {
     let mut file: Option<String> = None;
     let mut new_file = false;
+    // Between a file's first line and its first hunk.
+    let mut header = false;
     let mut body = String::new();
     let mut cur: Option<(u32, u32)> = None;
     // The new side's line of the next added line.
@@ -175,7 +202,8 @@ fn parse_hunks(diff: &str, into: &mut Diff) {
         |into: &mut Diff, file: &Option<String>, new_file: bool, cur: &mut Option<(u32, u32)>, body: &mut String| {
             if let Some(f) = file {
                 if new_file {
-                    into.added.insert(f.clone(), hash(body));
+                    let id = into.ids.get(f).copied();
+                    into.added.insert(f.clone(), id.unwrap_or_else(|| hash(body)));
                 } else if let Some((a, b)) = cur.take() {
                     into.files.entry(f.clone()).or_default().push((a, b, hash(body)));
                 }
@@ -186,14 +214,31 @@ fn parse_hunks(diff: &str, into: &mut Diff) {
     for l in diff.lines() {
         if let Some(rest) = l.strip_prefix("diff --git ") {
             flush(into, &file, new_file, &mut cur, &mut body);
-            file = rest.split(" b/").nth(1).map(String::from);
+            file = header_path(rest);
             new_file = false;
+            header = true;
             if let Some(f) = &file {
                 into.files.entry(f.clone()).or_default();
             }
-        } else if l.starts_with("new file mode") {
-            new_file = true;
+        } else if header && !l.starts_with("@@ -") {
+            if l.starts_with("new file mode") {
+                new_file = true;
+            } else if let Some(old) = l.strip_prefix("rename from ") {
+                file = git::diff_path(old, "");
+                into.files.entry(file.clone().unwrap_or_default()).or_default();
+            } else if let (Some(new), Some(f)) = (l.strip_prefix("rename to "), &file) {
+                into.renamed.insert(f.clone(), git::diff_path(new, "").unwrap_or_default());
+            } else if let Some(f) = &file {
+                if let Some((_, id)) = l.strip_prefix("index ").and_then(|ids| ids.split_once("..")) {
+                    into.ids.insert(f.clone(), hash(id.split(' ').next().unwrap_or(id)));
+                } else if l.starts_with("deleted file mode") {
+                    into.deleted.insert(f.clone());
+                } else if l.starts_with("Binary files ") {
+                    into.binary.insert(f.clone());
+                }
+            }
         } else if let (Some(rest), Some(_)) = (l.strip_prefix("@@ -"), &file) {
+            header = false;
             if !new_file {
                 flush(into, &file, new_file, &mut cur, &mut body);
             }
@@ -212,7 +257,7 @@ fn parse_hunks(diff: &str, into: &mut Diff) {
             line = ns;
             block = rest.split_once("@@").map_or("", |(_, ctx)| ctx.trim_start()).to_string();
             cur = Some(if count == 0 { (start, start) } else { (start, start + count - 1) });
-        } else if (l.starts_with('+') || l.starts_with('-')) && !l.starts_with("+++ ") && !l.starts_with("--- ") {
+        } else if l.starts_with('+') || l.starts_with('-') {
             body.push_str(l);
             body.push('\n');
             if let Some(f) = &file {
@@ -270,7 +315,7 @@ fn diff_range(dir: &Path, from: &str, to: Option<&str>, paths: &[String]) -> Dif
     if count == 0 {
         return d;
     }
-    let mut args: Vec<&str> = vec!["diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", from];
+    let mut args: Vec<&str> = vec!["diff", "-U0", "--full-index", "--no-renames", from];
     if let Some(t) = to {
         args.push(t);
     }
@@ -279,6 +324,10 @@ fn diff_range(dir: &Path, from: &str, to: Option<&str>, paths: &[String]) -> Dif
         args.extend(paths.iter().map(|s| s.as_str()));
     }
     parse_hunks(&git::read(dir, &args).unwrap_or_default(), &mut d);
+    merge::read_hidden(dir, from, to, &mut d);
+    if !d.added.is_empty() {
+        merge::follow_renames(dir, from, to, paths, &mut d);
+    }
     d
 }
 
@@ -346,15 +395,12 @@ pub fn base_moved(root: &Path) -> Option<BaseMoved> {
     }
     let mut paths: Vec<String> = ours.files.keys().cloned().collect();
     paths.sort();
-    let theirs = diff_range(root, &mb, Some(&base_sha), &paths);
-    let mut files: Vec<String> = paths
-        .into_iter()
-        .filter(|f| {
-            let (Some(a), Some(b)) = (ours.files.get(f), theirs.files.get(f)) else { return false };
-            let both_add = matches!((ours.added.get(f), theirs.added.get(f)), (Some(x), Some(y)) if x != y);
-            both_add || (!a.is_empty() && !b.is_empty() && !overlap_ranges(a, b).is_empty())
-        })
-        .collect();
+    let mut theirs = diff_range(root, &mb, Some(&base_sha), &paths);
+    merge::follow_renames(root, &mb, Some(&base_sha), &[], &mut theirs);
+    paths.retain(|f| theirs.files.contains_key(f));
+    let attributes = merge::Attributes::of(root, &paths.iter().map(String::as_str).collect::<Vec<_>>());
+    paths.retain(|f| merge::meet(&ours, &theirs, f, &attributes).is_some_and(|m| m.conflicts()));
+    let mut files = paths;
     if files.is_empty() {
         return None;
     }
@@ -698,7 +744,13 @@ pub fn compute(
                         acc.files.extend(part.files);
                         acc.added.extend(part.added);
                         acc.moves.extend(part.moves);
+                        acc.ids.extend(part.ids);
+                        acc.binary.extend(part.binary);
+                        acc.deleted.extend(part.deleted);
+                        acc.renamed.extend(part.renamed);
                     }
+                    // The new names aren't among this work's files.
+                    merge::follow_renames(root, mb, Some(t), &[], &mut acc);
                     out.lock().unwrap()[i] = Some(Arc::new(acc));
                 }
             });
@@ -713,6 +765,14 @@ pub fn compute(
     }
     BASE_CACHE.lock().unwrap().get_or_insert_default().insert(project.to_string(), base_cache);
 
+    let attributes = {
+        let mut sides: HashMap<&str, usize> = HashMap::new();
+        for f in diffs.iter().chain(base_diffs.iter().flatten()).filter(|d| !d.mass).flat_map(|d| d.files.keys()) {
+            *sides.entry(f).or_default() += 1;
+        }
+        let shared: Vec<&str> = sides.into_iter().filter(|(_, n)| *n > 1).map(|(f, _)| f).collect();
+        merge::Attributes::of(root, &shared)
+    };
     let mut work: Vec<Work> = Vec::new();
     for (it, d) in items.iter().zip(&diffs) {
         let mut w = it.work.clone();
@@ -720,13 +780,10 @@ pub fn compute(
         w.mass_change = d.mass;
         w.target = d.target.clone().unwrap_or_else(|| base.to_string());
         if let Some(bd) = &base_diffs[work.len()] {
-            for (f, ranges) in &d.files {
-                if let Some(br) = bd.files.get(f) {
-                    w.base_touched += 1;
-                    let both_add = matches!((d.added.get(f), bd.added.get(f)), (Some(x), Some(y)) if x != y);
-                    if !ranges.is_empty() && !br.is_empty() && !overlap_ranges(ranges, br).is_empty() || both_add {
-                        w.base_conflicts.push(f.clone());
-                    }
+            for f in d.files.keys().filter(|f| bd.files.contains_key(*f)) {
+                w.base_touched += 1;
+                if merge::meet(d, bd, f, &attributes).is_some_and(|m| m.conflicts()) {
+                    w.base_conflicts.push(f.clone());
                 }
             }
             w.base_conflicts.sort();
@@ -782,26 +839,9 @@ pub fn compute(
                 if a.target != b.target {
                     continue;
                 }
-                let fo = if let (Some(x), Some(y)) = (a.added.get(path), b.added.get(path)) {
-                    if x == y {
-                        continue; // the same file added by both (stacked or cherry-picked)
-                    }
-                    FileOverlap { path: path.clone(), kind: "added", ranges: vec![] }
-                } else if a.added.contains_key(path) || b.added.contains_key(path) {
-                    FileOverlap { path: path.clone(), kind: "file", ranges: vec![] }
-                } else {
-                    let (ra, rb) = (&a.files[path], &b.files[path]);
-                    if !ra.is_empty() && ra == rb {
-                        continue; // identical changes
-                    }
-                    let r = overlap_ranges(ra, rb);
-                    if r.is_empty() {
-                        FileOverlap { path: path.clone(), kind: "file", ranges: vec![] }
-                    } else {
-                        FileOverlap { path: path.clone(), kind: "lines", ranges: r }
-                    }
-                };
-                let mut fo = fo;
+                // None: the same change on both (stacked or cherry-picked).
+                let Some(m) = merge::meet(a, b, path, &attributes) else { continue };
+                let mut fo = FileOverlap { path: path.clone(), kind: m.kind, ranges: m.ranges };
                 if fo.kind != "file" && (work[i].base_conflicts.contains(path) || work[j].base_conflicts.contains(path))
                 {
                     fo.kind = "rebase";
@@ -815,14 +855,14 @@ pub fn compute(
         .filter(|((i, j), _)| !(diffs[*i].mass || diffs[*j].mass))
         .map(|((i, j), mut files)| {
             files.sort_by_key(|f| (matches!(f.kind, "file" | "rebase"), f.path.clone()));
-            let risk = if files.iter().any(|f| matches!(f.kind, "lines" | "added")) { "high" } else { "low" };
+            let risk = if files.iter().any(FileOverlap::conflicts) { "high" } else { "low" };
             Overlap { a: items[i].work.id.clone(), b: items[j].work.id.clone(), risk, files }
         })
         .collect();
     overlaps.sort_by_key(|o| {
         (
             o.risk != "high",
-            std::cmp::Reverse(o.files.iter().filter(|f| matches!(f.kind, "lines" | "added")).count()),
+            std::cmp::Reverse(o.files.iter().filter(|f| f.conflicts()).count()),
             std::cmp::Reverse(o.files.len()),
         )
     });

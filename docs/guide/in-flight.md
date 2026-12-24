@@ -79,7 +79,7 @@ The old URL `/forge` redirects here.
 **Question:** which pieces of in-flight work will conflict when they merge, and which need a rebase now?
 
 **What you see:**
-- **Likely conflicts:** pairs of work that change the same lines (risk high), or both add the same file with different content.
+- **Likely conflicts:** pairs of work that change the same lines (risk high), both add the same file with different content, or both change a file git can't merge, such as an image.
 - **Needs a rebase:** work whose target branch already changed the same lines since it started.
 - **Hotspots:** files that three or more pieces of work change, with advice for the kind of file (lockfile, changelog, generated file, registry, migration, plain file).
 - **Breaks:** work that removes or renames a function, class or constant that other work starts using. Both merge cleanly, and the second one doesn't build. Also here: two that add the same new name, and [parallel migrations](#parallel-migrations).
@@ -94,10 +94,11 @@ Every work name links to its worktree or PR. `/conflicts?work=<id>` (what the ba
 
 1. **Per-target diffs.** Each piece of work is compared with the branch it merges into. For a PR that is its base branch. For a worktree it is the long-lived branch it started from most recently (`origin/develop`, `origin/main`, ...). Work aimed at different targets is never paired. Diffs come from `git merge-base` and `git diff -U0`.
 2. **Line shifting.** Each hunk is moved into the target's current line numbers, using the target's own changes since the merge base. Two branches that started at different points therefore compare like with like.
-3. **Overlap.** Two changes conflict when their line ranges overlap or touch (git also conflicts on adjacent lines). Changes to different parts of one file are listed as low risk: they merge cleanly.
+3. **Overlap.** Two changes conflict when their line ranges overlap or touch (git also conflicts on adjacent lines). Changes to different parts of one file are listed as low risk: they merge cleanly. A file one side renamed is compared under its old name, as git does.
 4. **Hunk hashes.** Each hunk carries a hash of its text. The same edit on both sides, as with a cherry-pick or a stacked PR, doesn't count as a conflict.
-5. **Rebase marking.** If one side already conflicts with its own target in a file, the overlap in that file is marked `rebase`: rebasing comes first, and it may change the picture.
-6. **Breaks.** Each diff's removed lines are read for what they define (`def`, `fn`, `fun`, `class`, `function`, `func`, `struct`, top-level `const`, a C function or `#define`, and the like), and its added lines for the names they use. A name one piece of work stops defining and another starts using is a break. Only names of four letters or more that the project defines once count, so a common method name isn't mistaken for another one's; a definition removed and added again was changed or moved, not removed.
+5. **Files without lines.** Git can't merge an image, a font or another binary: whoever merges second throws one version away. Two that change one conflict, unless both end with the same content. Files with `-merge` or `merge=binary` in `.gitattributes` count the same way, and files with `merge=union` never conflict.
+6. **Rebase marking. If one side already conflicts with its own target in a file, the overlap in that file is marked `rebase`: rebasing comes first, and it may change the picture.
+7. **Breaks.** Each diff's removed lines are read for what they define (`def`, `fn`, `fun`, `class`, `function`, `func`, `struct`, top-level `const`, a C function or `#define`, and the like), and its added lines for the names they use. A name one piece of work stops defining and another starts using is a break. Only names of four letters or more that the project defines once count, so a common method name isn't mistaken for another one's; a definition removed and added again was changed or moved, not removed.
 
 Each pass is cached per piece of work and per target diff, and reruns only when a worktree, PR or target moves. A piece of work with more than 1,500 changed files (a rename or a reformat) is listed with its files but not compared line by line.
 

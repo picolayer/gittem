@@ -806,7 +806,7 @@ How it compares:
 What it reports:
 
 - `work[]`: each piece of work with its `target` and `base_conflicts`, the files where the target already changed the same lines (rebase now).
-- `overlaps[]`: pairs of work, as `risk: high` (same lines, or both add a file differently) or `low` (different parts of a file). A file where one side already conflicts with its target is marked `rebase`.
+- `overlaps[]`: pairs of work, as `risk: high` (same lines, both add a file differently, or both change a file git can't merge: `whole`) or `low` (different parts of a file). A file where one side already conflicts with its target is marked `rebase`.
 - `hotspots[]`: files three or more pieces of work change. Each comes with advice for its kind: lockfile, changelog, generated, registry, migration or plain file.
 - `in_flight`: path → work, used for "who else is editing this file".
 - `breaks[]`: `{ removes, user, name, defined_in, used_at }`: work (`removes`) that stops defining a name other work (`user`) starts using at `used_at`. Only names of four letters or more the project defines once. A watch's `conflict` event fires for each new one.

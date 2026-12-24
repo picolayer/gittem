@@ -804,10 +804,13 @@ pub(super) fn found(rep: &super::conflicts::ConflictReport) -> Vec<Found> {
     for o in rep.overlaps.iter().filter(|o| o.risk == "high") {
         let mut involves = vec![o.a.clone(), o.b.clone()];
         involves.extend([&o.a, &o.b].into_iter().filter_map(|id| work(id)?.branch.clone()));
+        // Said as it is when images are all they share.
+        let whole = o.files.iter().filter(|f| f.conflicts()).all(|f| f.kind == "whole");
+        let what = if whole { "a file git can't merge" } else { "the same lines" };
         out.push(Found {
             between: format!("{}|{}", o.a, o.b),
             files: o.files.iter().filter(|f| f.kind != "file").map(|f| f.path.clone()).collect(),
-            conflict: (involves, format!("{} and {} change the same lines", label(&o.a), label(&o.b)), String::new()),
+            conflict: (involves, format!("{} and {} change {what}", label(&o.a), label(&o.b)), String::new()),
         });
     }
     for w in rep.work.iter().filter(|w| !w.base_conflicts.is_empty()) {

@@ -46,6 +46,7 @@ type Tab = (typeof TABS)[number]
 const KIND_LABEL: Record<FileOverlap["kind"], string> = {
   lines: "same lines",
   added: "both add",
+  whole: "can't merge",
   rebase: "rebase first",
   file: "same file",
 }
@@ -95,7 +96,7 @@ function FileRow({ f }: { f: FileOverlap }) {
     <li className="flex items-baseline gap-3 text-[12px]">
       <Badge
         variant={
-          f.kind === "lines" || f.kind === "added" ? "default" : "outline"
+          f.kind === "rebase" || f.kind === "file" ? "outline" : "default"
         }
         className="w-24 shrink-0 justify-center text-[10px]"
       >

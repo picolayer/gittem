@@ -159,7 +159,7 @@ pub(super) fn in_flight(hub: &Hub, p: &Project, root: &Path, rels: &[String], it
                 .filter(|o| (is_me(&o.a) && o.b == *id) || (is_me(&o.b) && o.a == *id))
                 .find_map(|o| o.files.iter().find(|f| f.path == *rel).map(|f| (o, f)));
             match fo {
-                Some((o, f)) if matches!(f.kind, "lines" | "rebase" | "added") => {
+                Some((o, f)) if matches!(f.kind, "lines" | "rebase" | "added" | "whole") => {
                     let at = f
                         .ranges
                         .first()
@@ -169,10 +169,10 @@ pub(super) fn in_flight(hub: &Hub, p: &Project, root: &Path, rels: &[String], it
                             format!(" (lines {} yours, {} theirs)", span(mine), span(theirs))
                         })
                         .unwrap_or_default();
-                    let what = if f.kind == "added" {
-                        "adds it too, differently".to_string()
-                    } else {
-                        format!("changes the same lines{at}")
+                    let what = match f.kind {
+                        "added" => "adds it too, differently".to_string(),
+                        "whole" => "changes it too, and git can't merge this file".to_string(),
+                        _ => format!("changes the same lines{at}"),
                     };
                     same_lines.push(format!("{who} {what}"));
                 }
