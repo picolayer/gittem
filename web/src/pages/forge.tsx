@@ -41,6 +41,7 @@ import { useRefresh } from "@/lib/use-refresh"
 import { oneOf } from "@/lib/params"
 import { Ticks } from "@/components/app/ticks"
 import { Pressable } from "@/components/ui/pressable"
+import { SimilarPanel } from "@/components/app/similar"
 
 const TABS = ["pulls", "issues", "boards"] as const
 
@@ -243,7 +244,7 @@ function useFilter<T>(items: T[], text: (t: T) => string) {
       />
     </div>
   )
-  return { rows, box }
+  return { rows, box, q: q.trim() }
 }
 
 const pullText = (p: ChangeRequest) =>
@@ -257,6 +258,7 @@ function Pulls({ data, now }: { data: ForgeView; now: number }) {
   const risk = useConflictRisk()
   const [openReady, setOpenReady] = useState<number | null>(null)
   const [openWhy, setOpenWhy] = useState<number | null>(null)
+  const [openSimilar, setOpenSimilar] = useState<number | null>(null)
   const { rows, box } = useFilter(
     which === "open" ? data.open_pulls : data.recent_pulls,
     pullText
@@ -341,6 +343,12 @@ function Pulls({ data, now }: { data: ForgeView; now: number }) {
                   Ready?
                 </Pressable>
               )}
+              <SimilarButton
+                open={openSimilar === p.number}
+                onClick={() =>
+                  setOpenSimilar(openSimilar === p.number ? null : p.number)
+                }
+              />
               {p.checks === "failure" && (
                 <Pressable
                   onClick={() =>
@@ -380,6 +388,11 @@ function Pulls({ data, now }: { data: ForgeView; now: number }) {
                 <ReadyPanel pr={p.number} />
               </div>
             )}
+            {openSimilar === p.number && (
+              <div className="basis-full pl-7">
+                <SimilarPanel number={p.number} now={now} />
+              </div>
+            )}
             {openWhy === p.number && (
               <div className="basis-full pl-7">
                 <WhyFailed pr={p.number} />
@@ -389,6 +402,28 @@ function Pulls({ data, now }: { data: ForgeView; now: number }) {
         ))}
       </Card>
     </div>
+  )
+}
+
+function SimilarButton({
+  open,
+  onClick,
+}: {
+  open: boolean
+  onClick: () => void
+}) {
+  return (
+    <Pressable
+      onClick={onClick}
+      aria-expanded={open}
+      className={cn(
+        "shrink-0 rounded-md border px-1.5 py-px text-[11px] text-muted-foreground hover:text-foreground",
+        open && "border-foreground text-foreground"
+      )}
+      title="Issues and pull requests about the same thing, and who is on it"
+    >
+      Similar
+    </Pressable>
   )
 }
 
@@ -601,15 +636,27 @@ function Checks({ checks }: { checks: ChangeRequest["checks"] }) {
 }
 
 function Issues({ data, now }: { data: ForgeView; now: number }) {
-  const { rows, box } = useFilter(
+  const [open, setOpen] = useState<number | null>(null)
+  // The text that was asked about: typing on doesn't ask again.
+  const [asked, setAsked] = useState("")
+  const { rows, box, q } = useFilter(
     data.issues,
     (i) =>
       `${i.number} ${i.title} ${i.author} ${i.labels.join(" ")} ${i.assignees.join(" ")}`
   )
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         {box}
+        {q.includes(" ") && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setAsked(asked === q ? "" : q)}
+          >
+            {asked === q ? "Hide similar" : "Already filed?"}
+          </Button>
+        )}
         {data.issues_total > data.issues.length && (
           <span className="text-xs text-muted-foreground">
             latest {data.issues.length} of {num(data.issues_total)}, by last
@@ -617,19 +664,29 @@ function Issues({ data, now }: { data: ForgeView; now: number }) {
           </span>
         )}
       </div>
+      {asked && <SimilarPanel title={asked} now={now} />}
       <Card className="divide-y py-0">
+        {rows.length === 0 && (
+          <div className="p-6 text-center text-sm text-muted-foreground">
+            None.
+          </div>
+        )}
         {rows.map((i) => (
-          <a
+          <div
             key={i.number}
-            href={i.url}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-start gap-3 px-4 py-3 hover:bg-muted/40"
+            className="flex flex-wrap items-start gap-3 px-4 py-3 hover:bg-muted/40"
           >
             <CircleDotIcon className="mt-0.5 size-4 shrink-0 text-success" />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="font-medium">{i.title}</span>
+                <a
+                  href={i.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium hover:underline"
+                >
+                  {i.title}
+                </a>
                 {i.labels.map((l) => (
                   <Badge
                     key={l}
@@ -654,7 +711,16 @@ function Issues({ data, now }: { data: ForgeView; now: number }) {
                 <MessageSquareIcon className="size-3.5" /> {i.comments}
               </span>
             )}
-          </a>
+            <SimilarButton
+              open={open === i.number}
+              onClick={() => setOpen(open === i.number ? null : i.number)}
+            />
+            {open === i.number && (
+              <div className="min-w-0 basis-full pl-7">
+                <SimilarPanel number={i.number} now={now} />
+              </div>
+            )}
+          </div>
         ))}
       </Card>
     </div>

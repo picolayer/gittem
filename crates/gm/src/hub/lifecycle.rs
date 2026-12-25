@@ -353,6 +353,7 @@ pub fn spawn_upkeep(hub: SharedHub) {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(300)).await;
             round = round.wrapping_add(1);
+            hub.similar.trim();
             for p in hub.projects() {
                 let Ok(repo) = Repo::discover(&p.path) else { continue };
                 // Snapshots nobody took a newer one after.

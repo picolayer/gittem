@@ -46,6 +46,7 @@ const GISTS: &[(&str, &str)] = &[
     ("secrets", "the secrets you can use, by name only"),
     ("worktrees", "make, list and remove worktrees"),
     ("conflicts", "who else is changing the lines you're about to touch"),
+    ("similar", "issues and pull requests like a text, and who is on an issue already: before you file or start one"),
     ("watch", "be told when a PR merges, CI finishes or a review lands"),
     ("wait_for", "block until one of those happens"),
     ("github", "pull requests, CI runs and issues"),
@@ -506,6 +507,11 @@ fn own_tools() -> Value {
             "name": "conflicts",
             "description": "Who else is changing the code you are about to touch, before it becomes a merge conflict. gittem diffs every worktree (other agents' too, uncommitted edits included) and open pull request against the branch it merges into, and compares changed line ranges. Returns: your own work (from the current directory) with files where its target already changed the same lines (rebase now), other work changing the same lines as yours (likely conflicts) or the same files, database migrations that take the same place as another's with the fix, conflict hotspots with advice, and whether what the base gained since you branched reaches your change's tests (which to run again after a rebase). With paths (comma-separated files or folders): who is changing each one. Call it before starting on files, and before you push.",
             "inputSchema": { "type": "object", "properties": { "paths": { "type": "string", "description": "Comma-separated repo paths (files or folders)." }, "project": project } }
+        },
+        {
+            "name": "similar",
+            "description": "Issues and pull requests about the same thing as a text, the nearest first, and who is working on an issue already: open pull requests that close it, other agents' sessions and worktrees, board tasks, teammates, assignees. Call it before you file an issue (title and body) and before you start on one (number). Compared by the words they share, the rare ones first: open one before you call it the same. strong marks a near match. Covers what's open and what closed in the last 90 days; a result's via lists duplicates and pull requests that lead to it.",
+            "inputSchema": { "type": "object", "properties": { "title": { "type": "string", "description": "The title, or what goes wrong in a sentence." }, "body": { "type": "string" }, "number": { "type": "integer", "description": "An issue or a pull request, instead of a text." }, "limit": { "type": "integer", "description": "Default 5." }, "project": project } }
         },
         {
             "name": "dead_code",

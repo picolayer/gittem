@@ -42,6 +42,7 @@ mod repo;
 mod resources;
 mod rules;
 pub(in crate::hub) mod secrets;
+mod similar;
 mod verify;
 mod watches;
 mod work;
@@ -129,6 +130,7 @@ pub fn router() -> Router<SharedHub> {
         .route("/local-services/{name}/logs", get(local_service_logs))
         .route("/local-services/{name}/{action}", post(local_service_action))
         .route("/forge", get(forge_view))
+        .route("/similar", post(similar::similar))
         .route("/github", get(github_usage))
         .route("/github/apps", post(github_app_new))
         .route("/github/apps/{id}", delete(github_app_remove))

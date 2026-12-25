@@ -937,6 +937,30 @@ A report: `{ id, kind, first_at, last_at, count, done_at, done_by, projects, sai
 
 Kept in `hub-feedback.json`, at most 300 reports.
 
+## Similar (`/api/similar`)
+
+`POST /api/similar`: issues and pull requests like a text, and who is on an issue already ([guide](../guide/in-flight.md#the-same-work-twice)). `400` without a title, a body or a number.
+
+Body: `{ title?, body?, number?, limit?, before?, project?, cwd?, wait? }`. `number` asks about an issue or a pull request, with the text left out or as it was filed. `before` counts only those with a lower number. `cwd` picks the project, and says which checkout is the asker's own. `wait` is how many seconds to wait for the repository to be read (default 60).
+
+```ts
+{
+  project: string; number: number | null;
+  title: string | null; state: string | null;   // of `number`, when it was read
+  on_it: { kind: "pull_request" | "session" | "worktree" | "task" | "teammate" | "assignee"; text: string; url?: string; path?: string }[];
+  similar: {
+    kind: "issue" | "pull_request"; number: number; title: string; url: string; author: string;
+    state: string;                // open, draft, closed, merged
+    updated_at: number;
+    duplicate_of?: number;        // the original closed too long ago to be listed
+    via?: { kind; number; title; state }[];  // its duplicates and pull requests that match
+    shares: string[];             // the rarest words both have
+    strong: boolean;              // what agents are told unasked
+  }[];
+  read: { issues: number; pull_requests: number; at: number | null; reading: boolean; error: string | null };
+}
+```
+
 ## Side effects (`/api/effects`)
 
 What agents did outside their repositories ([`gm effects`](cli.md#gm-effects)).

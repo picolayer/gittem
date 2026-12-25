@@ -644,6 +644,32 @@ pub(super) enum Cmd {
         #[arg(long, env = "GITTEM_TOKEN", global = true)]
         token: Option<String>,
     },
+    /// Issues and pull requests like yours; who is on one.
+    ///
+    /// Issues and pull requests about the same thing as a title or a description, the nearest
+    /// first: ask before filing an issue or starting on one. With `--number`, those like an issue,
+    /// and who is working on it: open pull requests, agent sessions, worktrees, teammates.
+    Similar {
+        /// The title, or what goes wrong in your words. `#412` asks about that issue.
+        #[arg(required_unless_present = "number")]
+        text: Vec<String>,
+        /// The description, from a file (`-` reads stdin).
+        #[arg(long, value_name = "FILE")]
+        body: Option<String>,
+        /// An issue or a pull request instead of a text.
+        #[arg(long, conflicts_with = "text")]
+        number: Option<u64>,
+        #[arg(long, default_value_t = 5)]
+        limit: usize,
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        json: bool,
+        #[arg(long, env = "GITTEM_HUB", default_value = "http://127.0.0.1:7420")]
+        hub: String,
+        #[arg(long, env = "GITTEM_TOKEN")]
+        token: Option<String>,
+    },
     /// What agents did outside their repositories.
     ///
     /// What agents did outside their repositories (containers, databases, background processes,

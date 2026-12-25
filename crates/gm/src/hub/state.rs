@@ -214,6 +214,8 @@ pub struct Hub {
     pub previews: super::design::Previews,
     /// Pull requests, CI runs, issues and boards from each project's forge (GitHub), cached.
     pub forge: crate::forge::ForgeCache,
+    /// The project's issues and pull requests, to find those like a text.
+    pub similar: super::similar::Similar,
     /// Worktrees per project, kept current by the watcher.
     pub worktrees: Mutex<HashMap<String, Vec<super::worktrees::Worktree>>>,
     /// Predicted conflicts between in-flight work, per project.
@@ -272,6 +274,7 @@ impl Hub {
             deps: Default::default(),
             previews: Default::default(),
             forge: crate::forge::ForgeCache::new(),
+            similar: Default::default(),
             worktrees: Default::default(),
             conflicts: Default::default(),
             watches: super::watches::Watches::new(projects_file.as_ref().map(|p| p.with_file_name("hub-watches.json"))),

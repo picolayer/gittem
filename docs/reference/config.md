@@ -163,6 +163,7 @@ instructions = ["AGENTS.md", "docs/agents"]
 hints = "default"
 messages = "team"
 agent_rules = true
+similar = true
 
 [test]
 python_files = ["test_*.py", "check_*.py"]
@@ -309,6 +310,7 @@ How the context engine talks to agents in this repository.
 | `hints` | `default`, `exact`, `off` | `default` | Hints about the code a prompt or a search names. `exact`: only names written as code on purpose and defined once. `false`, `no` and `none` also mean `off` |
 | `messages` | `team`, `all`, `off` | `team` | Teammates' messages agents are told about. `team`: from hubs on other machines. `all`: also from a hub on this machine or a demo hub, labelled. `false`, `no` and `none` also mean `off` |
 | `agent_rules` | bool | `true` | Before a file is read or edited, tell the agent this repository's rules for it: rule files scoped to its path, and the `CLAUDE.md` and `AGENTS.md` files of the folders holding it |
+| `similar` | bool | `true` | Tell an agent who is on an issue already when it starts on one, and before it files an issue or opens a pull request, [the one that is there](../guide/in-flight.md#the-same-work-twice) |
 
 ### feedback
 

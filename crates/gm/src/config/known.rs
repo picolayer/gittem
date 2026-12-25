@@ -60,6 +60,7 @@ pub(super) const REPO: Keys = &[
     (
         "context",
         Table(&[
+            ("similar", Switch),
             ("hints", One(&["default", "exact", OFF, "false", "no", "none"])),
             ("messages", One(&["team", "all", OFF, "false", "no", "none"])),
             ("agent_rules", Switch),

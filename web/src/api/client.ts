@@ -46,6 +46,7 @@ import type {
   SymbolDetail,
   Topology,
   ForgeView,
+  SimilarView,
   GithubUsage,
   CiReport,
   CiCheck,
@@ -344,6 +345,11 @@ export const api = {
   githubAppRemove: (id: number) =>
     request<{ removed: { id: number } }>(`/api/github/apps/${id}`, {
       method: "DELETE",
+    }),
+  similar: (body: { number?: number; title?: string }) =>
+    request<SimilarView>("/api/similar", {
+      method: "POST",
+      body: JSON.stringify({ ...body, project: currentProject }),
     }),
   forge: (refresh = false) =>
     request<ForgeView>(scoped(`/api/forge${refresh ? "?refresh=true" : ""}`)),

@@ -23,6 +23,7 @@ pub mod memory;
 mod outside;
 pub mod procs;
 pub mod projects;
+pub mod similar;
 pub mod state;
 pub mod team;
 mod team_api;

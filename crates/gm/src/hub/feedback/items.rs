@@ -9,6 +9,7 @@ pub fn sort_of(key: &str) -> &str {
 const HINTS: &str = "context.hints: off";
 const RULES: &str = "context.agent_rules: false";
 const MESSAGES: &str = "context.messages: off";
+const SIMILAR: &str = "context.similar: false";
 
 /// (kind, what it is, the setting in gittem.toml that turns it off). A kind without a
 /// setting can't be turned off.
@@ -48,6 +49,7 @@ const SORTS: &[(&str, &str, Option<&str>)] = &[
     ("note-state", "Notes whose code changed", None),
     ("notes-moved", "Notes to look at again", None),
     ("notes-here", "How many notes the code has", None),
+    ("on-it", "Who is on an issue already", Some(SIMILAR)),
     ("overlap", "Other work on the branch's files", None),
     ("owed", "Checks still to run", None),
     ("owners", "Who usually changes a file", None),
@@ -55,6 +57,7 @@ const SORTS: &[(&str, &str, Option<&str>)] = &[
     ("problems", "New type and lint errors", None),
     ("revert", "Changes that were reverted", None),
     ("rules", "Enforced rules for a file", None),
+    ("similar", "Issues and pull requests like yours", Some(SIMILAR)),
     ("still-failing", "Commands that still fail", None),
     ("sym", "Symbols a prompt or a search names", Some(HINTS)),
     ("teammates", "Teammates' work on a file", None),

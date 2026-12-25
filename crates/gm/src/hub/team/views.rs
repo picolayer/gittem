@@ -216,6 +216,15 @@ pub fn changing(hub: &Hub, repo: &str, path: &str) -> Vec<(String, WorkItem)> {
     out
 }
 
+/// Teammates' current work on a repository: (who, what).
+pub fn in_flight(hub: &Hub, repo: &str) -> Vec<(String, WorkItem)> {
+    let t = &hub.team;
+    let presence = t.presence.lock().unwrap();
+    let work = presence.iter().flat_map(|(id, p)| p.work.iter().map(move |w| (id, w)));
+    let now = now_ms();
+    work.filter(|(_, w)| w.repo == repo && is_current(w, now)).map(|(id, w)| (t.user_of(id), w.clone())).collect()
+}
+
 fn on_path(w: &WorkItem, path: &str) -> bool {
     w.paths.iter().any(|x| path_matches(path, x) || path_matches(x, path))
 }

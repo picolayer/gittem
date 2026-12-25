@@ -119,6 +119,7 @@ pub const CLI: &[(&str, Agent)] = {
         ("inbox snooze", Only(INBOX)),
         ("inbox reopen", Only(INBOX)),
         ("effects", Tool("effects")),
+        ("similar", Tool("similar")),
         ("github usage", Tool("github")),
         ("github connect", Only(TRUST)),
         ("github disconnect", Only(TRUST)),

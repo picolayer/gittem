@@ -63,6 +63,7 @@ The Claude Code plugin brings the same hooks. Use the plugin or `gm context inst
 | `edited` | after `Edit`, `MultiEdit` or `Write` | after `apply_patch` | after `write_file`, `replace` | 1,500 |
 | `did` | after a shell command that may write (anything but a plain read such as `cat`, `grep`, `sed -n` or `git diff`) | same | same | 2,000 |
 | `tests` | before a shell test command (`pytest`, `cargo test`, `go test`, `pnpm test`, `gm test` and the like) | same | same | 2,000 |
+| `filing` | before `gh issue create` or `gh pr create` | same | same | 2,000 |
 | `tested` | after a shell test command, with its output | same | same | 2,000 |
 | `failed` | after a shell command that exits with an error (`PostToolUseFailure`) | after one, when its result has the exit code | after one | 2,000 |
 | `stop` | `Stop` | `Stop` | `AfterAgent` | 3,000 |
@@ -75,13 +76,14 @@ What each moment can contain, in brief:
 
 | Moment | What it can say |
 |---|---|
-| `session_start` | the project, branch and files changed against the base; how far behind the base it is; other agents' work on the same files; the branch's pull request and its CI; unread messages for the branch; that the repository's commit hooks don't run here, with the command that fixes it |
+| `session_start` | the project, branch and files changed against the base; how far behind the base it is; other agents' work on the same files; the branch's pull request and its CI; unread messages for the branch; that the repository's commit hooks don't run here, with the command that fixes it; who is on the issue the branch is for |
 | `compacted` | [where the work stands](#after-a-compaction) |
-| `prompt` | where the files and functions the prompt names are, and the notes on them; if the best match is exact and leads the rest, other files that match |
+| `prompt` | where the files and functions the prompt names are, and the notes on them; if the best match is exact and leads the rest, other files that match; who is on an issue it names |
 | `read` | the notes on the file, inside it, on its folders and on code it uses; the architecture docs that name it; that it's generated; the repository's own agent rules for its path |
 | `search` | for a search for a name the index defines: where it's defined, who uses it, the notes on it |
 | `edit` | the notes on what's changing; who uses it; a revert that changed the same function; a flaky test in the file; the files that usually change with it; the enforced rules for the path. An edit to a generated file is refused |
 | `edited`, `did` | notes whose code the edit changed; the tests that use what changed; other agents' work on the same file, and whether it's the same lines; names the edit removes that other work still uses; [contracts it breaks](checks.md#breaking-changes-to-contracts), with who uses them; [a credential it adds](checks.md#credentials-in-a-change); new type and lint errors, with the next step, once the checkers have run |
+| `filing` | the issue or pull request that is [there already](in-flight.md#the-same-work-twice) |
 | `tests`, `tested` | tests known to be flaky; then whether each failure is the change's, fails on the base too, is flaky, or comes from this machine's setup |
 | `failed` | the one thing that helps with [a command that failed](#when-a-command-fails), when gittem knows it |
 | `stop` | for a session that edited files: the base moved and changed the same lines (with the rebase command), new type and lint errors, code edited since the last test run, failing rules, a changelog entry, broken doc references, notes that need a look; for any session, what it left outside the repository |
@@ -183,6 +185,7 @@ gittem: before you stop, this change still has:
 hints = "default" # exact: only names written as code and defined once; off: no hints
 messages = "team" # teammates' messages agents are told about: team, all or off
 agent_rules = true # point agents at the repository's rule files for a path
+similar = true # who is on an issue already, and issues like the one being filed
 ```
 
 ## What agents were told

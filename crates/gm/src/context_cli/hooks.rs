@@ -92,6 +92,9 @@ fn shell_before(cmd: &str, cwd: &Path, reads: bool) -> Option<Ask> {
         let pattern = Some(s.pattern);
         return Some(Ask { moment: "search", limit: 2, pattern, paths, kinds, dir: Some(dir), ..Default::default() });
     }
+    if crate::similar::opening(cmd, cwd).is_some() {
+        return Some(Ask { moment: "filing", limit: 4, command: Some(cmd.into()), ..Default::default() });
+    }
     if is_test_command(cmd) {
         return Some(Ask { moment: "tests", limit: 2, command: Some(cmd.into()), ..Default::default() });
     }

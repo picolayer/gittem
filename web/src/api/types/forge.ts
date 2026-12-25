@@ -130,3 +130,41 @@ export interface ReadyView {
   detail?: string
   verdict: ReadyVerdict | null
 }
+
+/** An issue or a pull request like the one asked about. */
+export interface SimilarHit {
+  kind: "issue" | "pull_request"
+  number: number
+  title: string
+  url: string
+  author: string
+  state: string
+  updated_at: number
+  duplicate_of?: number
+  /** What led to it: duplicates closed for it, pull requests for it. */
+  via?: {
+    kind: "issue" | "pull_request"
+    number: number
+    title: string
+    state: string
+  }[]
+  shares: string[]
+  strong: boolean
+}
+
+/** POST /api/similar */
+export interface SimilarView {
+  project: string
+  number: number | null
+  title: string | null
+  state: string | null
+  on_it: { kind: string; text: string; url?: string; path?: string }[]
+  similar: SimilarHit[]
+  read: {
+    issues: number
+    pull_requests: number
+    at: number | null
+    reading: boolean
+    error: string | null
+  }
+}

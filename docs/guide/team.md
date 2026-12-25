@@ -76,6 +76,8 @@ Your name comes from `git config user.name` the first time the hub starts; `GITT
 
 **Agent:** MCP `board {action: list | add | claim | update}`. A new task, or a change to a task you created or hold, fires a `board` event that wakes waiting agents.
 
+An agent that starts on a GitHub issue hears who is on it already, board or not: see [the same work twice](in-flight.md#the-same-work-twice).
+
 ## Messages: people and agents talk
 
 **Question:** how do I (or my agent) ask the person working on something?

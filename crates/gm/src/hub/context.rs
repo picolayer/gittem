@@ -55,6 +55,7 @@ mod prompt;
 mod removed;
 mod search;
 mod session;
+mod similar;
 mod testing;
 mod users;
 mod words;
@@ -96,11 +97,14 @@ pub struct Settings {
     /// Before a file is read or edited, the repository's own agent rules for it: rule files
     /// scoped to its path, and the instruction files of the folders holding it.
     pub agent_rules: bool,
+    /// Who is on an issue already when a session starts on it, and the issue or pull request that
+    /// is there already before another is opened.
+    pub similar: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { hints: Hints::default(), messages: Messages::default(), agent_rules: true }
+        Settings { hints: Hints::default(), messages: Messages::default(), agent_rules: true, similar: true }
     }
 }
 
@@ -120,7 +124,7 @@ pub fn settings(root: &Path) -> Settings {
 pub struct Request {
     /// session_start | prompt | read | edit | edited | search | tests (a test command is about
     /// to run) | tested (it ran: `command` and `output`) | did (another command ran) | failed (it
-    /// failed) | stop
+    /// failed) | filing (`gh issue create` or `gh pr create` is about to run) | stop
     pub moment: String,
     #[serde(default)]
     pub session: Option<String>,
@@ -285,6 +289,8 @@ struct Session {
     clean_before: HashSet<PathBuf>,
     /// Generated files a shell command of its edited by hand → the commit it was at.
     by_hand: HashMap<PathBuf, String>,
+    /// The issues it works on, by its prompts and branches.
+    works_on: similar::WorksOn,
     /// The hub's watches and jobs it was told of at a stop.
     left_told: HashSet<String>,
 }
@@ -567,6 +573,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
             overlap::twins(hub, &p, &root, None, &mut items);
             overlap::migrations(hub, &p, &root, None, &mut items);
             base_red(&p.path, &root, &mut items);
+            similar::starting(hub, &p, &root, req, "", &mut items);
             if settings(&root).agent_rules {
                 // Read the rule files now, so the first file read only matches paths.
                 crate::rules::warm_scoped(&root, &|| idx.file_paths().into_iter().map(|(p, _)| p).collect());
@@ -583,6 +590,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
             let notes = hub.context.notes(&idx, &root);
             let on =
                 prompt(&root, &idx, &notes, prompt_text.as_deref().unwrap_or(""), settings(&root).hints, &mut items);
+            similar::starting(hub, &p, &root, req, prompt_text.as_deref().unwrap_or(""), &mut items);
             overlap::teammates(hub, &p, &on, &mut items);
             // The base moved during the session, far enough to rebase.
             behind(&root, &mut items);
@@ -609,6 +617,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
             }
         }
         "tests" => flaky_before(&root, req, &mut items),
+        "filing" => similar::filing(hub, &p, &root, req, &mut items),
         "tested" | "did" | "failed" => {
             if req.moment == "tested" {
                 let run = tested(&p.path, &root, req, &mut items);

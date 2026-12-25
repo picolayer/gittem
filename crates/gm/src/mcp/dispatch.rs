@@ -478,6 +478,16 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
             }
             v
         }
+        "similar" => {
+            let mut b = json!({ "title": s("title"), "body": s("body"), "cwd": folder() });
+            for k in ["number", "limit"] {
+                b[k] = args[k].clone();
+            }
+            if !s("project").is_empty() {
+                b["project"] = json!(s("project"));
+            }
+            c.post("/similar", b).await?
+        }
         "dead_code" => {
             let q = if s("project").is_empty() {
                 "/deadcode".to_string()

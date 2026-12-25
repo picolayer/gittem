@@ -74,6 +74,8 @@ mod resources_cli;
 mod rules;
 mod secrets;
 mod services_cli;
+mod similar;
+mod similar_cli;
 mod snapshots;
 mod sync;
 mod sysdetect;
@@ -580,6 +582,10 @@ async fn run() -> anyhow::Result<()> {
         Cmd::Context { cmd, hub, token } => {
             let code = context_cli::run(cmd, hub, token).await?;
             std::process::exit(code);
+        }
+        Cmd::Similar { text, body, number, limit, project, json, hub, token } => {
+            let h = team_cli::Hub::new(hub, token)?;
+            similar_cli::run(&h, similar_cli::Asked { text, body, number, limit, project, json }).await
         }
         Cmd::Effects { all, session, project, done, limit, json, hub, token } => {
             let h = team_cli::Hub::new(hub, token)?;

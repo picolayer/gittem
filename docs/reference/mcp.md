@@ -120,6 +120,7 @@ Tools in bold are listed by default.
 | [`watch`](#watch) | In flight | After opening a PR: be told when CI, reviews or conflicts change. |
 | [`wait_for`](#wait_for) | In flight | Block until such an event, then continue. |
 | [`effects`](#effects) | In flight | What you did outside the repository, and the command that undoes each. |
+| [`similar`](#similar) | In flight | Before you file an issue or start on one: those like it, and who is on it already. |
 | [`worktrees`](#worktrees) | In flight | You need a worktree of your own: make one ready to work in, remove it when done. |
 | [`team`](#team) | Team | Before starting: what teammates and their agents are on, open tasks, leases. |
 | [`board`](#board) | Team | Pick up work: list, add, claim, update tasks shared by the team. |
@@ -1071,6 +1072,20 @@ What agents did outside the repository, each with the command that undoes it: co
 | `project` | string | optional |
 
 Returns `effects` (each with `id`, `kind`, `what`, `undo`, `url`, `session`, `cwd`, `at`, `open`, `leftover`, `unsure`, `closed_by`) and `text`. CLI: [`gm effects`](cli.md#gm-effects).
+
+### `similar`
+
+Issues and pull requests about the same thing as a text, the nearest first, and who is on an issue already. Compared [by the words they share](../guide/in-flight.md#the-same-work-twice): open one before you call it the same.
+
+| Parameter | Type | |
+|---|---|---|
+| `title` | string | the title, or what goes wrong in a sentence |
+| `body` | string | the description |
+| `number` | integer | an issue or a pull request, instead of a text |
+| `limit` | integer | default 5 |
+| `project` | string | optional |
+
+Returns the answer of [`POST /api/similar`](api.md#similar-apisimilar). CLI: [`gm similar`](cli.md#gm-similar).
 
 ### `worktrees`
 

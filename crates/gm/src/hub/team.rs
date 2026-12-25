@@ -36,11 +36,12 @@ mod sync;
 mod tests;
 mod views;
 
+pub use board::board;
 pub use pairing::{PairReq, accept_hello, accept_pair, create_invite, join};
 pub use post::{Post, post};
 pub use requests::{check_signed, signed};
 pub use sync::{feed, nudge, spawn};
-pub use views::{ack, board_view, changing, messages, overview, who};
+pub use views::{ack, board_view, changing, in_flight, messages, overview, who};
 
 // ---------- identity ----------
 

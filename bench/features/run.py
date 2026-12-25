@@ -72,7 +72,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env-import", "references", "deploys", "migrations", "generate", "build-caches", "contracts", "credentials", "snapshots", "ready", "failures", "config"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env-import", "references", "deploys", "migrations", "generate", "build-caches", "contracts", "credentials", "snapshots", "similar", "ready", "failures", "config"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -2011,6 +2011,66 @@ def check_snapshots(gm, work, name, r, rng):
             "after_ms": statistics.median(after_ms), "plain_ms": plain, "pass": not wrong}
 
 
+def check_similar(gm, work, name, r, port, rng):
+    """Issues of the last 120 days that people closed as duplicates, each asked of a hub as if it
+    were about to be filed: is the original among the first three, and is it named unasked? And as
+    many issues nobody marked, to count how often it speaks on those. Reads GitHub with `gh`."""
+    owner = r["url"].removeprefix("https://github.com/").removesuffix(".git")
+    since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 120 * 86400))
+    fields = "... on Issue { number title body stateReason duplicateOf { number repository { nameWithOwner } } }"
+
+    def search(more):
+        q = f"query($q: String!) {{ search(type: ISSUE, first: 100, query: $q) {{ nodes {{ {fields} }} }} }}"
+        return json.loads(sh(["gh", "api", "graphql", "-f", "query=" + q, "-f", f"q=repo:{owner} is:issue created:>{since} sort:created-desc {more}"]))["data"]["search"]["nodes"]
+
+    here = lambda i: (i.get("duplicateOf") or {}).get("repository", {}).get("nameWithOwner", "").lower() == owner.lower()
+    dups = [i for i in search("reason:duplicate") if here(i)][:40]
+    if len(dups) < 3:
+        return None
+    originals = {i["duplicateOf"]["number"] for i in dups}
+    others = [i for i in search("") if i["stateReason"] != "DUPLICATE" and not i["duplicateOf"] and i["number"] not in originals]
+    others = rng.sample(others, min(len(others), 40))
+    run = work / "run" / STAMP / name / "similar"
+    co = run / "co"
+    co.mkdir(parents=True, exist_ok=True)
+    git(co, "init", "-q", "-b", "main")
+    git(co, "remote", "add", "origin", r["url"])
+    git(co, "-c", "user.name=b", "-c", "user.email=b@example.com", "commit", "-q", "--allow-empty", "-m", "bench")
+    hub = Hub(gm, port, co, run / "home", f"similar-{name}").start()
+    try:
+        ask = lambda i: hub.post("/api/similar", {"title": i["title"], "body": i["body"], "number": i["number"], "before": i["number"], "limit": 3, "wait": 300})
+        there = lambda n: hub.post("/api/similar", {"title": f"#{n}", "limit": 1, "wait": 300})["title"] is not None
+        t = time.time()
+        read = ask(dups[0])["read"]
+        read_s = time.time() - t
+        if read["error"] or not read["at"]:
+            raise RuntimeError(f"not read: {read}")
+        first = three = named = spoke = known = 0
+        ms, missed = [], []
+        for i in dups:
+            t = time.time()
+            near = ask(i)["similar"]
+            ms.append((time.time() - t) * 1000)
+            want = i["duplicateOf"]["number"]
+            at = next((n for n, h in enumerate(near) if want in (h["number"], h.get("duplicate_of"))), None)
+            known += there(want)
+            first += at == 0
+            three += at is not None
+            named += at == 0 and near[0]["strong"]
+            if at is None:
+                missed.append([i["number"], want])
+        said = []
+        for i in others:
+            near = ask(i)["similar"]
+            if near and near[0]["strong"]:
+                spoke += 1
+                said.append([i["number"], near[0]["number"]])
+    finally:
+        hub.stop()
+    return {"repo": name, "issues": read["issues"], "pulls": read["pull_requests"], "read_s": read_s, "duplicates": len(dups), "known": known, "first": first, "three": three, "named": named,
+            "missed": missed, "others": len(others), "spoke": spoke, "said": said, "ms": statistics.median(ms), "pass": spoke * 10 <= max(len(others), 10)}
+
+
 def check_ci(gm, work, name, r):
     """`gm ci check` on the repository's own workflows, then on a copy with one gap of each kind
     planted. Every finding on the pinned commit was read by hand: CI_FALSE has the ones that are wrong."""
@@ -2370,6 +2430,14 @@ def md_summary(results):
         for x in sn:
             L.append(f"| {x['repo']} | {x['files']} | {x['commands'] if x['pass'] else '; '.join(x['wrong'])} | {x['before_ms']:.0f} ms | {x['before_max']:.0f} ms | {x['after_ms']:.0f} ms | {x['plain_ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
         L.append("")
+    si = [x for x in results.get("similar", []) if x]
+    if si:
+        L += ["### Issues that are there already", "", "| repo | read: issues | pull requests | first read | recent duplicates | original was read | original first | in the first three | named unasked | other issues | spoke on | an answer | pass |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        total = {k: sum(x[k] for x in si) for k in ("issues", "pulls", "duplicates", "known", "first", "three", "named", "others", "spoke")}
+        rows = si + [dict(total, repo="**all**", read_s=statistics.median(x["read_s"] for x in si), ms=statistics.median(x["ms"] for x in si))]
+        for x in rows:
+            L.append(f"| {x['repo']} | {x['issues']} | {x['pulls']} | {x['read_s']:.0f} s | {x['duplicates']} | {x['known']} | {x['first']} | {x['three']} | {x['named']} | {x['others']} | {x['spoke']} | {x['ms']:.0f} ms | {'' if 'pass' not in x else 'yes' if x['pass'] else '**no**'} |")
+        L.append("")
     cc = [x for x in results.get("ci", []) if x]
     if cc:
         L += ["### Gaps in CI", "", "| repo | workflows | files a job checks | findings | false | planted found | extra | time | pass |", "|---|---|---|---|---|---|---|---|---|"]
@@ -2428,7 +2496,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env_import", "references", "deploys", "migrations", "generate", "build_caches", "contracts", "credentials", "snapshots", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env_import", "references", "deploys", "migrations", "generate", "build_caches", "contracts", "credentials", "snapshots", "similar", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -2452,7 +2520,7 @@ def main():
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
     results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "code": [], "incidents": [], "notes": [], "dropped": [], "ci": [], "env_import": [], "references": [],
-               "deploys": [], "migrations": [], "generate": [], "build_caches": [], "contracts": [], "credentials": [], "snapshots": [], "config": [], "forge": [], "errors": []}
+               "deploys": [], "migrations": [], "generate": [], "build_caches": [], "contracts": [], "credentials": [], "snapshots": [], "similar": [], "config": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
     free = list(ports)
@@ -2524,6 +2592,8 @@ def main():
             steps.append(("credentials", lambda p: check_credentials(gm, work, name, r)))
         if "snapshots" in feats:
             steps.append(("snapshots", lambda p: check_snapshots(gm, work, name, r, rng)))
+        if "similar" in feats:
+            steps.append(("similar", lambda p: check_similar(gm, work, name, r, p, rng)))
         if "migrations" in feats and name in MIGRATIONS:
             steps.append(("migrations", lambda p: check_migrations(gm, work, name, r, p)))
         if "build-caches" in feats:

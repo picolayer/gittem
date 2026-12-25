@@ -103,6 +103,7 @@ Everything the hub keeps lives in `~/.gittem` (or `$GITTEM_HOME`). The main file
 | `hub-projects.json` | The projects the hub serves |
 | `hub-watches.json` | Watches |
 | `hub-context-history.json` | Daily agent-context quality snapshots |
+| `cache/similar/` | Issues and pull requests read from GitHub, to [find those alike](in-flight.md#the-same-work-twice) |
 | `cache/deps/` | Registry lookups for dependencies (refreshed after 12 h) |
 | `node/<name>/snapshots/` | Project snapshots on a node |
 

@@ -70,9 +70,54 @@ The old URL `/forge` redirects here.
 
 **How it reads GitHub:** with `GITHUB_TOKEN`, `GH_TOKEN`, or the `gh` CLI's sign-in. The page says which one it used, never the token. Data is cached for 60 seconds and refreshed in the background. If GitHub can't be read, the page shows the error and keeps the last good data. Project boards need the `read:project` scope: `gh auth refresh -s read:project`. Everything else works without it.
 
+**Similar**, on an issue or a pull request, and **Already filed?** beside the issue filter, look for [the same work done twice](#the-same-work-twice).
+
 **Agent and CLI:** MCP `github {kind?: pulls|runs|issues|boards, q?}`. API: `GET /api/forge` ([reference](../reference/api.md#github-apiforge)).
 
 **Limits:** GitHub only. A clone of a local checkout follows that checkout's `origin`.
+
+### The same work twice
+
+**Question:** has someone filed this already, or started on it?
+
+Two agents given the same issue both fix it, and a bug gets filed for the third time. With [gittem's hooks](context.md) installed, an agent hears of it without asking:
+
+- **When it starts on an issue** (the prompt or the branch names one): who is on it. An open pull request that closes it, another agent's session of the last two hours, another worktree with a branch for it, a teammate's branch, a claimed board task, the person it's assigned to.
+- **Before `gh issue create`**: the issue or pull request that says the same, when there's a near match.
+- **Before `gh pr create`**: another open pull request for the same issue, or one that was merged for it since the branch began.
+
+It tells, and never refuses. The agent or you decide whether it's the same.
+
+```
+$ gm similar --number 412
+#412  Login fails after a day (open)
+  on it: pull request #431 "fix: renew the session" by ann (open)
+
+#398 Session renewal throws TokenExpired
+    closed issue, https://github.com/acme/app/issues/398
+    shares: TokenExpired, renewSession
+```
+
+**How it compares:** by the words two texts share, the rare ones counting most and the title more than the description. A duplicate or a pull request leads to the issue it's for. No model reads anything, and nothing leaves your machine but the reads from GitHub. So it finds an issue that names the same function or error, and misses one that says the same in other words.
+
+**What it covers:** the latest 3,000 open issues and 500 open pull requests, and those closed in the last 90 days (1,000 issues and 500 pull requests). They are read once, then only what changed, and kept in `~/.gittem/cache/similar/`, readable only by you.
+
+**Measured** on nine public repositories, 25 December 2026, with 120 issues of the last four months that people closed as duplicates, each asked about as if it were about to be filed:
+
+| | |
+|---|---|
+| The original is among the first three | 50 of 120 (42%) |
+| Of the 88 whose original gittem had read | 57% |
+| On the four repositories the ranking wasn't tuned on | 19 of 69; of the 41 read, 46% |
+| The original is named to the agent unasked | 8 of 120 |
+| It speaks on an issue nobody marked as a duplicate | 19 of 360 (5%); some of those are the same work all the same |
+| Time for an answer | 6 ms, after a first read of 4 to 20 seconds |
+
+So search before you file: silence doesn't mean that there is none. On a repository with far more than 3,000 open issues, older ones aren't found (VS Code has 17,000, and 16 of 40 originals had been read). [How it's measured](https://github.com/picolayer/gittem/tree/main/bench/features).
+
+A branch is for an issue when its name says so: `412-fix-login`, `ann/412-fix-login`, `fix/issue-412`, `gh-412`.
+
+**Agent and CLI:** [`gm similar`](../reference/cli.md#gm-similar), MCP [`similar`](../reference/mcp.md#similar), `POST /api/similar`. `similar = false` under [`[context]`](../reference/config.md) turns the hints off.
 
 ## Conflicts
 

@@ -584,6 +584,26 @@ Made outside the repository, and can be undone:
 
 The ledger is kept in `hub-effects.json` in the hub's folder (the newest 2000). Same as the MCP [`effects`](mcp.md#effects) tool.
 
+## `gm similar`
+
+Issues and pull requests about the same thing as a text, the nearest first, and who is on an issue already ([guide](../guide/in-flight.md#the-same-work-twice)).
+
+```
+gm similar "<title, or what goes wrong>" [--body FILE] [--limit N] [--project P] [--json]
+gm similar --number N
+```
+
+| Flag | Meaning |
+|---|---|
+| `--body <FILE>` | The description too (`-` reads stdin) |
+| `--number <N>` | An issue or a pull request instead of a text; for an issue, also who is on it. `gm similar "#412"` is the same |
+| `--limit <N>` | How many, 5 by default |
+| `--json` | The answer of [`POST /api/similar`](api.md#similar-apisimilar) |
+
+`near match` marks the one gittem would name to an agent unasked. The first question about a repository reads its issues from GitHub, which takes a few seconds, or about 20 for thousands. If GitHub can't be read at all, the command says why and ends with an error.
+
+Same as the MCP [`similar`](mcp.md#similar) tool.
+
 ## `gm github`
 
 What the hub uses of GitHub's request limits: what is left of each account's hourly limit, what the requests were for, and whether gittem is waiting because GitHub refused more. See [GitHub's request limits](../guide/ci.md#githubs-request-limits).
@@ -1603,6 +1623,9 @@ messages = "team"
 # before a file is read or edited, this repository's rule files for it
 # (.claude/rules with paths:, nested CLAUDE.md and AGENTS.md, ...)
 agent_rules = true
+# who is on an issue already, and the issue or pull request like the one
+# about to be opened
+similar = true
 
 # gm test --affected, detect_changes
 [test]
