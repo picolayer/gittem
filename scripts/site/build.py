@@ -356,6 +356,7 @@ def check(gm):
     problems += gui_links()
     problems += site_meta()
     problems += repeated_ids()
+    problems += disagreeing_stories()
     if gm:
         problems += coverage(gm)
     for p in problems:
@@ -374,6 +375,22 @@ def repeated_ids():
                 if i in seen:
                     problems.append(f"{f.relative_to(ROOT)}: two rows have the id {i}")
                 seen.add(i)
+    return problems
+
+
+def disagreeing_stories():
+    """Agent stories and the roadmap items they name (`built (R3)`), where only one is still planned."""
+    roadmap = {}
+    for row in re.findall(r"^\| [A-Z]+\d+ \|.*\|$", (DOCS / "spec/09-roadmap.md").read_text(), re.M):
+        cells = [c.strip() for c in row.strip("|").split("|")]
+        roadmap[cells[0]] = cells[-1]
+    problems = []
+    stories = (DOCS / "ux/agent-stories.md").read_text()
+    for story, status, item in re.findall(r"^\| (AS\d+) \|.*\| ([a-z ]+) \(([A-Z]+\d+)\) \|$", stories, re.M):
+        if item not in roadmap:
+            problems.append(f"docs/ux/agent-stories.md: {story} names {item}, which the roadmap doesn't have")
+        elif (status == "planned") != roadmap[item].startswith(("planned", "open")):
+            problems.append(f"docs/ux/agent-stories.md: {story} is {status}, but {item} on the roadmap is {roadmap[item]}")
     return problems
 
 
