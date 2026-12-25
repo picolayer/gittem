@@ -132,6 +132,12 @@ pub struct Me<'a> {
     pub root: Option<&'a Path>,
 }
 
+/// Whether a session last heard from at `seen` was done when another began (both ms). One that's
+/// followed at once can end in the millisecond the next begins.
+fn quiet_before(seen: u64, began: u64) -> bool {
+    seen <= began
+}
+
 /// Who is on issue `n` already: a link that names it, not a guess.
 pub fn on_it(hub: &Hub, p: &Project, corpus: Option<&Corpus>, n: u64, me: Me) -> Vec<On> {
     let mut out = Vec::new();
@@ -167,7 +173,7 @@ pub fn on_it(hub: &Hub, p: &Project, corpus: Option<&Corpus>, n: u64, me: Me) ->
     for s in hub.context.sessions_on(&p.id, n, me.session, now_ms().saturating_sub(SESSION_MS)) {
         let same = here.as_ref() == Some(&canon(&s.root));
         // In one checkout, a session that went quiet before this one began is what this one goes on from.
-        if same && me.session.and_then(|m| hub.context.started(m)).is_none_or(|t| s.seen_at < t) {
+        if same && me.session.and_then(|m| hub.context.started(m)).is_none_or(|t| quiet_before(s.seen_at, t)) {
             continue;
         }
         let on = s.branch.as_ref().map(|b| format!(" on `{b}`")).unwrap_or_default();
@@ -242,4 +248,16 @@ pub fn on_it(hub: &Hub, p: &Project, corpus: Option<&Corpus>, n: u64, me: Me) ->
         out.push(On { kind: "assignee", text: format!("{to}, whom it's assigned to"), url: Some(url), path: None });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_session_followed_at_once_is_done() {
+        assert!(quiet_before(1000, 1000));
+        assert!(quiet_before(999, 1000));
+        assert!(!quiet_before(1001, 1000));
+    }
 }

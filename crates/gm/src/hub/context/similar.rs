@@ -260,7 +260,6 @@ mod tests {
         assert!(told[0].contains("Issue #412 has someone on it already: a Claude Code session in `"), "{told:?}");
         assert!(ask("prompt", "b", &other, "Go on with #412").is_empty());
         // A session that goes on in the checkout of one that ended isn't told of it.
-        std::thread::sleep(Duration::from_millis(5));
         assert!(ask("prompt", "c", &main, "Fix #413").is_empty());
         assert!(ask("prompt", "d", &main, "Go on with #413").is_empty());
         // An open pull request that closes it, and one more for the same issue.
