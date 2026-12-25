@@ -58,6 +58,26 @@ pub enum Cmd {
     },
     /// Put a removed worktree back (without an id: what's in the trash).
     Restore { id: Option<String> },
+    /// Snapshots of this checkout's uncommitted work: taken before an agent's command that throws
+    /// it away (`git reset --hard`, `git checkout -- .`, `git clean`, `rm -r`) and at the end of its turns.
+    Snapshots {
+        /// The checkout (default: the one you're in).
+        #[arg(long)]
+        path: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Put this checkout back as a snapshot has it: files, index and branch. How it is now becomes a
+    /// snapshot first, so this can be undone too.
+    Back {
+        /// From `gm worktree snapshots` (its first characters are enough).
+        id: String,
+        /// Only this file or folder (repeatable); the index and the branch stay.
+        #[arg(long = "file", value_name = "PATH")]
+        files: Vec<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Set up a worktree another tool made (Orca, Conductor, Codex, …): installed folders copied
     /// from the template, then the steps still needed. Default: the current folder.
     Setup {
@@ -265,6 +285,33 @@ pub async fn run(cmd: Cmd) -> Result<i32> {
                     }
                 }
             }
+            Ok(0)
+        }
+        Cmd::Snapshots { path, json } => {
+            let root = crate::snapshots::checkout(&path.unwrap_or(std::env::current_dir()?))?;
+            let all = crate::snapshots::compared(&root)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&all)?);
+            } else {
+                print!("{}", crate::snapshots::print(&all));
+            }
+            Ok(0)
+        }
+        Cmd::Back { id, files, json } => {
+            let cwd = std::env::current_dir()?;
+            let root = crate::snapshots::checkout(&cwd)?;
+            let only = files.iter().map(|f| crate::snapshots::inside(&root, &cwd, f)).collect::<Result<Vec<_>>>()?;
+            let why = crate::snapshots::Why { agent: crate::secrets::detect_agent(), ..Default::default() };
+            let b = crate::snapshots::back(&root, &id, &only, why)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&b)?);
+                return Ok(0);
+            }
+            println!("back to {}: {}", b.id, b.did());
+            for n in &b.notes {
+                println!("  {n}");
+            }
+            println!("  undo: gm worktree back {}", b.undo);
             Ok(0)
         }
         Cmd::Setup { path, by } => {

@@ -38,6 +38,7 @@ import { Input } from "@/components/ui/input"
 import { num, timeAgo } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
+import { WorktreeSnapshots } from "@/components/app/worktree-snapshots"
 import { WorktreeHealth } from "@/components/app/worktree-health"
 import { oneOf } from "@/lib/params"
 import { Pressable } from "@/components/ui/pressable"
@@ -490,6 +491,11 @@ function WorktreeRow({
             />
           )}
           <WorktreeHealth path={w.path} main={w.main} />
+          <WorktreeSnapshots
+            path={w.path}
+            state={`${w.head}:${w.changed}`}
+            now={now}
+          />
           {w.files.length > 0 ? (
             <div className="flex flex-col">
               {w.files.map((f) => (

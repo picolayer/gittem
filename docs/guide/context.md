@@ -67,6 +67,8 @@ The Claude Code plugin brings the same hooks. Use the plugin or `gm context inst
 | `failed` | after a shell command that exits with an error (`PostToolUseFailure`) | after one, when its result has the exit code | after one | 2,000 |
 | `stop` | `Stop` | `Stop` | `AfterAgent` | 3,000 |
 
+Before a shell command that throws away uncommitted work (`git reset --hard`, `git clean`, `rm -r`) the hook also takes a snapshot of the checkout, and after it tells the agent what is gone and how to [get it back](worktrees.md#going-back). Only this part needs no hub.
+
 Budgets are in characters. Agents edit through the shell too (`sed -i`, `perl -pi`, a script, a formatter): after such a command the hub looks at which of the checkout's files it changed, a commit made in the same command included. It counts them as the session's edits, as it does with an edit tool's. A command that works in another checkout (`cd ../shop-fix && …`, `git -C ../shop-fix …`) is answered for that one. gittem remembers every checkout a session edited: a stop checks each of them and a compaction says where each stands, with the checkout named. When a `cd` can't be followed (`cd "$(mktemp -d)"`), nothing is claimed about the folder. Gemini CLI can't be told anything before a tool runs, so what it would be told before a read, search or edit comes with that tool's result. A command that needs Docker gets one more check before it runs: when the engine isn't running, gittem starts it ([resources on demand](resources.md)).
 
 What each moment can contain, in brief:

@@ -150,3 +150,35 @@ export interface WorktreeAgents {
   agents: { id: string; name: string; modes: AgentMode[] }[]
   runs: AgentRun[]
 }
+
+/** Uncommitted work kept before a command threw it away, or at the end of a turn. */
+export interface WorktreeSnapshot {
+  id: string
+  at: number
+  /** "before `git reset --hard`", "end of a turn". */
+  reason: string
+  kind: "command" | "turn" | "back"
+  before?: string
+  session?: string
+  agent?: string
+  branch: string | null
+  head: string | null
+  head_moved: boolean
+  /** Files with uncommitted changes in it. */
+  files: number
+  /** What going back would do, the first 200. */
+  differs: { path: string; how: "changes" | "returns" | "goes" }[]
+  differ: number
+  left_out: { path: string; why: string }[]
+  stashes: { oid: string; message: string }[]
+}
+
+export interface WorktreeBack {
+  path: string
+  id: string
+  /** The snapshot of how it was until now. */
+  undo: string
+  written: number
+  removed: number
+  notes: string[]
+}

@@ -9,6 +9,8 @@ import type {
   WorktreeCreated,
   WorktreeLifecycle,
   WorktreeRemoved,
+  WorktreeSnapshot,
+  WorktreeBack,
   WorktreeTemplate,
   CoverageView,
   SecretRequest,
@@ -285,6 +287,13 @@ export const api = {
     request<{ path: string; notes: string[] }>("/api/worktrees/restore", {
       method: "POST",
       body: JSON.stringify({ id, project: currentProject ?? undefined }),
+    }),
+  worktreeSnapshots: (path: string) =>
+    request<WorktreeSnapshot[]>(`/api/worktrees/snapshots?path=${q(path)}`),
+  worktreeBack: (body: { path: string; id: string; files?: string[] }) =>
+    request<WorktreeBack>("/api/worktrees/back", {
+      method: "POST",
+      body: JSON.stringify(body),
     }),
   buildWorktreeTemplate: () =>
     request<WorktreeTemplate>(scoped("/api/worktrees/template"), {

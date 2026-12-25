@@ -44,7 +44,7 @@ pub use create::new;
 pub use remove::{delete_in_background, landed, purge_trash, remove, resolve, restore, teardown, trash};
 pub use setup::{setup, setup_new};
 pub use spare::{fill_spare, refill_in_background};
-pub use steps::{Config, Ran, Step};
+pub use steps::{Config, Ran, Step, snapshot_limits};
 pub use template::{build_template, build_template_with};
 
 use crate::git;

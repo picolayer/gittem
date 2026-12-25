@@ -47,6 +47,7 @@ mod feedback;
 mod files;
 mod generated;
 mod inbox;
+mod kept;
 mod left;
 mod overlap;
 mod place;
@@ -504,6 +505,9 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
     {
         let all = hub.context.sessions.lock().unwrap().get(s).map(|ss| ss.edited.clone()).unwrap_or_default();
         edits = place::by_checkout(hub, &all);
+        if req.moment == "stop" {
+            kept::turn(req, &edits);
+        }
         located = located.or_else(|| edits.first().map(|(place, _)| place.clone()));
         edits.retain(|((_, r), _)| located.as_ref().is_none_or(|(_, root)| r != root));
     }

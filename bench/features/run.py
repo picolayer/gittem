@@ -50,11 +50,13 @@ import ast
 import concurrent.futures
 import atexit
 import datetime
+import hashlib
 import json
 import os
 import random
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import statistics
@@ -70,7 +72,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env-import", "references", "deploys", "migrations", "generate", "build-caches", "contracts", "credentials", "ready", "failures", "config"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env-import", "references", "deploys", "migrations", "generate", "build-caches", "contracts", "credentials", "snapshots", "ready", "failures", "config"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -1926,6 +1928,89 @@ def check_credentials(gm, work, name, r):
             "extra": sorted(lines - want), "all_ms": all_ms, "ms": ms, "pass": want == lines and not unread and count == len(found)}
 
 
+SNAPSHOT_COMMANDS = ["git reset --hard", "git reset --hard HEAD~1", "git checkout -- .", "git restore --staged --worktree .", "git clean -fd", "rm -r {folder}",
+                     "git stash -u && git stash drop", "git reset --hard && git clean -fd"]
+
+
+def check_snapshots(gm, work, name, r, rng):
+    """Staged, unstaged, new and deleted files in the repository, then each command that throws them
+    away, as an agent would run it: the hook before it, the command, the hook after it, which must
+    say what is gone, and `gm worktree back`. Every file's bytes and mode, the index and HEAD must be
+    as they were, and again after undoing that."""
+    src = pristine(work, name, r)
+    run = work / "run" / STAMP / name / "snapshots"
+    run.mkdir(parents=True, exist_ok=True)
+    co = run / "co"
+    sh(["git", "clone", "-q", "--shared", str(src), str(co)])
+    env = dict(os.environ, GITTEM_HOME=str(run / "home"), GITTEM_HUB="http://127.0.0.1:9", RUST_LOG="warn")
+    who = ["-c", "user.name=b", "-c", "user.email=b@example.com"]
+    git(co, *who, "commit", "-q", "--allow-empty", "--no-verify", "-m", "one more")
+    tracked = [f for f in git(co, "ls-files", "-z").split("\0") if f and (co / f).is_file() and not (co / f).is_symlink()]
+    pick = rng.sample(tracked, min(16, len(tracked)))
+    staged, both, unstaged, gone = (pick[i::4] for i in range(4))
+    add = lambda f, t: open(co / f, "ab").write(t.encode())
+    for f in staged + both:
+        add(f, "\nstaged\r\n")
+    git(co, "add", "--", *staged, *both)
+    for f in both + unstaged:
+        add(f, "\nnot staged\n")
+    for f in gone:
+        (co / f).unlink()
+    folder = next((f.split("/")[0] for f in both + unstaged + staged if "/" in f), "gm_bench_new")
+    for i in range(5):
+        p = co / ["gm_bench_new", folder][i % 2] / f"gm bench {i}.txt"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(f"new {i}\n")
+
+    def look():
+        """Every file of the checkout, but for those that didn't change since the last look."""
+        out = {}
+        for top, dirs, names in os.walk(co):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            for n in names:
+                p = os.path.join(top, n)
+                st = os.lstat(p)
+                key = (p, st.st_mtime_ns, st.st_ino, st.st_size, st.st_mode)
+                if key not in seen:
+                    seen[key] = os.readlink(p) if os.path.islink(p) else hashlib.sha1(Path(p).read_bytes()).hexdigest()
+                out[p] = (seen[key], st.st_mode & 0o111)
+        return out, git(co, "ls-files", "-s"), git(co, "status", "--porcelain", "-uall"), git(co, "rev-parse", "HEAD")
+
+    def hook(event, cmd):
+        v = {"hook_event_name": event, "tool_name": "Bash", "cwd": str(co), "session_id": "bench", "tool_input": {"command": cmd}, "tool_response": {"stdout": "", "stderr": ""}}
+        t = time.time()
+        p = subprocess.run([gm, "context", "hook"], input=json.dumps(v), capture_output=True, text=True, env=env, cwd=co)
+        return p.stdout, (time.time() - t) * 1000
+
+    seen, wrong, before_ms, after_ms = {}, [], [], []
+    was = look()
+    for cmd in SNAPSHOT_COMMANDS:
+        cmd = cmd.format(folder=shlex.quote(folder))
+        _, ms = hook("PreToolUse", cmd)
+        before_ms.append(ms)
+        if look() != was:
+            wrong.append(f"{cmd}: the snapshot changed something")
+        subprocess.run(["sh", "-c", cmd], cwd=co, capture_output=True, env=dict(env, GIT_AUTHOR_NAME="b", GIT_AUTHOR_EMAIL="b@example.com", GIT_COMMITTER_NAME="b", GIT_COMMITTER_EMAIL="b@example.com"))
+        after = look()
+        said, ms = hook("PostToolUse", cmd)
+        after_ms.append(ms)
+        m = re.search(r"gm worktree back ([0-9a-f]+)", said)
+        if after == was or not m:
+            wrong.append(f"{cmd}: {'it did nothing' if after == was else 'the agent was not told'}")
+            break
+        back = json.loads(sh([gm, "worktree", "back", m[1], "--json"], env=env, cwd=co))
+        if look() != was:
+            wrong.append(f"{cmd}: not as it was")
+        undone = json.loads(sh([gm, "worktree", "back", back["undo"], "--json"], env=env, cwd=co))
+        if look() != after:
+            wrong.append(f"{cmd}: undoing the way back")
+        sh([gm, "worktree", "back", undone["undo"], "--json"], env=env, cwd=co)
+    plain = statistics.median(hook("PreToolUse", "git status")[1] for _ in range(5))
+    shutil.rmtree(co, ignore_errors=True)
+    return {"repo": name, "files": len(tracked), "commands": len(SNAPSHOT_COMMANDS), "wrong": wrong, "before_ms": statistics.median(before_ms), "before_max": max(before_ms),
+            "after_ms": statistics.median(after_ms), "plain_ms": plain, "pass": not wrong}
+
+
 def check_ci(gm, work, name, r):
     """`gm ci check` on the repository's own workflows, then on a copy with one gap of each kind
     planted. Every finding on the pinned commit was read by hand: CI_FALSE has the ones that are wrong."""
@@ -2279,6 +2364,12 @@ def md_summary(results):
         for x in cr:
             L.append(f"| {x['repo']} | {x['files']} | {x['sure']} | {x['guessed']} | {len(x['false']) or 'none'} | {len(x['unread']) or 'none'} | {x['planted']} of {x['of']} | {len(x['extra']) or 'none'} | {x['all_ms'] / 1000:.1f} s | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
         L.append("")
+    sn = [x for x in results.get("snapshots", []) if x]
+    if sn:
+        L += ["### Snapshots before a command that throws work away", "", "| repo | files | commands undone | hook before, median | slowest | hook after | any other command | pass |", "|---|---|---|---|---|---|---|---|"]
+        for x in sn:
+            L.append(f"| {x['repo']} | {x['files']} | {x['commands'] if x['pass'] else '; '.join(x['wrong'])} | {x['before_ms']:.0f} ms | {x['before_max']:.0f} ms | {x['after_ms']:.0f} ms | {x['plain_ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
+        L.append("")
     cc = [x for x in results.get("ci", []) if x]
     if cc:
         L += ["### Gaps in CI", "", "| repo | workflows | files a job checks | findings | false | planted found | extra | time | pass |", "|---|---|---|---|---|---|---|---|---|"]
@@ -2337,7 +2428,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env_import", "references", "deploys", "migrations", "generate", "build_caches", "contracts", "credentials", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env_import", "references", "deploys", "migrations", "generate", "build_caches", "contracts", "credentials", "snapshots", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -2361,7 +2452,7 @@ def main():
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
     results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "code": [], "incidents": [], "notes": [], "dropped": [], "ci": [], "env_import": [], "references": [],
-               "deploys": [], "migrations": [], "generate": [], "build_caches": [], "contracts": [], "credentials": [], "config": [], "forge": [], "errors": []}
+               "deploys": [], "migrations": [], "generate": [], "build_caches": [], "contracts": [], "credentials": [], "snapshots": [], "config": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
     free = list(ports)
@@ -2431,6 +2522,8 @@ def main():
             steps.append(("contracts", lambda p: check_contracts(gm, work, name, r)))
         if "credentials" in feats:
             steps.append(("credentials", lambda p: check_credentials(gm, work, name, r)))
+        if "snapshots" in feats:
+            steps.append(("snapshots", lambda p: check_snapshots(gm, work, name, r, rng)))
         if "migrations" in feats and name in MIGRATIONS:
             steps.append(("migrations", lambda p: check_migrations(gm, work, name, r, p)))
         if "build-caches" in feats:

@@ -204,6 +204,15 @@ fn work_in_another_checkout_counts() {
     assert!(said.contains(&format!("{there}You edited `api/plants.py` without running tests")), "{said}");
     assert!(!said.contains("theirs.py"), "{said}");
 
+    // What isn't committed there is kept at the end of the turn, in the background.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while crate::snapshots::of(&wt).is_empty() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let kept = crate::snapshots::of(&wt);
+    assert_eq!((kept.len(), kept[0].reason().as_str()), (1, "end of a turn"));
+    assert!(crate::snapshots::of(&main).is_empty(), "the session changed nothing there");
+
     // Tests in the main checkout ran on other code; tests in the worktree on this.
     ask("compacted", None);
     ask("tests", Some("pytest"));

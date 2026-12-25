@@ -196,7 +196,7 @@ Each SSE event has a name and a JSON payload:
 | `checks` | `{ project, mode, ok, summary, checked_at }`, sent after `POST /api/checks/run` and after each reindex of a project that has a checks file |
 | `deps` | `{ project, status, vulnerable }` when registry lookups finish, or `{ project, status: "failed", error }` |
 | `worktree` / `worktree_removed` | a worktree changed or went away |
-| `worktree_lifecycle` | gittem made, removed or restored a worktree, or rebuilt the template |
+| `worktree_lifecycle` | gittem made, removed or restored a worktree, put one back to a snapshot, or rebuilt the template |
 | `conflicts` | the conflict report summary for a project, after each pass |
 | `watch` / `watch_removed` | a watch was added (the watch) or removed (`{ id }`) |
 | `watch_event` | an event fired for one or more watches |
@@ -400,6 +400,8 @@ Making, removing and restoring worktrees: see [the guide](../guide/worktrees.md)
 | `POST /api/worktrees` | body `{branch, base?, path?, no_setup?, project? \| repo?}` → `{path, branch, how, ms, steps:[{name, ok, ms, why, tail?}], port_offset, notes, phases:[[name, ms]]}`. `how` is `copy` (from the template) or `checkout` (plain `git worktree add`). A failed step is in `steps` with `ok: false` and its last lines in `tail`; the worktree is made anyway. |
 | `POST /api/worktrees/remove` | body `{path, repo?, force?, delete_branch?, purge?}` → `{path, trash, branch_deleted, notes}`. `path` is the worktree's own folder, not one inside it; with `repo`, a folder in the repository, it can also be a branch or the worktree's name. Stops the worktree's local services first (named in `notes`). `trash` is the id `restore` takes; `null` with `purge`. Uncommitted changes without `force`: `400`. |
 | `POST /api/worktrees/restore` | body `{id, project? \| repo?}` → `{path, notes}`. `notes` says so when the branch has moved since the worktree was removed. |
+| `GET /api/worktrees/snapshots?path=` | [Snapshots](../guide/worktrees.md#going-back) of a checkout's uncommitted work, newest first: `[{id, at, reason, kind, before?, session?, agent?, branch, head, head_moved, files, differs:[{path, how}], differ, left_out:[{path, why}], stashes:[{oid, message}]}]`. `kind` is `command`, `turn` or `back`; `before` is the command. `differs` is what going back would do, compared now, the first 200 of `differ` files: `how` is `changes`, `returns` or `goes`. |
+| `POST /api/worktrees/back` | body `{path, id, files?}`: put the checkout back as the snapshot has it, or only `files` → `{path, id, undo, written, removed, notes}`. `undo` is the snapshot of how it was until then. On another branch, or in the middle of a rebase: `400` with what to do first. |
 | `POST /api/worktrees/setup` | body `{path}`: set up a worktree another tool made → the same shape as `POST /api/worktrees` |
 | `POST /api/worktrees/stop-services` | body `{path}`: stop the local services running in it → `{stopped:[name]}` |
 | `GET /api/worktrees/agents` | `{agents:[{id, name, modes}], runs:[{path, agent, mode, task, started_at, state, exit_code, ended_at, resume}]}`: the coding agents installed on the hub's machine that it can start, and the last run in each worktree. `state` is as for local services; `resume` is the command that opens the session in a terminal, or `null` |

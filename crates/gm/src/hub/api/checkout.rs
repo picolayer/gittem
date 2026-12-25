@@ -4,13 +4,13 @@
 use axum::{
     Json,
     extract::{Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
 
 use super::{DiagQuery, err, locate_checkout, no_checkout};
-use crate::hub::state::SharedHub;
+use crate::hub::{api::request_agent, state::SharedHub};
 
 /// Type-check and lint problems a checkout's change introduced (vs its base), checking it first
 /// when edits came after the last check. Without path or project: every checked worktree.
@@ -139,6 +139,50 @@ pub(super) async fn failures(State(hub): State<SharedHub>, Query(q): Query<DiagQ
     .await;
     match answer {
         Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// The snapshots of a checkout's uncommitted work, newest first, each with what differs from now.
+pub(super) async fn snapshots(State(hub): State<SharedHub>, Query(q): Query<DiagQuery>) -> Response {
+    let Some((_, root)) = locate_checkout(&hub, q.path.as_deref(), q.project.as_deref()) else {
+        return no_checkout(&hub, q.path.as_deref(), q.project.as_deref());
+    };
+    match tokio::task::spawn_blocking(move || crate::snapshots::compared(&root)).await {
+        Ok(Ok(all)) => Json(all).into_response(),
+        Ok(Err(e)) => err(StatusCode::BAD_REQUEST, format!("{e:#}")),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct BackReq {
+    /// The checkout (worktree or project folder).
+    path: String,
+    id: String,
+    /// Only these files or folders, from the top of the checkout.
+    #[serde(default)]
+    files: Vec<String>,
+}
+
+/// Put a checkout back as a snapshot has it.
+pub(super) async fn back(State(hub): State<SharedHub>, headers: HeaderMap, Json(b): Json<BackReq>) -> Response {
+    let Some((project, root)) = locate_checkout(&hub, Some(&b.path), None) else {
+        return no_checkout(&hub, Some(&b.path), None);
+    };
+    let why = crate::snapshots::Why { agent: request_agent(&headers), ..Default::default() };
+    let work = move || {
+        let root = root.canonicalize()?;
+        let only = b.files.iter().map(|f| crate::snapshots::inside(&root, &root, std::path::Path::new(f)));
+        let only = only.collect::<anyhow::Result<Vec<_>>>()?;
+        crate::snapshots::back(&root, &b.id, &only, why)
+    };
+    match tokio::task::spawn_blocking(work).await {
+        Ok(Ok(r)) => {
+            hub.emit("worktree_lifecycle", &serde_json::json!({ "project": project, "back": r.path }));
+            Json(r).into_response()
+        }
+        Ok(Err(e)) => err(StatusCode::BAD_REQUEST, format!("{e:#}")),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }

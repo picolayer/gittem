@@ -484,6 +484,8 @@ How [`gm worktree`](cli.md#gm-worktree) and the hub set up a new worktree. Witho
 | `root` | path with `{repo}` | `{repo}.worktrees` | Where new worktrees go. `{repo}` is the repository folder's name. A relative path is relative to the main checkout's parent folder |
 | `port_stride` | integer | `10` | Local services in the n-th worktree run on their port + n × this |
 | `trash_days` | integer | `3` | Days a removed worktree can be restored |
+| `snapshot_days` | integer | `3` | Days a [snapshot of uncommitted work](../guide/worktrees.md#going-back) is kept. `0`: none are taken |
+| `snapshot_mb` | integer | `500` | Megabytes of files all the repository's snapshots may hold; past it the oldest go |
 | `store` | `image` or `dir` | `image` for a checkout of 10,000 files or more | macOS: worktrees on a disk image, or plain folders. `GITTEM_WORKTREE_STORE` overrides it |
 | `setup_new` | bool | `false` | The hub sets up worktrees other tools make (`git worktree add`, an editor, an agent app) a few seconds after they appear |
 

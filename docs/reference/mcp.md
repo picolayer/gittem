@@ -1078,13 +1078,16 @@ Make and remove git worktrees through gittem instead of `git worktree`. A new on
 
 | Parameter | Type | |
 |---|---|---|
-| `action` | string | `new`, `list` (default), `remove`, `restore`, `setup` |
+| `action` | string | `new`, `list` (default), `remove`, `restore`, `setup`, `snapshots`, `back` |
 | `branch` | string | `new`: the branch, new or existing |
 | `base` | string | `new`: start a new branch from this commit or branch (default: the remote's default branch) |
-| `path` | string | `remove`, `setup`: the worktree's path; for `remove` also its branch or folder name (default: the current checkout) |
+| `path` | string | `remove`, `setup`: the worktree's path (also for `snapshots` and `back`); for `remove` also its branch or folder name (default: the current checkout) |
 | `force` | boolean | `remove`: even with uncommitted changes (the trash keeps them) |
 | `delete_branch` | boolean | `remove`: also delete the branch when nothing on it would be lost |
-| `id` | string | `restore`: an id from `list`'s `trash` |
+| `id` | string | `restore`: an id from `list`'s `trash`. `back`: an id from `snapshots` |
+| `files` | array of strings | `back`: only these files or folders, from the top of the checkout; the index and the branch stay |
+
+`snapshots` lists the uncommitted work gittem kept before a command threw it away and at the end of turns, each with what differs now, and `back` puts the checkout back as it was. How it is at that moment becomes a snapshot first (`undo` in the answer). See [going back](../guide/worktrees.md#going-back).
 
 `new` returns the path to work in:
 

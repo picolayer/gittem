@@ -1094,6 +1094,8 @@ gm worktree new BRANCH [--base REV] [--path DIR] [--by NAME] [--no-setup] [-q] [
 gm worktree list [--json]                every worktree: branch, who made it, port offset
 gm worktree rm TARGET... [-f] [-d] [--purge]
 gm worktree restore [ID]                 no id: what's in the trash
+gm worktree snapshots [--path DIR] [--json]   uncommitted work kept before it was thrown away
+gm worktree back ID [--file PATH]... [--json]
 gm worktree clean [--dry-run] [-d]       remove worktrees whose work has landed
 gm worktree setup [PATH] [--by NAME]     set up a worktree another tool made (default: this folder)
 gm worktree teardown [PATH]              teardown commands, and stop its local services
@@ -1114,6 +1116,9 @@ gm worktree integrate [claude|t3|orca|conductor|codex|cursor|grok] [--remove]
 | `rm -f` | Even with uncommitted changes (they go to the trash with it) |
 | `rm -d`, `clean -d` | Also delete the branch, when every commit on it is pushed or in the default branch |
 | `rm --purge` | Delete at once instead of moving it to the trash |
+| `snapshots --path DIR` | The snapshots of this checkout instead of the one you're in |
+| `back ID` | Put the checkout you're in back as the snapshot has it: files, index, branch. The first characters of an id are enough. How it was until then becomes a snapshot, and `back` prints the command that undoes it. See [going back](../guide/worktrees.md#going-back). |
+| `back --file PATH` | Only this file or folder (repeatable). The index and the branch stay. |
 
 Progress goes to stderr; the path, and with `--json` the result, to stdout. `rm` stops the worktree's local services through the hub when one is running (`GITTEM_HUB`, `GITTEM_TOKEN` or `~/.gittem/hub.token`).
 

@@ -472,7 +472,6 @@ pub(super) async fn hook(hub: &str, token: Option<String>, d: Dialect) -> i32 {
         return 0;
     }
     let Ok(v) = serde_json::from_str::<Value>(&raw) else { return 0 };
-    let Some(token) = token else { return 0 };
     let event = v["hook_event_name"].as_str().unwrap_or("");
     let mut held = Vec::new();
     if d == Dialect::Gemini && matches!(event, "BeforeAgent" | "AfterTool") {
@@ -484,23 +483,24 @@ pub(super) async fn hook(hub: &str, token: Option<String>, d: Dialect) -> i32 {
     // What a shell command needs (a container engine) is made sure of before it runs, and what it
     // started is read after. That runs alongside the context, so both fit in the hook's time limit.
     let asked = async {
-        match ask_for(d, &v) {
-            Some(a) => answer(hub, &token, d, &v, &a).await,
-            None => None,
-        }
+        let (token, a) = (token.as_deref()?, ask_for(d, &v)?);
+        answer(hub, token, d, &v, &a).await
     };
     let needs = async {
-        let Some(cmd) = super::needs::shell_command(&v) else { return (None, Vec::new()) };
+        let (Some(token), Some(cmd)) = (token.as_deref(), super::needs::shell_command(&v)) else {
+            return (None, Vec::new());
+        };
         match event {
-            "PreToolUse" | "BeforeTool" => super::needs::before(hub, &token, d, &v, &cmd).await,
+            "PreToolUse" | "BeforeTool" => super::needs::before(hub, token, d, &v, &cmd).await,
             "PostToolUse" | "PostToolUseFailure" | "AfterTool" => {
-                super::needs::after(hub, &token, &v, &cmd).await;
+                super::needs::after(hub, token, &v, &cmd).await;
                 (None, Vec::new())
             }
             _ => (None, Vec::new()),
         }
     };
-    let (got, (refuse, notes)) = tokio::join!(asked, needs);
+    let (got, (refuse, mut notes), kept) = tokio::join!(asked, needs, kept(d, &v));
+    notes.extend(kept);
     let (mut deny, mut text, block) = got.unwrap_or_default();
     deny = refuse.or(deny);
     if !notes.is_empty() {
@@ -549,6 +549,29 @@ pub(super) async fn hook(hub: &str, token: Option<String>, d: Dialect) -> i32 {
     };
     println!("{out}");
     0
+}
+
+/// Around a shell command that throws away uncommitted work: a snapshot before it, and after it
+/// what is gone and how to get it back. It needs no hub.
+async fn kept(d: Dialect, v: &Value) -> Vec<String> {
+    let Some(cmd) = super::needs::shell_command(v) else { return vec![] };
+    let before = match v["hook_event_name"].as_str() {
+        Some("PreToolUse" | "BeforeTool") => true,
+        Some("PostToolUse" | "PostToolUseFailure" | "AfterTool") => false,
+        _ => return vec![],
+    };
+    let cwd = PathBuf::from(v["cwd"].as_str().unwrap_or("."));
+    let session = v["session_id"].as_str().map(String::from);
+    let work = tokio::task::spawn_blocking(move || {
+        if before {
+            crate::snapshots::take_before(&cmd, &cwd, session.as_deref(), d.name());
+            return vec![];
+        }
+        crate::snapshots::notes_after(&cmd, &cwd, session.as_deref())
+    });
+    // Claude Code gives a hook 5 s, the others 10.
+    let limit = Duration::from_millis(if d == Dialect::Claude { 4_500 } else { 9_000 });
+    tokio::time::timeout(limit, work).await.ok().and_then(Result::ok).unwrap_or_default()
 }
 
 /// How a shell command ended.

@@ -12,7 +12,7 @@ use crate::checks::{Check, Kind};
 use crate::git;
 
 pub mod check;
-mod formats;
+pub mod formats;
 mod gitleaks;
 #[cfg(test)]
 mod tests;

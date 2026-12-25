@@ -147,6 +147,8 @@ pub fn router() -> Router<SharedHub> {
         .route("/worktrees/remove", post(super::lifecycle::remove))
         .route("/worktrees/setup", post(super::lifecycle::setup))
         .route("/worktrees/restore", post(super::lifecycle::restore))
+        .route("/worktrees/snapshots", get(checkout::snapshots))
+        .route("/worktrees/back", post(checkout::back))
         .route("/worktrees/stop-services", post(super::lifecycle::stop_services))
         .route("/worktrees/agents", get(super::agents::list).post(super::agents::start))
         .route("/worktrees/agents/stop", post(super::agents::stop))

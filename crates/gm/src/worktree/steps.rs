@@ -70,6 +70,12 @@ pub struct Config {
     /// Days a removed worktree stays restorable (default 3).
     #[serde(default)]
     pub trash_days: Option<u64>,
+    /// Days a snapshot of uncommitted work is kept (default 3); 0: none are taken.
+    #[serde(default)]
+    pub snapshot_days: Option<u64>,
+    /// Megabytes of files all of the repository's snapshots may hold (default 500).
+    #[serde(default)]
+    pub snapshot_mb: Option<u64>,
     /// Where the template and worktrees live on macOS: `image` (a disk image, so a new worktree
     /// costs the same whatever its size) or `dir` (plain folders, copied file by file). Unset, a
     /// checkout of 10,000 files or more gets an image. `GITTEM_WORKTREE_STORE` overrides it.
@@ -119,6 +125,11 @@ pub const DEFAULT_COPY: &[&str] = &["**/.env", "**/.env.local", "**/.env.*.local
 
 pub fn parse(text: &str) -> Result<Config, String> {
     crate::config::yaml(text).map_err(|e| format!("{CONFIG}: {e}"))
+}
+
+/// How long and how much of snapshots a `worktrees` section says to keep: days, megabytes.
+pub fn snapshot_limits(text: &str) -> Option<(Option<u64>, Option<u64>)> {
+    parse(text).ok().map(|c| (c.snapshot_days, c.snapshot_mb))
 }
 
 /// Lockfile, step name prefix, command, extra inputs, outputs.

@@ -74,6 +74,7 @@ mod resources_cli;
 mod rules;
 mod secrets;
 mod services_cli;
+mod snapshots;
 mod sync;
 mod sysdetect;
 mod team_cli;

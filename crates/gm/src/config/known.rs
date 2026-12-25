@@ -130,6 +130,8 @@ pub(super) const REPO: Keys = &[
             ("teardown", Texts),
             ("port_stride", Number),
             ("trash_days", Number),
+            ("snapshot_days", Number),
+            ("snapshot_mb", Number),
             ("store", One(&["image", "dir"])),
             ("setup_new", Switch),
         ]),

@@ -349,10 +349,17 @@ pub fn spawn_upkeep(hub: SharedHub) {
             })
             .await;
         }
+        let mut round = 0u32;
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+            round = round.wrapping_add(1);
             for p in hub.projects() {
                 let Ok(repo) = Repo::discover(&p.path) else { continue };
+                // Snapshots nobody took a newer one after.
+                if round % 12 == 1 {
+                    let main = repo.main.clone();
+                    let _ = tokio::task::spawn_blocking(move || crate::snapshots::clean(&main)).await;
+                }
                 let Some(t) = repo.template() else { continue };
                 let hub2 = hub.clone();
                 let id = p.id.clone();

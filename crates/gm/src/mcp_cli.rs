@@ -88,6 +88,8 @@ pub const CLI: &[(&str, Agent)] = {
         ("worktree list", Tool("worktrees")),
         ("worktree rm", Tool("worktrees")),
         ("worktree restore", Tool("worktrees")),
+        ("worktree snapshots", Tool("worktrees")),
+        ("worktree back", Tool("worktrees")),
         ("worktree setup", Tool("worktrees")),
         ("worktree teardown", Tool("worktrees")),
         ("worktree clean", Tool("worktrees")),

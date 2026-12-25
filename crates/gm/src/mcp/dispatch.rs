@@ -409,6 +409,14 @@ pub(super) async fn call(c: &Client, name: &str, args: &Value) -> anyhow::Result
                 "remove" => c.post("/worktrees/remove", json!({ "path": if s("path").is_empty() { at.clone() } else { s("path") }, "repo": at, "force": args["force"].as_bool() == Some(true), "delete_branch": args["delete_branch"].as_bool() == Some(true) })).await?,
                 "restore" => c.post("/worktrees/restore", json!({ "id": s("id"), "repo": at })).await?,
                 "setup" => c.post("/worktrees/setup", json!({ "path": if s("path").is_empty() { at } else { s("path") } })).await?,
+                "snapshots" => {
+                    let path = if s("path").is_empty() { at } else { s("path") };
+                    c.get(&format!("/worktrees/snapshots?path={}", urlencode(&path))).await?
+                }
+                "back" => {
+                    let path = if s("path").is_empty() { at } else { s("path") };
+                    c.post("/worktrees/back", json!({ "path": path, "id": s("id"), "files": args["files"].as_array().cloned().unwrap_or_default() })).await?
+                }
                 other => anyhow::bail!("unknown action `{other}`"),
             }
         }

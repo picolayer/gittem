@@ -28,7 +28,8 @@ use hooks::hook;
 #[derive(clap::Subcommand)]
 pub enum Cmd {
     /// For agents' hooks: read the hook's JSON on stdin and answer on stdout in the agent's format.
-    /// Prints nothing when there is nothing to say or no hub.
+    /// Prints nothing when there is nothing to say. Without a hub, only snapshots are taken
+    /// (`gm worktree snapshots`).
     Hook {
         /// claude, codex or gemini.
         #[arg(long, default_value = "claude")]

@@ -6,7 +6,7 @@ Parallel agents each work in their own git worktree. A plain `git worktree add` 
 
 | | |
 |---|---|
-| GUI | **Work → Worktrees**: **New worktree**, **Remove** on each row, the template line, and **Removed** with **Restore** |
+| GUI | **Work → Worktrees**: **New worktree**, **Remove** and **Snapshots** on each row, the template line, and **Removed** with **Restore** |
 | CLI | [`gm worktree`](../reference/cli.md#gm-worktree) (alias `gm wt`) |
 | MCP | [`worktrees`](../reference/mcp.md#worktrees) |
 | API | [`/api/worktrees`](../reference/api.md#worktree-lifecycle) |
@@ -33,6 +33,36 @@ removed /src/app.worktrees/feat-login (gm worktree restore feat-login-1797452657
 - `rm` takes a branch, a worktree's folder name or its path, or `.` for the one you're in. It stops the worktree's local services, runs the teardown commands, and moves the worktree to the trash. With uncommitted changes it refuses unless you pass `-f`; the changes go to the trash with it. `-d` also deletes the branch, but only when every commit on it is pushed or already in the default branch.
 - `restore` lists the trash, and `restore ID` puts a worktree back, branch included. If the branch has moved since, a worktree without uncommitted changes comes back at the branch's new commit. One with changes comes back at the commit they were made on, without a branch, and gm prints the commands that take them to the branch. The trash keeps removed worktrees for 3 days.
 - `clean` removes worktrees whose work has landed and that have nothing uncommitted. Landed means the pull request was merged, the remote branch was deleted, or the branch's commits are all in the default branch. A branch that never had commits of its own doesn't count as landed, also after a rebase or a fast-forward. `--dry-run` lists them first.
+
+## Going back
+
+An agent in trouble runs `git checkout -- .`, `git reset --hard` or `git clean -fd`, and hours of uncommitted work are gone, sometimes yours. With [gittem's hooks](context.md) installed, a snapshot of the checkout is taken first. This works in the main checkout as in any worktree, and without a hub running.
+
+```
+$ gm worktree snapshots
+3f9a1c04  2 min ago   before `git reset --hard`  (Claude Code 288a09e3)
+          going back: src/cart.py changes, src/tax.py returns
+81d20b7e  26 min ago  end of a turn  (Claude Code 288a09e3)
+          going back: src/cart.py changes
+$ gm worktree back 3f9a1c04
+back to 3f9a1c04: 2 files written
+  undo: gm worktree back c5520e19
+```
+
+**When one is taken**
+- Before an agent's shell command that throws away uncommitted work: `git reset --hard`, `git checkout` or `git restore` of paths, `git clean`, `git stash drop` and `clear`, `git rebase`, the `--abort` of a merge or rebase, `rm` and `find -delete` of files that aren't committed. Also inside a longer line, `bash -c '…'` or after a `cd`.
+- At the end of a turn, when the session has edits that aren't committed. This one needs the hub.
+- The same state is kept once.
+
+A command gittem can't recognize gets none: a script that deletes files, or a file overwritten with `>`. What was there at the end of the last turn is still kept. Commands you type yourself in a terminal don't go through the hooks either.
+
+**After such a command** the agent is told once what is gone and which snapshot has it, so it can put back what it didn't mean to lose. When nothing was lost, it hears nothing.
+
+**Going back** puts back the files byte for byte, the index (what was staged, and a merge in progress), the branch's commit, and dropped stashes. How the checkout is at that moment becomes a snapshot first, so going back can be undone. `--file src/cart.py` brings back one file or folder and leaves the index and the branch alone. When the snapshot was taken on another branch, gm says which one to switch to first.
+
+**What isn't in one:** files that git ignores, files over 10 MB, submodules and repositories inside the checkout, and whatever is past 100 MB or 10,000 files in one snapshot. The list names what was left out, and going back never touches it.
+
+A snapshot is a commit on a hidden ref, `refs/gittem/snapshots/…`. `git log`, `git branch` and `git stash list` don't show it, and `git push`, `--all` and `--tags` don't send it. `git push --mirror` sends every ref, so it does send them, and `git log --all` lists them. They are kept for 3 days and up to 500 MB per repository: `snapshot_days` and `snapshot_mb` under [`[worktrees]`](../reference/config.md#worktrees) change that, and `snapshot_days = 0` turns them off.
 
 ## How a worktree is ready in a second
 
