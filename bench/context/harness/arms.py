@@ -528,7 +528,7 @@ class Gittem(Arm):
         snap = CTX / "gittem-snapshot.txt"  # round 3+: the hash of the source snapshot it was built from
         if snap.exists():
             return p.stdout.strip() + " (snapshot " + snap.read_text().split()[1] + ")"
-        return p.stdout.strip() + " (working tree of 455a559 + uncommitted changes)"
+        return p.stdout.strip()  # names its commit
 
     def clean(self, repo):
         shutil.rmtree(common.arm_home(self.name) / ".gittem/cache/parse", ignore_errors=True)

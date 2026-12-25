@@ -263,7 +263,7 @@
             <tr><th scope="row"><a href="#read">Who calls a function</a></th><td><code>find_references</code></td><td><code>rg -w -C 10</code></td><td>94% fewer tokens</td><td>none of 30</td></tr>
             <tr><th scope="row"><a href="#read">Code of a given shape</a></th><td><code>ast_search</code></td><td>ripgrep</td><td>only the matches: 6 of grep's 99 lines</td><td>500 matches a call; where grep's line is the match, more tokens than grep</td></tr>
             <tr><th scope="row"><a href="#callers">Every caller, precisely (Go)</a></th><td><code>find_references</code></td><td>8 tools, against gopls</td><td>precision 1.00; recall 0.93 and 1.00</td><td>gortex: recall 0.99 on prometheus</td></tr>
-            <tr><th scope="row"><a href="#tests">The tests a commit needs</a></th><td><code>gm test --affected</code></td><td>6 tools, grep</td><td>astropy: all 20 commits; scikit-learn 11 of 20</td><td>CBM finds all 20 on scikit-learn, by running the whole suite</td></tr>
+            <tr><th scope="row"><a href="#tests">The tests a commit needs</a></th><td><code>gm test --affected</code></td><td>6 tools, grep</td><td>pytest and astropy: all 20 commits each; scikit-learn 7 of 20</td><td>CBM finds all 20 on scikit-learn, by running the whole suite</td></tr>
             <tr><th scope="row"><a href="#index">An index that's ready and fresh</a></th><td>the hub's index</td><td>8 code-context tools</td><td>0.3 s median, 135 MiB peak; kubernetes in 3.5 s</td><td>freshness: gortex 0.45 s against 0.57 s</td></tr>
             <tr><th scope="row"><a href="#notes">Notes that survive edits</a></th><td><code>notes</code></td><td>sgx</td><td>19 of 20 right with <code>--watch body</code>; sgx 17</td><td>by default 16 of 20</td></tr>
             <tr><th scope="row"><a href="#hooks">Hooks that don't slow the agent</a></th><td>context hooks</td><td>sgx, CBM, codegraph</td><td>9–10 ms per tool call</td><td>session start on vscode: 1.5 s</td></tr>
@@ -390,7 +390,7 @@
           <caption>Per repository: mean recall · commits with every changed test · median files selected · commits where the answer was the whole suite</caption>
           <thead><tr><th scope="col">Tool</th><th scope="col" class="n">scikit-learn</th><th scope="col" class="n">astropy</th></tr></thead>
           <tbody>
-            <tr class="me"><th scope="row">gittem</th><td class="n">0.60 · 11/20 · 34 · 6/20</td><td class="n">1.00 · 20/20 · 222 · 5/20</td></tr>
+            <tr class="me"><th scope="row">gittem</th><td class="n">0.40 · 7/20 · 42 · 3/20</td><td class="n">1.00 · 20/20 · 86 · 5/20</td></tr>
             <tr><th scope="row">CBM</th><td class="n">1.00 · 20/20 · 230 · 20/20</td><td class="n">1.00 · 20/20 · 341 · 20/20</td></tr>
             <tr><th scope="row">codegraph</th><td class="n">0.30 · 5/20 · 153 · 0/20</td><td class="n">1.00 · 20/20 · 283 · 0/20</td></tr>
             <tr><th scope="row">repowise</th><td class="n">0.38 · 7/20 · 0 · 19/20</td><td class="n">1.00 · 20/20 · 341 · 19/20</td></tr>
@@ -400,9 +400,10 @@
           </tbody>
         </table>
       </div>
-      <p>CBM answers "run everything" on every commit, which finds every test by running the whole suite. On pytest (round 2, 20 commits), gittem found every changed test with a median of 28 of 106 files; codegraph also found every test, with 77.</p>
+      <p>CBM answers "run everything" on every commit, which finds every test by running the whole suite. On pytest (20 commits), gittem found every changed test with a median of 19 of 106 files; codegraph also found every test, with 77.</p>
+      <p>gittem's rows were measured again on 25 December 2026, on the same commits. Before that, its medians were 28 files on pytest, 222 on astropy and 34 on scikit-learn, and its recall on scikit-learn was 0.60.</p>
       <div class="behind"><b>Where gittem is behind</b><ul>
-        <li>On scikit-learn, all 9 commits gittem doesn't fully cover miss one file, <code>test_public_functions.py</code>, which reaches the changed functions through dotted-name strings and <code>importlib</code> rather than imports.</li>
+        <li>On scikit-learn, all 13 commits gittem doesn't fully cover miss one file, <code>test_public_functions.py</code>. It holds a list of function names, and each of these commits adds the function it changed to that list. Tools don't see that edit, so nothing connects the file to the change yet. An earlier gittem covered 4 more of these commits, because it selected the whole suite more often.</li>
       </ul></div>
       <p class="rerun">Rerun: <a href="https://github.com/picolayer/gittem/tree/main/bench/context">bench/context</a>, B4.</p>
     </section>

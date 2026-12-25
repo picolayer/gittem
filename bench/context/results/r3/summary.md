@@ -360,7 +360,7 @@ B1 overview. The first three columns cover the 13 B3 repositories: median full i
 | Arm | n commits | recall (mean) | commits with all changed tests found | test files predicted (median) | whole suite (said or selected) | precision vs changed tests (mean, where predicted) | errors |
 |---|---|---|---|---|---|---|---|
 | plain | 20 | 0.40 | 7 | 2 | 0 | 0.33 | 0 |
-| gittem | 20 | 1.00 | 20 | 222 | 5 | 0.17 | 0 |
+| gittem | 20 | 1.00 | 20 | 86 | 5 | 0.18 | 0 |
 | sgx | 20 | 0.15 | 3 | 0 | 0 | 1.00 | 0 |
 | codegraph | 20 | 1.00 | 20 | 283 | 0 | 0.01 | 0 |
 | cbm | 20 | 1.00 | 20 | 341 | 20 | 0.00 | 0 |
@@ -372,7 +372,7 @@ B1 overview. The first three columns cover the 13 B3 repositories: median full i
 | Arm | n commits | recall (mean) | commits with all changed tests found | test files predicted (median) | whole suite (said or selected) | precision vs changed tests (mean, where predicted) | errors |
 |---|---|---|---|---|---|---|---|
 | plain | 20 | 0.17 | 3 | 2 | 0 | 0.18 | 0 |
-| gittem | 20 | 0.60 | 11 | 34 | 6 | 0.05 | 0 |
+| gittem | 20 | 0.40 | 7 | 42 | 3 | 0.02 | 0 |
 | sgx | 20 | 0.10 | 1 | 4 | 0 | 0.14 | 0 |
 | codegraph | 20 | 0.30 | 5 | 153 | 0 | 0.01 | 0 |
 | cbm | 20 | 1.00 | 20 | 230 | 20 | 0.00 | 0 |

@@ -195,10 +195,25 @@ Per repository: mean recall, commits with every changed test found, median test 
 | repowise | 0.38 | 7/20 | 0 | 19/20 | 1.00 | 20/20 | 341 | 19/20 |
 | gortex | 0.07 | 1/20 | 0 | 0/20 | 0.88 | 17/20 | 8 | 0/20 |
 
-- **gittem on scikit-learn:** all 9 commits it doesn't fully cover miss `sklearn/tests/test_public_functions.py`. That file reaches the changed functions through dotted-name strings (`"sklearn.metrics.adjusted_rand_score"`) and `importlib.import_module`, not through imports. On astropy, gittem found every changed test, with a median of 222 of 342 files; 5 commits selected the whole suite.
+- **gittem on scikit-learn:** all 9 commits it doesn't fully cover miss `sklearn/tests/test_public_functions.py` ([why](#b4-again-25-december-2026)). On astropy, gittem found every changed test, with a median of 222 of 342 files; 5 commits selected the whole suite.
 - **CBM** answered "run all" on every commit (`GRAPH_REJECTED, INVENTORY_UNKNOWN, SELECTION_UNAVAILABLE`), which counts as the whole suite.
 - **repowise** said "all tests" without naming a file on 19 of 20 scikit-learn commits. That counts as the whole suite, but recall counts only the files it named.
 - **astropy rerun:** the first astropy pass lost every path from sgx, codegraph, CBM, repowise and gortex. The harness stripped a leading folder named after the repository, and astropy's package folder is `astropy/`. It now strips that folder only when the path doesn't exist as written but does without it. Those five arms ran again; plain and gittem don't go through that step. The first-pass rows are kept in [`results/r3/b4_astropy_prefix_bug.jsonl`](results/r3/b4_astropy_prefix_bug.jsonl).
+
+### B4 again, 25 December 2026
+
+gittem alone, built from b7eafc3, on the same commits with the same scoring. It ran on a Mac instead of the VM, which doesn't matter here: B4 measures no times. The new rows are in `b4.jsonl`; the ones they replaced are in [`results/b4_gittem_round2.jsonl`](results/b4_gittem_round2.jsonl) and [`results/r3/b4_gittem_round3.jsonl`](results/r3/b4_gittem_round3.jsonl). The tables above still show rounds 2 and 3.
+
+| Repository | | recall | all found | files | whole suite |
+|---|---|---|---|---|---|
+| pytest (106 test files) | round 2 | 1.00 | 20/20 | 28 | 5/20 |
+| | now | 1.00 | 20/20 | 19 | 4/20 |
+| astropy (342) | round 3 | 1.00 | 20/20 | 222 | 5/20 |
+| | now | 1.00 | 20/20 | 86 | 5/20 |
+| scikit-learn (230) | round 3 | 0.60 | 11/20 | 34 | 6/20 |
+| | now | 0.40 | 7/20 | 42 | 3/20 |
+
+**scikit-learn's recall is lower because gittem selects the whole suite less often.** All 13 commits it doesn't fully cover miss one file, `sklearn/tests/test_public_functions.py`. That file is a list of function names, checked through `importlib`. 16 of the 20 commits add the function they change to the list, and the list doesn't name it before that commit. The benchmark hides changes to tests, so at that point nothing links the file to the change, and a tool that selects it does so by selecting broadly. Round 3 selected the whole suite on 5 commits where gittem now selects 12 to 127 files. Every other test these commits changed is selected.
 
 ### Files of round 3
 
@@ -212,4 +227,4 @@ Per repository: mean recall, commits with every changed test found, median test 
 
 - [`harness/`](harness): one script per benchmark (`b1.py`–`b6.py`), the arms (`arms.py`), the VM's network lock (`vm-secure.sh`), and `summarize.py`.
 - [`data/`](data): the B2 callers from gopls, the 30 B3 tasks, and the 20 B4 commits.
-- [`results/`](results): one JSONL file per benchmark, with round 2's gittem rows. `round1-gittem/` holds the gittem rows they replaced. `b3_replaced.jsonl` and `b3_gortex_pytest_untracked.jsonl` hold rows that were run again, kept for the record.
+- [`results/`](results): one JSONL file per benchmark, with round 2's gittem rows, and B4's from 25 December. `round1-gittem/` holds the gittem rows they replaced. `b3_replaced.jsonl` and `b3_gortex_pytest_untracked.jsonl` hold rows that were run again, kept for the record.

@@ -243,7 +243,7 @@ Those findings argue for building ranked full-text search (X7) and hub-backed ho
 **Round 2** (December 2026) ran gittem alone again on the same tasks, after X7, gopls, test selection by symbol and through conftest fixtures, and a shorter quiet period after a save:
 - finding the files for an issue's text: recall@10 0.83 and MRR 0.74, against 0.62 and 0.41 for codegraph. The ranking was tuned on 99 other SWE-bench Verified tasks;
 - Go references: precision 0.92 and recall 1.00, against 0.94 and 0.84 for Serena;
-- test selection: all changed tests found, a median of 28 test files per commit against 77 for codegraph, and the whole suite on 5 of 20 commits, each saying so;
+- test selection: all changed tests found, a median of 28 test files per commit against 77 for codegraph, and the whole suite on 5 of 20 commits, each saying so (19 files and 4 commits when [measured again](../../bench/context/README.md#b4-again-25-december-2026));
 - a saved file reflected in answers in 0.36–0.50 s, against 1.05 s.
 
 Context hooks and notes were built after round 2 ([§20.2](#202-context-at-the-moment-its-needed), [§20.1](#201-notes-anchored-anywhere-in-the-tree)).
