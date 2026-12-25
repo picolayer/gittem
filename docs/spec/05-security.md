@@ -47,7 +47,7 @@ Every repo gets a **security pack** with zero config. Language detection picks t
 |---|---|---|
 | **SAST** | Semgrep (OSS rules); Ruff `S` rules / Bandit (Python); gosec (Go); clippy security lints (Rust); eslint security plugins / oxlint (TS/JS) | Every change, affected files only |
 | **Dependency / SCA** | OSV-Scanner; govulncheck; cargo-audit and cargo-deny; pip-audit; npm/pnpm audit | Every change that touches lockfiles, and continuously against new advisories |
-| **Secrets** | gitleaks or TruffleHog on **push, workspace writes, agent output and memory records** | Always, blocking |
+| **Secrets** | gitleaks or TruffleHog on **push, workspace writes, agent output and memory records** | Always, blocking. Built for changes: gittem's own [`credentials` check](../reference/checks.md#credentials-in-a-change), which follows a repository's gitleaks settings |
 | **IaC and containers** | Trivy, Checkov, hadolint; Syft and Grype for SBOMs and image scanning | Changes to infra, Dockerfiles and images; every release |
 | **Licenses** | cargo-deny, license scanners over the SBOM | Dependency changes |
 | **DAST** | OWASP ZAP baseline and API scans, Nuclei templates | Before merge, against each intent's **ephemeral environment** ([§8.4](04-build-test-ship.md#84-ephemeral-environments-d4)), for web and API services |

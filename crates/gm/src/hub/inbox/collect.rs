@@ -35,6 +35,7 @@ pub(super) fn collect(hub: &SharedHub, now: u64) -> Found {
         let mine = hub.forge.with(&p.id, |v| v.read.then(|| github(hub, &p, v, &trees, now, &mut f))).flatten();
         conflicts(hub, &p, &trees, &mine.unwrap_or_default(), now, &mut f);
         services(hub, &p, &trees, now, &mut f);
+        credentials(&p, &trees, &mut f);
     }
     approvals(hub, &mut f);
     left_behind(hub, now, &mut f);
@@ -91,6 +92,41 @@ fn approvals(hub: &SharedHub, f: &mut Found) {
             url: None,
             branches: branch.into_iter().collect(),
             causes: [s("id")].into(),
+        });
+    }
+}
+
+/// Credentials that were pushed: one item per branch. Only a person can revoke them.
+fn credentials(p: &Project, trees: &[Worktree], f: &mut Found) {
+    f.judged.insert((Kind::Credential, Some(p.id.clone())));
+    for w in trees.iter().filter(|w| !w.leaked.is_empty()) {
+        let all = &w.leaked;
+        let name = w.branch.clone().unwrap_or_else(|| w.head.clone());
+        let on = all[0].pushed.clone().unwrap_or_default();
+        let at: Vec<String> = all
+            .iter()
+            .map(|l| {
+                let starts = l.starts.as_ref().map(|s| format!(" ({s}…)")).unwrap_or_default();
+                format!("{}{starts} in {}", l.what, l.path)
+            })
+            .collect();
+        f.needs.push(Need {
+            key: format!("credential:{}:{name}", p.id),
+            kind: Kind::Credential,
+            priority: Priority::Urgent,
+            project: Some(p.id.clone()),
+            title: match all.len() {
+                1 => format!("Revoke a credential that was pushed to {on}"),
+                n => format!("Revoke {n} credentials that were pushed to {on}"),
+            },
+            detail: format!("{}. Taking it out of the code isn't enough: others may have it", some(&at, 2)),
+            link: "/worktrees".into(),
+            url: None,
+            branches: w.branch.clone().into_iter().collect(),
+            causes: all
+                .iter()
+                .map(|l| format!("{}:{}:{}", l.commit.as_deref().unwrap_or(""), l.path, l.what))
+                .collect(),
         });
     }
 }

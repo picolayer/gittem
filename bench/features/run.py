@@ -70,7 +70,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 RESULTS = HERE / "results"
-FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env-import", "references", "deploys", "migrations", "generate", "build-caches", "contracts", "ready", "failures", "config"]
+FEATURES = ["breaks", "effects", "resources", "latency", "routes", "own-checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env-import", "references", "deploys", "migrations", "generate", "build-caches", "contracts", "credentials", "ready", "failures", "config"]
 BASE_PORT = 7440
 LAST_PORT = 7449
 
@@ -1876,6 +1876,56 @@ def check_contracts(gm, work, name, r):
             "ms": statistics.median(ms for _, _, ms in asked) if asked else 0, "pass": bool(asked) and not wrong and not missed}
 
 
+def made_up(n, letters, seed=7):
+    """Text a random generator could have made, the same on each run, so no real-looking key is in this file."""
+    rng = random.Random(seed)
+    return "".join(rng.choice(letters) for _ in range(n))
+
+
+def check_credentials(gm, work, name, r):
+    """The whole repository as if one change had added it: credentials.json has what was read by hand,
+    true for a credential and a text for a false alarm, and why. Then credentials and look-alikes
+    planted in a small change: gm must find the first and none of the second."""
+    src = pristine(work, name, r)
+    run = work / "run" / STAMP / name / "credentials"
+    run.mkdir(parents=True, exist_ok=True)
+    co = run / "co"
+    sh(["git", "clone", "-q", "--shared", str(src), str(co)])
+    env = dict(os.environ, GITTEM_HOME=str(run / "home"), GITTEM_HUB="http://127.0.0.1:9", GITTEM_FETCH="off", RUST_LOG="warn")
+
+    def ask(base):
+        t = time.time()
+        d = json.loads(sh([gm, "check", "--only", "credentials", "--base", base, "--json", "--repo", str(co)], env=env, check=False))
+        found = [v for c in d["checks"] for v in c["violations"]]
+        return d, found, (time.time() - t) * 1000
+
+    tree = git(co, "hash-object", "-t", "tree", "/dev/null").strip()
+    empty = git(co, "-c", "user.name=b", "-c", "user.email=b@example.com", "commit-tree", tree, "-m", "empty").strip()
+    d, found, all_ms = ask(empty)
+    judged = json.loads((HERE / "credentials.json").read_text()).get(name, {})
+    at = lambda v: f"{v['path']}:{v['line']}"
+    guess = lambda v: any(w in v["message"] for w in ("a random value", "a Google API key", "a signed token"))
+    alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    a, hexa = (lambda n: made_up(n, alnum)), made_up(40, "0123456789abcdef")
+    real = [f'gh = "ghp_{a(36)}"', f'aws = "AKIA{made_up(16, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")}"', f'mail = "SG.{a(22)}.{a(43)}"',
+            f'db = "postgres://shop:{a(18)}@db.bookshop.io/shop"', f'api_token = "{a(32)}"']
+    fake = ['aws = "AKIAIOSFODNN7EXAMPLE"', f'gh = "ghp_{"x" * 36}"', f'integrity = "sha512-{a(80)}=="', f'commit = "{hexa}"',
+            'token = "7c9e6679-7425-40de-944b-e07fc1f90ae7"', 'db = "postgres://shop:password@localhost/shop"', 'api_token = os.environ["API_TOKEN"]',
+            f'public_key = "{a(32)}"']
+    (co / "gm_bench_shop.py").write_text("\n".join(real + fake) + "\n")
+    _, new, _ = ask("HEAD")
+    ms = statistics.median(ask("HEAD")[2] for _ in range(3))
+    lines = {v["line"] for v in new if v["path"] == "gm_bench_shop.py"}
+    want = set(range(1, len(real) + 1))
+    files = len(git(co, "ls-files").splitlines())
+    shutil.rmtree(co, ignore_errors=True)
+    unread = [f"{at(v)} {v['message']}" for v in found if at(v) not in judged]
+    count = d["checks"][0]["violation_count"] if d["checks"] else 0
+    return {"repo": name, "files": files, "count": count, "sure": sum(not guess(v) for v in found), "guessed": sum(guess(v) for v in found),
+            "false": [at(v) for v in found if isinstance(judged.get(at(v)), str)], "unread": unread, "planted": len(lines & want), "of": len(want),
+            "extra": sorted(lines - want), "all_ms": all_ms, "ms": ms, "pass": want == lines and not unread and count == len(found)}
+
+
 def check_ci(gm, work, name, r):
     """`gm ci check` on the repository's own workflows, then on a copy with one gap of each kind
     planted. Every finding on the pinned commit was read by hand: CI_FALSE has the ones that are wrong."""
@@ -2223,6 +2273,12 @@ def md_summary(results):
         for x in ct:
             L.append(f"| {x['repo']} | {x['commits']} | {len(x['flagged'])} | {x['judged']} | {len(x['wrong']) + len(x['known_false']) or 'none'} | {len(x['missed']) or 'none'} | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
         L.append("")
+    cr = [x for x in results.get("credentials", []) if x]
+    if cr:
+        L += ["### Credentials in a change", "", "| repo | files, all as if new | fails on | only warns on | false alarms | not read by hand | planted found | look-alikes flagged | whole repository | a small change | pass |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for x in cr:
+            L.append(f"| {x['repo']} | {x['files']} | {x['sure']} | {x['guessed']} | {len(x['false']) or 'none'} | {len(x['unread']) or 'none'} | {x['planted']} of {x['of']} | {len(x['extra']) or 'none'} | {x['all_ms'] / 1000:.1f} s | {x['ms']:.0f} ms | {'yes' if x['pass'] else '**no**'} |")
+        L.append("")
     cc = [x for x in results.get("ci", []) if x]
     if cc:
         L += ["### Gaps in CI", "", "| repo | workflows | files a job checks | findings | false | planted found | extra | time | pass |", "|---|---|---|---|---|---|---|---|---|"]
@@ -2281,7 +2337,7 @@ def main():
     args = ap.parse_args()
     if args.summarize:
         # Later files win for the same check on the same repository.
-        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env_import", "references", "deploys", "migrations", "generate", "build_caches", "contracts", "forge")}
+        merged, by = {"errors": []}, {k: {} for k in ("breaks", "effects", "resources", "latency", "routes", "own_checks", "setup", "rules", "code", "incidents", "notes", "dropped", "ci", "env_import", "references", "deploys", "migrations", "generate", "build_caches", "contracts", "credentials", "forge")}
         for f in args.summarize:
             d = json.loads(Path(f).read_text())
             for k in by:
@@ -2305,7 +2361,7 @@ def main():
     gm = str(Path(args.gm).resolve())
     version = sh([gm, "--version"]).strip()
     results = {"stamp": STAMP, "gm_version": version, "gm_commit": args.gm_commit or gm_commit(gm), "breaks": [], "effects": [], "resources": [], "latency": [], "routes": [], "own_checks": [], "setup": [], "rules": [], "code": [], "incidents": [], "notes": [], "dropped": [], "ci": [], "env_import": [], "references": [],
-               "deploys": [], "migrations": [], "generate": [], "build_caches": [], "contracts": [], "config": [], "forge": [], "errors": []}
+               "deploys": [], "migrations": [], "generate": [], "build_caches": [], "contracts": [], "credentials": [], "config": [], "forge": [], "errors": []}
 
     ports = list(range(BASE_PORT, LAST_PORT + 1))
     free = list(ports)
@@ -2373,6 +2429,8 @@ def main():
             steps.append(("generate", lambda p: check_generate(gm, work, name, r)))
         if "contracts" in feats and r.get("contracts"):
             steps.append(("contracts", lambda p: check_contracts(gm, work, name, r)))
+        if "credentials" in feats:
+            steps.append(("credentials", lambda p: check_credentials(gm, work, name, r)))
         if "migrations" in feats and name in MIGRATIONS:
             steps.append(("migrations", lambda p: check_migrations(gm, work, name, r, p)))
         if "build-caches" in feats:

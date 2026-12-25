@@ -62,6 +62,9 @@ pub struct Worktree {
     /// Files it deletes or mostly rewrites that the base changed since the branch started.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dropped: Option<crate::dropped::Report>,
+    /// Credentials in its commits that a remote has.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub leaked: Vec<crate::credentials::Found>,
     /// Last write seen by the watcher (or, before any, the newest changed file's mtime), ms.
     pub last_activity: Option<u64>,
     pub active: bool,
@@ -246,6 +249,7 @@ pub fn inspect(l: &Listed, base: Option<&str>, activity: Option<u64>) -> Worktre
         files: Vec::new(),
         committed: Vec::new(),
         dropped: None,
+        leaked: Vec::new(),
         last_activity: activity,
         active: false,
         agent: agent_for(path),
@@ -260,6 +264,11 @@ pub fn inspect(l: &Listed, base: Option<&str>, activity: Option<u64>) -> Worktre
     let c = commits(path, &head, base);
     (w.head_subject, w.head_time, w.ahead, w.behind) = (c.subject, c.time, c.ahead, c.behind);
     (w.committed, w.dropped) = (c.committed, c.dropped);
+    if w.ahead > 0
+        && let Some(sha) = base.and_then(|b| tip(path, b))
+    {
+        w.leaked = crate::credentials::pushed(path, &sha, &head);
+    }
     match crate::gitstate::status(path) {
         Some(s) => {
             let mut newest = 0u64;

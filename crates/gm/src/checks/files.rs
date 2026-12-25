@@ -22,7 +22,7 @@ pub(super) fn truncate(s: &str, n: usize) -> String {
 
 /// Whether a line's `gittem-allow:` names check `id`, or `all`. The ids come first, and a reason
 /// may follow: reading stops at the first word that is no check.
-fn allows(line: &str, ids: &HashSet<&str>, id: &str) -> Option<bool> {
+pub(super) fn allows(line: &str, ids: &HashSet<&str>, id: &str) -> Option<bool> {
     let mut all = false;
     for rest in line.split(ALLOW_MARKER).skip(1) {
         let words = rest.split(|c: char| c == ',' || c.is_whitespace()).filter(|s| !s.is_empty());

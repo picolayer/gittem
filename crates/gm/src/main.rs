@@ -26,6 +26,7 @@ mod context_cli;
 mod context_health;
 mod contracts;
 mod coverage;
+mod credentials;
 mod deadcode;
 mod deps;
 mod design;
@@ -392,10 +393,11 @@ async fn run() -> anyhow::Result<()> {
             println!("{}", checks::known::record(&repo, &id, shrink)?);
             Ok(())
         }
-        Cmd::Check { repo, base, all, body_file, json, .. } => {
+        Cmd::Check { repo, base, all, only, body_file, json, .. } => {
             let mode = if all { checks::Mode::Tree } else { checks::Mode::Change };
             let body = body_file.map(|f| read_or_stdin(&f)).transpose()?;
-            let report = checks::run_with(&repo, mode, base.as_deref(), body.as_deref())?;
+            let asked = checks::Asked { body: body.as_deref(), only: only.as_deref(), store: true };
+            let report = checks::run_with(&repo, mode, base.as_deref(), &asked)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {

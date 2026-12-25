@@ -16,6 +16,7 @@ import {
   MegaphoneIcon,
   MessageSquareIcon,
   ServerCrashIcon,
+  ShieldAlertIcon,
   Undo2Icon,
   type LucideIcon,
 } from "lucide-react"
@@ -68,6 +69,7 @@ const ICON: Record<InboxKind, LucideIcon> = {
   node_offline: CpuIcon,
   message: MailIcon,
   left_behind: FootprintsIcon,
+  credential: ShieldAlertIcon,
   feedback: MegaphoneIcon,
 }
 

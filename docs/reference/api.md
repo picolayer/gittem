@@ -387,7 +387,8 @@ subject, ahead/behind the default branch, uncommitted changes (first 50 files), 
 (from the watcher), `active` (written to in the last 2 min), the agent that made it (from its
 location: Claude Code, Codex, Conductor, Cursor, Orca, pico, …) and its pull request (open,
 draft, merged or closed, looked up by branch name). `dropped` is there when the branch deletes or
-rewrites files its base changed since it started ([`gm base`](cli.md#gm-base)). Updates stream as `worktree` and
+rewrites files its base changed since it started ([`gm base`](cli.md#gm-base)). `leaked` lists the [credentials](checks.md#credentials-in-a-change) in its
+commits that a remote has, without their values. Updates stream as `worktree` and
 `worktree_removed` events. git runs read-only (`GIT_OPTIONAL_LOCKS=0`, `core.fsmonitor=false`).
 
 ## Worktree lifecycle
@@ -910,7 +911,7 @@ A request with an `x-gittem-agent` header has to give `cwd`, and gets `403` for 
 An item: `{ id, kind, priority, state, project, title, detail, link, url, branches, at, changed_at, read, snoozed_until, done_at, closed_at }`.
 
 - `id` stays the same for the same thing.
-- `kind`: `secret_approval`, `service_died`, `disk`, `ci_failed`, `review`, `conflict`, `ready_to_merge`, `node_offline`, `message`, `left_behind` or `feedback`.
+- `kind`: `secret_approval`, `service_died`, `disk`, `ci_failed`, `review`, `conflict`, `ready_to_merge`, `node_offline`, `message`, `left_behind`, `credential` or `feedback`.
 - `priority`: `urgent`, `normal` or `low`.
 - `link`: the GUI page that handles it. `url`: where it is on GitHub, or null.
 - `changed_at`: when it last had news. `closed_at`: when its cause was gone.

@@ -46,6 +46,7 @@ Globs are relative to the project root. `*` stays inside one directory. `**` cro
 | `commit_message` | `convention` (`conventional`, the default), `types` (list), `max_header` (default 100) | a commit of the change has a message that doesn't follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope)!: description`, a blank line before the body, `BREAKING CHANGE:` in capitals. `types` lists the types allowed (default: feat, fix, perf, refactor, docs, test, build, ci, chore, style, revert; an empty list allows any word). `paths` doesn't apply. Each bad commit is reported with its first line and what to change. Merge commits and `git revert`'s own messages aren't checked; `fixup!` commits fail, to be squashed before merging. |
 | `code` | `language`, `rule`, `constraints`, `utils`, `transform` | code in a file of `paths` has the shape of an [ast-grep rule](https://ast-grep.github.io/reference/rule.html): see [below](#rules-about-the-shape-of-code). |
 | `change_together` | `when`, `require`, `require_section` | a change touches one thing and leaves out what must come with it: see [below](#what-a-change-brings-along). Needs git, and a change to look at. |
+| `credentials` | none | a change adds a token, a key or a password: see [below](#credentials-in-a-change). It runs without an entry; one sets its severity, `paths` and `except`, or switches it off. |
 | `contract_breaks` | none | a change breaks an API, a schema or an event: see [below](#breaking-changes-to-contracts). It runs without an entry; one sets its severity, `paths` and `except`, or switches it off. |
 
 How `forbid_import` reads imports (line-based, no build needed):
@@ -261,6 +262,51 @@ FAIL  generated-files  Generated files are changed by their generators, not by h
 ```
 
 It fails for declared generators, and warns for recognized ones, where only files that say they're generated count. What a generator wrote in this worktree is never reported, nor is a change that also touches a lockfile: a new version of a generator writes something new. It runs on changes, not on the whole tree.
+
+## Credentials in a change
+
+`credentials` is a check gittem adds itself, with or without a checks file. It reads the lines a change adds, in the checkout and in the branch's own commits, and never shows a value: only the file, the line, what it is and its first four characters (none for a value shorter than 16).
+
+```
+FAIL  credentials  A change adds no credentials  (1 violation)
+      shop/mail.py:12  a SendGrid key, starting `SG.x`
+```
+
+| Found | How sure |
+|---|---|
+| Tokens and keys with a format of their own: AWS, GitHub, GitLab, Slack, live Stripe, Google OAuth, Anthropic, OpenAI, npm, PyPI, crates.io, SendGrid, Telegram, DigitalOcean, Hugging Face, Linear, Shopify, Vault, Databricks, Grafana, Sentry, Azure storage, age | fails |
+| A private key with its content, unless it's encrypted | fails |
+| A value of the project's [secrets](../guide/secrets.md), also in base64, hex or a URL. Only `gm check` and `gm verify` compare with them: the hub doesn't open the secrets store by itself | fails |
+| An address with its password (`postgres://shop:…@db.shop.io`), when the host isn't this machine, a private network or an example | fails when the password looks random, else warns |
+| Google API keys, which are public in many apps, and signed tokens (JWT) | warns |
+| Random-looking text given to a name such as `token`, `password` or `api_key` | warns |
+
+Not reported: example keys from documentation, placeholders, UUIDs, hashes, names that are public (`publicKey`), what lockfiles hold, and a line that only moved. In tests, examples and documents, guesses and private keys are left out too, since those are made up nearly always.
+
+**What to do.** Take the value out of the file. A person stores it with `gm secrets set NAME`, and `gm run -- <command>` gives it to the program that needs it.
+
+- A commit has it, and it isn't pushed: take it out of that commit, too. A later commit that deletes the line leaves it in the history, so the check still fails.
+- It is pushed: revoke it where it was made. Once it's gone from the files the check passes and says so in its note, and the inbox keeps an item for the branch.
+
+**A made-up value**: `gittem-allow: credentials made up for the docs`, on the line or above it. `gm check --only credentials` runs this check alone.
+
+**With gitleaks.** gittem reads the repository's `.gitleaks.toml` and `.gitleaksignore`, and `gitleaks:allow` in a line, so what you decided there holds here. Rules in that file are used in place of the formats above, or next to them with `useDefault = true`. gittem doesn't run gitleaks. It doesn't read a file that one extends, allowlists for single built-in rules (`targetRules`), or expressions Rust's `regex` can't.
+
+An entry sets the severity, or leaves files out:
+
+```toml
+# gittem.toml
+[[checks]]
+id = "credentials"
+description = "No credentials in the code"
+kind = "credentials"
+severity = "error"
+except = ["fixtures/**"]
+```
+
+**How often is it right?** Read as if one change had added them whole, 41 public repositories (143,540 files) gave 10 findings: 3 real keys, two of them public on purpose, and 7 that are examples, test keys or meant to be public. Two of the 7 failed the check, the others only warned. Its rules were adjusted on these repositories. What it misses there wasn't counted.
+
+**Limits.** It runs on changes, not on the whole tree (`--all`). It reads the newest 200 commits of a branch, not the content of merge commits, and no untracked file over 2 MB. It can't tell a revoked credential from a live one.
 
 ## Breaking changes to contracts
 

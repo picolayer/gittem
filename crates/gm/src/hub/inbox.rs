@@ -60,6 +60,7 @@ pub enum Kind {
     NodeOffline,
     Message,
     LeftBehind,
+    Credential,
     Feedback,
 }
 

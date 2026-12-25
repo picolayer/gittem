@@ -58,6 +58,35 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "merged", label: "PR merged" },
 ]
 
+/** Credentials that were pushed: deleting the line doesn't take them back. */
+function Leaked({ all }: { all: NonNullable<Worktree["leaked"]> }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="font-medium">
+        These credentials were pushed. Revoke them where they were made: taking
+        them out of the code isn&apos;t enough.
+      </p>
+      <ul className="flex flex-col gap-1">
+        {all.map((l) => (
+          <li
+            key={`${l.commit}:${l.path}:${l.what}:${l.starts}`}
+            className="flex flex-wrap gap-x-3"
+          >
+            <Mono>{l.path}</Mono>
+            <span className="text-muted-foreground">
+              {l.what}
+              {l.starts ? `, starting ${l.starts}` : ""}
+            </span>
+            <span className="text-muted-foreground">
+              commit <Mono>{l.commit?.slice(0, 10)}</Mono> on {l.pushed}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 /** What the base changed in files this branch takes out: git asks once, at the merge. */
 function DroppedChanges({ d }: { d: NonNullable<Worktree["dropped"]> }) {
   if (d.not_checked)
@@ -339,6 +368,16 @@ function WorktreeRow({
             {working && <Badge variant="outline">agent working</Badge>}
             {w.pr && <PrBadge pr={w.pr} />}
             <ConflictBadge risk={risk} />
+            {!!w.leaked?.length && (
+              <Badge
+                variant="outline"
+                className="text-destructive"
+                title="A remote has them: they need revoking"
+              >
+                {num(w.leaked.length)} credential
+                {w.leaked.length === 1 ? "" : "s"} pushed
+              </Badge>
+            )}
             {!!w.dropped?.files.length && (
               <Badge
                 variant="outline"
@@ -393,6 +432,7 @@ function WorktreeRow({
       </div>
       {open && (
         <div className="flex flex-col gap-2 border-t bg-muted/20 px-4 py-3 pl-14 text-xs">
+          {!!w.leaked?.length && <Leaked all={w.leaked} />}
           {w.dropped && <DroppedChanges d={w.dropped} />}
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
             <span>

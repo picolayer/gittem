@@ -352,7 +352,7 @@ A list of ideas for the product, sorted into issues. Each issue has the problem,
 | [#165](https://github.com/picolayer/gittem/issues/165) | **Sign-ins that last.** Agents keep access to the cloud, databases and other services on every machine, without a person signing in again on each. | 1, 2 | planned |
 | [#166](https://github.com/picolayer/gittem/issues/166) | **Reaching what's behind the VPN.** An agent reaches one named internal database or service through gittem, without the whole network being open to it. | 2 | planned |
 | [#167](https://github.com/picolayer/gittem/issues/167) | **Sign in with GitHub.** A team hub knows its people from the GitHub organization: who they are, their teams, and what they may see. | 2 | planned |
-| [#97](https://github.com/picolayer/gittem/issues/97) | **Credentials in a change.** Caught right after the edit, before it's committed. | 1 | planned |
+| [#97](https://github.com/picolayer/gittem/issues/97) | **Credentials in a change.** Caught right after the edit, before it's committed: [the check](../reference/checks.md#credentials-in-a-change). | 1 | built |
 | [#168](https://github.com/picolayer/gittem/issues/168) | **Secrets in history and messages.** gitleaks over the whole history, and over the notes, messages and pull request texts agents send. | 1 | planned |
 | [#169](https://github.com/picolayer/gittem/issues/169) | **Cloud checks.** Prowler's findings about the cloud account, next to the code that made each resource. | 2 | planned |
 | [#170](https://github.com/picolayer/gittem/issues/170) | **Limits made for agents.** A hub and gittem cloud that take the traffic of many agents: subscribe instead of asking, a fair share for each, and answers that say when to come back. | 2, 3 | planned |

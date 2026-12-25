@@ -467,3 +467,24 @@ fn what_was_resolved_and_comes_back_is_news() {
     b.update(disk("low"), 2000);
     assert_eq!(only(&b).state(), State::Done, "more room than before");
 }
+
+#[test]
+fn a_pushed_credential_asks_to_be_revoked() {
+    let (hub, p, d) = hub_with_project();
+    let leak = crate::credentials::Found {
+        path: "shop/mail.py".into(),
+        line: None,
+        what: "a SendGrid key".into(),
+        starts: Some("SG.x".into()),
+        sure: true,
+        commit: Some("c1".into()),
+        pushed: Some("origin/mail".into()),
+    };
+    let w = Worktree { leaked: vec![leak], ..tree("/work/a", "mail") };
+    hub.worktrees.lock().unwrap().insert(p, vec![w, tree("/work/b", "prices")]);
+    let f = collect::collect(&hub, now_ms()).needs;
+    assert_eq!((f.len(), f[0].priority, &f[0].branches[..]), (1, Priority::Urgent, &["mail".to_string()][..]));
+    assert_eq!(f[0].title, "Revoke a credential that was pushed to origin/mail");
+    assert!(f[0].detail.starts_with("a SendGrid key (SG.x…) in shop/mail.py"), "{}", f[0].detail);
+    let _ = std::fs::remove_dir_all(&d);
+}

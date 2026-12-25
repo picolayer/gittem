@@ -52,9 +52,10 @@ pub const KINDS: &[&str] = &[
     "change_together",
     "code",
     "contract_breaks",
+    "credentials",
 ];
 const MAX_VIOLATIONS: usize = 200;
-const MAX_FILE_BYTES: u64 = 2_000_000;
+pub const MAX_FILE_BYTES: u64 = 2_000_000;
 const ALLOW_MARKER: &str = "gittem-allow:";
 
 // ---------------------------------------------------------------------------------------------
@@ -77,6 +78,8 @@ pub enum Kind {
     /// Contracts the change breaks. gittem adds it by itself; written in the file, it sets the
     /// severity and leaves paths out.
     ContractBreaks,
+    /// Credentials the change adds. gittem adds it by itself too, with the same use of an entry.
+    Credentials,
     /// gittem's own: generated files edited by hand. Not written in the checks file.
     Generated,
 }
@@ -96,6 +99,7 @@ impl Kind {
             "change_together" => Kind::ChangeTogether,
             "code" => Kind::Code,
             "contract_breaks" => Kind::ContractBreaks,
+            "credentials" => Kind::Credentials,
             _ => return None,
         })
     }
@@ -138,6 +142,7 @@ enum Spec {
     ChangeTogether(together::Together),
     Code(code::Code),
     ContractBreaks,
+    Credentials,
 }
 
 enum ModPat {
@@ -383,17 +388,54 @@ pub struct CheckReport {
     pub contracts: Vec<crate::breaking::Change>,
 }
 
-pub fn run(root: &Path, mode: Mode, base: Option<&str>) -> anyhow::Result<CheckReport> {
-    run_with(root, mode, base, None)
+/// Whether one of these lines has a `gittem-allow:` for check `id`, or for all.
+pub fn allowed(lines: &str, id: &str) -> bool {
+    let ids = [id].into();
+    lines.lines().any(|l| files::allows(l, &ids, id).is_some())
 }
 
-/// `body`: the description of the change's pull request, for the rules that ask for a section.
-pub fn run_with(root: &Path, mode: Mode, base: Option<&str>, body: Option<&str>) -> anyhow::Result<CheckReport> {
+/// As the hub runs them, by itself and for the pages: it doesn't open the secrets store, whose key
+/// the system may ask a person for.
+pub fn run(root: &Path, mode: Mode, base: Option<&str>) -> anyhow::Result<CheckReport> {
+    all(root, mode, base, &Asked::default())
+}
+
+/// What a command asks for besides the change.
+#[derive(Default)]
+pub struct Asked<'a> {
+    /// The description of the change's pull request, for the rules that ask for a section.
+    pub body: Option<&'a str>,
+    /// Only the check with this id.
+    pub only: Option<&'a str>,
+    /// Look for the values of the project's secrets too.
+    pub store: bool,
+}
+
+pub fn run_with(root: &Path, mode: Mode, base: Option<&str>, asked: &Asked) -> anyhow::Result<CheckReport> {
+    all(root, mode, base, asked)
+}
+
+fn all(root: &Path, mode: Mode, base: Option<&str>, asked: &Asked) -> anyhow::Result<CheckReport> {
     let root = root.canonicalize()?;
-    let cfg = load(&root);
-    let mut report = run_config(&root, &cfg, mode, base, body);
-    generated::add(&root, &mut report, base);
-    let own = cfg.checks.iter().find(|c| c.kind == Kind::ContractBreaks);
-    crate::breaking::check::add(&root, &mut report, |p| own.is_none_or(|c| c.applies_to(p)));
+    let mut cfg = load(&root);
+    let wanted = |id: &str| asked.only.is_none_or(|o| o == id);
+    cfg.checks.retain(|c| wanted(&c.id));
+    let mut report = run_config(&root, &cfg, mode, base, asked.body);
+    // Fills in the change for the ones after it.
+    generated::add(&root, &mut report, base, wanted(generated::ID));
+    let own = |k: Kind| cfg.checks.iter().find(|c| c.kind == k);
+    if wanted(crate::breaking::check::ID) || own(Kind::ContractBreaks).is_some() {
+        let own = own(Kind::ContractBreaks);
+        crate::breaking::check::add(&root, &mut report, |p| own.is_none_or(|c| c.applies_to(p)));
+    }
+    if wanted(crate::credentials::check::ID) || own(Kind::Credentials).is_some() {
+        crate::credentials::check::add(&root, &mut report, asked.store);
+    }
+    if let Some(id) = asked.only
+        && !report.checks.iter().any(|c| c.def.id == id)
+        && ![generated::ID, crate::breaking::check::ID, crate::credentials::check::ID].contains(&id)
+    {
+        anyhow::bail!("no check `{id}` in {}", cfg.path);
+    }
     Ok(report)
 }

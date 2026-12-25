@@ -618,6 +618,7 @@ gm check [OPTIONS]
 | `--repo <PATH>` | Repository to check (default `.`) |
 | `--base <REV>` | Base revision for the change (default: `base:` in the file, else [the base branch](#the-base-branch)) |
 | `--all` | Check the whole tree instead of only the change |
+| `--only <ID>` | Only the check with this id, e.g. [`credentials`](checks.md#credentials-in-a-change) |
 | `--message-file <FILE>` | Check one commit message (`-` reads standard input) against the `commit_message` checks instead: the `commit-msg` git hook runs `gm check --message-file "$1"` |
 | `--body-file <FILE>` | The pull request's description (`-` reads standard input), for rules that ask for a [section in it](checks.md#what-a-change-brings-along) |
 | `--record <ID>` | Write today's violations of this check to `.gittem/known/ID.txt`, a count per file: from then on only new ones fail (see [known violations](checks.md#known-violations)). `contract-breaks`: accept the change's [breaks of contracts](checks.md#breaking-changes-to-contracts), against `--base` when it's given |

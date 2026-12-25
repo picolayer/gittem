@@ -6,9 +6,9 @@ use std::time::Instant;
 
 use super::{CheckDef, CheckReport, CheckResult, Kind, MAX_VIOLATIONS, Mode, Violation, changed_files, resolve_base};
 
-const ID: &str = "generated-files";
+pub(super) const ID: &str = "generated-files";
 
-pub(super) fn add(root: &Path, r: &mut CheckReport, base: Option<&str>) {
+pub(super) fn add(root: &Path, r: &mut CheckReport, base: Option<&str>, wanted: bool) {
     if r.mode != Mode::Change {
         return;
     }
@@ -23,6 +23,9 @@ pub(super) fn add(root: &Path, r: &mut CheckReport, base: Option<&str>) {
             c
         }
     };
+    if !wanted {
+        return;
+    }
     let edits = match crate::generate::edited::edited(root, &changed) {
         Ok(e) => e,
         Err(e) => return r.notes.push(format!("generated files weren't checked: {e}")),

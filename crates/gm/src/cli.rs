@@ -295,6 +295,9 @@ pub(super) enum Cmd {
         /// Check the whole tree instead of only the change.
         #[arg(long)]
         all: bool,
+        /// Only the check with this id, e.g. `credentials`.
+        #[arg(long, value_name = "ID", conflicts_with_all = ["message_file", "record"])]
+        only: Option<String>,
         /// Check one commit message against the `commit_message` checks instead: the
         /// `commit-msg` git hook runs `gm check --message-file "$1"`.
         #[arg(long, value_name = "FILE", conflicts_with = "all")]

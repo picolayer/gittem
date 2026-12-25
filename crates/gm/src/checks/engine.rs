@@ -259,8 +259,8 @@ pub fn run_config(root: &Path, cfg: &Config, mode: Mode, base: Option<&str>, bod
                         "`gm verify` runs command checks, with CI's steps; `gm check` doesn't run commands".into(),
                     );
                 }
-                // `breaking::check` fills it in for a change.
-                Spec::ContractBreaks => {
+                // `breaking::check` and `credentials::check` fill them in for a change.
+                Spec::ContractBreaks | Spec::Credentials => {
                     if mode == Mode::Tree {
                         res.status = "skipped".into();
                         res.note = Some("looks at a change, against a base".into());

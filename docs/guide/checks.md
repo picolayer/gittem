@@ -334,6 +334,20 @@ An API client, protobuf code or database models are written by a generator, from
 
 Agents have the MCP tool `generate`. One that tries to edit a file marked "do not edit" is told which generator writes it. In the GUI, **Agent context → Checks** lists the generators in order, with what each reads and writes and whether it has to run.
 
+## Credentials in a change
+
+A token pasted into a file to try something out is easy to commit and costly once it's pushed. gittem reads the lines a change adds for tokens, keys and passwords, and the agent that added one hears so right after the edit, before there is a commit:
+
+```text
+$ gm check
+  FAIL  credentials  A change adds no credentials  (1 violation)
+        shop/mail.py:12  a SendGrid key, starting `SG.x`
+```
+
+Nothing needs to be set up. The value itself is never shown. `gm verify` and the MCP tool `check_changes` report it as well, and with `gm check` in the [pre-commit hook](../reference/cli.md#gm-check) the commit is refused. If a branch with one was pushed, the [inbox](inbox.md) asks you to revoke it, since taking it out of the code no longer helps.
+
+For a value that's made up, write `gittem-allow: credentials <why>` on the line or above it. If the repository has a `.gitleaks.toml`, its rules and allowlists apply. What is found, what only warns and what isn't covered is in the [reference](../reference/checks.md#credentials-in-a-change).
+
 ## Breaking changes to contracts
 
 An API, a schema or an event has users the author of a change doesn't see. When a change breaks one, the agent that makes hears so right after the edit and again before it finishes, with who is affected and how to make the change without breaking them:

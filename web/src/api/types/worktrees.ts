@@ -48,6 +48,15 @@ export interface Worktree {
     }[]
     not_checked?: string
   }
+  /** Credentials in its commits that a remote has, without their values. */
+  leaked?: {
+    path: string
+    line: number | null
+    what: string
+    starts: string | null
+    commit: string | null
+    pushed: string | null
+  }[]
   checked_at: number
   error: string | null
 }

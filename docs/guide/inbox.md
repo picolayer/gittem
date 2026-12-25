@@ -15,6 +15,7 @@ One list, over all your projects, of what waits for a person, with the most urge
 |---|---|---|
 | **Now** | An agent waits for you to [allow a secret](secrets.md) or a call of [an extension's tool](extensions.md) | You allow or refuse it, or the agent stops waiting |
 | **Now** | A [local service](local-services.md) you started died, and gittem isn't starting it again | It runs again, or you stop it |
+| **Now** | A branch was pushed with a [credential](checks.md#credentials-in-a-change) in its commits | You revoke it and mark this done, or no remote branch has the commit any more |
 | **Now** | A machine is almost out of disk space (less than 5% and 10 GB) | There is room again |
 | **Soon** | CI failed on your pull request, or on a branch you pushed | A run of the branch passes, or the pull request closes |
 | **Soon** | Changes are requested on your pull request, or a review thread waits for your answer | The review changes, or you push |

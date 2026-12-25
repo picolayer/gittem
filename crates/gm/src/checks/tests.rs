@@ -469,7 +469,7 @@ fn a_change_brings_along_what_its_rules_ask() {
     r.git(&["commit", "-q", "-m", "init"]);
     r.git(&["checkout", "-q", "-b", "work"]);
     let states = |body: Option<&str>| {
-        let rep = run_with(&r.0, Mode::Change, None, body).unwrap();
+        let rep = run_with(&r.0, Mode::Change, None, &Asked { body, ..Default::default() }).unwrap();
         rep.checks.iter().map(|c| c.status.clone()).collect::<Vec<_>>()
     };
     let quiet = vec!["pass"; 4];

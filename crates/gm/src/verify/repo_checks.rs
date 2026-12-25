@@ -13,11 +13,14 @@ const CHECKS: &str = crate::config::FILE;
 /// The check that generated files are what their generators write.
 const GENERATED: &str = "generated files";
 
+/// The check for credentials in the change.
+const CREDENTIALS: &str = "credentials";
+
 /// The step's script, where `gm` is the one running: another on PATH may be older, or missing.
 pub(super) fn script(s: &Step) -> String {
     let run = s.command.clone().unwrap_or_default();
     match std::env::current_exe() {
-        Ok(exe) if s.workflow == GENERATED => {
+        Ok(exe) if s.workflow == GENERATED || s.workflow == CREDENTIALS => {
             format!("gm() {{ {} \"$@\"; }}\n{run}", crate::impact::shell_quote(&exe.to_string_lossy()))
         }
         _ => run,
@@ -26,7 +29,10 @@ pub(super) fn script(s: &Step) -> String {
 
 /// Whether a step is one of the repository's own checks rather than a CI job's.
 pub(super) fn is_own(s: &Step) -> bool {
-    s.workflow == CHECKS || s.workflow == GENERATED || s.workflow.starts_with(".pre-commit-config")
+    s.workflow == CHECKS
+        || s.workflow == GENERATED
+        || s.workflow == CREDENTIALS
+        || s.workflow.starts_with(".pre-commit-config")
 }
 
 pub(super) fn add(root: &Path, changes: &[filters::Change], plan: &mut Plan) {
@@ -64,6 +70,14 @@ pub(super) fn add(root: &Path, changes: &[filters::Change], plan: &mut Plan) {
         let mut s = step(GENERATED, GENERATED, "generated files are up to date", format!("gm generate --check{base}"));
         s.note = Some(format!("the change reaches {}", touched.join(", ")));
         plan.steps.push(s);
+    }
+
+    // Only when it would fail: the change is read either way, and a step that passes says nothing.
+    if let Some(base) = &plan.base_sha
+        && let Some(id) = crate::credentials::check::fails(root, base)
+    {
+        let run = format!("gm check --only {} --base {base}", crate::impact::shell_quote(&id));
+        plan.steps.push(step(CREDENTIALS, CREDENTIALS, "no credentials in the change", run));
     }
 
     let Some(file) = [".pre-commit-config.yaml", ".pre-commit-config.yml"].into_iter().find(|f| root.join(f).is_file())

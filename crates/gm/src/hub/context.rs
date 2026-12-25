@@ -40,6 +40,7 @@ mod why;
 mod change;
 mod compacted;
 mod contracts;
+mod credentials;
 pub(crate) mod elsewhere;
 mod failed;
 mod feedback;
@@ -633,6 +634,7 @@ fn answer_now(hub: &Hub, req: &Request) -> Answer {
                 edited(hub, &idx, &root, rel, &req.symbols, &mut items);
                 removed::removed(hub, &p, &idx, &root, rel, &mut items);
                 contracts::broken(&root, std::slice::from_ref(rel), &mut items);
+                credentials::added(&root, std::slice::from_ref(rel), &mut items);
                 overlap::in_flight(hub, &p, &root, std::slice::from_ref(rel), &mut items);
                 overlap::teammates(hub, &p, std::slice::from_ref(rel), &mut items);
                 overlap::twins(hub, &p, &root, Some(std::slice::from_ref(rel)), &mut items);
@@ -748,6 +750,7 @@ fn changed(here: Here, rels: &[String], items: &mut Vec<Item>) {
         removed::removed(hub, p, idx, root, rel, items);
     }
     contracts::broken(root, rels, items);
+    credentials::added(root, rels, items);
     overlap::in_flight(hub, p, root, rels, items);
     overlap::teammates(hub, p, rels, items);
     overlap::twins(hub, p, root, Some(rels), items);

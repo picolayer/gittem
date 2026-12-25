@@ -85,6 +85,12 @@ impl Redactor {
         out
     }
 
+    /// The first secret whose value is in `t`, by name, with the text it was found as.
+    pub fn find<'a>(&'a self, t: &str) -> Option<(&'a str, String)> {
+        let m = self.ac.as_ref()?.find(t)?;
+        Some((&self.pats[m.pattern().as_usize()].1, t.get(m.range())?.to_string()))
+    }
+
     pub fn text(&self, t: &str) -> String {
         String::from_utf8_lossy(&self.take(&mut t.as_bytes().to_vec(), true)).into_owned()
     }
@@ -320,6 +326,8 @@ mod tests {
     #[test]
     fn encoded_values_are_found_across_reads() {
         let r = redactor(&[("API_KEY", VALUE)]);
+        assert_eq!(r.find(&format!("k = '{VALUE}'")), Some(("API_KEY", VALUE.to_string())));
+        assert_eq!(r.find("k = 'API_KEY'"), None);
         let hex = crate::text::hex(VALUE.as_bytes());
         let mut forms = vec![
             VALUE.to_string(),

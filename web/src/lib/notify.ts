@@ -14,6 +14,7 @@ const AT_ONCE = 3
 const SAYS: Partial<Record<InboxItem["kind"], string>> = {
   secret_approval: "An agent is waiting for your approval",
   service_died: "A local service stopped working",
+  credential: "A credential was pushed and needs revoking",
   disk: "A machine is almost out of disk space",
 }
 

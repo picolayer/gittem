@@ -201,6 +201,11 @@ fn no_values(root: &Path, stages: &[String], cmd: &[String]) -> String {
     without(cmd, &hiding(root, stages))
 }
 
+/// What finds the values of each stage kept for this repository. Empty when it keeps none.
+pub fn stored_values(root: &Path) -> Vec<Redactor> {
+    stored_stages(root).iter().filter_map(|s| Some(Redactor::new(&read_items(root, s).ok()?))).collect()
+}
+
 /// What takes the values of these stages out of a text.
 fn hiding(root: &Path, stages: &[String]) -> impl Fn(&str) -> String + use<> {
     let all: Vec<Redactor> = stages.iter().map(|s| Redactor::new(&read_items(root, s).unwrap_or_default())).collect();
