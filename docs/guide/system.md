@@ -76,8 +76,21 @@ More memory than the projects need makes nothing faster; it only saves loading u
 
 - **`auto`**, the default, is an eighth of the machine's memory, 512 MB at least and 1 GB at most.
 - Each machine that runs a hub has its own setting.
-- It covers the hub's own process. Nodes and MCP servers take little. Checkers, language servers, builds and services aren't counted.
+- It covers the hub's own process. Nodes and MCP servers take little. Checkers and language servers have a [limit of their own](../reference/environment.md), an eighth of the machine's memory by default. Builds and services have none.
 - While an index is being built the hub can go over for a moment.
+
+### What took the memory
+
+The same page shows the hub together with everything it started, now and when it took the most on each of the last 14 days:
+
+| Column | What it counts |
+|---|---|
+| **Hub** | The hub's own process, which the setting above is about |
+| **Checkers** | Type checkers, linters and language servers |
+| **Commands** | Everything else the hub started: git, builds, tests, jobs |
+| **Cache** | Files the system keeps in memory for them, and gives up when other programs need the room. Shown for a hub that runs as a service of its own on Linux |
+
+Under each row are the time of the peak and the largest programs then, never their arguments. The hub looks every 10 seconds while a checker runs and every 30 seconds otherwise, so a shorter peak can be missed. On Linux, `systemctl status` shows a higher figure than **Total**: it includes the file cache.
 
 **Agent and CLI:** MCP `resources` with action `memory` (to read). CLI `gm resources memory`. API: `GET` and `PUT /api/memory`.
 

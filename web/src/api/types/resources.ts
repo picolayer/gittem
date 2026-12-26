@@ -74,6 +74,26 @@ export interface ProjectMemory {
   unused_ms: number
 }
 
+/** Memory by what holds it, at a moment (`at`, ms). */
+export interface MemoryParts {
+  at: number
+  hub_mb: number
+  /** Type checkers, linters and language servers. */
+  checkers_mb: number
+  /** Everything else the hub started: git, builds, tests, jobs. */
+  commands_mb: number
+  programs: { name: string; count: number; mb: number }[]
+}
+
+/** The hub with all it started. */
+export interface MemoryProfile {
+  now: MemoryParts
+  /** Files the system keeps in memory for it; null where that isn't known. */
+  cache_mb: number | null
+  /** The latest day first. */
+  days: { peak: MemoryParts; hub_mb: number; cache_mb: number | null }[]
+}
+
 /** What the hub may take of its machine's memory (`gm resources memory`). */
 export interface HubMemory {
   /** `auto`, a size (`2 GB`) or a part of the machine's memory (`10%`). */
@@ -84,6 +104,8 @@ export interface HubMemory {
   /** It needs more than it may use, with nothing left to give up. */
   over: boolean
   projects: ProjectMemory[]
+  /** Null until the hub first looked, and from an older hub. */
+  all?: MemoryProfile | null
   error: string | null
   text: string
 }

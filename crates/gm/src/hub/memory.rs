@@ -11,6 +11,7 @@
 //! On Linux it is asked to when the process has grown, and every few minutes after that, since
 //! what was in use at a peak is freed later, when the process no longer grows.
 
+mod profile;
 mod system;
 pub use system::{start, total as machine};
 
@@ -107,6 +108,8 @@ pub struct MemoryView {
     /// It takes more than it may, and there is nothing left to give up.
     pub over: bool,
     pub projects: Vec<ProjectMemory>,
+    /// With all the hub started, now and at the most of each day; None before the first look.
+    pub all: Option<profile::Profiled>,
     /// What is wrong with the setting; `auto` counts until it is fixed.
     pub error: Option<String>,
 }
@@ -125,6 +128,7 @@ struct State {
 /// Keeps the hub to its allowance.
 #[derive(Default)]
 pub struct Memory {
+    pub profile: profile::Profile,
     state: Mutex<State>,
     ask: Condvar,
 }
@@ -173,6 +177,9 @@ impl Memory {
             };
             out.push_str(&format!("  {}: {how}\n", p.name));
         }
+        if let Some(p) = &v.all {
+            out.push_str(&profile::text(p));
+        }
         out
     }
 
@@ -197,6 +204,7 @@ impl Memory {
             over,
             setting: a.setting,
             projects: projects.iter().map(of).collect(),
+            all: self.profile.view(),
             error,
         }
     }

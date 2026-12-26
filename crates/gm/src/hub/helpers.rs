@@ -179,6 +179,7 @@ pub fn spawn(hub: SharedHub) {
             sys.refresh_memory();
             sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory());
             let sizes = with_children(&sys, &pids);
+            hub.memory.profile.record(&sys, &sizes);
             let (mut by, mut loose) = (HashMap::new(), 0);
             for h in &held {
                 *by.entry(h.who.clone()).or_insert(0) += sizes[&h.pid];

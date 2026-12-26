@@ -1,9 +1,14 @@
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import { toast } from "sonner"
 
 import { api } from "@/api/client"
 import { useHub } from "@/api/store"
-import type { HubMemory, ProjectMemory } from "@/api/types"
+import type {
+  HubMemory,
+  MemoryParts,
+  MemoryProfile,
+  ProjectMemory,
+} from "@/api/types"
 import { useApi } from "@/api/use-api"
 import { Button } from "@/components/ui/button"
 import {
@@ -102,6 +107,94 @@ function Setting({
   )
 }
 
+const total = (p: MemoryParts) => p.hub_mb + p.checkers_mb + p.commands_mb
+
+const programs = (p: MemoryParts) =>
+  p.programs
+    .map((x) => `${x.count > 1 ? `${x.count} × ` : ""}${x.name} ${mem(x.mb)}`)
+    .join(", ")
+
+/** The hub with all it started: now, and at the most of each day. */
+function Everything({ all }: { all: MemoryProfile }) {
+  const rows = [
+    { key: "now", when: "Now", time: "", at: all.now, cache: all.cache_mb },
+    ...all.days.map((d) => ({
+      key: String(d.peak.at),
+      when: new Date(d.peak.at).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+      }),
+      time: new Date(d.peak.at).toLocaleTimeString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+      at: d.peak,
+      cache: d.cache_mb,
+    })),
+  ]
+  const cached = rows.some((r) => r.cache !== null)
+  return (
+    <div className="flex flex-col gap-1.5 border-t pt-3">
+      <p className="text-xs font-medium">With everything the hub started</p>
+      <p className="text-xs text-muted-foreground">
+        Now, and when it took the most each day.
+        {cached &&
+          " File cache is given back when other programs need the memory."}
+      </p>
+      <div className="max-h-64 overflow-auto">
+        <table className="w-full text-xs tabular-nums">
+          <thead className="text-left text-muted-foreground">
+            <tr>
+              <th className="py-1 font-normal">When</th>
+              <th className="py-1 pl-2 text-right font-normal">Total</th>
+              <th className="py-1 pl-2 text-right font-normal">Hub</th>
+              <th className="py-1 pl-2 text-right font-normal">Checkers</th>
+              <th className="py-1 pl-2 text-right font-normal">Commands</th>
+              {cached && (
+                <th className="py-1 pl-2 text-right font-normal">Cache</th>
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <Fragment key={r.key}>
+                <tr className="border-t">
+                  <td className="pt-1 whitespace-nowrap">{r.when}</td>
+                  <td className="py-1 pl-2 text-right font-medium whitespace-nowrap">
+                    {mem(total(r.at))}
+                  </td>
+                  {[r.at.hub_mb, r.at.checkers_mb, r.at.commands_mb].map(
+                    (mb, i) => (
+                      <td
+                        key={i}
+                        className="py-1 pl-2 text-right whitespace-nowrap"
+                      >
+                        {mem(mb)}
+                      </td>
+                    )
+                  )}
+                  {cached && (
+                    <td className="py-1 pl-2 text-right whitespace-nowrap">
+                      {r.cache === null ? "" : mem(r.cache)}
+                    </td>
+                  )}
+                </tr>
+                {(r.time || r.at.programs.length > 0) && (
+                  <tr>
+                    <td colSpan={6} className="pb-1.5 text-muted-foreground">
+                      {[r.time, programs(r.at)].filter(Boolean).join(" · ")}
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 /** How much of its machine's memory the hub may take, and how it keeps to it. */
 export function MemoryCard() {
   const changed = useHub((s) => s.resourcesVersion)
@@ -171,6 +264,7 @@ export function MemoryCard() {
                 </li>
               ))}
             </ul>
+            {m.all && <Everything all={m.all} />}
           </>
         ) : error ? (
           <p className="text-xs text-destructive">{error}</p>
