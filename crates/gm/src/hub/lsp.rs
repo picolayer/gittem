@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -17,6 +18,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::helpers::Who;
 use super::state::SharedHub;
 
 const IDLE: Duration = Duration::from_secs(10 * 60);
@@ -89,12 +91,22 @@ struct Server {
     opened: std::collections::HashSet<PathBuf>,
 }
 
+/// A server ends with the last use of it, whether it was stopped, failed to start, or was given up
+/// while it started or answered.
+impl Drop for Server {
+    fn drop(&mut self) {
+        super::helpers::stop(&mut self.child);
+    }
+}
+
 struct Slot {
     server: Mutex<Option<Server>>,
     /// Set while starting (initialize can take a while on a big project).
     ready: Mutex<bool>,
     last_used: Mutex<Instant>,
     failed: Mutex<Option<String>>,
+    /// Its process, from the start on; 0 before. `server` is locked while it answers.
+    pid: AtomicU32,
 }
 
 #[derive(Default)]
@@ -121,9 +133,7 @@ impl Servers {
 
     pub fn stop_all(&self) {
         for (_, s) in self.slots.lock().unwrap().drain() {
-            if let Some(mut srv) = s.server.lock().unwrap().take() {
-                super::helpers::stop(&mut srv.child);
-            }
+            drop(s.server.lock().unwrap().take());
         }
     }
 
@@ -132,31 +142,40 @@ impl Servers {
         self.stop_where(|s| s.last_used.lock().unwrap().elapsed() > IDLE);
     }
 
-    pub fn stop_pid(&self, pid: u32) {
+    /// Whether it was one of these, and stopped.
+    pub fn stop_pid(&self, pid: u32) -> bool {
         // A server answering a question now holds its lock: it stays until the next look.
-        self.stop_where(|s| s.server.try_lock().is_ok_and(|x| x.as_ref().is_some_and(|x| x.child.id() == pid)));
+        self.stop_where(|s| s.server.try_lock().is_ok_and(|x| x.as_ref().is_some_and(|x| x.child.id() == pid)))
     }
 
-    fn stop_where(&self, stop: impl Fn(&Slot) -> bool) {
+    /// Stop the server of a folder, unless it is answering.
+    pub fn stop_unit(&self, root: &Path, unit: &Path) {
+        let slot = self.slots.lock().unwrap().get(&(root.to_path_buf(), unit.to_path_buf())).cloned();
+        if let Some(slot) = slot {
+            self.stop_where(|s| std::ptr::eq(s, &*slot) && s.server.try_lock().is_ok_and(|x| x.is_some()));
+        }
+    }
+
+    fn stop_where(&self, stop: impl Fn(&Slot) -> bool) -> bool {
         let gone: Vec<Arc<Slot>> = self.slots.lock().unwrap().extract_if(|_, s| stop(s)).map(|(_, s)| s).collect();
         if gone.is_empty() {
-            return;
+            return false;
         }
-        for s in gone {
-            if let Some(mut srv) = s.server.lock().unwrap().take() {
-                super::helpers::stop(&mut srv.child);
-            }
-        }
+        drop(gone);
         self.record_pids();
+        true
     }
 
     pub fn helpers(&self) -> Vec<super::helpers::Helper> {
         let slots = self.slots.lock().unwrap();
-        let of = |s: &Arc<Slot>| {
-            let pid = s.server.try_lock().ok()?.as_ref()?.child.id();
-            Some(super::helpers::Helper { pid, idle: s.last_used.lock().unwrap().elapsed(), busy: false })
+        let of = |((root, unit), s): (&(PathBuf, PathBuf), &Arc<Slot>)| {
+            let pid = Some(s.pid.load(Relaxed)).filter(|p| *p > 0)?;
+            let who = Who::Server(root.clone(), unit.clone());
+            // Starting, or answering a question.
+            let busy = s.server.try_lock().map_or(true, |x| x.is_none());
+            Some(super::helpers::Helper { pid, who, idle: s.last_used.lock().unwrap().elapsed(), busy })
         };
-        slots.values().filter_map(of).collect()
+        slots.iter().filter_map(of).collect()
     }
 }
 
@@ -313,7 +332,7 @@ fn reader(stdout: impl Read + Send + 'static) -> Receiver<Option<Value>> {
 }
 
 impl Server {
-    fn start(root: &Path, unit: &Path, kind: Kind) -> Result<Server, String> {
+    fn start(root: &Path, unit: &Path, kind: Kind, pid: &AtomicU32) -> Result<Server, String> {
         let (bin, args) = locate_bin(root, unit, kind)
             .ok_or_else(|| format!("{} isn't installed for {}", kind.name(), unit.display()))?;
         let mut child = Command::new(&bin)
@@ -326,6 +345,7 @@ impl Server {
             .spawn()
             .map_err(|e| format!("{}: {e}", bin.display()))?;
         super::helpers::end_first(child.id());
+        pid.store(child.id(), Relaxed);
         let stdin = child.stdin.take().unwrap();
         let rx = reader(child.stdout.take().unwrap());
         let mut s = Server { child, stdin, rx, seq: 0, kind, opened: Default::default() };
@@ -654,6 +674,13 @@ fn column_of(file: &Path, line: usize, name: &str) -> Option<usize> {
     None
 }
 
+/// The name a server's size is remembered by: the same in each worktree of a repository.
+fn like(root: &Path, unit: &Path, kind: Kind) -> String {
+    let git = crate::git::read_trimmed(root, &["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    let repo = git.unwrap_or_else(|| root.display().to_string());
+    format!("{} {repo} {}", kind.name(), unit.strip_prefix(root).unwrap_or(unit).display())
+}
+
 /// A started server for `file`'s language and project, waiting up to `wait` for one that is
 /// starting, and `f` run on it. Err: (status, the server's kind, detail), status `unsupported`,
 /// `loading` or `error`. A server that fails is dropped, to be started again on the next question.
@@ -671,30 +698,30 @@ fn with_server<T>(
     let Some(unit) = unit_of(root, &full, kind) else {
         return Err(("unsupported", Some(kind), format!("no {} project for {file}", kind.name())));
     };
+    let who = Who::Server(root.to_path_buf(), unit.clone());
     let slot = {
         let mut slots = hub.lsp.slots.lock().unwrap();
         let key = (root.to_path_buf(), unit.clone());
         if !slots.contains_key(&key) {
             while slots.len() >= MAX_SERVERS {
                 let oldest = slots.iter().min_by_key(|(_, s)| *s.last_used.lock().unwrap()).map(|(k, _)| k.clone());
-                if let Some(k) = oldest
-                    && let Some(s) = slots.remove(&k)
-                    && let Some(mut srv) = s.server.lock().unwrap().take()
-                {
-                    super::helpers::stop(&mut srv.child);
-                }
+                // One that is answering ends when it is done.
+                oldest.and_then(|k| slots.remove(&k));
             }
             let slot = Arc::new(Slot {
                 server: Mutex::new(None),
                 ready: Mutex::new(false),
                 last_used: Mutex::new(Instant::now()),
                 failed: Mutex::new(None),
+                pid: AtomicU32::new(0),
             });
             slots.insert(key.clone(), slot.clone());
             let (s2, root2, unit2, hub2) = (slot, root.to_path_buf(), unit, hub.clone());
             std::thread::spawn(move || {
+                let who = Who::Server(root2.clone(), unit2.clone());
+                hub2.room.take(&hub2, &who, &like(&root2, &unit2, kind), true, &|| false);
                 let t = Instant::now();
-                match Server::start(&root2, &unit2, kind) {
+                match Server::start(&root2, &unit2, kind, &s2.pid) {
                     Ok(srv) => {
                         tracing::info!(
                             "language server: {} started for {} in {} ms",
@@ -708,11 +735,13 @@ fn with_server<T>(
                     }
                     Err(e) => *s2.failed.lock().unwrap() = Some(e),
                 }
+                hub2.room.done(&who, false);
             });
         }
         slots.get(&key).unwrap().clone()
     };
     *slot.last_used.lock().unwrap() = Instant::now();
+    hub.room.used(&who);
     let deadline = Instant::now() + wait;
     while !*slot.ready.lock().unwrap() {
         if let Some(e) = slot.failed.lock().unwrap().clone() {
@@ -734,7 +763,6 @@ fn with_server<T>(
             Err(("loading", Some(kind), format!("{} is still loading the project", kind.name())))
         }
         Err(e) => {
-            let _ = srv.child.kill();
             *guard = None;
             drop(guard);
             hub.lsp.slots.lock().unwrap().retain(|_, s| !Arc::ptr_eq(s, &slot));
@@ -851,5 +879,22 @@ pub fn rename(
         }
         Ok((kind, Err(refused))) => done("error", Some(kind), vec![], Some(refused)),
         Err((status, kind, detail)) => done(status, kind, vec![], Some(detail)),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_given_up_while_it_starts_ends() {
+        let mut child = Command::new("sleep").arg("60").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let (pid, stdin) = (child.id(), child.stdin.take().unwrap());
+        let rx = reader(child.stdout.take().unwrap());
+        // As when `initialize` fails, or its slot was given to another meanwhile.
+        drop(Server { child, stdin, rx, seq: 0, kind: Kind::Ty, opened: Default::default() });
+        let pid = i32::try_from(pid).unwrap();
+        // SAFETY: signal 0 only asks whether the process is there.
+        assert_eq!(unsafe { libc::kill(pid, 0) }, -1, "it still runs");
     }
 }

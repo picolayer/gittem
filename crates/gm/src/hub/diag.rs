@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use super::helpers::Who;
 use super::state::SharedHub;
 use crate::background::{self, Background, How};
 use crate::diagnostics::{Diag, Report};
@@ -134,44 +135,67 @@ impl Diags {
         self.runs.lock().unwrap().values().filter_map(|r| r.background.as_ref()).for_each(|b| b.hurry());
     }
 
-    fn background_pids(&self) -> Vec<u32> {
-        self.runs.lock().unwrap().values().filter_map(|r| r.background.as_ref()).flat_map(|b| b.pids()).collect()
+    /// What runs in the background and isn't resident, with the worktree it is for.
+    fn background_pids(&self) -> Vec<(PathBuf, u32)> {
+        let runs = self.runs.lock().unwrap();
+        let of = |(wt, r): (&PathBuf, &Run)| {
+            let pids = r.background.as_ref().map(|b| b.pids()).unwrap_or_default();
+            pids.into_iter().map(|p| (wt.clone(), p)).collect::<Vec<_>>()
+        };
+        runs.iter().flat_map(of).collect()
     }
 
-    pub fn stop_pid(&self, pid: u32, too_big: bool) {
-        if self.background_pids().contains(&pid) {
+    /// Stop the resident checkers of a worktree.
+    pub fn stop_worktree(&self, wt: &Path) {
+        let gone: Vec<Warm> = self.warm.lock().unwrap().extract_if(|(at, _), _| at == wt).map(|(_, w)| w).collect();
+        self.stop_these(gone);
+    }
+
+    /// Whether it was one of these, and stopped.
+    pub fn stop_pid(&self, pid: u32, too_big: bool) -> bool {
+        if self.background_pids().iter().any(|(_, p)| *p == pid) {
             background::end(pid);
-            return;
+            return true;
         }
         if too_big
             && let Some(k) = self.warm.lock().unwrap().iter().find(|(_, w)| w.child.id() == pid).map(|(k, _)| k.clone())
         {
             self.too_big.lock().unwrap().insert(k);
         }
-        self.stop_where(|w| w.child.id() == pid);
+        self.stop_where(|w| w.child.id() == pid)
     }
 
-    fn stop_where(&self, stop: impl Fn(&Warm) -> bool) {
+    fn stop_where(&self, stop: impl Fn(&Warm) -> bool) -> bool {
         let gone: Vec<Warm> = self.warm.lock().unwrap().extract_if(|_, w| stop(w)).map(|(_, w)| w).collect();
+        self.stop_these(gone)
+    }
+
+    fn stop_these(&self, gone: Vec<Warm>) -> bool {
         if gone.is_empty() {
-            return;
+            return false;
         }
         for mut w in gone {
             w.stop();
         }
         self.record_pids();
+        true
     }
 
     pub fn helpers(&self) -> Vec<super::helpers::Helper> {
         let warm = self.warm.lock().unwrap();
-        let of = |w: &Warm| {
+        let of = |((wt, _), w): (&(PathBuf, String), &Warm)| {
             let out = w.shared.0.lock().unwrap();
             let busy = !out.dead && (out.last.is_none() || out.current_start.is_some());
-            super::helpers::Helper { pid: w.child.id(), idle: w.last_used.elapsed(), busy }
+            super::helpers::Helper {
+                pid: w.child.id(),
+                who: Who::Checks(wt.clone()),
+                idle: w.last_used.elapsed(),
+                busy,
+            }
         };
-        let mut all: Vec<_> = warm.values().map(of).collect();
+        let mut all: Vec<_> = warm.iter().map(of).collect();
         // A check that runs to its end counts too; it stops only when the machine is low.
-        let run = |pid| super::helpers::Helper { pid, idle: Duration::ZERO, busy: true };
+        let run = |(wt, pid)| super::helpers::Helper { pid, who: Who::Checks(wt), idle: Duration::ZERO, busy: true };
         all.extend(self.background_pids().into_iter().map(run));
         all
     }
@@ -351,6 +375,7 @@ fn check(hub: &SharedHub, project: &str, wt: &Path, asked: bool) {
 }
 
 fn run_loop(hub: SharedHub, project: String, wt: PathBuf, mut asked: bool) {
+    let (who, like) = (Who::Checks(wt.clone()), format!("checks {project}"));
     loop {
         let background = Arc::new(Background::default());
         {
@@ -362,7 +387,12 @@ fn run_loop(hub: SharedHub, project: String, wt: PathBuf, mut asked: bool) {
             r.since = None;
         }
         // Someone who asks meanwhile doesn't wait for memory or a turn.
-        let why = if asked { None } else { wait_for_memory(&hub, &background) };
+        let why = if asked {
+            None
+        } else {
+            wait_for_memory(&hub, &background)
+                .or_else(|| hub.room.take(&hub, &who, &like, false, &|| background.over()))
+        };
         if let Some(why) = why {
             let mut st = hub.diag.state.lock().unwrap();
             let s = st.get_mut(&wt).unwrap();
@@ -397,8 +427,17 @@ fn run_loop(hub: SharedHub, project: String, wt: PathBuf, mut asked: bool) {
         };
         let state = fingerprint(&wt);
         let same = !asked && state.is_some() && state == last;
-        let background = (!asked).then_some(background);
-        let result = if same { Ok(None) } else { check_now(&hub, &project, &wt, background.as_deref()).map(Some) };
+        let result = if same {
+            Ok(None)
+        } else {
+            if asked {
+                // One in the background took its room before its turn.
+                hub.room.take(&hub, &who, &like, true, &|| false);
+            }
+            check_now(&hub, &project, &wt, (!asked).then_some(&*background)).map(Some)
+        };
+        let whole = result.as_ref().is_ok_and(|r| r.as_ref().is_some_and(|r| !stopped(r)));
+        hub.room.done(&who, whole);
         tracing::debug!("diagnostics: {} checked in {} ms", wt.display(), t0.elapsed().as_millis());
         {
             let mut n = hub.diag.running.lock().unwrap();

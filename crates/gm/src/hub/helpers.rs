@@ -3,7 +3,12 @@
 //! they stop soon after the last use, stay within a budget together, and give way when the machine
 //! runs low. On Linux the kernel is told to end them first.
 
+mod room;
+pub use room::{Room, Who};
+
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -12,6 +17,8 @@ use super::state::SharedHub;
 
 const GB: u64 = 1024 * 1024 * 1024;
 const EVERY: Duration = Duration::from_secs(10);
+/// With no helper running, a look at the processes comes once in this many turns.
+const ALONE: u32 = 3;
 
 /// What the helpers may hold together: an eighth of the machine's memory.
 fn budget(total: u64) -> u64 {
@@ -41,12 +48,33 @@ pub fn short_of_memory(others_running: bool) -> Option<String> {
     })
 }
 
-/// A running helper: its process, and how long since it was used.
+/// A running helper: its process, what it is for, and how long since it was used.
 pub struct Helper {
     pub pid: u32,
+    pub who: Who,
     pub idle: Duration,
     /// In the middle of a pass: it finishes first, unless the machine is low on memory.
     pub busy: bool,
+}
+
+/// Checks someone waits for, each with the folder it runs in.
+static ASKED: Mutex<Vec<(u32, PathBuf)>> = Mutex::new(Vec::new());
+
+/// Counts a check someone waits for, while it runs. It isn't stopped for memory, and leaves less
+/// to the others.
+pub struct Asked(u32);
+
+impl Asked {
+    pub fn new(pid: u32, dir: Option<&Path>) -> Asked {
+        ASKED.lock().unwrap().push((pid, dir.map(Path::to_path_buf).unwrap_or_default()));
+        Asked(pid)
+    }
+}
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        ASKED.lock().unwrap().retain(|(p, _)| *p != self.0);
+    }
 }
 
 fn list_file() -> std::path::PathBuf {
@@ -55,8 +83,7 @@ fn list_file() -> std::path::PathBuf {
 
 /// Keep the list of running helpers where a node on this machine finds it, to count them as
 /// gittem's. Written when it changes.
-fn publish(held: &[Helper], last: &mut Vec<u32>) {
-    let mut pids: Vec<u32> = held.iter().map(|h| h.pid).collect();
+fn publish(mut pids: Vec<u32>, last: &mut Vec<u32>) {
     pids.sort_unstable();
     if pids != *last {
         if let Ok(text) = serde_json::to_string(&pids) {
@@ -71,13 +98,16 @@ pub fn published() -> Vec<u32> {
     std::fs::read_to_string(list_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
+/// Stopping one that holds less frees nothing worth its next start.
+const SMALL: u64 = 64 * 1024 * 1024;
+
 /// Which helpers to stop so the rest fit `budget`: the longest unused first.
 fn over_budget(mut held: Vec<(Helper, u64)>, budget: u64) -> Vec<u32> {
     held.sort_by_key(|(h, _)| (!h.busy, h.idle));
     let mut sum = 0;
     let mut stop = Vec::new();
     for (h, bytes) in held {
-        if sum + bytes > budget && !(h.busy && budget > 0) {
+        if sum + bytes > budget && (budget == 0 || !h.busy && bytes >= SMALL) {
             stop.push(h.pid);
         } else {
             sum += bytes;
@@ -125,33 +155,60 @@ pub fn stop(child: &mut std::process::Child) {
 
 pub fn spawn(hub: SharedHub) {
     let run = move || {
-        let mut last = published();
+        let (mut last, mut turn) = (published(), 0u32);
         loop {
-            std::thread::sleep(EVERY);
+            // Looks sooner at what it knows nothing of: most checks take seconds.
+            for _ in 0..EVERY.as_secs() {
+                std::thread::sleep(Duration::from_secs(1));
+                if hub.room.learns() {
+                    break;
+                }
+            }
             hub.diag.stop_idle();
             hub.lsp.stop_idle();
             let held: Vec<Helper> = hub.diag.helpers().into_iter().chain(hub.lsp.helpers()).collect();
-            publish(&held, &mut last);
-            if held.is_empty() {
+            let asked = ASKED.lock().unwrap().clone();
+            let pids: Vec<u32> = held.iter().map(|h| h.pid).chain(asked.iter().map(|(p, _)| *p)).collect();
+            publish(pids.clone(), &mut last);
+            turn += 1;
+            // With nothing to limit, only the record of what gittem takes needs a look.
+            if pids.is_empty() && hub.room.is_empty() && !turn.is_multiple_of(ALONE) {
                 continue;
             }
             let Ok(mut sys) = System::new() else { continue };
             sys.refresh_memory();
             sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory());
-            let total = sys.total_memory();
-            let limit = if low(sys.available_memory(), total, false) { 0 } else { budget(total) };
-            let pids: Vec<u32> = held.iter().map(|h| h.pid).collect();
             let sizes = with_children(&sys, &pids);
+            let (mut by, mut loose) = (HashMap::new(), 0);
+            for h in &held {
+                *by.entry(h.who.clone()).or_insert(0) += sizes[&h.pid];
+            }
+            for (pid, dir) in &asked {
+                match hub.room.at(dir) {
+                    Some(w) => *by.entry(w).or_insert(0) += sizes[pid],
+                    None => loose += sizes[pid],
+                }
+            }
+            hub.room.measured(&by, loose);
+            if held.is_empty() {
+                continue;
+            }
+            let total = sys.total_memory();
+            // What someone waits for goes on, and the others get what it leaves; 0 stops them all.
+            let theirs: u64 = asked.iter().map(|(p, _)| sizes[p]).sum();
+            let low = low(sys.available_memory(), total, false);
+            let limit = if low { 0 } else { budget(total).saturating_sub(theirs).max(1) };
             let sized = held.into_iter().map(|h| (sizes[&h.pid], h)).map(|(b, h)| (h, b)).collect();
             for pid in over_budget(sized, limit) {
-                tracing::info!(
-                    "stopped a checker or language server holding {} MB: {}",
-                    sizes[&pid] / 1024 / 1024,
-                    if limit == 0 { "the machine is low on memory" } else { "over the memory budget" }
-                );
                 // Alone over the budget: starting it again would only repeat this.
-                hub.diag.stop_pid(pid, limit > 0 && sizes[&pid] > limit);
-                hub.lsp.stop_pid(pid);
+                let too_big = !low && sizes[&pid] > budget(total);
+                if hub.diag.stop_pid(pid, too_big) || hub.lsp.stop_pid(pid) {
+                    tracing::info!(
+                        "stopped a checker or language server holding {} MB: {}",
+                        sizes[&pid] / 1024 / 1024,
+                        if low { "the machine is low on memory" } else { "over the memory budget" }
+                    );
+                }
             }
         }
     };
@@ -163,7 +220,7 @@ mod tests {
     use super::*;
 
     fn helper(pid: u32, idle: u64, gb: u64) -> (Helper, u64) {
-        (Helper { pid, idle: Duration::from_secs(idle), busy: false }, gb * GB)
+        (Helper { pid, who: Who::Checks("/shop".into()), idle: Duration::from_secs(idle), busy: false }, gb * GB)
     }
 
     #[test]
@@ -174,6 +231,9 @@ mod tests {
         assert_eq!(over_budget(vec![helper(1, 1, 9), helper(2, 60, 1)], 8 * GB), [1]);
         let busy = || (Helper { busy: true, ..helper(1, 1, 9).0 }, 9 * GB);
         assert_eq!(over_budget(vec![busy(), helper(2, 0, 1)], 8 * GB), [2]);
+        let small = || (helper(3, 60, 0).0, 20 << 20);
+        assert!(over_budget(vec![busy(), small()], 8 * GB).is_empty(), "it would free nothing");
+        assert_eq!(over_budget(vec![small()], 0), [3]);
         assert_eq!(over_budget(vec![busy()], 0), [1]);
         assert_eq!(over_budget(vec![helper(1, 1, 1)], 0), [1]);
     }

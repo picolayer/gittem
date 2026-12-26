@@ -230,6 +230,8 @@ pub struct Hub {
     pub cache: super::cache::Cache,
     pub diag: super::diag::Diags,
     pub lsp: super::lsp::Servers,
+    /// Room in memory for the two above.
+    pub room: super::helpers::Room,
     pub cov: super::cov::Cov,
     /// Local services (`gittem.toml`) this hub started.
     pub procs: super::procs::Procs,
@@ -285,6 +287,7 @@ impl Hub {
             cache: super::cache::Cache::new(),
             diag: Default::default(),
             lsp: Default::default(),
+            room: Default::default(),
             cov: Default::default(),
             procs: Default::default(),
             agents: Default::default(),

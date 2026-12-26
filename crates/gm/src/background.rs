@@ -148,6 +148,7 @@ impl<'a> How<'a> {
             How::Full => {
                 let c = cmd.spawn()?;
                 crate::hub::helpers::end_first(c.id());
+                let _counted = crate::hub::helpers::Asked::new(c.id(), cmd.get_current_dir());
                 return c.wait_with_output().map(Some);
             }
             How::Background(b) => (b, true),
