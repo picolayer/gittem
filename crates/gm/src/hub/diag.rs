@@ -22,12 +22,14 @@ use super::state::SharedHub;
 use crate::background::{self, Background, How};
 use crate::diagnostics::{Diag, Report};
 
-/// Resident checkers at once (a worktree typically has one per language).
-const MAX_WARM: usize = 4;
+/// Resident checkers at once (a worktree typically has one per language and TypeScript config).
+const MAX_WARM: usize = 6;
 const WARM_IDLE: Duration = Duration::from_secs(5 * 60);
 const MAX_CONCURRENT: usize = 2;
 /// How long a check waits for a resident checker's pass before running the tool itself.
 const WARM_WAIT: Duration = Duration::from_secs(180);
+/// A resident checker has noticed a new file by then, if it checks it.
+const SOON: Duration = Duration::from_secs(6);
 
 /// Edits stop a check this many times in a row, then one finishes: whoever edits without a pause
 /// still gets reports.
@@ -82,6 +84,8 @@ struct WarmOut {
     /// diags). A checker that doesn't announce passes (ty) has no start.
     current_start: Option<u64>,
     last: Option<(Option<u64>, u64, Vec<Diag>)>,
+    /// The files of the last pass, when the checker lists them.
+    files: HashSet<PathBuf>,
     /// How long the last pass took, ms, when its start is known.
     took: u64,
     dead: bool,
@@ -538,6 +542,7 @@ fn check_now(hub: &SharedHub, project: &str, wt: &Path, background: Option<&Back
     let t_tc = t.elapsed().as_millis();
     // A resident checker's pass counts if it started after the last edit of a file it checks.
     let dirty = dirty_files(wt);
+    let real = wt.canonicalize().unwrap_or_else(|_| wt.to_path_buf());
     tracing::debug!(
         "diagnostics: index {t_idx} ms, toolchain {} ms, git status {} ms",
         t_tc - t_idx,
@@ -548,16 +553,27 @@ fn check_now(hub: &SharedHub, project: &str, wt: &Path, background: Option<&Back
         if def.watch.is_empty() {
             return None;
         }
-        let edited = dirty
+        let edited: Vec<(PathBuf, u64)> = dirty
             .iter()
             .filter(|(p, _)| {
                 (unit.is_empty() || p.starts_with(&format!("{unit}/")))
                     && (crate::diagnostics::file_lang(p) == Some(def.lang) || p.ends_with(".json"))
             })
-            .map(|(_, t)| *t)
-            .max()
-            .unwrap_or(0);
-        warm_result(hub, wt, tool, unit, edited, background)
+            .map(|(p, t)| (real.join(p), *t))
+            .collect();
+        if tool != "tsc" {
+            return warm_result(hub, wt, tool, unit, "", &edited, background);
+        }
+        let mut all: Vec<Diag> = Vec::new();
+        for config in crate::tsconfigs::of(&wt.join(unit)) {
+            for d in warm_result(hub, wt, tool, unit, &config, &edited, background)? {
+                // A file in two of them has its problems twice.
+                if !all.iter().any(|x| (&x.path, x.line, x.col, &x.code) == (&d.path, d.line, d.col, &d.code)) {
+                    all.push(d);
+                }
+            }
+        }
+        Some(all)
     };
     let how = background.map_or(How::Full, How::Background);
     crate::diagnostics::check_with(wt, &tc, None, &["typecheck", "lint"], &warm, how)
@@ -569,10 +585,13 @@ fn dirty_files(wt: &Path) -> Vec<(String, u64)> {
         .unwrap_or_default()
         .into_iter()
         .map(|p| {
-            let t = std::fs::metadata(wt.join(&p))
-                .and_then(|m| m.modified())
+            // A deleted file was last changed when its folder was.
+            let at = wt.join(&p);
+            let there = at.ancestors().take_while(|a| a.starts_with(wt)).find_map(|a| std::fs::metadata(a).ok());
+            let t = there
+                .and_then(|m| m.modified().ok())
                 .map(|t| t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64)
-                .unwrap_or(crate::sysdetect::now_ms());
+                .unwrap_or_else(crate::sysdetect::now_ms);
             (p, t)
         })
         .collect()
@@ -582,17 +601,26 @@ fn last_edit_ms(wt: &Path) -> u64 {
     dirty_files(wt).into_iter().map(|(_, t)| t).max().unwrap_or(0)
 }
 
-/// The resident checker's result for a pass that started after `since` (starting the checker if
-/// it isn't running, and stopping the least recently used one past `MAX_WARM`).
+/// When the newest edit was that a checker's pass has to have started after. A pass comes for each
+/// edit of a file it lists. For another, one comes only if the file is new to it, and then soon.
+fn since(edited: &[(PathBuf, u64)], files: &HashSet<PathBuf>, now: u64) -> u64 {
+    let counts = |(p, t): &&(PathBuf, u64)| files.is_empty() || files.contains(p) || now < t + SOON.as_millis() as u64;
+    edited.iter().filter(counts).map(|(_, t)| *t).max().unwrap_or(0)
+}
+
+/// The resident checker's result for a pass that has seen what was `edited` (starting the checker
+/// if it isn't running, and stopping the least recently used one past `MAX_WARM`). `config`: the
+/// one it checks, for tsc.
 fn warm_result(
     hub: &SharedHub,
     wt: &Path,
     tool: &str,
     unit: &str,
-    since_ms: u64,
+    config: &str,
+    edited: &[(PathBuf, u64)],
     background: Option<&Background>,
 ) -> Option<Vec<Diag>> {
-    let key = (wt.to_path_buf(), format!("{tool}\0{unit}"));
+    let key = (wt.to_path_buf(), format!("{tool}\0{unit}\0{config}"));
     if hub.diag.too_big.lock().unwrap().contains(&key) {
         return None;
     }
@@ -612,7 +640,7 @@ fn warm_result(
                     w.stop();
                 }
             }
-            let w = start_warm(wt, tool, unit, background.is_some())?;
+            let w = start_warm(wt, tool, unit, config, background.is_some())?;
             warm.insert(key.clone(), w);
             drop(warm);
             hub.diag.record_pids();
@@ -635,6 +663,7 @@ fn warm_result(
     let quiet_deadline = Instant::now() + Duration::from_secs(6);
     let mut out = lock.lock().unwrap();
     loop {
+        let since_ms = since(edited, &out.files, crate::sysdetect::now_ms());
         if let Some((start, end, d)) = &out.last {
             match start {
                 // The last finished pass, if it started after the newest edit and no newer pass
@@ -669,12 +698,12 @@ fn warm_result(
     }
 }
 
-fn start_warm(wt: &Path, tool: &str, unit: &str, quiet: bool) -> Option<Warm> {
+fn start_warm(wt: &Path, tool: &str, unit: &str, config: &str, quiet: bool) -> Option<Warm> {
     let def = crate::toolchain::def(tool)?;
     let bin = crate::toolchain::locate(wt, unit, def.bin)?;
     let mut cmd = Command::new(bin);
     cmd.env("PATH", crate::toolchain::path_env())
-        .args(def.watch)
+        .args(def.watch.iter().map(|a| if *a == "tsconfig.json" { config } else { a }))
         .current_dir(wt.join(unit))
         .envs(def.env.iter().copied())
         .stdin(Stdio::null())
@@ -693,14 +722,16 @@ fn start_warm(wt: &Path, tool: &str, unit: &str, quiet: bool) -> Option<Warm> {
     tracing::info!("diagnostics: {tool} --watch started in {}", wt.join(unit).display());
     let shared: Arc<(Mutex<WarmOut>, Condvar)> = Default::default();
     let (s2, root, unit, def) = (shared.clone(), wt.to_path_buf(), unit.to_string(), def);
+    let lists = def.watch.contains(&"--listFiles");
     std::thread::spawn(move || {
-        let mut buf = String::new();
+        let (mut buf, mut files) = (String::new(), HashSet::new());
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
             let line = crate::diagnostics::strip_ansi(&line).into_owned();
             // tsc announces each pass; ty only ends one ("Found 3 diagnostics" / "All checks passed!").
             if line.contains("Starting compilation") || line.contains("File change detected") {
                 buf.clear();
+                files.clear();
                 s2.0.lock().unwrap().current_start = Some(crate::sysdetect::now_ms());
                 continue;
             }
@@ -714,8 +745,16 @@ fn start_warm(wt: &Path, tool: &str, unit: &str, quiet: bool) -> Option<Warm> {
                 let (start, now) = (o.current_start.take(), crate::sysdetect::now_ms());
                 o.took = start.map_or(0, |s| now.saturating_sub(s));
                 o.last = Some((start, now, diags));
+                o.files = std::mem::take(&mut files);
                 s2.1.notify_all();
                 buf.clear();
+                continue;
+            }
+            if lists && Path::new(&line).is_absolute() && !line.contains("): error ") {
+                // A file of the project; those of its packages don't change with an edit.
+                if !line.contains("/node_modules/") {
+                    files.insert(PathBuf::from(line));
+                }
                 continue;
             }
             buf.push_str(&line);

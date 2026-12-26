@@ -80,7 +80,7 @@ const MCP_FILES: &[(&str, &str, McpFormat)] = &[
 ];
 
 /// Remove // and /* */ comments and trailing commas (JSONC, as VS Code and opencode allow).
-fn strip_jsonc(s: &str) -> String {
+pub fn strip_jsonc(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = String::with_capacity(s.len());
     let mut i = 0;

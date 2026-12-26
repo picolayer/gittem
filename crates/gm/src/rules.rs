@@ -25,7 +25,7 @@ mod terms;
 
 use analysis::analyze;
 pub(crate) use analysis::effective;
-pub use mcp_config::scan_mcp;
+pub use mcp_config::{scan_mcp, strip_jsonc};
 use parse::{INSTRUCTION_NAMES, imports, join_rel, parse};
 pub use parse::{normalize, same_rule, similarity};
 use readers::{AGENTS, agent_name};

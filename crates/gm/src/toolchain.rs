@@ -176,6 +176,7 @@ pub const TOOLS: &[ToolDef] = &[
             "false",
             "--watch",
             "--preserveWatchOutput",
+            "--listFiles",
             "--watchFile",
             "useFsEventsOnParentDirectory",
             "--watchDirectory",

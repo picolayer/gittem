@@ -149,41 +149,56 @@ pub fn run(root: &Path, r: &Resolved, unit: &str, files: Option<&[String]>, how:
         }
     }
     let start = Instant::now();
-    let mut cmd = Command::new(&bin);
-    cmd.env("PATH", crate::toolchain::path_env());
-    cmd.args(&args).current_dir(&unit_dir).envs(def.env.iter().copied());
-    if SEPARATE_OUTPUT.load(std::sync::atomic::Ordering::Relaxed) {
-        separate_output(&mut cmd, def.name, &unit_dir);
-    }
-    if !matches!(how, How::Full) {
-        crate::background::bound(&mut cmd, def.name);
-    }
-    let out = how.output(&mut cmd);
-    tr.ms = start.elapsed().as_millis() as u64;
-    let out = match out {
-        Ok(Some(o)) => o,
-        Ok(None) => {
-            tr.status = "stopped".into();
-            return (tr, Vec::new());
-        }
-        Err(e) => {
-            tr.status = "failed".into();
-            tr.detail = Some(e.to_string());
-            return (tr, Vec::new());
-        }
+    let runs = if def.name == "tsc" {
+        let with = |c: String| args.iter().map(|a| if a == "tsconfig.json" { c.clone() } else { a.clone() }).collect();
+        crate::tsconfigs::of(&unit_dir).into_iter().map(with).collect()
+    } else {
+        vec![args]
     };
-    if out.status.code().is_none() {
-        // Ended from outside, by the system or `hub::helpers`: what it said so far isn't all.
-        tr.status = "failed".into();
-        tr.detail = Some(format!("`{}` was ended before it finished (memory ran short?)", def.bin));
+    if runs.is_empty() {
+        tr.status = "skipped".into();
         return (tr, Vec::new());
     }
-    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let (mut text, mut success) = (String::new(), true);
+    for args in &runs {
+        let mut cmd = Command::new(&bin);
+        cmd.env("PATH", crate::toolchain::path_env());
+        cmd.args(args).current_dir(&unit_dir).envs(def.env.iter().copied());
+        if SEPARATE_OUTPUT.load(std::sync::atomic::Ordering::Relaxed) {
+            separate_output(&mut cmd, def.name, &unit_dir);
+        }
+        if !matches!(how, How::Full) {
+            crate::background::bound(&mut cmd, def.name);
+        }
+        let out = how.output(&mut cmd);
+        tr.ms = start.elapsed().as_millis() as u64;
+        let out = match out {
+            Ok(Some(o)) => o,
+            Ok(None) => {
+                tr.status = "stopped".into();
+                return (tr, Vec::new());
+            }
+            Err(e) => {
+                tr.status = "failed".into();
+                tr.detail = Some(e.to_string());
+                return (tr, Vec::new());
+            }
+        };
+        if out.status.code().is_none() {
+            // Ended from outside, by the system or `hub::helpers`: what it said so far isn't all.
+            tr.status = "failed".into();
+            tr.detail = Some(format!("`{}` was ended before it finished (memory ran short?)", def.bin));
+            return (tr, Vec::new());
+        }
+        text.push_str(&String::from_utf8_lossy(&out.stdout));
+        text.push_str(&String::from_utf8_lossy(&out.stderr));
+        success &= out.status.success();
+    }
     let mut diags = parse(def, &text, root, unit);
     fill_text(root, &mut diags);
     tr.errors = diags.iter().filter(|d| d.severity == "error").count();
     tr.warnings = diags.len() - tr.errors;
-    if !out.status.success() && diags.is_empty() && def.output != Output::ExitCode {
+    if !success && diags.is_empty() && def.output != Output::ExitCode {
         tr.status = "failed".into();
         tr.detail = Some(last_lines(&text, 6));
     }
@@ -322,7 +337,9 @@ pub fn parse(def: &ToolDef, text: &str, root: &Path, unit: &str) -> Vec<Diag> {
                 });
             }
             // msbuild prints each problem twice (per project and in the summary).
+            // tsc: what another project of the repository hasn't built yet isn't a mistake here.
             let mut seen = std::collections::HashSet::new();
+            out.retain(|d| !matches!(d.code.as_str(), "TS6305" | "TS6306" | "TS6310"));
             out.retain(|d| seen.insert((d.path.clone(), d.line, d.col, d.code.clone())));
         }
         Output::CargoJson => {
@@ -728,6 +745,18 @@ fn tool_version(root: &Path, unit: &str, def: &ToolDef) -> String {
         .clone()
 }
 
+/// What names a result of a tool in `unit`: the folder, and the configs it checks there when it
+/// isn't the usual one.
+fn checks(root: &Path, t: &Resolved, unit: &str) -> String {
+    match t.tool {
+        "tsc" => match crate::tsconfigs::of(&root.join(unit)) {
+            c if c == ["tsconfig.json"] => unit.to_string(),
+            c => format!("{unit}\0{}", c.join("\0")),
+        },
+        _ => unit.to_string(),
+    }
+}
+
 fn shared_key(commit: &str, t: &Resolved, unit: &str, version: &str) -> String {
     blake3::hash(format!("gittem-diag-base-v2\0{commit}\0{}\0{unit}\0{version}", t.tool).as_bytes())
         .to_hex()
@@ -741,7 +770,7 @@ pub fn baseline(root: &Path, commit: &str, pairs: &[(&Resolved, String)], how: H
     let repo = crate::parse_cache::repo_id(root);
     let dir = crate::sysdetect::gittem_dir().join("cache/diag").join(&blake3::hash(repo.as_bytes()).to_hex()[..20]);
     let file = |t: &Resolved, u: &str| {
-        dir.join(format!("{commit}-{}-{}.json", t.tool, &blake3::hash(u.as_bytes()).to_hex()[..10]))
+        dir.join(format!("{commit}-{}-{}.json", t.tool, &blake3::hash(checks(root, t, u).as_bytes()).to_hex()[..10]))
     };
     let mut b = Baseline { commit: commit.into(), ..Default::default() };
     let mut todo: Vec<(&Resolved, String)> = Vec::new();
@@ -751,7 +780,7 @@ pub fn baseline(root: &Path, commit: &str, pairs: &[(&Resolved, String)], how: H
         let from_team = || {
             let shared = SHARED.get()?;
             let def = crate::toolchain::def(t.tool)?;
-            let x = (shared.get)(&shared_key(commit, t, u, &tool_version(root, u, def)))?;
+            let x = (shared.get)(&shared_key(commit, t, &checks(root, t, u), &tool_version(root, u, def)))?;
             let _ = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(file(t, u), &x));
             tracing::info!(
                 "diagnostics: base for {} in {} from the team cache",
@@ -796,7 +825,10 @@ pub fn baseline(root: &Path, commit: &str, pairs: &[(&Resolved, String)], how: H
                                 let bytes = crate::disk::pack(&serde_json::to_vec(&r).unwrap_or_default());
                                 let _ = std::fs::write(file(t, u), &bytes);
                                 if let (Some(shared), Some(def)) = (SHARED.get(), crate::toolchain::def(t.tool)) {
-                                    (shared.put)(&shared_key(commit, t, u, &tool_version(root, u, def)), &bytes);
+                                    (shared.put)(
+                                        &shared_key(commit, t, &checks(root, t, u), &tool_version(root, u, def)),
+                                        &bytes,
+                                    );
                                 }
                             }
                             r

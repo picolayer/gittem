@@ -142,3 +142,80 @@ fn whoever_edits_without_a_pause_still_gets_reports() {
         std::thread::sleep(Duration::from_millis(300));
     }
 }
+
+/// tsc as far as a check sees it: it reads the config named last, and in watch mode checks once.
+const TSC: &str = r#"#!/bin/sh
+for c; do :; done
+echo "$c $*" >> LOG
+case "$*" in *--watch*) echo "1:00:00 PM - Starting compilation in watch mode..." ;; esac
+if [ "$c" != tsconfig.json ]; then
+  grep -n bad src/*.ts /dev/null | while IFS=: read -r f l rest; do echo "$f($l,1): error TS1: $rest"; done
+  echo "$PWD/src/cart.ts"
+fi
+case "$*" in *--watch*) echo "1:00:00 PM - Found 1 error. Watching for file changes."; exec sleep 60 ;; esac
+grep -q bad src/*.ts && exit 2 || exit 0
+"#;
+
+#[test]
+fn a_config_that_only_refers_to_others_has_them_checked() {
+    let w = World::new();
+    std::fs::create_dir_all(w.wt.join("node_modules/.bin")).unwrap();
+    w.write(".gitignore", ".venv/\nnode_modules/\n");
+    w.write("package.json", r#"{ "devDependencies": { "typescript": "7" } }"#);
+    w.write(".gittem/project.yaml", "tools:\n  typescript:\n    typecheck: tsc\n    lint: off\n");
+    w.write(
+        "tsconfig.json",
+        r#"{ "files": [], "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }] }"#,
+    );
+    w.write("tsconfig.app.json", "{}");
+    w.write("tsconfig.node.json", "{}");
+    w.write("src/cart.ts", "let a = 1\n");
+    w.write("node_modules/.bin/tsc", &TSC.replace("LOG", &w.dir.join("tsc").to_string_lossy()));
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(w.wt.join("node_modules/.bin/tsc"), mode).unwrap();
+    for args in [
+        &["add", "-A"][..],
+        &["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "ts"],
+        &["branch", "-f", "main"],
+    ] {
+        assert!(Command::new("git").arg("-C").arg(&w.wt).args(args).status().unwrap().success());
+    }
+    w.hub.reindex_project(&w.hub.project(Some("shop")).unwrap()).unwrap();
+    w.write("src/cart.ts", "let a = 1\nlet bad = 2\n");
+    let found = |w: &World| {
+        let s = report(&w.hub, "shop", &w.wt, Duration::from_secs(45)).unwrap();
+        assert!(!s.running, "{s:?}");
+        let r = s.report.unwrap_or_else(|| panic!("{:?}", s.error));
+        r.new.into_iter().map(|d| (d.path, d.line)).collect::<Vec<_>>()
+    };
+    assert_eq!(found(&w), [("src/cart.ts".to_string(), 2)], "once, though both configs have the file");
+    let log = std::fs::read_to_string(w.dir.join("tsc")).unwrap();
+    assert!(!log.lines().any(|l| l.starts_with("tsconfig.json ")), "{log}");
+    assert_eq!(log.lines().filter(|l| l.contains("--watch")).count(), 2, "{log}");
+
+    // A file neither of them has: what they last said holds, without a pass to wait for.
+    w.write("extra.json", "{}");
+    let t = Instant::now();
+    assert_eq!(found(&w).len(), 1);
+    assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
+}
+
+#[test]
+fn an_edit_outside_what_a_checker_reads_is_waited_for_only_shortly() {
+    let soon = SOON.as_millis() as u64;
+    let edited = [(PathBuf::from("/shop/a.ts"), 5_000), (PathBuf::from("/shop/new.ts"), 9_000)];
+    let files = HashSet::from([PathBuf::from("/shop/a.ts")]);
+    assert_eq!(since(&edited, &files, 9_100), 9_000, "it may be new to the project");
+    assert_eq!(since(&edited, &files, 9_000 + soon), 5_000, "it isn't part of it");
+    assert_eq!(since(&edited, &HashSet::new(), 9_000 + soon), 9_000, "a checker that doesn't say what it reads");
+}
+
+#[test]
+fn a_deleted_file_was_changed_when_it_was_deleted() {
+    let w = World::new();
+    std::fs::remove_file(w.wt.join("src/cart.py")).unwrap();
+    let first = last_edit_ms(&w.wt);
+    std::thread::sleep(Duration::from_millis(30));
+    assert!(first > 0 && last_edit_ms(&w.wt) == first, "not anew at each look");
+}
